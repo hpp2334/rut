@@ -13,7 +13,7 @@ pub fn workspace_root() -> PathBuf {
 pub fn fixture_artifact(name: &str) -> Vec<u8> {
     let base = workspace_root().join("crates/rut-testkit/tests/data/provider-fixtures/fixture");
     let path = if name.contains(".wasi.") {
-        base.join("host/wasi/wasm32-wasip1").join(name)
+        base.join("host/wasi/wasm32-wasip3").join(name)
     } else if name.contains(".web.") {
         base.join("host/web-wasm").join(name)
     } else {
@@ -34,13 +34,12 @@ pub fn fixture_record(
     let sha = rut_host::sha256(&bytes);
     let imports = match kind {
         ProviderKind::Wasi => vec![
-            "wasi:proc".to_owned(),
-            "wasi:random".to_owned(),
+            "wasi:cli".to_owned(),
             "wasi:clocks".to_owned(),
-            "wasi:stdio".to_owned(),
+            "wasi:random".to_owned(),
         ],
         ProviderKind::WebWasm => vec!["browser:fetch".to_owned()],
-        ProviderKind::Native => Vec::new(),
+        ProviderKind::Native | ProviderKind::Rust => Vec::new(),
     };
     ProviderRecord {
         package_name: "fixture".into(),
@@ -125,6 +124,7 @@ pub fn base_input(
         offers,
         demands,
         providers,
+        rust_declarations: Vec::new(),
     }
 }
 
@@ -450,7 +450,7 @@ pub fn provider_record(
         .join("crates/rut-testkit/tests/data/provider-fixtures")
         .join(fixture_dir);
     let path = if artifact_file.contains(".wasi.") {
-        base.join("host/wasi/wasm32-wasip1").join(artifact_file)
+        base.join("host/wasi/wasm32-wasip3").join(artifact_file)
     } else if artifact_file.contains(".web.") {
         base.join("host/web-wasm").join(artifact_file)
     } else {

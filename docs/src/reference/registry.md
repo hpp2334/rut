@@ -1,20 +1,29 @@
 # The package registry and consumption
 
 Packages publish as **source zips** per exact version through the
-package registry (the Worker in `pkg-registry`). A provider-bearing
-package's zip carries its declared provider artifacts under `host/…`
-alongside its sources, so the zip digest covers the provider bytes too
-([providers](providers.md), [source packages and the source zip](source-zip.md)). A release tag `<name>@v<version>` triggers
-`.github/workflows/publish-package.yml`, which pins stable `1.100.0`
-with the wasm32 targets, **builds `rut` first**, runs `rut provider
-build --check` (plus the pinned-container native verification job),
-mints a GitHub OIDC token with audience `REGISTRY_ORIGIN`, and runs
-`rut publish pkgs/<name>/rut --registry <REGISTRY_ORIGIN> --tag
-"$GITHUB_REF_NAME"` ([the rut CLI](cli.md#publish)). Published versions
-are immutable: `201` published, `200` unchanged, `409 version_exists`
-for a different digest, `403 no_trusted_publisher`, `404
-package_not_found`. `rut --version` prints `rut <Cargo version>` only
-(the package versions are lockstep with the workspace).
+package registry (the Worker in `pkg-registry`). A package with external
+provider rows carries its declared provider artifacts under `host/…`
+alongside its sources, so the zip digest covers the provider bytes too;
+a `{ "kind": "rust", "abi": 1 }` declaration adds no artifact file or
+bytes — the manifest bytes carrying the rust row still ride the zip and
+its digest, and pack/install/publish round-trip the declaration unchanged
+([providers](providers.md), [source packages and the source zip](source-zip.md),
+[host functions](host-fns.md)). A release tag `<name>@v<version>`
+triggers `.github/workflows/publish-package.yml`, which pins stable
+`1.100.0` with the wasm32 targets (`wasm32-unknown-unknown` +
+`wasm32-wasip3`), **builds `rut` first**, runs `rut provider build
+--check` (building/validating `wasi` WASI 0.3 components and `web-wasm`
+core modules, plus the pinned-container native verification job; a rust
+row has no artifact to build/check — a rust-only package is a clean
+no-op and a mixed rust + `web-wasm` package checks only the web-wasm
+row, with no `provider.lock.json` rust entry), mints a GitHub
+OIDC token with audience `REGISTRY_ORIGIN`, and runs `rut publish
+pkgs/<name>/rut --registry <REGISTRY_ORIGIN> --tag "$GITHUB_REF_NAME"`
+([the rut CLI](cli.md#publish)). Published versions are immutable: `201`
+published, `200` unchanged, `409 version_exists` for a different digest,
+`403 no_trusted_publisher`, `404 package_not_found`. `rut --version`
+prints `rut <Cargo version>` only (the package versions are lockstep
+with the workspace).
 
 ## Depending on registry packages
 
@@ -125,7 +134,13 @@ A packed source zip rewrites every dependency descriptor to
 `registry`**, and keeps the package's own release `version` field. A
 packed source zip therefore contains no registry origin, no registry
 dependency rows, and no registry reachability; loading it never
-fetches.
+fetches. Provider rows (`host.providers`) are never rewritten: an
+installed/packed package keeps its declared external artifacts or its
+declaration-only `{ "kind": "rust", "abi": 1 }` row. `rut run` has no
+Rust provider registration door, so a packaged program with demands
+covered only by a rust row fails native boot with the missing-registration
+error naming package/`Spec`/row count; a Rust embedder registers
+`rust_provider`/`rust_provider_for` ([embedding](embedding.md)).
 
 ## Local testing
 

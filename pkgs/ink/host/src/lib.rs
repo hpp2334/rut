@@ -1,7 +1,7 @@
 //! The `ink` provider: package-local implementation of the `ink` host rows.
-//! Two target rows ship from one crate: `wasi` (stdout log lines through
-//! wasi:stdio/wasi:proc) and `web-wasm` (`rut:console.log` through
-//! browser:console). No static host-injection door exists.
+//! Two target rows ship from one crate: `wasi` (a WASI 0.3 component whose
+//! stdout log lines ride `wasi:cli`) and `web-wasm` (`rut:console.log`
+//! through browser:console). No static host-injection door exists.
 
 use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome};
 

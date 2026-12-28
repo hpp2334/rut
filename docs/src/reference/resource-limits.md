@@ -133,8 +133,9 @@ One hang no recipe sees: a pending host future with **zero wake sources**.
 The engine does not spin or block on it: a running host-future record
 with no wake source is `DriveOutcome::Unwakeable`, which the top-level
 driver converts to a terminal `UnwakeablePending` trap + ordered reset.
-WASI v1 async rows (which cannot wake) and `PendingUnwakeable` provider
-rows are refused at boot.
+`PendingUnwakeable` provider rows are refused at boot. WASI 0.3 component
+async rows are wakeable (`WakeSource::WasiComponent` from the component
+adapter's host worker).
 
 Anything blocking that cannot be bounded by fuel (IO, locks) belongs on a
 native provider worker thread that signals the host wake hook and

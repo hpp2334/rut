@@ -61,7 +61,7 @@ export { http_body, http_stream_next } from "@/stream";
 export enum ClientQueryMethod { Get, Post, Put, Patch, Del }
 
 /// the shared client handle. The host lanes own their client state
-/// (the reqwest lane's shared blocking client; the fixture lane's
+/// (the WASI 0.3 `wasi:http` component lane and the fixture lane's
 /// virtual clock), so the handle crosses `http_send` untouched — the
 /// field exists so the face holds a client like the plan spells and a
 /// future per-client lane can key on it.

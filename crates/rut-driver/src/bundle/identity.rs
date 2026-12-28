@@ -46,7 +46,9 @@ pub fn pkg_fp(manifest: &[u8], src: &[(String, Vec<u8>)]) -> u64 {
 
 /// The package fingerprint over its FULL riding set: manifest bytes, every
 /// `src/**` file, and every declared provider artifact path+bytes. Pure-rut
-/// packages carry no provider files, so their hash is unchanged.
+/// packages carry no provider files, so their hash is unchanged. A
+/// declaration-only `kind: "rust"` provider row contributes through the
+/// manifest bytes alone — it adds no provider file set.
 pub fn pkg_fp_with_providers(
     manifest: &[u8],
     src: &[(String, Vec<u8>)],

@@ -54,17 +54,18 @@ imports:
   embedder default (line capture, fetch denied) compiled unconditionally
   — not `cfg(test)` — and test mocks implementing the public trait live
   in `crates/rut-wasm/tests/common/`.
-- `browser:fetch` — the exact catalog v1 state machine (see [providers](providers.md#capability-catalog-v1)): ids are generation-tagged,
+- `browser:fetch` — the exact browser capability state machine (see [providers](providers.md#capability-catalog-v2)): ids are generation-tagged,
   per-provider-instance/session; `start` returns a positive id or a
   negative error; `status`, `fetch_result_len` (i64 bits / BigInt),
   `fetch_take`, and `cancel_fetch` follow the pinned status/take tables.
   Terminal OK/FAILED/CANCELLED precheck full capacity before consuming or
   writing; `NEED_MORE` returns the required size without consuming;
   response bytes are host-side copies so `NEED_MORE` never re-executes
-  work. Promise resolution writes only the generation-fenced table and
-  wakes the browser turn driver — it never re-enters `RutEngine`/wasmi
-  synchronously. Provider reset/drop cancels pending ids; stale promise
-  results are ignored.
+  work. Promise resolution writes only the generation-fenced fetch table
+  and wakes the browser turn driver — it never re-enters `RutEngine`/wasmi
+  or provider code synchronously. Provider future cancel/reset/drop
+  cancels every mapped pending fetch id through `CapabilityHost::fetch_cancel`
+  (aborting its `AbortController`); stale promise results are ignored.
 
 Shared state for wasmi host closures is `Send + Sync + 'static`
 (`Arc<Mutex<…>>` / Store data / closure handle slots) with split
@@ -73,6 +74,54 @@ nested provider/capability calls never re-lock an outer guard and no host
 closure holds a borrow across a wasmi call. The JS wake callback lives in
 the outer `RutEngine` handle slot/thread-local, not inside the
 `Send+Sync` closures.
+
+### Browser pending fetch lifecycle
+
+`web-wasm` providers run inside wasmi with no threads and no background
+callback entry: the host starts an async row once (`call_async`) and later
+polls it (`poll_async`). The async continuation contract is the provider
+SDK's `AsyncPoll::Poll(continuation)` (see [providers](providers.md#async-continuation-asyncpollpoll)):
+
+1. The `http` package's wasm `http_send` parses headers, calls
+   `browser:fetch::start` once, and returns
+   `AsyncPoll::Poll(Box::new(move || poll_http_fetch(id)))`. An immediate
+   start error stays a one-shot `Ready` response; an immediately `Ready`
+   fetch is consumed once by the same terminal fetch helper on the first
+   poll (no duplicate `fetch::start` occurs per poll).
+2. When the fetch is still pending, the fetch id is registered in the
+   wasmi wake state's `fetch_by_fut` map against the current `fut_id`, so
+   the host future carries the `BrowserFetch(id)` wake source and reports
+   blockable pending, not `Unwakeable`. The initial `call_async` does not
+   execute the continuation inline; the host's eager first poll invokes
+   it.
+3. The provider's continuation polls through
+   `rut_provider::fetch::poll_fetch(id)`: `Pending` keeps the stored
+   continuation; `Response { status, body, .. }` returns `Ready` with the
+   response; `Failed(msg)` / `Cancelled` / `Invalid` map to a response
+   with status 0 and the error text (`"fetch cancelled"` /
+   `"invalid fetch id"` for the fixed cases). A terminal poll consumes
+   and releases the fetch id once.
+4. The fetch promise's resolution only updates the generation-fenced
+   fetch table and invokes the wake callback, which schedules a later
+   `resume()` — never synchronous re-entry into `RutEngine`, wasmi, or the
+   provider. The `resume()` engine turn polls the host future through
+   `poll_async`, which re-invokes the stored continuation outside the SDK
+   state lock; a `Ready` result block settles the guest future and the
+   result reaches the program's `await`. A still-pending fetch keeps the
+   continuation and waits for the next wake; there is no busy poll loop —
+   pending fetches are only polled on engine turns/wakes.
+5. A terminal `fetch_take` (`OK` or `FAILED`) consumes the id and removes
+   it from the `fetch_by_fut` mapping. Abort/`abandon`/drop cancels every
+   mapped fetch id through `CapabilityHost::fetch_cancel` on provider
+   cancel/reset (the engine's ordered teardown also runs capability
+   `reset`, clearing the table and aborting remaining controllers);
+   cancelling a provider future invokes `rut_host_cancel_async_v1` (which
+   drops the SDK continuation) and cancels the mapped fetch ids.
+
+Wire ABI is unchanged: `rut_host_poll_async_v1(fut_id)`, the core result-block
+format, and the `browser:fetch` imports stay the browser capability
+contract (catalog v2 keeps the same `browser:console`/`browser:fetch`
+modules).
 
 ## The pinned `RutEngine` API
 
@@ -122,9 +171,10 @@ class RutEngine {
   different `Spec` coexists (resolver ambiguity reported at compile).
   Successful mount invalidates cached compiled state (requires recompile).
 - `set_capabilities(grantsJson)` → `{ ok: true, error: null }` or
-  `{ ok: false, error: "<message>" }`. Parses a JSON array of catalog v1
+  `{ ok: false, error: "<message>" }`. Parses a JSON array of catalog v2
   capability names; replaces the browser grants (`[]` denies all;
-  unknown/non-catalog names refuse). Idle-only (no active/pending
+  unknown/non-catalog names refuse; a wasi capability name is not a
+  browser capability and refuses). Idle-only (no active/pending
   session). Success runs ordered teardown of a completed guest session
   (quiesce/bump `OpaqueTable` generation + flush release queue + clear
   guest opaque/Store/runtime), bumps provider generation, reloads loaded
@@ -183,8 +233,11 @@ class RutEngine {
   callback invoked only for the current generation when a fetch promise
   resolves (stale callbacks suppressed internally; the callback takes no
   generation argument). The callback schedules a later `resume()` —
-  never a synchronous re-entry — even while a timer is pending. Without
-  a wake callback, page runners fall back to bounded macrotask `resume()`
+  never a synchronous re-entry — even while a timer is pending. That
+  `resume()` drives the engine turn to `poll_async`, re-invoking the
+  provider's stored `AsyncPoll::Poll` continuation so a pending fetch
+  settles into its result without a busy poll loop. Without a wake
+  callback, page runners fall back to bounded macrotask `resume()`
   polling while pending and stop with a trap on `UnwakeablePending`.
 - **JS runner contract** (demo runner, book runner): drive sync `run`,
   set `set_wake`, resolve `nextDeadline` with `setTimeout(max(0,
@@ -211,20 +264,24 @@ The package story is a deliberate split:
   declared provider artifacts is rejected loudly by `mount_package`.
 
 `RutEngine` validates all manifest provider rows but selects/loads only
-`web-wasm`; `wasi`/`native` rows are ignored in the browser (a demanded
-row lacking a matching selected `web-wasm` provider fails boot). Default
-grants cover catalog v1 capabilities declared by manifests
-(`browser:console`, `browser:fetch`); `set_capabilities` replaces them.
+`web-wasm`; `wasi` components and `native` rows are ignored in the browser
+(a demanded row lacking a matching selected `web-wasm` provider fails
+boot). Default grants cover catalog v2 browser capabilities declared by
+manifests (`browser:console`, `browser:fetch`); `set_capabilities`
+replaces them.
 
 ## Error paths and reset
 
 A wasmi trap (including terminal `OutOfFuel`/`OutOfMemory`/shadow-stack
 overflow) unwinds to `run`/`resume`, returns a trap envelope and runs the
-ordered hard reset transaction: quiesce/cancel provider futures/wakes →
-atomically bump `OpaqueTable` generation + flush queued releases + drop
-remaining guest/`HostOpaque`/token/result/packet refs/provider resources
-once → provider `rut_host_reset_v1` final sweep → drop/recreate providers,
-Store, Memory, Table. Reset failure still drops/recreates and reports.
+ordered hard reset transaction: quiesce/cancel provider futures/wakes
+(which cancels mapped fetch ids through `CapabilityHost::fetch_cancel`
+and drops stored SDK continuations) → atomically bump `OpaqueTable`
+generation + flush queued releases + drop remaining guest/`HostOpaque`/
+token/result/packet refs/provider resources once → provider
+`rut_host_reset_v1` final sweep (draining any remaining mapped fetch ids
+and clearing provider wake state) → drop/recreate providers, Store,
+Memory, Table. Reset failure still drops/recreates and reports.
 Guest `[disposal]` does not run on terminal reset. Catchable language
 faults are runtime fault-slot propagation (release/reject waiters), not
 wasmi traps. Normal completion/cancel/`abandon()` runs queued disposal via

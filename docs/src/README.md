@@ -13,10 +13,12 @@ declared conformance — a type names its contracts on its own head) and
 Kotlin-style structured concurrency (`async`/`await` over pull-based
 futures). The compiler emits one **structured core wasm** guest module
 plus metadata per program: native execution runs it under **wasmtime JIT**
-with WASI preview1, and browser execution runs it under **wasmi** inside
-one `rut-wasm` outer module. Host rows are backed by manifest-declared,
-package-local, exact-`Spec` **provider artifacts** (WASI, native, or
-`web-wasm`) loaded under host policy.
+with WASI 0.3 (`wasmtime-wasi` p3) component providers, and browser
+execution runs it under **wasmi** inside one `rut-wasm` outer module.
+Host rows are backed by manifest-declared, package-local, exact-`Spec`
+**provider artifacts** — a portable WASI 0.3 component, or the
+trusted-host `native` / browser `web-wasm` exceptions — or an in-process
+`rust` declaration, loaded under host policy.
 
 ```rut
 import { Logger } from "ink";

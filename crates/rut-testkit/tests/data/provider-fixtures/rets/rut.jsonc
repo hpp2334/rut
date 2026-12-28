@@ -5,9 +5,9 @@
     "providers": [
       { "kind": "native", "target": "x86_64-unknown-linux-gnu",
         "artifact": "host/native/x86_64-unknown-linux-gnu/librets_provider.so", "abi": 1 },
-      { "kind": "wasi", "target": "wasm32-wasip1",
-        "artifact": "host/wasi/wasm32-wasip1/rets.wasi.wasm", "abi": 1,
-        "imports": ["wasi:stdio", "wasi:proc", "wasi:clocks", "wasi:random"] },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/rets.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/rets.web.wasm", "abi": 1 }
     ]

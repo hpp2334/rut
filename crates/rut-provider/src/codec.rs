@@ -408,6 +408,92 @@ pub fn encode_ty(ty: &Ty, value: &Decoded, out: &mut Vec<u8>) -> Result<(), Trap
     }
 }
 
+/// Encode a decoded value into the normalized payload form: opaque handles
+/// are appended to `refs` as provider-local u32 handles and omitted from the
+/// payload bytes (the host's normalized packet framing).
+pub fn encode_normalized_ty(
+    ty: &Ty,
+    value: &Decoded,
+    refs: &mut Vec<u32>,
+    out: &mut Vec<u8>,
+) -> Result<(), Trap> {
+    match (ty, value) {
+        (Ty::Nil, Decoded::Nil) => Ok(()),
+        (Ty::Bool, Decoded::Bool(v)) => {
+            bool_byte(*v, out);
+            Ok(())
+        }
+        (Ty::I8, Decoded::I8(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::I16, Decoded::I16(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::I32, Decoded::I32(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::I64, Decoded::I64(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::U8, Decoded::U8(v)) => {
+            out.push(*v);
+            Ok(())
+        }
+        (Ty::U16, Decoded::U16(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::U32, Decoded::U32(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::U64, Decoded::U64(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::F32, Decoded::F32(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::F64, Decoded::F64(v)) => {
+            out.extend_from_slice(&v.to_le_bytes());
+            Ok(())
+        }
+        (Ty::Str, Decoded::Str(v)) => {
+            str_bytes(v, out);
+            Ok(())
+        }
+        (Ty::Bytes, Decoded::Bytes(v)) => {
+            bytes_value(v, out);
+            Ok(())
+        }
+        (Ty::Opaque, Decoded::Opaque(v)) => {
+            refs.push(*v);
+            Ok(())
+        }
+        (Ty::Opt(_inner), Decoded::Opt(None)) => {
+            out.push(0);
+            Ok(())
+        }
+        (Ty::Opt(inner), Decoded::Opt(Some(v))) => {
+            out.push(1);
+            encode_normalized_ty(inner, v, refs, out)
+        }
+        (Ty::Tuple(parts), Decoded::Tuple(items)) if parts.len() == items.len() => {
+            out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+            for (p, item) in parts.iter().zip(items.iter()) {
+                encode_normalized_ty(p, item, refs, out)?;
+            }
+            Ok(())
+        }
+        _ => Err(invalid("payload type mismatch")),
+    }
+}
+
 pub fn decode_ty(ty: &Ty, c: &mut Cursor<'_>) -> Result<Decoded, Trap> {
     Ok(match ty {
         Ty::Nil => Decoded::Nil,

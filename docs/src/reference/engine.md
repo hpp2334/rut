@@ -5,10 +5,26 @@ compiler emits **structured core wasm** for the program, and a separate,
 precompiled **`rut-runtime`** core module — committed as
 `crates/rut-runtime/artifacts/rut_runtime.wasm` — provides the heap,
 values, futures/tasks, disposal, faults, and builtin intrinsics. Both the
-native engine (`rut-wasmtime`, wasmtime JIT + `wasmtime-wasi` preview1)
-and the browser engine (`rut-wasmi` inside `rut-wasm`) instantiate the
-exact same runtime and guest modules in one shared Memory and one shared
-funcref Table.
+native engine (`rut-wasmtime`, wasmtime JIT + `wasmtime-wasi` p3 for
+WASI 0.3 component providers + `wasmtime-wasi-http` p3) and the browser
+engine (`rut-wasmi` inside `rut-wasm`) instantiate the exact same runtime
+and guest modules in one shared Memory and one shared funcref Table.
+
+## One guest thread
+
+The rut language and guest execution are **single-threaded**: a program
+is one guest task on one engine-owned thread, driving one `Memory`, one
+funcref `Table`, one runtime stack, and cooperative futures/tasks that
+interleave on that thread rather than run in parallel. The guest-wasm
+contract exposes no wasm threads, atomics, shared memory, spawn/join, or
+parallel-loop surface, and guest modules stay within the portable
+feature allowlist that excludes `threads` and atomics; guest state is
+engine-thread-owned and reached only by the engine's driving thread.
+Host-side work (native provider workers, the WASI component adapter's
+host worker, browser callbacks, embedder Rust) may run on OS threads, but
+host threads never read or write guest cells or linear memory; a
+host-future wake is a host-side signal only, queueing work for the engine
+thread and never re-entering the guest.
 
 ## The shared linear memory and table
 
@@ -264,10 +280,14 @@ toolchain and the fixed flags in `scripts/wasm-flags.env`:
   guarded;
 - guest modules use the same pinned flags plus `--no-entry` and may only
   re-export imported memory;
-- wasm provider modules use MODULE flags (own exported `memory`, max
-  ≤ 32768 pages, no `--import-memory`).
+- `web-wasm` core provider modules use MODULE flags (own exported
+  `memory`, max ≤ 32768 pages, no `--import-memory`); WASI 0.3 component
+  providers are built for `wasm32-wasip3` with the distinct component
+  build recipe (no core-module memory/no-entry flags) and validated as
+  components.
 
 `--check` reproduces and validates imports/exports/globals/limits/
-features/thunks byte-for-byte. `rut-wasmcheck` is the one module
-validator used by the runtime lane, compiler, provider build, and
-engines.
+features/thunks byte-for-byte. `rut-wasmcheck` is the one validator used
+by the runtime lane, compiler, provider build, and engines — core module
+validation for runtime/guest/`web-wasm` and component validation for
+WASI 0.3 providers.

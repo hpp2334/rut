@@ -55,54 +55,144 @@
       "properties": {
         "providers": {
           "type": "array",
-          "description": "Declared provider artifact rows: exact (kind, target) uniqueness, canonical channel artifact paths, abi 1, optional catalog-v1 imports.",
+          "description": "Declared provider rows: artifact rows (kind wasi/native/web-wasm) with exact (kind, target) uniqueness, canonical channel artifact paths, abi 1, optional catalog-v2 imports; or the in-process Rust host declaration with the exact closed shape { kind: \"rust\", abi: 1 } (no target/artifact/imports; a rust row may coexist with web-wasm rows only).",
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "kind",
-              "target",
-              "artifact",
-              "abi"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "wasi",
-                  "native",
-                  "web-wasm"
-                ]
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "target",
+                  "artifact",
+                  "abi"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "wasi"
+                  },
+                  "target": {
+                    "type": "string",
+                    "const": "wasm32-wasip3",
+                    "description": "wasm32-wasip3 (WASI 0.3 component) for kind wasi."
+                  },
+                  "artifact": {
+                    "type": "string",
+                    "pattern": "^host/wasi/wasm32-wasip3/.+",
+                    "description": "Package-relative regular file under host/wasi/wasm32-wasip3/."
+                  },
+                  "abi": {
+                    "type": "integer",
+                    "const": 1
+                  },
+                  "imports": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "wasi:cli",
+                        "wasi:clocks",
+                        "wasi:random",
+                        "wasi:filesystem",
+                        "wasi:sockets",
+                        "wasi:http"
+                      ]
+                    },
+                    "description": "Catalog v2 WASI capability packages."
+                  }
+                }
               },
-              "target": {
-                "type": "string",
-                "description": "wasm32-wasip1 for wasi, wasm32-unknown-unknown for web-wasm, or a canonical rustc target triple for native."
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "target",
+                  "artifact",
+                  "abi"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "web-wasm"
+                  },
+                  "target": {
+                    "type": "string",
+                    "const": "wasm32-unknown-unknown",
+                    "description": "wasm32-unknown-unknown for kind web-wasm."
+                  },
+                  "artifact": {
+                    "type": "string",
+                    "pattern": "^host/web-wasm/.+",
+                    "description": "Package-relative regular file under host/web-wasm/."
+                  },
+                  "abi": {
+                    "type": "integer",
+                    "const": 1
+                  },
+                  "imports": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "browser:console",
+                        "browser:fetch"
+                      ]
+                    },
+                    "description": "Catalog v2 browser capability names."
+                  }
+                }
               },
-              "artifact": {
-                "type": "string",
-                "description": "Package-relative regular file under host/wasi/wasm32-wasip1/, host/web-wasm/, or host/native/<target>/."
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "target",
+                  "artifact",
+                  "abi"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "native"
+                  },
+                  "target": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+(?:-[a-z0-9_]+){1,3}$",
+                    "description": "A canonical rustc target triple for kind native."
+                  },
+                  "artifact": {
+                    "type": "string",
+                    "pattern": "^host/native/[a-z0-9_]+(?:-[a-z0-9_]+){1,3}/.+",
+                    "description": "Package-relative regular file under host/native/<target>/."
+                  },
+                  "abi": {
+                    "type": "integer",
+                    "const": 1
+                  }
+                }
               },
-              "abi": {
-                "type": "integer",
-                "const": 1
-              },
-              "imports": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "enum": [
-                    "wasi:stdio",
-                    "wasi:proc",
-                    "wasi:clocks",
-                    "wasi:random",
-                    "wasi:fs",
-                    "browser:console",
-                    "browser:fetch"
-                  ]
-                },
-                "description": "Catalog v1 capability names; native rows must omit imports."
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "abi"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "rust"
+                  },
+                  "abi": {
+                    "type": "integer",
+                    "const": 1
+                  }
+                }
               }
-            }
+            ]
           }
         }
       }

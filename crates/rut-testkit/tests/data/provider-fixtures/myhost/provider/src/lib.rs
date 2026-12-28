@@ -62,6 +62,8 @@ provider!(
             ret_shape: || rut_provider::Shape::elem(rut_provider::TY_BOOL),
             call_sync: call_ping,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "net/index.rut",
@@ -72,6 +74,8 @@ provider!(
             ret_shape: || rut_provider::Shape::elem(rut_provider::TY_OPAQUE),
             call_sync: call_connect,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "net/tls/index.rut",
@@ -82,6 +86,8 @@ provider!(
             ret_shape: || rut_provider::Shape::elem(rut_provider::TY_OPAQUE),
             call_sync: call_handshake,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
     ]
 );

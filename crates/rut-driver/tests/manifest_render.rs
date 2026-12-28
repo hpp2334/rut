@@ -59,9 +59,9 @@ fn host_providers_render_canonically_in_declaration_order() {
                 "providers": [
                     { "kind": "native", "target": "x86_64-unknown-linux-gnu",
                       "artifact": "host/native/x86_64-unknown-linux-gnu/libp.so", "abi": 1 },
-                    { "kind": "wasi", "target": "wasm32-wasip1",
-                      "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1,
-                      "imports": ["wasi:stdio", "wasi:clocks"] }
+                    { "kind": "wasi", "target": "wasm32-wasip3",
+                      "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1,
+                      "imports": ["wasi:cli", "wasi:clocks", "wasi:http"] }
                 ]
             },
             "name": "pkg"
@@ -70,8 +70,78 @@ fn host_providers_render_canonically_in_declaration_order() {
     .expect("provider manifest parses");
     assert_eq!(
         render_manifest(&m),
-        r#"{"name":"pkg","host":{"providers":[{"kind":"native","target":"x86_64-unknown-linux-gnu","artifact":"host/native/x86_64-unknown-linux-gnu/libp.so","abi":1},{"kind":"wasi","target":"wasm32-wasip1","artifact":"host/wasi/wasm32-wasip1/p.wasm","abi":1,"imports":["wasi:stdio","wasi:clocks"]}]}}"#
+        r#"{"name":"pkg","host":{"providers":[{"kind":"native","target":"x86_64-unknown-linux-gnu","artifact":"host/native/x86_64-unknown-linux-gnu/libp.so","abi":1},{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip3/p.wasm","abi":1,"imports":["wasi:cli","wasi:clocks","wasi:http"]}]}}"#
     );
     let round = parse_manifest(&render_manifest(&m)).expect("rendered canonical text parses");
     assert_eq!(round, m);
+}
+
+#[test]
+fn rust_provider_renders_the_exact_closed_shape() {
+    let m = parse_manifest(
+        r#"{
+            "name": "myhost",
+            "host": {
+                "providers": [
+                    { "kind": "rust", "abi": 1 }
+                ]
+            }
+        }"#,
+    )
+    .expect("rust manifest parses");
+    assert_eq!(
+        render_manifest(&m),
+        r#"{"name":"myhost","host":{"providers":[{"kind":"rust","abi":1}]}}"#
+    );
+    let round = parse_manifest(&render_manifest(&m)).expect("rendered canonical text parses");
+    assert_eq!(round, m);
+
+    // canonical rust rendering uses RUST_PROVIDER_ABI even on a
+    // hand-constructed decl with a stale abi value
+    let mut drifted =
+        parse_manifest(r#"{"name":"myhost","host":{"providers":[{"kind":"rust","abi":1}]}}"#)
+            .expect("rust manifest parses");
+    drifted.host.providers[0].abi = 9;
+    assert_eq!(
+        render_manifest(&drifted),
+        r#"{"name":"myhost","host":{"providers":[{"kind":"rust","abi":1}]}}"#
+    );
+}
+
+#[test]
+fn rust_and_web_wasm_render_canonically_in_declaration_order() {
+    let m = parse_manifest(
+        r#"{
+            "name": "myhost",
+            "host": {
+                "providers": [
+                    { "kind": "rust", "abi": 1 },
+                    { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+                      "artifact": "host/web-wasm/myhost.web.wasm", "abi": 1,
+                      "imports": ["browser:console"] }
+                ]
+            }
+        }"#,
+    )
+    .expect("mixed rust + web-wasm manifest parses");
+    assert_eq!(
+        render_manifest(&m),
+        r#"{"name":"myhost","host":{"providers":[{"kind":"rust","abi":1},{"kind":"web-wasm","target":"wasm32-unknown-unknown","artifact":"host/web-wasm/myhost.web.wasm","abi":1,"imports":["browser:console"]}]}}"#
+    );
+    let round = parse_manifest(&render_manifest(&m)).expect("rendered canonical text parses");
+    assert_eq!(round, m);
+}
+
+#[test]
+fn preview1_manifest_rows_refuse_instead_of_rendering() {
+    for manifest in [
+        r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip1","artifact":"host/wasi/wasm32-wasip1/p.wasm","abi":1}]}}"#,
+        r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip1/p.wasm","abi":1}]}}"#,
+        r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip3/p.wasm","abi":1,"imports":["wasi:stdio"]}]}}"#,
+    ] {
+        assert!(
+            parse_manifest(manifest).is_err(),
+            "preview1 input must refuse: {manifest}"
+        );
+    }
 }

@@ -19,10 +19,16 @@ rut-wasmcheck = { path = "../rut-wasmcheck" }
 # the workspace pins wat =1.240.0 for the runtime artifact lane and wasmtime
 # would otherwise pull a semver-compatible 1.263+ duplicate.
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "backtrace", "demangle"] }
-wasmtime-wasi = { version = "51", default-features = false, features = ["p1"] }
+# WASI 0.3 (`p3`) component host: cli/clocks/filesystem/random/sockets plus
+# the component-model async feature. Preview1 is gone (no `p1` feature).
+wasmtime-wasi = { version = "51", default-features = false, features = ["p3"] }
+wasmtime-wasi-http = { version = "51", default-features = false, features = ["p3", "default-send-request"] }
 
 [dev-dependencies]
 wat = { workspace = true }
+rut-driver = { path = "../rut-driver" }
+rut-testkit = { workspace = true }
+rut-rust-host-provider = { path = "../rut-testkit/tests/data/provider-fixtures/rust-host/provider" }
 
 [lints]
 workspace = true

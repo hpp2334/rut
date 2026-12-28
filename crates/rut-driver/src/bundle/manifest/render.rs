@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use super::Manifest;
+use rut_abi::provider::RUST_PROVIDER_ABI;
+
+use super::{Manifest, ProviderKind};
 
 /// The canonical text of a structural manifest — the bytes a hand-built
 /// package rides its manifest as. Strict JSON, keys in the order `name`,
@@ -48,6 +50,15 @@ pub fn render_manifest(m: &Manifest) -> String {
         for (i, p) in m.host.providers.iter().enumerate() {
             if i > 0 {
                 rows.push(',');
+            }
+            if p.kind == ProviderKind::Rust {
+                // the exact closed rust row shape — no target/artifact/imports
+                rows.push_str(&format!(
+                    "{{\"kind\":{},\"abi\":{}}}",
+                    json_string(p.kind.name()),
+                    RUST_PROVIDER_ABI
+                ));
+                continue;
             }
             rows.push_str(&format!(
                 "{{\"kind\":{},\"target\":{},\"artifact\":{},\"abi\":{}",

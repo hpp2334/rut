@@ -1,6 +1,7 @@
 //! `rut-wasmtime` — the native wasmtime JIT engine adapter for rut
 //! runtime/guest core wasm and wasi/native providers.
 
+mod component;
 mod native;
 mod provider;
 
@@ -12,7 +13,7 @@ use rut_abi::provider::write_binding_field;
 use rut_host::{
     CapabilityHost, ClockMode, DenyAllCapabilityHost, DriveOutcome, EngineInput, FuelError,
     GuestMemory, GuestRuntime, HostCore, HostEngine, HostValue, Limits, OutputCapture,
-    ProviderDriver, ProviderPolicy, Trap, TrapSignals, Wait,
+    ProviderDriver, ProviderPolicy, RustProviderRegistration, Trap, TrapSignals, Wait,
 };
 use wasmtime::{
     Caller, Config, Engine as WtEngine, Extern, Instance, Linker, Memory, MemoryType, Module, Ref,
@@ -37,6 +38,10 @@ fn trap(msg: impl Into<String>) -> Trap {
 
 fn wt_config() -> Result<Config, Trap> {
     let mut cfg = Config::new();
+    // The WASI 0.3 component lane compiles wasmtime with its
+    // component-model-async support; the core guest engine stays
+    // single-threaded component-free (no concurrency support, CM_ASYNC off).
+    cfg.concurrency_support(false);
     for f in [
         WasmFeatures::REFERENCE_TYPES,
         WasmFeatures::FUNCTION_REFERENCES,
@@ -567,6 +572,7 @@ pub struct Builder {
     policy: ProviderPolicy,
     limits: Limits,
     capability_host: Arc<dyn CapabilityHost>,
+    rust_registrations: Vec<RustProviderRegistration>,
 }
 
 /// The wasmtime JIT engine implementing `HostEngine`.
@@ -590,6 +596,7 @@ impl Engine {
             policy: ProviderPolicy::new(),
             limits: Limits::default(),
             capability_host: Arc::new(DenyAllCapabilityHost),
+            rust_registrations: Vec::new(),
         }
     }
 
@@ -660,36 +667,55 @@ impl Builder {
         self
     }
 
+    /// Register a Rust host provider by package name. A bare registration is
+    /// ambiguous (and refused at `build`) when multiple loaded package specs
+    /// share that name; use [`Builder::rust_provider_for`] then.
+    pub fn rust_provider(mut self, provider: rut_host::rust::RustProvider) -> Builder {
+        self.rust_registrations
+            .push(RustProviderRegistration::bare(provider));
+        self
+    }
+
+    /// Register a Rust host provider for one exact package `Spec` hash.
+    pub fn rust_provider_for(
+        mut self,
+        package_hash: u64,
+        provider: rut_host::rust::RustProvider,
+    ) -> Builder {
+        self.rust_registrations
+            .push(RustProviderRegistration::for_hash(package_hash, provider));
+        self
+    }
+
     pub fn build(self) -> Result<Engine, Trap> {
-        if self.limits.heap_limit_bytes == Some(0) {
+        let Builder {
+            input,
+            policy,
+            limits,
+            capability_host,
+            rust_registrations,
+        } = self;
+        if limits.heap_limit_bytes == Some(0) {
             return Err(trap("Limits.heap_limit_bytes Some(0) is refused loud"));
         }
         rut_wasmcheck::validate_runtime(rut_runtime::RUNTIME_WASM)
             .map_err(|e| trap(format!("runtime artifact validation failed: {e}")))?;
         rut_wasmcheck::validate_guest(
-            &self.input.module,
-            rut_wasmcheck::GuestExpectations::new(self.input.static_end, self.input.table_size),
+            &input.module,
+            rut_wasmcheck::GuestExpectations::new(input.static_end, input.table_size),
         )
         .map_err(|e| trap(format!("guest module validation failed: {e}")))?;
         let cfg = wt_config()?;
         let wt_engine = WtEngine::new(&cfg).map_err(|e| trap(format!("engine config: {e}")))?;
         let output = Arc::new(OutputCapture::new());
-        let factory: Arc<dyn rut_host::ProviderFactory> = Arc::new(WasmtimeProviderFactory::new(
-            wt_engine.clone(),
-            self.policy.clone(),
-            output.clone(),
-        ));
-        let driver = ProviderDriver::load_native(&self.input, self.policy, factory)?;
+        let factory: Arc<dyn rut_host::ProviderFactory> =
+            Arc::new(WasmtimeProviderFactory::new(policy.clone(), output.clone()));
+        let driver =
+            ProviderDriver::load_native_with_rust(&input, policy, factory, rust_registrations)?;
         let driver = Arc::new(Mutex::new(driver));
         let signals = Arc::new(Mutex::new(TrapSignals::default()));
-        let mut core = HostCore::new(&self.input, self.limits, driver.clone(), output)?;
-        let mut rt = create_guest(
-            &wt_engine,
-            &self.input,
-            self.limits,
-            driver.clone(),
-            signals.clone(),
-        )?;
+        let mut core = HostCore::new(&input, limits, driver.clone(), output)?;
+        let mut rt = create_guest(&wt_engine, &input, limits, driver.clone(), signals.clone())?;
         core.boot(&mut rt)?;
         let mut engine = Engine {
             wt_engine,
@@ -697,9 +723,9 @@ impl Builder {
             rt: Some(rt),
             driver,
             signals,
-            capability_host: self.capability_host,
-            input: self.input,
-            limits: self.limits,
+            capability_host,
+            input,
+            limits,
             cached_pending: 0,
             cached_next_deadline: None,
         };

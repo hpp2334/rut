@@ -3,7 +3,7 @@ name = "rut-ink"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "the ink package's provider crate — wasi stdio/proc logger and web-wasm browser:console logger"
+description = "the ink package's provider crate — wasi:cli stdout logger and web-wasm browser:console logger"
 
 [lib]
 name = "rut_ink"

@@ -10,11 +10,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::bundle::ProviderKind;
 use crate::package::Package;
 use crate::program::Bundle;
-use crate::provider::{ProviderFileRecord, ProviderTarget};
+use crate::provider::{ProviderFileRecord, ProviderTarget, RustProviderTarget};
 use rut_compiler::{Compilation, Compiler, Emitted, Manifest, ProviderDecl, Spec, StagedPkg};
-use rut_host::{EngineDemand, EngineInput, EngineOffer, ProviderRecord};
+use rut_host::{EngineDemand, EngineInput, EngineOffer, ProviderRecord, RustProviderDecl};
 
 // the mount act's staging half — source-zip bytes in, the engine's staged
 // rows out
@@ -84,6 +85,7 @@ pub struct Compiled {
     dump: String,
     providers: Vec<CompiledProvider>,
     targets: Vec<ProviderTarget>,
+    rust_targets: Vec<RustProviderTarget>,
 }
 
 impl std::fmt::Debug for Compiled {
@@ -92,6 +94,7 @@ impl std::fmt::Debug for Compiled {
             .field("diags", &self.diags.len())
             .field("has_emitted", &self.emitted.is_ok())
             .field("providers", &self.providers.len())
+            .field("rust_targets", &self.rust_targets.len())
             .finish()
     }
 }
@@ -123,8 +126,19 @@ impl Compiled {
 
     /// Each declared provider target `{package_name, package_hash, kind,
     /// target, artifact_path, artifact_sha256}` for host policy authoring.
+    /// Artifact kinds only (`wasi`/`native`/`web-wasm`); a `rust`
+    /// declaration has no artifact target row and rides
+    /// [`Compiled::rust_provider_targets`].
     pub fn provider_targets(&self) -> &[ProviderTarget] {
         &self.targets
+    }
+
+    /// Each manifest `kind: "rust"` declaration with its exact package
+    /// `Spec` identity and compiled host-row demand count, for a Rust
+    /// embedder to enumerate packages needing a `rust_provider`
+    /// registration. Carries no artifact path/sha.
+    pub fn rust_provider_targets(&self) -> &[RustProviderTarget] {
+        &self.rust_targets
     }
 
     /// The emitted compiler artifact (the offer names/signatures live here);
@@ -178,6 +192,15 @@ impl Compiled {
                 artifact_bytes: p.bytes,
             })
             .collect();
+        let rust_declarations = self
+            .rust_targets
+            .into_iter()
+            .map(|t| RustProviderDecl {
+                package_name: t.package_name,
+                package_hash: t.package_hash,
+                abi: rut_abi::provider::RUST_PROVIDER_ABI,
+            })
+            .collect();
         Ok(EngineInput {
             module: emitted.module,
             static_end: emitted.static_end,
@@ -185,6 +208,7 @@ impl Compiled {
             offers,
             demands,
             providers,
+            rust_declarations,
         })
     }
 }
@@ -279,6 +303,7 @@ impl RutRun {
         // set against the manifest rows, sha256 each artifact once
         let mut compiled_providers: Vec<CompiledProvider> = Vec::new();
         let mut targets: Vec<ProviderTarget> = Vec::new();
+        let mut rust_specs: Vec<Spec> = Vec::new();
         for (spec, manifest) in &loaded {
             if manifest.host.providers.is_empty() {
                 continue;
@@ -295,6 +320,12 @@ impl RutRun {
             )
             .map_err(RunError::law)?;
             for decl in &manifest.host.providers {
+                // a rust row is a declaration, not an artifact file: no
+                // provider file record and no external target row
+                if decl.kind == ProviderKind::Rust {
+                    rust_specs.push(spec.clone());
+                    continue;
+                }
                 let file = files
                     .iter()
                     .find(|f| f.path == decl.artifact)
@@ -337,7 +368,28 @@ impl RutRun {
         let mut rendered_diags = compilation.render_diags();
         let ast_json = compilation.root_ast_json();
         let dump = compilation.wasm_dump();
-        let emitted = match compilation.emit_wasm() {
+        let emit_result = compilation.emit_wasm();
+        let rust_targets: Vec<RustProviderTarget> = rust_specs
+            .iter()
+            .map(|spec| {
+                let row_count = emit_result
+                    .as_ref()
+                    .map(|emitted| {
+                        emitted
+                            .host_demands
+                            .iter()
+                            .filter(|d| d.package == *spec)
+                            .count()
+                    })
+                    .unwrap_or(0);
+                RustProviderTarget {
+                    package_name: spec.pkg().to_string(),
+                    package_hash: spec.hash(),
+                    row_count: u32::try_from(row_count).unwrap_or(u32::MAX),
+                }
+            })
+            .collect();
+        let emitted = match emit_result {
             Ok(emitted) => Ok(emitted),
             Err(e) => {
                 let msg = e.to_string();
@@ -365,6 +417,7 @@ impl RutRun {
             dump,
             providers: compiled_providers,
             targets,
+            rust_targets,
         })
     }
 }

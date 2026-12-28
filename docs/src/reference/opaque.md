@@ -159,15 +159,31 @@ offer function main() {
   the box, and cell churn is recycled by the runtime heap. Heap
   accounting charges the box's cell, as always (see [Reified types and
   layout](reified-types.md)).
-- The host side of the same surface is separate — **provider handles**.
-  A provider row takes/returns `opaque` as a provider-local `u32` handle
-  (0 = null); the host's `OpaqueTable` maps it to a global refcounted
-  handle (`HostOpaque`) with a generation fence. A rut erasure box that
-  holds a provider handle round-trips identity/dedupe; `opaque(nil)` is
-  provider null handle 0; a non-nil rut erasure box without a provider
-  handle crossing a provider row faults `Invalid`; a box's proper
-  `downcast` on the rut side checks the stored rut value's type. See
-  [providers — opaque handoff](providers.md) and [the value boundary](value-boundary.md).
+- The host side of the same surface is separate — **provider handles
+  and in-process Rust payloads** over the one shared `OpaqueTable`
+  (`HostOpaque` with a generation fence). An external provider row
+  takes/returns `opaque` as a provider-local `u32` handle (0 = null) —
+  a core result-block local handle or a component `outcome.refs` entry;
+  the table maps it to a global refcounted handle, deduping
+  `(provider, local)` and queueing releases. An in-process `kind: "rust"`
+  row takes/returns `HostOpaque` directly:
+  `HostOpaque::new<T: Send + Sync + 'static>(v)` mints an
+  `Arc<dyn Any + Send + Sync>` payload entry in the same table,
+  `HostOpaque::nil()` is the nil token (handle 0, `is_nil()`),
+  `HostOpaque::clone` retains and the last drop releases the entry, and
+  `downcast<T>(&self) -> Result<Arc<T>, Trap>` reads the concrete payload
+  (`TrapKind::Invalid` on nil, a non-payload/provider-local/foreign
+  handle, a stale token after reset, or a wrong-type downcast). A rut
+  erasure box that holds a provider handle or Rust payload round-trips
+  identity/dedupe; `opaque(nil)` is null handle 0; a non-nil rut erasure
+  box without a Rust-hosted payload (and a provider-local handle) crossing
+  a rust row faults `Invalid`; async row arguments keep their opaque
+  payload pins alive for the future's lifetime. A terminal reset bumps the
+  table generation and drops every remaining payload entry once, making
+  old tokens stale (`Invalid`). A box's proper `downcast` on the rut side
+  checks the stored rut value's type. See [providers — opaque
+  handoff](providers.md), [host functions](host-fns.md#in-process-rust-host-providers),
+  and [the value boundary](value-boundary.md).
 - An `opaque` box can do nothing until it is recovered — no methods, no
   fields, no format-string rendering. That is the difference from
   gradual typing: the erased-storage type for a hot loop is a smell;

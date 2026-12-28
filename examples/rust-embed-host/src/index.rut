@@ -1,0 +1,27 @@
+// rust-embed-host's rut side: the host rows are declared by the local
+// `rust_host` package (manifest provider kind "rust") and supplied by the
+// Rust binary in src/lib.rs.
+
+import { launch_future, panic } from "builtin";
+import { ping, load, box_new, box_get } from "rust_host";
+
+offer function add_one(x: i32) -> i32 {
+    return ping(x);
+}
+
+offer function box_roundtrip(v: i32) -> i32 {
+    let b = box_new(v);
+    return box_get(b);
+}
+
+async function load_job(url: str) -> nil {
+    let doc = await load(url);
+    let n = doc.len();
+    if (ping(n) != n + 1) {
+        panic("rust host row mismatch");
+    }
+}
+
+offer function boot(url: str) -> nil {
+    launch_future(load_job(url));
+}

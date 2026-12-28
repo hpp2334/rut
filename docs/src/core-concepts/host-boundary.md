@@ -25,7 +25,8 @@ if !compiled.diags().is_empty() {
 }
 
 // 2. read provider targets and author the host policy (native providers
-//    are default-denied; WASI defaults grant stdio/proc/clocks/random)
+//    are default-denied; WASI defaults grant cli/clocks/random/http;
+//    filesystem needs a preopen/grant and sockets an explicit grant)
 let mut policy = rut_host::ProviderPolicy::new();
 for t in compiled.provider_targets() {
     if t.kind == rut_driver::ProviderKind::Native {
@@ -63,10 +64,16 @@ export host function circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
 ```
 
 The package manifest declares **provider artifacts** — package-local
-files under exact channel directories, selected by kind and target:
+files under exact channel directories, selected by kind and target. The
+portable default is a WASI 0.3 component (`kind: "wasi"`, target
+`wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `native` and
+`rust` are trusted-host exceptions and `web-wasm` is the browser
+exception. A native-lane trusted host can still declare its dylib under
+the exact channel:
 
 ```jsonc
-// gfx/rut.jsonc
+// gfx/rut.jsonc — trusted host + browser exception; a portable package
+// would declare kind:"wasi" target:"wasm32-wasip3" with catalog v2 imports
 {
   "name": "gfx",
   "version": "0.2.0",
@@ -95,36 +102,47 @@ provider!(package = "gfx", rows = [
 ]);
 ```
 
-The macro expands the fixed ABI v1 exports (`rut_host_abi_v1`/`describe`/
+The macro is target-specific: on the core lanes (native and `web-wasm`)
+it expands the fixed ABI v1 exports (`rut_host_abi_v1`/`describe`/
 `init`/`reset`/`alloc`/`free`/`result_free`/`call`/`call_async`/
 `poll_async`/`cancel_async`/`opaque_drop`, plus exported `memory` for
-wasm). Provider descriptors are spec-independent (package name + row
-hashes + shapes); **exact-`Spec` binding** lives in the loader's demand
-records — the compiler emits `HostDemandRow { package: Spec, … }` whose
-binding id hashes `(Spec, RowHash)`, and the guest imports the uniform
-host row `h{:08x}(args_ptr, args_len) -> i32`.
+wasm); on `wasm32-wasip3` it generates the `rut:provider/api` component
+exports with `wit-bindgen` against the fixed `rut:provider@1.0.0` WIT
+contract (`describe`/`call`/`call-async`/`cancel`/`opaque-drop`, a
+`list<u8>` envelope and `outcome { status, refs, payload }` — no raw
+provider memory or pointers). Provider descriptors are spec-independent
+(package name + row hashes + shapes); **exact-`Spec` binding** lives in
+the loader's demand records — the compiler emits `HostDemandRow {
+package: Spec, … }` whose binding id hashes `(Spec, RowHash)`, and the
+guest imports the uniform host row `h{:08x}(args_ptr, args_len) -> i32`.
 
 The load-time contract is loud and exact: a declared demand with no
 matching selected provider (missing artifact, wrong target/ABI,
 descriptor package name/row-hash/shape/async mismatch, missing exports or
-memory, undeclared/denied capability import, duplicate provider) fails
+component interface/signature, undeclared/denied capability import,
+duplicate provider, non-component artifact under `kind: "wasi"`) fails
 boot naming the package `Spec`, target, kind, and row. An undeclared
 extra row in a provider descriptor is refused too. There is no static
-host injection API and no entry symbol field: fixed ABI v1 symbols own
+host injection API and no entry symbol field: the artifact contract owns
 loading.
 
 ## Selection, policy, and isolation
 
 | host | selected kinds | policy |
 |---|---|---|
-| native (`rut-wasmtime`) | `wasi` preferred; `native` only by exact allowlist; never `web-wasm` | `ProviderPolicy::new()` grants manifest-declared `wasi:stdio`/`proc`/`clocks`/`random`, denies `wasi:fs` until preopen grants, denies all `native` until `allow_native(package, spec_hash, artifact_sha256)` |
-| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm`; `wasi`/`native` rows are validated but never loaded | default grants catalog v1 capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_capabilities` replaces the allowed set while idle |
+| native (`rut-wasmtime`) | `wasi` preferred; `native` only by exact allowlist; never `web-wasm` | `ProviderPolicy::new()` grants manifest-declared `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http`, denies `wasi:filesystem` until a preopen/grant, denies `wasi:sockets` until an explicit `grant_wasi_capability`, denies all `native` until `allow_native(package, spec_hash, artifact_sha256)` |
+| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm`; `wasi` components/`native` rows are validated but never loaded | default grants catalog v2 browser capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_capabilities` replaces the allowed set while idle |
 
-Every `wasi`/`web-wasm` provider instantiates in its **own** Store and
-Memory, separate from the runtime+guest Store, and the `ProviderDriver`
-never holds a guest-Store borrow across a provider call. Native
+Every `wasi` component and `web-wasm` provider instantiates in its
+**own** Store, separate from the runtime+guest Store, and the
+`ProviderDriver` never holds a guest-Store borrow across a provider call.
+A `wasi` component has no raw memory export and runs its component calls
+on the native engine's host worker thread (sync `call` blocks only that
+caller; async `call-async` settles via `WakeSource::WasiComponent`);
+`web-wasm` is a core module with bounded exported memory; native
 providers are loaded libraries invoked through fixed C signatures with a
 host vtable (wake callback pointer) and exact result-block validation.
+Host worker threads never share guest cells or linear memory.
 
 ## The crossing set
 
@@ -171,16 +189,20 @@ handle listed in `opaque_refs` (one pinned ref per entry).
 - **Provider opaque handles** are a separate layer: a provider-local
   `u32` (0 = null) translated by `ProviderDriver` into the global table
   with dedupe/refcount and pinned through packet/async lifetimes.
-- **Result blocks**: a provider result-producing export returns a
-  pointer to a **self-contained** block in provider memory: a 16-byte
-  little-endian header `{status:u32, reserved:u32, payload_len:u64}`
-  followed by the raw payload (`OK` row-shape bytes, `FAILED` a bounded
-  `TrapPacket`, `CANCELLED` empty). The host validates the pointer
-  (nonzero, 8-aligned, in-bounds, payload ≤ 256 MiB), copies the block,
-  normalizes its local opaque handles into a `PacketHeader` packet, and
-  frees the block with `rut_host_result_free_v1` exactly once for a
-  validated block. Payloads are self-contained — there is no
-  NEED_MORE/out-cap replay.
+- **Result blocks (core lanes)**: a core-lane result-producing export
+  returns a pointer to a **self-contained** block in provider memory: a
+  16-byte little-endian header `{status:u32, reserved:u32,
+  payload_len:u64}` followed by the raw payload (`OK` row-shape bytes,
+  `FAILED` a bounded `TrapPacket`, `CANCELLED` empty). The core adapter
+  validates the pointer (nonzero, 8-aligned, in-bounds, payload ≤ 256
+  MiB), copies the block, and frees it with `rut_host_result_free_v1`
+  exactly once for a validated block, then returns a normalized
+  `ProviderOutcome { status, refs, payload }` across the host seam. A
+  `wasi` component returns the WIT `outcome { status, refs, payload }`
+  record directly through the canonical ABI (the same status/payload
+  codec, no pointers or provider memory). `ProviderDriver` translates
+  local opaque handles into a `PacketHeader` packet. Payloads are
+  self-contained — there is no NEED_MORE/out-cap replay.
 - **`TrapPacket`**: fixed 24-byte header `{kind, flags, span_start,
   span_end, message_len, trace_count}` + message (≤ 16 KiB UTF-8-boundary
   truncated) + frames (≤ 64 `{line,col}` pairs); bounded to 16 920 bytes
@@ -215,10 +237,10 @@ the host boundary / provider reset.
 
 A host row never calls back into the guest. The `ProviderDriver` reads
 the packed args packet via the engine's `GuestMemory` adapter during the
-host call, validates shapes, copies `str`/`bytes`/opaque into the
-provider's args buffer synchronously, invokes the provider export, and
-returns a token (sync) or host-future handle (async). A provider that
-returns `Future<T>` delivers completion through the host-future table
+host call, validates shapes, serializes `str`/`bytes`/opaque into the
+provider's args envelope, invokes the provider export (a core call or the
+component `call`/`call-async` on its host worker), and returns a token
+(sync) or host-future handle (async). A provider that returns `Future<T>` delivers completion through the host-future table
 and a later engine poll turn; it never re-enters the guest call stack.
 A trap/fault raised by a provider is a result block the guest adopts as
 an ordinary language fault (or a terminal host trap for protocol

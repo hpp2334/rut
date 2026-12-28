@@ -49,6 +49,8 @@ struct MockState {
     entries: BTreeMap<i32, MockFetchEntry>,
     pending_mode: bool,
     response: Vec<u8>,
+    cancelled: Vec<i32>,
+    reset_calls: usize,
 }
 
 /// A standalone `CapabilityHost` mock implementing the public trait
@@ -77,6 +79,8 @@ impl MockCapabilityHost {
                     &[("content-type".to_string(), "text/plain".to_string())],
                     b"ok",
                 ),
+                cancelled: Vec::new(),
+                reset_calls: 0,
             })),
         }
     }
@@ -93,6 +97,33 @@ impl MockCapabilityHost {
         }
     }
 
+    /// Fail every pending fetch with a trap packet carrying `message`.
+    pub fn fail_pending(&self, message: &str) {
+        let packet = trap_packet(TrapKind::Invalid, message);
+        let mut st = self.state.lock().unwrap();
+        for entry in st.entries.values_mut() {
+            if entry.status == MockFetchStatus::Pending {
+                entry.status = MockFetchStatus::Failed;
+                entry.packet = Some(packet.clone());
+            }
+        }
+    }
+
+    /// Cancel every pending fetch through the capability-host cancel hook.
+    pub fn cancel_pending(&self) {
+        let ids: Vec<i32> = {
+            let st = self.state.lock().unwrap();
+            st.entries
+                .iter()
+                .filter(|(_, e)| e.status == MockFetchStatus::Pending)
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        for id in ids {
+            self.fetch_cancel(id);
+        }
+    }
+
     pub fn set_pending(&self, pending: bool) {
         self.state.lock().unwrap().pending_mode = pending;
     }
@@ -103,6 +134,16 @@ impl MockCapabilityHost {
 
     pub fn active_fetches(&self) -> usize {
         self.state.lock().unwrap().entries.len()
+    }
+
+    /// Fetch ids passed to `CapabilityHost::fetch_cancel`, in call order.
+    pub fn cancelled_ids(&self) -> Vec<i32> {
+        self.state.lock().unwrap().cancelled.clone()
+    }
+
+    /// Count of `CapabilityHost::reset` calls.
+    pub fn reset_calls(&self) -> usize {
+        self.state.lock().unwrap().reset_calls
     }
 }
 
@@ -187,6 +228,7 @@ impl CapabilityHost for MockCapabilityHost {
 
     fn fetch_cancel(&self, id: i32) {
         let mut st = self.state.lock().unwrap();
+        st.cancelled.push(id);
         if let Some(entry) = st.entries.get_mut(&id) {
             if entry.status != MockFetchStatus::Cancelled {
                 entry.status = MockFetchStatus::Cancelled;
@@ -196,7 +238,9 @@ impl CapabilityHost for MockCapabilityHost {
     }
 
     fn reset(&self) {
-        self.state.lock().unwrap().entries.clear();
+        let mut st = self.state.lock().unwrap();
+        st.entries.clear();
+        st.reset_calls += 1;
     }
 }
 

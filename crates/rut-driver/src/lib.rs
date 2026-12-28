@@ -75,8 +75,9 @@ pub use package::Package;
 /// [`Pkg`] (+ [`PkgBuilder`]) and [`MissingDep`] (the recorded-miss
 /// record).
 pub use program::{Bundle, BundleBuilder, MissWhy, MissingDep, Pkg, PkgBuilder};
-/// Driver-side provider artifact records keyed by exact package `Spec`.
-pub use provider::{ProviderFileRecord, ProviderTarget};
+/// Driver-side provider artifact records keyed by exact package `Spec`,
+/// plus the rust host provider target record.
+pub use provider::{ProviderFileRecord, ProviderTarget, RustProviderTarget};
 /// The run chain's public face: [`Session`] (`Session::builder()` —
 /// the compose door), [`Compiled`] — the yield, [`RunError`]. The
 /// staged vocabulary ([`rut_compiler::StagedPkg`], the walk's rows) and

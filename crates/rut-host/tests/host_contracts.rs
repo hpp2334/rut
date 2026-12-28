@@ -74,21 +74,29 @@ fn host_opaque_nil_clone_and_stale_generation() {
 #[test]
 fn provider_policy_exact_api_defaults_and_refusals() {
     let mut policy = ProviderPolicy::new();
-    assert!(policy.wasi_granted("ink", 7, Capability::WasiStdio));
-    assert!(policy.wasi_granted("ink", 7, Capability::WasiProc));
+    // catalog v2 defaults: cli/clocks/random/http; filesystem/sockets denied
+    assert!(policy.wasi_granted("ink", 7, Capability::WasiCli));
     assert!(policy.wasi_granted("ink", 7, Capability::WasiClocks));
     assert!(policy.wasi_granted("ink", 7, Capability::WasiRandom));
-    assert!(!policy.wasi_granted("ink", 7, Capability::WasiFs));
+    assert!(policy.wasi_granted("ink", 7, Capability::WasiHttp));
+    assert!(!policy.wasi_granted("ink", 7, Capability::WasiFilesystem));
+    assert!(!policy.wasi_granted("ink", 7, Capability::WasiSockets));
     assert!(!policy.wasi_granted("ink", 7, Capability::BrowserConsole));
 
     // explicit grant exact key
     policy
-        .grant_wasi_capability("http", 9, Capability::WasiFs)
+        .grant_wasi_capability("http", 9, Capability::WasiFilesystem)
         .unwrap();
-    assert!(policy.wasi_granted("http", 9, Capability::WasiFs));
-    assert!(!policy.wasi_granted("http", 10, Capability::WasiFs));
+    assert!(policy.wasi_granted("http", 9, Capability::WasiFilesystem));
+    assert!(!policy.wasi_granted("http", 10, Capability::WasiFilesystem));
+    assert!(!policy.wasi_granted("http", 9, Capability::WasiSockets));
+    policy
+        .grant_wasi_capability("net", 13, Capability::WasiSockets)
+        .unwrap();
+    assert!(policy.wasi_granted("net", 13, Capability::WasiSockets));
+    assert!(!policy.wasi_granted("net", 14, Capability::WasiSockets));
 
-    // preopen implies wasi:fs for that exact key and is returned
+    // preopen implies wasi:filesystem for that exact key and is returned
     policy
         .preopen(
             "fs_pkg",
@@ -97,7 +105,8 @@ fn provider_policy_exact_api_defaults_and_refusals() {
             "/data".into(),
         )
         .unwrap();
-    assert!(policy.wasi_granted("fs_pkg", 11, Capability::WasiFs));
+    assert!(policy.wasi_granted("fs_pkg", 11, Capability::WasiFilesystem));
+    assert!(!policy.wasi_granted("fs_pkg", 11, Capability::WasiSockets));
     let pre = policy.preopens_for("fs_pkg", 11);
     assert_eq!(pre.len(), 1);
     assert_eq!(pre[0].1, "/data");
@@ -107,9 +116,9 @@ fn provider_policy_exact_api_defaults_and_refusals() {
         .grant_wasi_capability("ink", 7, Capability::BrowserConsole)
         .is_err());
     assert!(policy
-        .grant_wasi_capability("", 7, Capability::WasiStdio)
+        .grant_wasi_capability("", 7, Capability::WasiCli)
         .is_err());
-    assert!(policy.set_browser_grants(&[Capability::WasiStdio]).is_err());
+    assert!(policy.set_browser_grants(&[Capability::WasiCli]).is_err());
     assert!(policy
         .preopen("p", 1, std::path::PathBuf::from("/tmp/opencode"), "".into())
         .is_err());
@@ -133,6 +142,43 @@ fn provider_policy_exact_api_defaults_and_refusals() {
     assert!(!policy.browser_granted(Capability::BrowserFetch));
     policy.set_browser_grants(&[]).unwrap();
     assert!(!policy.browser_granted(Capability::BrowserConsole));
+}
+
+#[test]
+fn preview1_capabilities_and_targets_are_absent() {
+    use rut_abi::capabilities::Capability;
+    for old in ["wasi:stdio", "wasi:proc", "wasi:fs"] {
+        assert_eq!(Capability::from_name(old), None, "{old}");
+    }
+    for new in [
+        "wasi:cli",
+        "wasi:clocks",
+        "wasi:random",
+        "wasi:filesystem",
+        "wasi:sockets",
+        "wasi:http",
+    ] {
+        assert!(Capability::from_name(new).is_some(), "{new}");
+    }
+    assert_eq!(
+        rut_abi::provider::ProviderKind::Wasi.artifact_channel(),
+        "host/wasi/wasm32-wasip3"
+    );
+    assert_eq!(rut_abi::provider::WASI_TARGET, "wasm32-wasip3");
+    assert!(!rut_abi::provider::ProviderKind::Wasi.accepts_target("wasm32-wasip1"));
+    // the declared host seam types
+    assert_eq!(
+        rut_host::WakeSource::WasiComponent,
+        rut_host::WakeSource::WasiComponent
+    );
+    let outcome = rut_host::ProviderOutcome {
+        status: 0,
+        refs: vec![1],
+        payload: vec![2, 3],
+    };
+    assert_eq!(outcome.status, 0);
+    assert_eq!(outcome.refs, vec![1]);
+    assert_eq!(outcome.payload, vec![2, 3]);
 }
 
 #[test]
@@ -177,19 +223,23 @@ impl rut_host::ProviderInstance for HugeDescriptorInstance {
         &mut self,
         _row_hash: u64,
         _args: &[u8],
-    ) -> Result<rut_host::RawOutcome, rut_host::Trap> {
-        Ok(rut_host::RawOutcome::Missing)
+    ) -> Result<rut_host::ProviderOutcome, rut_host::Trap> {
+        Ok(rut_host::ProviderOutcome {
+            status: 1,
+            refs: Vec::new(),
+            payload: Vec::new(),
+        })
     }
     fn call_async(
         &mut self,
         _row_hash: u64,
         _args: &[u8],
         _fut_id: u32,
-    ) -> Result<rut_host::RawAsyncStart, rut_host::Trap> {
-        Ok(rut_host::RawAsyncStart::Registered)
+    ) -> Result<rut_host::ProviderAsyncStart, rut_host::Trap> {
+        Ok(rut_host::ProviderAsyncStart::Registered)
     }
-    fn poll_async(&mut self, _fut_id: u32) -> Result<rut_host::RawPollOutcome, rut_host::Trap> {
-        Ok(rut_host::RawPollOutcome::Pending)
+    fn poll_async(&mut self, _fut_id: u32) -> Result<rut_host::ProviderAsyncPoll, rut_host::Trap> {
+        Ok(rut_host::ProviderAsyncPoll::Pending)
     }
     fn cancel_async(&mut self, _fut_id: u32) -> Result<(), rut_host::Trap> {
         Ok(())
@@ -208,9 +258,6 @@ impl rut_host::ProviderInstance for HugeDescriptorInstance {
     fn reset(&mut self) -> Result<(), rut_host::Trap> {
         Ok(())
     }
-    fn result_free(&mut self, _ptr: u64) -> Result<(), rut_host::Trap> {
-        Ok(())
-    }
 }
 
 struct HugeDescriptorFactory;
@@ -222,6 +269,172 @@ impl rut_host::ProviderFactory for HugeDescriptorFactory {
     ) -> Result<Box<dyn rut_host::ProviderInstance>, rut_host::Trap> {
         Ok(Box::new(HugeDescriptorInstance))
     }
+}
+
+struct AsyncWasiInstance {
+    package_name: String,
+    row_hash: u64,
+    type_params: u32,
+    params: Vec<rut_host::Shape>,
+    ret: rut_host::Shape,
+    is_async: bool,
+}
+
+impl rut_host::ProviderInstance for AsyncWasiInstance {
+    fn call(
+        &mut self,
+        _row_hash: u64,
+        _args: &[u8],
+    ) -> Result<rut_host::ProviderOutcome, rut_host::Trap> {
+        Ok(rut_host::ProviderOutcome {
+            status: 1,
+            refs: Vec::new(),
+            payload: Vec::new(),
+        })
+    }
+    fn call_async(
+        &mut self,
+        _row_hash: u64,
+        _args: &[u8],
+        _fut_id: u32,
+    ) -> Result<rut_host::ProviderAsyncStart, rut_host::Trap> {
+        Ok(rut_host::ProviderAsyncStart::Registered)
+    }
+    fn poll_async(&mut self, _fut_id: u32) -> Result<rut_host::ProviderAsyncPoll, rut_host::Trap> {
+        Ok(rut_host::ProviderAsyncPoll::Pending)
+    }
+    fn cancel_async(&mut self, _fut_id: u32) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+    fn opaque_drop(&mut self, _local: u32) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+    fn describe(&mut self) -> Result<Vec<u8>, rut_host::Trap> {
+        let rows = [rut_abi::provider::DescriptorRow {
+            row_hash: self.row_hash,
+            type_params: self.type_params,
+            params: &self.params,
+            ret: self.ret,
+            is_async: self.is_async,
+        }];
+        let mut out = vec![0u8; 256];
+        let n = rut_abi::provider::encode_descriptor(&self.package_name, &rows, &mut out)
+            .expect("descriptor fits");
+        out.truncate(n);
+        Ok(out)
+    }
+    fn reset(&mut self) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+}
+
+struct AsyncWasiFactory {
+    package_name: String,
+    row_hash: u64,
+    params: Vec<rut_host::Shape>,
+    ret: rut_host::Shape,
+    is_async: bool,
+}
+
+impl rut_host::ProviderFactory for AsyncWasiFactory {
+    fn create(
+        &self,
+        _info: &rut_host::ProviderLoadInfo,
+    ) -> Result<Box<dyn rut_host::ProviderInstance>, rut_host::Trap> {
+        Ok(Box::new(AsyncWasiInstance {
+            package_name: self.package_name.clone(),
+            row_hash: self.row_hash,
+            type_params: 0,
+            params: self.params.clone(),
+            ret: self.ret,
+            is_async: self.is_async,
+        }))
+    }
+}
+
+#[test]
+fn wasi_component_target_serves_async_demands_and_refuses_preview1() {
+    let package_hash = 0x1234_5678_9abc_def1u64;
+    let artifact = vec![1u8, 2, 3];
+    let artifact_sha256 = rut_host::sha256(&artifact);
+    let ret = rut_host::Shape::elem(rut_abi::shape::TY_I32);
+    let row_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
+        package_name: "p",
+        module_path: "index.rut",
+        leaf: "f",
+        type_params: 0,
+        params: &[],
+        ret,
+        is_async: true,
+    });
+    let demand = rut_host::EngineDemand {
+        package_name: "p".into(),
+        package_hash,
+        module_path: "index.rut".into(),
+        leaf: "f".into(),
+        row_hash,
+        binding_id: rut_abi::provider::host_binding_id(package_hash, row_hash),
+        type_params: 0,
+        params: Vec::new(),
+        ret,
+        is_async: true,
+    };
+    let record = rut_host::ProviderRecord {
+        package_name: "p".into(),
+        package_hash,
+        kind: rut_abi::provider::ProviderKind::Wasi,
+        target: "wasm32-wasip3".into(),
+        artifact_path: "host/wasi/wasm32-wasip3/p.wasm".into(),
+        abi: 1,
+        imports: vec!["wasi:http".into()],
+        artifact_sha256,
+        artifact_bytes: artifact.clone(),
+    };
+    let input = rut_host::EngineInput {
+        module: Vec::new(),
+        static_end: rut_abi::layout::STATIC_BASE,
+        table_size: 2,
+        offers: Vec::new(),
+        demands: vec![demand],
+        providers: vec![record.clone()],
+        rust_declarations: Vec::new(),
+    };
+    let factory = std::sync::Arc::new(AsyncWasiFactory {
+        package_name: "p".into(),
+        row_hash,
+        params: Vec::new(),
+        ret,
+        is_async: true,
+    });
+    // A wasm32-wasip3 component provider may serve an async demand; default
+    // policy grants wasi:http.
+    rut_host::ProviderDriver::load_native(&input, ProviderPolicy::new(), factory.clone())
+        .expect("wasi component async demand is selected");
+
+    // Preview1 import names and target are refused at boot.
+    let mut old_import = input.clone();
+    old_import.providers[0].imports = vec!["wasi:stdio".into()];
+    let err =
+        rut_host::ProviderDriver::load_native(&old_import, ProviderPolicy::new(), factory.clone())
+            .err()
+            .expect("preview1 capability import refused");
+    assert!(
+        err.message.contains("unknown capability wasi:stdio"),
+        "{}",
+        err.message
+    );
+
+    let mut old_target = input;
+    old_target.providers[0].target = "wasm32-wasip1".into();
+    old_target.providers[0].artifact_path = "host/wasi/wasm32-wasip1/p.wasm".into();
+    let err = rut_host::ProviderDriver::load_native(&old_target, ProviderPolicy::new(), factory)
+        .err()
+        .expect("preview1 target refused");
+    assert!(
+        err.message.contains("not valid for kind wasi"),
+        "{}",
+        err.message
+    );
 }
 
 #[test]
@@ -268,6 +481,7 @@ fn provider_descriptor_row_count_is_checked_before_allocation() {
         offers: Vec::new(),
         demands: vec![demand],
         providers: vec![record],
+        rust_declarations: Vec::new(),
     };
     let mut policy = ProviderPolicy::new();
     policy

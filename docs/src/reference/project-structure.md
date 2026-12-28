@@ -8,10 +8,12 @@ edge names it (`import { .. } from "./name"` or `from "@/a/b"`), so the
 whole module set lives under `src/`, and only the package body does:
 the manifest and `rut.lock` stay at the package root. The shell is law, not
 convention — a `.rut` outside `src/` refuses at the pack door and in
-the source-zip grammar alike ([source packages and the source zip](source-zip.md)). A package with host rows also carries its
-**provider artifacts** under `host/<channel>/…` (declared in the
-manifest) and its provider source crate beside the package
-([providers](providers.md)). The manifest is what makes the directory
+the source-zip grammar alike ([source packages and the source zip](source-zip.md)). A package with host rows either declares external
+**provider artifacts** under `host/<channel>/…` in the manifest (with
+its provider source crate beside the package, [providers](providers.md))
+or declares the declaration-only `{ "kind": "rust", "abi": 1 }` row
+(in-process rows supplied by the embedding Rust binary; no artifact file
+or shipped crate, [host functions](host-fns.md)). The manifest is what makes the directory
 **the runnable unit**: `rut run <dir>` (or its packed source `.zip`) is
 the only run lane — a loose `.rut` file is not a program ([the rut CLI](cli.md)). This page is the manifest grammar, the resolution laws, and
 where everything lives in the repo.
@@ -37,18 +39,30 @@ where everything lives in the repo.
   }
 }
 
-// a package with host rows declares its package-local provider artifacts
+// a package with external host rows declares its package-local provider artifacts
 {
   "name": "myhost",
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "wasi", "target": "wasm32-wasip1",
-        "artifact": "host/wasi/wasm32-wasip1/myhost.wasi.wasm", "abi": 1,
-        "imports": ["wasi:stdio", "wasi:proc"] },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/myhost.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/myhost.web.wasm", "abi": 1,
         "imports": ["browser:console"] }
+    ]
+  }
+}
+
+// a package whose host rows the embedding Rust binary supplies in-process
+// (no artifact file/bytes; may coexist with web-wasm rows, never wasi/native)
+{
+  "name": "myhost",
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
     ]
   }
 }
@@ -65,7 +79,7 @@ The keys, all of them:
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only** ([dependency kinds](dependency-kinds.md)) |
 | `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100); nearest ancestor manifest of the formatted file |
 | `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` lets THIS pkg import the gated `reflect` namespace (`import { reflect } from "builtin"`) (default false; the declaration does not travel) |
-| `host` | `host.providers`: the package's declared provider artifacts. The only allowed key inside `host` is `providers`; each row is `{ kind: "wasi" \| "native" \| "web-wasm", target, artifact, abi: 1, imports?: [..] }` ([providers](providers.md)) |
+| `host` | `host.providers`: the package's provider declarations. The only allowed key inside `host` is `providers`; each external-artifact row is `{ kind: "wasi" \| "native" \| "web-wasm", target, artifact, abi: 1, imports?: [..] }` ([providers](providers.md)) — `wasi` target `wasm32-wasip3` (WASI 0.3 component, channel `host/wasi/wasm32-wasip3/…`), `web-wasm` target `wasm32-unknown-unknown`, `native` a canonical host triple; `imports` are catalog v2 names (wasi package groups / browser groups). The in-process Rust row is the exact closed shape `{ "kind": "rust", "abi": 1 }` with no `target`/`artifact`/`imports` ([host functions](host-fns.md)). `kind` is exactly those four; duplicate rust rows and rust + `wasi`/`native` coexistence refuse, while rust + `web-wasm` coexists (native Rust host + browser web-wasm host). A rust row adds no provider file to the tree or `Spec` (manifest bytes only) |
 
 The manifest carries no `format`/`format_version` keys at any lane —
 both are ordinary unknown keys and refuse loudly (`manifest: unknown
@@ -156,25 +170,39 @@ same tree: a root row sits in `src/index.rut`, and the rows of a
 sub-module sit in that file. Its module path under `src/` (`index.rut`,
 `net/index.rut`, `net/tls/index.rut`) is part of its `RowHash` and its
 compiled demand; the provider SDK row declaration spells the same
-`module = "…"` string. An async row is still one row (the demand carries
-`is_async: true` and the answer-only inner ret shape). Consumers reach
-the tree through the barrel's namespace row (`import { net } from
-"http"`, then `net::send(..)`). The implementing artifacts live under
-the package's `host/<channel>/…` channel directories declared in the
-manifest's `host.providers`; the provider source crate lives beside the
-package (`pkgs/<name>/host/` or any `<package-dir>/provider/`). The
-exact `Spec` includes the declared provider files' paths and bytes
-([providers](providers.md)).
+`module = "…"` string, and a `rut_host::rust::RustProvider` row spells
+the same `module_path`/`leaf` pair. An async row is still one row (the
+demand carries `is_async: true` and the answer-only inner ret shape).
+Consumers reach the tree through the barrel's namespace row (`import {
+net } from "http"`, then `net::send(..)`).
+
+An external provider row's implementing artifacts live under the
+package's `host/<channel>/…` channel directories declared in the
+manifest's `host.providers`; the `rut-provider` source crate lives
+beside the package (`pkgs/<name>/host/` or any
+`<package-dir>/provider/`), and the exact `Spec` includes the declared
+provider files' paths and bytes ([providers](providers.md)). A `kind:
+"rust"` row has no artifact path/file and no channel directory: it adds
+only its manifest bytes to the package identity, and its implementing
+Rust code lives in the embedding binary's `RustProvider` value (the
+fixture/example provider crate beside the package is build-time host
+code, never shipped in the source zip). `host/rust/` is not an artifact
+channel — any file there is refused as undeclared.
 
 ```
 my_pkg/
 ├── rut.jsonc           # { "name": "my_pkg", "host": { "providers": [...] } }
-├── provider/           # or host/ for pkgs/<name>; the rut-provider crate
+├── provider/           # external artifacts: or host/ for pkgs/<name>
 └── src/
     ├── index.rut         # the root: export * as net from "./net";  + a flat row
     ├── net/
     │   └── index.rut     # the tree's rows (module_path "net/index.rut")
-    └── host/…            # committed provider artifacts at channel paths
+    └── host/…            # external provider artifacts at channel paths
+
+my_rust_pkg/
+├── rut.jsonc           # { "name": "my_rust_pkg", "host": { "providers": [ { "kind": "rust", "abi": 1 } ] } }
+└── src/
+    └── index.rut         # host rows; RustProvider lives in the embedding binary
 ```
 
 ## The repo tree
@@ -189,25 +217,30 @@ repo/
 │   │                     #   Shape), non-executable ops/Nat/Intrinsic
 │   │                     #   vocabulary, linkage/const/disposal markers
 │   ├── rut-abi/          # the ONE wire/ABI home: Shape, packet, trap packet,
-│   │                     #   provider ABI/signatures/result-block, capability
-│   │                     #   catalog, runtime symbols/static data/thunks/
-│   │                     #   layout/feature allowlist, hash helpers
-│   ├── rut-wasmcheck/    # the ONE wasm module validator (features, start,
-│   │                     #   imports/exports, limits, thunks, static headers)
+│   │                     #   provider core ABI/signatures/result-block,
+│   │                     #   rut:provider WIT contract, capability catalog v2,
+│   │                     #   runtime symbols/static data/thunks/layout/
+│   │                     #   feature allowlist, hash helpers
+│   ├── rut-wasmcheck/    # the ONE wasm/component validator (features, start,
+│   │                     #   imports/exports, limits, thunks, static headers,
+│   │                     #   component providers)
 │   ├── rut-runtime/      # no_std runtime core + glue.wat + committed
 │   │                     #   artifacts/rut_runtime.wasm; feature `embed`
 │   ├── rut-provider/     # provider-author SDK (explicit imports/macros/
 │   │                     #   adapters, re-exporting rut-abi); no engine deps
 │   ├── rut-host/         # EngineInput, HostValue/HostOpaque/HostArgs/HostRet,
-│   │                     #   Trap, ProviderPolicy, ProviderDriver, host-future/
-│   │                     #   result tables, HostEngine trait, CapabilityHost,
-│   │                     #   output capture; wasm32-clean
+│   │                     #   HostShape, Trap, ProviderPolicy, ProviderDriver,
+│   │                     #   host-future/result tables, HostEngine trait,
+│   │                     #   CapabilityHost, output capture, and the
+│   │                     #   rut_host::rust in-process provider API;
+│   │                     #   wasm32-clean
 │   ├── rut-wasmi/        # the browser engine over wasmi (engine adapters,
 │   │                     #   provider instance adapter, task drive/traps/
 │   │                     #   reset/fuel/heap); native fixture tests too
 │   ├── rut-wasmtime/     # the native engine: wasmtime JIT + wasmtime-wasi
-│   │                     #   preview1, wasi/native provider loaders,
-│   │                     #   memfd/native extraction, wake vtable
+│   │                     #   p3 + wasmtime-wasi-http p3, WASI 0.3 component
+│   │                     #   provider adapter + host worker, native provider
+│   │                     #   loader, memfd/native extraction, wake vtable
 │   ├── rut-compiler/     # pure library: front end over rut-ast, typed IR,
 │   │                     #   templates, Linker, private wasm/ backend,
 │   │                     #   Emitted/OfferSig/HostDemandRow, Spec, Manifest
@@ -224,8 +257,10 @@ repo/
 │   └── rut-testkit/      # dev/test scaffolding: Scratch, package_zip,
 │                         #   fixture_package/fixture_policy, gate tests
 ├── pkgs/                 # user packages — <name>/rut/ source (+ host/ crate
-│                         #   and rut/host/<channel>/ artifacts when rows exist)
-├── examples/             # 00-todolist, 01-sort, 02-digest, 06-github-viewer-cli
+│                         #   and rut/host/<channel>/ artifacts when external
+│                         #   rows exist; kind:"rust" is declaration-only)
+├── examples/             # 00-todolist, 01-sort, 02-digest, 06-github-viewer-cli,
+│                         #   rust-embed-host (in-process kind:"rust" host rows)
 ├── demo/                 # the wasm playground (React + rspack over rut-wasm)
 ├── benches/              # cross-runtime benchmarks + probe
 └── integrations/         # editor configs; the vscode extension
@@ -235,7 +270,7 @@ Dependency arrows point one way: `rut-abi` has none (no_std, alloc-free);
 `rut-runtime` → `rut-abi`; `rut-provider` → `rut-abi`; `rut-wasmcheck` →
 `rut-abi` + `wasmparser`; `rut-host` → `rut-abi` (+ validation helpers);
 `rut-wasmi` → `wasmi` + `rut-abi`/`rut-host`/`rut-runtime(embed)`/
-`rut-wasmcheck`; `rut-wasmtime` → wasmtime/wasmtime-wasi + the same;
+`rut-wasmcheck`; `rut-wasmtime` → wasmtime/wasmtime-wasi/wasmtime-wasi-http + the same;
 `rut-compiler` → `rut-ast`/`rut-ir`/`rut-abi`/`rut-wasmcheck` (pure
 library — no wasm-bindgen/engine/host/runtime deps); `rut-driver` →
 `rut-compiler`/`rut-ast`/`rut-abi`/`rut-host`/`rut-ir` (pure, no fs/net);
@@ -256,21 +291,32 @@ deleted, and host→guest reentry no longer exists as a surface.
 Every row's source is `rut/`, an ordinary package directory (`rut.jsonc`
 naming itself — its `"version"` is the workspace's — plus `src/`), the
 one address `rut publish` packs. A row whose rut source declares `host
-function` rows declares its provider artifacts in `host.providers`
-(committed under `rut/host/<channel>/…`) and carries its provider
-source crate at `host/` (`rut-<name>`, built with `rut-provider`; any
-other package directory uses `<dir>/provider/`). `rut provider build`
-builds/copies/validates them; `rut provider build --check --workspace`
-is the CI gate. A pure-rut row (no host rows) is `rut/` alone: no
-artifacts, no crate — it is source, mounted through a manifest row like
-any package. The engine surface `builtin` is not a `pkgs/` row: its
-source tree lives at `crates/rut-driver/builtin/` (`rut.jsonc` + `src/`),
-embedded by the driver, never offered or published.
+function` rows and uses external artifacts declares them in
+`host.providers` (committed under `rut/host/<channel>/…`) and carries
+its provider source crate at `host/` (`rut-<name>`, built with
+`rut-provider`; any other package directory uses `<dir>/provider/`).
+`rut provider build` builds/copies/validates them;
+`rut provider build --check --workspace` is the CI gate. A package that
+declares `{ "kind": "rust", "abi": 1 }` is declaration-only: no artifact
+file or directory, no artifact bytes in `Spec`/zip, no provider crate
+shipped with it, and `rut provider build`/`--check` skips the rust row
+(clean no-op for a rust-only manifest; a mixed rust + `web-wasm` manifest
+builds/checks only the web-wasm row; `provider.lock.json` has no rust
+entries). The fixture
+`crates/rut-testkit/tests/data/provider-fixtures/rust-host` and example
+`examples/rust-embed-host` show the layout: a source package declaring
+`{ "kind": "rust", "abi": 1 }` with the Rust provider code in a
+companion crate built into the embedding binary. A
+pure-rut row (no host rows) is `rut/` alone: no artifacts, no crate — it
+is source, mounted through a manifest row like any package. The engine
+surface `builtin` is not a `pkgs/` row: its source tree lives at
+`crates/rut-driver/builtin/` (`rut.jsonc` + `src/`), embedded by the
+driver, never offered or published.
 
 | package | `rut/` half | implementation |
 |---|---|---|
-| `ink` | the logger rows + `Logger` wrapper struct | `pkgs/ink/host` provider crate → `wasi` (`wasi:stdio`+`proc`) + `web-wasm` (`browser:console`) artifacts |
-| `http` | the HTTP rows in `net/` + `stream/` + `HttpClient` face | `pkgs/http/host` provider crate → `native` (reqwest on the target triple) + `web-wasm` (`browser:fetch`) artifacts |
+| `ink` | the logger rows + `Logger` wrapper struct | `pkgs/ink/host` provider crate → `wasi` (`wasm32-wasip3` component; `wasi:cli`+`clocks`+`random`) + `web-wasm` (`browser:console`) artifacts |
+| `http` | the HTTP rows in `net/` + `stream/` + `HttpClient` face | `pkgs/http/host` provider crate → `wasi` (`wasm32-wasip3` component; `wasi:http`+`cli`+`clocks`+`random`) + `web-wasm` (`browser:fetch`) artifacts |
 | `flow` | the push pipeline (`Flow<E>`) | pure rut: source only |
 | `json` | the serde pkg over ambient `[T]`/`map<K, V>` | pure rut: source only |
 | `sse` | the event-stream pkg over `http` | pure rut: source only |

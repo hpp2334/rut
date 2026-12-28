@@ -7,10 +7,13 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_int, c_void};
 use std::sync::{Arc, Mutex};
 
-use rut_abi::packet::{ResultBlockHeader, MAX_PROVIDER_RESULT_BYTES, RESULT_BLOCK_HEADER_BYTES};
+use rut_abi::packet::{
+    encode_trap_packet, ProviderResultStatus, ResultBlockHeader, MAX_ENCODED_TRAP_PACKET_BYTES,
+    MAX_PROVIDER_RESULT_BYTES, RESULT_BLOCK_HEADER_BYTES,
+};
 use rut_abi::provider::{native_abi, ABI_VERSION};
 use rut_host::{
-    ProviderInstance, RawAsyncStart, RawBlock, RawOutcome, RawPollOutcome, Trap, TrapKind,
+    ProviderAsyncPoll, ProviderAsyncStart, ProviderInstance, ProviderOutcome, Trap, TrapKind,
     WakeSource,
 };
 
@@ -20,6 +23,35 @@ fn proto(msg: impl Into<String>) -> Trap {
 
 fn reset_err(msg: impl Into<String>) -> Trap {
     Trap::new(TrapKind::ProviderResetRequired, msg)
+}
+
+fn failed_outcome(msg: &str) -> ProviderOutcome {
+    let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
+    let (n, _) = encode_trap_packet(
+        TrapKind::ProviderProtocol.as_u32(),
+        0,
+        0,
+        msg.as_bytes(),
+        &[],
+        &mut buf,
+    )
+    .unwrap_or((0, false));
+    buf.truncate(n);
+    ProviderOutcome {
+        status: ProviderResultStatus::Failed as u32,
+        refs: Vec::new(),
+        payload: buf,
+    }
+}
+
+enum BlockRead {
+    Missing,
+    Malformed,
+    Value {
+        ptr: *mut u8,
+        status: u32,
+        payload: Vec<u8>,
+    },
 }
 
 unsafe impl Send for LoadedLibrary {}
@@ -281,32 +313,17 @@ impl NativeProviderInstance {
         Ok(())
     }
 
-    fn read_block(&self, ptr: *mut u8) -> RawBlock {
+    fn read_block(&self, ptr: *mut u8) -> BlockRead {
         if ptr.is_null() || !(ptr as usize).is_multiple_of(8) {
-            return RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            };
+            return BlockRead::Missing;
         }
         let hdr_bytes =
             unsafe { std::slice::from_raw_parts(ptr as *const u8, RESULT_BLOCK_HEADER_BYTES) };
         let Some(hdr) = ResultBlockHeader::decode(hdr_bytes) else {
-            return RawBlock {
-                ptr: ptr as usize as u64,
-                status: 0,
-                payload: Vec::new(),
-                malformed: true,
-            };
+            return BlockRead::Malformed;
         };
         if hdr.payload_len > MAX_PROVIDER_RESULT_BYTES as u64 {
-            return RawBlock {
-                ptr: ptr as usize as u64,
-                status: 0,
-                payload: Vec::new(),
-                malformed: true,
-            };
+            return BlockRead::Malformed;
         }
         let plen = hdr.payload_len as usize;
         let payload = if plen == 0 {
@@ -314,11 +331,43 @@ impl NativeProviderInstance {
         } else {
             unsafe { std::slice::from_raw_parts(ptr.add(RESULT_BLOCK_HEADER_BYTES), plen).to_vec() }
         };
-        RawBlock {
-            ptr: ptr as usize as u64,
+        BlockRead::Value {
+            ptr,
             status: hdr.status,
             payload,
-            malformed: false,
+        }
+    }
+
+    fn take_outcome(&mut self, ptr: *mut u8) -> Result<ProviderOutcome, Trap> {
+        match self.read_block(ptr) {
+            BlockRead::Missing => Ok(failed_outcome("provider returned missing result block")),
+            BlockRead::Malformed => Ok(failed_outcome("malformed provider result block header")),
+            BlockRead::Value {
+                ptr,
+                status,
+                payload,
+            } => {
+                self.result_free(ptr)?;
+                Ok(ProviderOutcome {
+                    status,
+                    refs: Vec::new(),
+                    payload,
+                })
+            }
+        }
+    }
+
+    fn result_free(&mut self, ptr: *mut u8) -> Result<(), Trap> {
+        if ptr.is_null() {
+            return Err(reset_err("native provider result_free null pointer"));
+        }
+        let rc = unsafe { (self.exports.result_free)(ptr) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(reset_err(format!(
+                "native provider result_free returned {rc}"
+            )))
         }
     }
 }
@@ -332,10 +381,10 @@ impl Drop for NativeProviderInstance {
 }
 
 impl ProviderInstance for NativeProviderInstance {
-    fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<RawOutcome, Trap> {
+    fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<ProviderOutcome, Trap> {
         let (args_ptr, args_len) = match self.alloc_write(args) {
             Ok(v) => v,
-            Err(msg) => return Ok(RawOutcome::ExportTrap(msg)),
+            Err(msg) => return Ok(failed_outcome(&msg)),
         };
         let mut out_block: *mut u8 = std::ptr::null_mut();
         let rc = unsafe {
@@ -352,14 +401,9 @@ impl ProviderInstance for NativeProviderInstance {
         };
         self.free_args(args_ptr, args_len)?;
         if rc != 0 {
-            return Ok(RawOutcome::Missing);
+            return Ok(failed_outcome("provider returned missing result block"));
         }
-        let block = self.read_block(out_block);
-        if block.ptr == 0 {
-            Ok(RawOutcome::Missing)
-        } else {
-            Ok(RawOutcome::Block(block))
-        }
+        self.take_outcome(out_block)
     }
 
     fn call_async(
@@ -367,10 +411,10 @@ impl ProviderInstance for NativeProviderInstance {
         row_hash: u64,
         args: &[u8],
         fut_id: u32,
-    ) -> Result<RawAsyncStart, Trap> {
+    ) -> Result<ProviderAsyncStart, Trap> {
         let (args_ptr, args_len) = match self.alloc_write(args) {
             Ok(v) => v,
-            Err(msg) => return Ok(RawAsyncStart::StartupFailed(msg)),
+            Err(msg) => return Ok(ProviderAsyncStart::StartupFailed(msg)),
         };
         let rc = unsafe {
             (self.exports.call_async)(
@@ -386,30 +430,23 @@ impl ProviderInstance for NativeProviderInstance {
         };
         self.free_args(args_ptr, args_len)?;
         if rc == 0 {
-            Ok(RawAsyncStart::Registered)
+            Ok(ProviderAsyncStart::Registered)
         } else {
-            Ok(RawAsyncStart::StartupFailed(format!(
+            Ok(ProviderAsyncStart::StartupFailed(format!(
                 "native provider call_async failed with status {rc}"
             )))
         }
     }
 
-    fn poll_async(&mut self, fut_id: u32) -> Result<RawPollOutcome, Trap> {
+    fn poll_async(&mut self, fut_id: u32) -> Result<ProviderAsyncPoll, Trap> {
         let mut out_block: *mut u8 = std::ptr::null_mut();
         let rc = unsafe { (self.exports.poll_async)(fut_id, &mut out_block) };
         match rc {
-            0 => Ok(RawPollOutcome::Pending),
-            1 => {
-                let block = self.read_block(out_block);
-                if block.ptr == 0 {
-                    Ok(RawPollOutcome::Missing)
-                } else {
-                    Ok(RawPollOutcome::Block(block))
-                }
-            }
-            other => Ok(RawPollOutcome::ExportTrap(format!(
+            0 => Ok(ProviderAsyncPoll::Pending),
+            1 => Ok(ProviderAsyncPoll::Ready(self.take_outcome(out_block)?)),
+            other => Ok(ProviderAsyncPoll::Ready(failed_outcome(&format!(
                 "native provider poll_async returned {other}"
-            ))),
+            )))),
         }
     }
 
@@ -441,17 +478,21 @@ impl ProviderInstance for NativeProviderInstance {
         if rc != 0 {
             return Err(proto(format!("native provider describe returned {rc}")));
         }
-        let block = self.read_block(out_block);
-        if block.ptr == 0 || block.malformed {
+        let BlockRead::Value {
+            ptr,
+            status,
+            payload,
+        } = self.read_block(out_block)
+        else {
             return Err(proto(
                 "native provider describe returned malformed/missing block",
             ));
-        }
-        if block.status != 0 {
+        };
+        if status != 0 {
             return Err(proto("native provider describe block status is not OK"));
         }
-        self.result_free(block.ptr)?;
-        Ok(block.payload)
+        self.result_free(ptr)?;
+        Ok(payload)
     }
 
     fn reset(&mut self) -> Result<(), Trap> {
@@ -462,20 +503,6 @@ impl ProviderInstance for NativeProviderInstance {
             Ok(())
         } else {
             Err(reset_err(format!("native provider reset returned {rc}")))
-        }
-    }
-
-    fn result_free(&mut self, ptr: u64) -> Result<(), Trap> {
-        if ptr == 0 {
-            return Err(reset_err("native provider result_free null pointer"));
-        }
-        let rc = unsafe { (self.exports.result_free)(ptr as usize as *mut u8) };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(reset_err(format!(
-                "native provider result_free returned {rc}"
-            )))
         }
     }
 

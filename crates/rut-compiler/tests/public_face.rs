@@ -484,6 +484,52 @@ fn root_public_face_is_exact() {
     );
 }
 
+/// The provider-kind vocabulary has ONE typed home (`rut-abi::provider`):
+/// the compiler re-exports the one `ProviderKind` enum and declares no
+/// second kind/parser of its own; the retired static Rust-host injection
+/// doors never return to the compiler face.
+#[test]
+fn provider_kind_has_one_home_and_no_static_host_rails() {
+    let mut hits = Vec::new();
+    for file in src_files() {
+        let text = std::fs::read_to_string(&file).expect("read src file");
+        let code = code_only(&text);
+        for banned in [
+            "HostPkg",
+            "HostRegistry",
+            "with_hosts",
+            "pkg_fn!",
+            "enum ProviderKind",
+        ] {
+            if let Some(at) = code.find(banned) {
+                hits.push(format!(
+                    "{}:{}: `{banned}`",
+                    file.display(),
+                    line_of(&code, at)
+                ));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "the compiler defines no second provider kind and keeps no old static \
+         host injection rail:\n{}",
+        hits.join("\n")
+    );
+    let manifest = code_only(
+        &std::fs::read_to_string(src_root().join("manifest.rs")).expect("read manifest.rs"),
+    );
+    assert!(
+        manifest.contains("pub use rut_abi::provider::ProviderKind;"),
+        "the compiler manifest module re-exports the one `rut-abi` ProviderKind"
+    );
+    let lib = code_only(&std::fs::read_to_string(src_root().join("lib.rs")).expect("read lib.rs"));
+    assert!(
+        root_pub_use_identifiers(&lib).contains("ProviderKind"),
+        "the compiler root face re-exports the one ProviderKind"
+    );
+}
+
 /// The module vocabulary spells `Module` in full: no type declared under
 /// `src/` is named `Mod…`. Foreign spellings (`Op::ModI`, `ItemRef::ModDecl`)
 /// are uses, not declarations, and never trip this.

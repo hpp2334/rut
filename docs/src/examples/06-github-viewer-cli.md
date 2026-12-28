@@ -9,9 +9,11 @@ local package closure, compile it to one guest module + metadata,
 convert to `EngineInput`, allowlist the declared native providers,
 build the wasmtime engine, launch the brain, ride the driving loop to
 idle, exit with the brain's i32 (`0` ok, `1` runtime error, `2` usage).
-This is the worked example for the `http` package's native provider —
-`HttpClient`, builder-style construction, and async-only send with
-true streaming — and for an example-local native provider (`rgh_host`).
+This is the worked example for the `http` package — `HttpClient`,
+builder-style construction, and async-only send with true streaming,
+implemented by its portable WASI 0.3 component (`wasi:http`) on the
+native engine — and for an example-local trusted-native provider
+(`rgh_host`).
 
 ## Run it
 
@@ -56,7 +58,7 @@ offer function boot(args: str) -> nil {
 The embedder then rides the engine's driving loop — the host names
 only its waiting policy, `Wait::Block`: the engine drains ready tasks,
 advances the clock to timers, and waits only on real wake sources while
-the native `http` provider's worker threads settle host futures, and the
+the component `http` provider's host worker settles host futures, and the
 process's one-way `exit` row fires mid-drive ([the embedder's driving
 contract](../reference/embedding.md#the-embedders-driving-contract)).
 `src/main.rs` is:
@@ -233,16 +235,18 @@ pub fn load_project() -> Result<rut_driver::Bundle, String> {
 provider target (`x86_64-unknown-linux-gnu`), whose crate lives under
 `rgh_host/provider/` and whose committed artifact lives under
 `rgh_host/host/native/x86_64-unknown-linux-gnu/`. `http` and `ink` ship
-their own declared `native`/`wasi`/`web-wasm` artifacts. The embedder
-writes no host closures: `ProviderPolicy::allow_native` allowlists every
-declared native target by exact `(package, Spec hash, sha256)`, and
-`Session::compile` / `Engine::builder` validate the provider descriptors
+their own declared `wasi` 0.3 component (`host/wasi/wasm32-wasip3/…`) and
+`web-wasm` artifacts. The embedder writes no host closures:
+`ProviderPolicy::allow_native` allowlists every declared native target by
+exact `(package, Spec hash, sha256)`, while `http`'s WASI component runs
+under the default `wasi:http` grant with no allowlist entry; and
+`Session::compile` / `Engine::builder` validate the provider contracts
 against the compiled demands before the first row runs
 ([providers](../reference/providers.md)). Because `rgh_host` is
 example-local, `rut run` cannot host `rgh` itself (its native provider
 would be denied by default unless allowlisted with
 `--allow-native-provider`), while ordinary `http` programs run under
-`rut run --allow-native-provider http`.
+plain `rut run` (the portable component needs no native allowlist).
 
 ## Takeaways
 

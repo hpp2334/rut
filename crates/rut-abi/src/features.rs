@@ -3,7 +3,8 @@
 //! Runtime, guest and provider wasm modules all use the same portable
 //! feature set: MVP + mutable-globals + sign-ext + bulk-memory +
 //! multi-value. Reference types, nontrapping float-to-int, SIMD, threads,
-//! GC, exceptions, tail calls, extended const and memory64 are refused.
+//! atomics, GC, exceptions, tail calls, extended const and memory64 are
+//! refused.
 
 /// The allowed optional wasm features (in canonical order).
 pub const ALLOWED_FEATURES: &[&str] =
@@ -28,7 +29,7 @@ pub const FORBIDDEN_FEATURES: &[&str] = &[
 /// Exact `-C target-feature=...` string pinned for every wasm artifact
 /// build (runtime core, guest modules and wasm providers).
 pub const WASM_TARGET_FEATURES: &str =
-    "+bulk-memory,+mutable-globals,+sign-ext,+multivalue,-reference-types,-nontrapping-fptoint,-simd128,-relaxed-simd,-tail-call,-extended-const";
+    "+bulk-memory,+mutable-globals,+sign-ext,+multivalue,-reference-types,-nontrapping-fptoint,-simd128,-relaxed-simd,-tail-call,-extended-const,-atomics,-relaxed-atomics";
 
 /// The common rustc flags for all portable wasm modules.
 pub const COMMON_RUSTC_FLAGS: &[&str] = &[

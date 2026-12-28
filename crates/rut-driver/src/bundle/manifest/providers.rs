@@ -1,10 +1,14 @@
-//! The `host.providers` grammar: package-local provider artifact rows.
-//! Strict keys, exact channel placement, catalog-v1 capability names and
-//! kind/target validation — completed when the owning package's files are
-//! staged (a source tree, directory walk, or provider-build discovery).
+//! The `host.providers` grammar: package-local provider rows — artifact
+//! declarations (`wasi`/`native`/`web-wasm`) and the in-process Rust host
+//! declaration (`rust`). Strict keys, exact channel placement, catalog-v2
+//! capability names and kind/target validation — completed when the owning
+//! package's files are staged (a source tree, directory walk, or
+//! provider-build discovery).
 
 use rut_abi::capabilities::Capability;
-use rut_abi::provider::ProviderKind;
+use rut_abi::provider::{
+    ProviderKind, RUST_PROVIDER_ABI, RUST_PROVIDER_ROW_KEYS, WASI_TARGET, WEB_WASM_TARGET,
+};
 use serde_json::Value;
 
 use super::expect::expect_field_string;
@@ -39,10 +43,10 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
         let path = format!("host.providers[{idx}]");
         let obj = expect_object(&path, row)?;
         let mut kind: Option<ProviderKind> = None;
-        let mut target: Option<String> = None;
-        let mut artifact: Option<String> = None;
+        let mut target: Option<&Value> = None;
+        let mut artifact: Option<&Value> = None;
         let mut abi: Option<u32> = None;
-        let mut imports: Vec<String> = Vec::new();
+        let mut imports_value: Option<&Value> = None;
         for (key, v) in obj {
             if key.starts_with('_') {
                 return Err(underscore_refused(&path, key));
@@ -52,17 +56,13 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
                     let text = expect_field_string(&path, key, v)?;
                     let parsed = ProviderKind::from_name(&text).ok_or_else(|| {
                         ManifestError::new(format!(
-                            "{path}: kind must be \"wasi\", \"native\", or \"web-wasm\", found '{text}'"
+                            "{path}: kind must be \"wasi\", \"native\", \"web-wasm\", or \"rust\", found '{text}'"
                         ))
                     })?;
                     kind = Some(parsed);
                 }
-                "target" => {
-                    target = Some(expect_field_string(&path, key, v)?);
-                }
-                "artifact" => {
-                    artifact = Some(expect_field_string(&path, key, v)?);
-                }
+                "target" => target = Some(v),
+                "artifact" => artifact = Some(v),
                 "abi" => {
                     let Some(n) = v.as_u64() else {
                         return Err(ManifestError::new(format!(
@@ -77,33 +77,7 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
                     }
                     abi = Some(1);
                 }
-                "imports" => {
-                    let Some(arr) = v.as_array() else {
-                        return Err(ManifestError::new(format!(
-                            "{path}: imports must be an array of capability names, found {}",
-                            raw(v)
-                        )));
-                    };
-                    for (i, item) in arr.iter().enumerate() {
-                        let Some(name) = item.as_str() else {
-                            return Err(ManifestError::new(format!(
-                                "{path}.imports[{i}]: expected a string, found {}",
-                                raw(item)
-                            )));
-                        };
-                        if Capability::from_name(name).is_none() {
-                            return Err(ManifestError::new(format!(
-                                "{path}.imports[{i}]: unknown capability '{name}' (catalog v1)"
-                            )));
-                        }
-                        if imports.iter().any(|existing| existing == name) {
-                            return Err(ManifestError::new(format!(
-                                "{path}.imports[{i}]: duplicate capability '{name}'"
-                            )));
-                        }
-                        imports.push(name.to_string());
-                    }
-                }
+                "imports" => imports_value = Some(v),
                 other => {
                     return Err(ManifestError::new(format!("{path}: unknown key '{other}'")));
                 }
@@ -111,19 +85,57 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
         }
         let kind =
             kind.ok_or_else(|| ManifestError::new(format!("{path}: missing required key 'kind'")))?;
-        let target = target
-            .ok_or_else(|| ManifestError::new(format!("{path}: missing required key 'target'")))?;
-        let artifact = artifact.ok_or_else(|| {
-            ManifestError::new(format!("{path}: missing required key 'artifact'"))
-        })?;
+        if kind == ProviderKind::Rust {
+            // exact closed shape: { "kind": "rust", "abi": 1 } — any other
+            // key is refused shape-blind, whatever its value
+            if let Some(field) = obj
+                .keys()
+                .find(|field| !RUST_PROVIDER_ROW_KEYS.contains(&field.as_str()))
+            {
+                return Err(ManifestError::new(format!(
+                    "{path}: a rust provider row has the exact shape {{\"kind\":\"rust\",\"abi\":1}} — '{field}' is not allowed"
+                )));
+            }
+            let _abi = abi
+                .ok_or_else(|| ManifestError::new(format!("{path}: missing required key 'abi'")))?;
+            if out.providers.iter().any(|p| p.kind == ProviderKind::Rust) {
+                return Err(ManifestError::new(
+                    "host.providers: duplicate row for kind 'rust'",
+                ));
+            }
+            reject_rust_mix(out, &path, kind)?;
+            out.providers.push(ProviderDecl::rust());
+            continue;
+        }
+        let target = match target {
+            Some(v) => expect_field_string(&path, "target", v)?,
+            None => {
+                return Err(ManifestError::new(format!(
+                    "{path}: missing required key 'target'"
+                )))
+            }
+        };
+        let artifact = match artifact {
+            Some(v) => expect_field_string(&path, "artifact", v)?,
+            None => {
+                return Err(ManifestError::new(format!(
+                    "{path}: missing required key 'artifact'"
+                )))
+            }
+        };
         let _abi =
             abi.ok_or_else(|| ManifestError::new(format!("{path}: missing required key 'abi'")))?;
-        // exact kind/target law; no wasip2/3 conflation or typos
+        let imports = match imports_value {
+            Some(v) => parse_imports(&path, v)?,
+            None => Vec::new(),
+        };
+        // exact kind/target law; no wasip1 (preview1) old target or typos
         if !kind.accepts_target(&target) {
             let expected = match kind {
-                ProviderKind::Wasi => "wasm32-wasip1",
-                ProviderKind::WebWasm => "wasm32-unknown-unknown",
+                ProviderKind::Wasi => WASI_TARGET,
+                ProviderKind::WebWasm => WEB_WASM_TARGET,
                 ProviderKind::Native => "a canonical rustc target triple",
+                ProviderKind::Rust => unreachable!("rust rows returned above"),
             };
             return Err(ManifestError::new(format!(
                 "{path}: target '{target}' is not accepted for kind '{}' — expected {expected}",
@@ -131,27 +143,7 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
             )));
         }
         // capability family matches the provider kind; native declares none
-        for name in &imports {
-            let cap = Capability::from_name(name).expect("validated above");
-            let ok = match kind {
-                ProviderKind::Wasi => cap.is_wasi(),
-                ProviderKind::WebWasm => cap.is_browser(),
-                ProviderKind::Native => false,
-            };
-            if !ok {
-                let what = match kind {
-                    ProviderKind::Native => "native providers must not declare imports",
-                    ProviderKind::Wasi => "a wasi provider declares wasi capabilities only",
-                    ProviderKind::WebWasm => {
-                        "a web-wasm provider declares browser capabilities only"
-                    }
-                };
-                return Err(ManifestError::new(format!(
-                    "{path}: capability '{name}' is not valid for kind '{}' — {what}",
-                    kind.name()
-                )));
-            }
-        }
+        validate_decl_imports(kind, &imports, &path).map_err(ManifestError::new)?;
         // canonical package-relative channel placement
         validate_provider_artifact_path(kind, &target, &artifact).map_err(|why| {
             ManifestError::new(format!(
@@ -168,6 +160,7 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
                 kind.name()
             )));
         }
+        reject_rust_mix(out, &path, kind)?;
         out.providers.push(ProviderDecl {
             kind,
             target,
@@ -175,6 +168,100 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
             abi: 1,
             imports,
         });
+    }
+    Ok(())
+}
+
+fn parse_imports(path: &str, value: &Value) -> Result<Vec<String>, ManifestError> {
+    let Some(arr) = value.as_array() else {
+        return Err(ManifestError::new(format!(
+            "{path}: imports must be an array of capability names, found {}",
+            raw(value)
+        )));
+    };
+    let mut imports = Vec::new();
+    for (i, item) in arr.iter().enumerate() {
+        let Some(name) = item.as_str() else {
+            return Err(ManifestError::new(format!(
+                "{path}.imports[{i}]: expected a string, found {}",
+                raw(item)
+            )));
+        };
+        if Capability::from_name(name).is_none() {
+            return Err(ManifestError::new(format!(
+                "{path}.imports[{i}]: unknown capability '{name}' (catalog v2)"
+            )));
+        }
+        if imports.iter().any(|existing| existing == name) {
+            return Err(ManifestError::new(format!(
+                "{path}.imports[{i}]: duplicate capability '{name}'"
+            )));
+        }
+        imports.push(name.to_string());
+    }
+    Ok(imports)
+}
+
+/// Refuse a capability name outside its provider kind's catalog family:
+/// `wasi` rows declare catalog-v2 WASI package groups only, `web-wasm`
+/// rows browser groups only, and `native`/`rust` rows no imports.
+fn validate_decl_imports(kind: ProviderKind, imports: &[String], path: &str) -> Result<(), String> {
+    for name in imports {
+        let cap = Capability::from_name(name)
+            .ok_or_else(|| format!("{path}: unknown capability '{name}' (catalog v2)"))?;
+        let ok = match kind {
+            ProviderKind::Wasi => cap.is_wasi(),
+            ProviderKind::WebWasm => cap.is_browser(),
+            ProviderKind::Native => false,
+            ProviderKind::Rust => false,
+        };
+        if !ok {
+            let what = match kind {
+                ProviderKind::Native => "native providers must not declare imports",
+                ProviderKind::Wasi => "a wasi provider declares wasi capabilities only",
+                ProviderKind::WebWasm => "a web-wasm provider declares browser capabilities only",
+                ProviderKind::Rust => "a rust provider declares no imports",
+            };
+            return Err(format!(
+                "{path}: capability '{name}' is not valid for kind '{}' — {what}",
+                kind.name()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A `rust` row may coexist with `web-wasm` rows (native in-process host +
+/// browser artifact host) but never with `wasi`/`native` artifacts: native
+/// selection would be ambiguous. The refusal names both rows.
+fn reject_rust_mix(
+    out: &HostProviders,
+    path: &str,
+    kind: ProviderKind,
+) -> Result<(), ManifestError> {
+    let conflicts = |other: ProviderKind| {
+        matches!(
+            (kind, other),
+            (
+                ProviderKind::Rust,
+                ProviderKind::Wasi | ProviderKind::Native
+            ) | (
+                ProviderKind::Wasi | ProviderKind::Native,
+                ProviderKind::Rust
+            )
+        )
+    };
+    if let Some((j, prev)) = out
+        .providers
+        .iter()
+        .enumerate()
+        .find(|(_, p)| conflicts(p.kind))
+    {
+        return Err(ManifestError::new(format!(
+            "{path}: kind '{}' cannot coexist with host.providers[{j}] kind '{}' in the same package manifest — a rust in-process host row may coexist with web-wasm rows only",
+            kind.name(),
+            prev.kind.name()
+        )));
     }
     Ok(())
 }
@@ -188,9 +275,9 @@ pub(crate) fn validate_provider_artifact_path(
     artifact: &str,
 ) -> Result<(), String> {
     let channel = match kind {
-        ProviderKind::Wasi => "host/wasi/wasm32-wasip1".to_string(),
-        ProviderKind::WebWasm => "host/web-wasm".to_string(),
+        ProviderKind::Wasi | ProviderKind::WebWasm => kind.artifact_channel().to_string(),
         ProviderKind::Native => format!("host/native/{target}"),
+        ProviderKind::Rust => return Err("kind 'rust' carries no artifact path".into()),
     };
     if artifact.starts_with('/') || artifact.contains('\\') {
         return Err("must be a package-relative path with `/` separators".into());
@@ -220,6 +307,38 @@ pub(crate) fn validate_provider_files(
 ) -> Result<(), String> {
     let mut seen = vec![false; files.len()];
     for (i, decl) in declared.iter().enumerate() {
+        if decl.kind == ProviderKind::Rust {
+            if decl.abi != RUST_PROVIDER_ABI {
+                return Err(format!(
+                    "package `{package}`: rust provider row abi {} (want {RUST_PROVIDER_ABI})",
+                    decl.abi
+                ));
+            }
+            if !decl.target.is_empty() || !decl.artifact.is_empty() || !decl.imports.is_empty() {
+                return Err(format!(
+                    "package `{package}`: rust provider row host.providers[{i}] has the exact shape {{\"kind\":\"rust\",\"abi\":1}} — no target, artifact, or imports"
+                ));
+            }
+            if declared[..i]
+                .iter()
+                .any(|prev| prev.kind == ProviderKind::Rust)
+            {
+                return Err(format!(
+                    "package `{package}`: duplicate row for kind 'rust'"
+                ));
+            }
+            if let Some(j) = declared
+                .iter()
+                .position(|p| matches!(p.kind, ProviderKind::Wasi | ProviderKind::Native))
+            {
+                return Err(format!(
+                    "package `{package}`: provider row host.providers[{i}] kind 'rust' cannot coexist with host.providers[{j}] kind '{}' — a rust in-process host row may coexist with web-wasm rows only",
+                    declared[j].kind.name()
+                ));
+            }
+            // rust is a declaration, not an artifact: no provider file record
+            continue;
+        }
         if !decl.kind.accepts_target(&decl.target) {
             return Err(format!(
                 "package `{package}`: provider artifact '{}' target '{}' is not accepted for kind '{}'",
@@ -234,6 +353,11 @@ pub(crate) fn validate_provider_files(
                 decl.artifact
             )
         })?;
+        validate_decl_imports(
+            decl.kind,
+            &decl.imports,
+            &format!("package `{package}`: host.providers[{i}]"),
+        )?;
         if decl.abi != 1 {
             return Err(format!(
                 "package `{package}`: provider artifact '{}' abi {} (want 1)",
@@ -274,7 +398,10 @@ pub(crate) fn validate_provider_files(
     }
     for (i, (path, _)) in files.iter().enumerate() {
         if !seen[i] {
-            if declared.iter().any(|d| d.artifact == *path) {
+            if declared
+                .iter()
+                .any(|d| d.kind != ProviderKind::Rust && d.artifact == *path)
+            {
                 continue;
             }
             return Err(format!(
@@ -288,9 +415,13 @@ pub(crate) fn validate_provider_files(
 /// The channel directories a package's provider artifacts may live under;
 /// any undeclared file beneath one is a source-tree violation.
 pub(crate) fn is_provider_channel_path(rel: &str) -> bool {
-    rel.starts_with("host/wasi/wasm32-wasip1/")
+    rel.starts_with(&format!("{}/", ProviderKind::Wasi.artifact_channel()))
+        // The retired preview1 channel is still recognized as a channel so
+        // any file left there is refused as undeclared, never packed inert.
+        || rel.starts_with("host/wasi/wasm32-wasip1/")
         || rel.starts_with("host/web-wasm/")
         || rel.starts_with("host/native/")
+        || rel.starts_with("host/rust/")
 }
 
 /// Collect and validate the provider files for one package tree staged as
@@ -307,10 +438,14 @@ pub(crate) fn provider_files_from_entries(
         .host
         .providers
         .iter()
+        .filter(|d| d.kind != ProviderKind::Rust)
         .map(|d| d.artifact.as_str())
         .collect();
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for decl in &manifest.host.providers {
+        if decl.kind == ProviderKind::Rust {
+            continue;
+        }
         let key = format!("{prefix}{}", decl.artifact);
         let bytes = entries
             .iter()

@@ -3,7 +3,7 @@ name = "rut-http"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "the http package's provider crate — native reqwest and web-wasm browser:fetch implementations of the http host rows"
+description = "the http package's provider crate — WASI 0.3 wasi:http and web-wasm browser:fetch implementations of the http host rows"
 
 [lib]
 name = "rut_http"
@@ -14,13 +14,8 @@ crate-type = ["cdylib", "rlib"]
 rut-provider = { path = "../../../crates/rut-provider" }
 rut-abi = { path = "../../../crates/rut-abi" }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-reqwest = { version = "0.12", default-features = false, features = [
-    "blocking",
-    "rustls-tls",
-    "gzip",
-    "brotli",
-] }
+[target.'cfg(all(target_os = "wasi", target_env = "p3"))'.dependencies]
+wasip3 = { version = "=0.9.0", features = ["async-spawn"] }
 
 [lints]
 workspace = true

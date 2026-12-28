@@ -15,23 +15,26 @@ mod input;
 mod opaque;
 mod policy;
 mod provider;
+pub mod rust;
 mod sha256;
 mod value;
 
 pub use capability::{CapabilityHost, DenyAllCapabilityHost, OutputCapture};
 pub use engine::{GuestMemory, GuestRuntime, HostCore, HostEngine, HostError, TrapSignals};
 pub use input::{
-    host_target_triple, ClockMode, DriveOutcome, EngineDemand, EngineInput, EngineOffer, Limits,
-    ProviderRecord, Wait,
+    host_target_triple, rust_declaration_from_record, ClockMode, DriveOutcome, EngineDemand,
+    EngineInput, EngineOffer, Limits, ProviderRecord, RustProviderDecl, Wait,
 };
 pub use policy::ProviderPolicy;
 pub use provider::{
-    ProviderDriver, ProviderFactory, ProviderInstance, ProviderLoadInfo, RawAsyncStart, RawBlock,
-    RawOutcome, RawPollOutcome, WakeSource,
+    ProviderAsyncPoll, ProviderAsyncStart, ProviderDriver, ProviderFactory, ProviderInstance,
+    ProviderLoadInfo, ProviderOutcome, RustProviderRegistration, WakeSource,
 };
 pub use rut_abi::packet::TrapKind;
 pub use rut_abi::shape::Shape;
-pub use value::{FuelError, HostArgs, HostOpaque, HostRet, HostValue, PolicyError, Trap};
+pub use value::{
+    FuelError, HostArgs, HostOpaque, HostRet, HostShape, HostValue, PolicyError, Trap,
+};
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     sha256::sha256(bytes)

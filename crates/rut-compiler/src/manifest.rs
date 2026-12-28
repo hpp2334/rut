@@ -44,7 +44,11 @@ use std::collections::BTreeMap;
 
 pub use rut_abi::provider::ProviderKind;
 
-/// One manifest-declared provider artifact row (`host.providers[]`).
+/// One manifest-declared provider row (`host.providers[]`). Artifact rows
+/// (`wasi`/`native`/`web-wasm`) carry `target`/`artifact`/`imports`; the
+/// in-process Rust host row (`kind: "rust"`) has the exact closed shape
+/// `{ "kind": "rust", "abi": 1 }` and leaves `target`/`artifact`/`imports`
+/// empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderDecl {
     pub kind: ProviderKind,
@@ -52,6 +56,20 @@ pub struct ProviderDecl {
     pub artifact: String,
     pub abi: u32,
     pub imports: Vec<String>,
+}
+
+impl ProviderDecl {
+    /// The canonical in-process Rust host declaration
+    /// `{ "kind": "rust", "abi": 1 }` — no artifact, target, or imports.
+    pub fn rust() -> ProviderDecl {
+        ProviderDecl {
+            kind: ProviderKind::Rust,
+            target: String::new(),
+            artifact: String::new(),
+            abi: rut_abi::provider::RUST_PROVIDER_ABI,
+            imports: Vec::new(),
+        }
+    }
 }
 
 impl Default for ProviderDecl {

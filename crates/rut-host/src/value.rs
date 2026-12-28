@@ -4,6 +4,11 @@
 use std::fmt;
 use std::sync::Arc;
 
+use rut_abi::shape::{
+    Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
+    TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+};
+
 use crate::opaque::OpaqueOwner;
 use crate::TrapKind;
 
@@ -42,13 +47,32 @@ pub struct HostOpaque {
 }
 
 impl HostOpaque {
-    /// A null opaque placeholder (`opaque(nil)`).
+    /// Mint an in-process Rust payload into the one shared opaque table behind
+    /// the same allocation sequence/generation as provider-local handles.
+    pub fn new<T: Send + Sync + 'static>(value: T) -> HostOpaque {
+        let table = crate::opaque::shared_opaque_table();
+        let payload: Arc<dyn std::any::Any + Send + Sync> = Arc::new(value);
+        let (generation, handle) = {
+            let mut t = table.lock().unwrap();
+            let generation = t.generation;
+            let handle = t.mint_payload(payload);
+            (generation, handle)
+        };
+        HostOpaque {
+            handle,
+            generation,
+            owner: Arc::new(OpaqueOwner { table }),
+        }
+    }
+
+    /// A null opaque placeholder (`opaque(nil)`), owned by the one shared
+    /// opaque table.
     pub fn nil() -> HostOpaque {
         HostOpaque {
             handle: 0,
             generation: 0,
             owner: Arc::new(OpaqueOwner {
-                table: Arc::new(std::sync::Mutex::new(crate::opaque::OpaqueTable::new())),
+                table: crate::opaque::shared_opaque_table(),
             }),
         }
     }
@@ -56,6 +80,20 @@ impl HostOpaque {
     /// True when this token is the null opaque placeholder.
     pub fn is_nil(&self) -> bool {
         self.handle == 0
+    }
+
+    /// Read the in-process Rust payload, preserving its concrete type.
+    pub fn downcast<T: Send + Sync + 'static>(&self) -> Result<Arc<T>, Trap> {
+        let payload = {
+            let table = self.owner.table.lock().unwrap();
+            table.payload(self.generation, self.handle)?
+        };
+        payload.downcast::<T>().map_err(|_| {
+            Trap::new(
+                TrapKind::Invalid,
+                format!("host opaque payload is not {}", std::any::type_name::<T>()),
+            )
+        })
     }
 
     /// The current global opaque handle; stale tokens after reset return an
@@ -182,25 +220,138 @@ impl fmt::Display for FuelError {
 
 impl std::error::Error for FuelError {}
 
-/// Typed arguments for `HostEngine::call_offer`.
-pub trait HostArgs {
+/// Typed arguments for `HostEngine::call_offer` and Rust provider handlers.
+pub trait HostArgs: Sized {
     fn into_host_values(self) -> Result<Vec<HostValue>, Trap>;
+
+    /// Decode a row's argument values into this handler argument type.
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap>;
+
+    #[doc(hidden)]
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap>;
 }
 
-/// Typed result of `HostEngine::call_offer`.
+/// Typed result of `HostEngine::call_offer` and Rust provider handlers.
 pub trait HostRet: Sized {
     fn from_host_value(v: HostValue) -> Result<Self, Trap>;
+
+    /// Encode this Rust result into its crossing host value.
+    fn into_host_value(self) -> Result<HostValue, Trap>;
 }
+
+/// Canonical crossing shape for a Rust host value type.
+pub trait HostShape {
+    /// Shape of one crossing value of this Rust type.
+    fn host_shape() -> Shape;
+
+    /// Row-parameter shapes contributed by a handler arguments type: a tuple
+    /// contributes one shape per element, `()` contributes none, and every
+    /// other type contributes its single value shape.
+    fn host_param_shapes() -> Vec<Shape> {
+        vec![Self::host_shape()]
+    }
+}
+
+/// Crossing-element (and tuple-of-elements) marker usable inside `Option<T>`:
+/// `?T` is one level deep and never options `nil` or a tuple containing `?`.
+#[doc(hidden)]
+pub trait HostOptInner: HostShape {}
 
 fn bad_value(msg: &str) -> Trap {
     Trap::new(TrapKind::Invalid, msg)
 }
+
+fn single_arg(values: Vec<HostValue>) -> Result<HostValue, Trap> {
+    let mut it = values.into_iter();
+    let v = it
+        .next()
+        .ok_or_else(|| bad_value("missing host argument value"))?;
+    if it.next().is_some() {
+        return Err(bad_value("too many host argument values"));
+    }
+    Ok(v)
+}
+
+macro_rules! host_shape_elem {
+    ($t:ty, $ty:ident) => {
+        impl HostShape for $t {
+            fn host_shape() -> Shape {
+                Shape::elem($ty)
+            }
+        }
+        impl HostOptInner for $t {}
+    };
+}
+
+host_shape_elem!(bool, TY_BOOL);
+host_shape_elem!(i8, TY_I8);
+host_shape_elem!(i16, TY_I16);
+host_shape_elem!(i32, TY_I32);
+host_shape_elem!(i64, TY_I64);
+host_shape_elem!(u8, TY_U8);
+host_shape_elem!(u16, TY_U16);
+host_shape_elem!(u32, TY_U32);
+host_shape_elem!(u64, TY_U64);
+host_shape_elem!(f32, TY_F32);
+host_shape_elem!(f64, TY_F64);
+host_shape_elem!(String, TY_STR);
+host_shape_elem!(&str, TY_STR);
+host_shape_elem!(Vec<u8>, TY_BYTES);
+host_shape_elem!(HostOpaque, TY_OPAQUE);
+
+impl HostShape for () {
+    fn host_shape() -> Shape {
+        Shape::elem(TY_NIL)
+    }
+
+    fn host_param_shapes() -> Vec<Shape> {
+        Vec::new()
+    }
+}
+
+impl<T: HostOptInner> HostShape for Option<T> {
+    fn host_shape() -> Shape {
+        Shape::opt(T::host_shape())
+    }
+}
+
+macro_rules! host_shape_tuple {
+    ($($name:ident),+) => {
+        impl<$($name: HostShape),+> HostShape for ($($name,)+) {
+            fn host_shape() -> Shape {
+                Shape::tuple(&[$($name::host_shape()),+])
+            }
+
+            fn host_param_shapes() -> Vec<Shape> {
+                vec![$($name::host_shape()),+]
+            }
+        }
+        impl<$($name: HostOptInner),+> HostOptInner for ($($name,)+) {}
+    };
+}
+
+host_shape_tuple!(A);
+host_shape_tuple!(A, B);
+host_shape_tuple!(A, B, C);
+host_shape_tuple!(A, B, C, D);
+host_shape_tuple!(A, B, C, D, E);
+host_shape_tuple!(A, B, C, D, E, F);
+host_shape_tuple!(A, B, C, D, E, F, G);
+host_shape_tuple!(A, B, C, D, E, F, G, H);
 
 macro_rules! host_args_scalar {
     ($t:ty, $variant:ident) => {
         impl HostArgs for $t {
             fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
                 Ok(vec![HostValue::$variant(self)])
+            }
+
+            fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+                Self::from_host_arg_value(single_arg(values)?)
+            }
+
+            fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+                <$t as HostRet>::from_host_value(v)
             }
         }
     };
@@ -217,16 +368,28 @@ host_args_scalar!(u32, U32);
 host_args_scalar!(u64, U64);
 host_args_scalar!(f32, F32);
 host_args_scalar!(f64, F64);
+host_args_scalar!(String, Str);
+host_args_scalar!(Vec<u8>, Bytes);
+host_args_scalar!(HostOpaque, Opaque);
 
 impl HostArgs for () {
     fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
         Ok(Vec::new())
     }
-}
 
-impl HostArgs for String {
-    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
-        Ok(vec![HostValue::Str(self)])
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        if values.is_empty() {
+            Ok(())
+        } else {
+            Err(bad_value("expected no host arguments"))
+        }
+    }
+
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+        match v {
+            HostValue::Nil => Ok(()),
+            _ => Err(bad_value("expected nil argument")),
+        }
     }
 }
 
@@ -234,11 +397,18 @@ impl HostArgs for &str {
     fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
         Ok(vec![HostValue::Str(self.to_owned())])
     }
-}
 
-impl HostArgs for Vec<u8> {
-    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
-        Ok(vec![HostValue::Bytes(self)])
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        let _ = single_arg(values)?;
+        Err(bad_value(
+            "cannot decode an owned str argument into &str; use String",
+        ))
+    }
+
+    fn from_host_arg_value(_v: HostValue) -> Result<Self, Trap> {
+        Err(bad_value(
+            "cannot decode an owned str argument into &str; use String",
+        ))
     }
 }
 
@@ -246,17 +416,27 @@ impl HostArgs for Vec<HostValue> {
     fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
         Ok(self)
     }
-}
 
-impl HostArgs for HostOpaque {
-    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
-        Ok(vec![HostValue::Opaque(self)])
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        Ok(values)
+    }
+
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+        Ok(vec![v])
     }
 }
 
 impl HostArgs for HostValue {
     fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
         Ok(vec![self])
+    }
+
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        single_arg(values)
+    }
+
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+        Ok(v)
     }
 }
 
@@ -273,6 +453,18 @@ impl<T: HostArgs> HostArgs for Option<T> {
             }
         }
     }
+
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        Self::from_host_arg_value(single_arg(values)?)
+    }
+
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+        match v {
+            HostValue::Option(None) | HostValue::Nil => Ok(None),
+            HostValue::Option(Some(inner)) => Ok(Some(T::from_host_arg_value(*inner)?)),
+            _ => Err(bad_value("expected option argument")),
+        }
+    }
 }
 
 macro_rules! host_args_tuple {
@@ -286,6 +478,48 @@ macro_rules! host_args_tuple {
                     out.extend($name.into_host_values()?);
                 )+
                 Ok(out)
+            }
+
+            fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+                let mut it = values.into_iter();
+                #[allow(non_snake_case)]
+                let ($($name,)+) = (
+                    $(
+                        {
+                            let value = it
+                                .next()
+                                .ok_or_else(|| bad_value("missing host argument value"))?;
+                            <$name as HostArgs>::from_host_arg_value(value)?
+                        },
+                    )+
+                );
+                if it.next().is_some() {
+                    return Err(bad_value("too many host argument values"));
+                }
+                Ok(($($name,)+))
+            }
+
+            fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+                let items = match v {
+                    HostValue::Tuple(items) | HostValue::Array(items) => items,
+                    _ => return Err(bad_value("expected tuple argument")),
+                };
+                let mut it = items.into_iter();
+                #[allow(non_snake_case)]
+                let ($($name,)+) = (
+                    $(
+                        {
+                            let item = it
+                                .next()
+                                .ok_or_else(|| bad_value("tuple argument arity mismatch"))?;
+                            <$name as HostArgs>::from_host_arg_value(item)?
+                        },
+                    )+
+                );
+                if it.next().is_some() {
+                    return Err(bad_value("tuple argument arity mismatch"));
+                }
+                Ok(($($name,)+))
             }
         }
     };
@@ -306,6 +540,10 @@ impl HostRet for HostValue {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         Ok(v)
     }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(self)
+    }
 }
 
 impl HostRet for () {
@@ -315,6 +553,10 @@ impl HostRet for () {
             _ => Err(bad_value("expected nil result")),
         }
     }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::Nil)
+    }
 }
 
 impl HostRet for bool {
@@ -323,6 +565,10 @@ impl HostRet for bool {
             HostValue::Bool(b) => Ok(b),
             _ => Err(bad_value("expected bool result")),
         }
+    }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::Bool(self))
     }
 }
 
@@ -341,7 +587,7 @@ fn ret_int(v: HostValue) -> Result<i128, Trap> {
 }
 
 macro_rules! host_ret_signed {
-    ($t:ty, $lo:expr, $hi:expr) => {
+    ($t:ty, $variant:ident, $lo:expr, $hi:expr) => {
         impl HostRet for $t {
             fn from_host_value(v: HostValue) -> Result<Self, Trap> {
                 let x = ret_int(v)?;
@@ -350,12 +596,16 @@ macro_rules! host_ret_signed {
                 }
                 Ok(x as $t)
             }
+
+            fn into_host_value(self) -> Result<HostValue, Trap> {
+                Ok(HostValue::$variant(self))
+            }
         }
     };
 }
 
 macro_rules! host_ret_unsigned {
-    ($t:ty, $hi:expr) => {
+    ($t:ty, $variant:ident, $hi:expr) => {
         impl HostRet for $t {
             fn from_host_value(v: HostValue) -> Result<Self, Trap> {
                 let x = ret_int(v)?;
@@ -364,18 +614,22 @@ macro_rules! host_ret_unsigned {
                 }
                 Ok(x as $t)
             }
+
+            fn into_host_value(self) -> Result<HostValue, Trap> {
+                Ok(HostValue::$variant(self))
+            }
         }
     };
 }
 
-host_ret_signed!(i8, i8::MIN as i128, i8::MAX as i128);
-host_ret_signed!(i16, i16::MIN as i128, i16::MAX as i128);
-host_ret_signed!(i32, i32::MIN as i128, i32::MAX as i128);
-host_ret_signed!(i64, i64::MIN as i128, i64::MAX as i128);
-host_ret_unsigned!(u8, u8::MAX as i128);
-host_ret_unsigned!(u16, u16::MAX as i128);
-host_ret_unsigned!(u32, u32::MAX as i128);
-host_ret_unsigned!(u64, u64::MAX as i128);
+host_ret_signed!(i8, I8, i8::MIN as i128, i8::MAX as i128);
+host_ret_signed!(i16, I16, i16::MIN as i128, i16::MAX as i128);
+host_ret_signed!(i32, I32, i32::MIN as i128, i32::MAX as i128);
+host_ret_signed!(i64, I64, i64::MIN as i128, i64::MAX as i128);
+host_ret_unsigned!(u8, U8, u8::MAX as i128);
+host_ret_unsigned!(u16, U16, u16::MAX as i128);
+host_ret_unsigned!(u32, U32, u32::MAX as i128);
+host_ret_unsigned!(u64, U64, u64::MAX as i128);
 
 impl HostRet for f32 {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
@@ -384,6 +638,10 @@ impl HostRet for f32 {
             HostValue::F64(x) => Ok(x as f32),
             _ => Err(bad_value("expected float result")),
         }
+    }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::F32(self))
     }
 }
 
@@ -395,6 +653,10 @@ impl HostRet for f64 {
             _ => Err(bad_value("expected float result")),
         }
     }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::F64(self))
+    }
 }
 
 impl HostRet for String {
@@ -403,6 +665,10 @@ impl HostRet for String {
             HostValue::Str(s) => Ok(s),
             _ => Err(bad_value("expected str result")),
         }
+    }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::Str(self))
     }
 }
 
@@ -413,6 +679,10 @@ impl HostRet for Vec<u8> {
             _ => Err(bad_value("expected bytes result")),
         }
     }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::Bytes(self))
+    }
 }
 
 impl HostRet for HostOpaque {
@@ -421,6 +691,10 @@ impl HostRet for HostOpaque {
             HostValue::Opaque(o) => Ok(o),
             _ => Err(bad_value("expected opaque result")),
         }
+    }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::Opaque(self))
     }
 }
 
@@ -431,6 +705,10 @@ impl HostRet for Vec<HostValue> {
             _ => Err(bad_value("expected array result")),
         }
     }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        Ok(HostValue::Array(self))
+    }
 }
 
 impl<T: HostRet> HostRet for Option<T> {
@@ -439,6 +717,13 @@ impl<T: HostRet> HostRet for Option<T> {
             HostValue::Option(None) | HostValue::Nil => Ok(None),
             HostValue::Option(Some(inner)) => Ok(Some(T::from_host_value(*inner)?)),
             _ => Err(bad_value("expected option result")),
+        }
+    }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        match self {
+            None => Ok(HostValue::Option(None)),
+            Some(v) => Ok(HostValue::Option(Some(Box::new(v.into_host_value()?)))),
         }
     }
 }
@@ -465,6 +750,16 @@ macro_rules! host_ret_tuple {
                     }
                     _ => Err(bad_value("expected tuple result")),
                 }
+            }
+
+            fn into_host_value(self) -> Result<HostValue, Trap> {
+                #[allow(non_snake_case)]
+                let ($($name,)+) = self;
+                let mut items = Vec::new();
+                $(
+                    items.push($name.into_host_value()?);
+                )+
+                Ok(HostValue::Tuple(items))
             }
         }
     };

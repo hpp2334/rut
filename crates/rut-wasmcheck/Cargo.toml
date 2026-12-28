@@ -12,8 +12,14 @@ path = "src/lib.rs"
 [dependencies]
 rut-abi = { path = "../rut-abi" }
 wasmparser = { workspace = true }
+# Component-model async function types need the 0.263 parser; the core/runtime
+# lane stays on the workspace-pinned 0.240. 0.263 is already in the lock
+# through wasmtime 51.
+wasmparser_component = { package = "wasmparser", version = "=0.263.0" }
 
 [dev-dependencies]
+# Inline component fixtures for the component provider validator.
+wasm-encoder = { version = "=0.263.0", default-features = false, features = ["std", "component-model"] }
 wat = { workspace = true }
 
 [lints]

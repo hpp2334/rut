@@ -703,3 +703,170 @@ fn source_zip_parse_refuses_missing_and_undeclared_provider_entries() {
         "{msg}"
     );
 }
+
+// ---- host.providers kind "rust": declaration-only pack/identity ----------
+
+const RUST_PROVIDER_MANIFEST: &str = r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
+    ]
+  }
+}"#;
+
+#[test]
+fn rust_provider_row_packs_and_roundtrips_without_any_artifact_file() {
+    let root = scratch("rust-provider-pack");
+    let dir = provider_pkg(&root, "pkg", RUST_PROVIDER_MANIFEST);
+    let bytes = pack_zip(&dir, &empty()).expect("rust provider package packs");
+    let names = names_of(&bytes);
+    assert_eq!(
+        names,
+        vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
+        "a rust provider row adds no provider file to the source zip: {names:?}"
+    );
+    let bundle = rut_driver::Bundle::parse(&bytes).expect("packed rust source loads");
+    let pkg = bundle.pkgs().first().expect("root pkg");
+    assert_eq!(pkg.manifest().host.providers.len(), 1);
+    assert_eq!(
+        pkg.manifest().host.providers[0].kind,
+        rut_driver::ProviderKind::Rust
+    );
+    assert_eq!(pkg.manifest().host.providers[0].abi, 1);
+    assert!(pkg.manifest().host.providers[0].artifact.is_empty());
+    assert!(pkg.manifest().host.providers[0].target.is_empty());
+    assert!(pkg.manifest().host.providers[0].imports.is_empty());
+    assert!(
+        pkg.providers().is_empty(),
+        "no provider artifact records ride a rust declaration"
+    );
+    let from_dir = load_path(&dir, &empty()).expect("directory rust package loads");
+    assert_eq!(from_dir.root_spec(), bundle.root_spec());
+}
+
+#[test]
+fn rust_provider_declaration_changes_the_spec_and_source_zip_but_pure_rut_keeps_its_fp() {
+    let root = scratch("rust-provider-identity");
+    let plain = provider_pkg(&root, "plain", r#"{"name": "pkg"}"#);
+    let rust = provider_pkg(&root, "rust", RUST_PROVIDER_MANIFEST);
+    let plain_zip = pack_zip(&plain, &empty()).expect("plain pack");
+    let rust_zip = pack_zip(&rust, &empty()).expect("rust pack");
+    assert_ne!(
+        plain_zip, rust_zip,
+        "the rust row bytes ride the manifest and move the source zip"
+    );
+    let plain_loaded = rut_driver::Bundle::parse(&plain_zip).expect("plain parse");
+    let rust_loaded = rut_driver::Bundle::parse(&rust_zip).expect("rust parse");
+    assert_ne!(
+        plain_loaded.root_spec(),
+        rust_loaded.root_spec(),
+        "the manifest rust row changes the package Spec without any provider file"
+    );
+    // pure-rut identity stays pkg_fp (manifest + src only): no provider set added
+    let manifest = br#"{"name": "pkg"}"#;
+    let src = [(
+        "src/index.rut".to_string(),
+        b"export host function f() -> i32;\n".to_vec(),
+    )];
+    let expected = Spec::of("pkg", rut_driver::bundle::pkg_fp(manifest, &src)).expect("pkg spec");
+    assert_eq!(plain_loaded.root_spec(), Some(&expected));
+}
+
+#[test]
+fn pack_refuses_an_extra_rust_artifact_file_and_archive_extra_rust_entry() {
+    let root = scratch("rust-provider-extra");
+    let dir = provider_pkg(&root, "pkg", RUST_PROVIDER_MANIFEST);
+    std::fs::create_dir_all(dir.join("host/rust")).unwrap();
+    std::fs::write(dir.join("host/rust/extra.wasm"), b"x").unwrap();
+    let err = pack_zip(&dir, &empty()).expect_err("extra rust artifact refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("undeclared provider file 'host/rust/extra.wasm'"),
+        "{msg}"
+    );
+
+    let zip = rut_driver::bundle::write_srczip(&[
+        (
+            "rut.jsonc".to_string(),
+            RUST_PROVIDER_MANIFEST.as_bytes().to_vec(),
+        ),
+        (
+            "src/index.rut".to_string(),
+            b"export host function f() -> i32;\n".to_vec(),
+        ),
+        ("host/rust/extra.wasm".to_string(), b"extra".to_vec()),
+    ])
+    .expect("zip writes");
+    let err = rut_driver::Bundle::parse(&zip).expect_err("extra rust entry refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("undeclared provider file 'host/rust/extra.wasm'"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn wasi_p3_provider_artifact_packs_and_preview1_is_refused() {
+    let root = scratch("provider-wasi-p3");
+    let dir = provider_pkg(
+        &root,
+        "pkg",
+        r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:http"] }
+    ]
+  }
+}"#,
+    );
+    write(&dir, "host/wasi/wasm32-wasip3/p.wasi.wasm", "wasip3-bytes");
+    let bytes = pack_zip(&dir, &empty()).expect("wasi p3 package packs");
+    let bundle = rut_driver::Bundle::parse(&bytes).expect("wasi p3 package loads");
+    let pkg = bundle.pkgs().first().expect("root pkg");
+    assert_eq!(pkg.providers().len(), 1);
+    assert_eq!(
+        pkg.providers()[0].path,
+        "host/wasi/wasm32-wasip3/p.wasi.wasm"
+    );
+    assert_eq!(pkg.providers()[0].bytes, b"wasip3-bytes");
+
+    // a preview1 manifest row is refused at parse
+    let preview1 = scratch("provider-preview1");
+    let dir = provider_pkg(
+        &preview1,
+        "pkg",
+        r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip1",
+        "artifact": "host/wasi/wasm32-wasip1/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli"] }
+    ]
+  }
+}"#,
+    );
+    write(&dir, "host/wasi/wasm32-wasip1/p.wasi.wasm", "old");
+    let err = pack_zip(&dir, &empty()).expect_err("preview1 manifest refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("target 'wasm32-wasip1' is not accepted for kind 'wasi'")
+            && msg.contains("expected wasm32-wasip3"),
+        "{msg}"
+    );
+
+    // a stray file left in the retired preview1 channel also refuses
+    let stray = scratch("provider-preview1-stray");
+    let dir = provider_pkg(&stray, "pkg", r#"{"name": "pkg"}"#);
+    write(&dir, "host/wasi/wasm32-wasip1/stray.wasm", "old");
+    let err = pack_zip(&dir, &empty()).expect_err("preview1 channel stray refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("undeclared provider file 'host/wasi/wasm32-wasip1/stray.wasm'"),
+        "{msg}"
+    );
+}

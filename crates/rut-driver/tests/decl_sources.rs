@@ -195,11 +195,12 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
 }
 
 /// The real package roots, shim-packed: the manifests ride
-/// byte-for-byte, and the root module rides under `src/`. `ink` and
-/// `flow` are ordinary single-file source pkgs (`ink`'s own module
-/// declares the `export host function` rows; `flow` declares none — the pairs
-/// merged, there is no `*_host` pkg). `flow` is a single-file pure
-/// package with no path dep, so the root shim copies it whole.
+/// byte-for-byte, and the root module rides under `src/`. `flow` is an
+/// ordinary single-file pure source package (`flow` declares no host
+/// rows — the pairs merged, there is no `*_host` pkg) with no path dep,
+/// so the root shim copies it whole. A wasi-first host package (the
+/// `kind:"wasi"` target `wasm32-wasip3` channel) packs and loads back
+/// with its declared provider artifacts.
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -226,44 +227,83 @@ fn shim_pkg_root(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
 
 #[test]
 fn the_real_package_roots_pack_and_load() {
-    // `flow` is the single-file pure package (no path dep, no host
-    // row) — only the host-row packages mount
-    for (name, has_host_rows) in [("ink", true), ("flow", false)] {
-        let (_base, dir) = shim_pkg_root("pkg", name);
-        let bytes =
-            pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack pkgs/{name}/rut: {e}"));
-        let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
-        let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
-        if has_host_rows {
-            assert_eq!(
-                names,
-                vec![
-                    "rut.jsonc".to_string(),
-                    "host/wasi/wasm32-wasip1/ink.wasi.wasm".to_string(),
-                    "host/web-wasm/ink.web.wasm".to_string(),
-                    "src/index.rut".to_string(),
-                ],
-                "pkgs/{name}/rut: manifest + src + declared provider artifacts: {names:?}"
-            );
-        } else {
-            assert_eq!(
-                names,
-                vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
-                "pkgs/{name}/rut: the root module rides under src/: {names:?}"
-            );
-        }
-        let session = rut_driver::Bundle::parse(&bytes)
-            .unwrap_or_else(|e| panic!("load pkgs/{name}/rut: {e}"));
-        assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
-        let has_decl = session
-            .pkgs()
-            .iter()
-            .any(|p| p.src().contains("host function"));
-        assert_eq!(
-            has_decl, has_host_rows,
-            "pkgs/{name}/rut: the host-row mount answers the package's own rows"
-        );
-    }
+    let name = "flow";
+    let (_base, dir) = shim_pkg_root("pkg", name);
+    let bytes = pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack pkgs/{name}/rut: {e}"));
+    let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
+    let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(
+        names,
+        vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
+        "pkgs/{name}/rut: the root module rides under src/: {names:?}"
+    );
+    let session =
+        rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load pkgs/{name}/rut: {e}"));
+    assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
+    let has_decl = session
+        .pkgs()
+        .iter()
+        .any(|p| p.src().contains("host function"));
+    assert!(
+        !has_decl,
+        "pkgs/{name}/rut: a pure package declares no host rows"
+    );
+}
+
+#[test]
+fn wasi_p3_host_package_packs_and_loads_back() {
+    let root = scratch("wasi-p3-pkg");
+    let dir = root.join("ink");
+    write(
+        &dir,
+        "rut.jsonc",
+        r#"{
+  "name": "ink",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/ink.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random"] },
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/ink.web.wasm", "abi": 1,
+        "imports": ["browser:console"] }
+    ]
+  }
+}"#,
+    );
+    write(
+        &dir,
+        "src/index.rut",
+        "export host function log(line: str);\n",
+    );
+    write(
+        &dir,
+        "host/wasi/wasm32-wasip3/ink.wasi.wasm",
+        "wasi-p3-component",
+    );
+    write(&dir, "host/web-wasm/ink.web.wasm", "web-wasm-bytes");
+    let bytes = pack_zip(&dir, &empty()).expect("pack wasi p3 host package");
+    let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
+    let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "rut.jsonc".to_string(),
+            "host/wasi/wasm32-wasip3/ink.wasi.wasm".to_string(),
+            "host/web-wasm/ink.web.wasm".to_string(),
+            "src/index.rut".to_string(),
+        ]
+    );
+    let session = rut_driver::Bundle::parse(&bytes).expect("load wasi p3 host package");
+    let pkg = pkg_named(&session, "ink");
+    assert_eq!(pkg.manifest().host.providers.len(), 2);
+    assert_eq!(pkg.manifest().host.providers[0].target, "wasm32-wasip3");
+    assert_eq!(
+        pkg.manifest().host.providers[0].imports,
+        vec!["wasi:cli", "wasi:clocks", "wasi:random"]
+    );
+    assert_eq!(pkg.providers().len(), 2);
+    assert!(pkg.src().contains("export host function log"));
 }
 
 #[test]

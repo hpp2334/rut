@@ -1,0 +1,15 @@
+package rut:provider@1.0.0;
+
+interface api {
+  record outcome {
+    status: u8,
+    refs: list<u32>,
+    payload: list<u8>,
+  }
+
+  describe: func() -> result<list<u8>, string>;
+  call: func(row-hash: u64, args: list<u8>) -> outcome;
+  call-async: async func(token: u32, row-hash: u64, args: list<u8>) -> outcome;
+  cancel: func(token: u32) -> result<_, string>;
+  opaque-drop: func(local: u32) -> result<_, string>;
+}

@@ -3,9 +3,14 @@
 The `rut` binary is the toolchain's command-line face. It is also a
 **full native host**: running a program walks its directory, compiles
 the whole closure to structured core wasm, selects/binds manifest-
-declared providers under policy, boots the native wasmtime engine, and
-drives the async loop — the same contract an embedded host implements
-([embedding and native modules](embedding.md)).
+declared external provider artifacts under policy, boots the native
+wasmtime engine, and drives the async loop — the same contract an
+embedded host implements ([embedding and native modules](embedding.md)).
+The CLI has no Rust host-provider registration door: a program whose
+demands are covered only by a `{ "kind": "rust", "abi": 1 }` package
+fails at boot with the missing-registration error naming the package,
+`Spec`, and row count; run it from a Rust embedder registering
+`rust_provider`/`rust_provider_for` ([host functions](host-fns.md)).
 
 It is the **temporary-run** lane: running package directories and their
 packed source zips, `fmt`, `dump`, `pack`, `new`, `install`, `publish`,
@@ -66,16 +71,23 @@ Flags and defaults:
 |---|---|
 | `--offer <function>` | name the `offer function` to run. Without the flag: exactly one `offer function` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `offer function` — nothing to run (declare one: `offer function main() { .. }`)`. A named function that is not an offer function is a loud error |
 | `--fuel N` | cap the checkpoint budget for the top-level invocation/session. Fuel is opt-in: without the flag the run is uncapped (`0`); a missing or unparsable value is exit 2. A positive count is **checkpoint units** (compiler-inserted function-entry/loop ticks plus runtime loop checkpoints), not an op count; exhaustion is a terminal `OutOfFuel` trap + ordered reset |
-| `--allow-native-provider <package>` | allowlist one package's declared `native` provider target; repeatable, one package per occurrence. Resolves the exact `(package, Spec hash, artifact sha256)` from the compiled bundle and adds a `ProviderPolicy::allow_native` entry. Packages with no declared native target refuse; `wasi` providers need no flag (default grants cover manifest-declared stdio/proc/clocks/random) |
+| `--allow-native-provider <package>` | allowlist one package's declared `native` provider target; repeatable, one package per occurrence. Resolves the exact `(package, Spec hash, artifact sha256)` from the compiled bundle and adds a `ProviderPolicy::allow_native` entry. Packages with no declared native target refuse; `wasi` 0.3 component providers need no flag (default grants cover `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http`; `wasi:filesystem` needs an embedder preopen/grant and `wasi:sockets` an explicit grant — the CLI exposes no grant flags) |
 | heap limit | fixed at 64 MiB, charged at every runtime allocation; exceeding it is a terminal `OutOfMemory` reset |
 | interrupts | no interrupt lane and no interrupt knob: a runaway program is bounded by the opt-in fuel budget, never preempted |
 
-Providers bound by `run`: the program's own manifest-declared provider
-artifacts. `ink`'s `wasi` logger and `http`'s `native` transport are
-part of the packages' zips; `http`'s native target needs
-`--allow-native-provider http` (the CLI does not auto-allow native
-providers — default-deny policy). The program's own sources come from
-its manifest.
+Providers bound by `run`: the program's own manifest-declared external
+provider artifacts. `ink`'s `wasi` component logger and `http`'s `wasi`
+component transport (`wasi:http`) are part of the packages' zips and run
+under the default component grants — no native allowlist is needed for
+either; `--allow-native-provider <package>` is only for a package that
+declares a trusted-host `native` target (the CLI does not auto-allow
+native providers — default-deny policy). A `kind: "rust"` manifest declaration
+has no artifact and no CLI registration flag: `rut run` fails boot with
+the missing-registration error (`missing rust provider registration for
+package ... spec ... (row count ...)`) and directs the program to a Rust
+embedder with `rust_provider`/`rust_provider_for`
+([embedding and native modules](embedding.md)). The program's own
+sources come from its manifest.
 
 Execution: the **designated offer function** is called once with no
 arguments; an offer function that declares parameters or a non-`nil`
@@ -291,11 +303,14 @@ rut pack plugins/server -o /tmp/server.zip    # pick the output
 
 Packs a module directory into **one deterministic artifact** — same
 input, same bytes — the **source zip**: `rut.jsonc` at the zip root, the
-module tree under `src/`, the package's declared provider artifacts
-under `host/<channel>/…` (for packages with host rows), and every dep
-embedded as its own source tree under `deps/<name>@<fp16>/`
-([source packages and the source zip](source-zip.md)). The artifact is
-always source — plus those declared opaque provider binaries, never
+module tree under `src/`, the package's declared external provider
+artifacts under `host/<channel>/…` (for packages with external host
+rows), and every dep embedded as its own source tree under
+`deps/<name>@<fp16>/` ([source packages and the source zip](source-zip.md)).
+A `{ "kind": "rust", "abi": 1 }` row adds no file or bytes to the zip —
+the manifest row rides unchanged and still enters `Spec`/the zip digest;
+any file under `host/rust/` is refused as undeclared. The artifact is
+always source — plus declared external opaque provider binaries, never
 compiled guest wasm output and never package JS glue.
 
 `-o` overrides the default sibling output (`<dir>.zip`). The packer
@@ -314,10 +329,11 @@ top-level `registry` origin is removed, the package's own release
 `version` stays, the row keys stay, and comments outside the replaced
 descriptor blocks ride. Provider descriptors (`host.providers`) are never
 rewritten. The dep dirname is the **content identity**: the first 16
-lowercase hex of sha256 over the package's own rewritten manifest, its
-`src/**.rut` sources, and its declared provider artifact paths+bytes
-(path-framed, path-sorted); two identities of one name coexist side by
-side.
+lowercase hex of sha256 over the package's own rewritten manifest
+(including any `kind: "rust"` row bytes), its `src/**.rut` sources, and
+its declared external provider artifact paths+bytes (path-framed,
+path-sorted; a rust row has no file entry); two identities of one name
+coexist side by side.
 
 Pack-time tree gates: a `.rut` outside a `src/` shell refuses; an
 undeclared `.rut` under `src/` refuses.
@@ -330,19 +346,35 @@ rut provider build --workspace [--root <dir>]
 rut provider build --check --workspace
 ```
 
-Builds or checks the package-local provider artifacts declared in each
-`rut.jsonc`'s `host.providers` ([providers — build lane](providers.md#build-lane-and-source-layout)).
-It resolves the declared source crate (`pkgs/<name>/host/` or
-`<package-dir>/provider/`), builds each declared target with the pinned
-flags (`wasm32-wasip1` for `wasi`, `wasm32-unknown-unknown` for
-`web-wasm`, host triple cdylib for `native`), copies to the declared
-`host/<channel>/…` path, and validates modules with `rut-wasmcheck`.
-`--workspace` discovers every package dir with `host.providers` under
-`--root` (pruning `target/`, `.git`, `node_modules`, `.rut`, scratch/
-temp dirs, hidden dirs; never following symlinks). `--check` byte-compares
-wasm rebuilds and validates native artifacts against the root
-`provider.lock.json` (sha256/recipe/ABI/flags; container verification
-runs in CI with the pinned image digest). Output:
+Builds or checks the package-local external provider artifacts declared
+in each `rut.jsonc`'s `host.providers` ([providers — build
+lane](providers.md#build-lane-and-source-layout)). It resolves the
+declared source crate (`pkgs/<name>/host/` or `<package-dir>/provider/`),
+builds each declared target with the pinned stable `1.100.0` toolchain
+and flags (`wasm32-wasip3` component for `wasi` via `cargo build
+--release --locked --target wasm32-wasip3` with the component recipe,
+`wasm32-unknown-unknown` core module for `web-wasm` with the core MODULE
+flags, host triple cdylib for `native`), copies to the declared
+`host/<channel>/…` path, and validates with `rut-wasmcheck`: `wasi`
+components through the component provider validator against the
+manifest's declared imports, `web-wasm` through the core-module validator,
+native unchanged. `wasm32-wasip3` must be installed for the pinned
+toolchain (`scripts/preflight-toolchains.sh` installs it; the old
+`wasm32-wasip1` preview1 target is not a provider target). A
+`{ "kind": "rust", "abi": 1 }` row has no
+artifact to build, check, or lock: a rust-only manifest is a clean no-op
+(`0 artifact(s) across 0 package(s)`, writes no artifact tree and no
+`provider.lock.json`), a mixed rust + `web-wasm` manifest builds/checks
+only the web-wasm row, and `provider.lock.json` has no rust entries — a
+lock entry naming `kind: "rust"` is refused loudly. `--workspace`
+discovers every package dir with `host.providers` under `--root`
+(pruning `target/`, `.git`, `node_modules`, `.rut`, scratch/temp dirs,
+hidden dirs; never following symlinks). `--check` byte-compares wasm
+rebuilds and validates native artifacts against the root
+`provider.lock.json` (sha256/recipe/ABI/flags; wasi entries carry target
+`wasm32-wasip3`, the component channel artifact path, component sha256,
+and the pinned component recipe; container verification runs in CI with
+the pinned image digest). Output:
 
 ```text
 provider: <artifact path> (<kind>/<target>)
@@ -368,8 +400,10 @@ registry origin after building `rut` and running `provider build
 --check`. The command first GETs the public exact metadata at
 `/api/v1/packages/<name>/versions/<version>`: an existing version exits
 `0` without packing or uploading. A `404` packs that one package with
-the deterministic source-zip packer (provider artifacts included) and
-PUTs it with `Authorization: Bearer` and `Content-Type: application/zip`.
+the deterministic source-zip packer (declared external provider
+artifacts included; a `kind: "rust"` declaration rides only as manifest
+bytes, with no artifact file added) and PUTs it with `Authorization:
+Bearer` and `Content-Type: application/zip`.
 Outcomes: `201` published, `200` unchanged, any other answer renders the
 server's error envelope loudly (exit `1`) — `409 version_exists`,
 `403 no_trusted_publisher`, `404 package_not_found`, `429 rate_limited`.
@@ -427,8 +461,15 @@ stdout.
   `builtin`'s own, auto-mounted into every compile.
 - Native providers are default-deny for every host, CLI included: pass
   `--allow-native-provider <package>` for a package whose native target
-  the program needs. Browser `web-wasm` providers are selected by the
-  wasm engines and need no flag.
+  the program needs. WASI 0.3 component providers are the portable
+  default and need no flag under the default `wasi:cli`/`wasi:clocks`/
+  `wasi:random`/`wasi:http` grants; filesystem/sockets capabilities need
+  embedder policy grants/preopens. Browser `web-wasm` providers are
+  selected by the wasm engines and need no flag. A `kind: "rust"` declaration is
+  declaration-only in `pack`/`publish`/`install`/`provider build`, but
+  the CLI has no in-process Rust provider registration: running a
+  rust-declared demand here fails at boot and belongs to a Rust embedder
+  ([embedding and native modules](embedding.md)).
 - `run` on a module directory is the deployment path for development;
   `pack` + `run <mod.zip>` is the shipping path — both run the identical
   contract ([loading and the embed loop](loading.md)).

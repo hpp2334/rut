@@ -1,0 +1,9 @@
+{
+  "name": "rust_host",
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
+    ]
+  }
+}

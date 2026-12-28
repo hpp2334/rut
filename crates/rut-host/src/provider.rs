@@ -7,19 +7,23 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use rut_abi::capabilities::Capability;
-use rut_abi::packet::{ProviderResultStatus, RutPacketStatus, TrapKind};
+use rut_abi::packet::{
+    encode_trap_packet, ProviderResultStatus, RutPacketStatus, TrapKind,
+    MAX_ENCODED_TRAP_PACKET_BYTES, TRAP_FLAG_TRUNCATED, TRAP_PACKET_HEADER_BYTES,
+};
 use rut_abi::provider::{ProviderKind, ABI_VERSION};
 
 use crate::codec::{
     build_packet, decode_normalized_payload, decode_provider_payload, encode_normalized_payload,
-    encode_provider_payload, parse_packet, pval_single_to_host_value, trap_from_packet_bytes,
-    trap_packet_bytes, PVal,
+    encode_provider_payload, host_values_to_pvals, parse_packet, pval_single_to_host_value,
+    trap_from_packet_bytes, trap_packet_bytes, PVal,
 };
 use crate::opaque::OpaqueTable;
 use crate::policy::ProviderPolicy;
+use crate::rust::{cancel_future, poll_future, RustFuture, RustPoll, RustProvider, RustWake};
 use crate::sha256::sha256;
 use crate::value::{HostOpaque, HostValue};
-use crate::{DriveOutcome, EngineDemand, EngineInput, ProviderRecord, Trap};
+use crate::{DriveOutcome, EngineDemand, EngineInput, ProviderRecord, RustProviderDecl, Trap};
 
 /// One explicit wake source registered on a running host-future record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,59 +36,84 @@ pub enum WakeSource {
     BrowserFetch(i32),
     /// Timer-backed wake source.
     Timer,
+    /// In-process Rust provider future signalled its `RustWake` callback.
+    Rust,
+    /// WASI 0.3 component provider worker completed a `call-async` task and
+    /// signalled the engine.
+    WasiComponent,
 }
 
-/// Raw provider result-block outcome returned by a `ProviderInstance`.
-#[derive(Clone, Debug)]
-pub struct RawBlock {
-    /// Target-width pointer (wasm u32 offset or native address); 0 invalid.
-    pub ptr: u64,
+/// One explicit embedder registration of an in-process Rust host provider for
+/// the native engine boot join. `package_hash: None` is a bare registration
+/// selected by the provider/package name; `Some(hash)` selects that exact
+/// package `Spec` hash (required when multiple loaded specs share a name).
+pub struct RustProviderRegistration {
+    pub package_hash: Option<u64>,
+    pub provider: RustProvider,
+}
+
+impl RustProviderRegistration {
+    /// Register a Rust provider by package name (ambiguous if the input
+    /// carries multiple loaded specs for that name).
+    pub fn bare(provider: RustProvider) -> RustProviderRegistration {
+        RustProviderRegistration {
+            package_hash: None,
+            provider,
+        }
+    }
+
+    /// Register a Rust provider for the exact package `Spec` hash.
+    pub fn for_hash(package_hash: u64, provider: RustProvider) -> RustProviderRegistration {
+        RustProviderRegistration {
+            package_hash: Some(package_hash),
+            provider,
+        }
+    }
+}
+
+/// Normalized provider outcome returned across the host seam: a status
+/// code (`ProviderResultStatus`), provider-local opaque refs and the
+/// payload bytes. Core-ABI adapters decode/free their raw result block into
+/// this shape and the component adapter returns canonical-ABI values
+/// directly.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderOutcome {
     pub status: u32,
+    pub refs: Vec<u32>,
     pub payload: Vec<u8>,
-    pub malformed: bool,
-}
-
-/// Sync call outcome of a provider instance adapter.
-#[derive(Clone, Debug)]
-pub enum RawOutcome {
-    Block(RawBlock),
-    /// Missing/null/out-of-range block: synthesize FAILED without calling free.
-    Missing,
-    /// Export trapped: synthesize FAILED row trap.
-    ExportTrap(String),
 }
 
 /// Async start outcome: registered/running or immediate startup failure.
 #[derive(Clone, Debug)]
-pub enum RawAsyncStart {
+pub enum ProviderAsyncStart {
     Registered,
     StartupFailed(String),
 }
 
 /// Async poll outcome.
 #[derive(Clone, Debug)]
-pub enum RawPollOutcome {
+pub enum ProviderAsyncPoll {
     Pending,
-    Block(RawBlock),
-    Missing,
-    ExportTrap(String),
+    Ready(ProviderOutcome),
 }
 
 /// One provider instance adapter instantiated by an engine in its own store.
+/// Adapters own their artifact-specific decoding/freeing (core-ABI result
+/// blocks, component canonical-ABI values) and return the normalized
+/// [`ProviderOutcome`] shape.
 pub trait ProviderInstance: Send {
-    fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<RawOutcome, Trap>;
+    fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<ProviderOutcome, Trap>;
     fn call_async(
         &mut self,
         row_hash: u64,
         args: &[u8],
         fut_id: u32,
-    ) -> Result<RawAsyncStart, Trap>;
-    fn poll_async(&mut self, fut_id: u32) -> Result<RawPollOutcome, Trap>;
+    ) -> Result<ProviderAsyncStart, Trap>;
+    fn poll_async(&mut self, fut_id: u32) -> Result<ProviderAsyncPoll, Trap>;
     fn cancel_async(&mut self, fut_id: u32) -> Result<(), Trap>;
     fn opaque_drop(&mut self, local: u32) -> Result<(), Trap>;
     fn describe(&mut self) -> Result<Vec<u8>, Trap>;
     fn reset(&mut self) -> Result<(), Trap>;
-    fn result_free(&mut self, ptr: u64) -> Result<(), Trap>;
     /// Drain provider wake notifications (generation-tagged fut ids).
     fn take_wakes(&mut self) -> Vec<u32> {
         Vec::new()
@@ -108,6 +137,157 @@ pub trait ProviderFactory: Send + Sync {
     fn create(&self, info: &ProviderLoadInfo) -> Result<Box<dyn ProviderInstance>, Trap>;
 }
 
+/// The direct `HostValue` call boundary of one in-process Rust provider
+/// instance (no provider packet wire): same role as [`ProviderInstance`] for
+/// external wasi/native/web-wasm artifacts.
+struct RustProviderInstance {
+    provider: RustProvider,
+    futures: BTreeMap<u32, RustFutureSlot>,
+    wakes: Arc<Mutex<Vec<u32>>>,
+}
+
+struct RustFutureSlot {
+    future: Box<dyn RustFuture>,
+    wakeable: bool,
+}
+
+enum RustCallOutcome {
+    Value(HostValue),
+    Failed(Trap),
+}
+
+enum RustAsyncStart {
+    Registered,
+    Failed(Trap),
+}
+
+enum RustPollOutcome {
+    Pending,
+    Ready(Result<HostValue, Trap>),
+    Cancelled,
+}
+
+impl RustProviderInstance {
+    fn new(provider: RustProvider) -> RustProviderInstance {
+        RustProviderInstance {
+            provider,
+            futures: BTreeMap::new(),
+            wakes: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn row(&self, row_hash: u64) -> Result<&crate::rust::RustRow, Trap> {
+        self.provider
+            .rows()
+            .iter()
+            .find(|row| row.row_hash() == row_hash)
+            .ok_or_else(|| {
+                protocol(format!(
+                    "rust provider {} has no row hash {row_hash:016x}",
+                    self.provider.package_name()
+                ))
+            })
+    }
+
+    fn call(&mut self, row_hash: u64, args: Vec<HostValue>) -> Result<RustCallOutcome, Trap> {
+        let result = self.row(row_hash)?.call(args);
+        Ok(match result {
+            Ok(value) => RustCallOutcome::Value(value),
+            Err(trap) => RustCallOutcome::Failed(trap),
+        })
+    }
+
+    fn call_async(
+        &mut self,
+        row_hash: u64,
+        args: Vec<HostValue>,
+        fut_id: u32,
+    ) -> Result<RustAsyncStart, Trap> {
+        let started = self.row(row_hash)?.start(args);
+        match started {
+            Ok(future) => {
+                self.futures.insert(
+                    fut_id,
+                    RustFutureSlot {
+                        future,
+                        wakeable: false,
+                    },
+                );
+                Ok(RustAsyncStart::Registered)
+            }
+            Err(trap) => Ok(RustAsyncStart::Failed(trap)),
+        }
+    }
+
+    fn wake_callback(&self, fut_id: u32) -> RustWake {
+        let wakes = self.wakes.clone();
+        Arc::new(move || {
+            let mut queue = wakes.lock().unwrap();
+            if !queue.contains(&fut_id) {
+                queue.push(fut_id);
+            }
+        })
+    }
+
+    fn poll_async(&mut self, fut_id: u32) -> Result<RustPollOutcome, Trap> {
+        let Some(mut slot) = self.futures.remove(&fut_id) else {
+            return Err(protocol(format!(
+                "rust provider {} polled unknown future {fut_id}",
+                self.provider.package_name()
+            )));
+        };
+        let wake = self.wake_callback(fut_id);
+        match poll_future(slot.future.as_mut(), &wake) {
+            RustPoll::Pending { wakeable } => {
+                slot.wakeable = wakeable;
+                self.futures.insert(fut_id, slot);
+                Ok(RustPollOutcome::Pending)
+            }
+            RustPoll::Ready(result) => Ok(RustPollOutcome::Ready(result)),
+            RustPoll::Cancelled => Ok(RustPollOutcome::Cancelled),
+        }
+    }
+
+    fn cancel_async(&mut self, fut_id: u32) -> Result<(), Trap> {
+        let result = if let Some(mut slot) = self.futures.remove(&fut_id) {
+            cancel_future(slot.future.as_mut())
+        } else {
+            Ok(())
+        };
+        self.wakes.lock().unwrap().retain(|&id| id != fut_id);
+        result
+    }
+
+    fn reset(&mut self) -> Result<(), Trap> {
+        let mut first_err: Option<Trap> = None;
+        let slots = std::mem::take(&mut self.futures);
+        for (_, mut slot) in slots {
+            if let Err(trap) = cancel_future(slot.future.as_mut()) {
+                if first_err.is_none() {
+                    first_err = Some(trap);
+                }
+            }
+        }
+        self.wakes.lock().unwrap().clear();
+        match first_err {
+            Some(trap) => Err(trap),
+            None => Ok(()),
+        }
+    }
+
+    fn take_wakes(&mut self) -> Vec<u32> {
+        std::mem::take(&mut *self.wakes.lock().unwrap())
+    }
+
+    fn future_wake_sources(&self, fut_id: u32) -> Vec<WakeSource> {
+        if self.futures.get(&fut_id).is_some_and(|slot| slot.wakeable) {
+            vec![WakeSource::Rust]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Flavor {
     Native,
@@ -129,6 +309,54 @@ fn protocol(msg: impl Into<String>) -> Trap {
 
 fn reset_required(msg: impl Into<String>) -> Trap {
     Trap::new(TrapKind::ProviderResetRequired, msg)
+}
+
+/// Encode a full [`Trap`] (kind, message, span and trace frames) as the one
+/// bounded trap-packet schema, preserving an explicit truncated flag.
+fn trap_packet_of(trap: &Trap) -> Vec<u8> {
+    let mut frames = Vec::with_capacity(trap.trace.len());
+    for frame in &trap.trace {
+        if let Some((line, col)) = frame.split_once(':') {
+            if let (Ok(line), Ok(col)) = (line.parse::<u32>(), col.parse::<u32>()) {
+                frames.push((line, col));
+            }
+        }
+    }
+    let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
+    let (n, truncated) = encode_trap_packet(
+        trap.kind.as_u32(),
+        trap.span_start,
+        trap.span_end,
+        trap.message.as_bytes(),
+        &frames,
+        &mut buf,
+    )
+    .unwrap_or((0, false));
+    buf.truncate(n);
+    if trap.truncated && !truncated && n >= TRAP_PACKET_HEADER_BYTES {
+        buf[4..8].copy_from_slice(&TRAP_FLAG_TRUNCATED.to_le_bytes());
+    }
+    buf
+}
+
+fn validate_host_value_opaque(value: &HostValue) -> Result<(), Trap> {
+    match value {
+        HostValue::Opaque(opaque) => opaque.assert_current(),
+        HostValue::Array(items) | HostValue::Tuple(items) => {
+            for item in items {
+                validate_host_value_opaque(item)?;
+            }
+            Ok(())
+        }
+        HostValue::Record { fields, .. } => {
+            for (_, field) in fields {
+                validate_host_value_opaque(field)?;
+            }
+            Ok(())
+        }
+        HostValue::Option(Some(inner)) => validate_host_value_opaque(inner),
+        _ => Ok(()),
+    }
 }
 
 fn encode_shape_list(shapes: &[rut_abi::shape::Shape]) -> Vec<u8> {
@@ -208,6 +436,12 @@ fn parse_descriptor(payload: &[u8]) -> Result<(String, Vec<DescriptorRowOwned>),
 }
 
 fn validate_record_metadata(record: &ProviderRecord) -> Result<(), Trap> {
+    if record.kind == ProviderKind::Rust {
+        return Err(protocol(format!(
+            "provider {} kind rust is an in-process declaration, not an artifact record",
+            record.package_name
+        )));
+    }
     if !record.kind.accepts_target(&record.target) {
         return Err(protocol(format!(
             "provider {} target {} is not valid for kind {}",
@@ -232,6 +466,7 @@ fn validate_record_metadata(record: &ProviderRecord) -> Result<(), Trap> {
         ProviderKind::Native => format!("host/native/{}/", record.target),
         ProviderKind::Wasi => format!("{}/", ProviderKind::Wasi.artifact_channel()),
         ProviderKind::WebWasm => format!("{}/", ProviderKind::WebWasm.artifact_channel()),
+        ProviderKind::Rust => String::new(),
     };
     if !record.artifact_path.starts_with(&channel_prefix)
         || record.artifact_path.len() <= channel_prefix.len()
@@ -258,7 +493,7 @@ fn validate_record_metadata(record: &ProviderRecord) -> Result<(), Trap> {
         let ok_kind = match record.kind {
             ProviderKind::Wasi => cap.is_wasi(),
             ProviderKind::WebWasm => cap.is_browser(),
-            ProviderKind::Native => false,
+            ProviderKind::Native | ProviderKind::Rust => false,
         };
         if !ok_kind {
             return Err(protocol(format!(
@@ -337,23 +572,29 @@ fn select_records(
         }
     }
 
+    let rust_served = |name: &str, hash: u64| {
+        flavor == Flavor::Native
+            && input
+                .rust_declarations
+                .iter()
+                .any(|d| d.package_name == name && d.package_hash == hash)
+    };
     let mut selected = Vec::new();
-    for (package_name, package_hash, demands) in groups {
+    for (package_name, package_hash, _demands) in groups {
+        if rust_served(&package_name, package_hash) {
+            continue;
+        }
         let candidates: Vec<&ProviderRecord> = records
             .iter()
             .filter(|r| r.package_name == package_name && r.package_hash == package_hash)
             .collect();
         let pick: Option<&ProviderRecord> = match flavor {
             Flavor::Native => {
+                // WASI 0.3 components serve both sync and async rows.
                 let wasi = candidates.iter().copied().find(|r| {
                     r.kind == ProviderKind::Wasi && r.target == rut_abi::provider::WASI_TARGET
                 });
                 if let Some(w) = wasi {
-                    if demands.iter().any(|d| d.is_async) {
-                        return Err(protocol(format!(
-                            "wasi provider {package_name} spec {package_hash:016x} cannot serve async row(s): v1 wasi is sync-only"
-                        )));
-                    }
                     Some(w)
                 } else {
                     let natives: Vec<&ProviderRecord> = candidates
@@ -428,7 +669,7 @@ fn select_records(
             let granted = match record.kind {
                 ProviderKind::Wasi => policy.wasi_granted(&package_name, package_hash, cap),
                 ProviderKind::WebWasm => policy.browser_granted(cap),
-                ProviderKind::Native => false,
+                ProviderKind::Native | ProviderKind::Rust => false,
             };
             if !granted {
                 return Err(protocol(format!(
@@ -447,6 +688,271 @@ fn select_records(
         });
     }
     Ok(selected)
+}
+
+struct RustJoinEntry {
+    provider: RustProvider,
+    demands: Vec<EngineDemand>,
+}
+
+fn loaded_package_hashes(input: &EngineInput, package_name: &str) -> Vec<u64> {
+    let mut specs = Vec::new();
+    let mut push = |hash: u64| {
+        if !specs.contains(&hash) {
+            specs.push(hash);
+        }
+    };
+    for decl in &input.rust_declarations {
+        if decl.package_name == package_name {
+            push(decl.package_hash);
+        }
+    }
+    for record in &input.providers {
+        if record.package_name == package_name {
+            push(record.package_hash);
+        }
+    }
+    for demand in &input.demands {
+        if demand.package_name == package_name {
+            push(demand.package_hash);
+        }
+    }
+    specs.sort_unstable();
+    specs
+}
+
+fn shape_bytes_equal(a: rut_abi::shape::Shape, b: rut_abi::shape::Shape) -> bool {
+    let (abuf, an) = a.to_bytes();
+    let (bbuf, bn) = b.to_bytes();
+    abuf[..an] == bbuf[..bn]
+}
+
+fn validate_rust_rows(
+    decl: &RustProviderDecl,
+    provider: &RustProvider,
+    demands: &[EngineDemand],
+) -> Result<(), Trap> {
+    let package = &decl.package_name;
+    let spec = decl.package_hash;
+    if provider.package_name() != package.as_str() {
+        return Err(protocol(format!(
+            "rust provider package `{}` does not match package `{package}` spec {spec:016x}",
+            provider.package_name()
+        )));
+    }
+    let rows = provider.rows();
+    let mut seen_provider_hashes = Vec::new();
+    for row in rows {
+        if seen_provider_hashes.contains(&row.row_hash()) {
+            return Err(protocol(format!(
+                "duplicate rust provider row hash {:016x} for package `{package}` spec {spec:016x} at {}/{}",
+                row.row_hash(),
+                row.module_path(),
+                row.leaf()
+            )));
+        }
+        seen_provider_hashes.push(row.row_hash());
+    }
+    let mut seen_bindings = Vec::new();
+    let mut seen_hashes = Vec::new();
+    let mut seen_locators: Vec<(&str, &str)> = Vec::new();
+    for demand in demands {
+        if seen_bindings.contains(&demand.binding_id) {
+            return Err(protocol(format!(
+                "duplicate demand binding id {:08x} for package `{package}` spec {spec:016x}",
+                demand.binding_id
+            )));
+        }
+        seen_bindings.push(demand.binding_id);
+        if seen_hashes.contains(&demand.row_hash) {
+            return Err(protocol(format!(
+                "duplicate demand row hash {:016x} for package `{package}` spec {spec:016x} at {}/{}",
+                demand.row_hash, demand.module_path, demand.leaf
+            )));
+        }
+        seen_hashes.push(demand.row_hash);
+        let locator = (demand.module_path.as_str(), demand.leaf.as_str());
+        if seen_locators.contains(&locator) {
+            return Err(protocol(format!(
+                "duplicate demand row at {}/{} for package `{package}` spec {spec:016x}",
+                demand.module_path, demand.leaf
+            )));
+        }
+        seen_locators.push(locator);
+    }
+    let mut matched_rows = vec![false; rows.len()];
+    for demand in demands {
+        let Some(row_idx) = rows
+            .iter()
+            .position(|row| row.module_path() == demand.module_path && row.leaf() == demand.leaf)
+        else {
+            return Err(protocol(format!(
+                "rust provider for package `{package}` spec {spec:016x} is missing row at {}/{} \
+                 (demand row_hash {:016x}, type_params {}, is_async {}, params {:?}, ret {:?})",
+                demand.module_path,
+                demand.leaf,
+                demand.row_hash,
+                demand.type_params,
+                demand.is_async,
+                demand.params,
+                demand.ret
+            )));
+        };
+        let row = &rows[row_idx];
+        if matched_rows[row_idx] {
+            return Err(protocol(format!(
+                "duplicate rust provider row at {}/{} for package `{package}` spec {spec:016x}",
+                demand.module_path, demand.leaf
+            )));
+        }
+        matched_rows[row_idx] = true;
+        let matches = row.row_hash() == demand.row_hash
+            && row.type_params() == demand.type_params
+            && row.is_async() == demand.is_async
+            && encode_shape_list(row.params()) == encode_shape_list(&demand.params)
+            && shape_bytes_equal(row.ret(), demand.ret);
+        if !matches {
+            return Err(protocol(format!(
+                "rust provider row `{}/{}` for package `{package}` spec {spec:016x} mismatches \
+                 compiled demand (row_hash/shape/async): provider row_hash {:016x}, type_params {}, \
+                 is_async {}, params {:?}, ret {:?}; demand row_hash {:016x}, type_params {}, \
+                 is_async {}, params {:?}, ret {:?}",
+                demand.module_path,
+                demand.leaf,
+                row.row_hash(),
+                row.type_params(),
+                row.is_async(),
+                row.params(),
+                row.ret(),
+                demand.row_hash,
+                demand.type_params,
+                demand.is_async,
+                demand.params,
+                demand.ret
+            )));
+        }
+    }
+    for (row_idx, row) in rows.iter().enumerate() {
+        if !matched_rows[row_idx] {
+            return Err(protocol(format!(
+                "rust provider for package `{package}` spec {spec:016x} has extra row at {}/{} \
+                 (row_hash {:016x}, type_params {}, is_async {})",
+                row.module_path(),
+                row.leaf(),
+                row.row_hash(),
+                row.type_params(),
+                row.is_async()
+            )));
+        }
+    }
+    if rows.len() != demands.len() {
+        return Err(protocol(format!(
+            "rust provider for package `{package}` spec {spec:016x} has {} row(s) but package has {} compiled host row demand(s)",
+            rows.len(),
+            demands.len()
+        )));
+    }
+    Ok(())
+}
+
+fn build_rust_join(
+    input: &EngineInput,
+    registrations: Vec<RustProviderRegistration>,
+) -> Result<Vec<RustJoinEntry>, Trap> {
+    let decls = &input.rust_declarations;
+    let mut resolved: Vec<Option<RustProvider>> = (0..decls.len()).map(|_| None).collect();
+    for registration in registrations {
+        let RustProviderRegistration {
+            package_hash,
+            provider,
+        } = registration;
+        let name = provider.package_name().to_owned();
+        let decl_idx = match package_hash {
+            Some(hash) => decls
+                .iter()
+                .position(|decl| decl.package_name == name && decl.package_hash == hash)
+                .ok_or_else(|| {
+                    protocol(format!(
+                        "rust provider registration for package `{name}` spec {hash:016x} matches \
+                         no manifest `kind:\"rust\"` declaration (injection refused)"
+                    ))
+                })?,
+            None => {
+                let specs = loaded_package_hashes(input, &name);
+                match specs.as_slice() {
+                    [] => {
+                        return Err(protocol(format!(
+                            "rust provider registration for package `{name}` matches no loaded \
+                             package (injection refused)"
+                        )))
+                    }
+                    [hash] => decls
+                        .iter()
+                        .position(|decl| decl.package_name == name && decl.package_hash == *hash)
+                        .ok_or_else(|| {
+                            protocol(format!(
+                                "rust provider registration for package `{name}` spec \
+                                 {hash:016x}: package manifest has no `kind:\"rust\"` declaration \
+                                 (injection refused)"
+                            ))
+                        })?,
+                    many => {
+                        let candidates = many
+                            .iter()
+                            .map(|hash| format!("{hash:016x}"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        return Err(protocol(format!(
+                            "ambiguous rust provider registration for package `{name}`: loaded \
+                             package specs {candidates}; register explicitly with \
+                             rust_provider_for(package_hash, provider)"
+                        )));
+                    }
+                }
+            }
+        };
+        let decl = &decls[decl_idx];
+        if resolved[decl_idx].is_some() {
+            return Err(protocol(format!(
+                "duplicate rust provider registration for package `{}` spec {:016x}",
+                decl.package_name, decl.package_hash
+            )));
+        }
+        resolved[decl_idx] = Some(provider);
+    }
+    for (idx, decl) in decls.iter().enumerate() {
+        if resolved[idx].is_none() {
+            let row_count = input
+                .demands
+                .iter()
+                .filter(|demand| {
+                    demand.package_name == decl.package_name
+                        && demand.package_hash == decl.package_hash
+                })
+                .count();
+            return Err(protocol(format!(
+                "missing rust provider registration for package `{}` spec {:016x} \
+                 (row count {row_count}): manifest declares `kind:\"rust\"`; register one \
+                 explicitly on the native engine builder",
+                decl.package_name, decl.package_hash
+            )));
+        }
+    }
+    let mut out = Vec::with_capacity(decls.len());
+    for (idx, decl) in decls.iter().enumerate() {
+        let provider = resolved[idx].take().expect("checked present above");
+        let demands: Vec<EngineDemand> = input
+            .demands
+            .iter()
+            .filter(|demand| {
+                demand.package_name == decl.package_name && demand.package_hash == decl.package_hash
+            })
+            .cloned()
+            .collect();
+        validate_rust_rows(decl, &provider, &demands)?;
+        out.push(RustJoinEntry { provider, demands });
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Debug)]
@@ -487,9 +993,32 @@ struct Binding {
     demand: EngineDemand,
 }
 
+enum ProviderBackend {
+    External {
+        info: ProviderLoadInfo,
+        instance: Option<Box<dyn ProviderInstance>>,
+    },
+    Rust(RustProviderInstance),
+}
+
 struct ProviderEntry {
-    info: ProviderLoadInfo,
-    instance: Option<Box<dyn ProviderInstance>>,
+    backend: ProviderBackend,
+}
+
+impl ProviderEntry {
+    fn external_instance_mut(&mut self) -> Option<&mut Box<dyn ProviderInstance>> {
+        match &mut self.backend {
+            ProviderBackend::External { instance, .. } => instance.as_mut(),
+            ProviderBackend::Rust(_) => None,
+        }
+    }
+
+    fn rust_instance_mut(&mut self) -> Option<&mut RustProviderInstance> {
+        match &mut self.backend {
+            ProviderBackend::Rust(instance) => Some(instance),
+            ProviderBackend::External { .. } => None,
+        }
+    }
 }
 
 /// The one engine-agnostic provider state machine.
@@ -506,22 +1035,40 @@ pub struct ProviderDriver {
 }
 
 impl ProviderDriver {
-    /// Select, validate, instantiate and bind native-engine providers.
+    /// Select, validate, instantiate and bind native-engine providers. A
+    /// package whose manifest declares `kind: "rust"` has no registration
+    /// here and fails the boot join with a missing-registration error.
     pub fn load_native(
         input: &EngineInput,
         policy: ProviderPolicy,
         factory: Arc<dyn ProviderFactory>,
     ) -> Result<ProviderDriver, Trap> {
-        Self::load_with_flavor(input, policy, factory, true)
+        Self::load_native_with_rust(input, policy, factory, Vec::new())
+    }
+
+    /// Select, validate, instantiate and bind native-engine providers plus
+    /// explicit in-process Rust provider registrations, joining each
+    /// registration to its exact package `Spec` and manifest `kind: "rust"`
+    /// declaration and validating its rows one-for-one against the compiled
+    /// host demands.
+    pub fn load_native_with_rust(
+        input: &EngineInput,
+        policy: ProviderPolicy,
+        factory: Arc<dyn ProviderFactory>,
+        rust_registrations: Vec<RustProviderRegistration>,
+    ) -> Result<ProviderDriver, Trap> {
+        Self::load_with_flavor(input, policy, factory, true, rust_registrations)
     }
 
     /// Select, validate, instantiate and bind browser-engine providers.
+    /// Rust declarations are validated but ignored (browser never loads a
+    /// Rust provider and never accepts registrations).
     pub fn load_browser(
         input: &EngineInput,
         policy: ProviderPolicy,
         factory: Arc<dyn ProviderFactory>,
     ) -> Result<ProviderDriver, Trap> {
-        Self::load_with_flavor(input, policy, factory, false)
+        Self::load_with_flavor(input, policy, factory, false, Vec::new())
     }
 
     fn load_with_flavor(
@@ -529,14 +1076,26 @@ impl ProviderDriver {
         policy: ProviderPolicy,
         factory: Arc<dyn ProviderFactory>,
         flavor_is_native: bool,
+        rust_registrations: Vec<RustProviderRegistration>,
     ) -> Result<ProviderDriver, Trap> {
         let flavor = if flavor_is_native {
             Flavor::Native
         } else {
             Flavor::Browser
         };
+        input.validate_rust_declarations().map_err(protocol)?;
+        if flavor == Flavor::Browser && !rust_registrations.is_empty() {
+            return Err(protocol(
+                "browser engine never accepts Rust provider registrations",
+            ));
+        }
         let selected = select_records(input, &policy, flavor)?;
-        let table = Arc::new(Mutex::new(OpaqueTable::new()));
+        let rust_entries = if flavor == Flavor::Native {
+            build_rust_join(input, rust_registrations)?
+        } else {
+            Vec::new()
+        };
+        let table = crate::opaque::shared_opaque_table();
         let mut providers: Vec<ProviderEntry> = Vec::new();
         let mut bindings: BTreeMap<u32, Binding> = BTreeMap::new();
         for sel in selected {
@@ -631,8 +1190,33 @@ impl ProviderDriver {
                 }
             }
             providers.push(ProviderEntry {
-                info: sel.info,
-                instance: Some(instance),
+                backend: ProviderBackend::External {
+                    info: sel.info,
+                    instance: Some(instance),
+                },
+            });
+        }
+        for entry in rust_entries {
+            let provider_idx = providers.len();
+            for demand in entry.demands {
+                if bindings
+                    .insert(
+                        demand.binding_id,
+                        Binding {
+                            provider: provider_idx,
+                            demand: demand.clone(),
+                        },
+                    )
+                    .is_some()
+                {
+                    return Err(protocol(format!(
+                        "duplicate host binding id {:08x} for {}/{}",
+                        demand.binding_id, demand.package_name, demand.leaf
+                    )));
+                }
+            }
+            providers.push(ProviderEntry {
+                backend: ProviderBackend::Rust(RustProviderInstance::new(entry.provider)),
             });
         }
         Ok(ProviderDriver {
@@ -698,60 +1282,34 @@ impl ProviderDriver {
         }
     }
 
-    fn normalize_provider_block(
+    fn normalize_provider_outcome(
         &mut self,
         provider_idx: usize,
         demand: &EngineDemand,
-        raw: RawOutcome,
+        outcome: ProviderOutcome,
         sync: bool,
     ) -> Result<Packet, Trap> {
-        let raw_block = match raw {
-            RawOutcome::Block(b) => b,
-            RawOutcome::Missing => {
-                return Ok(Packet {
-                    status: RutPacketStatus::Failed,
-                    refs: Vec::new(),
-                    payload: trap_packet_bytes(
-                        TrapKind::ProviderProtocol,
-                        "provider returned missing result block",
-                    ),
-                    pins_owned: true,
-                })
-            }
-            RawOutcome::ExportTrap(msg) => {
-                return Ok(Packet {
-                    status: RutPacketStatus::Failed,
-                    refs: Vec::new(),
-                    payload: trap_packet_bytes(TrapKind::ProviderProtocol, &msg),
-                    pins_owned: true,
-                })
-            }
-        };
-        if raw_block.malformed {
-            // A malformed/unbounded block is not a validated block: synthesize
-            // a FAILED trap without ever calling result_free on it.
-            return Ok(Packet {
-                status: RutPacketStatus::Failed,
-                refs: Vec::new(),
-                payload: trap_packet_bytes(
-                    TrapKind::ProviderProtocol,
-                    "malformed provider result block header",
-                ),
-                pins_owned: true,
-            });
-        }
-        let Some(status) = ProviderResultStatus::from_u32(raw_block.status) else {
-            self.free_result_block(provider_idx, raw_block.ptr)?;
+        let Some(status) = ProviderResultStatus::from_u32(outcome.status) else {
             return Err(protocol("invalid provider result-block status"));
         };
-        self.free_result_block(provider_idx, raw_block.ptr)?;
         match status {
             ProviderResultStatus::Ok => {
                 let shapes = [demand.ret];
-                let vals = decode_provider_payload(&shapes, &raw_block.payload).map_err(|e| {
-                    protocol(format!("provider result decode failed: {}", e.message))
-                })?;
-                let mut vals = vals;
+                let mut vals = if outcome.refs.is_empty() {
+                    decode_provider_payload(&shapes, &outcome.payload).map_err(|e| {
+                        protocol(format!("provider result decode failed: {}", e.message))
+                    })?
+                } else {
+                    let (vals, used) =
+                        decode_normalized_payload(&shapes, &outcome.payload, &outcome.refs)
+                            .map_err(|e| {
+                                protocol(format!("provider result decode failed: {}", e.message))
+                            })?;
+                    if used != outcome.refs.len() {
+                        return Err(protocol("provider outcome opaque_refs count mismatch"));
+                    }
+                    vals
+                };
                 // translate provider-local opaque handles to global handles
                 for v in &mut vals {
                     translate_pval_local_to_global(v, provider_idx, &self.table)?;
@@ -768,12 +1326,12 @@ impl ProviderDriver {
                 })
             }
             ProviderResultStatus::Failed => {
-                trap_from_packet_bytes(&raw_block.payload)
+                trap_from_packet_bytes(&outcome.payload)
                     .map_err(|_| protocol("provider FAILED payload is not a valid trap packet"))?;
                 Ok(Packet {
                     status: RutPacketStatus::Failed,
                     refs: Vec::new(),
-                    payload: raw_block.payload,
+                    payload: outcome.payload,
                     pins_owned: true,
                 })
             }
@@ -795,16 +1353,6 @@ impl ProviderDriver {
                 }
             }
         }
-    }
-
-    fn free_result_block(&mut self, provider_idx: usize, ptr: u64) -> Result<(), Trap> {
-        let inst = self
-            .providers
-            .get_mut(provider_idx)
-            .and_then(|p| p.instance.as_mut())
-            .ok_or_else(|| reset_required("provider instance unavailable"))?;
-        inst.result_free(ptr)
-            .map_err(|e| reset_required(format!("provider result_free failed: {}", e.message)))
     }
 
     fn release_host_packet(&mut self, packet: &Packet) {
@@ -872,6 +1420,216 @@ impl ProviderDriver {
         }
     }
 
+    fn decode_rust_args(
+        &mut self,
+        binding: &Binding,
+        args_bytes: &[u8],
+    ) -> Result<(Vec<HostValue>, Vec<u32>), Trap> {
+        let (hdr, refs, payload) = match parse_packet(args_bytes) {
+            Ok(v) => v,
+            Err(e) => return Err(Trap::new(TrapKind::InvalidPacket, e.message)),
+        };
+        if hdr.status != RutPacketStatus::Ok.as_u32() {
+            self.release_refs(&refs);
+            return Err(Trap::new(
+                TrapKind::InvalidPacket,
+                "host row args packet status is not OK",
+            ));
+        }
+        let (vals, used) = match decode_normalized_payload(&binding.demand.params, payload, &refs) {
+            Ok(v) => v,
+            Err(e) => {
+                self.release_refs(&refs);
+                return Err(Trap::new(TrapKind::InvalidPacket, e.message));
+            }
+        };
+        if used != refs.len() {
+            self.release_refs(&refs);
+            return Err(Trap::new(
+                TrapKind::InvalidPacket,
+                "host row args opaque_refs count mismatch",
+            ));
+        }
+        let table = self.table.clone();
+        let generation = table.lock().unwrap().generation;
+        let mut out = Vec::with_capacity(vals.len());
+        for (shape, val) in binding.demand.params.iter().zip(vals.iter()) {
+            let mut adopt = |handle: u32| -> Result<HostOpaque, Trap> {
+                if handle == 0 {
+                    return Ok(HostOpaque::from_shared(table.clone(), generation, 0));
+                }
+                let mut guard = table.lock().unwrap();
+                guard.token_current(generation, handle)?;
+                // A non-nil handle must carry a Rust-hosted payload; a
+                // provider-local handle or rut erasure box without one is an
+                // Invalid crossing refusal.
+                let _ = guard.payload(generation, handle)?;
+                if guard.retain(handle) != 0 {
+                    return Err(Trap::new(TrapKind::Invalid, "stale host opaque handle"));
+                }
+                drop(guard);
+                Ok(HostOpaque::from_shared(table.clone(), generation, handle))
+            };
+            match pval_single_to_host_value(shape, val, &mut adopt) {
+                Ok(value) => out.push(value),
+                Err(e) => {
+                    drop(out);
+                    self.release_refs(&refs);
+                    return Err(e);
+                }
+            }
+        }
+        Ok((out, refs))
+    }
+
+    fn encode_rust_result(&self, demand: &EngineDemand, value: HostValue) -> Result<Packet, Trap> {
+        validate_host_value_opaque(&value)?;
+        let values = [value];
+        let shapes = [demand.ret];
+        let vals = host_values_to_pvals(&shapes, &values)?;
+        let table = self.table.clone();
+        let mut retain_global = |handle: u32| -> Result<u32, Trap> {
+            if handle == 0 {
+                return Ok(0);
+            }
+            let mut guard = table.lock().unwrap();
+            if guard.retain(handle) != 0 {
+                return Err(Trap::new(TrapKind::Invalid, "stale host opaque handle"));
+            }
+            Ok(handle)
+        };
+        let (payload, refs) = encode_normalized_payload(&shapes, &vals, &mut retain_global)?;
+        Ok(Packet {
+            status: RutPacketStatus::Ok,
+            refs,
+            payload,
+            pins_owned: true,
+        })
+    }
+
+    fn handle_rust_sync_row(
+        &mut self,
+        binding: Binding,
+        args: Vec<HostValue>,
+        arg_refs: Vec<u32>,
+    ) -> Result<i32, Trap> {
+        let outcome = {
+            let Some(inst) = self
+                .providers
+                .get_mut(binding.provider)
+                .and_then(|p| p.rust_instance_mut())
+            else {
+                self.release_refs(&arg_refs);
+                return Err(reset_required("rust provider instance unavailable"));
+            };
+            inst.call(binding.demand.row_hash, args)
+        };
+        let outcome = match outcome {
+            Ok(o) => o,
+            Err(e) => {
+                self.release_refs(&arg_refs);
+                return Err(reset_required(format!(
+                    "rust provider call protocol failure: {}",
+                    e.message
+                )));
+            }
+        };
+        let packet = match outcome {
+            RustCallOutcome::Failed(trap) => Packet {
+                status: RutPacketStatus::Failed,
+                refs: Vec::new(),
+                payload: trap_packet_of(&trap),
+                pins_owned: true,
+            },
+            RustCallOutcome::Value(value) => {
+                match self.encode_rust_result(&binding.demand, value) {
+                    Ok(packet) => packet,
+                    Err(trap) => Packet {
+                        status: RutPacketStatus::Failed,
+                        refs: Vec::new(),
+                        payload: trap_packet_of(&trap),
+                        pins_owned: true,
+                    },
+                }
+            }
+        };
+        self.release_refs(&arg_refs);
+        Ok(self.alloc_token(packet))
+    }
+
+    fn handle_rust_async_row(
+        &mut self,
+        binding: Binding,
+        args: Vec<HostValue>,
+        arg_refs: Vec<u32>,
+    ) -> Result<i32, Trap> {
+        let handle = self.alloc_host_handle();
+        let provider_idx = binding.provider;
+        let fut_id = self.alloc_fut_id();
+        self.host_futures.insert(
+            handle,
+            HostFutureRecord {
+                provider: provider_idx,
+                fut_id,
+                demand: binding.demand.clone(),
+                status: rut_abi::runtime::HostFutureStatus::Running,
+                packet: None,
+                arg_refs,
+                wake_sources: Vec::new(),
+                pending_settle: false,
+            },
+        );
+        let start = {
+            let Some(inst) = self
+                .providers
+                .get_mut(provider_idx)
+                .and_then(|p| p.rust_instance_mut())
+            else {
+                if let Some(rec) = self.host_futures.remove(&handle) {
+                    self.release_record(rec);
+                }
+                return Err(reset_required("rust provider instance unavailable"));
+            };
+            inst.call_async(binding.demand.row_hash, args, fut_id)
+        };
+        match start {
+            Err(e) => {
+                if let Some(rec) = self.host_futures.remove(&handle) {
+                    self.release_record(rec);
+                }
+                Err(reset_required(format!(
+                    "rust provider call_async protocol failure: {}",
+                    e.message
+                )))
+            }
+            Ok(RustAsyncStart::Failed(trap)) => {
+                let refs = if let Some(rec) = self.host_futures.get_mut(&handle) {
+                    rec.status = rut_abi::runtime::HostFutureStatus::Failed;
+                    rec.packet = Some(Packet {
+                        status: RutPacketStatus::Failed,
+                        refs: Vec::new(),
+                        payload: trap_packet_of(&trap),
+                        pins_owned: true,
+                    });
+                    std::mem::take(&mut rec.arg_refs)
+                } else {
+                    Vec::new()
+                };
+                self.release_refs(&refs);
+                Ok(handle)
+            }
+            Ok(RustAsyncStart::Registered) => {
+                if let Err(e) = self.poll_host_future(handle, true) {
+                    if let Some(rec) = self.host_futures.remove(&handle) {
+                        self.release_record(rec);
+                    }
+                    return Err(e);
+                }
+                Ok(handle)
+            }
+        }
+    }
+
     /// Handle one guest `h{:08x}(args_ptr,args_len)` host-row import call.
     pub fn handle_host_row(&mut self, binding_id: u32, args_bytes: &[u8]) -> Result<i32, Trap> {
         let binding = self
@@ -879,11 +1637,24 @@ impl ProviderDriver {
             .get(&binding_id)
             .cloned()
             .ok_or_else(|| protocol(format!("unknown host binding {binding_id:08x}")))?;
-        let (provider_args, arg_refs) = self.decode_provider_args(&binding, args_bytes)?;
-        if binding.demand.is_async {
-            self.handle_async_row(binding, provider_args, arg_refs)
+        let is_rust = matches!(
+            self.providers.get(binding.provider).map(|p| &p.backend),
+            Some(ProviderBackend::Rust(_))
+        );
+        if is_rust {
+            let (args, arg_refs) = self.decode_rust_args(&binding, args_bytes)?;
+            if binding.demand.is_async {
+                self.handle_rust_async_row(binding, args, arg_refs)
+            } else {
+                self.handle_rust_sync_row(binding, args, arg_refs)
+            }
         } else {
-            self.handle_sync_row(binding, provider_args, arg_refs)
+            let (provider_args, arg_refs) = self.decode_provider_args(&binding, args_bytes)?;
+            if binding.demand.is_async {
+                self.handle_async_row(binding, provider_args, arg_refs)
+            } else {
+                self.handle_sync_row(binding, provider_args, arg_refs)
+            }
         }
     }
 
@@ -897,7 +1668,7 @@ impl ProviderDriver {
             let Some(inst) = self
                 .providers
                 .get_mut(binding.provider)
-                .and_then(|p| p.instance.as_mut())
+                .and_then(|p| p.external_instance_mut())
             else {
                 self.release_refs(&arg_refs);
                 return Err(reset_required("provider instance unavailable"));
@@ -918,7 +1689,8 @@ impl ProviderDriver {
             }
         };
         let packet =
-            match self.normalize_provider_block(binding.provider, &binding.demand, outcome, true) {
+            match self.normalize_provider_outcome(binding.provider, &binding.demand, outcome, true)
+            {
                 Ok(p) => p,
                 Err(e) => {
                     self.release_refs(&arg_refs);
@@ -955,7 +1727,7 @@ impl ProviderDriver {
             let Some(inst) = self
                 .providers
                 .get_mut(provider_idx)
-                .and_then(|p| p.instance.as_mut())
+                .and_then(|p| p.external_instance_mut())
             else {
                 if let Some(rec) = self.host_futures.remove(&handle) {
                     self.release_record(rec);
@@ -974,7 +1746,7 @@ impl ProviderDriver {
                     e.message
                 )))
             }
-            Ok(RawAsyncStart::StartupFailed(msg)) => {
+            Ok(ProviderAsyncStart::StartupFailed(msg)) => {
                 let refs = if let Some(rec) = self.host_futures.get_mut(&handle) {
                     rec.status = rut_abi::runtime::HostFutureStatus::Failed;
                     rec.packet = Some(Packet {
@@ -991,7 +1763,7 @@ impl ProviderDriver {
                 self.release_refs(&refs);
                 Ok(handle)
             }
-            Ok(RawAsyncStart::Registered) => {
+            Ok(ProviderAsyncStart::Registered) => {
                 // eager first poll at mint
                 if let Err(e) = self.poll_host_future(handle, true) {
                     if let Some(rec) = self.host_futures.remove(&handle) {
@@ -1012,12 +1784,12 @@ impl ProviderDriver {
         else {
             return;
         };
-        let sources = match self
-            .providers
-            .get_mut(provider)
-            .and_then(|p| p.instance.as_mut())
-        {
-            Some(inst) => inst.future_wake_sources(fut_id),
+        let sources = match self.providers.get_mut(provider).map(|p| &mut p.backend) {
+            Some(ProviderBackend::External { instance, .. }) => instance
+                .as_mut()
+                .map(|inst| inst.future_wake_sources(fut_id))
+                .unwrap_or_default(),
+            Some(ProviderBackend::Rust(inst)) => inst.future_wake_sources(fut_id),
             None => Vec::new(),
         };
         if let Some(rec) = self.host_futures.get_mut(&handle) {
@@ -1038,32 +1810,81 @@ impl ProviderDriver {
         if !running {
             return Ok(());
         }
-        let polled = {
-            let Some(inst) = self
-                .providers
-                .get_mut(provider)
-                .and_then(|p| p.instance.as_mut())
-            else {
-                return Err(reset_required("provider instance unavailable"));
+        let is_rust = matches!(
+            self.providers.get(provider).map(|p| &p.backend),
+            Some(ProviderBackend::Rust(_))
+        );
+        let packet = if is_rust {
+            let polled = {
+                let Some(ProviderBackend::Rust(inst)) =
+                    self.providers.get_mut(provider).map(|p| &mut p.backend)
+                else {
+                    return Err(reset_required("rust provider instance unavailable"));
+                };
+                inst.poll_async(fut_id)
             };
-            inst.poll_async(fut_id)
-        };
-        let outcome = match polled {
-            Err(e) => {
-                return Err(reset_required(format!(
-                    "provider poll_async protocol failure: {}",
-                    e.message
-                )))
+            match polled {
+                Err(e) => {
+                    return Err(reset_required(format!(
+                        "rust provider poll_async protocol failure: {}",
+                        e.message
+                    )))
+                }
+                Ok(RustPollOutcome::Pending) => {
+                    self.refresh_wake_sources(handle);
+                    return Ok(());
+                }
+                Ok(RustPollOutcome::Ready(Ok(value))) => {
+                    match self.encode_rust_result(&demand, value) {
+                        Ok(packet) => packet,
+                        Err(trap) => Packet {
+                            status: RutPacketStatus::Failed,
+                            refs: Vec::new(),
+                            payload: trap_packet_of(&trap),
+                            pins_owned: true,
+                        },
+                    }
+                }
+                Ok(RustPollOutcome::Ready(Err(trap))) => Packet {
+                    status: RutPacketStatus::Failed,
+                    refs: Vec::new(),
+                    payload: trap_packet_of(&trap),
+                    pins_owned: true,
+                },
+                Ok(RustPollOutcome::Cancelled) => Packet {
+                    status: RutPacketStatus::Cancelled,
+                    refs: Vec::new(),
+                    payload: Vec::new(),
+                    pins_owned: true,
+                },
             }
-            Ok(RawPollOutcome::Pending) => {
-                self.refresh_wake_sources(handle);
-                return Ok(());
-            }
-            Ok(RawPollOutcome::Block(b)) => RawOutcome::Block(b),
-            Ok(RawPollOutcome::Missing) => RawOutcome::Missing,
-            Ok(RawPollOutcome::ExportTrap(msg)) => RawOutcome::ExportTrap(msg),
+        } else {
+            let polled = {
+                let Some(ProviderBackend::External { instance, .. }) =
+                    self.providers.get_mut(provider).map(|p| &mut p.backend)
+                else {
+                    return Err(reset_required("provider instance unavailable"));
+                };
+                let Some(inst) = instance.as_mut() else {
+                    return Err(reset_required("provider instance unavailable"));
+                };
+                inst.poll_async(fut_id)
+            };
+            let outcome = match polled {
+                Err(e) => {
+                    return Err(reset_required(format!(
+                        "provider poll_async protocol failure: {}",
+                        e.message
+                    )))
+                }
+                Ok(ProviderAsyncPoll::Pending) => {
+                    self.refresh_wake_sources(handle);
+                    return Ok(());
+                }
+                Ok(ProviderAsyncPoll::Ready(o)) => o,
+            };
+            self.normalize_provider_outcome(provider, &demand, outcome, false)?
         };
-        let packet = self.normalize_provider_block(provider, &demand, outcome, false)?;
         let status = match packet.status {
             RutPacketStatus::Ok => rut_abi::runtime::HostFutureStatus::Done,
             RutPacketStatus::Failed => rut_abi::runtime::HostFutureStatus::Failed,
@@ -1088,8 +1909,15 @@ impl ProviderDriver {
             .map(|(h, _)| *h)
             .collect();
         for p in &mut self.providers {
-            if let Some(inst) = p.instance.as_mut() {
-                let _ = inst.take_wakes();
+            match &mut p.backend {
+                ProviderBackend::External { instance, .. } => {
+                    if let Some(inst) = instance.as_mut() {
+                        let _ = inst.take_wakes();
+                    }
+                }
+                ProviderBackend::Rust(inst) => {
+                    let _ = inst.take_wakes();
+                }
             }
         }
         for h in handles {
@@ -1158,7 +1986,7 @@ impl ProviderDriver {
                 if let Some(inst) = self
                     .providers
                     .get_mut(provider)
-                    .and_then(|p| p.instance.as_mut())
+                    .and_then(|p| p.external_instance_mut())
                 {
                     if let Err(e) = inst.opaque_drop(local) {
                         if first_err.is_none() {
@@ -1177,6 +2005,19 @@ impl ProviderDriver {
         }
     }
 
+    fn cancel_provider_future(&mut self, provider: usize, fut_id: u32) -> Result<(), Trap> {
+        match self.providers.get_mut(provider).map(|p| &mut p.backend) {
+            Some(ProviderBackend::External { instance, .. }) => match instance.as_mut() {
+                Some(inst) => inst.cancel_async(fut_id).map_err(|e| {
+                    reset_required(format!("provider cancel_async failed: {}", e.message))
+                }),
+                None => Ok(()),
+            },
+            Some(ProviderBackend::Rust(inst)) => inst.cancel_async(fut_id),
+            None => Ok(()),
+        }
+    }
+
     pub fn host_future_cancel(&mut self, handle: i32) -> Result<i32, Trap> {
         if handle <= 0 {
             return Ok(-1);
@@ -1191,18 +2032,7 @@ impl ProviderDriver {
             return Ok(0);
         };
         if running {
-            if let Some(inst) = self
-                .providers
-                .get_mut(provider)
-                .and_then(|p| p.instance.as_mut())
-            {
-                if let Err(e) = inst.cancel_async(fut_id) {
-                    return Err(reset_required(format!(
-                        "provider cancel_async failed: {}",
-                        e.message
-                    )));
-                }
-            }
+            self.cancel_provider_future(provider, fut_id)?;
             if let Some(rec) = self.host_futures.get_mut(&handle) {
                 rec.status = rut_abi::runtime::HostFutureStatus::Cancelled;
             }
@@ -1268,18 +2098,9 @@ impl ProviderDriver {
             return Ok(());
         };
         if rec.status == rut_abi::runtime::HostFutureStatus::Running {
-            if let Some(inst) = self
-                .providers
-                .get_mut(rec.provider)
-                .and_then(|p| p.instance.as_mut())
-            {
-                if let Err(e) = inst.cancel_async(rec.fut_id) {
-                    self.release_record(rec);
-                    return Err(reset_required(format!(
-                        "provider cancel_async failed: {}",
-                        e.message
-                    )));
-                }
+            if let Err(e) = self.cancel_provider_future(rec.provider, rec.fut_id) {
+                self.release_record(rec);
+                return Err(e);
             }
         }
         self.release_record(rec);
@@ -1343,8 +2164,9 @@ impl ProviderDriver {
 
     /// Ordered provider-side reset: quiesce/cancel futures, bump OpaqueTable
     /// generation + flush queued and live provider resources once, call
-    /// provider reset, then recreate instances. Failure still recreates and
-    /// returns a ProviderResetRequired trap.
+    /// provider reset, then recreate external instances (registered Rust
+    /// providers stay in place with their state cleared). Failure still
+    /// recreates and returns a ProviderResetRequired trap.
     pub fn ordered_reset(&mut self) -> Result<(), Trap> {
         let mut first_err: Option<String> = None;
         // 1. quiesce/cancel provider futures and wakes
@@ -1352,15 +2174,9 @@ impl ProviderDriver {
         for h in handles {
             if let Some(rec) = self.host_futures.remove(&h) {
                 if rec.status == rut_abi::runtime::HostFutureStatus::Running {
-                    if let Some(inst) = self
-                        .providers
-                        .get_mut(rec.provider)
-                        .and_then(|p| p.instance.as_mut())
-                    {
-                        if let Err(e) = inst.cancel_async(rec.fut_id) {
-                            if first_err.is_none() {
-                                first_err = Some(format!("cancel_async: {}", e.message));
-                            }
+                    if let Err(e) = self.cancel_provider_future(rec.provider, rec.fut_id) {
+                        if first_err.is_none() {
+                            first_err = Some(format!("cancel_async: {}", e.message));
                         }
                     }
                 }
@@ -1374,39 +2190,49 @@ impl ProviderDriver {
             t.bump_generation_and_drain()
         };
         for (provider, local) in drops {
-            if let Some(inst) = self
-                .providers
-                .get_mut(provider)
-                .and_then(|p| p.instance.as_mut())
-            {
-                if let Err(e) = inst.opaque_drop(local) {
-                    if first_err.is_none() {
-                        first_err = Some(format!("opaque_drop: {}", e.message));
-                    }
+            let Some(ProviderBackend::External {
+                instance: Some(inst),
+                ..
+            }) = self.providers.get_mut(provider).map(|p| &mut p.backend)
+            else {
+                continue;
+            };
+            if let Err(e) = inst.opaque_drop(local) {
+                if first_err.is_none() {
+                    first_err = Some(format!("opaque_drop: {}", e.message));
                 }
             }
         }
         // 3. provider reset final sweep
         for p in &mut self.providers {
-            if let Some(inst) = p.instance.as_mut() {
-                if let Err(e) = inst.reset() {
-                    if first_err.is_none() {
-                        first_err = Some(format!("reset: {}", e.message));
-                    }
+            let result = match &mut p.backend {
+                ProviderBackend::External {
+                    instance: Some(inst),
+                    ..
+                } => inst.reset(),
+                ProviderBackend::External { instance: None, .. } => Ok(()),
+                ProviderBackend::Rust(inst) => inst.reset(),
+            };
+            if let Err(e) = result {
+                if first_err.is_none() {
+                    first_err = Some(format!("reset: {}", e.message));
                 }
             }
         }
-        // 4. drop/recreate provider instances from the same artifacts
+        // 4. drop/recreate external provider instances from the same artifacts
         for p in &mut self.providers {
-            let old = p.instance.take();
+            let ProviderBackend::External { info, instance } = &mut p.backend else {
+                continue;
+            };
+            let old = instance.take();
             drop(old);
-            match self.factory.create(&p.info) {
+            match self.factory.create(info) {
                 Ok(mut fresh) => {
                     // verify descriptor still describes the same rows
                     match fresh.describe() {
                         Ok(payload) => match parse_descriptor(&payload) {
-                            Ok((pkg, _)) if pkg == p.info.record.package_name => {
-                                p.instance = Some(fresh);
+                            Ok((pkg, _)) if pkg == info.record.package_name => {
+                                *instance = Some(fresh);
                             }
                             Ok((pkg, _)) => {
                                 if first_err.is_none() {

@@ -622,9 +622,9 @@ const VALID_PROVIDERS: &str = r#"{
     "providers": [
       { "kind": "native", "target": "x86_64-unknown-linux-gnu",
         "artifact": "host/native/x86_64-unknown-linux-gnu/libp_provider.so", "abi": 1 },
-      { "kind": "wasi", "target": "wasm32-wasip1",
-        "artifact": "host/wasi/wasm32-wasip1/p.wasi.wasm", "abi": 1,
-        "imports": ["wasi:stdio", "wasi:clocks"] },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random", "wasi:filesystem", "wasi:sockets", "wasi:http"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/p.web.wasm", "abi": 1,
         "imports": ["browser:console", "browser:fetch"] }
@@ -646,7 +646,19 @@ fn host_providers_rows_parse_in_declaration_order() {
     assert_eq!(rows[0].abi, 1);
     assert!(rows[0].imports.is_empty());
     assert_eq!(rows[1].kind.name(), "wasi");
-    assert_eq!(rows[1].imports, vec!["wasi:stdio", "wasi:clocks"]);
+    assert_eq!(
+        rows[1].imports,
+        vec![
+            "wasi:cli",
+            "wasi:clocks",
+            "wasi:random",
+            "wasi:filesystem",
+            "wasi:sockets",
+            "wasi:http"
+        ]
+    );
+    assert_eq!(rows[1].target, "wasm32-wasip3");
+    assert_eq!(rows[1].artifact, "host/wasi/wasm32-wasip3/p.wasi.wasm");
     assert_eq!(rows[2].kind.name(), "web-wasm");
     assert_eq!(rows[2].imports, vec!["browser:console", "browser:fetch"]);
 }
@@ -657,7 +669,7 @@ fn host_providers_refuse_bad_kind_target_channel_imports_and_duplicates() {
     let cases: Vec<(String, &str)> = vec![
         (
             one(r#"{"kind": "gpu", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#),
-            "kind must be \"wasi\", \"native\", or \"web-wasm\", found 'gpu'",
+            "kind must be \"wasi\", \"native\", \"web-wasm\", or \"rust\", found 'gpu'",
         ),
         (
             one(r#"{"kind": "native", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#),
@@ -676,8 +688,20 @@ fn host_providers_refuse_bad_kind_target_channel_imports_and_duplicates() {
             "target 'X86_64-unknown-linux-gnu' is not accepted for kind 'native'",
         ),
         (
-            one(r#"{"kind": "wasi", "target": "wasm32-unknown-unknown", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1}"#),
-            "target 'wasm32-unknown-unknown' is not accepted for kind 'wasi' — expected wasm32-wasip1",
+            one(r#"{"kind": "wasi", "target": "wasm32-unknown-unknown", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1}"#),
+            "target 'wasm32-unknown-unknown' is not accepted for kind 'wasi' — expected wasm32-wasip3",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1}"#),
+            "target 'wasm32-wasip1' is not accepted for kind 'wasi' — expected wasm32-wasip3",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1}"#),
+            "artifacts live under 'host/wasi/wasm32-wasip3/'",
+        ),
+        (
+            one(r#"{"kind": "web-wasm", "target": "wasm32-wasip3", "artifact": "host/web-wasm/p.wasm", "abi": 1}"#),
+            "target 'wasm32-wasip3' is not accepted for kind 'web-wasm'",
         ),
         (
             one(r#"{"kind": "web-wasm", "target": "wasm32-wasip1", "artifact": "host/web-wasm/p.wasm", "abi": 1}"#),
@@ -708,11 +732,11 @@ fn host_providers_refuse_bad_kind_target_channel_imports_and_duplicates() {
             "abi must be the integer 1",
         ),
         (
-            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": ["browser:console"]}"#),
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": ["browser:console"]}"#),
             "a wasi provider declares wasi capabilities only",
         ),
         (
-            one(r#"{"kind": "web-wasm", "target": "wasm32-unknown-unknown", "artifact": "host/web-wasm/p.wasm", "abi": 1, "imports": ["wasi:stdio"]}"#),
+            one(r#"{"kind": "web-wasm", "target": "wasm32-unknown-unknown", "artifact": "host/web-wasm/p.wasm", "abi": 1, "imports": ["wasi:cli"]}"#),
             "a web-wasm provider declares browser capabilities only",
         ),
         (
@@ -720,15 +744,27 @@ fn host_providers_refuse_bad_kind_target_channel_imports_and_duplicates() {
             "native providers must not declare imports",
         ),
         (
-            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": ["browser:gpu"]}"#),
-            "unknown capability 'browser:gpu' (catalog v1)",
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": ["browser:gpu"]}"#),
+            "unknown capability 'browser:gpu' (catalog v2)",
         ),
         (
-            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": ["wasi:stdio", "wasi:stdio"]}"#),
-            "duplicate capability 'wasi:stdio'",
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": ["wasi:stdio"]}"#),
+            "unknown capability 'wasi:stdio' (catalog v2)",
         ),
         (
-            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": "wasi:stdio"}"#),
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": ["wasi:proc"]}"#),
+            "unknown capability 'wasi:proc' (catalog v2)",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": ["wasi:fs"]}"#),
+            "unknown capability 'wasi:fs' (catalog v2)",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": ["wasi:cli", "wasi:cli"]}"#),
+            "duplicate capability 'wasi:cli'",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1, "imports": "wasi:cli"}"#),
             "imports must be an array of capability names",
         ),
         (
@@ -767,4 +803,504 @@ fn host_providers_refuse_bad_kind_target_channel_imports_and_duplicates() {
             "{text}\n  got: {msg}\n want: {needle}"
         );
     }
+}
+
+// ---- host.providers kind "rust": exact closed shape, no artifact --------
+
+#[test]
+fn rust_provider_row_parses_with_the_exact_shape() {
+    let m = parse_manifest(
+        r#"{
+  "name": "myhost",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
+    ]
+  }
+}"#,
+    )
+    .expect("rust provider manifest");
+    let rows = &m.host.providers;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].kind, rut_driver::ProviderKind::Rust);
+    assert_eq!(rows[0].kind.name(), "rust");
+    assert_eq!(rows[0].abi, 1);
+    assert!(rows[0].target.is_empty());
+    assert!(rows[0].artifact.is_empty());
+    assert!(rows[0].imports.is_empty());
+    assert_eq!(rows[0].kind, rut_driver::ProviderKind::Rust);
+    assert_eq!(
+        rut_driver::ProviderKind::from_name("rust"),
+        Some(rows[0].kind)
+    );
+}
+
+#[test]
+fn rust_provider_row_coexists_with_web_wasm_only() {
+    let m = parse_manifest(
+        r#"{
+  "name": "myhost",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 },
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/myhost.web.wasm", "abi": 1,
+        "imports": ["browser:console"] }
+    ]
+  }
+}"#,
+    )
+    .expect("rust + web-wasm manifest");
+    assert_eq!(m.host.providers.len(), 2);
+    assert_eq!(m.host.providers[0].kind.name(), "rust");
+    assert_eq!(m.host.providers[1].kind.name(), "web-wasm");
+    assert_eq!(
+        m.host.providers[1].imports,
+        vec!["browser:console".to_string()]
+    );
+    // and in the other declaration order too
+    let m = parse_manifest(
+        r#"{
+  "name": "myhost",
+  "host": {
+    "providers": [
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/myhost.web.wasm", "abi": 1 },
+      { "kind": "rust", "abi": 1 }
+    ]
+  }
+}"#,
+    )
+    .expect("web-wasm + rust manifest");
+    assert_eq!(m.host.providers[0].kind.name(), "web-wasm");
+    assert_eq!(m.host.providers[1].kind.name(), "rust");
+}
+
+#[test]
+fn rust_provider_row_refuses_bad_kinds_free_shape_and_coexist() {
+    let one = |body: &str| format!(r#"{{"name": "pkg", "host": {{"providers": [{body}]}}}}"#);
+    let cases: Vec<(String, &str)> = vec![
+        // no aliases: the kind set is closed
+        (
+            one(r#"{"kind": "rs", "abi": 1}"#),
+            "kind must be \"wasi\", \"native\", \"web-wasm\", or \"rust\", found 'rs'",
+        ),
+        (
+            one(r#"{"kind": "in-process", "abi": 1}"#),
+            "kind must be \"wasi\", \"native\", \"web-wasm\", or \"rust\", found 'in-process'",
+        ),
+        (
+            one(r#"{"kind": "host", "abi": 1}"#),
+            "kind must be \"wasi\", \"native\", \"web-wasm\", or \"rust\", found 'host'",
+        ),
+        // exact closed shape: target/artifact/imports/entry/url/path/unknown refused
+        (
+            one(r#"{"kind": "rust", "abi": 1, "target": "x86_64-unknown-linux-gnu"}"#),
+            "'target' is not allowed",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "artifact": "host/rust/p"}"#),
+            "'artifact' is not allowed",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "imports": ["browser:console"]}"#),
+            "'imports' is not allowed",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "imports": []}"#),
+            "'imports' is not allowed",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "entry": "p"}"#),
+            "unknown key 'entry'",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "url": "https://x/p.zip"}"#),
+            "unknown key 'url'",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "path": "provider"}"#),
+            "unknown key 'path'",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": 1, "whatever": true}"#),
+            "unknown key 'whatever'",
+        ),
+        // abi must be the integer 1 (same constant, absent/wrong refused)
+        (one(r#"{"kind": "rust"}"#), "missing required key 'abi'"),
+        (
+            one(r#"{"kind": "rust", "abi": 2}"#),
+            "abi must be 1 (the only provider ABI version), found 2",
+        ),
+        (
+            one(r#"{"kind": "rust", "abi": "1"}"#),
+            "abi must be the integer 1",
+        ),
+        // duplicate rust rows rejected
+        (
+            format!(
+                r#"{{"name": "pkg", "host": {{"providers": [{}, {}]}}}}"#,
+                r#"{"kind": "rust", "abi": 1}"#, r#"{"kind": "rust", "abi": 1}"#
+            ),
+            "duplicate row for kind 'rust'",
+        ),
+        // rust never coexists with wasi or native (both orders, both rows named)
+        (
+            format!(
+                r#"{{"name": "pkg", "host": {{"providers": [{}, {}]}}}}"#,
+                r#"{"kind": "rust", "abi": 1}"#,
+                r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1}"#
+            ),
+            "kind 'wasi' cannot coexist with host.providers[0] kind 'rust'",
+        ),
+        (
+            format!(
+                r#"{{"name": "pkg", "host": {{"providers": [{}, {}]}}}}"#,
+                r#"{"kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1}"#,
+                r#"{"kind": "rust", "abi": 1}"#
+            ),
+            "kind 'rust' cannot coexist with host.providers[0] kind 'wasi'",
+        ),
+        (
+            format!(
+                r#"{{"name": "pkg", "host": {{"providers": [{}, {}]}}}}"#,
+                r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#,
+                r#"{"kind": "rust", "abi": 1}"#
+            ),
+            "kind 'rust' cannot coexist with host.providers[0] kind 'native'",
+        ),
+        (
+            format!(
+                r#"{{"name": "pkg", "host": {{"providers": [{}, {}]}}}}"#,
+                r#"{"kind": "rust", "abi": 1}"#,
+                r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#
+            ),
+            "kind 'native' cannot coexist with host.providers[0] kind 'rust'",
+        ),
+    ];
+    for (text, needle) in cases {
+        let err = match parse_manifest(&text) {
+            Ok(_) => panic!("expected refusal {needle:?} for {text}"),
+            Err(e) => e,
+        };
+        let msg = err.to_string();
+        assert!(
+            msg.contains(needle),
+            "{text}\n  got: {msg}\n want: {needle}"
+        );
+    }
+}
+
+fn pkg_build_error(
+    manifest: Manifest,
+    files: Vec<rut_driver::ProviderFileRecord>,
+) -> Result<(), String> {
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = rut_driver::Pkg::builder("pkg", "export function main() {}")
+            .manifest(manifest)
+            .provider_files(files)
+            .build();
+    }));
+    match built {
+        Ok(()) => Ok(()),
+        Err(payload) => Err(payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
+            .unwrap_or_else(|| "non-string panic".to_string())),
+    }
+}
+
+#[test]
+fn validation_layer_accepts_rust_declaration_without_provider_files() {
+    let m =
+        parse_manifest(r#"{"name": "pkg", "host": {"providers": [{"kind": "rust", "abi": 1}]}}"#)
+            .unwrap();
+    assert_eq!(pkg_build_error(m, Vec::new()), Ok(()));
+}
+
+#[test]
+fn validation_layer_rejects_provider_file_records_for_rust_rows() {
+    let manifest = || {
+        parse_manifest(r#"{"name": "pkg", "host": {"providers": [{"kind": "rust", "abi": 1}]}}"#)
+            .unwrap()
+    };
+    // a file record pointing at the (artifact-less) rust row
+    let err = pkg_build_error(
+        manifest(),
+        vec![rut_driver::ProviderFileRecord {
+            path: String::new(),
+            bytes: Vec::new(),
+        }],
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("package `pkg`: provider file '' is not declared in manifest host.providers"),
+        "{err}"
+    );
+    // an extra artifact file beside a rust declaration
+    let err = pkg_build_error(
+        manifest(),
+        vec![rut_driver::ProviderFileRecord {
+            path: "host/rust/extra.wasm".into(),
+            bytes: vec![0],
+        }],
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("package `pkg`: provider file 'host/rust/extra.wasm' is not declared"),
+        "{err}"
+    );
+    // even a channel artifact file is undeclared beside a rust-only manifest
+    let err = pkg_build_error(
+        manifest(),
+        vec![rut_driver::ProviderFileRecord {
+            path: "host/web-wasm/extra.wasm".into(),
+            bytes: vec![0],
+        }],
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("package `pkg`: provider file 'host/web-wasm/extra.wasm' is not declared"),
+        "{err}"
+    );
+}
+
+#[test]
+fn validation_layer_rejects_duplicate_rust_declaration() {
+    let mut m =
+        parse_manifest(r#"{"name": "pkg", "host": {"providers": [{"kind": "rust", "abi": 1}]}}"#)
+            .unwrap();
+    m.host.providers.push(rut_driver::ProviderDecl::rust());
+    let err = pkg_build_error(m, Vec::new()).unwrap_err();
+    assert!(
+        err.contains("package `pkg`: duplicate row for kind 'rust'"),
+        "{err}"
+    );
+}
+
+#[test]
+fn validation_layer_rejects_rust_with_wasi_or_native_declaration() {
+    let mut m =
+        parse_manifest(r#"{"name": "pkg", "host": {"providers": [{"kind": "rust", "abi": 1}]}}"#)
+            .unwrap();
+    m.host.providers.push(rut_driver::ProviderDecl {
+        kind: rut_driver::ProviderKind::Wasi,
+        target: "wasm32-wasip3".into(),
+        artifact: "host/wasi/wasm32-wasip3/p.wasm".into(),
+        abi: 1,
+        imports: Vec::new(),
+    });
+    let err = pkg_build_error(m, Vec::new()).unwrap_err();
+    assert!(
+        err.contains(
+            "package `pkg`: provider row host.providers[0] kind 'rust' cannot coexist with host.providers[1] kind 'wasi'"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn manifest_schema_pins_the_rust_provider_exact_shape() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../integrations/vscode-extension/schemas/rut.manifest.schema.json"
+    ))
+    .expect("manifest schema is valid JSON");
+    let one_of = schema["properties"]["host"]["properties"]["providers"]["items"]["oneOf"]
+        .as_array()
+        .expect("provider items oneOf");
+    let rust = one_of
+        .iter()
+        .find(|branch| branch["properties"]["kind"]["const"] == "rust")
+        .expect("schema accepts kind rust");
+    assert_eq!(rust["additionalProperties"], false);
+    assert_eq!(rust["required"], serde_json::json!(["kind", "abi"]));
+    assert_eq!(rust["properties"]["abi"]["const"], 1);
+    assert_eq!(
+        rust["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        vec!["abi", "kind"]
+    );
+    assert_eq!(one_of.len(), 4);
+    let branch = |kind: &str| {
+        one_of
+            .iter()
+            .find(|branch| branch["properties"]["kind"]["const"] == kind)
+            .unwrap_or_else(|| panic!("schema accepts kind {kind}"))
+    };
+    let wasi = branch("wasi");
+    assert_eq!(wasi["properties"]["kind"]["const"], "wasi");
+    assert_eq!(wasi["properties"]["target"]["const"], "wasm32-wasip3");
+    assert_eq!(
+        wasi["properties"]["artifact"]["pattern"],
+        "^host/wasi/wasm32-wasip3/.+"
+    );
+    assert_eq!(
+        wasi["properties"]["imports"]["items"]["enum"],
+        serde_json::json!([
+            "wasi:cli",
+            "wasi:clocks",
+            "wasi:random",
+            "wasi:filesystem",
+            "wasi:sockets",
+            "wasi:http"
+        ])
+    );
+    assert_eq!(wasi["additionalProperties"], false);
+    assert_eq!(
+        wasi["required"],
+        serde_json::json!(["kind", "target", "artifact", "abi"])
+    );
+    let web = branch("web-wasm");
+    assert_eq!(
+        web["properties"]["target"]["const"],
+        "wasm32-unknown-unknown"
+    );
+    assert_eq!(
+        web["properties"]["artifact"]["pattern"],
+        "^host/web-wasm/.+"
+    );
+    assert_eq!(
+        web["properties"]["imports"]["items"]["enum"],
+        serde_json::json!(["browser:console", "browser:fetch"])
+    );
+    let native = branch("native");
+    assert!(native["properties"]["target"]["pattern"].is_string());
+    assert!(native["properties"]["artifact"]["pattern"].is_string());
+    assert!(native["properties"].get("imports").is_none());
+    assert_eq!(native["additionalProperties"], false);
+    // no preview1 target/channel/capability spelling may survive in the schema
+    let schema_text = schema.to_string();
+    for retired in ["wasm32-wasip1", "wasi:stdio", "wasi:proc", "wasi:fs"] {
+        assert!(
+            !schema_text.contains(retired),
+            "retired preview1 spelling {retired} leaked into the manifest schema"
+        );
+    }
+    assert_eq!(
+        schema["properties"]["host"]["properties"]["providers"]["items"]
+            .get("additionalProperties"),
+        None,
+        "the artifact/rust split is strict through each branch"
+    );
+}
+
+#[test]
+fn provider_kind_refuses_alias_spellings_at_the_one_parser() {
+    use rut_driver::ProviderKind;
+    assert_eq!(ProviderKind::from_name("rust"), Some(ProviderKind::Rust));
+    assert_eq!(ProviderKind::Rust.name(), "rust");
+    for alias in [
+        "rs",
+        "in-process",
+        "host",
+        "Rust",
+        "RUST",
+        "rust ",
+        "rust_host",
+        "wasm",
+    ] {
+        assert_eq!(
+            ProviderKind::from_name(alias),
+            None,
+            "kind alias `{alias}` must not be accepted"
+        );
+    }
+    assert!(!ProviderKind::Rust.accepts_target("x86_64-unknown-linux-gnu"));
+}
+
+#[test]
+fn rust_host_fixture_compiles_no_artifact_and_reports_the_exact_target() {
+    use rut_driver::bundle::pkg_fp;
+
+    let fixture = rut_testkit::fixture_package("rust-host");
+    let host = fixture
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "rust_host")
+        .expect("fixture package rust_host");
+    let spec_hash = host.spec().hash();
+    assert!(
+        host.providers().is_empty(),
+        "the rust-host fixture carries no provider artifact file records"
+    );
+    let decls = &host.manifest().host.providers;
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].kind, rut_driver::ProviderKind::Rust);
+    assert_eq!(decls[0].abi, 1);
+    assert!(decls[0].target.is_empty());
+    assert!(decls[0].artifact.is_empty());
+    assert!(decls[0].imports.is_empty());
+
+    // The committed fixture packs and round-trips as source with no host/ entry.
+    let dir = rut_testkit::fixture_package_dir("rust-host");
+    let bytes = rut_native::pack_dir(&dir).expect("pack the rust-host fixture");
+    let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the fixture source zip");
+    let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+    assert!(
+        names.iter().all(|name| !name.starts_with("host/")),
+        "a rust provider row adds no artifact file to the source zip: {names:?}"
+    );
+    assert!(names.contains(&"rut.jsonc"));
+    assert!(names.contains(&"src/index.rut"));
+    let manifest_bytes = std::fs::read(dir.join("rut.jsonc")).expect("read fixture manifest");
+    let src = vec![(
+        "src/index.rut".to_string(),
+        std::fs::read(dir.join("src/index.rut")).expect("read fixture source"),
+    )];
+    let rust_fp = pkg_fp(&manifest_bytes, &src);
+    let plain_fp = pkg_fp(br#"{"name": "rust_host", "version": "0.2.0"}"#, &src);
+    assert_ne!(
+        rust_fp, plain_fp,
+        "the manifest rust row bytes enter the package Spec"
+    );
+
+    // Compile an app over the fixture through the normal Session path.
+    let app = rut_driver::Pkg::builder(
+        "app",
+        "import { ping } from \"rust_host\";\n\
+         offer function main(x: i32) -> i32 { return ping(x); }\n",
+    )
+    .manifest(rut_driver::Manifest::lib("app", &["rust_host"]))
+    .build();
+    let mut builder = rut_driver::Bundle::builder().root("app");
+    for pkg in fixture.pkgs() {
+        builder = builder.pkg(pkg.clone());
+    }
+    let bundle = builder.pkg(app).build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(bundle)
+        .build()
+        .compile()
+        .expect("fixture program compiles");
+    assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
+    let targets = compiled.rust_provider_targets();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].package_name, "rust_host");
+    assert_eq!(targets[0].package_hash, spec_hash);
+    assert_eq!(targets[0].row_count, 4);
+    assert!(
+        compiled.provider_targets().is_empty(),
+        "a rust declaration has no artifact ProviderTarget"
+    );
+    let input = compiled.into_engine_input().expect("engine input");
+    assert!(
+        input.providers.is_empty(),
+        "a rust declaration carries no artifact bytes"
+    );
+    assert_eq!(input.rust_declarations.len(), 1);
+    assert_eq!(input.rust_declarations[0].package_name, "rust_host");
+    assert_eq!(input.rust_declarations[0].package_hash, spec_hash);
+    assert_eq!(input.rust_declarations[0].abi, 1);
+    assert_eq!(input.demands.len(), 4);
+    assert!(input
+        .demands
+        .iter()
+        .all(|d| d.package_hash == spec_hash && d.package_name == "rust_host"));
+    input
+        .validate_rust_declarations()
+        .expect("clean rust declarations");
 }

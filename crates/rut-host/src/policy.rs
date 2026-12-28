@@ -38,11 +38,13 @@ impl Default for ProviderPolicy {
 }
 
 impl ProviderPolicy {
-    /// Default policy: grants manifest-declared `wasi:stdio`/`wasi:proc`/
-    /// `wasi:clocks`/`wasi:random` for `wasi` providers, denies `wasi:fs`
-    /// until an explicit grant/preopen, denies all `native` providers until
-    /// `allow_native`, and defaults the global browser grants to the catalog
-    /// browser set (console + fetch; `set_browser_grants(&[])` denies all).
+    /// Default policy (catalog v2): grants `wasi:cli`/`wasi:clocks`/
+    /// `wasi:random`/`wasi:http` for `wasi` providers, denies
+    /// `wasi:filesystem` until an explicit grant/preopen, denies
+    /// `wasi:sockets` until an explicit `grant_wasi_capability`, denies all
+    /// `native` providers until `allow_native`, and defaults the global
+    /// browser grants to the catalog browser set (console + fetch;
+    /// `set_browser_grants(&[])` denies all).
     pub fn new() -> ProviderPolicy {
         ProviderPolicy {
             wasi_grants: Vec::new(),
@@ -135,27 +137,31 @@ impl ProviderPolicy {
     }
 
     /// Whether a wasi capability is granted to `(package, spec_hash)` under
-    /// this policy. Default grants cover stdio/proc/clocks/random; fs needs an
-    /// explicit grant or preopen.
+    /// this policy. Catalog-v2 defaults cover cli/clocks/random/http;
+    /// filesystem needs an explicit grant or preopen; sockets need an
+    /// explicit grant.
     pub fn wasi_granted(&self, package: &str, spec_hash: u64, capability: Capability) -> bool {
         if !capability.is_wasi() {
             return false;
         }
+        let explicit = self
+            .wasi_grants
+            .iter()
+            .any(|(p, h, c)| p == package && *h == spec_hash && *c == capability);
         match capability {
-            Capability::WasiFs => {
-                self.wasi_grants
-                    .iter()
-                    .any(|(p, h, c)| p == package && *h == spec_hash && *c == Capability::WasiFs)
+            Capability::WasiCli
+            | Capability::WasiClocks
+            | Capability::WasiRandom
+            | Capability::WasiHttp => true,
+            Capability::WasiFilesystem => {
+                explicit
                     || self
                         .preopens
                         .iter()
                         .any(|p| p.package == package && p.spec_hash == spec_hash)
             }
-            Capability::WasiStdio
-            | Capability::WasiProc
-            | Capability::WasiClocks
-            | Capability::WasiRandom => true,
-            _ => false,
+            Capability::WasiSockets => explicit,
+            Capability::BrowserConsole | Capability::BrowserFetch => false,
         }
     }
 

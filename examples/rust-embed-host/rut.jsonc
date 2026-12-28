@@ -1,0 +1,9 @@
+{
+  // rust-embed-host — the rut program; the local rust_host dependency
+  // declares an in-process `kind: "rust"` provider row supplied by the
+  // embedding Rust binary.
+  "name": "rust_embed_host",
+  "deps": {
+    "rust_host": { "path": "./rust_host" }
+  }
+}

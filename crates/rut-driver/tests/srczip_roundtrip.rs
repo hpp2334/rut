@@ -166,3 +166,118 @@ fn rewrite_refuses_drift() {
     // a dep the closure did not collect stays behind → refuse
     assert!(rewrite_for_zip(MANIFEST, &idents, &[]).is_err());
 }
+
+#[test]
+fn rust_provider_manifest_round_trips_and_survives_the_publication_rewrite() {
+    let manifest = r#"{
+  "name": "myhost",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
+    ]
+  }
+}"#;
+    let entries = stage(&[
+        ("rut.jsonc", manifest),
+        (
+            "src/index.rut",
+            "export host function ping(x: i32) -> i32;\n",
+        ),
+    ]);
+    let zip = write_srczip(&entries).unwrap();
+    let back = read_srczip(&zip).unwrap();
+    assert_eq!(
+        back, entries,
+        "the source zip round-trips the rust declaration"
+    );
+    let parsed = parse_manifest(&String::from_utf8(back[0].1.clone()).unwrap()).unwrap();
+    assert_eq!(parsed.host.providers.len(), 1);
+    assert_eq!(
+        parsed.host.providers[0].kind,
+        rut_driver::ProviderKind::Rust
+    );
+    assert_eq!(parsed.host.providers[0].abi, 1);
+    assert!(parsed.host.providers[0].artifact.is_empty());
+
+    let rewritten = rewrite_for_zip(manifest, &BTreeMap::new(), &[]).unwrap();
+    assert!(rewritten.contains(r#""kind": "rust""#), "{rewritten}");
+    let re = parse_manifest(&rewritten).unwrap();
+    assert_eq!(re.host.providers.len(), 1);
+    assert_eq!(re.host.providers[0].kind, rut_driver::ProviderKind::Rust);
+    assert_eq!(
+        rewritten, manifest,
+        "the rewrite leaves the rust manifest intact"
+    );
+}
+
+#[test]
+fn wasi_p3_provider_manifest_round_trips_and_refuses_preview1() {
+    let manifest = r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:http"] }
+    ]
+  }
+}"#;
+    let entries = stage(&[
+        ("rut.jsonc", manifest),
+        ("src/index.rut", "export host function f() -> i32;\n"),
+        ("host/wasi/wasm32-wasip3/p.wasi.wasm", "component"),
+    ]);
+    let zip = write_srczip(&entries).unwrap();
+    let back = read_srczip(&zip).unwrap();
+    assert_eq!(back, entries);
+    let parsed = parse_manifest(&String::from_utf8(back[0].1.clone()).unwrap()).unwrap();
+    assert_eq!(parsed.host.providers.len(), 1);
+    assert_eq!(
+        parsed.host.providers[0].kind,
+        rut_driver::ProviderKind::Wasi
+    );
+    assert_eq!(parsed.host.providers[0].target, "wasm32-wasip3");
+    assert_eq!(
+        parsed.host.providers[0].artifact,
+        "host/wasi/wasm32-wasip3/p.wasi.wasm"
+    );
+    assert_eq!(
+        parsed.host.providers[0].imports,
+        vec!["wasi:cli", "wasi:clocks", "wasi:http"]
+    );
+    let rewritten = rewrite_for_zip(manifest, &BTreeMap::new(), &[]).unwrap();
+    assert!(
+        rewritten.contains(r#""target": "wasm32-wasip3""#),
+        "{rewritten}"
+    );
+    let re = parse_manifest(&rewritten).unwrap();
+    assert_eq!(
+        re.host.providers[0].imports,
+        vec!["wasi:cli", "wasi:clocks", "wasi:http"]
+    );
+
+    let old = r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip1",
+        "artifact": "host/wasi/wasm32-wasip1/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli"] }
+    ]
+  }
+}"#;
+    let err = parse_manifest(old).unwrap_err().to_string();
+    assert!(err.contains("expected wasm32-wasip3"), "{err}");
+    let old_caps = r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:stdio"] }
+    ]
+  }
+}"#;
+    let err = parse_manifest(old_caps).unwrap_err().to_string();
+    assert!(err.contains("unknown capability 'wasi:stdio'"), "{err}");
+}

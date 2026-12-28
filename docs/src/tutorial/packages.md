@@ -469,11 +469,12 @@ started with 3 items
 
 `Logger` is a plain rut struct over a host-provided handle; the
 `ink` package's declared provider artifacts implement the logger rows
-(`wasi` stdio in the `rut` CLI / native host, `web-wasm` console in the
-browser). The same pattern — declare host rows in a package's source,
-declare its provider artifacts, wrap the `opaque` handle in a rut struct
-— is how *any* embedder package reaches rut code; see [providers](../reference/providers.md) and [embedding and native
-modules](../reference/embedding.md).
+(a portable WASI 0.3 component using `wasi:cli` stdout in the `rut` CLI /
+native host, `web-wasm` console in the browser). The same pattern —
+declare host rows in a package's source, declare its provider artifacts,
+wrap the `opaque` handle in a rut struct — is how *any* embedder package
+reaches rut code; see [providers](../reference/providers.md) and
+[embedding and native modules](../reference/embedding.md).
 
 ## `http`
 

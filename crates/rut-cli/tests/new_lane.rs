@@ -392,15 +392,7 @@ fn scaffolded_project_runs_against_a_local_registry() {
     // the ink-only hello runs clean against the FULL manifest — unused
     // deps are legal, so no unused-dep diagnostics, and the output is
     // the book's
-    let out = rut_cmd(
-        &root.join("home"),
-        &[
-            "run",
-            dir.to_str().unwrap(),
-            "--allow-native-provider",
-            "http",
-        ],
-    );
+    let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);
     assert!(
         out.status.success(),
         "the scaffolded hello must run: {}\nstdout: {}",
@@ -443,15 +435,7 @@ fn scaffolded_project_runs_against_a_local_registry() {
                  Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
                  pi={math::PI}\");\n}\n";
     std::fs::write(dir.join("src/index.rut"), probe).unwrap();
-    let out = rut_cmd(
-        &root.join("home"),
-        &[
-            "run",
-            dir.to_str().unwrap(),
-            "--allow-native-provider",
-            "http",
-        ],
-    );
+    let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);
     assert!(
         out.status.success(),
         "the pinned-registry math probe must run: {}\nstdout: {}",

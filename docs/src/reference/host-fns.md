@@ -4,7 +4,7 @@ Each surface declaration has one implementer:
 
 | keyword | implementation lives in | bound at boot against |
 |---|---|---|
-| `host function` / `host async function` | a package-local **provider artifact** (WASI / native / `web-wasm`) declared in the manifest | the loader's exact-`Spec` demand/descriptor/row check (below) |
+| `host function` / `host async function` | a package-local **provider artifact** (WASI 0.3 component / native / `web-wasm`) declared in the manifest, or an in-process **Rust provider** (`{ "kind": "rust", "abi": 1 }`) registered on the native engine builder | the loader's exact-`Spec` demand/descriptor/row check (below) |
 | `offer function` | the package's own rut source — a body | nothing; the embedder looks the name up |
 | `intrinsic primitive <boot> { .. }` | the **compiler/runtime** — the ambient boot vocabulary | nothing; the decl is the primitive's member contract |
 | `intrinsic function` / `intrinsic struct` | the **compiler/runtime** — lowered to runtime exports / inline wasm, legal only in `builtin` | nothing; the gate is the import line |
@@ -42,32 +42,72 @@ Consumers reach such a package the ordinary ways:
 - offered programmatically through `Bundle::builder()` / `Pkg::builder`
   ([embedding](embedding.md)).
 
-A package with host rows declares its implementations as **provider
-artifacts** in the same manifest:
+A package with host rows declares its implementations in the same
+manifest, choosing either **provider artifacts** or the in-process
+**Rust declaration**:
 
 ```jsonc
-// server/rut.jsonc
+// server/rut.jsonc — external artifact rows: a portable WASI 0.3
+// component (the default) beside the browser web-wasm exception; a
+// trusted host may instead declare a `native` dylib target.
 {
   "name": "server",
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-        "artifact": "host/native/x86_64-unknown-linux-gnu/libserver_provider.so",
-        "abi": 1 }
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/server.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random"] }
+    ]
+  }
+}
+
+// myhost/rut.jsonc — the embedding Rust binary supplies the rows in-process
+{
+  "name": "myhost",
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
     ]
   }
 }
 ```
 
-The full manifest grammar, channel paths, capability catalog, identity,
-ABI v1 contract, build lane, and policy live on the [providers](providers.md) page. In short: `rut-abi::provider` is the one wire/ABI
-home, `rut-provider` is the authoring SDK (explicit imports, no
-prelude), and the host layer (`ProviderDriver` in `rut-host`) owns
-selection, policy, descriptor-row binding, result-block normalization,
-async host futures, tokens, and reset. There is **no** static host-body
-injection API, no host-package/registry registration type, no `entry`
-symbol field, and no per-package host crate door.
+`host.providers` accepts exactly four kinds: `"wasi" | "native" |
+"web-wasm" | "rust"`. A `rust` row has the exact closed shape
+`{ "kind": "rust", "abi": 1 }` — `target`, `artifact`, `imports`, `entry`,
+`url`, `path`, and any unknown field are refused, `abi` must be `1`, and
+duplicates are refused. A `rust` row may coexist with `web-wasm` rows
+(native in-process host + browser web host), never with `wasi` or
+`native` rows in the same package manifest. A pure-rut package has no
+`host` block.
+
+`rust` is a **declaration, not an artifact**: it adds no file under
+`host/` (any file under `host/rust/` is an undeclared provider file and
+refuses), no provider bytes to the packer or `Spec` provider-file set,
+and no entry to `provider.lock.json`. Its manifest bytes still ride the
+package manifest, so changing the rust row changes `Spec`/the source-zip
+digest. `rut provider build`/`--check` skip rust rows: a rust-only
+manifest is a clean no-op, and a mixed rust + `web-wasm` manifest builds
+and checks only the web-wasm row.
+
+The full manifest grammar, channel paths, capability catalog v2, identity,
+the two artifact shapes (core ABI v1 + the `rut:provider@1.0.0` component
+WIT contract), build lane, and policy live on the
+[providers](providers.md) page. In short: `rut-abi::provider` and
+`crates/rut-abi/wit/rut-provider.wit` are the one wire/ABI home,
+`rut-provider` is the authoring SDK for **external** artifact rows
+(explicit imports, no prelude; target-specific macro expansion), and the
+host layer (`ProviderDriver` in `rut-host`) owns selection, policy,
+descriptor-row binding, normalized `ProviderOutcome` handling, async host
+futures, tokens, and reset. `kind: "rust"` rows do not use `rut-provider`
+or the external ABIs — the embedder supplies a
+`rut_host::rust::RustProvider` value registered on the native engine
+builder ([in-process Rust host providers](#in-process-rust-host-providers)).
+There is **no** static host-body injection API, no host-package/registry
+registration type, no `entry` symbol field, and no per-package host crate
+door.
 
 The rows compile in the owning package's own compile: `host::lay` records
 each row's `HostRowRecord` (its `HostKey`, keyed signature and
@@ -76,7 +116,8 @@ stays intra-package, still declared, its host row still present for the
 package's own calls). A consumer's compile type-checks calls against the
 declared signatures; the providers bind at boot against the compiled
 demands for the exact `Spec`. The package packs into a source zip with
-its declared provider artifacts at the exact channel paths
+its declared provider artifacts at the exact channel paths; a `rust`
+declaration rides only as manifest bytes
 ([source packages and the source zip](source-zip.md)).
 
 ## The engine's own surface is `builtin`
@@ -197,23 +238,174 @@ provider!(package = "server", rows = [
 `module` is required because `RowHash` includes the module path under
 `src/` (a literal precomputed `row_hash = 0x…` escape exists for
 special cases; the fixture suite covers nested modules). The macro
-expands the fixed ABI v1 exports and the descriptor; there is no
+expands target-specifically: the fixed core ABI v1 exports (native and
+`web-wasm`), or the `rut:provider/api` component exports for
+`wasm32-wasip3` (via `wit-bindgen` against the WIT contract); there is no
 locator-string API, no per-package `register!` macro, and no dense-id raw
-lane. The host does not take closures; a host implementation is a
-provider artifact loaded under policy.
+lane. For the external artifact kinds, the implementation is a provider
+artifact loaded under policy — the external SDK does not take host
+closures. The `kind: "rust"` declaration instead pairs with typed Rust
+closures supplied by the embedding binary (next section).
 
 - The handler parameter/return types are concrete Rust wire types
   (`i8..i64`, `u8..u64`, `f32`, `f64`, `bool`, `String`/`&str`, `Vec<u8>`,
   `Opaque`, `Option<T>`, tuples of 1..=8) — an unsupported type is a
   compile error at the macro site.
 - A sync row returns `RowOutcome<T>`: `Ok(v)`, `Failed(Trap)`, or
-  `Cancelled`. An async row returns `AsyncPoll<T>`: `Ready(outcome)`,
-  `Pending`, or `PendingUnwakeable`; a pending row resolves later with
-  `resolve_async`/`resolve_current`. A `Failed(Trap)` becomes a FAILED
-  result block whose `TrapPacket` the guest receives on the fault
-  channel.
+  `Cancelled`. On the core lanes (native/`web-wasm`) an async row
+  returns `AsyncPoll<T>`: `Ready(outcome)`, `Pending`, `PendingUnwakeable`,
+  or `Poll(continuation)`; a pending row resolves later with
+  `resolve_async`/`resolve_current` or re-polls a stored continuation. On
+  the `wasm32-wasip3` component lane `async_row!` expects an `async fn`
+  handler returning `RowOutcome<T>` (or a future resolving to it), which
+  the SDK awaits inside the component's `call-async`. A `Failed(Trap)`
+  becomes a FAILED outcome/result block whose `TrapPacket` the guest
+  receives on the fault channel.
 - Every provider instance runs **outside** the guest Store; a row body
   receives no engine/guest handle and can never re-enter the guest.
+
+## In-process Rust host providers
+
+`kind: "rust"` binds a package's host rows to Rust code linked into the
+native embedding binary — the embedding Rust **is** the host. The API
+home is `rut_host::rust` (wasm32-compilable, pure std/alloc); only the
+native `rut-wasmtime` engine exposes the registration doors. There is no
+provider artifact, no external ABI packet exchange, no `rut-provider`
+dependency, and no VM or static-injection rail.
+
+```rust
+use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustWake};
+use rut_host::{HostOpaque, HostValue};
+
+struct LoadFuture { /* ... */ }
+impl RustFuture for LoadFuture {
+    fn poll(&mut self, wake: &RustWake) -> RustPoll {
+        // store/clone `wake` to signal later readiness, then return Pending;
+        // or return Ready(Ok(HostValue::…)) / Ready(Err(Trap)) / Cancelled.
+        let _ = wake;
+        RustPoll::Ready(Ok(HostValue::Str("loaded".into())))
+    }
+    fn cancel(&mut self) { /* stop work, release resources; idempotent */ }
+}
+
+let provider = RustProvider::new("myhost")
+    .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
+    .async_row::<(String,), String, _>("index.rut", "load", |(url,)| {
+        Box::new(LoadFuture { /* ... */ })
+    })
+    .sync_row::<(i32,), HostOpaque, _>("index.rut", "box_new", |(v,)| {
+        Ok(HostOpaque::new(v))
+    })
+    .sync_row::<(HostOpaque,), i32, _>("index.rut", "box_get", |(b,)| {
+        let v = b.downcast::<i32>()?;
+        Ok(*v)
+    })
+    .build()
+    .expect("valid rust provider rows");
+```
+
+Builder surface:
+
+- `RustProvider::new(package_name: impl Into<String>) -> RustProviderBuilder`;
+  `RustProvider::{package_name() -> &str, rows() -> &[RustRow],
+  descriptor() -> &[u8]}`.
+- `sync_row<A, R, F>(module_path, leaf, f)` and
+  `sync_generic<A, R, F>(module_path, leaf, type_params, f)` with
+  `A: HostArgs + HostShape + 'static`, `R: HostRet + HostShape + 'static`,
+  `F: Fn(A) -> Result<R, Trap> + Send + Sync + 'static`.
+- `async_row<A, R, F>(module_path, leaf, f)` and `async_generic` (same
+  bounds except `F: Fn(A) -> Box<dyn RustFuture> + Send + Sync + 'static`);
+  `R` derives the inner answer shape.
+- `RustProviderBuilder::build(self) -> Result<RustProvider, PolicyError>`
+  validates rows, rejects duplicate `(module_path, leaf)`, computes
+  `/rut_abi::provider::row_hash` through the shared `RowSpec`, and encodes
+  the shared descriptor (`row_hash`/`encode_descriptor`) — no hand-written
+  row hash.
+
+A row's `module_path` is its file path under `src/` (`index.rut`,
+`net/index.rut`); `leaf` is its row name. `HostShape` is the public trait
+whose impls mirror `HostArgs`/`HostRet` (primitives, `str`/`String`,
+`bytes`/`Vec<u8>`, `opaque`/`HostOpaque`, `Option<T>`, tuples of 1..=8,
+and `()` as no params / `nil` ret) and is the one Rust-side shape
+derivation. A generic row's `A` includes the leading `u32` type-id
+arguments (`type_params` counts them; their parameter shapes must be
+`Shape::elem(TY_U32)`). An async ret is the inner shape only, never
+`Future` and never a tuple.
+
+Handler outcomes and faults:
+
+- A sync handler returns `Ok(R)` (normalized `OK` result) or `Err(Trap)`
+  (normalized `FAILED` result carrying that trap kind/message/span/trace).
+- `RustPoll::Ready(Ok(v))` / `Ready(Err(trap))` / `Cancelled` settle the
+  host future as `OK` / `FAILED` / `CANCELLED`. `Cancelled` is a
+  cancelled host future, not a failed trap; an external sync provider's
+  `CANCELLED` still maps to a `Failed` trap `Cancelled` as before.
+- A panic inside a sync handler, an async handler's future construction,
+  or `RustFuture::poll` is caught at the `ProviderDriver` boundary and
+  mapped to `TrapKind::Panic` (a poll panic becomes a failed ready
+  result); a panic in `RustFuture::cancel`/reset/drop is a loud reset
+  failure. No unwind enters the engine, guest, or wasm frame.
+- Opaque values cross directly as `HostValue::Opaque(HostOpaque)` through
+  the shared `OpaqueTable` ([opaque](opaque.md)): `HostOpaque::new<T:
+  Send + Sync + 'static>(T)`, `HostOpaque::nil()`, `is_nil()`,
+  `downcast<T>(&self) -> Result<Arc<T>, Trap>`. `opaque(nil)` crosses as
+  nil token handle `0`; a non-nil rut erasure box or provider-local handle
+  without a Rust-hosted payload faults `Invalid`; wrong-type downcast,
+  stale token, and nil downcast fault `Invalid`. Clone/drop refcount,
+  reset's generation bump and release-once, and async argument opaque pins
+  (live for the future's lifetime) are the shared table rules.
+
+Native-only registration and the exact-`Spec` boot join:
+
+```rust
+let compiled = Session::builder().bundle(program).build().compile()?;
+let targets = compiled.rust_provider_targets().to_vec(); // RustProviderTarget
+let input = compiled.into_engine_input()?;                // EngineInput
+let engine = rut_wasmtime::Engine::builder(input)
+    .rust_provider(myhost_host::provider())               // or rust_provider_for(hash, ..)
+    .build()?;
+```
+
+- `Compiled::rust_provider_targets() -> &[RustProviderTarget]` where
+  `RustProviderTarget { package_name: String, package_hash: u64,
+  row_count: u32 }` (exact `Spec` hash, no artifact path/sha). A `rust`
+  declaration has no `ProviderTarget` row; `Compiled::provider_targets()`
+  stays the external artifact lane. `EngineInput` carries
+  `rust_declarations: Vec<RustProviderDecl { package_name, package_hash,
+  abi }>` — no artifact bytes — and `ProviderRecord` refuses `kind: rust`.
+- `rut_wasmtime::Engine::builder(input)` has exactly two registration
+  methods: `rust_provider(provider)` (by package name) and
+  `rust_provider_for(package_hash, provider)` (by exact package `Spec`
+  hash). Registration is explicit trusted-code authorization: no policy
+  allowlist/sha gate applies to `kind: "rust"` (external artifact policy
+  is unchanged). `rut-wasmi`/`rut-wasm` expose no registration API.
+- The boot join runs before any guest code: every manifest rust
+  declaration must receive exactly one registration for its exact `Spec`
+  hash. Missing registration fails naming the package `Spec`/row count;
+  registering for a package with no rust declaration (injection), a
+  duplicate registration, or a registration whose package name differs
+  fails loudly. If multiple loaded specs share a package name, bare
+  `rust_provider(..)` is ambiguous and names the candidate hashes — use
+  `rust_provider_for`.
+- Provider rows match the package's compiled `HostDemandRow`s one-for-one
+  by `(module_path, leaf, row_hash)` and exact `type_params`/params/ret/
+  `is_async` shapes; missing, extra, duplicate, or mismatched rows fail
+  boot naming package `Spec`, locator, and shape/hash, with no partial
+  bind. A rust declaration with zero demands is valid and requires a
+  zero-row provider.
+- There is no fallback to `wasi`/`native` when registration is missing.
+  `rut run` has no Rust provider registration door, so running a package
+  whose demands are rust-declared fails boot with the missing-registration
+  error naming the package, `Spec`, and row count — run it from a Rust
+  embedder registering `rust_provider`/`rust_provider_for`. Packing,
+  publishing, installing, and provider build still work because `rust` is
+  declaration-only.
+- The browser never loads Rust providers and exposes no registration API:
+  rust declarations are validated and ignored by browser selection. A
+  rust + `web-wasm` package uses the Rust provider on native wasmtime and
+  the `web-wasm` provider in the browser. A package whose demands are
+  covered only by a rust row fails browser boot loudly with a missing
+  `web-wasm` provider.
 
 ## The load-time contract
 
@@ -229,23 +421,42 @@ artifacts and the host policy **bind**. The loader checks each exact
    collision loudly.
 2. Driver `Bundle`/`Compiled` maps carry provider records keyed by exact
    `Spec`: manifest `ProviderDecl` + committed artifact bytes + computed
-   sha256. `Compiled::provider_targets()` exposes
-   `{package_name, package_hash, kind, target, artifact_path,
-   artifact_sha256}` for policy authoring.
-3. An engine builder validates each selected provider before
-   instantiation: artifact sha256 matches the record and the policy
-   allowlist, manifest rows/kind/target/ABI and channel paths are
-   valid, provider wasm passes `rut-wasmcheck` (feature allowlist,
-   start-section refusal, memory max ≤ 32768 pages, exports incl.
-   `memory`, imports only `rut:provider_api` + declared/granted
-   capabilities), and `describe` matches the compiled demands for that
-   exact `Spec` one-for-one (no missing/extra/duplicate row hash; no
-   shape or `is_async` drift; package name equal; inner-T `ret`).
+   sha256 for external kinds, and manifest `kind: "rust"` declarations
+   with no artifact bytes/sha for the in-process lane.
+   `Compiled::provider_targets()` exposes `{package_name, package_hash,
+   kind, target, artifact_path, artifact_sha256}` for external policy
+   authoring; `Compiled::rust_provider_targets()` exposes
+   `{package_name, package_hash, row_count}` for rust registration.
+   `EngineInput.providers` carries external artifact records;
+   `EngineInput.rust_declarations` carries `RustProviderDecl {
+   package_name, package_hash, abi }`.
+3. An engine builder validates each selected external provider before
+   instantiation: artifact sha256 matches the record (and the native
+   policy allowlist where applicable), manifest rows/kind/target/ABI and
+   channel paths are valid, and the artifact passes `rut-wasmcheck`
+   — a `wasi` component through the component provider validator
+   (component-model + async features; GC/SIMD/threads/memory64 refused;
+   exact exported `rut:provider/api` with its `outcome` record and five
+   functions; imports only declared/granted WASI package groups), a
+   `web-wasm` core module through the core provider validator (feature
+   allowlist, start-section refusal, memory max ≤ 32768 pages, exports
+   incl. `memory`, imports only `rut:provider_api` + declared/granted
+   browser capabilities). `describe` matches the compiled demands for
+   that exact `Spec` one-for-one (no missing/extra/duplicate row hash; no
+   shape or `is_async` drift; package name equal; inner-T `ret`). On the
+   native engine, `rust_declarations` join the explicit `.rust_provider`/
+   `.rust_provider_for` registrations with the same exact-`Spec`,
+   one-for-one row/shape/async check (direct `HostValue` rows, no wire
+   descriptor). On the browser, rust declarations are validated and
+   ignored, and no registration API exists.
 4. Any mismatch fails boot loudly naming package `Spec`, target, kind,
    and row — **before** any provider row body runs. A host demand with no
-   matching selected provider (including a denied capability or a
-   missing native allowlist entry) is a boot failure. Unselected rows
-   (e.g. `wasi`/`native` on the browser) are ignored.
+   matching selected provider (including a denied capability, a missing
+   native allowlist entry, a missing rust registration, or a browser
+   package with only a rust declaration) is a boot failure. Unselected
+   rows (e.g. `wasi`/`native` on the browser, `rust` on the browser) are
+   ignored; the browser selects `web-wasm` for a mixed rust + `web-wasm`
+   package.
 
 The law follows the offer: **offer what you bind** — a rut row with no
 matching provider fails loudly; providers cannot declare rows the
@@ -286,26 +497,39 @@ export host async function http_send(c: opaque, method: str, url: str,
 
 The provider declares one async row — its answer is the inner `T`
 (`http_send`'s ret shape is `opaque`, with `is_async: true`), not a
-`Future<T>` shape in the descriptor. The host calls the provider's
-`call_async` on the guest's host-row import, pre-registering a
-generation-tagged future id, then eager-polls at mint:
+`Future<T>` shape in the descriptor. On the guest's host-row import the
+host creates a host-future record and eager-polls at mint:
 
-- a ready result block settles an immediate host future (the guest's
-  `FutureFromHost` reads it via the runtime hooks);
+- an external provider's `call_async` (core lanes) or component
+  `call-async` (wasi; the `token` is the same generation-tagged future
+  id) is pre-registered; a ready outcome/result block settles an
+  immediate host future (the guest's `FutureFromHost` reads it via the
+  runtime hooks);
 - pending stays a running host-future record until the engine polls it
   or a wake source signals. Native providers register a wake source via
   the vtable; browser `web-wasm` providers signal through the capability
-  bridge / JS Promise wake (host-bridge, never synchronous reentry).
-- cancellation calls the provider's `cancel_async` barrier and releases
-  the future id; stale/late wakes are generation-fenced and ignored.
+  bridge / JS Promise wake (`AsyncPoll::Poll` continuation re-polled on
+  engine wakes); a WASI 0.3 component runs `call-async` on the adapter's
+  host worker and completion records `WakeSource::WasiComponent`; a Rust
+  provider returns `RustPoll::Pending { wakeable }` and its `RustWake`
+  callback signals `WakeSource::Rust` (host-bridge, never synchronous
+  reentry);
+- cancellation calls the external provider's `cancel_async` barrier (or
+  component WIT `cancel(token)`) or `RustFuture::cancel` then drops the
+  future, releasing the record; stale/late wakes are generation-fenced
+  and ignored. Component reset cancels/drops in-flight calls and
+  recreates the component instance/store.
 
 There is no async flag on a row's runtime identity beyond the demand's
 `is_async`, no `HostFamily`, no `__start`/`__yield`/`__take`/`__cancel`
 suffix rows, and no family expansion. One row, one provider declaration,
-one future id. See [the host futures bridge](host-futures.md) and [async
-and await](async.md).
+one future id. The guest stays single-threaded on the engine thread:
+provider/future host workers may use OS threads and signal wakes, but
+never touch guest cells or linear memory. See [the host futures
+bridge](host-futures.md) and [async and await](async.md).
 
 The standard `http` package's rows live in its module tree and are
-implemented by its declared native + web-wasm providers, so an embedder
-only chooses policy, never implementation code
-([providers](providers.md), [builtin and the packages](packages.md)).
+implemented by its declared WASI 0.3 component (`wasi:http` outgoing
+handler) + `web-wasm` providers, so an embedder only chooses policy,
+never implementation code ([providers](providers.md), [builtin and the
+packages](packages.md)).

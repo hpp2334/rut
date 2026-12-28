@@ -477,4 +477,5 @@ fn capability_wrappers_and_fetch_packet_layouts() {
     assert_eq!(resp.status, 201);
     assert_eq!(resp.headers, headers);
     assert_eq!(resp.body, b"ok!");
+    assert_eq!(fetch::poll_fetch(1), fetch::FetchPoll::Invalid);
 }

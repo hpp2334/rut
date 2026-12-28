@@ -1,0 +1,24 @@
+[package]
+name = "rust-embed-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "rust-embed-host — a Rust binary embedding a rut package whose host rows are declared by a manifest kind rust provider and supplied in-process through rut_host::rust::RustProvider"
+
+[lib]
+name = "rust_embed_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rust-embed-host"
+path = "src/main.rs"
+
+[dependencies]
+rut-driver = { path = "../../crates/rut-driver" }
+rut-host = { path = "../../crates/rut-host" }
+rut-native = { path = "../../crates/rut-native", default-features = false }
+rut-wasmtime = { path = "../../crates/rut-wasmtime" }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

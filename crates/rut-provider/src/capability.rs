@@ -276,4 +276,116 @@ pub mod fetch {
             let _ = id;
         }
     }
+
+    /// One terminal-or-pending poll result for a browser fetch id.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum FetchPoll {
+        /// The fetch is still in flight.
+        Pending,
+        /// A completed response packet was taken and decoded.
+        Response {
+            status: u32,
+            headers: Vec<(String, String)>,
+            body: Vec<u8>,
+        },
+        /// The fetch failed with a trap/message.
+        Failed(String),
+        /// The fetch was cancelled.
+        Cancelled,
+        /// The id is stale or unknown.
+        Invalid,
+    }
+
+    const MAX_FETCH_PACKET_BYTES: usize = 16 * 1024 * 1024;
+
+    fn trap_message(packet: &[u8]) -> Option<String> {
+        let trap = rut_abi::packet::TrapPacket::decode(packet)?;
+        let msg = std::str::from_utf8(trap.message).ok()?;
+        if msg.is_empty() {
+            None
+        } else {
+            Some(msg.to_owned())
+        }
+    }
+
+    /// Poll one fetch id and decode its terminal packet. This is the one
+    /// status/take/decode transition for wasm providers: it consults `status`,
+    /// allocates from `result_len` (looping only on `NeedMore`, capped at
+    /// 16 MiB), performs the terminal `take` once, and decodes the response
+    /// packet or failure/cancel message through the shared capability
+    /// helpers.
+    pub fn poll_fetch(id: i32) -> FetchPoll {
+        let st = RutFetchStatus::from_i32(status(id));
+        match st {
+            RutFetchStatus::Pending => FetchPoll::Pending,
+            RutFetchStatus::Invalid => FetchPoll::Invalid,
+            RutFetchStatus::Ready | RutFetchStatus::Failed | RutFetchStatus::Cancelled => {
+                poll_terminal(id, st)
+            }
+        }
+    }
+
+    fn poll_terminal(id: i32, st: RutFetchStatus) -> FetchPoll {
+        let mut cap = match result_len(id) {
+            n if n < 0 => return FetchPoll::Invalid,
+            n if n as u64 > MAX_FETCH_PACKET_BYTES as u64 => {
+                cancel(id);
+                return FetchPoll::Failed("fetch result too large".to_owned());
+            }
+            n => n as usize,
+        };
+        let mut buf = vec![0u8; cap];
+        loop {
+            let take_status = take(id, &mut buf);
+            if take_status == RutFetchTakeStatus::NeedMore.as_i32() {
+                let need = result_len(id);
+                if need < 0 {
+                    return FetchPoll::Invalid;
+                }
+                if need as u64 > MAX_FETCH_PACKET_BYTES as u64 {
+                    cancel(id);
+                    return FetchPoll::Failed("fetch result too large".to_owned());
+                }
+                let need = need as usize;
+                if need <= cap {
+                    cancel(id);
+                    return FetchPoll::Failed("fetch packet size mismatch".to_owned());
+                }
+                cap = need;
+                buf = vec![0u8; cap];
+                continue;
+            }
+            if take_status == RutFetchTakeStatus::Ok.as_i32() {
+                let packet = &buf[..cap];
+                return match rut_abi::capabilities::decode_response(packet) {
+                    Some(resp) => FetchPoll::Response {
+                        status: resp.status,
+                        headers: resp
+                            .headers
+                            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                            .collect(),
+                        body: resp.body.to_vec(),
+                    },
+                    None => FetchPoll::Failed("malformed fetch response packet".to_owned()),
+                };
+            }
+            if take_status == RutFetchTakeStatus::Failed.as_i32() {
+                let packet = &buf[..cap];
+                if st == RutFetchStatus::Cancelled {
+                    return FetchPoll::Cancelled;
+                }
+                if let Some(trap) = rut_abi::packet::TrapPacket::decode(packet) {
+                    if trap.kind == rut_abi::packet::TrapKind::Cancelled {
+                        return FetchPoll::Cancelled;
+                    }
+                }
+                let message = trap_message(packet).unwrap_or_else(|| "fetch failed".to_owned());
+                return FetchPoll::Failed(message);
+            }
+            if take_status == RutFetchTakeStatus::Pending.as_i32() {
+                return FetchPoll::Pending;
+            }
+            return FetchPoll::Invalid;
+        }
+    }
 }

@@ -1,14 +1,14 @@
 //! Standalone fixture provider for the Phase 1 rut-provider/rut-host/engine
-//! tests. Not a workspace member: built by `scripts/build-fixture-providers.sh`.
+//! tests. Built by `rut provider build` (the fixture provider lane).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Mutex, OnceLock};
 
-use rut_provider::{
-    async_row, opaque, provider, sync_row, AsyncPoll, Opaque, RowOutcome, Trap, TrapKind,
-};
+#[cfg(not(all(target_os = "wasi", target_env = "p3")))]
+use rut_provider::AsyncPoll;
+use rut_provider::{async_row, opaque, provider, sync_row, Opaque, RowOutcome, Trap, TrapKind};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn threads() -> &'static Mutex<Vec<std::thread::JoinHandle<()>>> {
@@ -71,7 +71,13 @@ pub fn pick(_ty: u32, x: i32) -> RowOutcome<i32> {
     RowOutcome::Ok(x)
 }
 
+#[cfg(not(all(target_os = "wasi", target_env = "p3")))]
 pub fn async_ready(x: i32) -> RowOutcome<i32> {
+    RowOutcome::Ok(x + 5)
+}
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn async_ready(x: i32) -> RowOutcome<i32> {
     RowOutcome::Ok(x + 5)
 }
 
@@ -87,13 +93,49 @@ pub fn async_pending(x: i32) -> AsyncPoll<i32> {
     AsyncPoll::Pending
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    not(all(target_os = "wasi", target_env = "p3"))
+))]
 pub fn async_pending(x: i32) -> RowOutcome<i32> {
     RowOutcome::Ok(x * 3)
 }
 
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+struct YieldOnce(bool);
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+impl std::future::Future for YieldOnce {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            std::task::Poll::Ready(())
+        } else {
+            self.0 = true;
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        }
+    }
+}
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn async_pending(x: i32) -> RowOutcome<i32> {
+    YieldOnce(false).await;
+    RowOutcome::Ok(x * 3)
+}
+
+#[cfg(not(all(target_os = "wasi", target_env = "p3")))]
 pub fn async_cancel(_x: i32) -> AsyncPoll<i32> {
     AsyncPoll::PendingUnwakeable
+}
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn async_cancel(_x: i32) -> RowOutcome<i32> {
+    std::future::pending().await
 }
 
 #[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
@@ -103,9 +145,14 @@ pub fn async_fetch(_x: i32) -> AsyncPoll<i32> {
     AsyncPoll::Pending
 }
 
-#[cfg(not(all(target_arch = "wasm32", not(target_os = "wasi"))))]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn async_fetch(_x: i32) -> AsyncPoll<i32> {
     AsyncPoll::PendingUnwakeable
+}
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn async_fetch(_x: i32) -> RowOutcome<i32> {
+    std::future::pending().await
 }
 
 provider!(

@@ -1,0 +1,7 @@
+// rust_host — the local package whose host rows the embedding Rust binary
+// supplies in-process through rut_host::rust::RustProvider.
+
+export host function ping(x: i32) -> i32;
+export host async function load(url: str) -> str;
+export host function box_new(v: i32) -> opaque;
+export host function box_get(b: opaque) -> i32;

@@ -12,5 +12,15 @@ path = "src/lib.rs"
 [dependencies]
 rut-abi = { path = "../rut-abi" }
 
+# WASI 0.3 component lane (target cfg-gated): the `rut:provider/api`
+# component bindings (wit-bindgen against `rut-abi`'s WIT contract) and the
+# WASI 0.3 API bindings a provider crate may re-export. Versions track the
+# WASI 0.3.0 worlds implemented by wasmtime-wasi 51.
+[target.'cfg(all(target_os = "wasi", target_env = "p3"))'.dependencies]
+wasip3 = "=0.9.0"
+# `inter-task-wakeup` enables wit-bindgen's cross-component-task wakeup
+# stream (`async` is implied by the feature and already in the defaults).
+wit-bindgen = { version = "=0.62.0", features = ["inter-task-wakeup"] }
+
 [lints]
 workspace = true

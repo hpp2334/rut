@@ -85,6 +85,64 @@ fn guest_validation_checks_imports_exports_table_and_static_header() {
 }
 
 #[test]
+fn allowed_features_exclude_wasm_threads() {
+    let features = allowed_features();
+    assert!(!features.contains(wasmparser::WasmFeatures::THREADS));
+    assert!(features.contains(wasmparser::WasmFeatures::MUTABLE_GLOBAL));
+    assert!(features.contains(wasmparser::WasmFeatures::SIGN_EXTENSION));
+    assert!(features.contains(wasmparser::WasmFeatures::MULTI_VALUE));
+    assert!(features.contains(wasmparser::WasmFeatures::BULK_MEMORY));
+}
+
+fn assert_single_thread_refusal(label: &str, result: Result<Report>) {
+    let e = result.expect_err(label);
+    let msg = e.to_string().to_lowercase();
+    assert!(
+        msg.contains("threads") || msg.contains("shared") || msg.contains("atomic"),
+        "{label}: expected feature/shared-memory refusal, got {e}"
+    );
+}
+
+#[test]
+fn shared_memory_and_atomic_guest_modules_are_refused() {
+    let shared_guest = wat::parse_str(
+        "(module\n  (import \"rut:memory\" \"memory\" (memory 0 1 shared))\n  (import \"rut:table\" \"table\" (table 4 4 funcref))\n  (func (export \"main\") (param i32 i32) (result i32) i32.const 0)\n)",
+    )
+    .unwrap();
+    assert_single_thread_refusal(
+        "validate_features_only",
+        validate_features_only(&shared_guest),
+    );
+    assert_single_thread_refusal(
+        "validate_guest",
+        validate_guest(&shared_guest, GuestExpectations::new(STATIC_BASE, 4)),
+    );
+    assert_single_thread_refusal("validate_runtime", validate_runtime(&shared_guest));
+    assert_single_thread_refusal(
+        "validate_provider_wasm",
+        validate_provider_wasm(&shared_guest, &ProviderExpectations::new(&[])),
+    );
+
+    let atomic_guest = wat::parse_str(
+        "(module\n  (import \"rut:memory\" \"memory\" (memory 0))\n  (import \"rut:table\" \"table\" (table 4 4 funcref))\n  (func (export \"main\") (param i32 i32) (result i32) i32.const 0 i32.atomic.load)\n)",
+    )
+    .unwrap();
+    assert_single_thread_refusal("atomic features", validate_features_only(&atomic_guest));
+    assert_single_thread_refusal(
+        "atomic guest",
+        validate_guest(&atomic_guest, GuestExpectations::new(STATIC_BASE, 4)),
+    );
+
+    let valid_guest = wat::parse_str(
+        "(module\n  (import \"rut:memory\" \"memory\" (memory 0))\n  (import \"rut:table\" \"table\" (table 4 4 funcref))\n  (func (export \"main\") (param i32 i32) (result i32) i32.const 0)\n)",
+    )
+    .unwrap();
+    validate_features_only(&valid_guest).expect("non-shared guest features validate");
+    validate_guest(&valid_guest, GuestExpectations::new(STATIC_BASE, 4))
+        .expect("non-shared guest validates");
+}
+
+#[test]
 fn provider_validation_requires_memory_max_and_fixed_exports() {
     let mut body = String::new();
     body.push_str("(module\n  (memory (export \"memory\") 1 2)\n");
@@ -319,4 +377,419 @@ fn guest_static_data_must_live_in_static_region_and_be_valid() {
     assert!(e.to_string().contains("ref mask"), "{e}");
 
     region.clear();
+}
+
+// ---- WASI 0.3 component provider validator -------------------------------
+
+use wasm_encoder::{
+    Component, ComponentExportKind, ComponentExportSection, ComponentImportSection,
+    ComponentSectionId, ComponentTypeRef, ComponentTypeSection, ComponentValType, InstanceType,
+    NestedComponentSection, PrimitiveValType, RawSection, TypeBounds,
+};
+
+fn define_list(ity: &mut InstanceType, elem: ComponentValType) -> ComponentValType {
+    let idx = ity.type_count();
+    ity.ty().defined_type().list(elem);
+    ComponentValType::Type(idx)
+}
+
+fn define_result(
+    ity: &mut InstanceType,
+    ok: Option<ComponentValType>,
+    err: Option<ComponentValType>,
+) -> ComponentValType {
+    let idx = ity.type_count();
+    ity.ty().defined_type().result(ok, err);
+    ComponentValType::Type(idx)
+}
+
+fn define_func(
+    ity: &mut InstanceType,
+    async_: bool,
+    params: Vec<(&str, ComponentValType)>,
+    result: Option<ComponentValType>,
+) -> u32 {
+    let idx = ity.type_count();
+    let mut f = ity.ty().function();
+    f.async_(async_);
+    f.params(params);
+    f.result(result);
+    idx
+}
+
+fn provider_api_instance(
+    missing: Option<&str>,
+    extra: bool,
+    wrong_type: bool,
+    wrong_async: bool,
+) -> InstanceType {
+    let mut ity = InstanceType::new();
+    let list_u8 = define_list(&mut ity, PrimitiveValType::U8.into());
+    let list_u32 = define_list(&mut ity, PrimitiveValType::U32.into());
+    let outcome_def = ity.type_count();
+    ity.ty().defined_type().record([
+        ("status", PrimitiveValType::U8.into()),
+        ("refs", list_u32),
+        ("payload", list_u8),
+    ]);
+    let outcome = {
+        let idx = ity.type_count();
+        ity.export(
+            "outcome",
+            ComponentTypeRef::Type(TypeBounds::Eq(outcome_def)),
+        );
+        ComponentValType::Type(idx)
+    };
+    let result_list_u8_str = define_result(
+        &mut ity,
+        Some(list_u8),
+        Some(PrimitiveValType::String.into()),
+    );
+    let result_unit_str = define_result(&mut ity, None, Some(PrimitiveValType::String.into()));
+    let describe_result = if wrong_type {
+        PrimitiveValType::U64.into()
+    } else {
+        result_list_u8_str
+    };
+    let describe = define_func(&mut ity, false, vec![], Some(describe_result));
+    let call = define_func(
+        &mut ity,
+        false,
+        vec![
+            ("row-hash", PrimitiveValType::U64.into()),
+            ("args", list_u8),
+        ],
+        Some(outcome),
+    );
+    let call_async = define_func(
+        &mut ity,
+        !wrong_async,
+        vec![
+            ("token", PrimitiveValType::U32.into()),
+            ("row-hash", PrimitiveValType::U64.into()),
+            ("args", list_u8),
+        ],
+        Some(outcome),
+    );
+    let cancel = define_func(
+        &mut ity,
+        false,
+        vec![("token", PrimitiveValType::U32.into())],
+        Some(result_unit_str),
+    );
+    let opaque_drop = define_func(
+        &mut ity,
+        false,
+        vec![("local", PrimitiveValType::U32.into())],
+        Some(result_unit_str),
+    );
+    for (name, idx) in [
+        ("describe", describe),
+        ("call", call),
+        ("call-async", call_async),
+        ("cancel", cancel),
+        ("opaque-drop", opaque_drop),
+    ] {
+        if Some(name) == missing {
+            continue;
+        }
+        ity.export(name, ComponentTypeRef::Func(idx));
+    }
+    if extra {
+        let extra_fn = define_func(&mut ity, false, vec![], Some(result_unit_str));
+        ity.export("extra-op", ComponentTypeRef::Func(extra_fn));
+    }
+    ity
+}
+
+fn component_with_instance(ity: &InstanceType, import_name: &str, export_name: &str) -> Vec<u8> {
+    let mut comp = Component::new();
+    let mut types = ComponentTypeSection::new();
+    types.instance(ity);
+    comp.section(&types);
+    let mut imports = ComponentImportSection::new();
+    imports.import(import_name, ComponentTypeRef::Instance(0));
+    comp.section(&imports);
+    let mut exports = ComponentExportSection::new();
+    exports.export(export_name, ComponentExportKind::Instance, 0, None);
+    comp.section(&exports);
+    comp.finish()
+}
+
+fn valid_component() -> Vec<u8> {
+    component_with_instance(
+        &provider_api_instance(None, false, false, false),
+        "wasi:cli/stdout@0.3.0",
+        "rut:provider/api",
+    )
+}
+
+fn component_with_core_module(core_wasm: &[u8]) -> Vec<u8> {
+    // Component sections may repeat/any order: append one raw core-module
+    // section (without the component header) after a valid component body.
+    let mut comp = Component::new();
+    let raw = RawSection {
+        id: ComponentSectionId::CoreModule.into(),
+        data: core_wasm,
+    };
+    comp.section(&raw);
+    let mut out = valid_component();
+    out.extend_from_slice(&comp.finish()[8..]);
+    out
+}
+
+fn component_with_nested_shim() -> Vec<u8> {
+    // A wit-bindgen-shaped nested shim component: it imports a synthetic
+    // non-WASI function and exports a synthetic function of its own. The
+    // top-level validator must not collect these as top-level imports/exports.
+    let mut shim = Component::new();
+    let mut types = ComponentTypeSection::new();
+    types
+        .function()
+        .params(Vec::<(&str, ComponentValType)>::new())
+        .result(None);
+    shim.section(&types);
+    let mut imports = ComponentImportSection::new();
+    imports.import("import-func-describe", ComponentTypeRef::Func(0));
+    shim.section(&imports);
+    let mut exports = ComponentExportSection::new();
+    exports.export("export-func-describe", ComponentExportKind::Func, 0, None);
+    shim.section(&exports);
+
+    let mut nested = Component::new();
+    nested.section(&NestedComponentSection(&shim));
+    let mut out = valid_component();
+    out.extend_from_slice(&nested.finish()[8..]);
+    out
+}
+
+fn component_with_extra_root_export() -> Vec<u8> {
+    let mut extra = Component::new();
+    let mut exports = ComponentExportSection::new();
+    exports.export("extra-root", ComponentExportKind::Instance, 0, None);
+    extra.section(&exports);
+    let mut out = valid_component();
+    out.extend_from_slice(&extra.finish()[8..]);
+    out
+}
+
+#[test]
+fn component_provider_accepts_exact_rut_provider_api() {
+    let wasm = valid_component();
+    let exp = WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]);
+    let report = validate_component_provider(&wasm, &exp).expect("valid component");
+    assert_eq!(report.imported_wasi_packages, vec!["wasi:cli".to_string()]);
+    assert_eq!(report.imports, vec!["wasi:cli/stdout@0.3.0".to_string()]);
+    assert!(report.exports.contains(&"rut:provider/api".to_string()));
+
+    // The exact versioned interface export spelling is accepted too.
+    let versioned = component_with_instance(
+        &provider_api_instance(None, false, false, false),
+        "wasi:cli/stdout@0.3.0",
+        "rut:provider/api@1.0.0",
+    );
+    validate_component_provider(&versioned, &exp).expect("versioned export accepted");
+
+    // A core module under kind wasi is refused.
+    let core = wat::parse_str("(module)").unwrap();
+    let e = validate_component_provider(&core, &exp).unwrap_err();
+    assert!(e.to_string().contains("not a WASI 0.3 component"), "{e}");
+}
+
+#[test]
+fn component_provider_scans_only_top_level_imports_and_exports() {
+    let exp = WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]);
+    let wasm = component_with_nested_shim();
+    let report = validate_component_provider(&wasm, &exp)
+        .expect("nested shim imports/exports must be ignored");
+    assert_eq!(report.imported_wasi_packages, vec!["wasi:cli".to_string()]);
+    assert_eq!(report.imports, vec!["wasi:cli/stdout@0.3.0".to_string()]);
+    assert_eq!(report.exports, vec!["rut:provider/api".to_string()]);
+
+    // Top-level extras are still refused (the scan sees only the outer level).
+    let extra = component_with_extra_root_export();
+    let e = validate_component_provider(&extra, &exp).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("unexpected root export 'extra-root'"),
+        "{e}"
+    );
+}
+
+#[test]
+fn component_provider_refuses_missing_extra_and_wrong_api_functions() {
+    let exp = WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]);
+
+    for missing in ["describe", "call", "call-async", "cancel", "opaque-drop"] {
+        let wasm = component_with_instance(
+            &provider_api_instance(Some(missing), false, false, false),
+            "wasi:cli/stdout@0.3.0",
+            "rut:provider/api",
+        );
+        let e = validate_component_provider(&wasm, &exp).unwrap_err();
+        assert!(
+            e.to_string()
+                .contains(&format!("missing export '{missing}'")),
+            "{missing}: {e}"
+        );
+    }
+
+    let extra = component_with_instance(
+        &provider_api_instance(None, true, false, false),
+        "wasi:cli/stdout@0.3.0",
+        "rut:provider/api",
+    );
+    let e = validate_component_provider(&extra, &exp).unwrap_err();
+    assert!(
+        e.to_string().contains("unexpected export 'extra-op'"),
+        "{e}"
+    );
+
+    let wrong = component_with_instance(
+        &provider_api_instance(None, false, true, false),
+        "wasi:cli/stdout@0.3.0",
+        "rut:provider/api",
+    );
+    let e = validate_component_provider(&wrong, &exp).unwrap_err();
+    assert!(e.to_string().contains("result type mismatch"), "{e}");
+
+    let wrong_async = component_with_instance(
+        &provider_api_instance(None, false, false, true),
+        "wasi:cli/stdout@0.3.0",
+        "rut:provider/api",
+    );
+    let e = validate_component_provider(&wrong_async, &exp).unwrap_err();
+    assert!(e.to_string().contains("async=false (want true)"), "{e}");
+
+    let wrong_export = component_with_instance(
+        &provider_api_instance(None, false, false, false),
+        "wasi:cli/stdout@0.3.0",
+        "rut:provider/other",
+    );
+    let e = validate_component_provider(&wrong_export, &exp).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("missing exported rut:provider/api interface"),
+        "{e}"
+    );
+}
+
+#[test]
+fn component_provider_refuses_unknown_undeclared_ungranted_and_preview1_imports() {
+    let ity = provider_api_instance(None, false, false, false);
+
+    let unknown = component_with_instance(&ity, "wasi:gpu/device@0.3.0", "rut:provider/api");
+    let e = validate_component_provider(
+        &unknown,
+        &WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("unknown import 'wasi:gpu/device@0.3.0'"),
+        "{e}"
+    );
+
+    let non_wasi = component_with_instance(&ity, "foo:bar/baz@0.1.0", "rut:provider/api");
+    let e = validate_component_provider(
+        &non_wasi,
+        &WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("unknown import 'foo:bar/baz@0.1.0'"),
+        "{e}"
+    );
+
+    let preview1 = component_with_instance(&ity, "wasi:stdio/fd-write@0.3.0", "rut:provider/api");
+    let e = validate_component_provider(
+        &preview1,
+        &WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("unknown import 'wasi:stdio/fd-write@0.3.0'"),
+        "{e}"
+    );
+    let old_module = component_with_instance(&ity, "wasi_snapshot_preview1", "rut:provider/api");
+    let e = validate_component_provider(
+        &old_module,
+        &WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("validation failed"),
+        "preview1 module name is not a valid component import/export name: {e}"
+    );
+
+    let valid = valid_component();
+    // declared capability but ungranted by policy
+    let e = validate_component_provider(
+        &valid,
+        &WasiP3ProviderExpectations::new(&[Capability::WasiCli], &[]),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("ungranted capability 'wasi:cli'"),
+        "{e}"
+    );
+
+    // a declared/granted api import is enough only when declared in manifest
+    let e = validate_component_provider(
+        &valid,
+        &WasiP3ProviderExpectations::from_declared(&[Capability::WasiHttp]),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("undeclared capability 'wasi:cli'"),
+        "{e}"
+    );
+
+    let sockets = component_with_instance(&ity, "wasi:sockets/tcp@0.3.0", "rut:provider/api");
+    let report = validate_component_provider(
+        &sockets,
+        &WasiP3ProviderExpectations::from_declared(&[Capability::WasiSockets]),
+    )
+    .expect("declared sockets accepted");
+    assert_eq!(
+        report.imported_wasi_packages,
+        vec!["wasi:sockets".to_string()]
+    );
+}
+
+#[test]
+fn component_provider_refuses_forbidden_features() {
+    let exp = WasiP3ProviderExpectations::from_declared(&[Capability::WasiCli]);
+
+    let simd_core =
+        wat::parse_str("(module (func (result v128) v128.const i32x4 0 0 0 0))").unwrap();
+    let simd = component_with_core_module(&simd_core);
+    let e = validate_component_provider(&simd, &exp).unwrap_err();
+    assert!(e.to_string().to_lowercase().contains("simd"), "{e}");
+
+    let threads_core = wat::parse_str("(module (memory 1 1 shared))").unwrap();
+    let threads = component_with_core_module(&threads_core);
+    let e = validate_component_provider(&threads, &exp).unwrap_err();
+    let msg = e.to_string().to_lowercase();
+    assert!(msg.contains("threads") || msg.contains("shared"), "{e}");
+
+    let mem64_core = wat::parse_str("(module (memory i64 1))").unwrap();
+    let mem64 = component_with_core_module(&mem64_core);
+    let e = validate_component_provider(&mem64, &exp).unwrap_err();
+    assert!(e.to_string().to_lowercase().contains("memory64"), "{e}");
+
+    let gc_core = wat::parse_str("(module (type (struct (field i32))))").unwrap();
+    let gc = component_with_core_module(&gc_core);
+    let e = validate_component_provider(&gc, &exp).unwrap_err();
+    assert!(e.to_string().to_lowercase().contains("gc"), "{e}");
+
+    // even with no declared capabilities the feature refusal still fires
+    let e = validate_component_provider(
+        &component_with_core_module(&threads_core),
+        &WasiP3ProviderExpectations::from_declared(&[]),
+    )
+    .unwrap_err();
+    let msg = e.to_string().to_lowercase();
+    assert!(msg.contains("threads") || msg.contains("shared"), "{e}");
 }

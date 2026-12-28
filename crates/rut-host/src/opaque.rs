@@ -1,16 +1,49 @@
 //! The one symmetric opaque-handle owner: global handle dedupe/refcount over
-//! provider-local handles plus the queued last-drop release list.
+//! provider-local handles and in-process Rust payloads, plus the queued
+//! last-drop release list.
 
+use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::fmt;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::Trap;
 
-#[derive(Clone, Copy, Debug)]
+/// The one shared opaque-table owner: `ProviderDriver` and `HostOpaque`
+/// payload/nil tokens all use this table, so provider-local handles and
+/// in-process Rust payloads share one allocation sequence and generation.
+pub(crate) fn shared_opaque_table() -> Arc<Mutex<OpaqueTable>> {
+    static SHARED: OnceLock<Arc<Mutex<OpaqueTable>>> = OnceLock::new();
+    SHARED
+        .get_or_init(|| Arc::new(Mutex::new(OpaqueTable::new())))
+        .clone()
+}
+
+enum EntryKind {
+    Local { provider: usize, local: u32 },
+    Payload(Arc<dyn Any + Send + Sync>),
+}
+
 struct Entry {
-    provider: usize,
-    local: u32,
+    kind: EntryKind,
     refcount: u32,
+}
+
+impl fmt::Debug for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.kind {
+            EntryKind::Local { provider, local } => f
+                .debug_struct("Local")
+                .field("provider", provider)
+                .field("local", local)
+                .field("refcount", &self.refcount)
+                .finish(),
+            EntryKind::Payload(_) => f
+                .debug_struct("Payload")
+                .field("refcount", &self.refcount)
+                .finish(),
+        }
+    }
 }
 
 /// Shared opaque table owner held by `HostOpaque` tokens and `ProviderDriver`.
@@ -38,6 +71,52 @@ impl OpaqueTable {
         }
     }
 
+    fn alloc_global(&mut self) -> u32 {
+        let global = self.next_global;
+        self.next_global = self.next_global.wrapping_add(1).max(1);
+        global
+    }
+
+    /// Mint an in-process Rust payload behind a fresh global handle.
+    pub(crate) fn mint_payload(&mut self, payload: Arc<dyn Any + Send + Sync>) -> u32 {
+        let global = self.alloc_global();
+        self.entries.insert(
+            global,
+            Entry {
+                kind: EntryKind::Payload(payload),
+                refcount: 1,
+            },
+        );
+        global
+    }
+
+    /// Read the in-process payload behind a current token; nil, stale, and
+    /// non-payload (provider-local) handles are Invalid traps.
+    pub(crate) fn payload(
+        &self,
+        generation: u64,
+        global: u32,
+    ) -> Result<Arc<dyn Any + Send + Sync>, Trap> {
+        if global == 0 {
+            return Err(Trap::new(
+                rut_abi::TrapKind::Invalid,
+                "nil host opaque has no in-process payload",
+            ));
+        }
+        self.token_current(generation, global)?;
+        let entry = self
+            .entries
+            .get(&global)
+            .ok_or_else(|| Trap::new(rut_abi::TrapKind::Invalid, "stale host opaque token"))?;
+        match &entry.kind {
+            EntryKind::Payload(payload) => Ok(payload.clone()),
+            EntryKind::Local { .. } => Err(Trap::new(
+                rut_abi::TrapKind::Invalid,
+                "host opaque handle has no Rust-hosted payload",
+            )),
+        }
+    }
+
     /// Intern a provider-local handle into the global table, deduping to one
     /// global handle per `(provider, local)` and adding one refcount pin.
     pub(crate) fn intern_local(&mut self, provider: usize, local: u32) -> u32 {
@@ -50,13 +129,11 @@ impl OpaqueTable {
                 return global;
             }
         }
-        let global = self.next_global;
-        self.next_global = self.next_global.wrapping_add(1).max(1);
+        let global = self.alloc_global();
         self.entries.insert(
             global,
             Entry {
-                provider,
-                local,
+                kind: EntryKind::Local { provider, local },
                 refcount: 1,
             },
         );
@@ -77,13 +154,21 @@ impl OpaqueTable {
                 "unknown/stale global opaque handle",
             )
         })?;
-        if entry.provider != provider {
-            return Err(Trap::new(
+        match &entry.kind {
+            EntryKind::Local { provider: p, local } => {
+                if *p != provider {
+                    return Err(Trap::new(
+                        rut_abi::TrapKind::Invalid,
+                        "foreign provider opaque handle",
+                    ));
+                }
+                Ok(*local)
+            }
+            EntryKind::Payload(_) => Err(Trap::new(
                 rut_abi::TrapKind::Invalid,
-                "foreign provider opaque handle",
-            ));
+                "opaque handle is not a provider-local handle",
+            )),
         }
-        Ok(entry.local)
     }
 
     pub(crate) fn retain(&mut self, global: u32) -> i32 {
@@ -113,8 +198,10 @@ impl OpaqueTable {
             return 0;
         }
         let entry = self.entries.remove(&global).expect("just read");
-        self.local_to_global.remove(&(entry.provider, entry.local));
-        self.release_queue.push((entry.provider, entry.local));
+        if let EntryKind::Local { provider, local } = entry.kind {
+            self.local_to_global.remove(&(provider, local));
+            self.release_queue.push((provider, local));
+        }
         0
     }
 
@@ -150,16 +237,19 @@ impl OpaqueTable {
     }
 
     /// Terminal-reset release authority: atomically bump generation, drain
-    /// queued releases and all remaining live handles once per deduped local.
+    /// queued releases and all remaining live handles once per deduped local;
+    /// remaining in-process payloads drop once as their entries are removed.
     pub(crate) fn bump_generation_and_drain(&mut self) -> Vec<(usize, u32)> {
         self.generation = self.generation.wrapping_add(1).max(1);
         let mut out = std::mem::take(&mut self.release_queue);
         let mut seen: Vec<(usize, u32)> = Vec::new();
         for (g, e) in std::mem::take(&mut self.entries) {
             let _ = g;
-            let key = (e.provider, e.local);
-            if !seen.contains(&key) {
-                seen.push(key);
+            if let EntryKind::Local { provider, local } = e.kind {
+                let key = (provider, local);
+                if !seen.contains(&key) {
+                    seen.push(key);
+                }
             }
         }
         self.local_to_global.clear();

@@ -2,7 +2,7 @@
 # Preflight/install the pinned toolchain, targets and locked helper crates.
 # Installs/verifies:
 #   - active stable 1.100.0
-#   - wasm32-unknown-unknown + wasm32-wasip1
+#   - wasm32-unknown-unknown + wasm32-wasip3
 #   - exact locked wat=1.240.0, wasmparser=0.240.0, wasm-encoder=0.240.0
 # No wasm-tools CLI is required or used.
 set -euo pipefail
@@ -32,7 +32,8 @@ ensure_target() {
 
 ensure_toolchain "$RUT_STABLE_TOOLCHAIN"
 ensure_target "$RUT_STABLE_TOOLCHAIN" "$RUT_WASM_TARGET_UNKNOWN"
-ensure_target "$RUT_STABLE_TOOLCHAIN" "$RUT_WASM_TARGET_WASIP1"
+wasi_target="${RUT_WASM_TARGET_WASIP3:-wasm32-wasip3}"
+ensure_target "$RUT_STABLE_TOOLCHAIN" "$wasi_target"
 
 stable_ver="$(rustc "+${RUT_STABLE_TOOLCHAIN}" --version)"
 if [[ "$stable_ver" != rustc\ 1.100.0\ \(* ]]; then

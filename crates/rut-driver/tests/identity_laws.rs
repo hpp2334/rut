@@ -135,3 +135,76 @@ fn provider_artifact_path_and_bytes_enter_the_package_fingerprint() {
     );
     assert_eq!(reordered, reordered_other, "provider order is normalized");
 }
+
+#[test]
+fn rust_provider_declaration_enters_the_spec_by_manifest_bytes_only() {
+    use rut_driver::bundle::{pkg_fp, pkg_fp_with_providers};
+    let src = [(
+        "src/index.rut".to_string(),
+        b"export host function f() -> i32;\n".to_vec(),
+    )];
+    let plain = br#"{"name":"pkg"}"#;
+    let rust = br#"{"name":"pkg","host":{"providers":[{"kind":"rust","abi":1}]}}"#;
+    let other_rust_bytes = br#"{"name":"pkg", "host":{"providers":[{"kind":"rust","abi":1}]}}"#;
+    let mixed = br#"{"name":"pkg","host":{"providers":[{"kind":"rust","abi":1},{"kind":"web-wasm","target":"wasm32-unknown-unknown","artifact":"host/web-wasm/p.web.wasm","abi":1}]}}"#;
+
+    let plain_fp = pkg_fp(plain, &src);
+    let rust_fp = pkg_fp_with_providers(rust, &src, &[]);
+    assert_eq!(
+        rust_fp,
+        pkg_fp(rust, &src),
+        "a rust declaration adds no provider file set to the fingerprint"
+    );
+    assert_ne!(
+        plain_fp, rust_fp,
+        "the manifest rust row bytes move the package Spec"
+    );
+    assert_ne!(
+        rust_fp,
+        pkg_fp_with_providers(other_rust_bytes, &src, &[]),
+        "changing the rust declaration bytes moves the Spec"
+    );
+    assert_ne!(
+        rust_fp,
+        pkg_fp_with_providers(mixed, &src, &[]),
+        "coexisting web-wasm rows change the fingerprint further"
+    );
+    // pure-rut packages keep the exact original identity formula
+    assert_eq!(plain_fp, pkg_fp_with_providers(plain, &src, &[]));
+}
+
+#[test]
+fn wasi_p3_provider_artifact_path_and_manifest_enter_the_spec() {
+    use rut_driver::bundle::{parse_manifest, pkg_fp_with_providers, render_manifest};
+    let manifest = r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip3/p.wasi.wasm","abi":1,"imports":["wasi:cli"]}]}}"#;
+    let parsed = parse_manifest(manifest).expect("wasi p3 manifest parses");
+    assert_eq!(render_manifest(&parsed), manifest);
+    let src = [(
+        "src/index.rut".to_string(),
+        b"export host function f();\n".to_vec(),
+    )];
+    let path = "host/wasi/wasm32-wasip3/p.wasi.wasm".to_string();
+    let fp = pkg_fp_with_providers(
+        manifest.as_bytes(),
+        &src,
+        &[(path.clone(), b"one".to_vec())],
+    );
+    let other_bytes = pkg_fp_with_providers(
+        manifest.as_bytes(),
+        &src,
+        &[(path.clone(), b"two".to_vec())],
+    );
+    assert_ne!(fp, other_bytes, "component provider bytes enter the hash");
+    let other_path = pkg_fp_with_providers(
+        manifest.as_bytes(),
+        &src,
+        &[(
+            "host/wasi/wasm32-wasip3/q.wasi.wasm".to_string(),
+            b"one".to_vec(),
+        )],
+    );
+    assert_ne!(fp, other_path, "component provider path enters the hash");
+    // a preview1 target/import manifest is refused, never fingerprinted
+    let old = r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip1","artifact":"host/wasi/wasm32-wasip1/p.wasi.wasm","abi":1,"imports":["wasi:proc"]}]}}"#;
+    assert!(parse_manifest(old).is_err());
+}

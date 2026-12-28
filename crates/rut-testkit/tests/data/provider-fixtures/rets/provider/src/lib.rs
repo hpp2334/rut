@@ -124,6 +124,8 @@ provider!(
             ret_shape: || Shape::opt(Shape::elem(TY_STR)),
             call_sync: call_opt_str,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -134,6 +136,8 @@ provider!(
             ret_shape: || Shape::opt(Shape::elem(TY_BYTES)),
             call_sync: call_opt_bytes,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -144,6 +148,8 @@ provider!(
             ret_shape: || Shape::opt(Shape::elem(TY_OPAQUE)),
             call_sync: call_opt_opaque,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -154,6 +160,8 @@ provider!(
             ret_shape: || Shape::elem(TY_BYTES),
             call_sync: call_bytes,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -164,6 +172,8 @@ provider!(
             ret_shape: || Shape::opt(Shape::elem(TY_I32)),
             call_sync: call_opt_i32,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -174,6 +184,8 @@ provider!(
             ret_shape: || Shape::elem(TY_I64),
             call_sync: call_opt_i32_i64,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -184,6 +196,8 @@ provider!(
             ret_shape: || Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)]),
             call_sync: call_pair,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -194,6 +208,8 @@ provider!(
             ret_shape: || Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])),
             call_sync: call_opt_pair,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "index.rut",
@@ -204,6 +220,8 @@ provider!(
             ret_shape: || Shape::elem(TY_I64),
             call_sync: call_take_pair,
             call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
     ]
 );

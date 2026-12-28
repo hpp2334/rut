@@ -12,7 +12,7 @@ own page in this chapter; the classics share [The playground corpus](playground-
 | [00 — Todolist](00-todolist.md) | `cargo run -p todolist` | an `offer function` surface over a rut `struct` — a self-contained CRUD demo rendered to a string |
 | [01 — Sort](01-sort.md) | `cargo run -p sort` | five sorting algorithms behind one dispatcher offer function; `when` on strings, the const-binding law, fuel budgets |
 | [02 — Digest](02-digest.md) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as independent test oracle, over the pure-rut `json` package |
-| [06 — GitHub viewer CLI](06-github-viewer-cli.md) | `cargo run -p rgh -- --repo=… --ref=… list` | an async rut brain over the `http` package's native provider and the example-local `rgh_host` provider; headers-then-stream downloads, offline fixture tests |
+| [06 — GitHub viewer CLI](06-github-viewer-cli.md) | `cargo run -p rgh -- --repo=… --ref=… list` | an async rut brain over the `http` package's WASI 0.3 component (`wasi:http`) and the example-local trusted-native `rgh_host` provider; headers-then-stream downloads, offline fixture tests |
 | [The playground corpus](playground-corpus.md) | `cd demo && npm run smoke` | the classics: runnable programs, compiled and run by the native and wasm gates |
 
 All Cargo commands run from the repository root. The cutover removed

@@ -21,7 +21,15 @@ use rut_driver::Fs;
 use crate::source::Disk;
 
 const STABLE_TOOLCHAIN: &str = "1.100.0";
-const PROVIDER_RUSTFLAGS: &str = "-C target-cpu=mvp -C target-feature=+bulk-memory,+mutable-globals,+sign-ext,+multivalue,-reference-types,-nontrapping-fptoint,-simd128,-relaxed-simd,-tail-call,-extended-const -C debuginfo=0 -C strip=symbols -C link-arg=--no-entry -C link-arg=--max-memory=2147483648 -C link-arg=--strip-all -C link-arg=--export-memory";
+/// Core-wasm provider flags (`kind: "web-wasm"`, target
+/// `wasm32-unknown-unknown`): own exported memory, no entry, portable core
+/// feature set with atomics/threads refused.
+const PROVIDER_RUSTFLAGS: &str = "-C target-cpu=mvp -C target-feature=+bulk-memory,+mutable-globals,+sign-ext,+multivalue,-reference-types,-nontrapping-fptoint,-simd128,-relaxed-simd,-tail-call,-extended-const,-atomics,-relaxed-atomics -C debuginfo=0 -C strip=symbols -C link-arg=--no-entry -C link-arg=--max-memory=2147483648 -C link-arg=--strip-all -C link-arg=--export-memory";
+/// WASI 0.3 component provider flags (`kind: "wasi"`, target
+/// `wasm32-wasip3`): the component target owns the component linkage, so no
+/// core-module `--no-entry`/`--export-memory`/`target-cpu=mvp`/feature flags
+/// apply; only deterministic strip and remap pins.
+const WASIP3_PROVIDER_RUSTFLAGS: &str = "-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all";
 
 /// Options for one provider build/check run.
 #[derive(Clone, Debug, Default)]
@@ -53,13 +61,36 @@ struct Entry {
 
 fn recipe_for(kind: ProviderKind, target: &str) -> String {
     match kind {
-        ProviderKind::Wasi | ProviderKind::WebWasm => format!(
+        ProviderKind::Wasi => format!(
+            "rut-provider-build-v2;toolchain={STABLE_TOOLCHAIN};target={target};RUSTFLAGS={WASIP3_PROVIDER_RUSTFLAGS}"
+        ),
+        ProviderKind::WebWasm => format!(
             "rut-provider-build-v1;toolchain={STABLE_TOOLCHAIN};target={target};RUSTFLAGS={PROVIDER_RUSTFLAGS}"
         ),
         ProviderKind::Native => format!(
             "rut-provider-build-v1;toolchain={STABLE_TOOLCHAIN};target={target};cargo-build --release --locked;panic=unwind"
         ),
+        ProviderKind::Rust => unreachable!("rust provider rows carry no artifact recipe"),
     }
+}
+
+fn decl_capabilities(decl: &ProviderDecl) -> Vec<Capability> {
+    decl.imports
+        .iter()
+        .filter_map(|s| Capability::from_name(s))
+        .collect()
+}
+
+/// The artifact-bearing provider rows of a package manifest: every row
+/// except the declaration-only `kind: "rust"` row, which has no artifact to
+/// build, check, or lock.
+fn artifact_decls(manifest: &Manifest) -> Vec<&ProviderDecl> {
+    manifest
+        .host
+        .providers
+        .iter()
+        .filter(|decl| decl.kind != ProviderKind::Rust)
+        .collect()
 }
 
 fn hex_of_bytes(bytes: &[u8]) -> String {
@@ -310,7 +341,7 @@ fn package_spec_hash(package_dir: &Path, manifest: &Manifest) -> Result<String, 
     collect_rel_files(package_dir, "src", &mut src)?;
     src.sort_by(|a, b| a.0.cmp(&b.0));
     let mut provider_files = Vec::new();
-    for decl in &manifest.host.providers {
+    for decl in artifact_decls(manifest) {
         refuse_provider_symlinks(package_dir, &decl.artifact)?;
         let bytes = std::fs::read(package_dir.join(&decl.artifact)).map_err(|e| {
             format!(
@@ -357,12 +388,40 @@ fn read_lock_entries(root: &Path) -> Result<Vec<Entry>, String> {
         let kind_s = get("kind")?;
         let kind = ProviderKind::from_name(&kind_s)
             .ok_or_else(|| format!("{}: unknown provider kind `{kind_s}`", path.display()))?;
+        if kind == ProviderKind::Rust {
+            return Err(format!(
+                "{}: provider.lock.json has no entry for kind `rust` — a rust provider row is a declaration with no artifact",
+                path.display()
+            ));
+        }
+        let package = get("package")?;
+        let target = get("target")?;
+        let artifact_path = get("artifact_path")?;
+        if !kind.accepts_target(&target) {
+            return Err(format!(
+                "{}: artifact row `{package}` target `{target}` is not accepted for kind `{}`",
+                path.display(),
+                kind.name()
+            ));
+        }
+        let channel = match kind {
+            ProviderKind::Native => format!("host/native/{target}"),
+            _ => kind.artifact_channel().to_string(),
+        };
+        let prefix = format!("{channel}/");
+        if !artifact_path.starts_with(&prefix) || artifact_path.len() == prefix.len() {
+            return Err(format!(
+                "{}: artifact row `{package}` path `{artifact_path}` is not under the `{channel}/` channel for kind `{}` target `{target}`",
+                path.display(),
+                kind.name()
+            ));
+        }
         out.push(Entry {
-            package: get("package")?,
+            package,
             spec_hash: get("spec_hash")?,
             kind,
-            target: get("target")?,
-            artifact_path: get("artifact_path")?,
+            target,
+            artifact_path,
             sha256: get("sha256")?,
             recipe: get("recipe")?,
         });
@@ -613,6 +672,69 @@ fn validate_native_artifact(
     Ok(())
 }
 
+struct LockCheck<'a> {
+    root: &'a Path,
+    entries: &'a [Entry],
+    package: &'a str,
+    decl: &'a ProviderDecl,
+    dst: &'a Path,
+    committed_sha: &'a str,
+    spec_hash: &'a str,
+    recipe: &'a str,
+}
+
+fn check_lock_entry(check: LockCheck<'_>) -> Result<(), String> {
+    let LockCheck {
+        root,
+        entries,
+        package,
+        decl,
+        dst,
+        committed_sha,
+        spec_hash,
+        recipe,
+    } = check;
+    let entry = entries
+        .iter()
+        .find(|e| {
+            e.package == package
+                && e.kind == decl.kind
+                && e.target == decl.target
+                && e.artifact_path == decl.artifact
+        })
+        .ok_or_else(|| {
+            format!(
+                "provider build --check: {}: no provider.lock.json entry for {package} {} {} {}",
+                root.join("provider.lock.json").display(),
+                decl.kind.name(),
+                decl.target,
+                decl.artifact
+            )
+        })?;
+    if entry.sha256 != committed_sha {
+        return Err(format!(
+            "provider build --check: {}: committed sha256 {committed_sha} != provider.lock.json pin {}",
+            dst.display(),
+            entry.sha256
+        ));
+    }
+    if entry.spec_hash != spec_hash {
+        return Err(format!(
+            "provider build --check: {}: provider.lock.json spec_hash {} != package spec {}",
+            dst.display(),
+            entry.spec_hash,
+            spec_hash
+        ));
+    }
+    if entry.recipe != recipe {
+        return Err(format!(
+            "provider build --check: {}: provider.lock.json recipe drifted (want `{recipe}`)",
+            dst.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Build (or check) every provider artifact for the selected packages.
 pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildReport, String> {
     check_preflight()?;
@@ -667,17 +789,60 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
             .name
             .clone()
             .ok_or_else(|| format!("{}: manifest has no `name`", manifest_path.display()))?;
-        if manifest.host.providers.is_empty() {
+        let decls = artifact_decls(&manifest);
+        let declared_lock_row = |entry: &Entry| {
+            decls.iter().any(|decl| {
+                decl.kind == entry.kind
+                    && decl.target == entry.target
+                    && decl.artifact == entry.artifact_path
+            })
+        };
+        if options.check {
+            for entry in entries.iter().filter(|e| e.package == package) {
+                if !declared_lock_row(entry) {
+                    return Err(format!(
+                        "provider build --check: {}: stale provider.lock.json entry for {package} {} {} {} (not declared by the manifest)",
+                        root.join("provider.lock.json").display(),
+                        entry.kind.name(),
+                        entry.target,
+                        entry.artifact_path
+                    ));
+                }
+            }
+        } else {
+            entries.retain(|entry| entry.package != package || declared_lock_row(entry));
+        }
+        if decls.is_empty() {
+            // rust-only (or provider-less): declaration validation ran
+            // through parse_manifest; there is no artifact to build,
+            // check, or lock — a clean no-op
             continue;
         }
         report.packages.push(package.clone());
+        if options.check {
+            for decl in decls.iter().copied() {
+                let dst = package_dir.join(&decl.artifact);
+                if !dst.is_file() {
+                    let what = match decl.kind {
+                        ProviderKind::Wasi => "wasi component",
+                        ProviderKind::WebWasm => "wasm",
+                        ProviderKind::Native => "native",
+                        ProviderKind::Rust => unreachable!("rust rows carry no artifact"),
+                    };
+                    return Err(format!(
+                        "provider build --check: missing committed {what} artifact {}",
+                        dst.display()
+                    ));
+                }
+            }
+        }
         let crate_dir = provider_crate_dir(&package_dir)?;
         let crate_manifest = crate_dir.join("Cargo.toml");
         let lib = crate_lib_name(&crate_manifest)?;
         let target_dir = root.join("target").join("provider-build").join(&package);
         // group builds by target so each target builds once
         let mut need_targets: Vec<(String, ProviderKind)> = Vec::new();
-        for decl in &manifest.host.providers {
+        for decl in decls.iter().copied() {
             if !need_targets.iter().any(|(t, _)| t == &decl.target) {
                 need_targets.push((decl.target.clone(), decl.kind));
             }
@@ -697,7 +862,14 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
             if kind != &ProviderKind::Native {
                 ensure_target(target)?;
                 let remap_root = root.to_string_lossy().into_owned();
-                let flags = format!("{PROVIDER_RUSTFLAGS} --remap-path-prefix={remap_root}=/src");
+                let base_flags = match kind {
+                    ProviderKind::Wasi => WASIP3_PROVIDER_RUSTFLAGS,
+                    ProviderKind::WebWasm => PROVIDER_RUSTFLAGS,
+                    ProviderKind::Native | ProviderKind::Rust => {
+                        unreachable!("only wasm provider lanes take wasm rustflags")
+                    }
+                };
+                let flags = format!("{base_flags} --remap-path-prefix={remap_root}=/src");
                 args.push("--target".to_string());
                 args.push(target.clone());
                 run_cmd(
@@ -720,9 +892,36 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
             }
         }
         let mut built_rows: Vec<(ProviderDecl, Vec<u8>, String, String, bool)> = Vec::new();
-        for decl in &manifest.host.providers {
+        for decl in decls.iter().copied() {
             let built: Vec<u8> = match decl.kind {
-                ProviderKind::Wasi | ProviderKind::WebWasm => {
+                ProviderKind::Wasi => {
+                    let wasm_path = target_dir
+                        .join(&decl.target)
+                        .join("release")
+                        .join(format!("{lib}.wasm"));
+                    let raw = std::fs::read(&wasm_path).map_err(|e| {
+                        format!(
+                            "{}: expected built wasi component at {}: {e}",
+                            package,
+                            wasm_path.display()
+                        )
+                    })?;
+                    let caps = decl_capabilities(decl);
+                    rut_wasmcheck::validate_component_provider(
+                        &raw,
+                        &rut_wasmcheck::WasiP3ProviderExpectations::from_declared(&caps),
+                    )
+                    .map_err(|e| {
+                        format!(
+                            "{} provider {} ({}): component validation failed: {e}",
+                            package,
+                            decl.artifact,
+                            decl.kind.name()
+                        )
+                    })?;
+                    raw
+                }
+                ProviderKind::WebWasm => {
                     let wasm_path = target_dir
                         .join(&decl.target)
                         .join("release")
@@ -735,11 +934,7 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
                         )
                     })?;
                     let norm = normalize_provider_wasm(&raw)?;
-                    let caps: Vec<Capability> = decl
-                        .imports
-                        .iter()
-                        .filter_map(|s| Capability::from_name(s))
-                        .collect();
+                    let caps = decl_capabilities(decl);
                     rut_wasmcheck::validate_provider_wasm(
                         &norm,
                         &rut_wasmcheck::ProviderExpectations::new(&caps),
@@ -778,6 +973,9 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
                     })?;
                     std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?
                 }
+                ProviderKind::Rust => {
+                    unreachable!("rust provider rows are filtered out of artifact_decls")
+                }
             };
             let sha = sha_hex(&built);
             let recipe = recipe_for(decl.kind, &decl.target);
@@ -797,78 +995,94 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
         for (decl, built, sha, recipe, _) in built_rows {
             let dst = package_dir.join(&decl.artifact);
             if options.check {
-                if decl.kind == ProviderKind::Native {
-                    if !dst.is_file() {
-                        return Err(format!(
-                            "provider build --check: missing committed native artifact {}",
-                            dst.display()
-                        ));
+                match decl.kind {
+                    ProviderKind::Native => {
+                        if !dst.is_file() {
+                            return Err(format!(
+                                "provider build --check: missing committed native artifact {}",
+                                dst.display()
+                            ));
+                        }
+                        let committed = std::fs::read(&dst)
+                            .map_err(|e| format!("read {}: {e}", dst.display()))?;
+                        validate_native_artifact(
+                            &package,
+                            &decl.target,
+                            &decl.artifact,
+                            &committed,
+                            &recipe,
+                        )?;
+                        let committed_sha = sha_hex(&committed);
+                        check_lock_entry(LockCheck {
+                            root: &root,
+                            entries: &entries,
+                            package: &package,
+                            decl: &decl,
+                            dst: &dst,
+                            committed_sha: &committed_sha,
+                            spec_hash: &spec_hash,
+                            recipe: &recipe,
+                        })?;
                     }
-                    let committed =
-                        std::fs::read(&dst).map_err(|e| format!("read {}: {e}", dst.display()))?;
-                    validate_native_artifact(
-                        &package,
-                        &decl.target,
-                        &decl.artifact,
-                        &committed,
-                        &recipe,
-                    )?;
-                    let committed_sha = sha_hex(&committed);
-                    let entry = entries
-                        .iter()
-                        .find(|e| {
-                            e.package == package
-                                && e.kind == decl.kind
-                                && e.target == decl.target
-                                && e.artifact_path == decl.artifact
-                        })
-                        .ok_or_else(|| {
+                    ProviderKind::Wasi => {
+                        if !dst.is_file() {
+                            return Err(format!(
+                                "provider build --check: missing committed wasi component artifact {}",
+                                dst.display()
+                            ));
+                        }
+                        let committed = std::fs::read(&dst)
+                            .map_err(|e| format!("read {}: {e}", dst.display()))?;
+                        if committed != built {
+                            return Err(format!(
+                                "provider build --check: {} drifted from the pinned reproducible rebuild",
+                                dst.display()
+                            ));
+                        }
+                        let caps = decl_capabilities(&decl);
+                        rut_wasmcheck::validate_component_provider(
+                            &committed,
+                            &rut_wasmcheck::WasiP3ProviderExpectations::from_declared(&caps),
+                        )
+                        .map_err(|e| {
                             format!(
-                                "provider build --check: {}: no provider.lock.json entry for {package} {} {} {}",
-                                root.join("provider.lock.json").display(),
-                                decl.kind.name(),
-                                decl.target,
-                                decl.artifact
+                                "provider build --check: {} provider {} ({}): component validation failed: {e}",
+                                package, decl.artifact, decl.kind.name()
                             )
                         })?;
-                    if entry.sha256 != committed_sha {
-                        return Err(format!(
-                            "provider build --check: {}: committed sha256 {committed_sha} != provider.lock.json pin {}",
-                            dst.display(),
-                            entry.sha256
-                        ));
+                        let committed_sha = sha_hex(&committed);
+                        check_lock_entry(LockCheck {
+                            root: &root,
+                            entries: &entries,
+                            package: &package,
+                            decl: &decl,
+                            dst: &dst,
+                            committed_sha: &committed_sha,
+                            spec_hash: &spec_hash,
+                            recipe: &recipe,
+                        })?;
                     }
-                    if entry.spec_hash != spec_hash {
-                        return Err(format!(
-                            "provider build --check: {}: provider.lock.json spec_hash {} != package spec {}",
-                            dst.display(),
-                            entry.spec_hash,
-                            spec_hash
-                        ));
+                    ProviderKind::WebWasm => {
+                        if !dst.is_file() {
+                            return Err(format!(
+                                "provider build --check: missing committed wasm artifact {}",
+                                dst.display()
+                            ));
+                        }
+                        let committed = std::fs::read(&dst)
+                            .map_err(|e| format!("read {}: {e}", dst.display()))?;
+                        if committed != built {
+                            return Err(format!(
+                                "provider build --check: {} drifted from the pinned reproducible rebuild",
+                                dst.display()
+                            ));
+                        }
                     }
-                    if entry.recipe != recipe {
-                        return Err(format!(
-                            "provider build --check: {}: provider.lock.json recipe drifted (want `{recipe}`)",
-                            dst.display()
-                        ));
-                    }
-                } else {
-                    if !dst.is_file() {
-                        return Err(format!(
-                            "provider build --check: missing committed wasm artifact {}",
-                            dst.display()
-                        ));
-                    }
-                    let committed =
-                        std::fs::read(&dst).map_err(|e| format!("read {}: {e}", dst.display()))?;
-                    if committed != built {
-                        return Err(format!(
-                            "provider build --check: {} drifted from the pinned reproducible rebuild",
-                            dst.display()
-                        ));
+                    ProviderKind::Rust => {
+                        unreachable!("rust provider rows are filtered out of artifact_decls")
                     }
                 }
-            } else if decl.kind == ProviderKind::Native {
+            } else if matches!(decl.kind, ProviderKind::Native | ProviderKind::Wasi) {
                 let entry = Entry {
                     package: package.clone(),
                     spec_hash: spec_hash.clone(),
@@ -895,7 +1109,7 @@ pub fn build_providers(options: &ProviderBuildOptions) -> Result<ProviderBuildRe
             ));
         }
     }
-    if !options.check && !entries.is_empty() {
+    if !options.check && (!entries.is_empty() || lock_path(&root).is_file()) {
         write_lock_entries(&root, &mut entries)?;
     }
     if options.check {

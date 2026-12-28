@@ -312,7 +312,7 @@ fn wasmi_provider_refusal_paths() {
 
     // wrong target
     let mut bad_target = record.clone();
-    bad_target.target = "wasm32-wasip1".into();
+    bad_target.target = "wasm32-wasip3".into();
     let input = base_input(
         module.clone(),
         offers.clone(),
@@ -543,4 +543,178 @@ fn wasmi_web_fetch_pending_id_is_a_wake_source() {
     assert_eq!(engine.pending(), 1);
     engine.cancel_all().expect("cancel");
     assert_eq!(engine.pending(), 0);
+}
+
+#[test]
+fn wasmi_rust_only_declaration_fails_missing_web_wasm() {
+    use rut_abi::provider::ProviderKind;
+    use rut_abi::shape::Shape;
+    use rut_host::{RustProviderDecl, TrapKind};
+    let record = fixture_record(
+        ProviderKind::WebWasm,
+        "wasm32-unknown-unknown",
+        "host/web-wasm/fixture.web.wasm",
+        "fixture.web.wasm",
+    );
+    let hash = record.package_hash;
+    let demands = fixture_demands(hash);
+    let field = binding_field(demands[0].binding_id);
+    let mut input = base_input(
+        ping_guest(&field),
+        vec![offer(
+            "ping",
+            "ping",
+            vec![],
+            Shape::elem(rut_abi::shape::TY_I32),
+        )],
+        demands,
+        vec![],
+    );
+    input.rust_declarations.push(RustProviderDecl {
+        package_name: "fixture".into(),
+        package_hash: hash,
+        abi: 1,
+    });
+    let err = Engine::builder(input)
+        .build()
+        .err()
+        .expect("rust-only demands cannot boot in the browser engine");
+    assert_eq!(err.kind, TrapKind::ProviderProtocol);
+    assert!(
+        err.message.contains(&format!(
+            "no web-wasm provider for demanded package fixture spec {hash:016x}"
+        )),
+        "{}",
+        err.message
+    );
+}
+
+#[test]
+fn wasmi_rust_declaration_with_web_wasm_selects_web_wasm() {
+    use rut_abi::provider::ProviderKind;
+    use rut_abi::shape::Shape;
+    use rut_host::RustProviderDecl;
+    let record = fixture_record(
+        ProviderKind::WebWasm,
+        "wasm32-unknown-unknown",
+        "host/web-wasm/fixture.web.wasm",
+        "fixture.web.wasm",
+    );
+    let hash = record.package_hash;
+    let demands = fixture_demands(hash);
+    let field = binding_field(demands[0].binding_id);
+    let mut input = base_input(
+        ping_guest(&field),
+        vec![offer(
+            "ping",
+            "ping",
+            vec![],
+            Shape::elem(rut_abi::shape::TY_I32),
+        )],
+        demands,
+        vec![record],
+    );
+    input.rust_declarations.push(RustProviderDecl {
+        package_name: "fixture".into(),
+        package_hash: hash,
+        abi: 1,
+    });
+    let mut engine = Engine::builder(input)
+        .build()
+        .expect("browser engine ignores the rust declaration and loads web-wasm");
+    let out: i32 = engine.call_offer("ping", ()).expect("ping");
+    assert_eq!(out, 42);
+}
+
+#[test]
+fn wasmi_browser_ignores_wasi_and_native_records() {
+    use rut_abi::provider::ProviderKind;
+    use rut_abi::shape::Shape;
+    use rut_host::TrapKind;
+    let hash = 0xfeed_beef_1234_5678u64;
+    let demands = fixture_demands(hash);
+    let field = binding_field(demands[0].binding_id);
+    let module = ping_guest(&field);
+    let offers = vec![offer(
+        "ping",
+        "ping",
+        vec![],
+        Shape::elem(rut_abi::shape::TY_I32),
+    )];
+    let triple = rut_host::host_target_triple();
+    let wasi = fixture_record(
+        ProviderKind::Wasi,
+        "wasm32-wasip3",
+        "host/wasi/wasm32-wasip3/fixture.wasi.wasm",
+        "fixture.wasi.wasm",
+    );
+    let native = fixture_record(
+        ProviderKind::Native,
+        triple,
+        &format!("host/native/{triple}/libfixture_provider.so"),
+        "libfixture_provider.so",
+    );
+    for record in [wasi.clone(), native.clone()] {
+        let input = base_input(
+            module.clone(),
+            offers.clone(),
+            demands.clone(),
+            vec![record],
+        );
+        let err = Engine::builder(input)
+            .build()
+            .err()
+            .expect("browser/wasmi never loads wasi or native artifacts");
+        assert_eq!(err.kind, TrapKind::ProviderProtocol);
+        assert!(
+            err.message.contains(&format!(
+                "no web-wasm provider for demanded package fixture spec {hash:016x}"
+            )),
+            "{}",
+            err.message
+        );
+    }
+
+    // Rust records belong on the declaration lane, not the artifact lane.
+    let rust_record = rut_host::ProviderRecord {
+        package_name: "fixture".into(),
+        package_hash: hash,
+        kind: ProviderKind::Rust,
+        target: String::new(),
+        artifact_path: String::new(),
+        abi: 1,
+        imports: Vec::new(),
+        artifact_sha256: [0u8; 32],
+        artifact_bytes: Vec::new(),
+    };
+    let err = Engine::builder(base_input(
+        module.clone(),
+        offers.clone(),
+        demands.clone(),
+        vec![rust_record],
+    ))
+    .build()
+    .err()
+    .expect("kind rust cannot ride the artifact provider list");
+    assert_eq!(err.kind, TrapKind::ProviderProtocol);
+    assert!(
+        err.message
+            .contains("kind rust must ride rust_declarations, not artifact providers"),
+        "{}",
+        err.message
+    );
+
+    // With a web-wasm record alongside wasi/native rows, only web-wasm loads.
+    let web = fixture_record(
+        ProviderKind::WebWasm,
+        "wasm32-unknown-unknown",
+        "host/web-wasm/fixture.web.wasm",
+        "fixture.web.wasm",
+    );
+    let input = base_input(module, offers, demands, vec![wasi, native, web]);
+    let mut engine = Engine::builder(input)
+        .build()
+        .expect("browser selects web-wasm and ignores wasi/native records");
+    let out: i32 = engine.call_offer("ping", ()).expect("ping");
+    assert_eq!(out, 42);
 }

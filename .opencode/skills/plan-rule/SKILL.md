@@ -1,15 +1,16 @@
 ---
 name: Plan Rule
-description: The rules for writing a plan in this repo — apply whenever a plan is being authored or revised (a "plan X" / "design X" / "how should we do X" ask, a design discussion converging on a decision, or any document meant to drive implementation later). A plan is a LAW plus its derived changes, never a patch list — find the mechanism that makes the problem a non-issue, cite ground truth verified this session (file:line), supersede the old law outright with NO backward compat (shims, dual paths, and kept-for-safety code are forbidden; pinned tests update in the same change), and package it as self-contained phases any implementer can execute without this conversation. Every plan describes the current situation (core logic, data flow, folded core code fragments), the expected behaviour, and the user journey with concrete user code usage.
+description: The rules for writing a plan in this repo — apply whenever a plan is being authored or revised (a "plan X" / "design X" / "how should we do X" ask, a design discussion converging on a decision, or any document meant to drive implementation later). A plan is a LAW plus its derived changes, never a patch list — find the mechanism that makes the problem a non-issue, cite ground truth verified this session (file:line), supersede the old law outright with NO backward compat (shims, dual paths, and kept-for-safety code are forbidden; pinned tests update in the same change), and package it as a self-contained swarm execution graph — waves of independent tasks with disjoint file scopes and prompt-ready briefs — that parallel subagents can schedule and execute without this conversation. Every plan describes the current situation (core logic, data flow, folded core code fragments), the expected behaviour, and the user journey with concrete user code usage.
 ---
 
 # Plan Rule
 
-A plan is a **contract for an implementer who was not in this conversation** —
-a fresh agent session, a reviewer, a colleague, or you next week. Whatever
-executes a phase sees only the plan text, never the discussion that produced
-it. Write for that reader. A saved plan is a proposal: nothing runs until
-the user says so.
+A plan is a **contract for implementers who were not in this conversation** —
+fresh subagent sessions, reviewers, colleagues, or you next week. Whatever
+executes a task sees only the plan text, never the discussion that produced
+it. Write for that reader, and write so the work can be **swarmed**: every
+wave is a parallel fan-out of independent tasks with disjoint file scopes.
+A saved plan is a proposal: nothing runs until the user says so.
 
 ## The first rule: a plan states a law, not a list of edits
 
@@ -115,7 +116,7 @@ section with the evidence (or per-area citations for small plans).
 
 A plan that only names edits is not self-contained: the implementer cannot
 judge whether an edit honors the law. Every plan therefore carries, before
-the phases:
+the execution graph and task briefs:
 
 - **Current situation** — how the system works today: the old law, where its
   home is, the core logic and the data flow that makes the symptom natural.
@@ -140,8 +141,8 @@ the phases:
 
 ## Format
 
-Sections, in order — keep the phase structure greppable, so one phase's text
-can be lifted out and worked from alone:
+Sections, in order — keep the task structure greppable, so one task's text
+can be lifted out and executed by a fresh subagent alone:
 
 1. `# <title>` — the law in one line if possible.
 2. `## Goal` — what and why: the itch, and the unsystematic thing observed
@@ -155,20 +156,57 @@ can be lifted out and worked from alone:
    Keep the law separate from its derived consequences; consequences are
    checkable, the law is the judge.
 6. `## Ground truth` — the verified evidence (see above).
-7. **Changes / Acts / `## Phases`** — ordered phases; **each phase leaves
-   every gate green**. Parallel work is tasks INSIDE a phase
-   (`### Task A/B/C`), never phases in parallel:
-   - tasks declare **disjoint file scopes**; overlapping scopes mean two
-     phases, not two tasks;
-   - tasks must not consume a sibling's MID-FLIGHT output; if B needs what A
-     lands, that is sequential phases;
-   - if a task only needs a sibling's FACTS (names, numbers, landed
-     interfaces), the plan names the fact explicitly so it can be relayed
-     without coupling the tasks;
-   - 2–4 tasks is the sweet spot; more needs justification in the plan;
-   - natural splits: measure vs implement vs document; disjoint modules; a
-     gate-building phase (fixtures, falsifiers) before an engine phase.
-8. `## Gates` — the exact commands, per AGENTS.md, and which lanes the
+7. `## Execution graph` — **the swarm schedule**, stated before the task
+   briefs. This section is what `batch-plan-impl` reads to fan out parallel
+   subagent sessions; it must be schedulable without re-deriving the design:
+   - a markdown table with one row per task:
+     `| wave | task | title | declared file scope | depends on | relay facts |`
+     (`depends on` = task IDs or `none`; `relay facts` = exact facts a
+     sibling task may need mid-flight, or `none`);
+   - **task IDs are stable and semantic** (`1A`, `1B`, `2A`, ...); each ID
+     appears in the table and in exactly one `### Task <id> — <title>`
+     brief under `## Phases`;
+   - **a wave is the parallel dispatch and landing unit**: every task in
+     a wave has a **disjoint declared file scope** (exact paths/globs) and
+     no dependency on another task in the same wave. Two tasks that write
+     the same file are in different waves (or split at a clean file
+     boundary into separate tasks); a task must never consume a sibling's
+     mid-flight output;
+   - a task may consume a sibling's *facts* (names, signatures, pinned
+     numbers) only when the plan names those facts in `relay facts`; then
+     the watcher relays them without coupling the writes. Missing facts
+     mean a dependency in a strictly later wave;
+   - **default to parallel**: split independent concerns along file/module
+     boundaries so a wave fans out 2–4 parallel subagent tasks; more than
+     four needs a recorded reason in the plan. Serialize only true output
+     dependencies or overlapping-file ownership; a one-task wave states
+     why it is inherently serial. Do not split a single-file edit into
+     artificial parallel tasks — parallelize across files/modules;
+   - **each wave leaves every gate green** and is the review/landing unit
+     (from `batch-plan-impl`: one watcher for the wave, one plan-alignment
+     review of the landed wave, fix rounds routed per task scope, then
+     main-sync); parallelism never crosses waves;
+   - `## Phases` are dependency milestones/groupings, not automatically
+     waves; if the task graph shows two phases' tasks are independent and
+     touch disjoint scopes, the execution graph may pack them into the
+     same wave. When a task graph is amended during execution, the
+     `batch-plan-impl` orchestrator records the amendment in its run log.
+8. `## Phases` — ordered milestone sections containing the task briefs;
+   every task brief is **self-contained, standalone prompt-ready** and
+   matches the execution graph (`### Task <id> — <title>`):
+   - state the binding law excerpt/constraints the task implements (repeat
+     them — a fresh subagent receives only this brief);
+   - exact current behaviour / files/line references the task changes;
+   - acceptance criteria (tests to add/flip, gates to run, exact
+     behavior/message shapes — never vibes);
+   - exact declared file scope (the same list as the graph row): the
+     task may edit ONLY these paths; if it cannot complete within them,
+     it stops and reports rather than editing outside;
+   - what is out of scope for this task (don't anticipate other waves).
+   - tasks in the same wave are independent and may be dispatched in
+     parallel; tasks in later waves may rely on the planned interfaces the
+     plan names, never on unstated sibling output.
+9. `## Gates` — the exact commands, per AGENTS.md, and which lanes the
    change triggers: the baseline checks (`cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets`) and only the targeted tests
    directly related to the change (`cargo nextest run -p <crate>
@@ -176,12 +214,12 @@ can be lifted out and worked from alone:
    when lexer/parser/`rut-lsp-wasm`/TextMate move; `mdbook build` (en +
    zh) + pot re-extract + PO folds when prose moves; `book_blocks` when
    book code moves; `pack-std.cjs --check` when std surface moves.
-9. `## Out of scope` — explicit non-goals, INCLUDING the human acts (std
+10. `## Out of scope` — explicit non-goals, INCLUDING the human acts (std
    publish, version bumps, deploys) so no implementer drifts into them.
 
 ## Self-containment (the plan travels alone)
 
-Zero conversation context rides with a phase. Therefore:
+Zero conversation context rides with a task or wave. Therefore:
 
 - Full paths, real identifiers, spelled-out signatures. No "as discussed",
   no "the approach we agreed on", no unresolved pronouns.
@@ -190,24 +228,30 @@ Zero conversation context rides with a phase. Therefore:
   left implicit in the diff or deferred to the repository.
 - Acceptance criteria are checkable statements — test names to add/flip,
   gates to pass, exact message shapes — never vibes ("make it clean").
-- Each phase carries enough of the law to be implemented alone; repeat the
-  binding constraints inside the phase rather than pointing back vaguely.
+- Each task brief carries enough of the law, scope, and acceptance criteria
+  to be dispatched alone as a subagent prompt; repeat binding constraints
+  inside each brief rather than pointing back vaguely to another task.
 - Names and behaviors the plan coins (a new door, a message family) are
   defined once, precisely, where they are introduced.
+- Cross-task dependencies are explicit in the execution graph: either a
+  later-wave dependency on landed output, or a named `relay facts` entry
+  carrying the exact fact a sibling needs mid-flight. No sibling task
+  guesses another task's names, signatures, or pinned values.
 
 ## Size discipline
 
-- **Small mechanical change** → a one-phase plan: Goal / Current situation
+- **Small mechanical change** → a one-wave plan: Goal / Current situation
   (with the decisive fragments and data flow) / Expected behaviour (user
   journey + usage snippet) / Changes (numbered per file, verbatim signatures
   for new code) / Gates / Out of scope. A few thousand words at most; a plan
   is overhead past its risk.
-- **Systemic change** → the full shape: law + ground truth + acts, each act
-  leaving the gates green, dependency order stated ("Act 2 required by Act
-  1, not polish").
-- The plan is DONE when a reviewer could diff the landed code against the
-  plan text and every line is either honored or consciously superseded by
-  the plan's own words.
+- **Systemic change** → the full shape: law + ground truth + execution graph
+  (waves of disjoint parallel tasks) + prompt-ready task briefs; each wave
+  leaves the gates green and states the dependency order ("Wave 2 requires
+  Wave 1's interface, not polish").
+- The plan is DONE when a fresh reviewer could diff the landed code against
+  the plan text and every line is either honored or consciously superseded
+  by the plan's own words.
 
 ## Pre-flight audit — reject your own plan before saving
 
@@ -223,10 +267,17 @@ Run down the list; any NO means fix the plan first:
    fragments, core logic, and the data flow through each layer?
 8. Does it state the expected behaviour, user journey, and concrete user
    code usage (or caller-facing usage when no user surface exists)?
-9. Do parallel tasks declare disjoint scopes and name their cross-task facts?
-10. Does each phase leave every gate green, with gates spelled as commands?
-11. Could a stranger implement it correctly from the text alone?
-12. Is out-of-scope explicit, including the human acts?
+9. Does the plan carry an `## Execution graph` table with stable task IDs,
+   waves, exact file scopes, `depends on`, and `relay facts`?
+10. Is every task in a wave disjoint in file scope, free of same-wave
+    mid-flight dependencies, and are independent concerns split into
+    parallel tasks (with a stated reason for any one-task wave)?
+11. Is every `### Task <id>` brief self-contained and prompt-ready — law
+    excerpt, current facts, exact scope, acceptance criteria, tests, and
+    explicit out-of-scope?
+12. Does each wave leave every gate green, with gates spelled as commands?
+13. Could a stranger implement every task correctly from the text alone?
+14. Is out-of-scope explicit, including the human acts?
 
 ## Saving
 

@@ -134,7 +134,7 @@ fn capability_grants_validate_deny_invalidate_and_recompile() {
     assert!(unknown.contains("\"ok\":false"), "{unknown}");
     assert!(unknown.contains("unknown capability"), "{unknown}");
 
-    let not_browser = engine.set_capabilities("[\"wasi:stdio\"]");
+    let not_browser = engine.set_capabilities("[\"wasi:cli\"]");
     assert!(not_browser.contains("\"ok\":false"), "{not_browser}");
     assert!(
         not_browser.contains("not a browser capability"),

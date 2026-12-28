@@ -194,6 +194,87 @@ fn source_only_host_rows_without_web_provider_fail_mount_loudly() {
 }
 
 #[test]
+fn rust_only_package_fails_mount_naming_missing_web_wasm_provider() {
+    let dir = rut_testkit::fixture_package_dir("rust-host");
+    let zip = rut_native::pack_dir(&dir).expect("pack rust-host fixture");
+    let fixture = rut_testkit::fixture_package("rust-host");
+    let spec = fixture
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "rust_host")
+        .expect("rust_host fixture package")
+        .spec();
+    let engine = RutEngine::new();
+    let out = engine.mount_package(&zip);
+    let keys = top_level_keys(&out);
+    assert!(
+        keys.len() == 4 && keys.iter().any(|k| k == "error"),
+        "{out}"
+    );
+    assert!(out.contains("\"ok\":false"), "{out}");
+    assert!(out.contains("\"package\":null"), "{out}");
+    assert!(out.contains("\"spec\":null"), "{out}");
+    assert!(out.contains("`rust_host`"), "{out}");
+    assert!(
+        out.contains(&format!("{:016x}", spec.hash())),
+        "mount refusal names the package Spec: {out}"
+    );
+    assert!(
+        out.contains("no matching web-wasm provider artifact"),
+        "browser reports the missing web-wasm provider loudly: {out}"
+    );
+}
+
+#[test]
+fn mixed_rust_and_web_wasm_mounts_and_runs_web_rows_ignoring_rust() {
+    let fixture = rut_testkit::fixture_package_dir("console_fixture");
+    let artifact = std::fs::read(fixture.join("host/web-wasm/console_fixture.web.wasm"))
+        .expect("web artifact");
+    let src = std::fs::read(fixture.join("src/index.rut")).expect("fixture source");
+    let manifest = br#"{
+        "name": "console_fixture",
+        "version": "0.2.0",
+        "host": {"providers": [
+            {"kind": "rust", "abi": 1},
+            {"kind": "web-wasm", "target": "wasm32-unknown-unknown",
+             "artifact": "host/web-wasm/console_fixture.web.wasm", "abi": 1,
+             "imports": ["browser:console", "browser:fetch"]}
+        ]}
+    }"#;
+    let zip = write_zip(&[
+        ("rut.jsonc", manifest),
+        ("src/index.rut", &src),
+        ("host/web-wasm/console_fixture.web.wasm", &artifact),
+    ]);
+    let engine = RutEngine::new();
+    let mounted = engine.mount_package(&zip);
+    assert!(mounted.contains("\"ok\":true"), "{mounted}");
+    assert!(
+        mounted.contains("\"package\":\"console_fixture\""),
+        "{mounted}"
+    );
+
+    let app = r#"
+import { say } from "console_fixture";
+import { Logger } from "ink";
+offer function main() {
+    let r = say("hi");
+    let log = Logger::new("mixed");
+    log.info(r);
+}
+"#;
+    let compiled = engine.compile(app);
+    assert!(compiled.contains("\"runnable\":true"), "{compiled}");
+    let run = engine.run(0, 0);
+    assert_eq!(field(&run, "trap"), "null", "{run}");
+    assert_eq!(
+        lines_of(&run),
+        vec!["hi".to_string(), "say:hi".to_string()],
+        "host rows execute through web-wasm; the rust row is ignored: {run}"
+    );
+}
+
+#[test]
 fn declared_provider_missing_from_archive_fails_mount() {
     let engine = RutEngine::new();
     let manifest = br#"{

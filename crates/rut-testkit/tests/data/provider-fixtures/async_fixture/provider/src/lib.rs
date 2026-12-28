@@ -1,4 +1,6 @@
-use rut_provider::{async_row, provider, AsyncPoll, RowOutcome, Trap, TrapKind};
+#[cfg(not(all(target_os = "wasi", target_env = "p3")))]
+use rut_provider::AsyncPoll;
+use rut_provider::{async_row, provider, RowOutcome, Trap, TrapKind};
 
 fn split_arg(u: &str) -> (String, u64) {
     match u.rsplit_once(':') {
@@ -18,8 +20,17 @@ pub fn probe(u: String) -> AsyncPoll<String> {
     AsyncPoll::Pending
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    not(all(target_os = "wasi", target_env = "p3"))
+))]
 pub fn probe(u: String) -> RowOutcome<String> {
+    let (key, _ms) = split_arg(&u);
+    RowOutcome::Ok(format!("done:{key}"))
+}
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn probe(u: String) -> RowOutcome<String> {
     let (key, _ms) = split_arg(&u);
     RowOutcome::Ok(format!("done:{key}"))
 }
@@ -38,14 +49,29 @@ pub fn boom(u: String) -> AsyncPoll<String> {
     AsyncPoll::Pending
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    not(all(target_os = "wasi", target_env = "p3"))
+))]
 pub fn boom(u: String) -> RowOutcome<String> {
     let (key, _ms) = split_arg(&u);
     RowOutcome::Failed(Trap::new(TrapKind::Panic, format!("kaboom:{key}")))
 }
 
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn boom(u: String) -> RowOutcome<String> {
+    let (key, _ms) = split_arg(&u);
+    RowOutcome::Failed(Trap::new(TrapKind::Panic, format!("kaboom:{key}")))
+}
+
+#[cfg(not(all(target_os = "wasi", target_env = "p3")))]
 pub fn hang(_u: String) -> AsyncPoll<String> {
     AsyncPoll::Pending
+}
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub async fn hang(_u: String) -> RowOutcome<String> {
+    std::future::pending().await
 }
 
 provider!(

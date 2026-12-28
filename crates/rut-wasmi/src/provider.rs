@@ -11,11 +11,14 @@ use rut_abi::capabilities::{
     FETCH_TAKE,
 };
 use rut_abi::layout::MAX_POINTER;
-use rut_abi::packet::{ResultBlockHeader, MAX_PROVIDER_RESULT_BYTES, RESULT_BLOCK_HEADER_BYTES};
+use rut_abi::packet::{
+    encode_trap_packet, ProviderResultStatus, ResultBlockHeader, MAX_ENCODED_TRAP_PACKET_BYTES,
+    MAX_PROVIDER_RESULT_BYTES, RESULT_BLOCK_HEADER_BYTES,
+};
 use rut_abi::provider::{MEMORY_EXPORT, PROVIDER_API_MODULE, WAKE_IMPORT};
 use rut_host::{
-    CapabilityHost, OutputCapture, ProviderFactory, ProviderInstance, ProviderLoadInfo,
-    RawAsyncStart, RawBlock, RawOutcome, RawPollOutcome, Trap, TrapKind, WakeSource,
+    CapabilityHost, OutputCapture, ProviderAsyncPoll, ProviderAsyncStart, ProviderFactory,
+    ProviderInstance, ProviderLoadInfo, ProviderOutcome, Trap, TrapKind, WakeSource,
 };
 use wasmi::{Caller, Engine, Instance, Linker, Memory, Module, Store};
 
@@ -54,6 +57,35 @@ fn proto(msg: impl Into<String>) -> Trap {
 
 fn reset_err(msg: impl Into<String>) -> Trap {
     Trap::new(TrapKind::ProviderResetRequired, msg)
+}
+
+fn failed_outcome(msg: &str) -> ProviderOutcome {
+    let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
+    let (n, _) = encode_trap_packet(
+        TrapKind::ProviderProtocol.as_u32(),
+        0,
+        0,
+        msg.as_bytes(),
+        &[],
+        &mut buf,
+    )
+    .unwrap_or((0, false));
+    buf.truncate(n);
+    ProviderOutcome {
+        status: ProviderResultStatus::Failed as u32,
+        refs: Vec::new(),
+        payload: buf,
+    }
+}
+
+enum BlockRead {
+    Missing,
+    Malformed,
+    Value {
+        ptr: i32,
+        status: u32,
+        payload: Vec<u8>,
+    },
 }
 
 impl ProviderFactory for WasmiProviderFactory {
@@ -141,6 +173,7 @@ impl ProviderFactory for WasmiProviderFactory {
             memory,
             wakes,
             wake_state,
+            cap_host: self.cap_host.clone(),
         }))
     }
 }
@@ -291,11 +324,7 @@ fn define_fetch(
                 if status == RutFetchTakeStatus::Ok.as_i32()
                     || status == RutFetchTakeStatus::Failed.as_i32()
                 {
-                    let mut st = state_take.lock().unwrap();
-                    for ids in st.fetch_by_fut.values_mut() {
-                        ids.retain(|&x| x != id);
-                    }
-                    st.fetch_by_fut.retain(|_, ids| !ids.is_empty());
+                    forget_fetch(&state_take, id);
                 }
                 if status == RutFetchTakeStatus::NeedMore.as_i32() {
                     return Ok(status);
@@ -322,12 +351,22 @@ fn define_fetch(
             },
         )
         .map_err(|e| proto(format!("fetch link take: {e}")))?;
+    let state_cancel = wake_state;
     linker
         .func_wrap(BROWSER_FETCH_IMPORT_MODULE, FETCH_CANCEL, move |id: i32| {
+            forget_fetch(&state_cancel, id);
             cap.fetch_cancel(id);
         })
         .map_err(|e| proto(format!("fetch link cancel: {e}")))?;
     Ok(())
+}
+
+fn forget_fetch(wake_state: &Mutex<ProviderWakeState>, id: i32) {
+    let mut st = wake_state.lock().unwrap();
+    for ids in st.fetch_by_fut.values_mut() {
+        ids.retain(|&x| x != id);
+    }
+    st.fetch_by_fut.retain(|_, ids| !ids.is_empty());
 }
 
 fn read_provider_memory(
@@ -372,6 +411,7 @@ struct WasmiProviderInstance {
     memory: Memory,
     wakes: Arc<Mutex<Vec<u32>>>,
     wake_state: Arc<Mutex<ProviderWakeState>>,
+    cap_host: Arc<dyn CapabilityHost>,
 }
 
 impl WasmiProviderInstance {
@@ -453,77 +493,37 @@ impl WasmiProviderInstance {
         ptr >= 16 && (ptr as u32) <= MAX_POINTER && (ptr as u32).is_multiple_of(8)
     }
 
-    fn read_block(&mut self, ptr: i32) -> Result<RawBlock, Trap> {
+    fn read_block(&mut self, ptr: i32) -> Result<BlockRead, Trap> {
         if !self.validate_ptr(ptr) {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         }
         let mem_size = self.memory.data_size(&self.store);
         let p = ptr as usize;
         let Some(header_end) = p.checked_add(RESULT_BLOCK_HEADER_BYTES) else {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         };
         if header_end > mem_size {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         }
         let mut hdr_bytes = [0u8; RESULT_BLOCK_HEADER_BYTES];
         if self.memory.read(&self.store, p, &mut hdr_bytes).is_err() {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         }
         let Some(hdr) = ResultBlockHeader::decode(&hdr_bytes) else {
-            return Ok(RawBlock {
-                ptr: ptr as u64,
-                status: 0,
-                payload: Vec::new(),
-                malformed: true,
-            });
+            return Ok(BlockRead::Malformed);
         };
         let plen = hdr.payload_len as usize;
         if plen > MAX_PROVIDER_RESULT_BYTES {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         }
         let Some(end) = p
             .checked_add(RESULT_BLOCK_HEADER_BYTES)
             .and_then(|x| x.checked_add(plen))
         else {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         };
         if end > mem_size {
-            return Ok(RawBlock {
-                ptr: 0,
-                status: 0,
-                payload: Vec::new(),
-                malformed: false,
-            });
+            return Ok(BlockRead::Missing);
         }
         let mut payload = vec![0u8; plen];
         if let Err(e) = self
@@ -532,12 +532,41 @@ impl WasmiProviderInstance {
         {
             return Err(proto(format!("provider block payload read failed: {e}")));
         }
-        Ok(RawBlock {
-            ptr: ptr as u64,
+        Ok(BlockRead::Value {
+            ptr,
             status: hdr.status,
             payload,
-            malformed: false,
         })
+    }
+
+    fn outcome_from_block(&mut self, block: BlockRead) -> Result<ProviderOutcome, Trap> {
+        match block {
+            BlockRead::Missing => Ok(failed_outcome("provider returned missing result block")),
+            BlockRead::Malformed => Ok(failed_outcome("malformed provider result block header")),
+            BlockRead::Value {
+                ptr,
+                status,
+                payload,
+            } => {
+                self.result_free(ptr as u64)?;
+                Ok(ProviderOutcome {
+                    status,
+                    refs: Vec::new(),
+                    payload,
+                })
+            }
+        }
+    }
+
+    fn result_free(&mut self, ptr: u64) -> Result<(), Trap> {
+        if ptr == 0 || ptr > i32::MAX as u64 {
+            return Err(reset_err("provider result_free invalid pointer"));
+        }
+        match self.invoke_i32_1(rut_abi::provider::EXPORT_RESULT_FREE_V1, ptr as i32) {
+            Ok(0) => Ok(()),
+            Ok(rc) => Err(reset_err(format!("provider result_free returned {rc}"))),
+            Err(e) => Err(reset_err(format!("provider result_free trapped: {e}"))),
+        }
     }
 }
 
@@ -547,10 +576,10 @@ struct PreparedArgs {
 }
 
 impl ProviderInstance for WasmiProviderInstance {
-    fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<RawOutcome, Trap> {
+    fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<ProviderOutcome, Trap> {
         let prepared = match self.prepare_args(args) {
             Ok(p) => p,
-            Err(msg) => return Ok(RawOutcome::ExportTrap(msg)),
+            Err(msg) => return Ok(failed_outcome(&msg)),
         };
         let call_res = {
             let f = self
@@ -568,19 +597,10 @@ impl ProviderInstance for WasmiProviderInstance {
         let free_res = self.free_args(&prepared);
         free_res?;
         match call_res {
-            Err(e) => Ok(RawOutcome::ExportTrap(format!(
-                "provider call trapped: {e}"
-            ))),
+            Err(e) => Ok(failed_outcome(&format!("provider call trapped: {e}"))),
             Ok(ptr) => {
-                if ptr <= 0 {
-                    return Ok(RawOutcome::Missing);
-                }
                 let block = self.read_block(ptr)?;
-                if block.ptr == 0 {
-                    Ok(RawOutcome::Missing)
-                } else {
-                    Ok(RawOutcome::Block(block))
-                }
+                self.outcome_from_block(block)
             }
         }
     }
@@ -590,10 +610,10 @@ impl ProviderInstance for WasmiProviderInstance {
         row_hash: u64,
         args: &[u8],
         fut_id: u32,
-    ) -> Result<RawAsyncStart, Trap> {
+    ) -> Result<ProviderAsyncStart, Trap> {
         let prepared = match self.prepare_args(args) {
             Ok(p) => p,
-            Err(msg) => return Ok(RawAsyncStart::StartupFailed(msg)),
+            Err(msg) => return Ok(ProviderAsyncStart::StartupFailed(msg)),
         };
         self.wake_state.lock().unwrap().current_fut = fut_id;
         let call_res = {
@@ -612,45 +632,53 @@ impl ProviderInstance for WasmiProviderInstance {
         self.wake_state.lock().unwrap().current_fut = 0;
         self.free_args(&prepared)?;
         match call_res {
-            Err(e) => Ok(RawAsyncStart::StartupFailed(format!(
+            Err(e) => Ok(ProviderAsyncStart::StartupFailed(format!(
                 "provider call_async trapped: {e}"
             ))),
-            Ok(0) => Ok(RawAsyncStart::Registered),
-            Ok(rc) => Ok(RawAsyncStart::StartupFailed(format!(
+            Ok(0) => Ok(ProviderAsyncStart::Registered),
+            Ok(rc) => Ok(ProviderAsyncStart::StartupFailed(format!(
                 "provider call_async returned invalid status {rc}"
             ))),
         }
     }
 
-    fn poll_async(&mut self, fut_id: u32) -> Result<RawPollOutcome, Trap> {
+    fn poll_async(&mut self, fut_id: u32) -> Result<ProviderAsyncPoll, Trap> {
         self.wake_state.lock().unwrap().current_fut = fut_id;
         let res = self.invoke_i32_1(rut_abi::provider::EXPORT_POLL_ASYNC_V1, fut_id as i32);
         self.wake_state.lock().unwrap().current_fut = 0;
         match res {
-            Err(e) => Ok(RawPollOutcome::ExportTrap(format!(
+            Err(e) => Ok(ProviderAsyncPoll::Ready(failed_outcome(&format!(
                 "provider poll_async trapped: {e}"
-            ))),
-            Ok(0) => Ok(RawPollOutcome::Pending),
-            Ok(ptr) if ptr < 0 => Ok(RawPollOutcome::ExportTrap(format!(
+            )))),
+            Ok(0) => Ok(ProviderAsyncPoll::Pending),
+            Ok(ptr) if ptr < 0 => Ok(ProviderAsyncPoll::Ready(failed_outcome(&format!(
                 "provider poll_async returned {ptr}"
-            ))),
+            )))),
             Ok(ptr) => {
                 let block = self.read_block(ptr)?;
-                if block.ptr == 0 {
-                    Ok(RawPollOutcome::Missing)
-                } else {
-                    Ok(RawPollOutcome::Block(block))
-                }
+                Ok(ProviderAsyncPoll::Ready(self.outcome_from_block(block)?))
             }
         }
     }
 
     fn cancel_async(&mut self, fut_id: u32) -> Result<(), Trap> {
-        match self.invoke_i32_1(rut_abi::provider::EXPORT_CANCEL_ASYNC_V1, fut_id as i32) {
+        let fetch_ids = self
+            .wake_state
+            .lock()
+            .unwrap()
+            .fetch_by_fut
+            .remove(&fut_id)
+            .unwrap_or_default();
+        let res = match self.invoke_i32_1(rut_abi::provider::EXPORT_CANCEL_ASYNC_V1, fut_id as i32)
+        {
             Ok(0) => Ok(()),
             Ok(rc) => Err(reset_err(format!("provider cancel_async returned {rc}"))),
             Err(e) => Err(reset_err(format!("provider cancel_async trapped: {e}"))),
+        };
+        for id in fetch_ids {
+            self.cap_host.fetch_cancel(id);
         }
+        res
     }
 
     fn opaque_drop(&mut self, local: u32) -> Result<(), Trap> {
@@ -672,34 +700,35 @@ impl ProviderInstance for WasmiProviderInstance {
             )));
         }
         let block = self.read_block(ptr)?;
-        if block.ptr == 0 || block.malformed {
+        let BlockRead::Value {
+            ptr,
+            status,
+            payload,
+        } = block
+        else {
             return Err(proto("provider describe returned malformed/missing block"));
-        }
-        if block.status != 0 {
+        };
+        if status != 0 {
             return Err(proto("provider describe block status is not OK"));
         }
-        self.result_free(block.ptr)?;
-        Ok(block.payload)
+        self.result_free(ptr as u64)?;
+        Ok(payload)
     }
 
     fn reset(&mut self) -> Result<(), Trap> {
+        let fetch_ids: Vec<i32> = {
+            let st = self.wake_state.lock().unwrap();
+            st.fetch_by_fut.values().flatten().copied().collect()
+        };
+        for id in fetch_ids {
+            self.cap_host.fetch_cancel(id);
+        }
         *self.wake_state.lock().unwrap() = ProviderWakeState::default();
         self.wakes.lock().unwrap().clear();
         match self.invoke_i32_0(rut_abi::provider::EXPORT_RESET_V1) {
             Ok(0) => Ok(()),
             Ok(rc) => Err(reset_err(format!("provider reset returned {rc}"))),
             Err(e) => Err(reset_err(format!("provider reset trapped: {e}"))),
-        }
-    }
-
-    fn result_free(&mut self, ptr: u64) -> Result<(), Trap> {
-        if ptr == 0 || ptr > i32::MAX as u64 {
-            return Err(reset_err("provider result_free invalid pointer"));
-        }
-        match self.invoke_i32_1(rut_abi::provider::EXPORT_RESULT_FREE_V1, ptr as i32) {
-            Ok(0) => Ok(()),
-            Ok(rc) => Err(reset_err(format!("provider result_free returned {rc}"))),
-            Err(e) => Err(reset_err(format!("provider result_free trapped: {e}"))),
         }
     }
 

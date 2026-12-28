@@ -1,32 +1,36 @@
-//! Capability catalog v1: exact WASI preview1 allowlists and the fixed
+//! Capability catalog v2: WASI 0.3 component package groups and the fixed
 //! browser console/fetch modules, signatures, status tables and packet
 //! layouts.
 //!
-//! `wasi:sockets` is intentionally absent from v1 (preview1 has no
-//! portable sock_open/bind/listen/connect/addr API). `browser:dom` and
-//! `browser:webgpu` are not in v1 either.
+//! WASI capability groups name WIT packages under the `wasi` namespace
+//! (`wasi:cli`, `wasi:clocks`, `wasi:random`, `wasi:filesystem`,
+//! `wasi:sockets`, `wasi:http`); a component's actual WIT interface
+//! imports (`wasi:cli/stdout@0.3.0`, …) map to one of these packages.
+//! `browser:dom` and `browser:webgpu` are not in the catalog.
 
 use crate::sig::{Sig, Val};
 
-/// Capability catalog v1 variants (manifest names + policy keys).
+/// Capability catalog v2 variants (manifest names + policy keys).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Capability {
-    WasiStdio,
-    WasiProc,
+    WasiCli,
     WasiClocks,
     WasiRandom,
-    WasiFs,
+    WasiFilesystem,
+    WasiSockets,
+    WasiHttp,
     BrowserConsole,
     BrowserFetch,
 }
 
-/// All catalog v1 capabilities in canonical order.
-pub const ALL_CAPABILITIES: [Capability; 7] = [
-    Capability::WasiStdio,
-    Capability::WasiProc,
+/// All catalog v2 capabilities in canonical order.
+pub const ALL_CAPABILITIES: [Capability; 8] = [
+    Capability::WasiCli,
     Capability::WasiClocks,
     Capability::WasiRandom,
-    Capability::WasiFs,
+    Capability::WasiFilesystem,
+    Capability::WasiSockets,
+    Capability::WasiHttp,
     Capability::BrowserConsole,
     Capability::BrowserFetch,
 ];
@@ -34,11 +38,12 @@ pub const ALL_CAPABILITIES: [Capability; 7] = [
 impl Capability {
     pub const fn name(self) -> &'static str {
         match self {
-            Capability::WasiStdio => "wasi:stdio",
-            Capability::WasiProc => "wasi:proc",
+            Capability::WasiCli => "wasi:cli",
             Capability::WasiClocks => "wasi:clocks",
             Capability::WasiRandom => "wasi:random",
-            Capability::WasiFs => "wasi:fs",
+            Capability::WasiFilesystem => "wasi:filesystem",
+            Capability::WasiSockets => "wasi:sockets",
+            Capability::WasiHttp => "wasi:http",
             Capability::BrowserConsole => "browser:console",
             Capability::BrowserFetch => "browser:fetch",
         }
@@ -55,180 +60,55 @@ impl Capability {
     pub const fn is_wasi(self) -> bool {
         matches!(
             self,
-            Capability::WasiStdio
-                | Capability::WasiProc
+            Capability::WasiCli
                 | Capability::WasiClocks
                 | Capability::WasiRandom
-                | Capability::WasiFs
+                | Capability::WasiFilesystem
+                | Capability::WasiSockets
+                | Capability::WasiHttp
         )
     }
 
-    pub const fn import_module(self) -> &'static str {
-        match self {
-            Capability::WasiStdio
-            | Capability::WasiProc
-            | Capability::WasiClocks
-            | Capability::WasiRandom
-            | Capability::WasiFs => WASI_PREVIEW1_MODULE,
-            Capability::BrowserConsole => BROWSER_CONSOLE_IMPORT_MODULE,
-            Capability::BrowserFetch => BROWSER_FETCH_IMPORT_MODULE,
-        }
-    }
-
-    pub const fn wasi_symbols(self) -> &'static [&'static str] {
-        match self {
-            Capability::WasiStdio => WASI_STDIO,
-            Capability::WasiProc => WASI_PROC,
-            Capability::WasiClocks => WASI_CLOCKS,
-            Capability::WasiRandom => WASI_RANDOM,
-            Capability::WasiFs => WASI_FS,
-            _ => &[],
+    /// The WIT package name of a WASI capability group (`None` for a
+    /// browser capability).
+    pub const fn wasi_package(self) -> Option<&'static str> {
+        if self.is_wasi() {
+            Some(self.name())
+        } else {
+            None
         }
     }
 }
 
-pub const WASI_PREVIEW1_MODULE: &str = "wasi_snapshot_preview1";
-
-/// WASI preview1 group: stdio.
-pub const WASI_STDIO: &[&str] = &[
-    "fd_read",
-    "fd_write",
-    "fd_close",
-    "fd_fdstat_get",
-    "fd_fdstat_set_flags",
-    "fd_seek",
-    "fd_tell",
+/// The WASI 0.3 capability package names in canonical order.
+pub const WASI_CAPABILITY_PACKAGES: [&str; 6] = [
+    "wasi:cli",
+    "wasi:clocks",
+    "wasi:random",
+    "wasi:filesystem",
+    "wasi:sockets",
+    "wasi:http",
 ];
 
-/// WASI preview1 group: process args/environ/exit.
-pub const WASI_PROC: &[&str] = &[
-    "proc_exit",
-    "args_get",
-    "args_sizes_get",
-    "environ_get",
-    "environ_sizes_get",
-];
-
-/// WASI preview1 group: clocks/timers.
-pub const WASI_CLOCKS: &[&str] = &["clock_res_get", "clock_time_get", "poll_oneoff"];
-
-/// WASI preview1 group: randomness.
-pub const WASI_RANDOM: &[&str] = &["random_get"];
-
-/// WASI preview1 group: filesystem (exact closed symbol set).
-pub const WASI_FS: &[&str] = &[
-    "fd_prestat_get",
-    "fd_prestat_dir_name",
-    "fd_fdstat_set_rights",
-    "path_open",
-    "path_filestat_get",
-    "path_create_directory",
-    "path_unlink_file",
-    "path_rename",
-    "fd_readdir",
-    "fd_filestat_get",
-    "fd_datasync",
-    "fd_sync",
-    "fd_advise",
-    "fd_allocate",
-];
-
-/// All catalog WASI preview1 symbols (deduplicated union of the groups).
-pub const WASI_CATALOG_SYMBOLS: &[&str] = &[
-    "fd_read",
-    "fd_write",
-    "fd_close",
-    "fd_fdstat_get",
-    "fd_fdstat_set_flags",
-    "fd_seek",
-    "fd_tell",
-    "proc_exit",
-    "args_get",
-    "args_sizes_get",
-    "environ_get",
-    "environ_sizes_get",
-    "clock_res_get",
-    "clock_time_get",
-    "poll_oneoff",
-    "random_get",
-    "fd_prestat_get",
-    "fd_prestat_dir_name",
-    "fd_fdstat_set_rights",
-    "path_open",
-    "path_filestat_get",
-    "path_create_directory",
-    "path_unlink_file",
-    "path_rename",
-    "fd_readdir",
-    "fd_filestat_get",
-    "fd_datasync",
-    "fd_sync",
-    "fd_advise",
-    "fd_allocate",
-];
-
-/// The complete WASI preview1 symbol set (the reference universe the
-/// allowlists are checked against; sockets are present in preview1 but
-/// deliberately absent from every catalog group).
-pub const WASI_PREVIEW1_SYMBOLS: &[&str] = &[
-    "args_get",
-    "args_sizes_get",
-    "clock_res_get",
-    "clock_time_get",
-    "environ_get",
-    "environ_sizes_get",
-    "fd_advise",
-    "fd_allocate",
-    "fd_close",
-    "fd_datasync",
-    "fd_fdstat_get",
-    "fd_fdstat_set_flags",
-    "fd_fdstat_set_rights",
-    "fd_filestat_get",
-    "fd_filestat_set_size",
-    "fd_filestat_set_times",
-    "fd_pread",
-    "fd_prestat_dir_name",
-    "fd_prestat_get",
-    "fd_pwrite",
-    "fd_read",
-    "fd_readdir",
-    "fd_renumber",
-    "fd_seek",
-    "fd_sync",
-    "fd_tell",
-    "fd_write",
-    "path_create_directory",
-    "path_filestat_get",
-    "path_filestat_set_times",
-    "path_link",
-    "path_open",
-    "path_readlink",
-    "path_remove_directory",
-    "path_rename",
-    "path_symlink",
-    "path_unlink_file",
-    "poll_oneoff",
-    "proc_exit",
-    "proc_raise",
-    "random_get",
-    "sched_yield",
-    "sock_accept",
-    "sock_recv",
-    "sock_send",
-    "sock_shutdown",
-];
-
-/// True when `symbol` is in the exact catalog for `capability`.
-pub fn is_allowed_wasi_symbol(capability: Capability, symbol: &str) -> bool {
-    capability.wasi_symbols().contains(&symbol)
+/// Extract the WASI package name from a component WIT interface import
+/// name: `wasi:cli/stdout@0.3.0` -> `wasi:cli`. Returns `None` for names
+/// outside the `wasi:` namespace.
+pub fn wasi_package_of_import(name: &str) -> Option<&str> {
+    let package = name.split('/').next().unwrap_or(name);
+    let package = package.split('@').next().unwrap_or(package);
+    if package.starts_with("wasi:") {
+        Some(package)
+    } else {
+        None
+    }
 }
 
-/// True when a preview1 symbol belongs to at least one catalog group.
-pub fn is_catalog_wasi_symbol(symbol: &str) -> bool {
-    ALL_CAPABILITIES
-        .iter()
-        .any(|&c| c.is_wasi() && is_allowed_wasi_symbol(c, symbol))
+/// Map a component WIT interface import name to its catalog-v2 WASI
+/// capability group (`wasi:http/outgoing-handler@0.3.0` -> `WasiHttp`).
+pub fn capability_for_wasi_import(name: &str) -> Option<Capability> {
+    let package = wasi_package_of_import(name)?;
+    let cap = Capability::from_name(package)?;
+    cap.is_wasi().then_some(cap)
 }
 
 // ---- browser console ----

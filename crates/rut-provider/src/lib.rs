@@ -9,7 +9,8 @@
 //! Row bodies are ordinary Rust functions named after the row leaf. Sync
 //! rows return [`RowOutcome<T>`]. Async rows return [`AsyncPoll<T>`] (a
 //! `RowOutcome<T>` converts with `.into()`); a pending async row resolves
-//! later with [`resolve_async`] using `current_fut_id()`.
+//! later with [`resolve_async`] using `current_fut_id()` or returns
+//! [`AsyncPoll::Poll`] with a wasm-safe re-poll continuation.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -17,8 +18,13 @@ use std::sync::{Mutex, OnceLock};
 
 mod capability;
 pub mod codec;
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+#[doc(hidden)]
+pub mod component;
 
 pub use capability::{console, fetch};
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+pub use wasip3;
 
 pub use codec::{Cursor, Wire};
 pub use rut_abi::provider::{
@@ -119,6 +125,11 @@ pub enum AsyncPoll<T> {
     Pending,
     /// The row is pending with no wake source (host reports Unwakeable).
     PendingUnwakeable,
+    /// The row is pending with a re-poll continuation. The SDK stores the
+    /// continuation against the current fut id; each `poll_async_v1`
+    /// invocation calls it again (outside the state lock) until it returns
+    /// `Ready` or a terminal `PendingUnwakeable`.
+    Poll(Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>),
 }
 
 impl<T> From<RowOutcome<T>> for AsyncPoll<T> {
@@ -189,6 +200,11 @@ pub fn encode_outcome<T: Wire>(outcome: RowOutcome<T>) -> RowCallResult {
     }
 }
 
+/// Boxed future produced by a WASI 0.3 component async row handler.
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+#[doc(hidden)]
+pub type P3AsyncFuture = std::pin::Pin<Box<dyn std::future::Future<Output = RowCallResult>>>;
+
 /// One row declaration consumed by [`provider`].
 pub struct RowDef {
     /// Module file path under `src/` (`index.rut` root).
@@ -207,6 +223,10 @@ pub struct RowDef {
     pub call_sync: fn(&[u8]) -> RowCallResult,
     /// Async start dispatch (pre-registers the future id).
     pub call_async: fn(u32, &[u8]) -> Result<(), Trap>,
+    /// WASI 0.3 component async dispatch: decode args, await the handler and
+    /// encode the row result.
+    #[cfg(all(target_os = "wasi", target_env = "p3"))]
+    pub call_async_p3: fn(u32, Vec<u8>) -> P3AsyncFuture,
 }
 
 impl RowDef {
@@ -237,6 +257,53 @@ enum AsyncState {
     Pending,
     PendingUnwakeable,
     Done(RowCallResult),
+    Polling(Box<dyn FnMut() -> RowCallResult + Send>),
+}
+
+// Internal continuation sentinels carried in `RowCallResult::status` between
+// the adapted polling closure and `poll_result_block`; they never reach a
+// result block.
+const POLL_PENDING_STATUS: u32 = u32::MAX;
+const POLL_UNWAKEABLE_STATUS: u32 = u32::MAX - 1;
+
+fn poll_pending_result() -> RowCallResult {
+    RowCallResult {
+        status: POLL_PENDING_STATUS,
+        payload: Vec::new(),
+    }
+}
+
+fn poll_unwakeable_result() -> RowCallResult {
+    RowCallResult {
+        status: POLL_UNWAKEABLE_STATUS,
+        payload: Vec::new(),
+    }
+}
+
+fn adapt_poll<T: Wire + 'static>(
+    cont: Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>,
+) -> Box<dyn FnMut() -> RowCallResult + Send> {
+    let mut current = Some(cont);
+    Box::new(move || {
+        let Some(mut cont) = current.take() else {
+            return poll_unwakeable_result();
+        };
+        match cont() {
+            AsyncPoll::Ready(outcome) => encode_outcome::<T>(outcome),
+            AsyncPoll::Pending => {
+                current = Some(cont);
+                poll_pending_result()
+            }
+            AsyncPoll::PendingUnwakeable => {
+                drop(cont);
+                poll_unwakeable_result()
+            }
+            AsyncPoll::Poll(next) => {
+                current = Some(next);
+                poll_pending_result()
+            }
+        }
+    })
 }
 
 fn opaque_locals() -> &'static Mutex<HashSet<u32>> {
@@ -275,15 +342,24 @@ fn set_current_fut(id: u32) {
 /// if the id is unknown or already terminal.
 pub fn resolve_async<T: Wire>(fut_id: u32, outcome: RowOutcome<T>) -> bool {
     let result = encode_outcome(outcome);
-    let mut map = async_map().lock().unwrap();
-    match map.get_mut(&fut_id) {
-        Some(slot) if matches!(slot, AsyncState::Pending | AsyncState::PendingUnwakeable) => {
-            *slot = AsyncState::Done(result);
-            drop(map);
+    let old = {
+        let mut map = async_map().lock().unwrap();
+        match map.get_mut(&fut_id) {
+            Some(
+                slot @ (AsyncState::Pending
+                | AsyncState::PendingUnwakeable
+                | AsyncState::Polling(_)),
+            ) => Some(std::mem::replace(slot, AsyncState::Done(result))),
+            _ => None,
+        }
+    };
+    match old {
+        Some(old) => {
+            drop(old);
             let _ = wake(fut_id);
             true
         }
-        _ => false,
+        None => false,
     }
 }
 
@@ -308,9 +384,18 @@ pub fn wake(fut_id: u32) -> i32 {
     if fut_id == 0 {
         return -1;
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(
+        target_arch = "wasm32",
+        not(all(target_os = "wasi", target_env = "p3"))
+    ))]
     {
         unsafe { host_wake(fut_id as i32) }
+    }
+    #[cfg(all(target_os = "wasi", target_env = "p3"))]
+    {
+        // Component async rows settle through the WIT async call; there is
+        // no core `rut:provider_api` wake import on the component lane.
+        0
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -322,7 +407,10 @@ pub fn wake(fut_id: u32) -> i32 {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(
+    target_arch = "wasm32",
+    not(all(target_os = "wasi", target_env = "p3"))
+))]
 #[link(wasm_import_module = "rut:provider_api")]
 extern "C" {
     #[link_name = "wake"]
@@ -428,7 +516,11 @@ pub fn reset_state() {
     for hook in hooks {
         hook();
     }
-    async_map().lock().unwrap().clear();
+    let states = {
+        let mut map = async_map().lock().unwrap();
+        std::mem::take(&mut *map)
+    };
+    drop(states);
     opaque_locals().lock().unwrap().clear();
 }
 
@@ -451,13 +543,85 @@ pub fn poll_result_block(fut_id: u32) -> *mut u8 {
             map.insert(fut_id, state);
             std::ptr::null_mut()
         }
+        Some(AsyncState::Polling(mut f)) => {
+            drop(map);
+            let result = f();
+            if result.status == POLL_PENDING_STATUS {
+                let mut map = async_map().lock().unwrap();
+                map.insert(fut_id, AsyncState::Polling(f));
+                std::ptr::null_mut()
+            } else if result.status == POLL_UNWAKEABLE_STATUS {
+                let mut map = async_map().lock().unwrap();
+                map.insert(fut_id, AsyncState::PendingUnwakeable);
+                std::ptr::null_mut()
+            } else {
+                make_block(result)
+            }
+        }
         None => (-1isize) as *mut u8,
     }
 }
 
+/// The `rut:provider/api` outcome record fields: result status code
+/// (`ProviderResultStatus`), provider-local opaque handles in normalized
+/// `refs` order, and the shared value-codec payload (or trap packet).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComponentOutcome {
+    pub status: u8,
+    pub refs: Vec<u32>,
+    pub payload: Vec<u8>,
+}
+
+impl ComponentOutcome {
+    fn from_raw(status: u32, payload: Vec<u8>) -> ComponentOutcome {
+        ComponentOutcome {
+            status: u8::try_from(status).unwrap_or(ProviderResultStatus::Failed as u8),
+            refs: Vec::new(),
+            payload,
+        }
+    }
+}
+
+/// Convert a raw SDK row result into the component `outcome` fields: an OK
+/// payload is normalized into the shared value codec with provider-local
+/// opaque handles listed in `refs`; FAILED/CANCELLED payloads pass through.
+#[doc(hidden)]
+pub fn component_outcome_from_result(shape: Shape, result: RowCallResult) -> ComponentOutcome {
+    if result.status != ProviderResultStatus::Ok as u32 {
+        return ComponentOutcome::from_raw(result.status, result.payload);
+    }
+    match normalize_ok_payload(shape, &result.payload) {
+        Ok((refs, payload)) => ComponentOutcome {
+            status: ProviderResultStatus::Ok as u8,
+            refs,
+            payload,
+        },
+        Err(trap) => {
+            let failed = RowCallResult::failed(Trap::new(
+                TrapKind::ProviderProtocol,
+                format!("provider result decode failed: {}", trap.message),
+            ));
+            ComponentOutcome::from_raw(failed.status, failed.payload)
+        }
+    }
+}
+
+fn normalize_ok_payload(shape: Shape, payload: &[u8]) -> Result<(Vec<u32>, Vec<u8>), Trap> {
+    let ty = codec::parse_shape(&shape)?;
+    let mut cur = Cursor::new(payload);
+    let value = codec::decode_ty(&ty, &mut cur)?;
+    cur.finish()?;
+    let mut refs = Vec::new();
+    let mut out = Vec::new();
+    codec::encode_normalized_ty(&ty, &value, &mut refs, &mut out)?;
+    Ok((refs, out))
+}
+
 #[doc(hidden)]
 pub fn cancel_async_id(fut_id: u32) -> i32 {
-    async_map().lock().unwrap().remove(&fut_id);
+    let removed = async_map().lock().unwrap().remove(&fut_id);
+    drop(removed);
     0
 }
 
@@ -474,13 +638,14 @@ pub fn start_async_row(row: &RowDef, fut_id: u32, args: &[u8]) -> Result<(), Tra
     let res = (row.call_async)(fut_id, args);
     set_current_fut(0);
     if res.is_err() {
-        async_map().lock().unwrap().remove(&fut_id);
+        let removed = async_map().lock().unwrap().remove(&fut_id);
+        drop(removed);
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let pending = matches!(
                 async_map().lock().unwrap().get(&fut_id),
-                Some(AsyncState::Pending)
+                Some(AsyncState::Pending | AsyncState::Polling(_))
             );
             if pending {
                 // Native SDK rows that are pending register a native wake
@@ -692,6 +857,51 @@ macro_rules! __rut_async_body {
 
 #[doc(hidden)]
 #[macro_export]
+macro_rules! __rut_async_p3_body {
+    ($cur:expr, $ret:ty, $handler:path ; ) => {
+        (async {
+            let out: $crate::RowOutcome<$ret> = $handler().await;
+            ::std::result::Result::<$crate::RowOutcome<$ret>, $crate::Trap>::Ok(out)
+        })
+    };
+    ($cur:expr, $ret:ty, $handler:path ; $a0:tt) => {
+        (async {
+            let v0 = <$crate::__rut_ty!($a0) as $crate::Wire>::decode($cur)?;
+            let out: $crate::RowOutcome<$ret> = $handler(v0).await;
+            ::std::result::Result::<$crate::RowOutcome<$ret>, $crate::Trap>::Ok(out)
+        })
+    };
+    ($cur:expr, $ret:ty, $handler:path ; $a0:tt, $a1:tt) => {
+        (async {
+            let v0 = <$crate::__rut_ty!($a0) as $crate::Wire>::decode($cur)?;
+            let v1 = <$crate::__rut_ty!($a1) as $crate::Wire>::decode($cur)?;
+            let out: $crate::RowOutcome<$ret> = $handler(v0, v1).await;
+            ::std::result::Result::<$crate::RowOutcome<$ret>, $crate::Trap>::Ok(out)
+        })
+    };
+    ($cur:expr, $ret:ty, $handler:path ; $a0:tt, $a1:tt, $a2:tt) => {
+        (async {
+            let v0 = <$crate::__rut_ty!($a0) as $crate::Wire>::decode($cur)?;
+            let v1 = <$crate::__rut_ty!($a1) as $crate::Wire>::decode($cur)?;
+            let v2 = <$crate::__rut_ty!($a2) as $crate::Wire>::decode($cur)?;
+            let out: $crate::RowOutcome<$ret> = $handler(v0, v1, v2).await;
+            ::std::result::Result::<$crate::RowOutcome<$ret>, $crate::Trap>::Ok(out)
+        })
+    };
+    ($cur:expr, $ret:ty, $handler:path ; $a0:tt, $a1:tt, $a2:tt, $a3:tt) => {
+        (async {
+            let v0 = <$crate::__rut_ty!($a0) as $crate::Wire>::decode($cur)?;
+            let v1 = <$crate::__rut_ty!($a1) as $crate::Wire>::decode($cur)?;
+            let v2 = <$crate::__rut_ty!($a2) as $crate::Wire>::decode($cur)?;
+            let v3 = <$crate::__rut_ty!($a3) as $crate::Wire>::decode($cur)?;
+            let out: $crate::RowOutcome<$ret> = $handler(v0, v1, v2, v3).await;
+            ::std::result::Result::<$crate::RowOutcome<$ret>, $crate::Trap>::Ok(out)
+        })
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
 macro_rules! __rut_shapes {
     () => { ::std::vec::Vec::<$crate::Shape>::new() };
     ($a0:tt $(, $a:tt)*) => {{
@@ -734,6 +944,8 @@ macro_rules! sync_row {
                     "sync row called async",
                 ))
             },
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: $crate::component::not_async_row,
         }
     };
     (module = $m:literal, $name:ident : ($($arg:tt),*) -> $ret:tt) => {
@@ -755,6 +967,17 @@ pub fn async_ready(fut_id: u32, result: RowCallResult) {
         .lock()
         .unwrap()
         .insert(fut_id, AsyncState::Done(result));
+}
+
+#[doc(hidden)]
+pub fn async_polling<T: Wire + 'static>(
+    fut_id: u32,
+    cont: Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>,
+) {
+    async_map()
+        .lock()
+        .unwrap()
+        .insert(fut_id, AsyncState::Polling(adapt_poll(cont)));
 }
 
 #[doc(hidden)]
@@ -781,27 +1004,70 @@ macro_rules! async_row {
                     $crate::Trap::new($crate::TrapKind::Invalid, "async row called sync"),
                 ))
             },
-            call_async: |fut: u32, bytes: &[u8]| -> ::std::result::Result<(), $crate::Trap> {
-                let mut cur = $crate::Cursor::new(bytes);
-                let body = $crate::__rut_async_body!(&mut cur, $crate::__rut_ty!($ret), $name ; $($arg),*);
-                if cur.finish().is_err() {
-                    return ::std::result::Result::Err($crate::Trap::new(
-                        $crate::TrapKind::Invalid,
-                        "trailing row args",
-                    ));
-                }
-                match body? {
-                    $crate::AsyncPoll::Ready(out) => {
-                        let r = $crate::encode_outcome::<$crate::__rut_ty!($ret)>(out);
-                        $crate::__rut_async_ready!(fut, r);
-                        ::std::result::Result::Ok(())
+            call_async: {
+                #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
+                {
+                    |fut: u32, bytes: &[u8]| -> ::std::result::Result<(), $crate::Trap> {
+                        let mut cur = $crate::Cursor::new(bytes);
+                        let body = $crate::__rut_async_body!(&mut cur, $crate::__rut_ty!($ret), $name ; $($arg),*);
+                        if cur.finish().is_err() {
+                            return ::std::result::Result::Err($crate::Trap::new(
+                                $crate::TrapKind::Invalid,
+                                "trailing row args",
+                            ));
+                        }
+                        match body? {
+                            $crate::AsyncPoll::Ready(out) => {
+                                let r = $crate::encode_outcome::<$crate::__rut_ty!($ret)>(out);
+                                $crate::__rut_async_ready!(fut, r);
+                                ::std::result::Result::Ok(())
+                            }
+                            $crate::AsyncPoll::Pending => ::std::result::Result::Ok(()),
+                            $crate::AsyncPoll::PendingUnwakeable => {
+                                $crate::async_pending_unwakeable(fut);
+                                ::std::result::Result::Ok(())
+                            }
+                            $crate::AsyncPoll::Poll(cont) => {
+                                $crate::async_polling::<$crate::__rut_ty!($ret)>(fut, cont);
+                                ::std::result::Result::Ok(())
+                            }
+                        }
                     }
-                    $crate::AsyncPoll::Pending => ::std::result::Result::Ok(()),
-                    $crate::AsyncPoll::PendingUnwakeable => {
-                        $crate::async_pending_unwakeable(fut);
-                        ::std::result::Result::Ok(())
+                }
+                #[cfg(all(target_os = "wasi", target_env = "p3"))]
+                {
+                    |_fut: u32, _bytes: &[u8]| -> ::std::result::Result<(), $crate::Trap> {
+                        ::std::result::Result::Err($crate::Trap::new(
+                            $crate::TrapKind::Invalid,
+                            "core async dispatch unavailable on component lane",
+                        ))
                     }
                 }
+            },
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: |_token: u32, bytes: ::std::vec::Vec<u8>| -> $crate::P3AsyncFuture {
+                ::std::boxed::Box::pin(async move {
+                    let mut cur = $crate::Cursor::new(&bytes);
+                    let body = $crate::__rut_async_p3_body!(&mut cur, $crate::__rut_ty!($ret), $name ; $($arg),*).await;
+                    match body {
+                        ::std::result::Result::Ok(out) if cur.finish().is_ok() => {
+                            $crate::encode_outcome::<$crate::__rut_ty!($ret)>(out)
+                        }
+                        ::std::result::Result::Ok(_) => {
+                            $crate::encode_outcome::<$crate::__rut_ty!($ret)>(
+                                $crate::RowOutcome::Failed($crate::Trap::new(
+                                    $crate::TrapKind::Invalid,
+                                    "trailing row args",
+                                )),
+                            )
+                        }
+                        ::std::result::Result::Err(trap) => {
+                            $crate::encode_outcome::<$crate::__rut_ty!($ret)>(
+                                $crate::RowOutcome::Failed(trap),
+                            )
+                        }
+                    }
+                })
             },
         }
     };
@@ -818,7 +1084,7 @@ macro_rules! provider {
         pub const RUT_PROVIDER_PACKAGE: &str = $pkg;
         static RUT_PROVIDER_ROWS: &[$crate::RowDef] = &[ $($row),* ];
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_abi_v1() -> i32 {
@@ -831,7 +1097,7 @@ macro_rules! provider {
             $crate::ABI_VERSION
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_init_v1() -> i32 {
@@ -844,6 +1110,7 @@ macro_rules! provider {
             $crate::catch_native(move || $crate::init_native(api), -1)
         }
 
+        #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_reset_v1() -> i32 {
@@ -856,7 +1123,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_alloc_v1(len: i32) -> i32 {
@@ -885,7 +1152,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_free_v1(ptr: i32, len: i32) -> i32 {
@@ -916,7 +1183,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_result_free_v1(ptr: i32) -> i32 {
@@ -937,7 +1204,7 @@ macro_rules! provider {
             $crate::catch_native(move || $crate::free_result_block(ptr), -1)
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_describe_v1() -> i32 {
@@ -978,7 +1245,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_call_v1(row_hash: i64, args_ptr: i32, args_len: i32) -> i32 {
@@ -1019,7 +1286,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_call_async_v1(
@@ -1066,7 +1333,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_poll_async_v1(fut_id: i32) -> i32 {
@@ -1102,7 +1369,7 @@ macro_rules! provider {
             )
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_cancel_async_v1(fut_id: i32) -> i32 {
@@ -1115,7 +1382,7 @@ macro_rules! provider {
             $crate::catch_native(move || $crate::cancel_async_id(fut_id), -1)
         }
 
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_opaque_drop_v1(local: i32) -> i32 {
@@ -1143,6 +1410,55 @@ macro_rules! provider {
                 -1,
             )
         }
+
+        #[cfg(all(target_os = "wasi", target_env = "p3"))]
+        #[doc(hidden)]
+        struct __RutProviderComponent;
+
+        #[cfg(all(target_os = "wasi", target_env = "p3"))]
+        impl $crate::component::bindings::exports::rut::provider::api::Guest
+            for __RutProviderComponent
+        {
+            fn describe() -> ::std::result::Result<::std::vec::Vec<u8>, ::std::string::String> {
+                $crate::component::describe_component(RUT_PROVIDER_PACKAGE, RUT_PROVIDER_ROWS)
+            }
+            fn call(
+                row_hash: u64,
+                args: ::std::vec::Vec<u8>,
+            ) -> $crate::component::bindings::exports::rut::provider::api::Outcome {
+                $crate::component::call_component(
+                    RUT_PROVIDER_PACKAGE,
+                    RUT_PROVIDER_ROWS,
+                    row_hash,
+                    args,
+                )
+            }
+            async fn call_async(
+                token: u32,
+                row_hash: u64,
+                args: ::std::vec::Vec<u8>,
+            ) -> $crate::component::bindings::exports::rut::provider::api::Outcome {
+                $crate::component::call_async_component(
+                    RUT_PROVIDER_PACKAGE,
+                    RUT_PROVIDER_ROWS,
+                    token,
+                    row_hash,
+                    args,
+                )
+                .await
+            }
+            fn cancel(token: u32) -> ::std::result::Result<(), ::std::string::String> {
+                $crate::component::cancel_component(token)
+            }
+            fn opaque_drop(local: u32) -> ::std::result::Result<(), ::std::string::String> {
+                $crate::component::opaque_drop_component(local)
+            }
+        }
+
+        #[cfg(all(target_os = "wasi", target_env = "p3"))]
+        $crate::__export_provider_impl!(
+            __RutProviderComponent with_types_in $crate::component::bindings
+        );
     };
 }
 

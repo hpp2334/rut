@@ -285,7 +285,7 @@ fn wasmtime_native_async_pending_task_settles_and_reads_value() {
 }
 
 #[test]
-fn wasmtime_wasi_provider_sync_and_stdout_lines() {
+fn wasmtime_wasi_component_sync_and_stdout_lines() {
     use rut_abi::provider::ProviderKind;
     use rut_abi::shape::Shape;
     let hash = 0x2222_3333_4444_5555;
@@ -294,10 +294,10 @@ fn wasmtime_wasi_provider_sync_and_stdout_lines() {
         "console_fixture",
         hash,
         ProviderKind::Wasi,
-        "wasm32-wasip1",
-        "host/wasi/wasm32-wasip1/console_fixture.wasi.wasm",
+        "wasm32-wasip3",
+        "host/wasi/wasm32-wasip3/console_fixture.wasi.wasm",
         "console_fixture.wasi.wasm",
-        &["wasi:proc", "wasi:random", "wasi:clocks", "wasi:stdio"],
+        &["wasi:cli", "wasi:clocks", "wasi:random"],
     );
     let demands = console_demands(hash);
     let field = binding_field(demands[0].binding_id);

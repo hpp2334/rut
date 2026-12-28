@@ -10,9 +10,9 @@
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "wasi", "target": "wasm32-wasip1",
-        "artifact": "host/wasi/wasm32-wasip1/ink.wasi.wasm", "abi": 1,
-        "imports": ["wasi:stdio", "wasi:proc", "wasi:clocks", "wasi:random"] },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/ink.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/ink.web.wasm", "abi": 1,
         "imports": ["browser:console"] }

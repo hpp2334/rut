@@ -542,6 +542,56 @@ fn call_stream_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
 fn sync_only(_fut: u32, _bytes: &[u8]) -> Result<(), Trap> {
     Err(Trap::new(TrapKind::Invalid, "sync row called async"))
 }
+
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+fn call_send_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFuture {
+    Box::pin(async move {
+        let mut cur = Cursor::new(&bytes);
+        let decoded = (|| -> Result<RowOutcome<Opaque>, Trap> {
+            let c = decode_opaque(&mut cur)?;
+            let method = <String as Wire>::decode(&mut cur)?;
+            let url = <String as Wire>::decode(&mut cur)?;
+            let headers = <String as Wire>::decode(&mut cur)?;
+            let body = <Vec<u8> as Wire>::decode(&mut cur)?;
+            decode_trailing(&cur)?;
+            Ok(http_send(c, method, url, headers, body))
+        })();
+        encode_outcome::<Opaque>(match decoded {
+            Ok(outcome) => outcome,
+            Err(trap) => RowOutcome::Failed(trap),
+        })
+    })
+}
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+fn call_body_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFuture {
+    Box::pin(async move {
+        let mut cur = Cursor::new(&bytes);
+        let decoded = (|| -> Result<RowOutcome<Vec<u8>>, Trap> {
+            let r = decode_opaque(&mut cur)?;
+            decode_trailing(&cur)?;
+            Ok(http_body(r))
+        })();
+        encode_outcome::<Vec<u8>>(match decoded {
+            Ok(outcome) => outcome,
+            Err(trap) => RowOutcome::Failed(trap),
+        })
+    })
+}
+#[cfg(all(target_os = "wasi", target_env = "p3"))]
+fn call_stream_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFuture {
+    Box::pin(async move {
+        let mut cur = Cursor::new(&bytes);
+        let decoded = (|| -> Result<RowOutcome<Option<Vec<u8>>>, Trap> {
+            let s = decode_opaque(&mut cur)?;
+            decode_trailing(&cur)?;
+            Ok(http_stream_next(s))
+        })();
+        encode_outcome::<Option<Vec<u8>>>(match decoded {
+            Ok(outcome) => outcome,
+            Err(trap) => RowOutcome::Failed(trap),
+        })
+    })
+}
 fn opt_bytes_shape() -> Shape {
     Shape::opt(Shape::elem(TY_BYTES))
 }
@@ -567,6 +617,8 @@ provider!(
             ret_shape: || Shape::elem(TY_OPAQUE),
             call_sync: call_send_sync,
             call_async: call_send_async,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: call_send_async_p3,
         },
         RowDef {
             module: "net/index.rut",
@@ -577,6 +629,8 @@ provider!(
             ret_shape: || Shape::elem(TY_I32),
             call_sync: call_status,
             call_async: sync_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "net/index.rut",
@@ -587,6 +641,8 @@ provider!(
             ret_shape: opt_str_shape,
             call_sync: |b| call_sync_opt(b, http_err),
             call_async: sync_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "net/index.rut",
@@ -597,6 +653,8 @@ provider!(
             ret_shape: opt_str_shape,
             call_sync: |b| call_sync_opt(b, http_read_err),
             call_async: sync_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "net/index.rut",
@@ -607,6 +665,8 @@ provider!(
             ret_shape: || Shape::elem(TY_OPAQUE),
             call_sync: call_resp_stream,
             call_async: sync_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
         },
         RowDef {
             module: "stream/index.rut",
@@ -617,6 +677,8 @@ provider!(
             ret_shape: || Shape::elem(TY_BYTES),
             call_sync: call_body_sync,
             call_async: call_body_async,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: call_body_async_p3,
         },
         RowDef {
             module: "stream/index.rut",
@@ -627,6 +689,8 @@ provider!(
             ret_shape: opt_bytes_shape,
             call_sync: call_stream_sync,
             call_async: call_stream_async,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: call_stream_async_p3,
         },
         sync_row!(module = "index.rut", fixture_request: (str) -> str),
         sync_row!(module = "index.rut", fixture_calls: (str) -> i32),

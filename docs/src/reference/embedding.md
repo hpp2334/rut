@@ -7,10 +7,12 @@ converts that into the engine-neutral **`EngineInput`**, builds an engine
 offer functions. One value flows end to end: **`Bundle` → `Session` →
 `Compiled` → `EngineInput` → `Engine`**. Compiling and type-checking rut
 code never requires any Rust: host rows are declared in rut source
-([host functions](host-fns.md)), implemented by package-local providers
-([providers](providers.md)), and the host loader proves every compiled
-host demand has a matching, shape-equal provider row before the first
-instruction runs.
+([host functions](host-fns.md)), implemented either by package-local
+provider artifacts ([providers](providers.md)) or in-process by a
+`rut_host::rust::RustProvider` registered on the native engine builder.
+The host loader proves every compiled host demand has a matching,
+shape-equal provider row (or exact-`Spec` Rust registration) before the
+first instruction runs.
 
 There is no load-time execution: composing and compiling check and build
 the whole program; the host runs offer functions explicitly.
@@ -28,22 +30,26 @@ rut-native   = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash
 rut-host     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 rut-wasmtime = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 rut-ast      = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-# only when authoring provider crates:
+# only when authoring external artifact provider crates:
 # rut-provider = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 ```
 
 `rut-driver` is the pure load/compile chain; `rut-native` is the
 filesystem/wire half (packer seam, depot, `pack_dir`/`embed_zip`,
 `dir_pkgs`); `rut-host` owns the boundary records, provider driver,
-policy, and `HostEngine` trait; `rut-wasmtime` is the native engine;
-`rut-ast`/`rut-provider` are needed only for frontend/provider-authoring
-work. A host that mounts source zips by hand (a wasm page, an
-in-memory test) depends on `rut-driver` + `rut-host` and skips
-`rut-native`. The workspace builds on **stable Rust `1.100.0`**
-(`rust-toolchain.toml`); no nightly is required. Packages with host
-rows carry committed provider artifacts in their source trees —
-consumers do not depend on a per-package host crate any more
-([builtin and the packages](packages.md)).
+policy, `HostEngine` trait, and the `rut_host::rust` in-process provider
+API (`RustProvider`/`RustFuture`/`HostShape`/`HostOpaque` payloads);
+`rut-wasmtime` is the native engine; `rut-ast`/`rut-provider` are needed
+only for frontend/external-provider-authoring work. A host that mounts
+source zips by hand (a wasm page, an in-memory test) depends on
+`rut-driver` + `rut-host` and skips `rut-native`. The workspace builds on
+**stable Rust `1.100.0`** (`rust-toolchain.toml`); no nightly is
+required. Packages with external host rows carry committed provider
+artifacts in their source trees; a `{ "kind": "rust", "abi": 1 }` package
+declares its rows as host-supplied in-process code with no artifact file
+and no per-package host crate door ([builtin and the
+packages](packages.md), [in-process Rust host
+providers](host-fns.md#in-process-rust-host-providers)).
 
 ## The embed loop
 
@@ -64,7 +70,8 @@ let program = rut_driver::Bundle::parse(
 )?;
 
 // 2. Compile once. Diagnostics ride Compiled::diags(); provider targets
-//    are visible for policy authoring.
+//    are visible for policy authoring. External artifacts ride
+//    provider_targets(); kind:"rust" declarations ride rust_provider_targets().
 let compiled = rut_driver::Session::builder()
     .bundle(program)
     .build()
@@ -74,9 +81,11 @@ if !compiled.diags().is_empty() {
     std::process::exit(1);
 }
 let targets = compiled.provider_targets().to_vec();
+let rust_targets = compiled.rust_provider_targets().to_vec();
 
 // 3. Author the host policy (native providers are default-denied;
-//    ProviderPolicy::new grants declared wasi stdio/proc/clocks/random).
+//    ProviderPolicy::new grants wasi cli/clocks/random/http by default;
+//    filesystem needs a preopen/grant and sockets an explicit grant).
 let mut policy = rut_host::ProviderPolicy::new();
 for t in &targets {
     if t.kind == rut_driver::ProviderKind::Native {
@@ -104,6 +113,111 @@ A browser host builds the engine the same way with
 capability_host(host).build()`, or simply uses the `rut-wasm` outer
 module ([the browser wasm engine](browser.md)).
 
+## In-process Rust host providers
+
+A package whose manifest declares `{ "kind": "rust", "abi": 1 }` has no
+external artifact, no artifact bytes, and no VM or static host injection:
+the embedding Rust binary supplies the rows through `rut_host::rust`.
+The rows are normal host rows in rut source (`host function` / `host
+async function`); the manifest declares that the embedding Rust binds
+them.
+
+```rust
+use rut_host::rust::RustProvider;
+use rut_host::{HostOpaque, Limits};
+
+let provider = || -> RustProvider {
+    RustProvider::new("myhost")
+        .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
+        .sync_row::<(i32,), HostOpaque, _>("index.rut", "box_new", |(v,)| {
+            Ok(HostOpaque::new(v))
+        })
+        .sync_row::<(HostOpaque,), i32, _>("index.rut", "box_get", |(b,)| {
+            let v = b.downcast::<i32>()?;
+            Ok(*v)
+        })
+        .build()
+        .expect("valid rust provider rows")
+};
+
+// Normal run chain: pack/parse, compile, enumerate rust targets, into_engine_input.
+let compiled = rut_driver::Session::builder()
+    .bundle(program)
+    .build()
+    .compile()?;
+if !compiled.diags().is_empty() {
+    eprint!("{}", compiled.render_diags());
+    std::process::exit(1);
+}
+for t in compiled.rust_provider_targets() {
+    // RustProviderTarget { package_name, package_hash, row_count }
+    eprintln!("rust host required: {} {:016x} ({} rows)", t.package_name, t.package_hash, t.row_count);
+}
+let input = compiled.into_engine_input()?; // carries rust_declarations, no artifact bytes
+let engine = rut_wasmtime::Engine::builder(input)
+    .rust_provider(provider())            // by package name
+    // .rust_provider_for(target.package_hash, provider()) // exact Spec, required on same-name ambiguity
+    .limits(Limits {
+        fuel: 10,
+        cancel_fuel: 1_000_000,
+        heap_limit_bytes: Some(64 << 20),
+    })
+    .build()?;
+let answer: i32 = engine.call_offer("ping_offer", (41,))?;
+```
+
+- `Compiled::rust_provider_targets()` returns `&[RustProviderTarget]`
+  with `package_name`, the exact package `Spec` `package_hash`, and
+  compiled `row_count`. These declarations have no `ProviderTarget`
+  artifact row and no `ProviderRecord`; `EngineInput.rust_declarations`
+  carries `RustProviderDecl { package_name, package_hash, abi }`.
+- `rut_wasmtime::Engine::builder(input)` exposes exactly
+  `.rust_provider(provider)` and `.rust_provider_for(package_hash,
+  provider)`. Registration is native-only, explicit trusted-code
+  authorization (no `ProviderPolicy` allowlist/sha applies to `kind:
+  "rust"`). If several loaded specs share a package name, bare
+  `.rust_provider` is ambiguous and refuses naming the candidate hashes;
+  use `.rust_provider_for`.
+- The boot join is loud and before guest execution: a missing
+  registration names package `Spec`/row count; a registration with no
+  rust declaration, a duplicate, or a package-name/wrapper mismatch
+  refuses; provider rows must match compiled demands one-for-one by
+  `(module_path, leaf, row_hash, type_params, params, ret, is_async)`,
+  with missing/extra/duplicate/mismatched rows refused. No fallback to
+  `wasi`/`native` exists.
+- Mixed `rust` + `web-wasm` package: the same `EngineInput` carries both
+  the rust declaration and the web-wasm artifact record. Native wasmtime
+  binds the Rust provider; the browser does not load Rust, ignores the
+  rust declaration, and selects the `web-wasm` provider. A package whose
+  demands are covered only by a rust row fails browser boot loudly
+  missing a `web-wasm` provider. `rut-wasmi`/`rut-wasm` expose no
+  registration API; `rut run` has no registration door and fails boot on
+  a rust-declared demand with the missing-registration error.
+- Async rows use `rut_host::rust::RustFuture` (`poll(&mut self,
+  &RustWake) -> RustPoll` and `cancel(&mut self)`),
+  `RustPoll::{Pending { wakeable }, Ready(Result<HostValue, Trap>),
+  Cancelled}`, eager first poll at mint, `WakeSource::Rust`,
+  cancel/settle through the shared host-future record, and panic
+  confinement to `TrapKind::Panic` ([host functions](host-fns.md),
+  [the host futures bridge](host-futures.md)). Opaque values cross
+  directly as `HostValue::Opaque(HostOpaque)` through the shared
+  `OpaqueTable` ([opaque](opaque.md), [the value
+  boundary](value-boundary.md)).
+- External providers implement one of the two artifact shapes: `wasi`
+  providers are WASI 0.3 components implementing `rut:provider@1.0.0`
+  (`describe`/`call`/`call-async`/`cancel`/`opaque-drop`), driven by the
+  native engine's component adapter on a host-owned worker thread
+  (`WakeSource::WasiComponent` on completion); `native` dylibs and
+  `web-wasm` core modules keep the core ABI v1 artifact lane. Both adapt
+  into the normalized `ProviderOutcome { status, refs, payload }` seam,
+  so guest-visible behavior and policy authoring are identical. The
+  portable default is the WASI 0.3 component (`wasi` target
+  `wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `native` and
+  `rust` are trusted-host exceptions and `web-wasm` is the browser
+  exception. The component and native/rust worker threads are host-side
+  and allowed by the single-threaded-language law; guest execution stays
+  single-threaded on the engine thread.
+
 ## The program value vs the chain
 
 **The walk** (`rut-native`) reads a module directory and answers the
@@ -128,9 +242,11 @@ fingerprint), `name()`, `src()`, `children()`, `manifest()`,
 `with_manifest(m)` (restamps the declaration; the key recomputes),
 `providers()` (provider file records). `Bundle` exposes `pkgs()`,
 `root_spec()`, `manifest()`. The builder doors parse names at the door
-and panic on malformed names. A package that declares host rows carries
-its provider artifacts in the bundle/zip; there is no host crate door to
-call.
+and panic on malformed names. A package that declares external host rows
+carries its provider artifacts in the bundle/zip; a `{ "kind": "rust",
+"abi": 1 }` declaration carries no artifact file or bytes, only its
+manifest row (and the embedding binary's `RustProvider` value). There is
+no host crate door to call either way.
 
 `builtin` is never offered by the embedder — every compile mounts the
 embedded tree, and the typed async surface (`Future<T>`,
@@ -215,9 +331,10 @@ zip](source-zip.md).
 | API | Meaning |
 |---|---|
 | `Session::builder()` | the compose lane: `.bundle(program)` consumes the program into the run (first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.build()`, `.compile()` |
-| `Compiled` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
+| `Compiled` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `rust_provider_targets() -> &[RustProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
 | `Diag { file, start, end, kind, msg }` | the public package-keyed diagnostic record |
-| `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | provider policy authoring data for one declared target |
+| `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | external provider policy authoring data for one declared artifact target (`wasi`/`native`/`web-wasm`); no rust row |
+| `RustProviderTarget { package_name, package_hash, row_count }` | exact-`Spec` in-process Rust provider registration target from a `kind: "rust"` declaration (no artifact path/sha) |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip once (placement grammar, dep/provider identity); clones across runs |
 | `Bundle::builder()` / `BundleBuilder::module/root/manifest/pkg/build` | the compose lane over hands |
 | `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record: source body (host rows included), mounted mod tree, declaration, provider files |
@@ -243,20 +360,28 @@ EngineInput {
         leaf, row_hash, binding_id, type_params, params, ret, is_async }>,
     providers: Vec<ProviderRecord { package_name, package_hash, kind, target,
         artifact_path, abi, imports, artifact_sha256, artifact_bytes }>,
+    rust_declarations: Vec<RustProviderDecl { package_name, package_hash, abi }>,
 }
 ```
 
 `Compiled::into_engine_input()` computes the package hash, attaches
-provider bytes with their sha256, and never exposes compiler/driver types
+external provider bytes with their sha256, carries `kind: "rust"`
+declarations as `rust_declarations` (no artifact bytes; a mixed rust +
+web-wasm package has both lanes), and never exposes compiler/driver types
 to the engines. An engine builder takes `input` + `provider_policy` +
 `limits` (+ `capability_host` for `rut-wasmi`) and returns the booted
 engine after validation, instantiation (runtime → guest), provider
-binding, and `rut_runtime_init`:
+binding, and `rut_runtime_init`. On the native engine, in-process rust
+declarations join the explicit
+`.rust_provider(provider)`/`.rust_provider_for(package_hash, provider)`
+registrations; the browser accepts no rust registration and ignores the
+rust declarations, selecting `web-wasm` when the manifest declares it:
 
 ```rust
 let mut engine = rut_wasmtime::Engine::builder(input)
     .provider_policy(policy)
     .limits(limits)
+    .rust_provider(myhost_provider)
     .build()?;
 ```
 
@@ -328,24 +453,47 @@ uncapped fuel/heap with a 1_000_000 cancel allowance. Browser
 
 ## Native function rules
 
-- Provider rows run **outside** the guest Store. A `sync_row!` body is an
-  ordinary Rust function of the row's concrete parameters (no `&mut`
-  engine/guest context, no callback into the guest) returning
-  `RowOutcome<T>`. An `async_row!` body returns an `AsyncPoll<T>` and
-  resolves later through `resolve_async`/`current_fut_id` (or a worker
-  thread that signals the provider's wake hook). The host pre-registers
-  the future id before calling `call_async` and ignores stale wakes.
+- Provider rows run **outside** the guest Store. For external artifact
+  kinds, a `sync_row!` body is an ordinary Rust function of the row's
+  concrete parameters (no `&mut` engine/guest context, no callback into
+  the guest) returning `RowOutcome<T>`. On the core lanes (native and
+  `web-wasm`) an `async_row!` body returns an `AsyncPoll<T>` and resolves
+  later through `resolve_async`/`current_fut_id` (or a worker thread that
+  signals the provider's wake hook), or returns a `Poll(continuation)`
+  re-polled by the engine. On the `wasm32-wasip3` component lane
+  `async_row!` takes an `async fn` handler; the component's async
+  `call-async(token, row-hash, args)` runs on the `rut-wasmtime` host
+  worker (standard WASI 0.3 component async), and completion records
+  `WakeSource::WasiComponent`. The host pre-registers the future id
+  (`fut_id`/`token`) before calling `call_async`/`call-async` and ignores
+  stale wakes.
+- In-process `kind: "rust"` rows use `rut_host::rust::RustProvider`:
+  sync handlers are `Fn(A) -> Result<R, Trap>`, async handlers are
+  `Fn(A) -> Box<dyn RustFuture>` returning `RustPoll::{Pending { wakeable
+  }, Ready(Result<HostValue, Trap>), Cancelled}`. The driver decodes
+  guest args directly to `HostValue`, invokes the Rust row without any
+  packet/wire ABI, normalizes the result into the same internal
+  packet/token/host-future path, eager-polls async rows at mint, and
+  records `WakeSource::Rust` for a wakeable pending future
+  ([host functions](host-fns.md#in-process-rust-host-providers)).
 - A provider body never re-enters the guest; completion is delivered on
   a later host turn through the host-future table and
   `rut_runtime_host_future_settle`. There is no re-entrant `call` API.
-- Failures are values: return `RowOutcome::Failed(Trap { kind, message,
-  .. })` and the host synthesizes a FAILED result block whose `TrapPacket`
-  the guest adopts as a catchable fault. Protocol mistakes (malformed
-  block, bad status, trap in reset/free, pointer 0, out-of-bounds) are
-  loud boot/reset failures or a terminal host trap (`ProviderProtocol`/
-  `ProviderResetRequired`), never silent retries.
+  Host provider/future workers may run on OS threads and signal wakes,
+  but never touch guest cells or linear memory: the guest remains
+  single-threaded on the engine thread.
+- Failures are values: return `Err(Trap { kind, message, .. })` /
+  `RowOutcome::Failed(Trap { .. })` and the host synthesizes a FAILED
+  result whose `TrapPacket` the guest adopts as a catchable fault.
+  Protocol mistakes (malformed block, bad status, trap in reset/free,
+  pointer 0, out-of-bounds) are loud boot/reset failures or a terminal
+  host trap (`ProviderProtocol`/`ProviderResetRequired`), never silent
+  retries.
 - Native provider crates catch unwinding panics at the ABI boundary and
-  map them to FAILED results or negative statuses.
+  map them to FAILED results or negative statuses. The Rust host boundary
+  likewise catches panics in a Rust row handler, async future
+  construction, or `RustFuture::poll` and maps them to `TrapKind::Panic`;
+  a panic in cancel/reset/drop is a loud reset failure.
 
 | `TrapKind` | raised by |
 |---|---|
@@ -387,8 +535,14 @@ inline wasm. None mint a host row or require a provider.
 - [02 — Digest](../examples/02-digest.md): byte-level codecs/hashes with
   the host as oracle, mounting the pure-rut `json` package.
 - [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md): an async
-  rut brain over the native `http` and example-local `rgh_host` provider
-  artifacts, with `ProviderPolicy` allowlisting.
+  rut brain over the `http` package (portable WASI 0.3 component +
+  `web-wasm`) and the example-local trusted-native `rgh_host` provider
+  artifact, with `ProviderPolicy` allowlisting for `rgh_host`.
+- `examples/rust-embed-host` (in-tree): a Rust binary wrapping a local
+  `rust_host` package whose manifest declares `{ "kind": "rust", "abi":
+  1 }`; the example supplies its sync `ping`, async `load`, and opaque
+  `box_new`/`box_get` rows in-process through `rut_host::rust` with
+  `.rust_provider_for(hash, provider)`, no artifact file, and no VM.
 
 The replay of errors and diagnostics is [diagnostics, traces, and
 symbolication](diagnostics.md); the soft-fail `(?T, err)` two-channel

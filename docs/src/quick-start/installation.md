@@ -27,9 +27,9 @@ crates.io — the git dependency is the only consumption path.
 - **Node.js 20+** — only if you want to build or drive the wasm
   playground, the book's ▶ Run buttons, or the browser e2e lane (the
   rest of the book does not need it).
-- The **`wasm32-unknown-unknown`** target (and **`wasm32-wasip1`** for
-  WASI provider artifacts) only when building wasm faces or provider
-  artifacts.
+- The **`wasm32-unknown-unknown`** target (and **`wasm32-wasip3`** for
+  WASI 0.3 component provider artifacts) only when building wasm faces or
+  provider artifacts.
 
 Tool preflight for a repo checkout — one script installs and verifies
 the pin:
@@ -39,13 +39,14 @@ scripts/preflight-toolchains.sh
 ```
 
 It verifies (installing when missing) the active stable `1.100.0`
-toolchain, the `wasm32-unknown-unknown` and `wasm32-wasip1` targets for
+toolchain, the `wasm32-unknown-unknown` and `wasm32-wasip3` targets for
 it, and the exact locked helper crates the runtime/provider wasm build
 lane uses (`wat = "=1.240.0"`, `wasmparser = "=0.240.0"`,
 `wasm-encoder = "=0.240.0"` in `Cargo.lock`). There is **no
 `wasm-tools` CLI** dependency: WAT assembly, validation and the runtime
 artifact transform use the pinned crates, and the exact flags live in
-`scripts/wasm-flags.env`.
+`scripts/wasm-flags.env`. The old preview1 `wasm32-wasip1` target is not
+a provider target.
 
 ### Depend on the crates
 
@@ -122,13 +123,17 @@ no extra host bindings involved.
 
 When the program uses a package with host rows (`ink`, `http`), add the
 package to the manifest. Provider artifacts are committed inside the
-package directory under `host/<channel>/…`; a native provider must be
-allowlisted by exact package `Spec` hash and artifact sha256 through
-`ProviderPolicy::allow_native` (or the CLI's
-`--allow-native-provider <package>`), while WASI providers use
-`ProviderPolicy::new()`'s default stdio/proc/clocks/random grants. A
-pure-rut package (`flow`, `json`, `sse`) needs no provider artifact and
-no crate — its `deps` row is the whole mount. The [embedding and native
+package directory under `host/<channel>/…`; the portable providers are
+WASI 0.3 components (`kind: "wasi"`, target `wasm32-wasip3`) and use
+`ProviderPolicy::new()`'s default `wasi:cli`/`wasi:clocks`/`wasi:random`/
+`wasi:http` grants (filesystem needs an explicit preopen or grant;
+sockets need an explicit grant). A `native` provider is a trusted-host
+exception and must be allowlisted by exact package `Spec` hash and
+artifact sha256 through `ProviderPolicy::allow_native` (or the CLI's
+`--allow-native-provider <package>`), and `{ "kind": "rust", "abi": 1 }`
+rows are supplied in-process by the embedding binary. A pure-rut package
+(`flow`, `json`, `sse`) needs no provider artifact and no crate — its
+`deps` row is the whole mount. The [embedding and native
 modules](../reference/embedding.md) and [providers](../reference/providers.md)
 pages are the full contract.
 
@@ -193,7 +198,7 @@ Commands:
   publish  publish one package version to the registries (reads RUT_OIDC_TOKEN)
   fmt      the source formatter — canonical house layout, rewrite in place
   pack     pack a package directory into a deterministic source zip (`<dir>.zip`)
-  provider build/check package-local provider artifacts (wasm/native)
+  provider build/check package-local provider artifacts (wasi/native/web-wasm)
   dump     the AST + WASM readbacks for one file
   help     Print this message or the help of the given subcommand(s)
 

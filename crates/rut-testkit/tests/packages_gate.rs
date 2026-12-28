@@ -493,6 +493,84 @@ fn a_row_carries_a_crate_iff_it_declares_host_rows() {
                 decl.artifact
             );
         }
+        // First-party host packages are WASI-first: one wasm32-wasip3
+        // component row plus the browser web-wasm core-module row; no
+        // native or preview1 lane remains.
+        let kinds: Vec<rut_driver::ProviderKind> =
+            parsed.host.providers.iter().map(|decl| decl.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                rut_driver::ProviderKind::Wasi,
+                rut_driver::ProviderKind::WebWasm,
+            ],
+            "pkgs/{name}: first-party rows are wasi component + web-wasm core"
+        );
+        let wasi = &parsed.host.providers[0];
+        assert_eq!(wasi.target, "wasm32-wasip3");
+        assert_eq!(
+            wasi.artifact,
+            format!("host/wasi/wasm32-wasip3/{name}.wasi.wasm")
+        );
+        let wasi_imports: Vec<&str> = wasi.imports.iter().map(String::as_str).collect();
+        let want_imports: &[&str] = if name == "ink" {
+            &["wasi:cli", "wasi:clocks", "wasi:random"]
+        } else {
+            &["wasi:cli", "wasi:clocks", "wasi:random", "wasi:http"]
+        };
+        assert_eq!(
+            wasi_imports, want_imports,
+            "pkgs/{name}: catalog v2 WASI package groups"
+        );
+        let wasi_bytes = std::fs::read(
+            root.join("pkgs")
+                .join(name)
+                .join("rut")
+                .join(&wasi.artifact),
+        )
+        .expect("read wasi component artifact");
+        assert_eq!(
+            &wasi_bytes[..8],
+            b"\0asm\x0d\0\x01\0",
+            "pkgs/{name}: wasi artifact is a component-model binary"
+        );
+        let web = &parsed.host.providers[1];
+        assert_eq!(web.target, "wasm32-unknown-unknown");
+        assert_eq!(web.artifact, format!("host/web-wasm/{name}.web.wasm"));
+        assert_eq!(
+            web.imports.iter().map(String::as_str).collect::<Vec<_>>(),
+            if name == "ink" {
+                vec!["browser:console"]
+            } else {
+                vec!["browser:fetch"]
+            }
+        );
+        let web_bytes = std::fs::read(root.join("pkgs").join(name).join("rut").join(&web.artifact))
+            .expect("read web-wasm artifact");
+        assert_eq!(
+            &web_bytes[..4],
+            b"\0asm",
+            "pkgs/{name}: web-wasm core module"
+        );
+        assert_ne!(
+            &web_bytes[..8],
+            b"\0asm\x0d\0\x01\0",
+            "pkgs/{name}: web-wasm row stays a core module, not a component"
+        );
+        for retired in [
+            format!("host/wasi/wasm32-wasip1/{name}.wasi.wasm"),
+            format!("host/native/x86_64-unknown-linux-gnu/lib{name}_provider.so"),
+        ] {
+            assert!(
+                !root
+                    .join("pkgs")
+                    .join(name)
+                    .join("rut")
+                    .join(&retired)
+                    .exists(),
+                "pkgs/{name}: retired artifact {retired} is gone"
+            );
+        }
     }
     assert_eq!(
         crated, CRATED,
@@ -661,18 +739,170 @@ fn the_embedded_zip_is_the_packers_bytes() {
     for id in ids {
         let bundle = rut_testkit::fixture_package(&id);
         let root_pkg = bundle.pkgs().first().expect("fixture root pkg");
-        assert_eq!(root_pkg.name(), id);
-        assert!(
-            !root_pkg.manifest().host.providers.is_empty(),
-            "fixture {id} declares its provider rows"
+        let dir = rut_testkit::fixture_package_dir(&id);
+        // Every fixture directory names its package, with the one hyphenated
+        // fixture directory (`rust-host`) pinning its bare package spelling
+        // (`rust_host` — bare package names are [A-Za-z0-9_]+).
+        let expected = if id == "rust-host" {
+            "rust_host"
+        } else {
+            id.as_str()
+        };
+        assert_eq!(
+            root_pkg.name(),
+            expected,
+            "fixture {id}: directory name pins the package name"
         );
-        assert!(
-            !root_pkg.providers().is_empty(),
-            "fixture {id} carries its provider file records"
-        );
+        let decls = &root_pkg.manifest().host.providers;
+        assert!(!decls.is_empty(), "fixture {id} declares its provider rows");
+        let rust_only = decls
+            .iter()
+            .all(|d| d.kind == rut_driver::ProviderKind::Rust);
+        if rust_only {
+            assert!(
+                root_pkg.providers().is_empty(),
+                "fixture {id}: a kind:\"rust\" declaration carries no provider artifact records"
+            );
+            let host = dir.join("host");
+            let mut files = Vec::new();
+            if host.exists() {
+                walk_files(&host, &mut files);
+            }
+            assert!(
+                files.is_empty(),
+                "fixture {id}: a kind:\"rust\" declaration carries no artifact files under host/: {files:?}"
+            );
+            for decl in decls {
+                assert!(
+                    decl.target.is_empty() && decl.artifact.is_empty() && decl.imports.is_empty(),
+                    "fixture {id}: rust provider row has no target/artifact/imports"
+                );
+            }
+        } else {
+            assert!(
+                !root_pkg.providers().is_empty(),
+                "fixture {id} carries its provider file records"
+            );
+        }
         let policy = rut_testkit::fixture_policy(&id);
         drop(policy);
     }
+}
+
+/// The `kind: "rust"` declaration has one exact closed shape and no artifact
+/// lane: the committed fixture and the example package both declare it with
+/// no `host/` file, external artifact fields are refused, provider file
+/// records pointing at a rust row refuse, and an extra `host/rust/**` file
+/// is refused by the one packer.
+#[test]
+fn rust_provider_declarations_carry_no_artifact_and_refuse_external_fields() {
+    let root = workspace_root();
+    for dir in [
+        rut_testkit::fixture_package_dir("rust-host"),
+        root.join("examples/rust-embed-host/rust_host"),
+    ] {
+        let rel = relative(&dir);
+        let text = std::fs::read_to_string(dir.join("rut.jsonc"))
+            .unwrap_or_else(|e| panic!("read {rel}/rut.jsonc: {e}"));
+        let parsed = rut_driver::parse_manifest(&text)
+            .unwrap_or_else(|e| panic!("{rel}: manifest parses: {e}"));
+        let rows: Vec<_> = parsed
+            .host
+            .providers
+            .iter()
+            .filter(|d| d.kind == rut_driver::ProviderKind::Rust)
+            .collect();
+        assert_eq!(rows.len(), 1, "{rel}: exactly one kind:rust row");
+        for row in &rows {
+            assert_eq!(row.abi, 1, "{rel}: rust row abi is 1");
+            assert!(row.target.is_empty(), "{rel}: rust row has no target");
+            assert!(row.artifact.is_empty(), "{rel}: rust row has no artifact");
+            assert!(row.imports.is_empty(), "{rel}: rust row has no imports");
+        }
+        let host = dir.join("host");
+        let mut files = Vec::new();
+        if host.exists() {
+            walk_files(&host, &mut files);
+        }
+        assert!(
+            files.is_empty(),
+            "{rel}: no provider artifact files exist under host/: {files:?}"
+        );
+    }
+
+    // The fixture provider crate uses the in-process Rust API, never the
+    // external artifact SDK.
+    let provider_manifest = std::fs::read_to_string(
+        rut_testkit::fixture_package_dir("rust-host").join("provider/Cargo.toml"),
+    )
+    .expect("read fixture provider manifest");
+    assert!(
+        provider_manifest.contains("rut-host ="),
+        "fixture provider crate depends on rut-host"
+    );
+    assert!(
+        !provider_manifest.contains("rut-provider"),
+        "fixture provider crate does not use the external provider SDK"
+    );
+
+    // External artifact fields inside a rust row are refused loudly.
+    for field in [
+        r#""target": "x86_64-unknown-linux-gnu""#,
+        r#""artifact": "host/rust/rust_host.wasm""#,
+        r#""imports": ["browser:console"]"#,
+        r#""entry": "rust_host""#,
+    ] {
+        let manifest = format!(
+            r#"{{"name": "rust_host", "host": {{"providers": [{{"kind": "rust", "abi": 1, {field}}}]}}}}"#
+        );
+        assert!(
+            rut_driver::parse_manifest(&manifest).is_err(),
+            "rust row refuses external field {field}"
+        );
+    }
+
+    // Provider file records pointing at a rust declaration are refused.
+    let manifest = rut_driver::parse_manifest(
+        r#"{"name": "rust_host", "host": {"providers": [{"kind": "rust", "abi": 1}]}}"#,
+    )
+    .expect("rust manifest parses");
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ =
+            rut_driver::Pkg::builder("rust_host", "export host function ping(x: i32) -> i32;\n")
+                .manifest(manifest)
+                .provider_files(vec![rut_driver::ProviderFileRecord {
+                    path: "host/rust/rust_host.wasm".to_string(),
+                    bytes: vec![0],
+                }])
+                .build();
+    }));
+    assert!(
+        refused.is_err(),
+        "provider_files pointing at a rust declaration must refuse"
+    );
+
+    // The one packer refuses an extra host/rust/** file beside a rust row.
+    let scratch = rut_testkit::Scratch::new("rust-provider-extra");
+    let dir = scratch.join("rust_host");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("host/rust")).unwrap();
+    std::fs::write(
+        dir.join("rut.jsonc"),
+        r#"{"name": "rust_host", "host": {"providers": [{"kind": "rust", "abi": 1}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/index.rut"),
+        "export host function ping(x: i32) -> i32;\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("host/rust/extra.wasm"), b"extra").unwrap();
+    let err = rut_native::pack_dir(&dir).expect_err("extra rust artifact refuses");
+    assert!(
+        err.to_string()
+            .contains("undeclared provider file 'host/rust/extra.wasm'"),
+        "{err}"
+    );
 }
 
 #[test]

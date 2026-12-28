@@ -1,8 +1,9 @@
 //! `rut-abi` — the single, dependency-free home for every cross-boundary
 //! rut contract: value shapes, packed packets, trap packets, provider
-//! result blocks and fixed ABI v1 tables, capability catalog v1, runtime
-//! status/symbol tables, static-data schemas, thunk signatures, memory
-//! layout and the portable wasm feature allowlist.
+//! result blocks and fixed ABI v1 tables, the `rut:provider` WIT contract,
+//! capability catalog v2, runtime status/symbol tables, static-data
+//! schemas, thunk signatures, memory layout and the portable wasm feature
+//! allowlist.
 //!
 //! The crate is `no_std` and allocation-free on purpose: every table is a
 //! `&'static` slice and every encoder writes into a caller-provided byte
@@ -36,6 +37,7 @@ pub use packet::{
 pub use provider::{
     encode_descriptor_header, encode_descriptor_row, host_binding_id, is_binding_field,
     parse_binding_field, row_hash, write_binding_field, ProviderKind, RowSpec,
+    RUT_PROVIDER_API_EXPORT, RUT_PROVIDER_API_EXPORT_VERSIONED, RUT_PROVIDER_WIT,
 };
 pub use shape::{
     LeafId, Node, Shape, TypeId, CROSSING_ELEMS, OPT_ROWS, SHAPE_CAP, TY_BOOL, TY_BYTES, TY_ERR,

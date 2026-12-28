@@ -37,7 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bundle::{
     is_identity, parse_identity, parse_manifest, url_origin, version_satisfies, Manifest,
-    MANIFEST_NAME,
+    ProviderKind, MANIFEST_NAME,
 };
 use crate::lock::LockRow;
 
@@ -309,9 +309,15 @@ pub(crate) fn provider_files_of(
         .host
         .providers
         .iter()
+        .filter(|d| d.kind != ProviderKind::Rust)
         .map(|d| d.artifact.as_str())
         .collect();
     for decl in &manifest.host.providers {
+        // a rust row is an in-process declaration, not an artifact: it
+        // carries no path, file, or channel placement to collect
+        if decl.kind == ProviderKind::Rust {
+            continue;
+        }
         if let Some((ancestors, _)) = decl.artifact.rsplit_once('/') {
             refuse_provider_symlink_components(fs, dir, ancestors, package, "provider artifact")?;
         }
@@ -350,9 +356,19 @@ pub(crate) fn provider_files_of(
             .map_err(|e| LoadError::law(read_err(&key, e)))?;
         files.push((decl.artifact.clone(), bytes));
     }
-    // scan the three channel directory roots for undeclared files
+    // scan the channel directory roots for undeclared files (host/rust is
+    // reserved for a kind with no artifact lane, so any file there is an
+    // extra rust artifact and refused as undeclared)
     let mut found: Vec<String> = Vec::new();
-    for channel in ["host/wasi/wasm32-wasip1", "host/web-wasm", "host/native"] {
+    for channel in [
+        "host/wasi/wasm32-wasip3",
+        // retired preview1 channel: still scanned so any stray file there is
+        // refused as undeclared instead of riding the zip inert.
+        "host/wasi/wasm32-wasip1",
+        "host/web-wasm",
+        "host/native",
+        "host/rust",
+    ] {
         refuse_provider_symlink_components(fs, dir, channel, package, "provider channel")?;
         let root = join(dir, channel);
         collect_provider_channel_files(fs, &root, channel, &mut found)?;

@@ -257,6 +257,41 @@ fn an_inert_file_under_src_loads_back() {
 }
 
 #[test]
+fn source_zip_mounts_a_rust_provider_declaration_without_artifacts() {
+    let entries = entries_of(&[
+        (
+            "rut.jsonc",
+            r#"{"name":"myhost","host":{"providers":[{"kind":"rust","abi":1}]}}"#,
+        ),
+        (
+            "src/index.rut",
+            "export host function ping(x: i32) -> i32;\n",
+        ),
+    ]);
+    let zip = write_srczip(&entries).expect("zip writes");
+    let program = rut_driver::Bundle::parse(&zip).expect("rust-declared source zip mounts");
+    let pkg = &program.pkgs()[0];
+    assert_eq!(pkg.name(), "myhost");
+    assert_eq!(pkg.manifest().host.providers.len(), 1);
+    assert_eq!(
+        pkg.manifest().host.providers[0].kind,
+        rut_driver::ProviderKind::Rust
+    );
+    assert!(
+        pkg.providers().is_empty(),
+        "no artifact records for a rust row"
+    );
+    // compiling the declaration-only package must not demand a provider
+    // artifact file (the run/target wiring skips rust rows)
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("rust-declared package compiles");
+    assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
+}
+
+#[test]
 fn source_zip_mounts_past_the_child_spelling_ambiguity() {
     // both child spellings in a SEALED zip: the wire lane keeps no
     // ledger (the row's home is the pack doors' — the policy law), so

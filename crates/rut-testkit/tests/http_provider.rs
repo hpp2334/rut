@@ -1,7 +1,7 @@
-//! The repo `http` package's provider lane plus the canned fixture HTTP
-//! provider: native reqwest over loopback AND the runtime face/stream/seam
-//! suite moved off the retired static host callbacks onto the committed
-//! `http_fixture` package.
+//! The repo `http` package's WASI 0.3 component provider lane over loopback
+//! (default `wasi:http` grant, exact-Spec policy refusals) plus the canned
+//! fixture HTTP provider: the runtime face/stream/seam suite moved off the
+//! retired static host callbacks onto the committed `http_fixture` package.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -493,7 +493,7 @@ fn fixture_calls_count_each_url() {
     assert_eq!(calls, 1);
 }
 
-// ---- the REAL native reqwest provider over loopback ----------------
+// ---- the REAL WASI 0.3 component provider over loopback ------------
 
 fn serve_once(body: &'static [u8], status: u16) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -515,15 +515,18 @@ fn serve_once(body: &'static [u8], status: u16) -> u16 {
     port
 }
 
-fn run_native_app(src: &str) -> (i32, String) {
-    let http = Bundle::parse(&rut_testkit::package_zip("http")).expect("parse http package");
+fn compile_app(src: &str, packages: &[&str]) -> rut_driver::Compiled {
     let mut program = Bundle::builder().root("app");
-    for p in http.pkgs() {
-        program = program.pkg(p.clone());
+    for name in packages {
+        let bundle = Bundle::parse(&rut_testkit::package_zip(name))
+            .unwrap_or_else(|e| panic!("parse {name}: {e}"));
+        for p in bundle.pkgs() {
+            program = program.pkg(p.clone());
+        }
     }
     program = program.pkg(
         Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["http"]))
+            .manifest(rut_driver::Manifest::lib("app", packages))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -532,20 +535,32 @@ fn run_native_app(src: &str) -> (i32, String) {
         .compile()
         .expect("compile");
     assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
-    let policy = policy_for(&compiled);
+    compiled
+}
+
+fn compile_http_app(src: &str) -> rut_driver::Compiled {
+    compile_app(src, &["http"])
+}
+
+fn run_app(src: &str, packages: &[&str]) -> (i32, Vec<String>) {
+    let compiled = compile_app(src, packages);
     let limits = Limits {
         fuel: 100_000_000,
         cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(64 << 20),
     };
     let mut engine = rut_wasmtime::Engine::builder(compiled.into_engine_input().unwrap())
-        .provider_policy(policy)
         .limits(limits)
         .build()
         .expect("engine");
     let out: i32 = engine.call_offer("boot", ()).expect("boot");
     let _ = engine.drive(Wait::Block);
     let lines = engine.take_output_lines();
+    (out, lines)
+}
+
+fn run_wasi_app(src: &str) -> (i32, String) {
+    let (out, lines) = run_app(src, &["http"]);
     (out, lines.join("\n"))
 }
 
@@ -589,15 +604,178 @@ offer function boot() -> i32 {
 "#;
 
 #[test]
-fn native_http_provider_round_trips_body_and_status() {
+fn wasi_http_provider_round_trips_body_and_status() {
     let port = serve_once(b"hello", 200);
     let src = APP.replace("__PORT__", &port.to_string());
-    let (out, _lines) = run_native_app(&src);
+    let (out, _lines) = run_wasi_app(&src);
     assert_eq!(out, 7);
 }
 
 #[test]
-fn native_http_provider_reports_transport_error_on_channel() {
-    let (out, _lines) = run_native_app(APP_ERR);
+fn wasi_http_provider_reports_transport_error_on_channel() {
+    let (out, _lines) = run_wasi_app(APP_ERR);
     assert_eq!(out, 3);
+}
+
+const LOG_APP: &str = r#"
+import { HttpClient } from "http";
+import { Logger } from "ink";
+import { launch_future } from "builtin";
+
+async function job() -> nil {
+    let log = Logger::new("http");
+    let c = HttpClient::new();
+    let (resp, err) = await c.get("http://127.0.0.1:__PORT__/ok").build().send();
+    if (err != nil) {
+        log.info("err");
+        return;
+    }
+    let r = resp!;
+    log.info(f"status={r.status()}");
+    let b = await r.body();
+    log.info(f"body={b.len()}");
+    let s = r.byte_stream();
+    let n = await s.next();
+    if (n == nil) {
+        log.info("late-stream=nil");
+    }
+}
+
+offer function boot() -> i32 {
+    launch_future(job());
+    return 7;
+}
+"#;
+
+const LOG_STREAM_APP: &str = r#"
+import { HttpClient } from "http";
+import { Logger } from "ink";
+import { launch_future } from "builtin";
+
+async function job() -> nil {
+    let log = Logger::new("http");
+    let c = HttpClient::new();
+    let (resp, err) = await c.get("http://127.0.0.1:__PORT__/ok").build().send();
+    if (err != nil) {
+        log.info("err");
+        return;
+    }
+    let r = resp!;
+    let s = r.byte_stream();
+    let total: i32 = 0;
+    while (true) {
+        let c2 = await s.next();
+        if (c2 == nil) {
+            break;
+        }
+        let chunk: bytes = c2!;
+        total += chunk.len();
+    }
+    let re = r.read_error();
+    if (re == nil) {
+        log.info(f"stream={total}");
+        log.info("read-err=nil");
+    } else {
+        log.info(f"stream={total}");
+        log.info("read-err=set");
+    }
+}
+
+offer function boot() -> i32 {
+    launch_future(job());
+    return 7;
+}
+"#;
+
+#[test]
+fn wasi_http_component_logs_status_and_drains_body_through_ink() {
+    let port = serve_once(b"hello", 200);
+    let src = LOG_APP.replace("__PORT__", &port.to_string());
+    let (out, lines) = run_app(&src, &["http", "ink"]);
+    assert_eq!(out, 7);
+    assert_eq!(
+        lines,
+        vec!["status=200", "body=5", "late-stream=nil"],
+        "the wasi:http component send/body rows and ink stdout lane ran"
+    );
+}
+
+#[test]
+fn wasi_http_component_streams_chunks_to_eof_through_ink() {
+    let port = serve_once(b"hello stream", 200);
+    let src = LOG_STREAM_APP.replace("__PORT__", &port.to_string());
+    let (out, lines) = run_app(&src, &["http", "ink"]);
+    assert_eq!(out, 7);
+    assert_eq!(
+        lines,
+        vec!["stream=12", "read-err=nil"],
+        "the wasi:http component stream-next row drains to EOF cleanly"
+    );
+}
+
+#[test]
+fn wasi_http_policy_defaults_grant_http_and_refuse_sockets_and_filesystem() {
+    use rut_abi::capabilities::Capability;
+    use rut_driver::ProviderKind;
+
+    let compiled = compile_http_app(APP_ERR);
+    let target = compiled
+        .provider_targets()
+        .iter()
+        .find(|t| t.package_name == "http" && t.kind == ProviderKind::Wasi)
+        .expect("http declares its wasm32-wasip3 component provider");
+    assert_eq!(target.target.as_str(), "wasm32-wasip3");
+    assert!(
+        !compiled
+            .provider_targets()
+            .iter()
+            .any(|t| t.package_name == "http" && t.kind == ProviderKind::Native),
+        "http no longer ships a native row"
+    );
+
+    let mut policy = ProviderPolicy::new();
+    for cap in [
+        Capability::WasiCli,
+        Capability::WasiClocks,
+        Capability::WasiRandom,
+        Capability::WasiHttp,
+    ] {
+        assert!(
+            policy.wasi_granted("http", target.package_hash, cap),
+            "catalog v2 default grants {} to the wasi component",
+            cap.name()
+        );
+    }
+    for cap in [Capability::WasiFilesystem, Capability::WasiSockets] {
+        assert!(
+            !policy.wasi_granted("http", target.package_hash, cap),
+            "{} requires an explicit exact-Spec grant",
+            cap.name()
+        );
+        policy
+            .grant_wasi_capability("http", target.package_hash, cap)
+            .expect("exact-Spec grant accepted");
+        assert!(policy.wasi_granted("http", target.package_hash, cap));
+        assert!(
+            !policy.wasi_granted("http", target.package_hash ^ 1, cap),
+            "grant is exact-Spec"
+        );
+    }
+
+    // A grant for an unknown package Spec is refused when the engine binds
+    // the policy against the compiled provider records.
+    let compiled = compile_http_app(APP_ERR);
+    let mut bad = ProviderPolicy::new();
+    bad.grant_wasi_capability("http", target.package_hash ^ 1, Capability::WasiSockets)
+        .expect("policy holds the grant until root validation");
+    let err = rut_wasmtime::Engine::builder(compiled.into_engine_input().unwrap())
+        .provider_policy(bad)
+        .build()
+        .err()
+        .expect("unknown-spec policy grant refuses");
+    assert!(
+        err.message.contains("policy grant") && err.message.contains("unknown package"),
+        "{}",
+        err.message
+    );
 }

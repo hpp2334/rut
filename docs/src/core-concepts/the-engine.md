@@ -3,7 +3,8 @@
 A compiled rut program is **one guest core-wasm module plus `Emitted`
 metadata**, converted by the driver into the engine-neutral
 `EngineInput`. Two engines execute that same artifact: native
-**`rut-wasmtime`** (wasmtime JIT + `wasmtime-wasi` preview1) and browser
+**`rut-wasmtime`** (wasmtime JIT + WASI 0.3 component providers via
+`wasmtime-wasi` p3 / `wasmtime-wasi-http` p3) and browser
 **`rut-wasmi`** (wasmi inside `rut-wasm`). Both share one runtime module,
 one ABI, one host layer (`rut-host`), and one provider driver. Nothing
 interprets a custom instruction stream: the guest module is ordinary
@@ -191,12 +192,17 @@ charged.
 
 ## Providers sit outside the guest
 
-Every wasm provider (`wasi` or `web-wasm`) has its own Store/Memory; a
-native provider is a loaded library. `ProviderDriver` in `rut-host`
-owns selection/policy, descriptor-row binding, result-block copy/free,
-normalization, async host-future records, result tokens, the opaque
-table, and the ordered reset; engines supply only the instance adapters.
-See [providers — manifest, ABI, and build](../reference/providers.md)
+Every provider instance runs outside the guest: a `wasi` 0.3 component
+has its own wasmtime Store/component instance on the component
+adapter's host worker thread (no raw memory exposure), a `web-wasm`
+core module has its own wasmi Store/Memory, and a `native` provider is a
+loaded library. `ProviderDriver` in `rut-host` owns selection/policy,
+descriptor-row binding, normalized `ProviderOutcome` handling
+(core-ABI adapters decode/free their own result blocks; the component
+adapter returns canonical-ABI values), async host-future records (with
+`WakeSource::WasiComponent` for component completion), result tokens,
+the opaque table, and the ordered reset; engines supply only the
+instance adapters. See [providers — manifest, ABI, and build](../reference/providers.md)
 and [the browser wasm engine](../reference/browser.md).
 
 The full details live in the reference: [resource limits and

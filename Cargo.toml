@@ -9,6 +9,7 @@ members = [
     "examples/01-sort",
     "examples/02-digest",
     "examples/06-github-viewer-cli",
+    "examples/rust-embed-host",
     "benches/probe",
 ]
 

@@ -242,75 +242,120 @@ fn provider_binding_and_row_hash_contract() {
         Sig::new(&[Val::I64, Val::I32, Val::I32], Some(Val::I32))
     );
     assert!(provider_export("nope").is_none());
-    assert!(ProviderKind::Wasi.accepts_target("wasm32-wasip1"));
+    assert_eq!(WASI_TARGET, "wasm32-wasip3");
+    assert!(ProviderKind::Wasi.accepts_target("wasm32-wasip3"));
+    assert!(!ProviderKind::Wasi.accepts_target("wasm32-wasip1"));
     assert!(!ProviderKind::Wasi.accepts_target("wasm32-unknown-unknown"));
+    assert_eq!(
+        ProviderKind::Wasi.artifact_channel(),
+        "host/wasi/wasm32-wasip3"
+    );
     assert!(ProviderKind::WebWasm.accepts_target("wasm32-unknown-unknown"));
+    assert!(!ProviderKind::WebWasm.accepts_target("wasm32-wasip3"));
     assert!(ProviderKind::Native.accepts_target("x86_64-unknown-linux-gnu"));
     assert!(!ProviderKind::Native.accepts_target("../bad"));
+    // the rust host kind: closed name set, no target, no artifact
+    assert_eq!(ProviderKind::Rust.name(), "rust");
+    assert_eq!(ProviderKind::from_name("rust"), Some(ProviderKind::Rust));
+    assert!(!ProviderKind::Rust.accepts_target("wasm32-wasip3"));
+    assert!(!ProviderKind::Rust.accepts_target("x86_64-unknown-linux-gnu"));
+    assert!(!ProviderKind::Rust.accepts_target(""));
+    assert_eq!(ProviderKind::from_name("rs"), None);
+    assert_eq!(ProviderKind::from_name("in-process"), None);
+    assert_eq!(ProviderKind::from_name("host"), None);
+    for kind in [
+        ProviderKind::Wasi,
+        ProviderKind::Native,
+        ProviderKind::WebWasm,
+        ProviderKind::Rust,
+    ] {
+        assert_eq!(ProviderKind::from_name(kind.name()), Some(kind));
+    }
+    assert_eq!(RUST_PROVIDER_ROW_KEYS, &["kind", "abi"]);
+    assert_eq!(RUST_PROVIDER_ABI, 1);
 }
 
 #[test]
-fn capability_catalog_v1_is_exact_and_has_no_sockets() {
-    assert_eq!(Capability::from_name("wasi:sockets"), None);
+fn capability_catalog_v2_is_exact_and_refuses_preview1_names() {
+    for preview1 in ["wasi:stdio", "wasi:proc", "wasi:fs"] {
+        assert_eq!(Capability::from_name(preview1), None, "{preview1}");
+    }
     assert_eq!(Capability::from_name("browser:dom"), None);
     assert_eq!(Capability::from_name("browser:webgpu"), None);
     for name in [
-        "wasi:stdio",
-        "wasi:proc",
+        "wasi:cli",
         "wasi:clocks",
         "wasi:random",
-        "wasi:fs",
+        "wasi:filesystem",
+        "wasi:sockets",
+        "wasi:http",
         "browser:console",
         "browser:fetch",
     ] {
         let c = Capability::from_name(name).unwrap();
         assert_eq!(c.name(), name);
     }
-    let stdio = Capability::WasiStdio.wasi_symbols();
     assert_eq!(
-        stdio,
-        &[
-            "fd_read",
-            "fd_write",
-            "fd_close",
-            "fd_fdstat_get",
-            "fd_fdstat_set_flags",
-            "fd_seek",
-            "fd_tell"
+        WASI_CAPABILITY_PACKAGES,
+        [
+            "wasi:cli",
+            "wasi:clocks",
+            "wasi:random",
+            "wasi:filesystem",
+            "wasi:sockets",
+            "wasi:http"
         ]
     );
+    for cap in ALL_CAPABILITIES {
+        assert_eq!(Capability::from_name(cap.name()), Some(cap));
+        assert_eq!(cap.is_wasi(), cap.wasi_package().is_some());
+    }
+    assert!(Capability::WasiCli.wasi_package().is_some());
+    assert_eq!(Capability::WasiHttp.wasi_package(), Some("wasi:http"));
     assert_eq!(
-        Capability::WasiProc.wasi_symbols(),
-        &[
-            "proc_exit",
-            "args_get",
-            "args_sizes_get",
-            "environ_get",
-            "environ_sizes_get"
-        ]
+        Capability::WasiFilesystem.wasi_package(),
+        Some("wasi:filesystem")
+    );
+    assert_eq!(Capability::BrowserConsole.wasi_package(), None);
+    // component interface import name -> package -> capability group
+    assert_eq!(
+        wasi_package_of_import("wasi:cli/stdout@0.3.0"),
+        Some("wasi:cli")
     );
     assert_eq!(
-        Capability::WasiClocks.wasi_symbols(),
-        &["clock_res_get", "clock_time_get", "poll_oneoff"]
+        wasi_package_of_import("wasi:filesystem/types@0.3.0"),
+        Some("wasi:filesystem")
     );
-    assert_eq!(Capability::WasiRandom.wasi_symbols(), &["random_get"]);
-    assert_eq!(Capability::WasiFs.wasi_symbols().len(), 14);
-    assert_eq!(WASI_CATALOG_SYMBOLS.len(), 30);
-    // every catalog symbol is in the real preview1 set; sockets are absent
-    for sym in WASI_CATALOG_SYMBOLS {
-        assert!(
-            WASI_PREVIEW1_SYMBOLS.contains(sym),
-            "unknown preview1 {sym}"
-        );
-        assert!(!sym.contains("sock"), "socket symbol {sym} leaked into v1");
-    }
-    for group in [WASI_STDIO, WASI_PROC, WASI_CLOCKS, WASI_RANDOM, WASI_FS] {
-        for sym in group {
-            assert!(WASI_PREVIEW1_SYMBOLS.contains(sym));
-        }
-    }
-    assert!(is_catalog_wasi_symbol("fd_write"));
-    assert!(!is_catalog_wasi_symbol("sock_accept"));
+    assert_eq!(
+        capability_for_wasi_import("wasi:http/outgoing-handler@0.3.0"),
+        Some(Capability::WasiHttp)
+    );
+    assert_eq!(
+        capability_for_wasi_import("wasi:sockets/ip-name-lookup@0.3.0"),
+        Some(Capability::WasiSockets)
+    );
+    assert_eq!(capability_for_wasi_import("wasi:stdio/fd_read"), None);
+    assert_eq!(wasi_package_of_import("browser:console"), None);
+    // the one `rut:provider` WIT contract
+    assert_eq!(RUT_PROVIDER_WIT_PACKAGE, "rut:provider@1.0.0");
+    assert!(RUT_PROVIDER_WIT.contains("package rut:provider@1.0.0;"));
+    assert!(RUT_PROVIDER_WIT.contains("interface api {"));
+    assert!(RUT_PROVIDER_WIT.contains("record outcome {"));
+    assert!(RUT_PROVIDER_WIT.contains("status: u8,"));
+    assert!(RUT_PROVIDER_WIT.contains("refs: list<u32>,"));
+    assert!(RUT_PROVIDER_WIT.contains("payload: list<u8>,"));
+    assert!(RUT_PROVIDER_WIT.contains("describe: func() -> result<list<u8>, string>;"));
+    assert!(RUT_PROVIDER_WIT.contains("call: func(row-hash: u64, args: list<u8>) -> outcome;"));
+    assert!(RUT_PROVIDER_WIT
+        .contains("call-async: async func(token: u32, row-hash: u64, args: list<u8>) -> outcome;"));
+    assert!(RUT_PROVIDER_WIT.contains("cancel: func(token: u32) -> result<_, string>;"));
+    assert!(RUT_PROVIDER_WIT.contains("opaque-drop: func(local: u32) -> result<_, string>;"));
+    assert!(!RUT_PROVIDER_WIT.contains("result<()"));
+    assert!(is_rut_provider_api_export(RUT_PROVIDER_API_EXPORT));
+    assert!(is_rut_provider_api_export(
+        RUT_PROVIDER_API_EXPORT_VERSIONED
+    ));
+    assert!(!is_rut_provider_api_export("rut:provider/other"));
     // browser imports exact signatures
     assert_eq!(
         BROWSER_CONSOLE_IMPORTS,
@@ -588,6 +633,10 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
     assert!(WASM_TARGET_FEATURES.contains("+bulk-memory"));
     assert!(WASM_TARGET_FEATURES.contains("-reference-types"));
     assert!(FORBIDDEN_FEATURES.contains(&"reference-types"));
+    assert!(FORBIDDEN_FEATURES.contains(&"threads"));
+    assert!(!ALLOWED_FEATURES.contains(&"threads"));
+    assert!(WASM_TARGET_FEATURES.contains("-atomics"));
+    assert!(WASM_TARGET_FEATURES.contains("-relaxed-atomics"));
     // thunk signatures
     assert_eq!(
         OFFER_ADAPTER,
@@ -607,5 +656,34 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
     assert_eq!(
         hash_bytes(FNV_OFFSET_BASIS, b"x"),
         fnv1a64_extend(fnv1a64_u32(FNV_OFFSET_BASIS, 1), b"x")
+    );
+}
+
+#[test]
+fn portable_wasm_features_refuse_threads_and_atomics_and_mirror_flag_env() {
+    assert_eq!(
+        WASM_TARGET_FEATURES,
+        "+bulk-memory,+mutable-globals,+sign-ext,+multivalue,-reference-types,-nontrapping-fptoint,-simd128,-relaxed-simd,-tail-call,-extended-const,-atomics,-relaxed-atomics"
+    );
+    assert!(FORBIDDEN_FEATURES.contains(&"threads"));
+    assert!(!ALLOWED_FEATURES.contains(&"threads"));
+    assert!(WASM_TARGET_FEATURES.contains("-atomics"));
+    assert!(WASM_TARGET_FEATURES.contains("-relaxed-atomics"));
+    let flags_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/wasm-flags.env");
+    let flags = std::fs::read_to_string(&flags_path).expect("read scripts/wasm-flags.env");
+    let line = flags
+        .lines()
+        .find(|l| l.starts_with("RUT_WASM_TARGET_FEATURES="))
+        .expect("RUT_WASM_TARGET_FEATURES row in scripts/wasm-flags.env");
+    let value = line
+        .split_once('=')
+        .expect("RUT_WASM_TARGET_FEATURES assignment")
+        .1
+        .trim()
+        .trim_matches('"');
+    assert_eq!(
+        value, WASM_TARGET_FEATURES,
+        "scripts/wasm-flags.env must mirror WASM_TARGET_FEATURES"
     );
 }

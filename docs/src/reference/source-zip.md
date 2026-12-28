@@ -15,9 +15,11 @@ A source zip is a package directory with every dep embedded:
 ```text
 rut.jsonc                the manifest, REWRITTEN for publication (below)
 src/…                    the module tree, exactly as authored
-host/…                   declared provider artifacts, at the exact channel
-                           paths the manifest's host.providers names
-                           (present only for packages with host rows)
+host/…                   declared external provider artifacts, at the exact
+                           channel paths the manifest's host.providers names
+                           (present only for external artifact rows; a
+                           kind:"rust" row adds no file and host/rust is
+                           not a channel)
 deps/<name>@<fp16>/      every dep embedded as its own source tree
                            (rut.jsonc + src/… + its declared host/… files),
                            recursively closed
@@ -27,15 +29,24 @@ README, LICENSE, …       inert files at a package root — nothing reads
 
 The root's `rut.jsonc` is the only manifest at the zip root, and
 `src/` is the only place `.rut` code rides. A package that declares
-`host function` rows declares its provider artifacts under
-`host/<channel>/…` in its manifest and its zip carries those commit
-bytes; the artifacts are opaque provider binaries (WASI/web-wasm core
-wasm or a native library), never compiled guest output and never package
-JS glue. Every dep sits one level down under `deps/<name>@<fp16>/`
-(including its own provider files), where the dirname is the dep's
-**content identity**. A dep tree may itself carry `deps/` (the closure is
-embedded whole), so the zip is closed: it compiles from its own bytes
-alone, and loading it never fetches.
+`host function` rows either declares external provider artifacts under
+`host/<channel>/…` (the zip carries those commit bytes — opaque provider
+binaries: WASI 0.3 components, web-wasm core wasm, or a native library;
+never compiled guest output and never package JS glue), or declares the
+declaration-only
+`{ "kind": "rust", "abi": 1 }` row. A `rust` row has no artifact file,
+adds no file under `host/` or `host/rust/` (any file there is refused),
+and adds no provider bytes to `Spec`; the manifest bytes including the
+rust row still ride the zip and its digest. `rut pack`/`rut publish`/
+`rut install` keep the declaration, and `rut provider build`/`--check`
+skip it (a rust-only manifest provider build is a clean no-op; a mixed
+rust + `web-wasm` package builds/checks only the web-wasm row;
+`provider.lock.json` has no rust entries). Every dep sits one level down
+under `deps/<name>@<fp16>/` (including its own external provider files
+and rust declaration), where the dirname is the dep's **content
+identity**. A dep tree may itself carry `deps/` (the closure is embedded
+whole), so the zip is closed: it compiles from its own bytes alone, and
+loading it never fetches.
 
 ### The published manifest
 
@@ -55,9 +66,11 @@ registry `version` row — is rewritten to the one canonical spelling:
 
 The `url` and `version` descriptor fields and external `path` values
 drop — everything embeds — the row keys stay, and every comment outside
-the replaced descriptor blocks rides. The manifest's top-level
-`registry` origin is removed; the package's own release `version` field
-stays. A published source zip carries no registry reachability. The surgery is textual and comment-aware; the result is
+the replaced descriptor blocks rides. Provider rows (`host.providers`,
+including a `kind: "rust"` declaration) are never rewritten. The
+manifest's top-level `registry` origin is removed; the package's own
+release `version` field stays. A published source zip carries no
+registry reachability. The surgery is textual and comment-aware; the result is
 re-parsed and compared against the original, and any drift refuses at
 pack (`normalize the manifest's dep rows and re-pack`). A url row the
 walk *records as a miss* keeps its `url` spelling: the **driver's**
@@ -71,15 +84,18 @@ that pack over a depot seam without that gate (an embedder, a test).
 
 A dep dirname's `name@<fp16>` is the first 16 lowercase hex of sha256
 over that package's own **rewritten** manifest, its `src/**.rut`
-sources, and (when declared) its provider artifact file paths and bytes
-— each entry length-framed (path, then bytes) and sorted by path, so
-boundary ambiguity cannot change the hash. Provider bytes thereby change
-the package `Spec`/identity and the registry zip digest; pure-rut
-packages hash exactly as before. Same source ⇒ same dirname, so a repack
-of an unchanged group lands at the same directory, while two identities
-of one name coexist side by side (different versions of one package
-travel in one closure). `@` is not in the bare-name alphabet, so an
-identity can never collide with a package name.
+sources, and (when declared) its external provider artifact file paths
+and bytes — each entry length-framed (path, then bytes) and sorted by
+path, so boundary ambiguity cannot change the hash. External provider
+bytes thereby change the package `Spec`/identity and the registry zip
+digest; a `kind: "rust"` row has no file entry, so it contributes only
+through the manifest bytes (changing the rust row changes the manifest
+and `Spec`; adding one adds no artifact path). Pure-rut packages hash
+exactly as before. Same source ⇒ same dirname, so a repack of an
+unchanged group lands at the same directory, while two identities of one
+name coexist side by side (different versions of one package travel in
+one closure). `@` is not in the bare-name alphabet, so an identity can
+never collide with a package name.
 
 ### Deterministic
 
@@ -97,10 +113,13 @@ reader would refuse:
   zip root or `deps/<identity>/`);
 - **`.rut` code only under a `src/` shell** — a `.rut` entry outside one
   refuses (``rut code rides only under a `src/` shell``);
-- **declared provider artifacts live only under their channel dirs** —
-  `host/wasi/wasm32-wasip1/…`, `host/web-wasm/…`,
+- **declared external provider artifacts live only under their channel
+  dirs** — `host/wasi/wasm32-wasip3/…`, `host/web-wasm/…`,
   `host/native/<target-triple>/…` — and must match the manifest's
-  `host.providers` rows; missing/undeclared/extra files there refuse;
+  `host.providers` rows; missing/undeclared/extra files there refuse. A
+  `kind: "rust"` row has no artifact path/file; any file under
+  `host/rust/` is undeclared and refuses, and extra rust provider files
+  refuse;
 - **dep directories are identity-shaped** — `deps/<name>@<16 lowercase
   hex>/`;
 - **inert files ride only at a package root** — any file name is fine
@@ -124,6 +143,8 @@ module``).
 the source zip, enforces the placement grammar, verifies every embedded
 `deps/<identity>/` against the zip's own spelling, and stages every
 package as a **source pkg** — nothing is compiled at this door. The
+source zip and roundtrip keep both external artifact declarations and a
+`kind: "rust"` declaration (which needs no artifact file or bytes). The
 result is the program value (`rut_driver::Bundle`) the run chain mounts.
 A directory answers the same bytes through the packer:
 `Packer::builder(&fs, &depot).build().pack(dir)` yields `Packed`, and
@@ -154,6 +175,12 @@ at the ordinary refusal — `no `offer function` — nothing to run (declare one
 are for the embedder to bind ([host functions](host-fns.md)) — and a run
 never downloads:
 every url dep must already sit in the global dep store ([the rut CLI](cli.md)).
+`rut run` has no Rust host-provider registration door: a runnable program
+with demands whose package declares `{ "kind": "rust", "abi": 1 }` fails
+at native-engine boot with the missing-registration error naming the
+package, `Spec`, and row count — it must run from a Rust embedder
+registering `rust_provider`/`rust_provider_for` ([embedding](embedding.md)).
+Packing such a package still succeeds; the declaration rides the manifest.
 
 ## `rut pack`
 
@@ -216,8 +243,12 @@ scripts are gone from the tree; per-package releases publish through the
 registry and consumers use the manifest `registry` + `version`
 descriptors and the lock-v2 pins ([the package registry and
 consumption](registry.md)). The release workflow builds `rut` first,
-runs `rut provider build --check` for the package, and verifies native
-artifacts in the pinned builder container before publishing.
+runs `rut provider build --check` for the package (a rust declaration
+has no artifact to build/check; a mixed rust + `web-wasm` package checks
+only the web-wasm row), and verifies native artifacts in the pinned
+builder container before publishing. `provider.lock.json` has no rust
+entries; a rust row is declaration-only and the manifest bytes carrying
+it still ride the published zip and its digest.
 
 The laws:
 

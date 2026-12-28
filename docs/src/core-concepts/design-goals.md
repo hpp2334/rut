@@ -51,20 +51,22 @@ call/drive boundaries. See [memory](memory.md).
 
 **Two engines, the same guest artifact.** Native execution runs the
 emitted core wasm module under **wasmtime JIT** (Cranelift by default)
-with `wasmtime-wasi` preview1. Browser execution runs the same guest
-module plus the committed `rut_runtime.wasm` artifact under **wasmi**
-inside the one `rut-wasm` outer module. Both engines share one runtime
-glue contract, one ABI, one host layer, and one provider protocol. See
-[the execution engine](the-engine.md) and [the browser wasm
-engine](../reference/browser.md).
+with WASI 0.3 component hosts (`wasmtime-wasi` p3 + `wasmtime-wasi-http`
+p3). Browser execution runs the same guest module plus the committed
+`rut_runtime.wasm` artifact under **wasmi** inside the one `rut-wasm`
+outer module. Both engines share one runtime glue contract, one ABI, one
+host layer, and one provider protocol. See [the execution engine](the-engine.md)
+and [the browser wasm engine](../reference/browser.md).
 
 **Embeddable by contract.** Host rows are declared in rut source and
-implemented by manifest-declared, package-local **provider artifacts**
-(a `wasi` core module, a `native` library, or a browser `web-wasm`
-module) loaded through fixed ABI v1 symbols under host policy. Every
-crossing is type-checked against reified shapes; providers bind to the
-exact package `Spec`, and the host owns time, I/O, budgets, and policies.
-See [the host boundary](host-boundary.md).
+implemented by manifest-declared, package-local **provider artifacts** —
+ideally a portable `wasi` WASI 0.3 component implementing the fixed
+`rut:provider@1.0.0` WIT contract, or a trusted `native` library / browser
+`web-wasm` core module on the shared core ABI v1 — loaded under host
+policy; an in-process `rust` declaration is the trusted-host exception.
+Every crossing is type-checked against reified shapes; providers bind to
+the exact package `Spec`, and the host owns time, I/O, budgets, and
+policies. See [the host boundary](host-boundary.md).
 
 ## Why not JavaScript
 
@@ -129,10 +131,15 @@ source ──► lexer/parser ──► typecheck ──► typed IR ──► a
 ```
 
 - **One guest task per engine, single-threaded guest.** A rut program
-  runs on one guest execution with one shared linear memory and one
-  funcref table; providers run in their own isolated Stores/Memories.
-  Native provider workers run on host threads and deliver results
-  through host futures.
+  runs as one guest task on one engine-owned thread with one shared
+  linear memory, one funcref table, and one runtime stack; futures and
+  tasks are cooperative interleaving on that thread, never parallel
+  execution. The language and guest-wasm contract expose no threads,
+  atomics, shared memory, or parallel-loop surface. Providers run in
+  their own isolated Stores/Memories; native provider workers, the WASI
+  component adapter's host worker, browser callbacks, and embedder Rust
+  may run on host threads (not rut language threads) and deliver results
+  through host futures — guest cells are never shared.
 - **The host owns time.** The engine has a virtual clock fed by the
   host (`set_now`; browser `Date.now` epoch); timers order by
   `(deadline, sequence)` and `sleep(0)` normalizes to `sleep(1)`. A
@@ -150,10 +157,11 @@ source ──► lexer/parser ──► typecheck ──► typed IR ──► a
   (`OutOfFuel`, `OutOfMemory`, shadow-stack overflow, host/wasm traps)
   unwind to the host and skip guest `[disposal]` on reset.
 - **Provider isolation.** Every provider instance runs outside the
-  guest Store: `wasi`/`web-wasm` core modules in their own Store with
-  bounded memory, `native` libraries through fixed C exports. Host
-  state (opaque table, result tokens, host futures, policy) lives in
-  `rut-host`.
+  guest Store: `wasi` 0.3 components in their own Store/component
+  instance (driven by a host worker thread; no raw provider memory
+  exported), `web-wasm` core modules in their own Store with bounded
+  memory, `native` libraries through fixed C exports. Host state (opaque
+  table, result tokens, host futures, policy) lives in `rut-host`.
 
 ## What this buys you
 

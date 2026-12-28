@@ -17,12 +17,22 @@ The packages split in two:
   directory (`rut.jsonc` naming itself + `src/`) that a module
   declares in its manifest `deps` ([project
   structure](project-structure.md)). A package that declares `host
-  function` rows declares its implementations as **package-local
-  provider artifacts** in `host.providers` (committed under
-  `rut/host/<channel>/…`) and carries the provider source crate beside
-  it (`pkgs/<name>/host/`; any other package directory uses
-  `<dir>/provider/`): a `rut-provider` crate built by `rut provider
-  build` against fixed ABI v1 ([providers](providers.md)). A pure-rut
+  function` rows either declares **package-local provider artifacts**
+  in `host.providers` (committed under `rut/host/<channel>/…`, with a
+  `rut-provider` source crate beside it — `pkgs/<name>/host/`, or
+  `<dir>/provider/` for other package directories — built by `rut
+  provider build`: a portable WASI 0.3 component implementing
+  `rut:provider@1.0.0` for `wasi`, or the core ABI v1 lane for
+  `native`/`web-wasm`, [providers](providers.md)), or
+  declares the exact in-process Rust row `{ "kind": "rust", "abi": 1 }`
+  whose implementation is supplied by the embedding Rust binary through
+  `rut_host::rust::RustProvider` ([host functions](host-fns.md),
+  [embedding](embedding.md)). A `rust` row is declaration-only: no file
+  under `host/`, no artifact bytes in the zip/`Spec` (its manifest bytes
+  still enter `Spec` and the zip digest), no `provider.lock` entry, and
+  no provider crate shipped in the package zip; `rut provider build`/
+  `--check` skip rust rows (rust-only clean no-op; mixed rust +
+  `web-wasm` builds/checks only the web-wasm row). A pure-rut
   package declares no row and carries no crate — it is source, mounted
   the way every source package is: through a manifest row and the walk.
   Each one is replaceable wholesale; nothing in the engine knows their
@@ -39,26 +49,37 @@ The packages split in two:
   ```
 
   There is no package-crate `ZIP`/`pkg()` door and no static host
-  injection: a package is source + (when it has host rows) its declared
-  provider artifacts. The run chain composes the manifest and compiles
-  it; the engine selects and binds the provider artifacts by exact
-  `Spec` under `ProviderPolicy`.
+  injection: a package is source + (when it has external host rows) its
+  declared provider artifacts, or source + a `kind: "rust"` manifest
+  declaration. The run chain composes the manifest and compiles it; the
+  engine selects and binds external provider artifacts by exact `Spec`
+  under `ProviderPolicy`, while native wasmtime joins explicit
+  `rust_provider`/`rust_provider_for` registrations to `kind: "rust"`
+  declarations for the exact `Spec` (the browser ignores rust
+  declarations and uses a declared `web-wasm` row).
 
   | package | provider artifacts | bodies |
   |---|---|---|
-  | `ink` | `wasi` + `web-wasm` | logger rows (`create_logger`/`logger_log`) over stdio / browser console |
-  | `http` | `native` + `web-wasm` | the `net/` + `stream/` rows over reqwest / browser fetch |
+  | `ink` | `wasi` (WASI 0.3 component) + `web-wasm` | logger rows (`create_logger`/`logger_log`) over `wasi:cli` stdio / browser console |
+  | `http` | `wasi` (WASI 0.3 component) + `web-wasm` | the `net/` + `stream/` rows over `wasi:http` outgoing handler / browser fetch |
   | `flow`, `json`, `sse` | none — pure rut | — |
 
   `pkgs/` holds production packages only; a test-only package is a
   fixture under `crates/<crate>/tests/data/` (or the shared
   `crates/rut-testkit/tests/data/provider-fixtures/<pkg>/` seam with its
-  provider crate).
+  provider crate — the `rust-host` fixture is a `kind: "rust"` package
+  with a Rust provider crate beside it and no artifact file). The
+  in-tree `examples/rust-embed-host` example shows a Rust binary wrapping
+  a local `rust_host` package whose manifest declares `{ "kind": "rust",
+  "abi": 1 }`.
 
 Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
 package**: an ordinary package whose `host function` rows a package-local
 provider artifact implements through manifest `host.providers`
-([providers](providers.md), [embedding and native modules](embedding.md)).
+([providers](providers.md)) or the embedding Rust binary implements
+in-process through `{ "kind": "rust", "abi": 1 }` and
+`rut_host::rust::RustProvider` ([embedding and native
+modules](embedding.md), [host functions](host-fns.md)).
 
 ## builtin — the primitive set and its source
 
@@ -210,8 +231,9 @@ The family is f64-only: the width falls out of the float members
 Every package below is an ordinary source package — every module
 compiles into the one program ([the compiler pipeline](compiler.md)). A package may carry
 `host function` rows beside its structs: the rows are part of the package's
-own module tree, and the package's declared provider artifacts implement
-them ([providers](providers.md), [host functions](host-fns.md)).
+own module tree, and the package's declared provider artifacts (or an
+in-process `kind: "rust"` declaration) implement them
+([providers](providers.md), [host functions](host-fns.md)).
 
 | package | surface |
 |---|---|
@@ -266,12 +288,13 @@ method — construction is a method call.
 | `warn(msg)` | 2 |
 | `error(msg)` | 3 |
 
-Embedder side: nothing to code — `ink` declares its `wasi` (stdio) and
-`web-wasm` (console) provider artifacts in its manifest; the native
-engine's `ProviderPolicy::new()` grants the declared WASI stdio/proc
-capabilities, and output lines arrive through
-`HostEngine::take_output_lines` (the browser's console capability appends
-to `RunResult.lines`). See [providers](providers.md).
+Embedder side: nothing to code — `ink` declares its `wasi` 0.3
+component (`wasi:cli`/`wasi:clocks`/`wasi:random`) and `web-wasm`
+(console) provider artifacts in its manifest; the native engine's
+`ProviderPolicy::new()` grants the catalog v2 `wasi:cli` capability by
+default, and output lines arrive through `HostEngine::take_output_lines`
+(the browser's console capability appends to `RunResult.lines`). See
+[providers](providers.md).
 
 ### `[T]` — the builtin sequence
 
@@ -540,9 +563,12 @@ out=count: 1 2 3 joined=rutruns
   `body()` drains the remaining wire in one future; `byte_stream()`
   mints the reader and `next()` walks it one chunk per await; a
   mid-read wire death is data — the sticky
-  `read_error()`/`error()` goes non-nil and stays. The reqwest
-  lane is native-only; the browser rides `fetch` and any embedder can
-  bind its own transport ([embedding](embedding.md)).
+  `read_error()`/`error()` goes non-nil and stays. The portable native
+  lane is a WASI 0.3 component over `wasi:http` (its outgoing handler,
+  driven by the host's `wasmtime-wasi-http` p3 host worker); the browser
+  rides `browser:fetch`; no per-host native `http` artifact is shipped,
+  and any embedder can bind its own transport
+  ([embedding](embedding.md)).
 
   **Body xor stream — the one-shot law.** Each response's body is
   taken by exactly one lane: `await resp.body()` (the drain) or
@@ -638,10 +664,19 @@ out=count: 1 2 3 joined=rutruns
   ([the rut CLI](cli.md)).
 - The packages over host rows (`ink`, `http`) carry their rows in
   their own module trees and their implementations in manifest-declared
-  provider artifacts (`wasi`/`native`/`web-wasm`, committed under
-  `rut/host/<channel>/…`). Mounting the source zip (through a manifest
-  row or `mount_package`) brings the artifacts too; the engine selects
-  and binds them under `ProviderPolicy` ([providers](providers.md)).
+  external provider artifacts (`wasi` 0.3 component / `native` /
+  `web-wasm`, committed under `rut/host/<channel>/…`); a package may
+  instead declare the exact
+  in-process Rust row `{ "kind": "rust", "abi": 1 }`, whose rows the
+  embedding Rust supplies as `rut_host::rust::RustProvider` with no
+  artifact file. Mounting the source zip (through a manifest row or
+  `mount_package`) brings external artifacts too; the engine selects
+  and binds them under `ProviderPolicy`, while native wasmtime joins
+  explicit Rust registrations against the rust declarations. The
+  browser ignores rust declarations and selects a declared `web-wasm`
+  row; a package demanding rows covered only by rust fails browser boot
+  loudly missing a `web-wasm` provider ([providers](providers.md),
+  [host functions](host-fns.md), [embedding](embedding.md)).
   `flow` and `json` are pure rut with no plain deps; `sse` is pure rut
   over its `http` dep (its delay uses `builtin`'s `sleep`) — no
   artifacts and no crate: they are source, mounted through a manifest

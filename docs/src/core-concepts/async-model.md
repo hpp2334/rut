@@ -170,16 +170,21 @@ package's source spells the row:
 export host async function http_stream_next(s: opaque) -> ?bytes;
 ```
 
-and the package manifest declares provider artifacts (`wasi`, `native`,
-`web-wasm`) that implement it. The provider SDK declares one async row
-per spelling (`async_row!(module = "stream/index.rut", http_stream_next:
-(opaque) -> bytes)`); the host layer (`ProviderDriver`) invokes it via
-ABI v1, performs an **eager first poll at mint** (ready result blocks
-settle immediately; pending becomes a host-future record with an
-explicit wake source), and delivers terminal records into the runtime
-through the settle call above. Cancelling the rut future calls the
-host-future cancel hook, which reaches the provider's `cancel_async`
-barrier.
+and the package manifest declares provider artifacts (`wasi` 0.3
+component, `native`, `web-wasm`) that implement it. The provider SDK
+declares one async row per spelling (`async_row!(module =
+"stream/index.rut", http_stream_next: (opaque) -> bytes)`) — an `async
+fn` handler on the `wasm32-wasip3` component lane, or the `AsyncPoll<T>`
+state machine on the core lanes. The host layer (`ProviderDriver`)
+invokes it via core ABI v1 or the component WIT `call-async`, performs
+an **eager first poll at mint** (ready outcomes/result blocks settle
+immediately; pending becomes a host-future record with an explicit wake
+source — native vtable, browser fetch wake, Rust wake, or
+`WakeSource::WasiComponent` from the component host worker), and
+delivers terminal records into the runtime through the settle call
+above. Cancelling the rut future calls the host-future cancel hook,
+which reaches the provider's `cancel_async` barrier or component WIT
+`cancel(token)`.
 
 The row is **one** ordinary host row answering `Future<T>` (the demand
 carries `is_async: true` and the answer-only inner `T` shape) — async

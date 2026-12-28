@@ -1,7 +1,8 @@
 {
   // http/ — the http package's rut face: the async-only client, builder
   // and response structs over the pkg's own `net`/`stream` host rows,
-  // implemented by the package-local native/web-wasm provider artifacts.
+  // implemented by the package-local WASI 0.3 component and web-wasm
+  // provider artifacts.
   // Publishes SOURCE (the source zip is the only package artifact):
   // every consumer compiles this pkg's rut as part of its own closure,
   // so the call sites bind from the source at the consumer's compile.
@@ -9,8 +10,9 @@
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-        "artifact": "host/native/x86_64-unknown-linux-gnu/libhttp_provider.so", "abi": 1 },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/http.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random", "wasi:http"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/http.web.wasm", "abi": 1,
         "imports": ["browser:fetch"] }

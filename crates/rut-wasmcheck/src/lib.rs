@@ -10,8 +10,8 @@
 //! re-implements wasm parsing.
 
 use rut_abi::capabilities::{
-    Capability, BROWSER_CONSOLE_IMPORTS, BROWSER_CONSOLE_MODULE, BROWSER_FETCH_IMPORTS,
-    BROWSER_FETCH_MODULE, WASI_PREVIEW1_MODULE,
+    capability_for_wasi_import, Capability, BROWSER_CONSOLE_IMPORTS, BROWSER_CONSOLE_MODULE,
+    BROWSER_FETCH_IMPORTS, BROWSER_FETCH_MODULE,
 };
 use rut_abi::features::ALLOWED_FEATURES;
 use rut_abi::layout::{
@@ -110,8 +110,8 @@ impl GuestExpectations {
     }
 }
 
-/// Provider wasm expectations: capabilities declared by the manifest and
-/// granted by policy (catalog v1 names).
+/// Core-wasm provider expectations (`web-wasm` only): browser capabilities
+/// declared by the manifest and granted by policy.
 #[derive(Clone, Debug, Default)]
 pub struct ProviderExpectations {
     pub allowed: Vec<Capability>,
@@ -123,6 +123,42 @@ impl ProviderExpectations {
             allowed: allowed.to_vec(),
         }
     }
+}
+
+/// Component provider expectations: the manifest-declared WASI capability
+/// packages (`declared`) and the capabilities granted by policy for the exact
+/// `(package, Spec)` (`granted`). `from_declared` covers build-time validation
+/// where policy grants do not exist yet.
+#[derive(Clone, Debug, Default)]
+pub struct WasiP3ProviderExpectations {
+    pub declared: Vec<Capability>,
+    pub granted: Vec<Capability>,
+}
+
+impl WasiP3ProviderExpectations {
+    pub fn new(declared: &[Capability], granted: &[Capability]) -> Self {
+        WasiP3ProviderExpectations {
+            declared: declared.to_vec(),
+            granted: granted.to_vec(),
+        }
+    }
+
+    pub fn from_declared(declared: &[Capability]) -> Self {
+        WasiP3ProviderExpectations {
+            declared: declared.to_vec(),
+            granted: declared.to_vec(),
+        }
+    }
+}
+
+/// Validation report for a WASI 0.3 component provider: the imported WASI
+/// package names (`wasi:cli`, `wasi:http`, …), every raw import name and
+/// every root export name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ComponentProviderReport {
+    pub imported_wasi_packages: Vec<String>,
+    pub imports: Vec<String>,
+    pub exports: Vec<String>,
 }
 
 /// A memory/table/global/function summary parsed from a module.
@@ -1088,10 +1124,12 @@ fn check_table_fill_bounds(bytes: &[u8], table_size: u32) -> Result<()> {
     Ok(())
 }
 
-/// Validate a wasm provider module: feature allowlist, no start, required
-/// exports with exact wasm signatures, required exported `memory` with a
-/// maximum <=32768 pages, and imports limited to `rut:provider_api.wake`
-/// plus declared/granted catalog capability imports.
+/// Validate a `web-wasm` core provider module: feature allowlist, no start,
+/// required exports with exact wasm signatures, required exported `memory`
+/// with a maximum <=32768 pages, and imports limited to
+/// `rut:provider_api.wake` plus declared/granted browser capability imports.
+/// WASI providers are WASI 0.3 components and validate through
+/// [`validate_component_provider`].
 pub fn validate_provider_wasm(bytes: &[u8], exp: &ProviderExpectations) -> Result<Report> {
     let p = parse_module(bytes)?;
     check_no_start(&p, "provider")?;
@@ -1234,20 +1272,6 @@ pub fn validate_provider_wasm(bytes: &[u8], exp: &ProviderExpectations) -> Resul
 }
 
 fn capability_for_import(module: &str, name: &str) -> Option<Capability> {
-    if module == WASI_PREVIEW1_MODULE {
-        for cap in [
-            Capability::WasiStdio,
-            Capability::WasiProc,
-            Capability::WasiClocks,
-            Capability::WasiRandom,
-            Capability::WasiFs,
-        ] {
-            if rut_abi::capabilities::is_allowed_wasi_symbol(cap, name) {
-                return Some(cap);
-            }
-        }
-        return None;
-    }
     if module == rut_abi::capabilities::BROWSER_CONSOLE_IMPORT_MODULE
         && BROWSER_CONSOLE_IMPORTS.iter().any(|(_, n, _)| *n == name)
     {
@@ -1271,47 +1295,431 @@ fn catalog_import_sig(cap: Capability, name: &str) -> Option<Sig> {
             .iter()
             .find(|(_, n, _)| *n == name)
             .map(|(_, _, s)| *s),
-        _ => wasi_preview1_sig(name),
+        _ => None,
     }
 }
 
-/// Pinned WASI preview1 core signatures used by the validator.
-fn wasi_preview1_sig(name: &str) -> Option<Sig> {
-    const I32: Val = Val::I32;
-    const I64: Val = Val::I64;
-    let sig = |params: &'static [Val], ret: Option<Val>| Sig::new(params, ret);
-    Some(match name {
-        "fd_read" => sig(&[I32, I32, I32, I32], Some(I32)),
-        "fd_write" => sig(&[I32, I32, I32, I32], Some(I32)),
-        "fd_close" => sig(&[I32], Some(I32)),
-        "fd_fdstat_get" => sig(&[I32, I32], Some(I32)),
-        "fd_fdstat_set_flags" => sig(&[I32, I32], Some(I32)),
-        "fd_seek" => sig(&[I32, I64, I32, I32], Some(I32)),
-        "fd_tell" => sig(&[I32, I32], Some(I32)),
-        "proc_exit" => sig(&[I32], None),
-        "args_get" => sig(&[I32, I32], Some(I32)),
-        "args_sizes_get" => sig(&[I32, I32], Some(I32)),
-        "environ_get" => sig(&[I32, I32], Some(I32)),
-        "environ_sizes_get" => sig(&[I32, I32], Some(I32)),
-        "clock_res_get" => sig(&[I32, I32], Some(I32)),
-        "clock_time_get" => sig(&[I32, I64, I32], Some(I32)),
-        "poll_oneoff" => sig(&[I32, I32, I32, I32], Some(I32)),
-        "random_get" => sig(&[I32, I32], Some(I32)),
-        "fd_prestat_get" => sig(&[I32, I32], Some(I32)),
-        "fd_prestat_dir_name" => sig(&[I32, I32, I32], Some(I32)),
-        "fd_fdstat_set_rights" => sig(&[I32, I64, I64], Some(I32)),
-        "path_open" => sig(&[I32, I32, I32, I32, I32, I64, I64, I32, I32], Some(I32)),
-        "path_filestat_get" => sig(&[I32, I32, I32, I32, I32], Some(I32)),
-        "path_create_directory" => sig(&[I32, I32, I32], Some(I32)),
-        "path_unlink_file" => sig(&[I32, I32, I32], Some(I32)),
-        "path_rename" => sig(&[I32, I32, I32, I32, I32, I32], Some(I32)),
-        "fd_readdir" => sig(&[I32, I32, I32, I64, I32], Some(I32)),
-        "fd_filestat_get" => sig(&[I32, I32], Some(I32)),
-        "fd_datasync" => sig(&[I32], Some(I32)),
-        "fd_sync" => sig(&[I32], Some(I32)),
-        "fd_advise" => sig(&[I32, I64, I64, I32], Some(I32)),
-        "fd_allocate" => sig(&[I32, I64, I64], Some(I32)),
-        _ => return None,
+// ---- WASI 0.3 component provider validator ----
+
+fn component_provider_features() -> wasmparser_component::WasmFeatures {
+    use wasmparser_component::WasmFeatures;
+    let mut f = WasmFeatures::empty();
+    f.insert(
+        WasmFeatures::MUTABLE_GLOBAL
+            | WasmFeatures::SIGN_EXTENSION
+            | WasmFeatures::MULTI_VALUE
+            | WasmFeatures::BULK_MEMORY
+            | WasmFeatures::FLOATS
+            | WasmFeatures::COMPONENT_MODEL
+            | WasmFeatures::CM_ASYNC
+            | WasmFeatures::REFERENCE_TYPES,
+    );
+    // GC / SIMD / threads / memory64 / exceptions / multi-memory stay off.
+    f
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ProviderTy {
+    U8,
+    U32,
+    U64,
+    String,
+    List(Box<ProviderTy>),
+    Record(Vec<(String, ProviderTy)>),
+    Result {
+        ok: Option<Box<ProviderTy>>,
+        err: Option<Box<ProviderTy>>,
+    },
+    Other(&'static str),
+}
+
+fn resolve_provider_defined(
+    tref: wasmparser_component::types::TypesRef<'_>,
+    id: wasmparser_component::component_types::ComponentDefinedTypeId,
+) -> Result<ProviderTy> {
+    use wasmparser_component::component_types::ComponentDefinedType;
+    let def = tref
+        .get(id)
+        .ok_or_else(|| ValidationError("component provider: unresolved defined type".into()))?;
+    match def {
+        ComponentDefinedType::Primitive(p) => resolve_primitive(*p),
+        ComponentDefinedType::List { element, .. } => Ok(ProviderTy::List(Box::new(
+            resolve_provider_val_ty(tref, *element)?,
+        ))),
+        ComponentDefinedType::Record(record) => {
+            let mut fields = Vec::with_capacity(record.fields.len());
+            for (name, ty) in &record.fields {
+                fields.push((
+                    name.as_str().to_string(),
+                    resolve_provider_val_ty(tref, *ty)?,
+                ));
+            }
+            Ok(ProviderTy::Record(fields))
+        }
+        ComponentDefinedType::Result { ok, err, .. } => Ok(ProviderTy::Result {
+            ok: match ok {
+                Some(t) => Some(Box::new(resolve_provider_val_ty(tref, *t)?)),
+                None => None,
+            },
+            err: match err {
+                Some(t) => Some(Box::new(resolve_provider_val_ty(tref, *t)?)),
+                None => None,
+            },
+        }),
+        _ => Ok(ProviderTy::Other("defined type")),
+    }
+}
+
+fn resolve_primitive(p: wasmparser_component::PrimitiveValType) -> Result<ProviderTy> {
+    use wasmparser_component::PrimitiveValType;
+    match p {
+        PrimitiveValType::U8 => Ok(ProviderTy::U8),
+        PrimitiveValType::U32 => Ok(ProviderTy::U32),
+        PrimitiveValType::U64 => Ok(ProviderTy::U64),
+        PrimitiveValType::String => Ok(ProviderTy::String),
+        _ => Ok(ProviderTy::Other("primitive")),
+    }
+}
+
+fn resolve_provider_val_ty(
+    tref: wasmparser_component::types::TypesRef<'_>,
+    ty: wasmparser_component::component_types::ComponentValType,
+) -> Result<ProviderTy> {
+    use wasmparser_component::component_types::ComponentValType;
+    match ty {
+        ComponentValType::Primitive(p) => resolve_primitive(p),
+        ComponentValType::Type(id) => resolve_provider_defined(tref, id),
+    }
+}
+
+fn expect_list_u8() -> ProviderTy {
+    ProviderTy::List(Box::new(ProviderTy::U8))
+}
+
+fn expect_outcome() -> ProviderTy {
+    ProviderTy::Record(vec![
+        ("status".into(), ProviderTy::U8),
+        ("refs".into(), ProviderTy::List(Box::new(ProviderTy::U32))),
+        ("payload".into(), expect_list_u8()),
+    ])
+}
+
+fn expect_result_list_u8_string() -> ProviderTy {
+    ProviderTy::Result {
+        ok: Some(Box::new(expect_list_u8())),
+        err: Some(Box::new(ProviderTy::String)),
+    }
+}
+
+fn expect_result_unit_string() -> ProviderTy {
+    ProviderTy::Result {
+        ok: None,
+        err: Some(Box::new(ProviderTy::String)),
+    }
+}
+
+fn check_provider_func(
+    tref: wasmparser_component::types::TypesRef<'_>,
+    instance: &wasmparser_component::component_types::ComponentInstanceType,
+    name: &str,
+    want_async: bool,
+    want_params: &[(&str, ProviderTy)],
+    want_result: ProviderTy,
+) -> Result<()> {
+    use wasmparser_component::component_types::ComponentEntityType;
+    let item = instance
+        .exports
+        .get(name)
+        .ok_or_else(|| ValidationError(format!("component provider: missing export '{name}'")))?;
+    let ComponentEntityType::Func(func_id) = item.ty else {
+        return err(format!(
+            "component provider: rut:provider/api export '{name}' is not a function"
+        ));
+    };
+    let func = tref.get(func_id).ok_or_else(|| {
+        ValidationError(format!("component provider: unresolved function '{name}'"))
+    })?;
+    if func.async_ != want_async {
+        return err(format!(
+            "component provider: rut:provider/api export '{name}' async={} (want {want_async})",
+            func.async_
+        ));
+    }
+    if func.params.len() != want_params.len() {
+        return err(format!(
+            "component provider: rut:provider/api export '{name}' has {} parameter(s) (want {})",
+            func.params.len(),
+            want_params.len()
+        ));
+    }
+    for ((actual_name, actual_ty), (want_name, want_ty)) in
+        func.params.iter().zip(want_params.iter())
+    {
+        if actual_name.as_str() != *want_name {
+            return err(format!(
+                "component provider: rut:provider/api export '{name}' parameter '{}' (want '{want_name}')",
+                actual_name.as_str()
+            ));
+        }
+        let actual = resolve_provider_val_ty(tref, *actual_ty)?;
+        if actual != *want_ty {
+            return err(format!(
+                "component provider: rut:provider/api export '{name}' parameter '{want_name}' type mismatch: found {actual:?}, want {want_ty:?}"
+            ));
+        }
+    }
+    let actual_result = match &func.result {
+        Some(ty) => resolve_provider_val_ty(tref, *ty)?,
+        None => {
+            return err(format!(
+                "component provider: rut:provider/api export '{name}' has no result (want {want_result:?})"
+            ))
+        }
+    };
+    if actual_result != want_result {
+        return err(format!(
+            "component provider: rut:provider/api export '{name}' result type mismatch: found {actual_result:?}, want {want_result:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_provider_api_instance(
+    tref: wasmparser_component::types::TypesRef<'_>,
+    instance: &wasmparser_component::component_types::ComponentInstanceType,
+) -> Result<()> {
+    use rut_abi::provider::{
+        RUT_PROVIDER_CALL, RUT_PROVIDER_CALL_ASYNC, RUT_PROVIDER_CANCEL, RUT_PROVIDER_DESCRIBE,
+        RUT_PROVIDER_OPAQUE_DROP, RUT_PROVIDER_OUTCOME,
+    };
+    use wasmparser_component::component_types::{ComponentAnyTypeId, ComponentEntityType};
+
+    const EXPECTED: &[&str] = &[
+        RUT_PROVIDER_OUTCOME,
+        RUT_PROVIDER_DESCRIBE,
+        RUT_PROVIDER_CALL,
+        RUT_PROVIDER_CALL_ASYNC,
+        RUT_PROVIDER_CANCEL,
+        RUT_PROVIDER_OPAQUE_DROP,
+    ];
+    for key in instance.exports.keys() {
+        if !EXPECTED.contains(&key.as_str()) {
+            return err(format!(
+                "component provider: rut:provider/api has unexpected export '{key}'"
+            ));
+        }
+    }
+    for key in EXPECTED {
+        if !instance.exports.contains_key(*key) {
+            return err(format!(
+                "component provider: rut:provider/api is missing export '{key}'"
+            ));
+        }
+    }
+    let outcome_item = instance
+        .exports
+        .get(RUT_PROVIDER_OUTCOME)
+        .expect("checked present above");
+    let outcome_ty = match outcome_item.ty {
+        ComponentEntityType::Type {
+            created: ComponentAnyTypeId::Defined(id),
+            ..
+        } => resolve_provider_defined(tref, id)?,
+        _ => {
+            return err(
+                "component provider: rut:provider/api export 'outcome' is not a defined type",
+            )
+        }
+    };
+    if outcome_ty != expect_outcome() {
+        return err(format!(
+            "component provider: rut:provider/api record 'outcome' mismatch: found {outcome_ty:?}"
+        ));
+    }
+
+    check_provider_func(
+        tref,
+        instance,
+        RUT_PROVIDER_DESCRIBE,
+        false,
+        &[],
+        expect_result_list_u8_string(),
+    )?;
+    check_provider_func(
+        tref,
+        instance,
+        RUT_PROVIDER_CALL,
+        false,
+        &[("row-hash", ProviderTy::U64), ("args", expect_list_u8())],
+        expect_outcome(),
+    )?;
+    check_provider_func(
+        tref,
+        instance,
+        RUT_PROVIDER_CALL_ASYNC,
+        true,
+        &[
+            ("token", ProviderTy::U32),
+            ("row-hash", ProviderTy::U64),
+            ("args", expect_list_u8()),
+        ],
+        expect_outcome(),
+    )?;
+    check_provider_func(
+        tref,
+        instance,
+        RUT_PROVIDER_CANCEL,
+        false,
+        &[("token", ProviderTy::U32)],
+        expect_result_unit_string(),
+    )?;
+    check_provider_func(
+        tref,
+        instance,
+        RUT_PROVIDER_OPAQUE_DROP,
+        false,
+        &[("local", ProviderTy::U32)],
+        expect_result_unit_string(),
+    )?;
+    Ok(())
+}
+
+/// Validate a WASI 0.3 component provider artifact (`kind: "wasi"`, target
+/// `wasm32-wasip3`): component-model validation with async enabled and
+/// GC/SIMD/threads/memory64 refused, declared+granted WASI package imports
+/// only, and the exact exported `rut:provider/api` interface with its
+/// `outcome` record and five functions.
+pub fn validate_component_provider(
+    bytes: &[u8],
+    wrld: &WasiP3ProviderExpectations,
+) -> Result<ComponentProviderReport> {
+    if !wasmparser_component::Parser::is_component(bytes) {
+        return err(
+            "component provider: artifact is not a WASI 0.3 component (core module refused)",
+        );
+    }
+    let mut validator =
+        wasmparser_component::Validator::new_with_features(component_provider_features());
+    let types = validator
+        .validate_all(bytes)
+        .map_err(|e| ValidationError(format!("component provider: validation failed: {e}")))?;
+
+    let mut imports: Vec<(String, wasmparser_component::ComponentTypeRef)> = Vec::new();
+    let mut exports: Vec<(String, wasmparser_component::ComponentExternalKind)> = Vec::new();
+    // `parse_all` recursively descends into nested component/module payloads;
+    // only the top-level component's own import/export sections are the
+    // provider contract (nested wit-bindgen shims carry their own synthetic
+    // imports/exports).
+    let mut nesting = 0usize;
+    for payload in wasmparser_component::Parser::new(0).parse_all(bytes) {
+        let payload = payload
+            .map_err(|e| ValidationError(format!("component provider: parse error: {e}")))?;
+        match payload {
+            wasmparser_component::Payload::ModuleSection { .. }
+            | wasmparser_component::Payload::ComponentSection { .. } => {
+                nesting += 1;
+            }
+            wasmparser_component::Payload::End(_) => {
+                nesting = nesting.saturating_sub(1);
+            }
+            wasmparser_component::Payload::ComponentImportSection(sec) if nesting == 0 => {
+                for imp in sec {
+                    let imp = imp.map_err(|e| {
+                        ValidationError(format!("component provider: import section: {e}"))
+                    })?;
+                    imports.push((imp.name.full_name().into_owned(), imp.ty));
+                }
+            }
+            wasmparser_component::Payload::ComponentExportSection(sec) if nesting == 0 => {
+                for exp in sec {
+                    let exp = exp.map_err(|e| {
+                        ValidationError(format!("component provider: export section: {e}"))
+                    })?;
+                    exports.push((exp.name.full_name().into_owned(), exp.kind));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut imported_wasi_packages: Vec<String> = Vec::new();
+    let mut import_names = Vec::new();
+    for (name, ty) in &imports {
+        if !matches!(ty, wasmparser_component::ComponentTypeRef::Instance(_)) {
+            return err(format!(
+                "component provider: import '{name}' is not a WASI interface instance"
+            ));
+        }
+        let Some(cap) = capability_for_wasi_import(name) else {
+            return err(format!(
+                "component provider: undeclared/unknown import '{name}' (WASI 0.3 package capability only)"
+            ));
+        };
+        if !wrld.declared.contains(&cap) {
+            return err(format!(
+                "component provider: import '{name}' uses undeclared capability '{}'",
+                cap.name()
+            ));
+        }
+        if !wrld.granted.contains(&cap) {
+            return err(format!(
+                "component provider: import '{name}' uses ungranted capability '{}'",
+                cap.name()
+            ));
+        }
+        let pkg = rut_abi::capabilities::wasi_package_of_import(name)
+            .expect("capability_for_wasi_import implies a wasi package")
+            .to_string();
+        if !imported_wasi_packages.contains(&pkg) {
+            imported_wasi_packages.push(pkg);
+        }
+        import_names.push(name.clone());
+    }
+
+    let api_exports: Vec<&(String, wasmparser_component::ComponentExternalKind)> = exports
+        .iter()
+        .filter(|(name, _)| rut_abi::provider::is_rut_provider_api_export(name))
+        .collect();
+    if api_exports.is_empty() {
+        return err("component provider: missing exported rut:provider/api interface");
+    }
+    if api_exports.len() > 1 {
+        return err("component provider: duplicate exported rut:provider/api interface");
+    }
+    for (name, _) in &exports {
+        if !rut_abi::provider::is_rut_provider_api_export(name) {
+            return err(format!(
+                "component provider: unexpected root export '{name}' (only rut:provider/api is allowed)"
+            ));
+        }
+    }
+    let (export_name, export_kind) = api_exports[0];
+    if *export_kind != wasmparser_component::ComponentExternalKind::Instance {
+        return err(format!(
+            "component provider: export '{export_name}' is not an interface instance"
+        ));
+    }
+    let tref = types.as_ref();
+    let item = tref.component_item_for_export(export_name).ok_or_else(|| {
+        ValidationError(format!(
+            "component provider: export '{export_name}' has no type"
+        ))
+    })?;
+    let wasmparser_component::component_types::ComponentEntityType::Instance(instance_id) = item.ty
+    else {
+        return err(format!(
+            "component provider: export '{export_name}' is not a component instance"
+        ));
+    };
+    let instance = tref.get(instance_id).ok_or_else(|| {
+        ValidationError("component provider: unresolved interface instance type".into())
+    })?;
+    check_provider_api_instance(tref, instance)?;
+
+    Ok(ComponentProviderReport {
+        imported_wasi_packages,
+        imports: import_names,
+        exports: exports.into_iter().map(|(name, _)| name).collect(),
     })
 }
 
@@ -1350,7 +1758,6 @@ pub fn validate_native_result_block_header(bytes: &[u8], ptr: usize) -> Result<R
 
 // Keep the catalog module constants referenced so a catalog mismatch is a
 // compile-time/table drift here too.
-pub const CATALOG_WASI_MODULE: &str = WASI_PREVIEW1_MODULE;
 pub const CATALOG_CONSOLE_MODULE: &str = BROWSER_CONSOLE_MODULE;
 pub const CATALOG_FETCH_MODULE: &str = BROWSER_FETCH_MODULE;
 pub const MAX_PROVIDER_MEMORY_PAGES: u64 = MAX_MEMORY_PAGES as u64;

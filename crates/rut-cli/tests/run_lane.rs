@@ -530,6 +530,62 @@ offer function main() -> nil {
     );
 }
 
+#[test]
+fn run_of_a_rust_declared_package_fails_boot_naming_the_rust_provider_registration() {
+    let home = rut_testkit::Scratch::new("cli-runlane-rust-home");
+    let root = scratch("rust-provider");
+    let dir = root.join("rust_host");
+    let manifest = r#"{
+  "name": "rust_host",
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "rust", "abi": 1 }
+    ]
+  }
+}
+"#;
+    let source = "export host function ping(x: i32) -> i32;\n\noffer function main() -> i32 {\n    return ping(1);\n}\n";
+    write(&dir, "rut.jsonc", manifest);
+    write(&dir, "src/index.rut", source);
+    let expected = rut_driver::bundle::Spec::of(
+        "rust_host",
+        rut_driver::bundle::pkg_fp(
+            manifest.as_bytes(),
+            &[("src/index.rut".to_string(), source.as_bytes().to_vec())],
+        ),
+    )
+    .expect("rust host spec");
+
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <rust-declared package>");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let expected_line = format!(
+        "boot: missing rust provider registration for package `rust_host` spec {:016x}",
+        expected.hash()
+    );
+    assert!(
+        stderr.contains(&expected_line),
+        "CLI run names the package Spec and the missing rust registration: {stderr}"
+    );
+    assert!(
+        stderr.contains("manifest declares `kind:\"rust\"`"),
+        "the refusal names the rust manifest declaration: {stderr}"
+    );
+    assert!(
+        stderr.contains("register one explicitly on the native engine builder"),
+        "the refusal tells the user a Rust engine embedder must register it: {stderr}"
+    );
+}
+
 /// The run door's help names exactly the two accepted shapes, and the
 /// top-level help names the same: a package directory or a packed
 /// source zip — no compiled archive, no bin mode.

@@ -64,7 +64,8 @@ When a count reaches zero, destruction runs in a fixed order:
    (`OpaqueTable`); the last guest drop decrements the global refcount,
    and a queued normal last-drop release is flushed at the same ordered
    boundary (or by the terminal reset transaction). Provider-local
-   handles are dropped through the provider ABI; provider resources
+   handles are dropped through the provider contract (core ABI
+   `opaque_drop` or component `opaque-drop`); provider resources
    release deterministically at reset/drop.
 
 ```rut

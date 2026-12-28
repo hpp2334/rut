@@ -20,6 +20,8 @@ pub enum ProviderKind {
     Wasi,
     Native,
     WebWasm,
+    /// In-process Rust host row: a manifest declaration with no artifact.
+    Rust,
 }
 
 impl ProviderKind {
@@ -28,6 +30,7 @@ impl ProviderKind {
             ProviderKind::Wasi => "wasi",
             ProviderKind::Native => "native",
             ProviderKind::WebWasm => "web-wasm",
+            ProviderKind::Rust => "rust",
         }
     }
 
@@ -38,31 +41,74 @@ impl ProviderKind {
             Some(ProviderKind::Native)
         } else if str_eq(name, "web-wasm") {
             Some(ProviderKind::WebWasm)
+        } else if str_eq(name, "rust") {
+            Some(ProviderKind::Rust)
         } else {
             None
         }
     }
 
-    /// Exact target string accepted for this kind.
+    /// Exact target string accepted for this kind. A `rust` row has no
+    /// target field and accepts none.
     pub fn accepts_target(self, target: &str) -> bool {
         match self {
             ProviderKind::Wasi => str_eq(target, WASI_TARGET),
             ProviderKind::WebWasm => str_eq(target, WEB_WASM_TARGET),
             ProviderKind::Native => is_canonical_target_triple(target),
+            ProviderKind::Rust => false,
         }
     }
 
     pub const fn artifact_channel(self) -> &'static str {
         match self {
-            ProviderKind::Wasi => "host/wasi/wasm32-wasip1",
+            ProviderKind::Wasi => "host/wasi/wasm32-wasip3",
             ProviderKind::Native => "host/native",
             ProviderKind::WebWasm => "host/web-wasm",
+            ProviderKind::Rust => "",
         }
     }
 }
 
-pub const WASI_TARGET: &str = "wasm32-wasip1";
+/// Exact closed key set of a `kind: "rust"` manifest provider row.
+pub const RUST_PROVIDER_ROW_KEYS: &[&str] = &["kind", "abi"];
+
+/// The one ABI version a `kind: "rust"` manifest provider row declares.
+pub const RUST_PROVIDER_ABI: u32 = ABI_VERSION;
+
+pub const WASI_TARGET: &str = "wasm32-wasip3";
 pub const WEB_WASM_TARGET: &str = "wasm32-unknown-unknown";
+
+// ---- `rut:provider` WASI 0.3 component WIT contract ----
+
+/// The exact `rut:provider` WIT contract shared by the provider SDK, the
+/// component validator, and the host component adapter.
+pub const RUT_PROVIDER_WIT: &str = include_str!("../wit/rut-provider.wit");
+
+/// The WIT package identifier (`package rut:provider@1.0.0;`).
+pub const RUT_PROVIDER_WIT_PACKAGE: &str = "rut:provider@1.0.0";
+
+/// The unversioned package spelling (`rut:provider`).
+pub const RUT_PROVIDER_WIT_NAMESPACE_PACKAGE: &str = "rut:provider";
+
+/// The exported interface name (`rut:provider/api`).
+pub const RUT_PROVIDER_API_EXPORT: &str = "rut:provider/api";
+
+/// The versioned interface export spelling (`rut:provider/api@1.0.0`).
+pub const RUT_PROVIDER_API_EXPORT_VERSIONED: &str = "rut:provider/api@1.0.0";
+
+/// The exported interface's record and function names.
+pub const RUT_PROVIDER_OUTCOME: &str = "outcome";
+pub const RUT_PROVIDER_DESCRIBE: &str = "describe";
+pub const RUT_PROVIDER_CALL: &str = "call";
+pub const RUT_PROVIDER_CALL_ASYNC: &str = "call-async";
+pub const RUT_PROVIDER_CANCEL: &str = "cancel";
+pub const RUT_PROVIDER_OPAQUE_DROP: &str = "opaque-drop";
+
+/// True when `name` is the `rut:provider/api` interface export spelling
+/// (either the bare interface name or the exact package-versioned form).
+pub fn is_rut_provider_api_export(name: &str) -> bool {
+    str_eq(name, RUT_PROVIDER_API_EXPORT) || str_eq(name, RUT_PROVIDER_API_EXPORT_VERSIONED)
+}
 
 /// Canonical rustc target-triple spelling: lowercase ascii/digits/_/-,
 /// 2..=4 hyphen-separated non-empty segments, no slash/dot/whitespace.
