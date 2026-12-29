@@ -102,8 +102,25 @@ reads it first. It must include:
      - **P2** — minor wording, caret, UX, or doc nit.
    - Verify suspicions with a minimal repro; never report speculation. Say
      what passed cleanly too.
-   - Final explorer response ≤20 lines: counts, headline, finding titles with
-     severity, report path. Full detail belongs in `report.md`.
+   - Final explorer response must use the **exact mandatory template** (same
+     keys/labels/order for every explorer; no headings/extra prose; repeat
+     `- [P#] ...` bullets; `- none` when empty; full detail belongs in
+     `report.md`):
+
+     ```text
+     ROUND: <R> AGENT: <A> — <assignment title>
+     PROBES: <N> (valid <V>, invalid <I>)
+     FINDINGS: P0 <n>, P1 <n>, P2 <n>
+     REPORT: <absolute path to report.md>
+     HEADLINE: <one-line summary>
+     FINDINGS_LIST:
+     - [P2] <short finding title>
+     - [P1] <short finding title>
+     ```
+
+     Every assignment prompt should explicitly require this template, and
+     the orchestrator normalizes any already-finished report into the same
+     schema before aggregation.
 6. **Assignment theme and scratch/report paths**
    - One assignment per explorer from the campaign schedule below.
 
