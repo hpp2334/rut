@@ -118,7 +118,8 @@ reads it first. It must include:
      - [P1] <short finding title>
      ```
 
-     Every assignment prompt should explicitly require this template, and
+     Every finding bullet MUST begin with its severity tag (`[P0]`, `[P1]`, or `[P2]`);
+     assignment prompts must explicitly require this template, and
      the orchestrator normalizes any already-finished report into the same
      schema before aggregation.
 6. **Assignment theme and scratch/report paths**
