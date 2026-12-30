@@ -87,19 +87,6 @@ pub(crate) enum LitVal {
     Nil,
 }
 
-impl From<rut_ast::Lit> for LitVal {
-    fn from(value: rut_ast::Lit) -> LitVal {
-        match value {
-            rut_ast::Lit::Int(v, s) => LitVal::Int(v, s),
-            rut_ast::Lit::Float(v, s) => LitVal::Float(v, s),
-            rut_ast::Lit::Str(s) => LitVal::Str(s.into()),
-            rut_ast::Lit::RawStr(s) => LitVal::RawStr(s.into()),
-            rut_ast::Lit::Bool(b) => LitVal::Bool(b),
-            rut_ast::Lit::Nil => LitVal::Nil,
-        }
-    }
-}
-
 /// A source operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BinKind {

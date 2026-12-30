@@ -62,7 +62,9 @@ true
 
 `when` over an enum must be **exhaustive**: cover every member (then
 `else` is optional) or add an explicit `else` arm — a partial `when` is
-a compile error. See [Control flow and when](control-flow.md).
+a compile error. Enums and `bool` are the only enumerable scrutinee
+types; every other type requires `else`. See
+[Control flow and when](control-flow.md).
 
 ```rut
 import { Logger } from "ink";

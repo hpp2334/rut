@@ -14,7 +14,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `async {}` bodies are their own fn frames — nothing inside binds
     /// to this loop (their `break`s diagnose there, their `return`s
     /// answer their own fn) — so the walk stops at their edges.
-    pub(super) fn while_never_falls_through(&self, cond: ExprRef, body: Handle<BlockNode>) -> bool {
+    pub(super) fn while_never_falls_through(
+        &mut self,
+        cond: ExprRef,
+        body: Handle<BlockNode>,
+    ) -> bool {
         let cond_is_true = match cond {
             ExprRef::Lit(lh) => matches!(lh.get(self.ast()).lit, Lit::Bool(true)),
             _ => false,
@@ -29,8 +33,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// statement subtree? A nested loop deepens the count — a `break`
     /// one level down belongs to the nested loop, never to the loop
     /// being asked about.
-    fn binds_break_stmt(&self, s: StmtRef, depth: u32) -> bool {
-        match s {
+    fn binds_break_stmt(&mut self, s: StmtRef, depth: u32) -> bool {
+        if matches!(s, StmtRef::Expr(_)) {
+            if let StmtRef::Expr(e) = s {
+                return self.binds_break_in_expr(e, depth);
+            }
+        }
+        if !self.descend() {
+            self.ascend();
+            return false;
+        }
+        let out = match s {
             StmtRef::Break(_) => depth == 0,
             // loops deepen: their breaks bind to them
             StmtRef::While(h) => {
@@ -45,25 +58,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             StmtRef::If(h) => {
                 let n = h.get(self.ast());
                 if self.binds_break_in_expr(ExprRef::Block(n.then), depth) {
-                    return true;
-                }
-                match n.els {
-                    Some(ElseBranch::If(ih)) => self.binds_break_stmt(StmtRef::If(ih), depth),
-                    Some(ElseBranch::Block(b)) => {
-                        self.binds_break_in_expr(ExprRef::Block(b), depth)
+                    true
+                } else {
+                    match n.els {
+                        Some(ElseBranch::If(ih)) => self.binds_break_stmt(StmtRef::If(ih), depth),
+                        Some(ElseBranch::Block(b)) => {
+                            self.binds_break_in_expr(ExprRef::Block(b), depth)
+                        }
+                        None => false,
                     }
-                    None => false,
                 }
             }
-            StmtRef::When(h) => h
-                .get(self.ast())
-                .arms
-                .iter()
-                .any(|a| self.binds_break_in_arm(*a, depth)),
+            StmtRef::When(h) => {
+                let arms = h.get(self.ast()).arms.clone();
+                arms.iter().any(|a| self.binds_break_in_arm(*a, depth))
+            }
             StmtRef::Let(h) => self.binds_break_in_expr(h.get(self.ast()).init, depth),
             StmtRef::Expr(e) => self.binds_break_in_expr(e, depth),
             _ => false,
-        }
+        };
+        self.ascend();
+        out
     }
 
     /// The subtree walk over arm bodies and expressions: only
@@ -72,18 +87,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// lambda or `async {}` body is its own fn frame and stops the walk.
     /// (v2: the block arms route through the statement walk — a block
     /// IS a statement bearer here, exactly the v1 `Kind` walk's shape.)
-    fn binds_break_in_expr(&self, node: ExprRef, depth: u32) -> bool {
-        match node {
+    fn binds_break_in_expr(&mut self, node: ExprRef, depth: u32) -> bool {
+        // Only the statement-bearing expression shapes recurse and
+        // count an AST parent; every other expression is a leaf for
+        // this scan.
+        if !matches!(
+            node,
+            ExprRef::Block(_) | ExprRef::WhenExpr(_) | ExprRef::If(_)
+        ) {
+            return false;
+        }
+        if !self.descend() {
+            self.ascend();
+            return false;
+        }
+        let out = match node {
             ExprRef::Block(bh) => {
-                let n = bh.get(self.ast());
-                n.stmts.iter().any(|s| self.binds_break_stmt(*s, depth))
-                    || n.tail.is_some_and(|t| self.binds_break_in_expr(t, depth))
+                let (stmts, tail) = {
+                    let n = bh.get(self.ast());
+                    (n.stmts.clone(), n.tail)
+                };
+                stmts.iter().any(|s| self.binds_break_stmt(*s, depth))
+                    || tail.is_some_and(|t| self.binds_break_in_expr(t, depth))
             }
-            ExprRef::WhenExpr(h) => h
-                .get(self.ast())
-                .arms
-                .iter()
-                .any(|a| self.binds_break_in_arm(*a, depth)),
+            ExprRef::WhenExpr(h) => {
+                let arms = h.get(self.ast()).arms.clone();
+                arms.iter().any(|a| self.binds_break_in_arm(*a, depth))
+            }
             // the if ATOM: the branch blocks are statement bearers (the
             // condition cannot be — expressions carry no `break` outside
             // blocks). `else if` links are if STATEMENTS — the statement
@@ -91,22 +121,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::If(h) => {
                 let n = h.get(self.ast());
                 if self.binds_break_in_expr(ExprRef::Block(n.then), depth) {
-                    return true;
-                }
-                match n.els {
-                    Some(ElseBranch::If(ih)) => self.binds_break_stmt(StmtRef::If(ih), depth),
-                    Some(ElseBranch::Block(b)) => {
-                        self.binds_break_in_expr(ExprRef::Block(b), depth)
+                    true
+                } else {
+                    match n.els {
+                        Some(ElseBranch::If(ih)) => self.binds_break_stmt(StmtRef::If(ih), depth),
+                        Some(ElseBranch::Block(b)) => {
+                            self.binds_break_in_expr(ExprRef::Block(b), depth)
+                        }
+                        None => false,
                     }
-                    None => false,
                 }
             }
             _ => false,
-        }
+        };
+        self.ascend();
+        out
     }
 
-    fn binds_break_in_arm(&self, arm: Handle<WhenArmNode>, depth: u32) -> bool {
-        self.binds_break_in_expr(arm.get(self.ast()).body, depth)
+    fn binds_break_in_arm(&mut self, arm: Handle<WhenArmNode>, depth: u32) -> bool {
+        if !self.descend() {
+            self.ascend();
+            return false;
+        }
+        let out = self.binds_break_in_expr(arm.get(self.ast()).body, depth);
+        self.ascend();
+        out
     }
 
     /// The for-of header's destructure pattern: the element must be a
@@ -157,37 +196,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         h: Handle<WhileNode>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        let m = self.recorder.mark();
-        let (cond_ast, body_ast) = {
-            let n = h.get(self.ast());
-            (n.cond, n.body)
-        };
-        let never_falls = self.while_never_falls_through(cond_ast, body_ast);
-        if let Err(e) = self.compile_while_inner(h, sp) {
-            self.recorder.abort(m);
-            return Err(e);
+        if !self.descend() {
+            self.ascend();
+            return Err(());
         }
-        let ch = self.recorder.peek_children(m);
-        let kind = crate::typed::Kind::While {
-            cond: ch[0],
-            body: ch[1],
-            never_falls,
-        };
-        let key = self.compile.types.key_of(TY_NIL);
-        self.recorder.node(kind, key, m, sp);
-        Ok(())
+        let r = (|| -> TcResult<()> {
+            let m = self.recorder.mark();
+            let (cond_ast, body_ast) = {
+                let n = h.get(self.ast());
+                (n.cond, n.body)
+            };
+            let never_falls = self.while_never_falls_through(cond_ast, body_ast);
+            if let Err(e) = self.with_scope(|this| this.compile_while_inner(h, sp)) {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+            let ch = self.recorder.peek_children(m);
+            let kind = crate::typed::Kind::While {
+                cond: ch[0],
+                body: ch[1],
+                never_falls,
+            };
+            let key = self.compile.types.key_of(TY_NIL);
+            self.recorder.node(kind, key, m, sp);
+            Ok(())
+        })();
+        self.ascend();
+        r
     }
 
     fn compile_while_inner(&mut self, h: Handle<WhileNode>, _sp: ModuleFileSpan) -> TcResult<()> {
         let WhileNode { cond, body, .. } = h.get(self.ast()).clone();
         let saved = self.recorder.terminated();
         self.recorder.set_terminated(false);
-        self.compile_expr(cond, Some(TY_BOOL))?;
+        let cond_sp = self.at_any(cond.any());
+        self.compile_condition(cond, cond_sp)?;
         self.recorder.push_loop();
-        self.compile_block(body)?;
+        let body_res = self.compile_block(body);
         self.recorder.pop_loop();
-        self.recorder
-            .set_terminated(saved || self.while_never_falls_through(cond, body));
+        body_res?;
+        let never_falls = self.while_never_falls_through(cond, body);
+        self.recorder.set_terminated(saved || never_falls);
         Ok(())
     }
 
@@ -198,21 +247,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         h: Handle<ForCNode>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        let start = self.fn_scope.mark();
         let m = self.recorder.mark();
-        if let Err(e) = self.compile_for_c_inner(h, sp) {
-            self.recorder.abort(m);
-            return Err(e);
-        }
+        let binding = match self.with_scope(|this| this.compile_for_c_inner(h, sp)) {
+            Ok(b) => b,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
         let ch = self.recorder.peek_children(m);
-        let locals = self.fn_scope.locals_since(start);
-        let binding = locals
-            .first()
-            .map(|(b, _, t)| (*b, self.compile.types.key_of(*t)))
-            .unwrap_or((
-                crate::keyed::BindingId(0),
-                self.compile.types.key_of(TY_NIL),
-            ));
         let kind = crate::typed::Kind::ForC {
             init: ch[0],
             cond: ch[1],
@@ -225,7 +268,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(())
     }
 
-    fn compile_for_c_inner(&mut self, h: Handle<ForCNode>, sp: ModuleFileSpan) -> TcResult<()> {
+    fn compile_for_c_inner(
+        &mut self,
+        h: Handle<ForCNode>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<(crate::keyed::BindingId, crate::keyed::TypeKey)> {
         let ForCNode {
             var,
             init,
@@ -237,15 +284,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let saved = self.recorder.terminated();
         self.recorder.set_terminated(false);
         let t = self.compile_expr(init, None)?;
-        self.bind_local(self.ir_name(var), t, false, Vec::new());
-        self.compile_expr(cond, Some(TY_BOOL))?;
+        let binding = self.bind_local(self.ir_name(var), t, false, Vec::new());
+        let binding = (binding, self.compile.types.key_of(t));
+        let cond_sp = self.at_any(cond.any());
+        self.compile_condition(cond, cond_sp)?;
         self.recorder.push_loop();
-        self.compile_block(body)?;
+        let body_res = self.compile_block(body);
         self.recorder.pop_loop();
+        body_res?;
         self.compile_expr(update, None)?;
         let _ = sp;
         self.recorder.set_terminated(saved);
-        Ok(())
+        Ok(binding)
     }
 
     pub(crate) fn compile_for_of(
@@ -258,7 +308,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let m = self.recorder.mark();
-        if let Err(e) = self.compile_for_of_inner(var, is_const, destructure, iter, body, sp) {
+        if let Err(e) = self.with_scope(|this| {
+            this.compile_for_of_inner(var, is_const, destructure, iter, body, sp)
+        }) {
             self.recorder.abort(m);
             return Err(e);
         }
@@ -329,58 +381,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let elem_ty = info.elem;
         self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
-        let local_mark = self.fn_scope.mark();
-        let mut loop_var_binding: Option<crate::keyed::BindingId> = None;
-        let bound = match destructure.as_deref() {
+        let elem_key = self.compile.types.key_of(elem_ty);
+        let loop_bindings: Vec<(crate::keyed::BindingId, crate::keyed::TypeKey)> = match destructure
+            .as_deref()
+        {
             Some(names) => {
                 if self.placeholder_mentions(elem_ty) {
+                    let mut rows = Vec::with_capacity(names.len());
                     for n in names {
-                        let b = self
-                            .fn_scope
-                            .bind(self.ir_name(*n), elem_ty, is_const, Vec::new());
-                        self.recorder
-                            .bind(b, self.ir_name(*n), self.compile.types.key_of(elem_ty));
+                        let b = self.bind_local(self.ir_name(*n), elem_ty, is_const, Vec::new());
                         self.env.set_union_sym(n.ident, None);
+                        rows.push((b, elem_key.clone()));
                     }
+                    rows
                 } else {
                     let TyKind::Struct { fields } =
                         self.compile.types.table().kind(elem_ty).clone()
                     else {
                         unreachable!("check_for_of_destructure admitted the tuple")
                     };
-                    self.bind_tuple_fields(&fields, names, is_const);
+                    self.bind_tuple_fields(&fields, names, is_const)
+                        .into_iter()
+                        .map(|(b, t)| (b, self.compile.types.key_of(t)))
+                        .collect()
                 }
-                names.len()
             }
             None => {
-                let b = self
-                    .fn_scope
-                    .bind(self.ir_name(var_sp), elem_ty, is_const, Vec::new());
-                self.recorder
-                    .bind(b, self.ir_name(var_sp), self.compile.types.key_of(elem_ty));
-                loop_var_binding = Some(b);
-                1
+                let b = self.bind_local(self.ir_name(var_sp), elem_ty, is_const, Vec::new());
+                vec![(b, elem_key)]
             }
-        };
-        let loop_bindings: Vec<(crate::keyed::BindingId, crate::keyed::TypeKey)> = self
-            .fn_scope
-            .locals_since(local_mark)
-            .into_iter()
-            .map(|(b, _, t)| (b, self.compile.types.key_of(t)))
-            .collect();
-        let loop_bindings = if loop_bindings.is_empty() {
-            loop_var_binding
-                .map(|b| vec![(b, self.compile.types.key_of(elem_ty))])
-                .unwrap_or_default()
-        } else {
-            loop_bindings
         };
         self.recorder
             .note_for_bindings(loop_bindings, destructure.is_some(), map_entry);
         self.recorder.push_loop();
-        self.compile_block(body)?;
+        let body_res = self.compile_block(body);
         self.recorder.pop_loop();
-        self.fn_scope.unbind(bound);
+        body_res?;
         Ok(())
     }
 }

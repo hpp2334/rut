@@ -99,7 +99,7 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "pop on an empty array", "{}", t.msg);
+    assert_eq!(t.msg, "array.pop: empty array (len 0)", "{}", t.msg);
 }
 
 #[test]

@@ -161,6 +161,14 @@ impl ModuleEdges {
         edges::probe_rows(from_module_path, spec)
     }
 
+    /// One parsed file's own-package edge sites, source order — the
+    /// specifier text beside its own specifier span. THE shared door:
+    /// the loader's source check and the edge walk both read it, never a
+    /// per-crate copy.
+    pub fn own_edge_sites(ast: &rut_ast::Ast) -> Vec<(String, rut_ast::Span)> {
+        edges::own_edge_sites_of(ast)
+    }
+
     /// One parsed file's own-package edges, source order — the reachability
     /// walk's seeds (the specifier text beside its kind). THE shared door:
     /// the loader's staging lane and the editor's dep walk both read it,

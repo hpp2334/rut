@@ -377,15 +377,31 @@ fn rust_provider_boot_join_errors_surface_from_build() {
         .expect("injected provider must fail");
     assert_provider_refusal(&err, &["fixture", &spec, "injection refused"]);
 
-    // Exact-hash registration naming no declaration is refused.
+    // Exact-hash registration naming no declaration is refused, naming the
+    // declared Spec instead of calling a declared package an injection.
     let err = Engine::builder(ping_input(HASH, true))
         .rust_provider_for(OTHER_HASH, ping_provider(1))
         .build()
         .err()
         .expect("wrong hash must fail");
-    assert_provider_refusal(&err, &["fixture", &wrong_spec, "injection refused"]);
+    assert_provider_refusal(
+        &err,
+        &[
+            "fixture",
+            &wrong_spec,
+            "matches no declared Spec",
+            &spec,
+            "register with the declared Spec",
+        ],
+    );
+    assert!(
+        !err.message.contains("injection refused"),
+        "{}",
+        err.message
+    );
 
-    // Provider package name must equal the declared package name.
+    // Provider package name must equal the declared package name; a Spec
+    // owned by another declared package says which package owns it.
     let err = Engine::builder(ping_input(HASH, true))
         .rust_provider_for(
             HASH,
@@ -397,7 +413,20 @@ fn rust_provider_boot_join_errors_surface_from_build() {
         .build()
         .err()
         .expect("wrong provider package name must fail");
-    assert_provider_refusal(&err, &["other", &spec, "injection refused"]);
+    assert_provider_refusal(
+        &err,
+        &[
+            "other",
+            "that Spec belongs to package `fixture`",
+            &spec,
+            "package `other` is declared at none",
+        ],
+    );
+    assert!(
+        !err.message.contains("injection refused"),
+        "{}",
+        err.message
+    );
 
     // Duplicate registration of the same exact Spec is refused.
     let err = Engine::builder(ping_input(HASH, true))
@@ -668,7 +697,8 @@ fn mixed_rust_and_web_wasm_binds_rust_on_native() {
         &["mismatches compiled demand", "index.rut/ping", &spec],
     );
 
-    // Injected registration for the mixed package is refused.
+    // Registration under another package name at this Spec names the owner
+    // and this package's declared Spec.
     let err = Engine::builder(input)
         .rust_provider_for(
             HASH,
@@ -679,8 +709,21 @@ fn mixed_rust_and_web_wasm_binds_rust_on_native() {
         )
         .build()
         .err()
-        .expect("injected mixed registration must fail");
-    assert_provider_refusal(&err, &["other", &spec, "injection refused"]);
+        .expect("wrong package name registration must fail");
+    assert_provider_refusal(
+        &err,
+        &[
+            "other",
+            "that Spec belongs to package `fixture`",
+            &spec,
+            "package `other` is declared at none",
+        ],
+    );
+    assert!(
+        !err.message.contains("injection refused"),
+        "{}",
+        err.message
+    );
 }
 
 #[test]
@@ -688,9 +731,18 @@ fn sync_rust_rows_ok_trap_and_panic() {
     let full_trap = Trap {
         kind: TrapKind::Overflow,
         message: "row failed".into(),
-        span_start: 3,
-        span_end: 7,
-        trace: vec!["2:1".into()],
+        site: Some(rut_host::TrapSite {
+            module: "index.rut".into(),
+            span_start: 3,
+            span_end: 7,
+            line: 1,
+            col: 2,
+        }),
+        frames: vec![rut_host::TrapFrame {
+            module: "index.rut".into(),
+            line: 2,
+            col: 1,
+        }],
         truncated: true,
     };
     let provider = RustProvider::new("fixture")
@@ -809,9 +861,19 @@ fn sync_rust_rows_ok_trap_and_panic() {
     let err = engine.call_offer::<_, i32>("fail", ()).unwrap_err();
     assert_eq!(err.kind, TrapKind::Overflow);
     assert_eq!(err.message, "row failed");
-    assert_eq!(err.span_start, 3);
-    assert_eq!(err.span_end, 7);
-    assert_eq!(err.trace, vec!["2:1".to_owned()]);
+    let site = err.site.as_ref().expect("site");
+    assert_eq!(site.module, "index.rut");
+    assert_eq!(site.span_start, 3);
+    assert_eq!(site.span_end, 7);
+    assert_eq!((site.line, site.col), (1, 2));
+    assert_eq!(
+        err.frames,
+        vec![rut_host::TrapFrame {
+            module: "index.rut".into(),
+            line: 2,
+            col: 1,
+        }]
+    );
     assert!(err.truncated);
 
     let err = engine.call_offer::<_, i32>("panic", ()).unwrap_err();

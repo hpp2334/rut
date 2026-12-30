@@ -477,8 +477,7 @@ impl Compile<'_> {
 
     /// Pass 2 — a struct decl's body members: the marker
     /// validation (the closed set and the disposal contract's
-    /// signature), the duplicate-method check, and the eager
-    /// `[disposal]` queue.
+    /// signature) and the eager `[disposal]` queue.
     pub(crate) fn validate_data_members(&mut self, m: ModuleId, name: IdentId) {
         let Some(entry) = self.build.find_data(&self.scope, name).cloned() else {
             return;
@@ -558,15 +557,6 @@ impl Compile<'_> {
             .map(|(_, mm)| mm.span(self.scope.files()))
             .unwrap_or(self.scope.files().module_file_span(ModuleId(0)));
         self.validate_markers(m, &entry, &struct_node, &generics, &mths, &param_env, sp);
-        // duplicate method names within the one body
-        for (i, (n, mnode)) in mths.iter().enumerate() {
-            if mths[..i].iter().any(|(pn, _)| pn == n) {
-                self.build.err(
-                    mnode.span(self.scope.files()),
-                    format!("duplicate method `{}` on `{}`", n.text, entry.name.text),
-                );
-            }
-        }
         // the head's declared contracts: resolve each named interface and
         // prove the whole body against it ONCE, here (the declared-
         // conformance law — import sites never re-run the member-set search)

@@ -50,8 +50,9 @@ local build (below), the preflight exists so a stale artifact cannot
 masquerade as a working playground.
 
 Package story: the runnable offers (`ink`, `http`, `flow`, `json`) come
-from fixed provider-bearing zips embedded in `rut-wasm/build.rs`
-(`embed_zip` over `pkgs/*/rut`); the demo's LSP dependency pins
+from fixed source zips (carrying provider artifacts where the package
+declares them) embedded in `rut-wasm/build.rs` (`embed_zip` over
+`pkgs/*/rut`); the demo's LSP dependency pins
 (under `demo/src/lsp/`) feed only the editor's analysis store and
 never the `RutEngine` ([the browser wasm engine](../reference/browser.md)).
 Additional packages mount at runtime with `mount_package(zipBytes)`;

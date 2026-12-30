@@ -778,3 +778,228 @@ fn install_accepts_a_package_that_fails_codegen_and_the_run_reports_it() {
         "the codegen diagnostic rides the run: {err}"
     );
 }
+
+// -- 11: the one lock law ---------------------------------------------
+
+#[test]
+fn locked_unpinned_direct_url_is_plus_drift_without_fetching() {
+    let bytes = leaf_zip(
+        "unpinned locked leaf",
+        "util",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+    );
+    let mut payloads = BTreeMap::new();
+    payloads.insert("util.zip".to_string(), bytes);
+    let server = TestServer::serve(payloads);
+    let url = server.url("util.zip");
+    let root = consumer_world("unpinned locked", &one_dep(&url));
+    let app = root.join("app");
+    let home = root.join("home");
+    // a present lock with no row for the manifest's direct-url dep
+    let empty_lock = rut_driver::render_lock(&rut_driver::LockFile::from_rows(Vec::new()));
+    write(&app, "rut.lock", &empty_lock);
+    server.set_up(false);
+
+    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap(), "--locked"]);
+    assert_eq!(code, 2, "--locked unpinned is drift: {err}");
+    assert!(err.contains(&format!("+ {url}")), "{err}");
+    assert!(err.contains("has no rut.lock row"), "{err}");
+    assert!(err.contains("rut.lock untouched"), "{err}");
+    assert!(!err.contains("downloading"), "no fetch on unpinned: {err}");
+    assert_eq!(
+        std::fs::read_to_string(app.join("rut.lock")).unwrap(),
+        empty_lock,
+        "--locked never writes"
+    );
+}
+
+#[test]
+fn empty_lock_is_unchanged_on_repeat_and_not_rewritten() {
+    let root = scratch("empty-lock-unchanged");
+    let app = root.join("app");
+    write(&app, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &app,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    let home = root.join("home");
+    let lock = app.join("rut.lock");
+
+    let (code, out, err) = rut(&home, &["install", app.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("rut.lock written: 0 rows (0 added, 0 changed, 0 dropped)"),
+        "{out}"
+    );
+    let first = std::fs::read(&lock).unwrap();
+    #[cfg(unix)]
+    let (ino_first, mtime_first) = {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(&lock).unwrap();
+        (m.ino(), (m.mtime(), m.mtime_nsec()))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(30));
+
+    let (code, out, err) = rut(&home, &["install", app.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("rut.lock unchanged (0 rows, no drift)"),
+        "{out}"
+    );
+    assert_eq!(std::fs::read(&lock).unwrap(), first, "bytes unchanged");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(&lock).unwrap();
+        assert_eq!(m.ino(), ino_first, "inode unchanged — no rewrite");
+        assert_eq!((m.mtime(), m.mtime_nsec()), mtime_first, "mtime unchanged");
+    }
+}
+
+#[test]
+fn a_present_unreadable_or_non_file_lock_is_loud_even_with_no_deps() {
+    let root = scratch("bad-lock-empty");
+    let app = root.join("app");
+    write(&app, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &app,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    let home = root.join("home");
+    let lock = app.join("rut.lock");
+
+    // a directory lock is not "no lock"
+    std::fs::create_dir(&lock).unwrap();
+    for args in [
+        vec!["install", app.to_str().unwrap()],
+        vec!["install", app.to_str().unwrap(), "--locked"],
+    ] {
+        let (code, _out, err) = rut(&home, &args);
+        assert_eq!(code, 2, "{args:?}: {err}");
+        assert!(err.contains("install: cannot read "), "{err}");
+        assert!(err.contains("rut.lock"), "{err}");
+        assert!(
+            err.contains("Is a directory") || err.contains("directory"),
+            "{err}"
+        );
+        assert!(!err.contains("nothing to verify"), "{err}");
+    }
+    std::fs::remove_dir(&lock).unwrap();
+
+    // a dangling lock symlink is present-but-unreadable, not absent
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(app.join("missing.lock"), &lock).unwrap();
+        for args in [
+            vec!["install", app.to_str().unwrap()],
+            vec!["install", app.to_str().unwrap(), "--locked"],
+        ] {
+            let (code, _out, err) = rut(&home, &args);
+            assert_eq!(code, 2, "{args:?}: {err}");
+            assert!(err.contains("install: cannot read "), "{err}");
+            assert!(err.contains("rut.lock"), "{err}");
+        }
+        std::fs::remove_file(&lock).unwrap();
+    }
+
+    // an unreadable lock file is loud too
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&lock, "{}").unwrap();
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+        for args in [
+            vec!["install", app.to_str().unwrap()],
+            vec!["install", app.to_str().unwrap(), "--locked"],
+        ] {
+            let (code, _out, err) = rut(&home, &args);
+            assert_eq!(code, 2, "{args:?}: {err}");
+            assert!(err.contains("install: cannot read "), "{err}");
+            assert!(err.contains("Permission denied"), "{err}");
+        }
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::remove_file(&lock).unwrap();
+    }
+}
+
+#[test]
+fn lock_pkg_mismatch_refuses_in_run_and_locked_install_with_both_names() {
+    let bytes = leaf_zip(
+        "pkg mismatch leaf",
+        "util",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+    );
+    let mut payloads = BTreeMap::new();
+    payloads.insert("util.zip".to_string(), bytes);
+    let server = TestServer::serve(payloads);
+    let url = server.url("util.zip");
+    let root = consumer_world("pkg mismatch", &one_dep(&url));
+    let app = root.join("app");
+    let home = root.join("home");
+    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
+    assert_eq!(code, 0, "install first: {err}");
+    let lock_path = app.join("rut.lock");
+    let mut lock = rut_driver::parse_lock(&std::fs::read_to_string(&lock_path).unwrap()).unwrap();
+    let mut rows = lock.deps().to_vec();
+    rows[0].pkg = "evil".to_string();
+    lock = rut_driver::LockFile::from_rows(rows);
+    let bad_lock = rut_driver::render_lock(&lock);
+    std::fs::write(&lock_path, &bad_lock).unwrap();
+
+    let (code, _out, err) = rut(&home, &["run", app.to_str().unwrap()]);
+    assert_eq!(code, 2, "run refuses the lock identity mismatch: {err}");
+    assert!(err.contains("run: "), "{err}");
+    assert!(err.contains(&url), "{err}");
+    assert!(err.contains("evil"), "{err}");
+    assert!(err.contains("util"), "{err}");
+    assert!(err.contains("names package"), "{err}");
+
+    server.set_up(false);
+    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap(), "--locked"]);
+    assert_eq!(
+        code, 2,
+        "--locked refuses the lock identity mismatch: {err}"
+    );
+    assert!(err.contains("rut.lock untouched"), "{err}");
+    assert!(err.contains(&url), "{err}");
+    assert!(err.contains("evil"), "{err}");
+    assert!(err.contains("util"), "{err}");
+    assert!(
+        !err.contains("downloading"),
+        "mismatch never fetches: {err}"
+    );
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), bad_lock);
+}
+
+#[test]
+fn two_dep_keys_naming_one_url_refuse_in_install_and_run() {
+    let root = scratch("two-names-one-url");
+    let app = root.join("app");
+    let url = "http://127.0.0.1:9/shared.zip";
+    write(
+        &app,
+        "rut.jsonc",
+        &format!(
+            r#"{{"name": "app", "deps": {{"one": {{"url": "{url}"}}, "two": {{"url": "{url}"}}}}}}"#
+        ),
+    );
+    write(
+        &app,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    let home = root.join("home");
+
+    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
+    assert_eq!(code, 2, "install refuses two names one url: {err}");
+    assert!(err.contains("one url has one package name"), "{err}");
+    assert!(err.contains("`one`") && err.contains("`two`"), "{err}");
+    assert!(err.contains(url), "{err}");
+
+    let (code, _out, err) = rut(&home, &["run", app.to_str().unwrap()]);
+    assert_eq!(code, 2, "run refuses two names one url: {err}");
+    assert!(err.starts_with("run: "), "{err}");
+    assert!(err.contains("one url has one package name"), "{err}");
+}

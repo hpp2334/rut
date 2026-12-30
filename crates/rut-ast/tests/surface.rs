@@ -556,14 +556,12 @@ fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
 }
 
 #[test]
-fn intrinsic_fn_refuses_generics() {
+fn intrinsic_fn_takes_generics_like_its_launcher_rows() {
+    // the launcher rows are generic intrinsics (`completer<T>`) — the
+    // grammar accepts the generic head; the collector gates the linkage
+    // to the engine package
     let (_, diags) = parse("intrinsic function own<T>(x: T) -> T;");
-    assert!(
-        diags.iter().any(|d| d
-            .msg
-            .contains("generic parameters cannot cross the engine boundary")),
-        "an intrinsic fn takes no generics: {diags:?}"
-    );
+    assert!(diags.is_empty(), "a generic intrinsic fn parses: {diags:?}");
 }
 
 #[test]

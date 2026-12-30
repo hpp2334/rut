@@ -1,10 +1,12 @@
 //! The binding table: the scope chain of locals a body binds — one
 //! sealed file (BC2). `FnScope` — the body's OWN level (level 0 of the
 //! scope chain; the package's outer levels live in `PkgScope`). A
+//! `Frame` is a callable storage/reference level (the `LocalRef.up`
+//! index and binding-id ordinal namespace); every `Frame` holds a stack
+//! of lexical `Scope`s, each owning its `locals` and `poisoned` set. A
 //! lambda or async block pushes a child frame over a parent link; a
 //! miss at the root is the caller's fallthrough to `PkgScope::lookup`.
-//! Every direct binding enters through `bind`; a block's scope is
-//! `mark`/`unwind`.
+//! Every region enters and exits through `FnCompiler::with_scope`.
 
 use super::*;
 use crate::keyed::BindingId;
@@ -37,9 +39,25 @@ impl Local {
     }
 }
 
-struct Frame {
+/// One lexical visibility region inside a callable frame: the locals it
+/// bound and the names of failed `let` declarations it owns until its
+/// scope pops.
+struct Scope {
     locals: Vec<Local>,
     poisoned: std::collections::HashSet<rut_ir::IdentId>,
+}
+
+impl Scope {
+    fn new() -> Scope {
+        Scope {
+            locals: Vec::new(),
+            poisoned: std::collections::HashSet::new(),
+        }
+    }
+}
+
+struct Frame {
+    scopes: Vec<Scope>,
     /// the next binding ordinal — one counter per frame, in bind order
     bindings: u32,
 }
@@ -47,8 +65,7 @@ struct Frame {
 impl Frame {
     fn new() -> Frame {
         Frame {
-            locals: Vec::new(),
-            poisoned: std::collections::HashSet::new(),
+            scopes: vec![Scope::new()],
             bindings: 0,
         }
     }
@@ -60,15 +77,18 @@ impl Frame {
     }
 }
 
+/// The frame and scope depths a `with_scope` call entered at; used to
+/// assert a balanced leave and pop the exact scope it pushed.
+struct ScopeMark {
+    frame_depth: usize,
+    scope_depth: usize,
+}
+
 /// The binding table: the scope chain of locals. `frames` is this
-/// file's; questions and writes go through the doors. The poisoned
-/// names ride beside each frame: a binding whose `let` FAILED (sibling
-/// recovery) poisons its name — a later statement's use of one fails
-/// SILENTLY, the real cause already on the diag list, a second
-/// diagnostic ("unknown name") reading as a false error for a name the
-/// programmer plainly declared. Block-scoped: the block loops poison on
-/// a failed `let` and unpoison at exit, so shadowing and lifetimes stay
-/// exact.
+/// file's; questions and writes go through the doors. Every frame holds
+/// a stack of lexical scopes; a failed `let` poisons its name in the
+/// innermost scope, so a later statement's use of one fails SILENTLY
+/// (the real cause is already on the diag list) until that scope pops.
 pub(crate) struct FnScope {
     frames: Vec<Frame>,
 }
@@ -103,58 +123,71 @@ impl FnScope {
             .expect("FnScope always has a root frame")
     }
 
-    /// Poison a name — a binding whose `let` statement failed. `true`
-    /// when the name was not poisoned already (the caller records it
-    /// for the block's exit).
-    pub(crate) fn poison(&mut self, name: rut_ir::IdentId) -> bool {
-        self.current_mut().poisoned.insert(name)
-    }
-
-    /// Drop one poison addition (a block scope exits).
-    pub(crate) fn unpoison(&mut self, name: rut_ir::IdentId) {
-        self.current_mut().poisoned.remove(&name);
-    }
-
-    /// The poisoned-binding check: `true` when `name` names a binding
-    /// whose `let` statement failed.
-    pub(crate) fn is_poisoned(&self, name: rut_ir::IdentId) -> bool {
-        self.current().poisoned.contains(&name)
-    }
-
-    /// A block's lower mark: the table's length now — `unwind` rolls
-    /// back to it (BC7: a block's scope is `mark`/`unwind`).
-    pub(crate) fn mark(&self) -> usize {
-        self.current().locals.len()
-    }
-
-    /// Roll the table back to a `mark` (a block's scope pop, a failed
-    /// statement's partial-scope rollback).
-    pub(crate) fn unwind(&mut self, mark: usize) {
-        self.current_mut().locals.truncate(mark);
-    }
-
-    /// Pop exactly `n` bindings, in reverse bind order (the for..of
-    /// loop's exit: the loop bound exactly what it pops).
-    pub(crate) fn unbind(&mut self, n: usize) {
-        let locals = &mut self.current_mut().locals;
-        for _ in 0..n {
-            locals.pop();
+    /// Push a lexical scope on the current frame and answer its mark.
+    fn enter_scope(&mut self) -> ScopeMark {
+        let frame_depth = self.frames.len();
+        self.current_mut().scopes.push(Scope::new());
+        let scope_depth = self.current().scopes.len();
+        ScopeMark {
+            frame_depth,
+            scope_depth,
         }
     }
 
-    /// The binding a name resolves to — last-bound first in the frame
-    /// in hand, then its parent, and so on; answers the ancestor ref
-    /// (`up` = frames above the body in hand) beside the found `Local`.
+    /// Pop the scope a mark entered, asserting the frame is still the
+    /// one the scope opened on and the scope stack is balanced.
+    fn leave_scope(&mut self, mark: ScopeMark) {
+        assert_eq!(
+            self.frames.len(),
+            mark.frame_depth,
+            "a lexical scope must leave on the frame it entered"
+        );
+        let frame = self.current_mut();
+        assert_eq!(
+            frame.scopes.len(),
+            mark.scope_depth,
+            "a lexical scope must leave at the depth it entered"
+        );
+        frame.scopes.pop();
+    }
+
+    /// Poison a name — a binding whose `let` statement failed — in the
+    /// current frame's innermost lexical scope.
+    pub(crate) fn poison(&mut self, name: rut_ir::IdentId) {
+        self.current_mut()
+            .scopes
+            .last_mut()
+            .expect("every frame has a root scope")
+            .poisoned
+            .insert(name);
+    }
+
+    /// The poisoned-binding check: `true` when `name` is poisoned in an
+    /// active scope of the current frame.
+    pub(crate) fn is_poisoned(&self, name: rut_ir::IdentId) -> bool {
+        self.current()
+            .scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.poisoned.contains(&name))
+    }
+
+    /// The binding a name resolves to — frames innermost→outer, scopes
+    /// innermost→outer, locals reverse bind order; answers the ancestor
+    /// ref (`up` = frames above the body in hand) beside the found
+    /// `Local`.
     pub(crate) fn lookup(&self, name: IdentId) -> Option<(LocalRef, &Local)> {
         for (up, frame) in self.frames.iter().rev().enumerate() {
-            if let Some(l) = frame.locals.iter().rev().find(|l| l.name.id == name) {
-                return Some((
-                    LocalRef {
-                        up: up as u32,
-                        binding: l.binding,
-                    },
-                    l,
-                ));
+            for scope in frame.scopes.iter().rev() {
+                if let Some(l) = scope.locals.iter().rev().find(|l| l.name.id == name) {
+                    return Some((
+                        LocalRef {
+                            up: up as u32,
+                            binding: l.binding,
+                        },
+                        l,
+                    ));
+                }
             }
         }
         None
@@ -174,14 +207,16 @@ impl FnScope {
     /// it (branch merges, cross-function values — conservative).
     pub(crate) fn set_origins(&mut self, name: IdentId, origins: Vec<TypeId>) {
         for frame in self.frames.iter_mut().rev() {
-            if let Some(l) = frame.locals.iter_mut().rev().find(|l| l.name.id == name) {
-                l.origins = origins;
-                return;
+            for scope in frame.scopes.iter_mut().rev() {
+                if let Some(l) = scope.locals.iter_mut().rev().find(|l| l.name.id == name) {
+                    l.origins = origins;
+                    return;
+                }
             }
         }
     }
 
-    /// Bind in the current frame.
+    /// Bind in the current frame's innermost scope.
     pub(crate) fn bind(
         &mut self,
         name: rut_ir::Name,
@@ -191,26 +226,36 @@ impl FnScope {
     ) -> BindingId {
         let frame = self.current_mut();
         let binding = frame.next_binding();
-        frame.locals.push(Local {
-            name,
-            binding,
-            ty,
-            is_const,
-            origins,
-        });
+        frame
+            .scopes
+            .last_mut()
+            .expect("every frame has a root scope")
+            .locals
+            .push(Local {
+                name,
+                binding,
+                ty,
+                is_const,
+                origins,
+            });
         binding
-    }
-
-    /// Locals added since a mark, as `(binding, name, ty)`.
-    pub(crate) fn locals_since(&self, mark: usize) -> Vec<(BindingId, rut_ir::Name, TypeId)> {
-        self.current().locals[mark..]
-            .iter()
-            .map(|l| (l.binding, l.name.clone(), l.ty))
-            .collect()
     }
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// Enter a fresh lexical scope on the current frame, run `f`, and
+    /// pop the scope on both `Ok` and `Err` (dropping its locals and
+    /// poison wholesale).
+    pub(crate) fn with_scope<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> TcResult<T>,
+    ) -> TcResult<T> {
+        let mark = self.fn_scope.enter_scope();
+        let result = f(self);
+        self.fn_scope.leave_scope(mark);
+        result
+    }
+
     /// Bind a local in the body's frame and record its typed-IR row.
     pub(crate) fn bind_local(
         &mut self,

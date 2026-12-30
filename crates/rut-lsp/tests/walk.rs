@@ -1447,7 +1447,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         a["diags"].as_array().unwrap().iter().any(|d| d["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("equal width")),
+            .contains("needs numbers")),
         "the doc's own diag surfaces through the std-carrying world: {a}"
     );
     // (b) the caller forms check clean: the float members (ambient —
@@ -1579,7 +1579,7 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|d| d["message"].as_str().unwrap().contains("equal width")),
+            .any(|d| d["message"].as_str().unwrap().contains("needs numbers")),
         "the check lane demonstrably ran: {a}"
     );
 

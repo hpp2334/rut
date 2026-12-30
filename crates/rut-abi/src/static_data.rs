@@ -219,24 +219,27 @@ pub mod vtable_entry_offset {
 /// Guest funcref-table index 0 is reserved for "none".
 pub const THUNK_INDEX_NONE: u32 = 0;
 
-/// One trace function descriptor: 16 bytes.
-pub const TRACE_FN_DESC_BYTES: usize = 16;
+/// One trace function descriptor: 24 bytes.
+pub const TRACE_FN_DESC_BYTES: usize = 24;
 pub mod trace_fn_offset {
     pub const NAME_OFF: usize = 0;
     pub const NAME_LEN: usize = 4;
     pub const LINE: usize = 8;
     pub const COL: usize = 12;
+    pub const MODULE_OFF: usize = 16;
+    pub const MODULE_LEN: usize = 20;
 }
 
-/// One trace site descriptor: 16 bytes; `packed = fn_id | (call_site_id << 16)`.
+/// One trace site descriptor: 16 bytes, four full 32-bit fields
+/// `(LINE:u32, COL:u32, FN_ID:u32, CALL_SITE:u32)`.
 /// `fault_new`'s `trace_meta` is 0 (none) or a 1-based index into this
 /// table (entry 0 is addressed as meta 1).
 pub const TRACE_SITE_DESC_BYTES: usize = 16;
 pub mod trace_site_offset {
     pub const LINE: usize = 0;
     pub const COL: usize = 4;
-    pub const PACKED: usize = 8;
-    pub const RESERVED: usize = 12;
+    pub const FN_ID: usize = 8;
+    pub const CALL_SITE: usize = 12;
 }
 
 /// Fixed cell header shape shared by runtime cells and static immortal
@@ -608,17 +611,21 @@ pub fn validate_static_data(data: &[u8], static_end: u32) -> Result<(), &'static
             u32(base, trace_fn_offset::NAME_OFF)?,
             u32(base, trace_fn_offset::NAME_LEN)?,
         )?;
+        name_range(
+            u32(base, trace_fn_offset::MODULE_OFF)?,
+            u32(base, trace_fn_offset::MODULE_LEN)?,
+        )?;
     }
     for i in 0..site_count {
         let base = rel(
             site_off + i * TRACE_SITE_DESC_BYTES as u32,
             TRACE_SITE_DESC_BYTES as u32,
         )?;
-        let packed = u32(base, trace_site_offset::PACKED)?;
-        let fn_id = packed & 0xffff;
-        if fn_count > 0 && fn_id >= fn_count {
+        let fn_id = u32(base, trace_site_offset::FN_ID)?;
+        if fn_id >= fn_count {
             return Err("trace site references unknown function");
         }
+        let _ = u32(base, trace_site_offset::CALL_SITE)?;
         let _ = i;
     }
     Ok(())

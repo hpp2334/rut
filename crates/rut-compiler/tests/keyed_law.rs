@@ -767,7 +767,8 @@ fn public_labels_cover_nested_opt_and_capture_cell() {
     let src = r#"
 offer function main() -> i32 {
     let x: ??i32 = nil;
-    let _ = x;
+    let read = function() -> ??i32 { return x; };
+    let _ = read();
     return 0;
 }
 "#;
@@ -787,9 +788,9 @@ offer function main() -> i32 {
         emitted.module.windows("??i32".len()).any(|w| w == b"??i32"),
         "nested structural opts spell structurally"
     );
-    let capture = b"#cell@";
+    let capture = b"#cell@x@";
     assert!(
         emitted.module.windows(capture.len()).any(|w| w == capture),
-        "binding capture cell rows carry their stored keyed labels"
+        "captured binding capture cell rows carry their stored keyed labels"
     );
 }

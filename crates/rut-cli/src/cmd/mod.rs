@@ -7,7 +7,6 @@ pub(crate) mod fmt;
 pub(crate) mod install;
 pub(crate) mod new;
 pub(crate) mod pack;
-pub(crate) mod provider;
 pub(crate) mod publish;
 pub(crate) mod run;
 
@@ -27,17 +26,33 @@ pub(crate) fn fail(f: impl Into<logic::Failure>) -> ! {
 /// url the text names — the eviction line, then exit. The eviction line
 /// stays byte-identical: "evicted the poisoned cache entry for {url} —
 /// it re-fetches on the next install".
-pub(crate) fn fail_with_recovery(project: &Path, f: impl Into<logic::Failure>) -> ! {
+pub(crate) fn fail_with_recovery(cmd: &str, project: &Path, f: impl Into<logic::Failure>) -> ! {
     let f = f.into();
     match logic::deps::store::evict_poisoned(project, &f.text) {
-        Some(url) => {
+        Ok(Some(url)) => {
             eprint!("{}", f.text);
             eprintln!(
                 "evicted the poisoned cache entry for {url} — it re-fetches on the next install"
             );
             exit_by(f.kind)
         }
-        None => fail(f),
+        Ok(None) => fail(f),
+        Err(lock_err) => {
+            // the lock could not be read while checking for a poisoned
+            // entry: the lock refusal is loud alongside the failure,
+            // through the same one command prefix — and never repeated
+            // when the primary refusal already carries the lock text
+            eprint!("{}", f.text);
+            if !f.text.contains(&lock_err) {
+                let prefix = format!("{cmd}: ");
+                if lock_err.starts_with(&prefix) {
+                    eprintln!("{lock_err}");
+                } else {
+                    eprintln!("{prefix}{lock_err}");
+                }
+            }
+            exit_by(f.kind)
+        }
     }
 }
 

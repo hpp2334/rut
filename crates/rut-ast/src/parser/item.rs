@@ -36,6 +36,40 @@ fn with_mod(mut mods: Vec<ModifierNode>, span: Span, kind: ModKind) -> Vec<Modif
     mods
 }
 
+/// The opener-owns-closer law's row: a consumed `{` whose body hit EOF or
+/// a module-item head before its own `}`.
+pub(crate) const UNCLOSED_BRACE_MSG: &str = "unclosed `{` — expected `}` before end of file";
+
+/// A module-item head that cannot begin a statement — the block frame's
+/// recovery boundary while a body is open. `let`/`const`/`if`/`while`/
+/// `for`/`return`/`when`/`break`/`continue` are statements, never heads
+/// here. A bare `primitive` is no item (only `intrinsic primitive` is).
+pub(crate) fn starts_module_item(p: &Parser) -> bool {
+    let Tok::Ident(w) = p.tok() else {
+        return false;
+    };
+    let ident_at = |n: usize| matches!(&p.peek(n).tok, Tok::Ident(_));
+    match w.as_str() {
+        "import" | "export" => true,
+        "function" | "struct" | "interface" | "enum" | "type" => ident_at(1),
+        "async" | "offer" => {
+            matches!(&p.peek(1).tok, Tok::Ident(s) if s == "function") && ident_at(2)
+        }
+        "host" => match &p.peek(1).tok {
+            Tok::Ident(s) if s == "function" => ident_at(2),
+            Tok::Ident(s) if s == "async" => {
+                matches!(&p.peek(2).tok, Tok::Ident(f) if f == "function") && ident_at(3)
+            }
+            _ => false,
+        },
+        "intrinsic" => matches!(
+            &p.peek(1).tok,
+            Tok::Ident(s) if matches!(s.as_str(), "function" | "struct" | "primitive")
+        ),
+        _ => false,
+    }
+}
+
 pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
     let sp = p.span();
     match p.tok().clone() {
@@ -1173,6 +1207,12 @@ impl TypeBodyFrame {
         loop {
             let closed = p.eat_punct(Tok::RBrace);
             if closed || p.at_eof() {
+                if !closed {
+                    p.err(
+                        Span::new(self.body_lo, self.body_lo + 1),
+                        UNCLOSED_BRACE_MSG,
+                    );
+                }
                 let fields = std::mem::take(&mut self.fields);
                 let methods = std::mem::take(&mut self.methods);
                 // hi at the `}` — braces included, byte-exact
@@ -2181,6 +2221,9 @@ pub(crate) struct PrimitiveFrame {
     /// the brace body's left boundary — the `{` (hi recorded at the
     /// pop); the node's `body_span`
     body_lo: u32,
+    /// the body's own `{` landed — a missing opener was already diagnosed
+    /// by `expect(Tok::LBrace)` and owns no second closer row
+    braced: bool,
 }
 
 impl PrimitiveFrame {
@@ -2194,6 +2237,7 @@ impl PrimitiveFrame {
             generics: Vec::new(),
             members: Vec::new(),
             body_lo: 0,
+            braced: false,
         }
     }
 
@@ -2207,7 +2251,13 @@ impl PrimitiveFrame {
             let (generics, _pending) = generic_params(p, false, "primitive");
             self.generics = generics;
         }
-        self.body_lo = p.expect(Tok::LBrace).map_or(p.prev_end, |s| s.lo);
+        match p.expect(Tok::LBrace) {
+            Some(s) => {
+                self.body_lo = s.lo;
+                self.braced = true;
+            }
+            None => self.body_lo = p.prev_end,
+        }
         self.members_top(p)
     }
 
@@ -2215,6 +2265,12 @@ impl PrimitiveFrame {
         loop {
             let closed = p.eat_punct(Tok::RBrace);
             if closed || p.at_eof() {
+                if !closed && self.braced {
+                    p.err(
+                        Span::new(self.body_lo, self.body_lo + 1),
+                        UNCLOSED_BRACE_MSG,
+                    );
+                }
                 let node = with_doc!(
                     p,
                     PrimitiveNode {

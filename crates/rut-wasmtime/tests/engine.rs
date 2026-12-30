@@ -454,7 +454,11 @@ fn wasmtime_provider_refusal_paths() {
         .build()
         .err()
         .expect("rows");
-    assert!(err.message.contains("descriptor rows"));
+    assert!(err.message.contains("extra rows:"));
+    assert!(err.message.contains("extra row (row_hash"));
+    assert!(err.message.contains("type_params"));
+    assert!(err.message.contains("is_async"));
+    assert!(!err.message.contains("descriptor rows"));
 
     // missing provider
     let input = base_input(module, offers, demands, vec![]);

@@ -25,8 +25,15 @@ pub fn response_packet(status: u32, headers: &[(String, String)], body: &[u8]) -
 
 fn trap_packet(kind: TrapKind, message: &str) -> Vec<u8> {
     let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
-    let (len, _) = encode_trap_packet(kind.as_u32(), 0, 0, message.as_bytes(), &[], &mut buf)
-        .unwrap_or((0, false));
+    let (len, _) = encode_trap_packet(
+        kind.as_u32(),
+        None,
+        message.as_bytes(),
+        &[],
+        false,
+        &mut buf,
+    )
+    .unwrap_or((0, false));
     buf.truncate(len);
     buf
 }

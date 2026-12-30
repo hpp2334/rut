@@ -34,18 +34,27 @@ offer function main() {
   never-written value. Ending the body in a **tail** — the last
   expression, no `;` (the block value law) — is the implicit return
   and counts: the analysis sees `return`, a value-producing body
-  tail, `break`/`continue`, an `if`/`else` whose arms both return or
+  tail (including a tail `when` expression, just like `if`),
+  `break`/`continue`, an `if`/`else` whose arms both return or
   produce the tail, an exhaustive `when` whose arms all return, and a
   `while (true)` with no `break` bound to it (the scan-loop shape);
   dead statements after a `return` are still just dead code. The same
   law covers the closure block form.
 - Methods are functions in a type's body: the first parameter spelled
   `self` makes it an instance method; absence of `self` makes it a
-  struct method (see [Classes and constructors](structs.md)).
+  struct method (see [Structs and records](structs.md)).
 - `offer function` publishes a function to the embedder (see
   [Modules and visibility](modules-and-visibility.md)); `async function`
   declares a suspending function (see [Async and await](async.md)).
 - Function types are first-class: `function apply(f: function(i32) -> i32, v: i32) -> i32`.
+- **Signature names are unique.** Each function, method, or lambda
+  signature declares each parameter at most once and each generic
+  parameter at most once — a repeat fails at the declaration, at the
+  second occurrence, with `` duplicate parameter `a` on `f` `` /
+  `` duplicate generic parameter `T` on `f` `` (a method's owner is
+  `<Type>.<method>`, a lambda's is `lambda`). Local shadowing inside the
+  body is a separate lexical layer and stays legal (see
+  [The name laws](modules-and-visibility.md#the-name-laws)).
 
 ## Member values
 
@@ -167,6 +176,9 @@ offer function main() {
 - **Generic parameters are unconstrained by default** — you cannot call
   methods on a bare `T`. Pass values in, take an `I`-typed parameter,
   or spell the bound (`T requires I`).
+- **Generic parameters are unique per declaration** — a repeated name in
+  the generic list fails at the declaration with
+  `` duplicate generic parameter `T` on `f` ``.
 - There are no const-generic user parameters. The engine's declared
   surfaces fix
   their shapes (`[T]` is one type; lengths are runtime values).

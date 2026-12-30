@@ -149,3 +149,84 @@ fn a_use_of_a_failed_binding_diagnoses_only_the_let() {
         "exactly one diagnostic — the failed let's use stays silent; stderr:\n{stderr}"
     );
 }
+
+fn assert_bounded_panel(stderr: &str) {
+    let summary = rut_ast::lexer::diag::DIAG_SUMMARY;
+    assert!(
+        stderr.len() <= 64 * 1024,
+        "rendered stderr is {} bytes, under 64 KiB",
+        stderr.len()
+    );
+    assert_eq!(
+        count(summary, stderr),
+        1,
+        "the cap prints exactly one summary row; stderr:\n{stderr}"
+    );
+    assert_eq!(
+        count("error: ", stderr),
+        33,
+        "32 rows plus the summary, got {}; stderr:\n{stderr}",
+        count("error: ", stderr)
+    );
+    assert_eq!(
+        count("  --> ", stderr),
+        32,
+        "32 position lines, got {}; stderr:\n{stderr}",
+        count("  --> ", stderr)
+    );
+    assert_eq!(
+        stderr.lines().last(),
+        Some(format!("error: {summary}").as_str()),
+        "the summary row renders last; stderr:\n{stderr}"
+    );
+}
+
+#[test]
+fn a_huge_diagnostic_list_renders_bounded_output() {
+    let mut src = String::from("offer function main() -> nil {\n");
+    for _ in 0..5000 {
+        src.push_str("    let = ;\n");
+    }
+    src.push_str("}\n");
+    let dir = pkg("bounded", &src);
+    let (code, stderr) = run(&dir);
+    assert_eq!(code, 1, "stderr: {stderr}");
+    assert_bounded_panel(&stderr);
+}
+
+#[test]
+fn a_huge_lex_error_list_renders_bounded_output() {
+    let src = "@@@\n".repeat(5000);
+    let dir = pkg("bounded-lex", &src);
+    let (code, stderr) = run(&dir);
+    assert_eq!(code, 1, "stderr: {stderr}");
+    assert_bounded_panel(&stderr);
+}
+
+#[test]
+fn a_huge_compile_error_list_renders_bounded_output() {
+    let mut src = String::from("offer function main() -> nil {\n");
+    for i in 0..100 {
+        src.push_str(&format!("    let x{i} = nope{i}();\n"));
+    }
+    src.push_str("    return;\n}\n");
+    let dir = pkg("bounded-compile", &src);
+    let (code, stderr) = run(&dir);
+    assert_eq!(code, 1, "stderr: {stderr}");
+    assert_bounded_panel(&stderr);
+}
+
+#[test]
+fn a_duplicate_missing_paren_row_appears_once() {
+    let dir = pkg(
+        "missing-paren",
+        "offer function main() -> nil {\n    let x = foo(1;\n    return;\n}\n",
+    );
+    let (code, stderr) = run(&dir);
+    assert_eq!(code, 1, "stderr: {stderr}");
+    assert_eq!(
+        count("expected `)`", &stderr),
+        1,
+        "the missing-`)` row appears exactly once; stderr:\n{stderr}"
+    );
+}

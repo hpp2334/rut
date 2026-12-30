@@ -22,8 +22,8 @@ fn specs(root: &Path) -> Result<Vec<(String, String)>, String> {
     walk(root, &mut specs).map(|()| specs.0)
 }
 
-/// A cyclic path-dep graph is ONE loud refusal naming the directory
-/// being rescanned — the install lane included (it no longer stops
+/// A cyclic path-dep graph is ONE loud refusal with the shared driver
+/// chain wording — the install lane included (it no longer stops
 /// silently at the visited set).
 #[test]
 fn a_cyclic_path_graph_refuses_loudly() {
@@ -42,11 +42,82 @@ fn a_cyclic_path_graph_refuses_loudly() {
     );
 
     let err = specs(&app).expect_err("a cycle refuses");
-    assert!(err.starts_with("cyclic import: `"), "{err}");
+    assert_eq!(err, "path dependency cycle: `app` -> `b` -> `app`");
+}
+
+#[test]
+fn a_self_path_cycle_refuses_with_the_exact_chain() {
+    let root = scratch("walk-self-cycle");
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"app": {"path": "."}}}"#,
+    );
+    let err = specs(&app).expect_err("a self cycle refuses");
+    assert_eq!(err, "path dependency cycle: `app` -> `app`");
+}
+
+#[test]
+fn two_path_deps_naming_one_package_refuse_with_the_driver_message() {
+    let root = scratch("walk-conflict");
+    let app = root.join("app");
+    let helper = root.join("helper");
+    let a = root.join("corelib_a");
+    let b = root.join("corelib_b");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"corelib": {"path": "../corelib_b"}, "helper": {"path": "../helper"}}}"#,
+    );
+    write(
+        &helper,
+        "rut.jsonc",
+        r#"{"name": "helper", "deps": {"corelib": {"path": "../corelib_a"}}}"#,
+    );
+    write(&a, "rut.jsonc", r#"{"name": "corelib"}"#);
+    write(&b, "rut.jsonc", r#"{"name": "corelib"}"#);
+    let err = specs(&app).expect_err("a plain path name conflict refuses");
     assert!(
-        err.contains("is already being scanned for url deps"),
+        err.starts_with("package name conflict: `corelib` is claimed by `app` (path"),
         "{err}"
     );
+    assert!(err.contains("corelib_b"), "{err}");
+    assert!(err.contains(") and `helper` (path"), "{err}");
+    assert!(err.contains("corelib_a"), "{err}");
+    assert!(
+        err.contains("one program has one package per name"),
+        "{err}"
+    );
+}
+
+#[test]
+fn two_dep_keys_naming_one_url_refuse() {
+    let root = scratch("walk-two-url-names");
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"one": {"url": "https://x/shared.zip"}, "two": {"url": "https://x/shared.zip"}}}"#,
+    );
+    let err = specs(&app).expect_err("two dep keys one url refuse");
+    assert!(err.contains("https://x/shared.zip"), "{err}");
+    assert!(err.contains("`one`"), "{err}");
+    assert!(err.contains("`two`"), "{err}");
+    assert!(err.contains("one url has one package name"), "{err}");
+}
+
+#[test]
+fn a_bad_manifest_error_carries_path_line_and_column() {
+    let root = scratch("walk-bad-manifest");
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        "{\n  \"name\": \"app\",\n  \"deps\": {,}\n}\n",
+    );
+    let err = specs(&app).expect_err("a bad manifest refuses");
+    assert!(err.contains("rut.jsonc:3:"), "{err}");
 }
 
 /// A diamond (two path rows reaching ONE shared dep) visits the

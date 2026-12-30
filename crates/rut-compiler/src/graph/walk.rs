@@ -4,7 +4,7 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::{ItemRef, Vis};
+use rut_ast::{Doc, ItemRef, Vis};
 use std::collections::{BTreeMap, HashSet};
 
 use super::program::ProgramGraph;
@@ -55,14 +55,21 @@ impl<'a> Walk<'a> {
         Walk {
             table,
             graph,
-            diags,
+            diags: Doc::canonical_panel(diags),
         }
+    }
+
+    /// Append diagnostics through the one panel canonicalization.
+    fn append_diags(&mut self, rows: impl IntoIterator<Item = Diag>) {
+        self.diags.extend(rows);
+        let rows = std::mem::take(&mut self.diags);
+        self.diags = Doc::canonical_panel(rows);
     }
 
     fn run(mut self, bindings: &crate::session::HostBindings) -> super::CompileOutcome {
         self.gate();
         let check = self.program_check();
-        self.diags.extend(check);
+        self.append_diags(check);
         if !self.diags.is_empty() {
             return self.stopped();
         }
@@ -79,7 +86,7 @@ impl<'a> Walk<'a> {
                 linked: Some(program),
             },
             Err(diags) => super::CompileOutcome {
-                diags,
+                diags: Doc::canonical_panel(diags),
                 linked: None,
             },
         }
@@ -87,7 +94,7 @@ impl<'a> Walk<'a> {
 
     fn stopped(self) -> super::CompileOutcome {
         super::CompileOutcome {
-            diags: self.diags,
+            diags: Doc::canonical_panel(self.diags),
             linked: None,
         }
     }
@@ -104,7 +111,7 @@ impl<'a> Walk<'a> {
                 Ok(())
             }
             Err(owned) => {
-                self.diags.append(&mut super::label_owned(owned, labels));
+                self.append_diags(super::label_owned(owned, labels));
                 Err(())
             }
         }
@@ -114,13 +121,14 @@ impl<'a> Walk<'a> {
     /// panel and file cycle, beside the manifest graph's C2/C3. Every
     /// package in order. Nothing compiles unless the list is empty.
     fn gate(&mut self) {
+        let mut rows = Vec::new();
         for pkg in self.graph.packages() {
             let label = self.table.label(&pkg.spec).into_owned();
             if !pkg.files.is_clean() {
-                self.diags.extend(label_diags(pkg.files.errors(), &label));
+                rows.extend(label_diags(pkg.files.errors(), &label));
             }
             if let Some(diag) = self.file_import_cycle(pkg) {
-                self.diags.extend(label_diags([diag], &label));
+                rows.extend(label_diags([diag], &label));
             }
             for doubled in pkg.modules.doubled() {
                 let first = pkg.modules.module_path(doubled.first);
@@ -132,9 +140,10 @@ impl<'a> Walk<'a> {
                         doubled.name
                     ),
                 );
-                self.diags.extend(label_diags([diag], &label));
+                rows.extend(label_diags([diag], &label));
             }
         }
+        self.append_diags(rows);
     }
 
     /// The compile's program-check half: every loaded package's import

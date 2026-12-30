@@ -859,3 +859,47 @@ fn run_and_pack_make_no_registry_requests_and_packed_zip_strips_registry_rows() 
         "running the packed zip never contacts the registry"
     );
 }
+
+#[test]
+fn locked_registry_lock_pkg_mismatch_is_drift_and_run_refuses_the_same_identity() {
+    let registry = start_registry();
+    let origin = format!("http://127.0.0.1:{}", registry.port);
+    let zip = leaf_zip("util", UTIL_BODY);
+    registry.state.lock().unwrap().packages.insert(
+        "util".into(),
+        BTreeMap::from([("1.2.3".to_string(), VersionFixture::new(zip))]),
+    );
+    let (root, app) = app_world("pkg-mismatch", &origin, "1.2");
+    let home = root.join("home");
+    let (code, _, err) = text(&rut(&home, &["install", app.to_str().unwrap()]));
+    assert_eq!(code, 0, "{err}");
+    let lock_path = lock_path_of(&app);
+    let mut rows = rut_driver::parse_lock(&std::fs::read_to_string(&lock_path).unwrap())
+        .unwrap()
+        .deps()
+        .to_vec();
+    let url = rows[0].url.clone();
+    rows[0].pkg = "evil".to_string();
+    let bad_lock = rut_driver::render_lock(&rut_driver::LockFile::from_rows(rows));
+    std::fs::write(&lock_path, &bad_lock).unwrap();
+
+    registry.state.lock().unwrap().requests.clear();
+    let (code, _, err) = text(&rut(&home, &["install", app.to_str().unwrap(), "--locked"]));
+    assert_eq!(code, 2, "--locked refuses a lock pkg mismatch: {err}");
+    assert!(err.contains(&url), "{err}");
+    assert!(err.contains("evil") && err.contains("util"), "{err}");
+    assert!(err.contains("rut.lock untouched"), "{err}");
+    assert!(
+        registry.state.lock().unwrap().requests.is_empty(),
+        "mismatch refuses before any wire access: {:?}",
+        registry.state.lock().unwrap().requests
+    );
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), bad_lock);
+
+    let (code, _, err) = text(&rut(&home, &["run", app.to_str().unwrap()]));
+    assert_eq!(code, 2, "run refuses the same identity mismatch: {err}");
+    assert!(
+        err.contains(&url) && err.contains("evil") && err.contains("util"),
+        "{err}"
+    );
+}

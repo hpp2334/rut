@@ -23,8 +23,8 @@ production packages live under `pkgs/<name>/rut/` with their source crate
 at `pkgs/<name>/host/` and committed artifacts under
 `pkgs/<name>/rut/host/<channel>/…`:
 
-- `ink` — `wasi` (stdio/proc/clocks/random) and `web-wasm` (`browser:console`)
-- `http` — `native` (reqwest on the target triple) and `web-wasm` (`browser:fetch`)
+- `ink` — `wasi` (`wasm32-wasip3` component over `wasi:cli`/`clocks`/`random`) and `web-wasm` (`browser:console`)
+- `http` — `wasi` (`wasm32-wasip3` component over `wasi:http`/`cli`/`clocks`/`random`) and `web-wasm` (`browser:fetch`)
 - `flow`, `json`, `sse` — pure rut source packages (no host rows, no crate)
 
 The CLI template scaffolds per-package registry version rows (`0.2.0`,
@@ -32,8 +32,13 @@ canonical placeholder origin `https://registry.example`) pinned in
 `rut.lock` format v2; `rut new` + `rut install` use the immutable
 per-package registry release zips. Example 06 uses local `path` rows to
 the provider-bearing repo packages plus its own `rgh_host/provider`
-native provider crate. `rut provider build [--check] [--workspace]`
-builds or verifies committed provider artifacts.
+native provider crate. Provider artifacts are rebuilt with plain cargo
+using the pinned `1.100.0` toolchain and the target/flags/channel recipes
+in [building provider artifacts with
+cargo](../docs/src/reference/providers.md#building-provider-artifacts-with-cargo);
+pack, `rut-wasmcheck` at boot, and the boot row join validate the
+committed bytes, and the `rut` CLI has no provider-artifact build/check
+command.
 
 ## Conventions
 

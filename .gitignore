@@ -14,6 +14,10 @@ integrations/vscode-extension/dist
 # `$RUT_HOME`
 .rut/
 
+# the test-only compiled-Wasmtime-module cache (rut-testkit's
+# DiskModuleCache); developer-local, never committed or packed
+.rut-wt-cache/
+
 # mdbook build output
 docs/book/
 

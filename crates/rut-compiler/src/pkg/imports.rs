@@ -424,12 +424,9 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                                             ));
                                         }
                                         Err(ForeignTargetErr::ConstNotCrossable) => {
-                                            bad.push(files.diag(
-                                                span,
-                                                format!(
-                                                    "`{text}` is a module const — a module const does not cross packages; it binds only inside its own package"
-                                                ),
-                                            ));
+                                            bad.push(
+                                                files.diag(span, const_not_crossable_msg(&text)),
+                                            );
                                         }
                                     }
                                 }
@@ -606,9 +603,7 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                                 };
                                 if let crate::keyed::DeclSpec::Const { ty, value } = &entry.kind {
                                     if !crate::keyed::const_crossable(ty, value) {
-                                        bad.push(files.diag(span, format!(
-                                            "`{text}` is a module const — a module const does not cross packages; it binds only inside its own package"
-                                        )));
+                                        bad.push(files.diag(span, const_not_crossable_msg(&text)));
                                         continue;
                                     }
                                     leaf.kind = LeafKind::Const;
@@ -702,6 +697,14 @@ enum ForeignTargetErr {
     Missing,
     NotExported,
     ConstNotCrossable,
+}
+
+/// The one diagnostic for a module const that does not cross packages:
+/// the import leaf and the re-export edge refuse with the same sentence.
+fn const_not_crossable_msg(name: &str) -> String {
+    format!(
+        "`{name}` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function"
+    )
 }
 
 /// an item's declared visibility, off its own node.

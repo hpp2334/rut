@@ -72,8 +72,12 @@ impl Compile<'_> {
         ir.map_type_keys(&mut norm);
         let body_span = ir.span(ir.body);
         let bindings = ir.bindings.clone();
+        let captured = crate::typed::captures::captured_bindings(&ir);
         self.in_owner(node.pkg, node.module, Some(key), |this| {
             for b in &bindings {
+                if !captured.contains(&b.binding) {
+                    continue;
+                }
                 let key = TypeKey::CaptureCell {
                     body: body_key.clone(),
                     binding: b.binding,

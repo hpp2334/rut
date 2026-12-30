@@ -19,7 +19,7 @@ Everything except primitives and `function` values is a heap cell:
 Assignment, argument passing, and returning copy the **handle** (retain),
 never the bytes. Mutation through one alias is visible through every
 alias — reference semantics is the one default regime; there is no eager
-copy anywhere. `bytes.concat(a, b)` is the **only** materializer on
+copy anywhere. `bytes::concat(a, b)` is the **only** materializer on
 `bytes`.
 
 There is no borrow syntax and no lifetimes: a handle simply keeps its
@@ -41,6 +41,19 @@ operations are emitted only where a reference can flow:
   carries) — a deliberate leak instead of unsoundness.
 - Debug builds assert the full counter discipline: retain/release
   pairing, no underflow, no double destruction.
+
+**Temporary regions and borrowed reads.** Every owned non-persistent
+reference temporary is released at the end of the evaluation region that
+consumed it — a statement body, an `if`/`while`/`for` condition or
+header, a `when` scrutinee, a block tail, a return expression — and every
+early `break`/`continue`/`return` drops the active regions before
+branching. Persistent binding cells, parameters, captures and async state
+record slots are not temporaries; the frame-exit sweep remains only for
+leftover cleanup. A read-only consumer (array/record/field read, slice,
+`opaque::downcast`) retains the reference it reads and never claims the
+container's ownership; a container transfer (`pop`, move) transfers
+ownership exactly once. A temporary whose release is the last strong
+reference therefore dies at its region's end, not at function exit.
 
 ## Destruction — the `[disposal]` marker
 
@@ -81,6 +94,10 @@ Laws:
 - The engine/runtime calls `dispose(self, cx: DisposalContext)` exactly
   once per cell death — when the strong count reaches zero. Types
   without a `[disposal]` member release straight to the field walk.
+- `[disposal]` is the engine's cell-death hook, **not a callable method**:
+  every source method-call spelling is refused at compile time with
+  `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``.
+  `DisposalContext` is engine-minted; no user call target exists.
 - The call runs **at a boundary**, not re-entrantly inside the release:
   death pins the cell, nulls its weak watchers, and queues it; the
   runtime drains the queue (`rut_runtime_drain`) at call/drive
@@ -110,10 +127,15 @@ When a cell's strong count reaches zero:
    deterministically ([weak references](weak-refs.md)).
 2. The cell is pinned and queued; at the drain boundary the type's
    `[disposal]` body runs for cells whose type carries one.
-3. Ref-typed children are released **recursively**: record fields in
+3. Ref-typed children are released through an **explicit iterative
+   worklist** (`RVec<i32, HeapAlloc>` over `state().alloc`), never
+   recursive `release` calls on the wasm call stack: record fields in
    declaration order, sum payloads, array elements, `opaque` box inners,
    closure captures. The walk is driven by the descriptor's release plan
-   from the static-data table.
+   from the static-data table and preserves the same observable release
+   order. Allocation failure of the worklist is a direct terminal
+   `OutOfMemory`; a deep linked list completes without a raw wasm
+   `Invalid`/backtrace.
 4. Provider opaque handles decrement the host `OpaqueTable` refcount; a
    last drop queues the provider `opaque_drop` release, flushed at the
    same boundary. Native provider resources live outside the guest and
@@ -163,10 +185,18 @@ singletons), opaque box, weak box, future cell, async state record.
 
 ## Heap accounting and teardown
 
-- Every allocation is charged to the runtime's byte counter; the cap is
-  recorded by `rut_runtime_init(static_end, heap_limit_bytes)` and
-  checked before writes. `heap_used()`/`heap_peak()` report live/peak
-  bytes; the engine's `Limits` mirrors the cap into the Memory maximum.
+- The runtime state pins one explicit `Heap` over the region starting
+  at `align_up(static_end, 16)`, and every container receives its
+  `HeapAlloc` handle explicitly. The backend grows the region only
+  through engine-checked linear-memory growth, and every allocation
+  checks the cap recorded by
+  `rut_runtime_init(static_end, heap_limit_bytes)` before any write.
+- Every allocation is charged to the runtime's byte counter; exceeding
+  the cap or the engine's Memory maximum is a direct terminal
+  `OutOfMemory` trap. There is no `Option`/null result, partial
+  allocation, cleanup, or rollback path. `heap_used()`/`heap_peak()`
+  report live/peak bytes; the engine's `Limits` mirrors the cap into
+  the Memory maximum.
 - A terminal reset (`OutOfMemory`, `OutOfFuel`, shadow overflow, wasm
   trap) drops and recreates the Store/Memory/Table and providers — the
   whole heap dies with the memory, no per-object sweep.

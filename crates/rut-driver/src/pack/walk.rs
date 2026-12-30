@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bundle::{
-    is_identity, parse_identity, parse_manifest, url_origin, version_satisfies, Manifest,
+    is_identity, parse_identity, parse_manifest_named, url_origin, version_satisfies, Manifest,
     ProviderKind, MANIFEST_NAME,
 };
 use crate::lock::LockRow;
@@ -48,6 +48,7 @@ use crate::run::RunError;
 use rut_compiler::Spec;
 use rut_compiler::{MidMiss, ModuleEdges, ModuleSource, SpecLookup, StagedPkg};
 
+use super::graph::{self, VisitGuard};
 use super::LoadError;
 
 // ---------------------------------------------------------------------
@@ -64,6 +65,32 @@ pub(crate) enum Loc {
     Staged,
 }
 
+/// A mounted directory package's source facts the packer stages from:
+/// the directory key and the exact manifest text the walk parsed.
+#[derive(Clone, Debug)]
+pub(crate) struct DirSource {
+    pub dir: String,
+    pub manifest_text: String,
+}
+
+/// One NAME claim: the manifest package name, the package key that
+/// mounted under it, the declaring package's name, and the directory
+/// key the row resolved to.
+#[derive(Clone, Debug)]
+pub(crate) struct Claim {
+    pub spec: Spec,
+    pub claimant: String,
+    pub dir: String,
+}
+
+/// What one manifest dep row mounted/selected in the walk: a package
+/// the packer stages, or a missed url row whose row spelling survives.
+#[derive(Clone, Debug)]
+pub(crate) enum EdgeTarget {
+    Pkg(Spec),
+    Missed,
+}
+
 /// The walk's world: the mounted table (first mount wins — enforced by
 /// the callers), where each pkg's files live, and the staged trees the
 /// source-zip url deps mounted in memory (the depot's entries). The
@@ -78,8 +105,13 @@ pub struct World<'a> {
     /// (the root, plain directories, url/registry rows). An
     /// identity-named directory coexists with other contents of its name
     /// and dedups by content.
-    pub(crate) claims: BTreeMap<String, Spec>,
+    pub(crate) claims: BTreeMap<String, Claim>,
     pub(crate) locs: BTreeMap<Spec, Loc>,
+    /// Directory sources keyed by the mounted package key — the packer
+    /// stages the walked world without re-reading raw manifest paths.
+    pub(crate) dirs: BTreeMap<Spec, DirSource>,
+    /// One manifest dep row's target, keyed by `(parent spec, row key)`.
+    edges: BTreeMap<(Spec, String), EdgeTarget>,
     /// The staged source-zip trees, keyed by the mount key they
     /// mounted under.
     staged: BTreeMap<Spec, Vec<(String, Vec<u8>)>>,
@@ -107,6 +139,8 @@ impl<'a> World<'a> {
             pkgs: BTreeMap::new(),
             claims: BTreeMap::new(),
             locs: BTreeMap::new(),
+            dirs: BTreeMap::new(),
+            edges: BTreeMap::new(),
             staged: BTreeMap::new(),
             missing: Vec::new(),
             origins: BTreeMap::new(),
@@ -149,17 +183,28 @@ impl<'a> World<'a> {
         ));
     }
 
-    /// Whether `url` was already recorded as missed — the staging
-    /// lanes' skip gate (a missed row stages nothing: no rewrite, no
-    /// embedded group).
-    pub(crate) fn missed(&self, url: &str) -> bool {
-        self.missing.iter().any(|m| m.url() == url)
+    /// One manifest dep row's walked target.
+    pub(crate) fn edge(&self, parent: &Spec, row: &str) -> Option<&EdgeTarget> {
+        self.edges.get(&(parent.clone(), row.to_string()))
     }
 
-    /// The world's DEPOT seam — the pinned url-dep reads (the packer's
-    /// source lane reads the same entry the walk mounted back).
-    pub(crate) fn depot(&self) -> &dyn Depot {
-        self.depot
+    fn record_edge(&mut self, parent: &Spec, row: &str, target: EdgeTarget) {
+        self.edges.insert((parent.clone(), row.to_string()), target);
+    }
+
+    /// The mounted package row for a spec.
+    pub(crate) fn pkg(&self, spec: &Spec) -> Option<&StagedPkg> {
+        self.pkgs.get(spec)
+    }
+
+    /// The directory source facts of a mounted directory package.
+    pub(crate) fn dir_source(&self, spec: &Spec) -> Option<&DirSource> {
+        self.dirs.get(spec)
+    }
+
+    /// A staged source-zip dep's entries.
+    pub(crate) fn staged_tree(&self, spec: &Spec) -> Option<&[(String, Vec<u8>)]> {
+        self.staged.get(spec).map(Vec::as_slice)
     }
 
     /// Mount a pkg under `spec` — the table keeps the last; the
@@ -430,9 +475,16 @@ pub(crate) fn dir_spec(fs: &dyn Fs, dir: &str, dm: &Manifest) -> Result<Spec, Lo
 /// Read a directory's `rut.jsonc` through the seam — the one grammar,
 /// every lane: the directory door, the zip boundary, the staged tree.
 fn read_manifest_inner(fs: &dyn Fs, dir: &str) -> Result<Manifest, LoadError> {
+    read_manifest_named(fs, dir).map(|(manifest, _)| manifest)
+}
+
+/// Read and parse a directory's `rut.jsonc`, carrying the exact text
+/// the packer stages alongside its structured manifest.
+fn read_manifest_named(fs: &dyn Fs, dir: &str) -> Result<(Manifest, String), LoadError> {
     let key = join(dir, MANIFEST_NAME);
     let text = read_source_text(fs, &key)?;
-    parse_manifest(&text).map_err(LoadError::from)
+    let manifest = parse_manifest_named(&key, &text).map_err(LoadError::from)?;
+    Ok((manifest, text))
 }
 
 /// The lock file's one name — beside the walk root's `rut.jsonc`.
@@ -503,10 +555,13 @@ fn read_lock_inner(fs: &dyn Fs, dir: &str) -> Result<LockMap, LoadError> {
     let key = join(dir, LOCK_NAME);
     let bytes = match fs.read(&key) {
         Ok(bytes) => bytes,
-        Err(_) => return Ok(LockMap::default()), // no lock file ⇒ no pins
+        Err(FsError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(LockMap::default()); // no lock file ⇒ no pins
+        }
+        Err(e) => return Err(LoadError::law(read_err(&key, e))),
     };
     let text = String::from_utf8(bytes).map_err(|_| LoadError::law(format!("{key}: not UTF-8")))?;
-    let lock = crate::parse_lock(&text).map_err(|e| LoadError::law(format!("{key}: {e}")))?;
+    let lock = crate::parse_lock_named(&key, &text).map_err(|e| LoadError::law(e.to_string()))?;
     let rows: Vec<LockRow> = lock.deps().to_vec();
     let by_url = lock
         .deps()
@@ -728,9 +783,15 @@ fn lib_pkg(
     let mut lookup = |from_module_path: &str, spec: &str| {
         dir_spec_lookup(fs, &src_prefix, from_module_path, spec)
     };
+    // a private-import file cycle is a source diagnostic: the pack
+    // source check renders it at the closing import's span before the
+    // tree gates; a failing read still fails the walk loudly.
     let staged: BTreeMap<String, ModuleSource> =
-        ModuleEdges::stage_children(&root_text, &root_canon, &mut lookup, miss)
-            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
+        match ModuleEdges::stage_children(&root_text, &root_canon, &mut lookup, miss) {
+            Ok(staged) => staged,
+            Err(e) if e.starts_with("cyclic import: ") => BTreeMap::new(),
+            Err(e) => return Err(LoadError::law(format!("{dir}: {e}"))),
+        };
     let mut files = Vec::with_capacity(1 + staged.len());
     files.push(ModuleSource::root(root_text));
     files.extend(staged.into_values());
@@ -786,7 +847,7 @@ fn walk_dir_inner(
     dir: &str,
     lock: &LockMap,
 ) -> Result<Spec, LoadError> {
-    let manifest = read_manifest_inner(fs, dir)?;
+    let (manifest, manifest_text) = read_manifest_named(fs, dir)?;
     let root_name = manifest.name.clone().ok_or_else(|| {
         LoadError::law(format!("{}{MANIFEST_NAME} has no `name`", dir_key_dir(dir),))
     })?;
@@ -795,11 +856,26 @@ fn walk_dir_inner(
         world.record_mid_edit(m)
     })?;
     world.register(root_spec.clone(), root_module);
-    world.claims.insert(root_name, root_spec.clone());
+    world.claims.insert(
+        root_name.clone(),
+        Claim {
+            spec: root_spec.clone(),
+            claimant: root_name.clone(),
+            dir: normalize(dir),
+        },
+    );
     // the root's dir rides the world, so the pack lanes can answer for
     // the root's own files
     world.locs.insert(root_spec.clone(), Loc::Dir);
-    let mut visiting = vec![normalize(dir)];
+    world.dirs.insert(
+        root_spec.clone(),
+        DirSource {
+            dir: dir.to_string(),
+            manifest_text,
+        },
+    );
+    let mut visiting = VisitGuard::new();
+    visiting.enter(dir, &root_name).map_err(LoadError::law)?;
     resolve_table(
         world,
         fs,
@@ -848,7 +924,7 @@ fn resolve_deps(
     dir: &str,
     parent: &Spec,
     manifest: &Manifest,
-    visiting: &mut Vec<String>,
+    visiting: &mut VisitGuard,
 ) -> Result<(), LoadError> {
     resolve_table(
         world,
@@ -885,21 +961,28 @@ fn resolve_table(
     parent: &Spec,
     registry: Option<&str>,
     table: &BTreeMap<String, BTreeMap<String, String>>,
-    visiting: &mut Vec<String>,
+    visiting: &mut VisitGuard,
 ) -> Result<(), LoadError> {
     for (spec, desc) in table {
-        if world.claims.contains_key(spec) {
-            continue; // already mounted — the embedder's (or an earlier) mount wins
-        }
         if let Some(url) = desc.get("url") {
+            if let Some(claim_spec) = world.claims.get(spec).map(|claim| claim.spec.clone()) {
+                world.record_edge(parent, spec, EdgeTarget::Pkg(claim_spec));
+                continue;
+            }
             let mut fetched = Fetched {
                 lock,
                 visiting_urls: Default::default(),
             };
-            mount_url_dep(world, spec, url, parent, &mut fetched)?;
+            let target = mount_url_dep(world, spec, url, parent, &mut fetched)?
+                .map_or(EdgeTarget::Missed, EdgeTarget::Pkg);
+            world.record_edge(parent, spec, target);
             continue;
         }
         if let Some(request) = desc.get("version") {
+            if let Some(claim_spec) = world.claims.get(spec).map(|claim| claim.spec.clone()) {
+                world.record_edge(parent, spec, EdgeTarget::Pkg(claim_spec));
+                continue;
+            }
             let Some(registry) = registry else {
                 return Err(LoadError::law(format!(
                     "dep `{spec}` requests version `{request}` but the manifest has no `registry` origin"
@@ -915,25 +998,43 @@ fn resolve_table(
                 lock,
                 visiting_urls: Default::default(),
             };
-            mount_url_dep(world, spec, &url, parent, &mut fetched)?;
+            let target = mount_url_dep(world, spec, &url, parent, &mut fetched)?
+                .map_or(EdgeTarget::Missed, EdgeTarget::Pkg);
+            world.record_edge(parent, spec, target);
             continue;
         }
         let rel = desc
             .get("path")
             .ok_or_else(|| LoadError::law(format!("dep `{spec}` has no `path`")))?;
         let dep_dir = join(dir, rel);
-        let dep_key = normalize(&dep_dir);
-        if visiting.contains(&dep_key) {
-            return Err(LoadError::law(format!(
-                "cyclic import: `{spec}` ({dep_dir}) is already being loaded"
-            )));
+        // the active-stack check runs BEFORE the claim skip: a self
+        // path row (`path: "."`) is a cycle first, never a name skip.
+        if let Some(msg) = visiting.cycle_if_active(&dep_dir, spec) {
+            return Err(LoadError::law(msg));
         }
-        let dm = read_manifest_inner(fs, &dep_dir)?;
+        let dep_key = normalize(&dep_dir);
         // the identity-DIRECTORY rule: a dep directory named
         // `<name>@<fp16>` coexists with other contents of its name and
         // dedups by content; any other row claims its row key's name.
-        let base = dep_dir.rsplit('/').next().unwrap_or_default();
+        let base = dep_key.rsplit('/').next().unwrap_or_default();
         let identity_dir = is_identity(base);
+        if !identity_dir {
+            if let Some(claim) = world.claims.get(spec) {
+                if claim.dir != dep_key {
+                    return Err(LoadError::law(graph::conflict_message(
+                        spec,
+                        &claim.claimant,
+                        &claim.dir,
+                        parent.pkg(),
+                        &dep_key,
+                    )));
+                }
+                let target = claim.spec.clone();
+                world.record_edge(parent, spec, EdgeTarget::Pkg(target));
+                continue;
+            }
+        }
+        let (dm, manifest_text) = read_manifest_named(fs, &dep_dir)?;
         let expected_name: String = if identity_dir {
             parse_identity(base)
                 .map(|(name, _)| name.to_string())
@@ -950,6 +1051,7 @@ fn resolve_table(
         }
         let dep_spec = dir_spec(fs, &dep_dir, &dm)?;
         if identity_dir && world.pkgs.contains_key(&dep_spec) {
+            world.record_edge(parent, spec, EdgeTarget::Pkg(dep_spec));
             continue; // first mount wins — per-content exact dedup
         }
         if dm.name.as_deref() != Some(expected_name.as_str()) {
@@ -967,14 +1069,32 @@ fn resolve_table(
         dep_pkg.declared_by = Some(parent.clone());
         world.register(dep_spec.clone(), dep_pkg);
         if !identity_dir {
-            world.claims.insert(spec.clone(), dep_spec.clone());
+            world.claims.insert(
+                spec.clone(),
+                Claim {
+                    spec: dep_spec.clone(),
+                    claimant: parent.pkg().to_string(),
+                    dir: dep_key,
+                },
+            );
         }
         world.locs.insert(dep_spec.clone(), Loc::Dir);
-        visiting.push(dep_key);
+        world.dirs.insert(
+            dep_spec.clone(),
+            DirSource {
+                dir: dep_dir.clone(),
+                manifest_text,
+            },
+        );
+        world.record_edge(parent, spec, EdgeTarget::Pkg(dep_spec.clone()));
+        visiting
+            .enter(&dep_dir, dm.name.as_deref().unwrap_or(spec))
+            .map_err(LoadError::law)?;
         // a dep's dev-deps are NEVER walked — pass 2 is root-only, so a
         // consumer's world never contains another pkg's dev table
-        resolve_deps(world, fs, lock, &dep_dir, &dep_spec, &dm, visiting)?;
-        visiting.pop();
+        let r = resolve_deps(world, fs, lock, &dep_dir, &dep_spec, &dm, visiting);
+        visiting.leave();
+        r?;
     }
     Ok(())
 }
@@ -989,14 +1109,18 @@ fn resolve_table(
 /// (`url-dep:<url>`) namespaces the tree's keys — the cycle guard's
 /// identity and the diagnostic texts name the dep, never a scratch
 /// path, and no key a real project tree could spell can collide.
-fn entries_spec(entries: &[(String, Vec<u8>)], name: &str) -> Result<Spec, LoadError> {
+fn entries_spec(
+    entries: &[(String, Vec<u8>)],
+    name: &str,
+    manifest_path: &str,
+) -> Result<Spec, LoadError> {
     let manifest_bytes = entries
         .iter()
         .find(|(n, _)| n == MANIFEST_NAME)
         .map(|(_, b)| b.as_slice())
         .ok_or_else(|| LoadError::law(format!("no `{MANIFEST_NAME}` at the source-zip root")))?;
-    let manifest =
-        parse_manifest(&String::from_utf8_lossy(manifest_bytes)).map_err(LoadError::from)?;
+    let manifest = parse_manifest_named(manifest_path, &String::from_utf8_lossy(manifest_bytes))
+        .map_err(LoadError::from)?;
     let src_rows: Vec<(String, Vec<u8>)> = entries
         .iter()
         .filter(|(n, _)| n.starts_with("src/"))
@@ -1020,7 +1144,7 @@ fn mount_zip_tree(
     parent: &Spec,
     lock: &LockMap,
     entries: Vec<(String, Vec<u8>)>,
-) -> Result<(), LoadError> {
+) -> Result<Spec, LoadError> {
     let fs = EntryFs::new(&format!("url-dep:{url}"), &entries);
     let root = fs.root().to_string();
     let manifest = read_manifest_inner(&fs, &root)?;
@@ -1033,7 +1157,8 @@ fn mount_zip_tree(
             "dep `{spec}` points at {url} — the zip names itself `{root_name}`"
         )));
     }
-    let pkg_spec = entries_spec(&entries, &root_name)?;
+    let manifest_key = join(&root, MANIFEST_NAME);
+    let pkg_spec = entries_spec(&entries, &root_name, &manifest_key)?;
     // the staged tree rides the world — the pack lanes' `Unpacked`
     // group reads dispatch on it
     world.staged.insert(pkg_spec.clone(), entries);
@@ -1042,11 +1167,19 @@ fn mount_zip_tree(
     })?;
     root_module.declared_by = Some(parent.clone());
     world.register(pkg_spec.clone(), root_module);
-    world.claims.insert(spec.to_string(), pkg_spec.clone());
+    world.claims.insert(
+        spec.to_string(),
+        Claim {
+            spec: pkg_spec.clone(),
+            claimant: parent.pkg().to_string(),
+            dir: url.to_string(),
+        },
+    );
     world.locs.insert(pkg_spec.clone(), Loc::Staged);
-    let mut visiting = vec![normalize(&root)];
+    let mut visiting = VisitGuard::new();
+    visiting.enter(&root, &root_name).map_err(LoadError::law)?;
     resolve_deps(world, &fs, lock, &root, &pkg_spec, &manifest, &mut visiting)?;
-    Ok(())
+    Ok(pkg_spec)
 }
 
 /// Mount a url dep's PINNED DEPOT ENTRY — the mount door where the pin
@@ -1073,17 +1206,22 @@ fn mount_url_dep(
     url: &str,
     parent: &Spec,
     fetched: &mut Fetched<'_>,
-) -> Result<(), LoadError> {
-    if world.claims.contains_key(spec) {
-        return Ok(()); // first mount wins — the embedder's (or an earlier) mount
+) -> Result<Option<Spec>, LoadError> {
+    if let Some(claim) = world.claims.get(spec) {
+        return Ok(Some(claim.spec.clone())); // first mount wins — the embedder's (or an earlier) mount
     }
     // gate 0 — the pin law: the LOCK pins the url (the manifest row
     // lost its `sha256`); no row records the miss — the install recipe
     // is the door's policy, spelled by the pack lanes
     let Some((pkg, pin)) = fetched.lock.get(url) else {
         world.record_miss(spec, url, MissWhy::NoPin);
-        return Ok(());
+        return Ok(None);
     };
+    if pkg.as_str() != spec {
+        return Err(LoadError::law(format!(
+            "rut.lock: row for {url} names package `{pkg}` but the manifest declares `{spec}`"
+        )));
+    }
     // UNREACHABLE today: a url row mounts straight from the depot and
     // is never recursively walked, so the guard never trips — kept as
     // the invariant's tripwire for a future walk.
@@ -1096,9 +1234,9 @@ fn mount_url_dep(
     // not in the dep depot — `rut install` fills it, nothing here
     // fetches; the miss records and the walk continues (the source
     // lane carries the rows)
-    let Some(entry) = world.depot.entry(pkg, pin, url) else {
+    let Some(entry) = world.depot.entry(spec, pin, url) else {
         world.record_miss(spec, url, MissWhy::NoStore);
-        return Ok(());
+        return Ok(None);
     };
     // THE ORIGINS LAW, the walk's half: the hit's origin — the seam's
     // answer (the store key the entry was read from, already cut) —
@@ -1114,7 +1252,7 @@ fn mount_url_dep(
         entry.tree().to_vec(),
     );
     fetched.visiting_urls.remove(url);
-    r
+    r.map(Some)
 }
 
 // ---------------------------------------------------------------------

@@ -36,7 +36,7 @@ sha2 = "0.10"
 rut-compiler = { path = "../rut-compiler" }
 # the walk moved out — its gates load real directories through it
 rut-native = { path = "../rut-native", default-features = false }
-rut-testkit = { workspace = true }
+rut-testkit = { workspace = true, features = ["disk-cache"] }
 rut-wasmtime = { path = "../rut-wasmtime" }
 rut-wasmi = { path = "../rut-wasmi" }
 rut-provider = { path = "../rut-provider" }

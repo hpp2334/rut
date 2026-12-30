@@ -527,27 +527,20 @@ pub(crate) fn build_packet(status: RutPacketStatus, refs: &[u32], payload: &[u8]
 
 pub(crate) fn trap_from_packet_bytes(bytes: &[u8]) -> Result<Trap, Trap> {
     let tp = TrapPacket::decode(bytes).ok_or_else(|| bad("invalid trap packet"))?;
-    let message = String::from_utf8_lossy(tp.message).into_owned();
-    let mut trace = Vec::with_capacity(tp.frame_count());
-    for i in 0..tp.frame_count() {
-        if let Some((line, col)) = tp.frame(i) {
-            trace.push(format!("{line}:{col}"));
-        }
-    }
-    Ok(Trap {
-        kind: tp.kind,
-        message,
-        span_start: tp.span_start,
-        span_end: tp.span_end,
-        trace,
-        truncated: tp.truncated(),
-    })
+    Ok(Trap::from_packet(&tp))
 }
 
 pub(crate) fn trap_packet_bytes(kind: TrapKind, message: &str) -> Vec<u8> {
     let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
-    let (n, _) = encode_trap_packet(kind.as_u32(), 0, 0, message.as_bytes(), &[], &mut buf)
-        .unwrap_or((0, false));
+    let (n, _) = encode_trap_packet(
+        kind.as_u32(),
+        None,
+        message.as_bytes(),
+        &[],
+        false,
+        &mut buf,
+    )
+    .unwrap_or((0, false));
     buf.truncate(n);
     buf
 }

@@ -15,8 +15,9 @@ use rut_ir::Interner;
 use crate::graph::{DiagLabels, ProgramGraph};
 use crate::identity::Spec;
 use crate::keyed::{
-    kind_in_names, label as type_label, BodyCode, BodyKey, DispatchRows, IfaceDesc, IfaceKey,
-    IfaceMethod, LabelNames, LocalBody, LocalIface, LocalSlot, LocalTy, PkgCompiledData, TypeKey,
+    kind_in_names, label_with_memo as type_label_memo, BodyCode, BodyKey, DispatchRows, IfaceDesc,
+    IfaceKey, IfaceMethod, LabelMemo, LabelNames, LocalBody, LocalIface, LocalSlot, LocalTy,
+    PkgCompiledData, PkgIndex, TypeKey,
 };
 use crate::session::{HostBindings, HostKey};
 use crate::typed::TypedIr;
@@ -41,6 +42,9 @@ pub(crate) enum LinkedBodyCode {
 #[derive(Clone, Debug)]
 pub(crate) struct LinkedBody {
     pub(crate) key: BodyKey,
+    /// The body's display file key: package label for the root module,
+    /// `label/module-name` for a child (the same key `diag_file` spells).
+    pub(crate) module_path: Box<str>,
     pub(crate) code: LinkedBodyCode,
 }
 
@@ -113,7 +117,11 @@ impl<'w> Linker<'w> {
 
     fn run(mut self, root: &Spec) -> Result<Linked, Vec<Diag>> {
         let packages = self.packages();
-        let glabels = GraphLabels { graph: self.graph };
+        let indexed: HashMap<Spec, PkgIndex> = packages
+            .iter()
+            .map(|(spec, data)| (spec.clone(), data.index()))
+            .collect();
+        let glabels = GraphLabels::new(self.graph);
         let boot = TypeTable::boot();
         let mut type_ids: HashMap<TypeKey, TypeId> = HashMap::new();
         for i in 0..BOOT_LEN {
@@ -223,7 +231,6 @@ impl<'w> Linker<'w> {
                 .collect();
             for (i, b) in data.bodies.iter().enumerate() {
                 let bkey = b.key().clone();
-                debug_assert_eq!(data.body(&bkey), Some(LocalBody(i as u32)));
                 // A template/placeholder body (one that still names an
                 // open GenericParam row) never ships: only closed
                 // specializations become program bodies.
@@ -254,13 +261,30 @@ impl<'w> Linker<'w> {
                     nums.bodies[i] = fid;
                 }
             } else {
-                diags.push(Diag::new(
-                    Span::new(0, 0),
-                    format!(
-                        "`{}` references a body with no compiled code (L1)",
-                        self.labels.package_label(&spec)
-                    ),
-                ));
+                let target = body_target(&key, &indexed, self.labels);
+                let data = indexed
+                    .get(&spec)
+                    .map(|idx| idx.data())
+                    .expect("pending body package is compiled");
+                match data.bodies[i].site {
+                    Some(site) => {
+                        let module_name =
+                            crate::mods::ModuleEdges::name_of(data.module_path(site.module));
+                        let file =
+                            crate::graph::diag_file(self.labels.package_label(&spec), &module_name);
+                        diags.push(
+                            Diag::new(site.span, format!("no compiled body for {target}"))
+                                .in_file(file),
+                        );
+                    }
+                    None => diags.push(Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "no compiled body for {target} (referenced by package `{}`)",
+                            self.labels.package_label(&spec)
+                        ),
+                    )),
+                }
             }
         }
         if !diags.is_empty() {
@@ -271,10 +295,9 @@ impl<'w> Linker<'w> {
         let mut final_slots: Vec<(u32, u32)> = Vec::new();
         let mut iface_start: HashMap<u32, u32> = HashMap::new();
         for (id, (key, spec, local)) in iface_first.iter().enumerate() {
-            let data = packages
-                .iter()
-                .find(|(s, _)| s == spec)
-                .map(|(_, d)| *d)
+            let data = indexed
+                .get(spec)
+                .map(|idx| idx.data())
                 .expect("iface source package");
             let count = data.ifaces[*local].desc.methods.len() as u32;
             iface_start.insert(id as u32, final_slots.len() as u32);
@@ -308,18 +331,19 @@ impl<'w> Linker<'w> {
 
         // ---- pass 2: lay rows from the first package that showed the key ----
         let mut type_table = TypeTable::boot();
+        let mut label_memo = LabelMemo::new();
         for (key, spec, local) in &type_first {
-            let data = packages
-                .iter()
-                .find(|(s, _)| s == spec)
-                .map(|(_, d)| *d)
-                .expect("type source package");
+            let idx = indexed.get(spec).expect("type source package");
+            let data = idx.data();
             let nums = numbers.get(spec).expect("numbering");
             let entry = &data.types[*local];
+            debug_assert!(idx
+                .type_entry(&entry.key)
+                .is_some_and(|e| std::ptr::eq(e, entry)));
             let mut kind = entry.kind.clone();
             kind.map_ids(&|t| map_type(nums, t), &|iface| map_iface(nums, iface));
             let name = link_name(
-                &type_label(key, entry.label.as_ref(), &glabels),
+                &type_label_memo(key, &glabels, &mut label_memo),
                 &mut self.names,
             );
             let kind = kind_in_names(&kind, &mut self.names);
@@ -328,15 +352,12 @@ impl<'w> Linker<'w> {
         }
         let mut ifaces: Vec<IfaceDesc> = Vec::new();
         for (key, spec, local) in &iface_first {
-            let data = packages
-                .iter()
-                .find(|(s, _)| s == spec)
-                .map(|(_, d)| *d)
-                .expect("iface source package");
-            let entry = data.iface(key).unwrap_or(&data.ifaces[*local]);
+            let idx = indexed.get(spec).expect("iface source package");
+            let data = idx.data();
+            let entry = idx.iface(key).unwrap_or(&data.ifaces[*local]);
             let desc = &entry.desc;
             let crate::keyed::IfaceBase::Ident(base) = &desc.base;
-            let name = link_name(&glabels.iface_label(key), &mut self.names);
+            let name = link_name(&glabels.iface_label(key, &mut label_memo), &mut self.names);
             let args = desc
                 .args
                 .iter()
@@ -368,14 +389,15 @@ impl<'w> Linker<'w> {
             let _ = key;
         }
         let mut bodies: Vec<LinkedBody> = Vec::new();
-        for (key, spec, local) in &kept {
-            let data = packages
-                .iter()
-                .find(|(s, _)| s == spec)
-                .map(|(_, d)| *d)
-                .expect("body source package");
+        for (key, spec, _local) in &kept {
+            let idx = indexed.get(spec).expect("body source package");
+            let data = idx.data();
             let nums = numbers.get(spec).expect("numbering");
-            let src = data.bodies[*local].code.as_ref().expect("kept has code");
+            let body_index = idx.body(key).expect("kept body is indexed");
+            let src = data.bodies[body_index.0 as usize]
+                .code
+                .as_ref()
+                .expect("kept has code");
             let code = match src {
                 BodyCode::Rut(rb) => LinkedBodyCode::Rut {
                     name: rb.name.clone(),
@@ -446,8 +468,13 @@ impl<'w> Linker<'w> {
                     }
                 }
             };
+            let BodyKey::Node { node, .. } = &key;
+            let module_name = crate::mods::ModuleEdges::name_of(data.module_path(node.module));
+            let module_path =
+                crate::graph::diag_file(self.labels.package_label(spec), &module_name);
             bodies.push(LinkedBody {
                 key: key.clone(),
+                module_path: module_path.into_boxed_str(),
                 code,
             });
         }
@@ -509,10 +536,9 @@ impl<'w> Linker<'w> {
         // L4: every host key is unique across all host rows.
         let mut seen_hosts: HashMap<HostKey, (Spec, BodyKey)> = HashMap::new();
         for (key, spec, local) in &kept {
-            let data = packages
-                .iter()
-                .find(|(s, _)| s == spec)
-                .map(|(_, d)| *d)
+            let data = indexed
+                .get(spec)
+                .map(|idx| idx.data())
                 .expect("body source package");
             let BodyCode::Host(hb) = data.bodies[*local].code.as_ref().expect("kept has code")
             else {
@@ -624,6 +650,43 @@ fn kind_is_open(data: &PkgCompiledData, direct_open: &[bool], kind: &TyKind) -> 
         },
     );
     open.get()
+}
+
+/// Spell a missing body's target: the target package's label, its module
+/// name (when not the root), and the declaration leaf.
+fn body_target(
+    key: &BodyKey,
+    indexed: &HashMap<Spec, PkgIndex<'_>>,
+    labels: &DiagLabels,
+) -> String {
+    let BodyKey::Node { node, type_args } = key;
+    let label = labels.package_label(&node.pkg);
+    let pkg = if label.is_empty() {
+        node.pkg.pkg()
+    } else {
+        label
+    };
+    let idx = indexed.get(&node.pkg);
+    let module_name = idx
+        .map(|idx| crate::mods::ModuleEdges::name_of(idx.data().module_path(node.module)))
+        .unwrap_or_default();
+    let decl = match idx.and_then(|idx| idx.decl(node)) {
+        Some(entry) => entry.name.text.to_string(),
+        None => format!("#{}", node.node.idx),
+    };
+    let mut out = pkg.to_string();
+    if !module_name.is_empty() {
+        out.push(':');
+        out.push_str(&module_name);
+    }
+    out.push(':');
+    out.push_str(&decl);
+    if !type_args.is_empty() {
+        out.push('<');
+        out.push_str(&type_args.len().to_string());
+        out.push('>');
+    }
+    format!("`{out}`")
 }
 
 fn key_desc(key: &BodyKey) -> String {

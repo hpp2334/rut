@@ -2,7 +2,7 @@
 //! module, moved (the JSONC front stage, the strict-keys law, the
 //! retired-key refusals, the dep tables, the `.zip` url law).
 
-use rut_driver::bundle::{parse_manifest, Manifest};
+use rut_driver::bundle::{parse_manifest, parse_manifest_named, Manifest};
 
 const GEN: &str = r#"
 // gen — a hermetic fixture package (parser laws only)
@@ -123,17 +123,19 @@ fn the_kind_and_entry_keys_refuse_with_the_retirement_message() {
 }
 
 #[test]
-fn syntax_errors_normalize_to_line_n() {
-    // the syntax lane keeps the location: serde_json's message
-    // under a `line N:` prefix — naming the ORIGINAL file's line
-    // (the JSONC front stage never moves one)
+fn syntax_errors_carry_line_and_column() {
+    // the located parser reports `line:col:` over the ORIGINAL bytes
     let err = parse_manifest("{\"name\": six}").unwrap_err();
-    let msg = err.to_string();
-    assert!(msg.starts_with("line 1: "), "{msg}");
-    assert!(msg.contains("expected value"), "{msg}");
+    assert_eq!(err.to_string(), "1:10: expected value");
     let err = parse_manifest("{\n  \"name\": \"x\",\n  /\n}").unwrap_err();
-    let msg = err.to_string();
-    assert!(msg.starts_with("line 3: "), "{msg}");
+    assert_eq!(err.to_string(), "3:3: expected object key");
+    // the named door prefixes the file path
+    let err = parse_manifest_named(
+        "app/rut.jsonc",
+        "{\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}",
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), "app/rut.jsonc:3:23: expected value");
 }
 
 #[test]
@@ -166,16 +168,20 @@ fn trailing_commas_are_legal_everywhere_json_was_not() {
 }
 
 #[test]
-fn a_syntax_error_after_jsonc_syntax_names_the_original_line() {
-    // the front stage's position law, through parse_manifest: the
-    // comment block and the elided comma above do not move the line
+fn a_syntax_error_after_jsonc_syntax_names_the_original_line_and_column() {
+    // the located parser's position law, through parse_manifest: the
+    // comment block and trailing comma above do not move the location
     let err = parse_manifest(
         "{\n  // the header\n  /* multi\n     line */\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}",
     )
     .unwrap_err();
-    let msg = err.to_string();
-    assert!(msg.starts_with("line 6: "), "{msg}");
-    assert!(msg.contains("expected value"), "{msg}");
+    assert_eq!(err.to_string(), "6:23: expected value");
+    let err = parse_manifest_named(
+        "app/rut.jsonc",
+        "{\n  // the header\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}",
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), "app/rut.jsonc:4:23: expected value");
 }
 
 #[test]
@@ -190,18 +196,24 @@ fn full_json_spellings_parse() {
 }
 
 #[test]
-fn duplicate_keys_are_last_wins() {
-    // standard JSON semantics — serde_json keeps the last spelling,
-    // the grammar adds no machinery (the TOML duplicate-key refusal
-    // retired with the syntax)
-    let m = parse_manifest(r#"{"name": "a", "name": "b"}"#).unwrap();
-    assert_eq!(m.name.as_deref(), Some("b"));
-    let m =
+fn duplicate_keys_refuse_with_line_and_column() {
+    // duplicate object keys are refused at the second key span —
+    // no silent last-wins or first-wins policy remains
+    let err = parse_manifest(r#"{"name": "a", "name": "b"}"#).unwrap_err();
+    assert_eq!(err.to_string(), "1:15: duplicate key `name` in manifest");
+    let err =
         parse_manifest(r#"{"deps": {"p": {"url": "https://x/a.zip", "url": "https://x/b.zip"}}}"#)
-            .unwrap();
+            .unwrap_err();
+    assert_eq!(err.to_string(), "1:43: duplicate key `url` in deps.p");
+    // the named door prefixes the file path and names the table
+    let err = parse_manifest_named(
+        "app/rut.jsonc",
+        "{\n  \"name\": \"app\",\n  \"deps\": {\n    \"corelib\": {\"path\": \"a\"},\n    \"corelib\": {\"path\": \"b\"}\n  }\n}",
+    )
+    .unwrap_err();
     assert_eq!(
-        m.deps.get("p").unwrap().get("url").unwrap(),
-        "https://x/b.zip"
+        err.to_string(),
+        "app/rut.jsonc:5:5: duplicate key `corelib` in deps"
     );
 }
 

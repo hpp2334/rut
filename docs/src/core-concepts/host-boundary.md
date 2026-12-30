@@ -55,7 +55,9 @@ packed source zip through the one wire door,
 
 ## Host rows are declared in rut source, implemented by providers
 
-A package's source spells its host rows like any other declaration:
+A package's source spells its host rows like any other declaration —
+`host` is a reserved word, legal only as the `host function` /
+`host async function` linkage head:
 
 ```rut
 // gfx/src/index.rut
@@ -63,13 +65,24 @@ export host function newCanvas(w: i32, h: i32) -> opaque;
 export host function circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
 ```
 
+A host row is a package-internal demand regardless of visibility:
+`export host function` joins the package's rut-facing import surface,
+while a package-private host row still lays its demand and is callable
+inside its own package. A provider implementation needs no `export` or
+`public` on the rut side.
+
 The package manifest declares **provider artifacts** — package-local
 files under exact channel directories, selected by kind and target. The
 portable default is a WASI 0.3 component (`kind: "wasi"`, target
-`wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `native` and
-`rust` are trusted-host exceptions and `web-wasm` is the browser
-exception. A native-lane trusted host can still declare its dylib under
-the exact channel:
+`wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `native` is the
+trusted native-artifact exception and `web-wasm` the browser exception.
+The declaration-only in-process row is the exact closed shape
+`{ "kind": "rust", "abi": 1 }`: no target, artifact, imports, bytes, or
+`provider.lock.json` entry; it may coexist only with `web-wasm` rows in
+the same manifest and is supplied by the embedding Rust via
+`rut_wasmtime::Engine::builder(input).rust_provider(provider)` or
+`.rust_provider_for(package_hash, provider)` (see below). A native-lane
+trusted host can still declare its dylib under the exact channel:
 
 ```jsonc
 // gfx/rut.jsonc — trusted host + browser exception; a portable package
@@ -103,35 +116,65 @@ provider!(package = "gfx", rows = [
 ```
 
 The macro is target-specific: on the core lanes (native and `web-wasm`)
-it expands the fixed ABI v1 exports (`rut_host_abi_v1`/`describe`/
-`init`/`reset`/`alloc`/`free`/`result_free`/`call`/`call_async`/
-`poll_async`/`cancel_async`/`opaque_drop`, plus exported `memory` for
-wasm); on `wasm32-wasip3` it generates the `rut:provider/api` component
-exports with `wit-bindgen` against the fixed `rut:provider@1.0.0` WIT
-contract (`describe`/`call`/`call-async`/`cancel`/`opaque-drop`, a
-`list<u8>` envelope and `outcome { status, refs, payload }` — no raw
-provider memory or pointers). Provider descriptors are spec-independent
-(package name + row hashes + shapes); **exact-`Spec` binding** lives in
-the loader's demand records — the compiler emits `HostDemandRow {
-package: Spec, … }` whose binding id hashes `(Spec, RowHash)`, and the
-guest imports the uniform host row `h{:08x}(args_ptr, args_len) -> i32`.
+it expands the fixed ABI v1 exports (`rut_host_abi_v1`,
+`rut_host_init_v1`, `rut_host_reset_v1`, `rut_host_alloc_v1`,
+`rut_host_free_v1`, `rut_host_result_free_v1`, `rut_host_describe_v1`,
+`rut_host_call_v1`, `rut_host_call_async_v1`, `rut_host_poll_async_v1`,
+`rut_host_cancel_async_v1`, `rut_host_opaque_drop_v1`, plus exported
+`memory` for wasm); on `wasm32-wasip3` it generates the `rut:provider/api`
+component exports with `wit-bindgen` against the fixed
+`rut:provider@1.0.0` WIT contract (`describe`/`call`/`call-async`/
+`cancel`/`opaque-drop`, a `list<u8>` envelope and `outcome { status, refs,
+payload }` — no raw provider memory or pointers); `async_row!` takes an
+`async fn` handler on the p3 lane and keeps `AsyncPoll<T>` (including
+`Poll` continuations) on the core lanes. Row types share one SDK grammar
+(primitives, `str`, `bytes`, `opaque`, `()`, tuples of 1–8, `?T`/
+`Option<T>` in params and returns) with exact handler arity 0–8 on every
+lane. `on_opaque_drop` hooks fire exactly once when a live handle drops
+(reset releases the still-live ids), and a row panic is a contained
+FAILED/`TrapKind::Panic` outcome with no default panic
+text/backtrace and never poisons reset (a trapped component Store is
+recreated before the next call/reset). Provider descriptors are
+spec-independent (package name + row hashes + shapes); **exact-`Spec`
+binding** lives in the loader's demand records — the compiler emits
+`HostDemandRow { package: Spec, … }` whose binding id hashes `(Spec,
+RowHash)`, and the guest imports the uniform host row
+`h{:08x}(args_ptr, args_len) -> i32`.
+
+A `kind: "rust"` declaration is served by the native engine's typed
+in-process `rut_host::rust::RustProvider` (`RustProvider::new(package)`
+with `sync_row`/`sync_generic`/`async_row`/`async_generic` rows deriving
+the same `RowSpec`/`row_hash` contract). Registration is explicit and
+native-only: `Engine::builder(input).rust_provider(provider)` or
+`.rust_provider_for(package_hash, provider)`;
+`Compiled::rust_provider_targets()` enumerates `{ package_name,
+package_hash, row_count }` for packages needing registration. Missing,
+duplicate, ambiguous, or wrong-Spec registration fails boot loudly naming
+the package/Spec; browser engines expose no Rust registration API,
+validate rust declarations, and ignore them (using `web-wasm` for mixed
+packages and failing boot when only rust covers a demand).
 
 The load-time contract is loud and exact: a declared demand with no
 matching selected provider (missing artifact, wrong target/ABI,
 descriptor package name/row-hash/shape/async mismatch, missing exports or
 component interface/signature, undeclared/denied capability import,
-duplicate provider, non-component artifact under `kind: "wasi"`) fails
-boot naming the package `Spec`, target, kind, and row. An undeclared
-extra row in a provider descriptor is refused too. There is no static
-host injection API and no entry symbol field: the artifact contract owns
-loading.
+duplicate provider, non-component artifact under `kind: "wasi"`, or a
+missing rust registration) fails boot naming the package `Spec`, kind,
+target, and every affected row (locator, hash, `type_params`, `is_async`,
+`params`, `ret`; never a count-only row error). Shapes format through
+`rut_abi::shape::Shape`'s `Display` in rut spelling (for example `params
+[i32, i32], ret i32`), never a raw Rust `Shape { nodes: … }` debug dump.
+An undeclared extra row in a provider descriptor is refused too. There is
+no static host-body injection API and no entry symbol field: the artifact
+contract owns external provider loading, and rust rows ride the explicit
+typed registration above.
 
 ## Selection, policy, and isolation
 
 | host | selected kinds | policy |
 |---|---|---|
-| native (`rut-wasmtime`) | `wasi` preferred; `native` only by exact allowlist; never `web-wasm` | `ProviderPolicy::new()` grants manifest-declared `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http`, denies `wasi:filesystem` until a preopen/grant, denies `wasi:sockets` until an explicit `grant_wasi_capability`, denies all `native` until `allow_native(package, spec_hash, artifact_sha256)` |
-| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm`; `wasi` components/`native` rows are validated but never loaded | default grants catalog v2 browser capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_capabilities` replaces the allowed set while idle |
+| native (`rut-wasmtime`) | `wasi` preferred; `native` only by exact allowlist (target triple, `allow_native`); never `web-wasm`; `rust` declarations served only by explicit `rust_provider`/`rust_provider_for` registration | `ProviderPolicy::new()` grants `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http` on declared imports, denies `wasi:filesystem` until a preopen/grant, denies `wasi:sockets` until an explicit `grant_wasi_capability`, denies all `native` until `allow_native(package, spec_hash, artifact_sha256)` |
+| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm` (target `wasm32-unknown-unknown`); `wasi` components, `native` rows, and `rust` declarations are validated but never loaded | default grants catalog v2 browser capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_browser_grants`/`set_capabilities` replaces the allowed set while idle |
 
 Every `wasi` component and `web-wasm` provider instantiates in its
 **own** Store, separate from the runtime+guest Store, and the
@@ -142,7 +185,10 @@ caller; async `call-async` settles via `WakeSource::WasiComponent`);
 `web-wasm` is a core module with bounded exported memory; native
 providers are loaded libraries invoked through fixed C signatures with a
 host vtable (wake callback pointer) and exact result-block validation.
-Host worker threads never share guest cells or linear memory.
+An in-process `rust` provider has no Store or artifact: its typed rows
+run directly in the embedding process under the same single-threaded
+guest discipline (host work may use threads, but never touches guest
+cells). Host worker threads never share guest cells or linear memory.
 
 ## The crossing set
 
@@ -191,7 +237,7 @@ handle listed in `opaque_refs` (one pinned ref per entry).
   with dedupe/refcount and pinned through packet/async lifetimes.
 - **Result blocks (core lanes)**: a core-lane result-producing export
   returns a pointer to a **self-contained** block in provider memory: a
-  16-byte little-endian header `{status:u32, reserved:u32,
+  16-byte little-endian header `{status:u32, reserved:u32 = 0,
   payload_len:u64}` followed by the raw payload (`OK` row-shape bytes,
   `FAILED` a bounded `TrapPacket`, `CANCELLED` empty). The core adapter
   validates the pointer (nonzero, 8-aligned, in-bounds, payload ≤ 256
@@ -203,12 +249,16 @@ handle listed in `opaque_refs` (one pinned ref per entry).
   codec, no pointers or provider memory). `ProviderDriver` translates
   local opaque handles into a `PacketHeader` packet. Payloads are
   self-contained — there is no NEED_MORE/out-cap replay.
-- **`TrapPacket`**: fixed 24-byte header `{kind, flags, span_start,
-  span_end, message_len, trace_count}` + message (≤ 16 KiB UTF-8-boundary
-  truncated) + frames (≤ 64 `{line,col}` pairs); bounded to 16 920 bytes
-  (TRUNCATED flag on truncation), always below 64 KiB. Faults, result
-  blocks, and fetch errors all share this one schema; no source text or
-  name pool rides in it.
+- **`TrapPacket`** (v2): fixed 48-byte header `{kind, flags,
+  site_present, site_module, site_span_start, site_span_end, site_line,
+  site_col, message_len, module_count, module_bytes_len, frame_count}` +
+  module table `[{off, len}]` + module UTF-8 paths (≤ 512 B each) +
+  message (≤ 16 KiB UTF-8-boundary truncated) + frames
+  `[{module_idx, line, col}]` (≤ 64, keep first, drop trailing); max
+  encoded 51 000 bytes (TRUNCATED flag on message/module/frame
+  truncation), always below 64 KiB. Faults, result blocks, and fetch
+  errors all share this one schema; no source text or function-name pool
+  rides in it.
 
 ## Wrapping host state: wrapper structs
 

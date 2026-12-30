@@ -27,7 +27,8 @@ impl Span {
     }
 }
 
-/// Nesting budget shared by the lexer's bracket depth and the parser's
-/// frame depth (single NEST_MAX = 1024). Exceeding it is a
-/// normal Diag, never a host stack overflow (contract C3).
-pub const NEST_MAX: u32 = 1024;
+/// THE nesting budget shared by the lexer's bracket/f-string depth and
+/// every parser/type/expression structural parent. Exceeding it is one
+/// `nesting too deep` diagnostic and a shallow fence, never a host stack
+/// overflow.
+pub const MAX_DEPTH: u32 = 64;

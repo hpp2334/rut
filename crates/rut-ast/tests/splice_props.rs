@@ -231,8 +231,10 @@ with {braces} and " quotes
 let f = f"values {x} and {{escaped}} and { a + b }";
 let fm = f#"
 multi {line}
-holes { with " strings } inside
+holes {{ with " strings }} inside
 "#;
+let refused = f"nested { "a\"}b" }";
+let lone = f"a}b";
 /* block comment
    spanning lines
    with " and { inside */
@@ -256,8 +258,9 @@ let tail = 1;
 
 #[test]
 fn a_bom_led_fixture_splices_equal_cold() {
-    // the BOM skip is position-0 context: an edit at the very start
-    // relexes through it
+    // canonical text strips exactly one leading BOM before any spans
+    // exist; the fixture exercises that entry and the mutation pool's
+    // U+FEFF fragment keeps any later BOM as ordinary content
     const BOM: &str = "\u{feff}let s = f\"{a} + {b}\";\nlet r = r#\"\nraw\n\"#;\n";
     let mut suffix_survivors = 0usize;
     assert_splice_cold("BOM", 0, BOM, 0xb0b0_b0b0, 40, &mut suffix_survivors);

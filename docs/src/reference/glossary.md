@@ -14,7 +14,7 @@ community's word and documents only the delta — there are exactly two.
 | specialization | a generic declaration with concrete arguments: its template is lowered from the owner's compiled data into the program once per instantiation where a consumer (or the owner) asks for it, and the Linker keeps one body per key program-wide |
 | pre-instantiated bodies | the owner's own specialization rows: a specialization the owner lowered for its own call sites is memoized under `(declaration, type_args)`; the Linker folds equal keys to one program body |
 | auto-mounted builtin | `builtin` — the engine surface's `intrinsic` declarations, mounted into every package compile automatically, like Go's runtime ([builtin and the packages](packages.md)) |
-| host rows and providers | a package's host-row declarations and the manifest-declared provider artifacts that implement them — the FFI surface ([providers](providers.md)) |
+| host rows and providers | a package's host-row declarations and the manifest-declared provider artifacts — or the declaration-only in-process `rust` row — that implement them — the FFI surface ([providers](providers.md)) |
 | record | rut's one user-defined data shape — a `struct`; field visibility decides whether a literal is legal at a site ([Structs and records](structs.md)) |
 | compilation session | the run chain's internal compile state (`.build()` freezes it inside `Session::builder()`) — an implementation detail, never user-facing vocabulary |
 

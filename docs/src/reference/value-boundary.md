@@ -55,11 +55,20 @@ impl HostOpaque {
     pub fn downcast<T: Send + Sync + 'static>(&self) -> Result<Arc<T>, Trap>;
     pub fn handle(&self) -> Result<u32, Trap>;
 }
+pub struct TrapSite {
+    pub module: String,
+    pub span_start: u32, pub span_end: u32,
+    pub line: u32, pub col: u32,
+}
+pub struct TrapFrame {
+    pub module: String,
+    pub line: u32, pub col: u32,
+}
 pub struct Trap {
     pub kind: rut_abi::TrapKind,
     pub message: String,
-    pub span_start: u32, pub span_end: u32,
-    pub trace: Vec<String>,
+    pub site: Option<TrapSite>,
+    pub frames: Vec<TrapFrame>,
     pub truncated: bool,
 }
 pub struct PolicyError(pub String);

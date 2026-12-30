@@ -23,6 +23,7 @@
 
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
+use crate::lexer::MAX_DEPTH;
 use rut_ir::IdentId;
 
 use crate::{
@@ -96,6 +97,7 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
     let mut cx = Cx {
         doc,
         out: Vec::new(),
+        depth: 0,
     };
     for item in ast.root().items(ast) {
         match item {
@@ -120,6 +122,7 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
 struct Cx<'a> {
     doc: &'a crate::Doc,
     out: Vec<Binding>,
+    depth: u32,
 }
 
 impl Cx<'_> {
@@ -217,6 +220,10 @@ impl Cx<'_> {
     }
 
     fn walk_block(&mut self, block: Handle<BlockNode>) {
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        self.depth += 1;
         let ast = self.doc.ast();
         let span = self.scope_of(block.span(ast));
         for s in block.get(ast).stmts.iter().copied() {
@@ -226,9 +233,14 @@ impl Cx<'_> {
         if let Some(t) = block.get(ast).tail {
             self.walk_expr(t);
         }
+        self.depth -= 1;
     }
 
     fn walk_stmt(&mut self, s: StmtRef, block: Span) {
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        self.depth += 1;
         let ast = self.doc.ast();
         match s {
             StmtRef::Let(h) => self.walk_let(h, block),
@@ -303,6 +315,7 @@ impl Cx<'_> {
             StmtRef::Expr(e) => self.walk_expr(e),
             StmtRef::Break(_) | StmtRef::Continue(_) | StmtRef::Error(_) => {}
         }
+        self.depth -= 1;
     }
 
     fn walk_let(&mut self, h: Handle<LetStmtNode>, block: Span) {
@@ -340,6 +353,10 @@ impl Cx<'_> {
     }
 
     fn walk_expr(&mut self, e: ExprRef) {
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        self.depth += 1;
         let ast = self.doc.ast();
         match e {
             ExprRef::Block(bh) => self.walk_block(bh),
@@ -355,6 +372,7 @@ impl Cx<'_> {
                 }
             }
         }
+        self.depth -= 1;
     }
 }
 

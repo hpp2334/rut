@@ -32,6 +32,7 @@ fn classics_run_clean() {
     );
 
     let mut failures: Vec<String> = Vec::new();
+    let cache = common::test_module_cache();
     for path in &files {
         // the snippet identity is the EXAMPLE dir — `src/index.rut`'s
         // grandparent, not the `src/` shell
@@ -76,6 +77,7 @@ fn classics_run_clean() {
             continue;
         }
         let mut engine = common::build_engine(
+            &cache,
             compiled,
             rut_host::ProviderPolicy::new(),
             5_000_000,

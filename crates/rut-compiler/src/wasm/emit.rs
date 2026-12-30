@@ -1,13 +1,12 @@
 //! Core wasm module encoder for the compiler's structured backend.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rut_abi::packet::{
-    RutPacketStatus, TrapKind, PACKET_HEADER_BYTES, RUT_PKT_MAGIC, RUT_PKT_VERSION,
-};
+use rut_abi::packet::TrapKind;
 use rut_abi::runtime::runtime_export;
-use rut_ir::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_NIL, TY_U32};
+use rut_ast::lexer::MAX_DEPTH;
+use rut_ir::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, Elements, EntityType, ExportKind,
     ExportSection, Function, FunctionSection, GlobalType, ImportSection, Instruction as I, MemArg,
@@ -23,10 +22,10 @@ use crate::wasm::plan::LoweredProgram;
 use crate::wasm::plan::*;
 use crate::wasm::{EmitError, Emitted, HostDemandRow, OfferSig};
 
-const SCRATCH_I32: u32 = 128;
-const SCRATCH_I64: u32 = 64;
-const SCRATCH_F32: u32 = 32;
-const SCRATCH_F64: u32 = 32;
+/// Fixed non-slot locals every FuncEmitter reserves before its colored slot
+/// locals and on-demand scratch locals: trap, ret, state_ptr, guard span
+/// start/end and guard trace.
+const FIXED_LOCALS: u32 = 6;
 
 #[derive(Clone, Debug)]
 enum GenKind {
@@ -96,22 +95,21 @@ struct Env<'a> {
 
 struct FuncEmitter<'e, 'a> {
     env: &'e Env<'a>,
-    func: Function,
+    insns: Vec<I<'static>>,
+    local_types: Vec<WasmTy>,
+    nparams: u32,
     slot_local: Vec<u32>,
     slot_wasm: Vec<WasmTy>,
     slot_ty: Vec<TypeId>,
     slot_owned: Vec<bool>,
-    base_i32: u32,
-    base_i64: u32,
-    base_f32: u32,
-    base_f64: u32,
+    /// Unique local indices holding owned slot values, released once each at
+    /// function/poll exit even when several owned slots share a colored local.
+    owned_locals: Vec<u32>,
     trap_local: u32,
     ret_local: u32,
     ret_wasm: WasmTy,
-    scratch_i32: Vec<u32>,
-    scratch_i64: Vec<u32>,
-    scratch_f32: Vec<u32>,
-    scratch_f64: Vec<u32>,
+    scratch_locals: [Vec<u32>; 4],
+    scratch_used: [usize; 4],
     ctrl: Vec<Ctrl>,
     has_state_ptr: bool,
     state_ptr_local: u32,
@@ -121,6 +119,8 @@ struct FuncEmitter<'e, 'a> {
     state_offsets: Vec<Option<u32>>,
     async_state: Option<AsyncState>,
     poll_traced: bool,
+    /// active statement/control nesting depth
+    depth: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -217,7 +217,7 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
                     let cx_ty = match cx_ty {
                         Some(t) => t,
                         None => {
-                            let t = ctx.state_type(8);
+                            let t = ctx.state_type(0, 0);
                             ctx.disposal_ctx_ty = Some(t);
                             t
                         }
@@ -632,6 +632,14 @@ fn fixed_runtime_names() -> BTreeSet<String> {
         "rut_runtime_value_map_remove",
         "rut_runtime_value_map_len",
         "rut_runtime_reflect_value_entries",
+        "rut_runtime_reflect_packet_new",
+        "rut_runtime_reflect_packet_push",
+        "rut_runtime_reflect_packet_finish",
+        "rut_runtime_reflect_packet_len",
+        "rut_runtime_reflect_packet_decode_new",
+        "rut_runtime_reflect_packet_take",
+        "rut_runtime_reflect_packet_decode_end",
+        "rut_runtime_reflect_packet_failed",
         "rut_runtime_value_str_len",
         "rut_runtime_value_str_slice",
         "rut_runtime_value_str_code_at",
@@ -659,19 +667,18 @@ fn fixed_runtime_names() -> BTreeSet<String> {
         "rut_runtime_opaque_handle",
         "rut_runtime_value_opaque_box",
         "rut_runtime_value_opaque_downcast",
+        "rut_runtime_value_opaque_unbox",
+        "rut_runtime_check_length",
         "rut_runtime_value_opaque_new_provider",
         "rut_runtime_opaque_retain",
         "rut_runtime_adopt_host_result",
         "rut_runtime_future_from_host",
-        "rut_runtime_packet_alloc",
         "rut_runtime_packet_free",
-        "rut_runtime_trap_len",
-        "rut_runtime_trap_read",
-        "rut_runtime_trap_free",
         "rut_runtime_fuel_exhausted",
         "rut_runtime_trace_push",
         "rut_runtime_trace_pop",
         "rut_runtime_trace_site",
+        "rut_runtime_site_set",
     ]
     .into_iter()
     .map(String::from)
@@ -743,11 +750,10 @@ fn ensure_plan_strings(ctx: &mut Ctx<'_>, prog: &LoweredProgram) {
                 Stmt::ConstStr { val, .. } => {
                     ctx.ensure_string(val);
                 }
-                Stmt::OpaqueUnwrap { want_ty, .. } => {
-                    let name = ctx.type_name(*want_ty);
-                    ctx.ensure_string(&format!(
-                        "BadUnbox: cannot recover `{name}` from erased box"
-                    ));
+                Stmt::BytesIndex { .. } => {
+                    ctx.ensure_string("bytes index ");
+                    ctx.ensure_string(" out of bounds (len ");
+                    ctx.ensure_string(")");
                 }
                 Stmt::If {
                     then_body,
@@ -785,7 +791,6 @@ fn ensure_plan_strings(ctx: &mut Ctx<'_>, prog: &LoweredProgram) {
         "mod by zero",
         "nil dereference",
         "index out of bounds",
-        "bytes index out of bounds",
         "interface dispatch has no implementation",
         "no implementation for interface slot",
         "await on failed future",
@@ -842,10 +847,23 @@ fn emit_gen_func(env: &Env<'_>, idx: usize, g: &GenFunc) -> Result<Function, Emi
 
 #[derive(Clone, Copy)]
 struct ScratchMark {
-    i32: usize,
-    i64: usize,
-    f32: usize,
-    f64: usize,
+    used: [usize; 4],
+}
+
+trait InstrSink {
+    fn write_ins(&mut self, insn: I<'static>);
+}
+
+impl InstrSink for Vec<I<'static>> {
+    fn write_ins(&mut self, insn: I<'static>) {
+        self.push(insn);
+    }
+}
+
+impl InstrSink for Function {
+    fn write_ins(&mut self, insn: I<'static>) {
+        self.instruction(&insn);
+    }
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
@@ -855,8 +873,8 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         result: Option<WasmTy>,
         _kind: FuncKind,
         extra: Vec<WasmTy>,
-    ) -> Result<FuncEmitter<'e, 'a>, EmitError> {
-        let mut local_types: Vec<WasmTy> = extra;
+    ) -> FuncEmitter<'e, 'a> {
+        let mut local_types: Vec<WasmTy> = Vec::with_capacity(FIXED_LOCALS as usize + extra.len());
         let nparams = params.len() as u32;
         let trap_local = nparams + local_types.len() as u32;
         local_types.push(WasmTy::I32);
@@ -872,41 +890,23 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         local_types.push(WasmTy::I32);
         let guard_trace_local = nparams + local_types.len() as u32;
         local_types.push(WasmTy::I32);
-        let i32_base = nparams + local_types.len() as u32;
-        for _ in 0..SCRATCH_I32 {
-            local_types.push(WasmTy::I32);
-        }
-        let i64_base = nparams + local_types.len() as u32;
-        for _ in 0..SCRATCH_I64 {
-            local_types.push(WasmTy::I64);
-        }
-        let f32_base = nparams + local_types.len() as u32;
-        for _ in 0..SCRATCH_F32 {
-            local_types.push(WasmTy::F32);
-        }
-        let f64_base = nparams + local_types.len() as u32;
-        for _ in 0..SCRATCH_F64 {
-            local_types.push(WasmTy::F64);
-        }
-        let func = Function::new_with_locals_types(local_types.iter().map(|w| w.valtype()));
-        Ok(FuncEmitter {
+        debug_assert_eq!(local_types.len() as u32, FIXED_LOCALS);
+        local_types.extend(extra);
+        FuncEmitter {
             env,
-            func,
+            insns: Vec::new(),
+            local_types,
+            nparams,
             slot_local: Vec::new(),
             slot_wasm: Vec::new(),
             slot_ty: Vec::new(),
             slot_owned: Vec::new(),
+            owned_locals: Vec::new(),
             trap_local,
             ret_local,
             ret_wasm,
-            scratch_i32: Vec::new(),
-            scratch_i64: Vec::new(),
-            scratch_f32: Vec::new(),
-            scratch_f64: Vec::new(),
-            base_i32: i32_base,
-            base_i64: i64_base,
-            base_f32: f32_base,
-            base_f64: f64_base,
+            scratch_locals: std::array::from_fn(|_| Vec::new()),
+            scratch_used: [0; 4],
             ctrl: Vec::new(),
             has_state_ptr: false,
             state_ptr_local,
@@ -916,68 +916,106 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             state_offsets: Vec::new(),
             async_state: None,
             poll_traced: false,
-        })
+            depth: 0,
+        }
     }
 
     fn ins(&mut self, i: I<'static>) {
-        self.func.instruction(&i);
+        self.insns.write_ins(i);
+    }
+
+    fn finish(self) -> Function {
+        let mut func =
+            Function::new_with_locals_types(self.local_types.iter().map(|w| w.valtype()));
+        for insn in &self.insns {
+            func.instruction(insn);
+        }
+        func
+    }
+
+    fn alloc_local(&mut self, ty: WasmTy) -> u32 {
+        let idx = self.nparams + self.local_types.len() as u32;
+        self.local_types.push(ty);
+        idx
     }
 
     fn mark(&self) -> ScratchMark {
         ScratchMark {
-            i32: self.scratch_i32.len(),
-            i64: self.scratch_i64.len(),
-            f32: self.scratch_f32.len(),
-            f64: self.scratch_f64.len(),
+            used: self.scratch_used,
         }
     }
 
     fn reset(&mut self, m: ScratchMark) {
-        self.scratch_i32.truncate(m.i32);
-        self.scratch_i64.truncate(m.i64);
-        self.scratch_f32.truncate(m.f32);
-        self.scratch_f64.truncate(m.f64);
+        self.scratch_used = m.used;
     }
 
-    fn tmp_i32(&mut self) -> Result<u32, EmitError> {
-        if self.scratch_i32.len() >= SCRATCH_I32 as usize {
-            return Err(EmitError::new("i32 scratch pool exhausted"));
+    /// Enter one nested statement-list frame; refuse past the shared cap
+    /// before a host-recursive walk can overflow.
+    fn enter_depth(&mut self) -> Result<(), EmitError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            self.depth -= 1;
+            return Err(EmitError::new("nesting too deep"));
         }
-        let idx = self.base_i32 + self.scratch_i32.len() as u32;
-        self.scratch_i32.push(idx);
-        Ok(idx)
+        Ok(())
     }
-    fn tmp_i64(&mut self) -> Result<u32, EmitError> {
-        if self.scratch_i64.len() >= SCRATCH_I64 as usize {
-            return Err(EmitError::new("i64 scratch pool exhausted"));
+
+    fn leave_depth(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn check_depth(&self) -> Result<(), EmitError> {
+        if self.depth > MAX_DEPTH {
+            return Err(EmitError::new("nesting too deep"));
         }
-        let idx = self.base_i64 + self.scratch_i64.len() as u32;
-        self.scratch_i64.push(idx);
-        Ok(idx)
+        Ok(())
     }
-    fn tmp_f32(&mut self) -> Result<u32, EmitError> {
-        if self.scratch_f32.len() >= SCRATCH_F32 as usize {
-            return Err(EmitError::new("f32 scratch pool exhausted"));
-        }
-        let idx = self.base_f32 + self.scratch_f32.len() as u32;
-        self.scratch_f32.push(idx);
-        Ok(idx)
+
+    fn scratch_local(&mut self, pool: usize, ty: WasmTy) -> u32 {
+        let depth = self.scratch_used[pool];
+        let idx = if depth < self.scratch_locals[pool].len() {
+            self.scratch_locals[pool][depth]
+        } else {
+            let idx = self.alloc_local(ty);
+            self.scratch_locals[pool].push(idx);
+            idx
+        };
+        self.scratch_used[pool] = depth + 1;
+        idx
     }
-    fn tmp_f64(&mut self) -> Result<u32, EmitError> {
-        if self.scratch_f64.len() >= SCRATCH_F64 as usize {
-            return Err(EmitError::new("f64 scratch pool exhausted"));
-        }
-        let idx = self.base_f64 + self.scratch_f64.len() as u32;
-        self.scratch_f64.push(idx);
-        Ok(idx)
+
+    fn tmp_i32(&mut self) -> u32 {
+        self.scratch_local(0, WasmTy::I32)
     }
-    fn tmp(&mut self, ty: WasmTy) -> Result<u32, EmitError> {
+    fn tmp_i64(&mut self) -> u32 {
+        self.scratch_local(1, WasmTy::I64)
+    }
+    fn tmp_f32(&mut self) -> u32 {
+        self.scratch_local(2, WasmTy::F32)
+    }
+    fn tmp_f64(&mut self) -> u32 {
+        self.scratch_local(3, WasmTy::F64)
+    }
+    fn tmp(&mut self, ty: WasmTy) -> u32 {
         match ty {
             WasmTy::I32 => self.tmp_i32(),
             WasmTy::I64 => self.tmp_i64(),
             WasmTy::F32 => self.tmp_f32(),
             WasmTy::F64 => self.tmp_f64(),
         }
+    }
+
+    fn sweep_owned_locals(&self) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .slot_owned
+            .iter()
+            .enumerate()
+            .filter(|(i, owned)| **owned && self.slot_local.get(*i).is_some_and(|&l| l != u32::MAX))
+            .map(|(i, _)| self.slot_local[i])
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     fn rt(&self, name: &str) -> Result<u32, EmitError> {
@@ -994,17 +1032,6 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn guard_oom(&mut self, ptr_local: u32) -> Result<(), EmitError> {
-        self.ins(I::LocalGet(ptr_local));
-        self.ins(I::I32Eqz);
-        self.ins(I::If(BlockType::Empty));
-        self.ins(I::I32Const(TrapKind::OutOfMemory.as_u32() as i32));
-        self.call_rt("rut_runtime_terminal_fault")?;
-        self.ins(I::Unreachable);
-        self.ins(I::End);
-        Ok(())
-    }
-
     fn slot_local(&self, slot: Slot) -> Result<u32, EmitError> {
         self.slot_local
             .get(slot as usize)
@@ -1018,6 +1045,66 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 .state_offsets
                 .get(slot as usize)
                 .is_some_and(|o| o.is_some())
+    }
+
+    /// The init-bit `(bitset word offset, bit mask)` of an owned state ref slot.
+    fn state_slot_bit(&self, slot: Slot) -> Option<(u32, u32)> {
+        let state = self.async_state.as_ref()?;
+        let bit = (*state.bits.get(slot as usize)?)?;
+        let word_off = STATE_BITS_OFFSET + (bit / 32) * 4;
+        Some((word_off, 1u32 << (bit % 32)))
+    }
+
+    fn emit_state_bits_or(&mut self, state_local: u32, word_off: u32, mask: u32) {
+        self.ins(I::LocalGet(state_local));
+        self.ins(I::LocalGet(state_local));
+        self.ins(I::I32Load(MemArg {
+            offset: word_off as u64,
+            align: 2,
+            memory_index: 0,
+        }));
+        self.ins(I::I32Const(mask as i32));
+        self.ins(I::I32Or);
+        self.ins(I::I32Store(MemArg {
+            offset: word_off as u64,
+            align: 2,
+            memory_index: 0,
+        }));
+    }
+
+    fn emit_state_bits_and_not(&mut self, state_local: u32, word_off: u32, mask: u32) {
+        self.ins(I::LocalGet(state_local));
+        self.ins(I::LocalGet(state_local));
+        self.ins(I::I32Load(MemArg {
+            offset: word_off as u64,
+            align: 2,
+            memory_index: 0,
+        }));
+        self.ins(I::I32Const(!mask as i32));
+        self.ins(I::I32And);
+        self.ins(I::I32Store(MemArg {
+            offset: word_off as u64,
+            align: 2,
+            memory_index: 0,
+        }));
+    }
+
+    fn emit_state_field_release(
+        &mut self,
+        state_local: u32,
+        field_off: u32,
+        tmp: u32,
+    ) -> Result<(), EmitError> {
+        self.ins(I::LocalGet(state_local));
+        self.ins(I::I32Load(MemArg {
+            offset: field_off as u64,
+            align: 2,
+            memory_index: 0,
+        }));
+        self.ins(I::LocalSet(tmp));
+        self.ins(I::LocalGet(tmp));
+        self.call_rt("rut_runtime_value_release")?;
+        Ok(())
     }
 
     fn emit_slot_get(&mut self, slot: Slot) -> Result<(), EmitError> {
@@ -1072,7 +1159,8 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         if self.is_state_slot(slot) {
             let off = self.state_offsets[slot as usize].unwrap();
             let wasm = self.slot_wasm[slot as usize];
-            let tmp = self.tmp(wasm)?;
+            let bit = self.state_slot_bit(slot);
+            let tmp = self.tmp(wasm);
             self.ins(I::LocalSet(tmp));
             self.ins(I::LocalGet(self.state_ptr_local));
             self.ins(I::LocalGet(tmp));
@@ -1098,6 +1186,15 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     memory_index: 0,
                 })),
             }
+            if let Some((word_off, mask)) = bit {
+                let state_local = self.state_ptr_local;
+                self.ins(I::LocalGet(tmp));
+                self.ins(I::If(BlockType::Empty));
+                self.emit_state_bits_or(state_local, word_off, mask);
+                self.ins(I::Else);
+                self.emit_state_bits_and_not(state_local, word_off, mask);
+                self.ins(I::End);
+            }
             return Ok(());
         }
         let l = self.slot_local(slot)?;
@@ -1113,6 +1210,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             }
             self.emit_slot_get(slot)?;
             self.call_rt("rut_runtime_value_release")?;
+            if let Some((word_off, mask)) = self.state_slot_bit(slot) {
+                let state_local = self.state_ptr_local;
+                self.emit_state_bits_and_not(state_local, word_off, mask);
+            }
         }
         Ok(())
     }
@@ -1187,7 +1288,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     }
 
     fn emit_fuel_tick(&mut self, cost: i64) -> Result<(), EmitError> {
-        emit_fuel_tick_ins(self.env, &mut self.func, cost)
+        emit_fuel_tick_ins(self.env, &mut self.insns, cost)
     }
 
     fn emit_cancel_check(&mut self) -> Result<(), EmitError> {
@@ -1212,17 +1313,21 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     }
 }
 
-fn emit_used_clamp(f: &mut Function, used: u32) {
-    f.instruction(&I::GlobalGet(used));
-    f.instruction(&I::I64Const(0));
-    f.instruction(&I::I64LtS);
-    f.instruction(&I::If(BlockType::Empty));
-    f.instruction(&I::I64Const(i64::MAX));
-    f.instruction(&I::GlobalSet(used));
-    f.instruction(&I::End);
+fn emit_used_clamp<S: InstrSink + ?Sized>(f: &mut S, used: u32) {
+    f.write_ins(I::GlobalGet(used));
+    f.write_ins(I::I64Const(0));
+    f.write_ins(I::I64LtS);
+    f.write_ins(I::If(BlockType::Empty));
+    f.write_ins(I::I64Const(i64::MAX));
+    f.write_ins(I::GlobalSet(used));
+    f.write_ins(I::End);
 }
 
-fn emit_fuel_tick_ins(env: &Env<'_>, f: &mut Function, cost: i64) -> Result<(), EmitError> {
+fn emit_fuel_tick_ins<S: InstrSink + ?Sized>(
+    env: &Env<'_>,
+    f: &mut S,
+    cost: i64,
+) -> Result<(), EmitError> {
     // global 0 = __fuel, global 1 = __fuel_used (imported, in this order)
     let fuel = 0u32;
     let used = 1u32;
@@ -1230,35 +1335,435 @@ fn emit_fuel_tick_ins(env: &Env<'_>, f: &mut Function, cost: i64) -> Result<(), 
         .runtime_func
         .get("rut_runtime_fuel_exhausted")
         .ok_or_else(|| EmitError::new("runtime import missing: rut_runtime_fuel_exhausted"))?;
-    f.instruction(&I::GlobalGet(fuel));
-    f.instruction(&I::I64Const(0));
-    f.instruction(&I::I64LtS);
-    f.instruction(&I::If(BlockType::Empty));
+    f.write_ins(I::GlobalGet(fuel));
+    f.write_ins(I::I64Const(0));
+    f.write_ins(I::I64LtS);
+    f.write_ins(I::If(BlockType::Empty));
     // unbounded
-    f.instruction(&I::GlobalGet(used));
-    f.instruction(&I::I64Const(cost));
-    f.instruction(&I::I64Add);
-    f.instruction(&I::GlobalSet(used));
+    f.write_ins(I::GlobalGet(used));
+    f.write_ins(I::I64Const(cost));
+    f.write_ins(I::I64Add);
+    f.write_ins(I::GlobalSet(used));
     emit_used_clamp(f, used);
-    f.instruction(&I::Else);
-    f.instruction(&I::GlobalGet(fuel));
-    f.instruction(&I::I64Const(cost));
-    f.instruction(&I::I64LtS);
-    f.instruction(&I::If(BlockType::Empty));
-    f.instruction(&I::Call(exhausted));
-    f.instruction(&I::Unreachable);
-    f.instruction(&I::End);
-    f.instruction(&I::GlobalGet(fuel));
-    f.instruction(&I::I64Const(cost));
-    f.instruction(&I::I64Sub);
-    f.instruction(&I::GlobalSet(fuel));
-    f.instruction(&I::GlobalGet(used));
-    f.instruction(&I::I64Const(cost));
-    f.instruction(&I::I64Add);
-    f.instruction(&I::GlobalSet(used));
+    f.write_ins(I::Else);
+    f.write_ins(I::GlobalGet(fuel));
+    f.write_ins(I::I64Const(cost));
+    f.write_ins(I::I64LtS);
+    f.write_ins(I::If(BlockType::Empty));
+    f.write_ins(I::Call(exhausted));
+    f.write_ins(I::Unreachable);
+    f.write_ins(I::End);
+    f.write_ins(I::GlobalGet(fuel));
+    f.write_ins(I::I64Const(cost));
+    f.write_ins(I::I64Sub);
+    f.write_ins(I::GlobalSet(fuel));
+    f.write_ins(I::GlobalGet(used));
+    f.write_ins(I::I64Const(cost));
+    f.write_ins(I::I64Add);
+    f.write_ins(I::GlobalSet(used));
     emit_used_clamp(f, used);
-    f.instruction(&I::End);
+    f.write_ins(I::End);
     Ok(())
+}
+
+fn direct_slots(stmt: &Stmt, f: &mut impl FnMut(Slot)) {
+    match stmt {
+        Stmt::ConstStr { dst, .. }
+        | Stmt::ConstI32 { dst, .. }
+        | Stmt::ConstI64 { dst, .. }
+        | Stmt::ConstF32 { dst, .. }
+        | Stmt::ConstF64 { dst, .. }
+        | Stmt::TypeId { dst, .. } => f(*dst),
+        Stmt::Zero { dst } | Stmt::Clear { dst } => f(*dst),
+        Stmt::RetainCopy { dst, src }
+        | Stmt::Move { dst, src }
+        | Stmt::Unary { dst, src, .. }
+        | Stmt::IsZero { dst, src, .. }
+        | Stmt::Cast { dst, src, .. }
+        | Stmt::CastI64Low { dst, src }
+        | Stmt::CastI64High { dst, src }
+        | Stmt::MakeOpt { dst, src, .. }
+        | Stmt::DerefOpt { dst, src, .. }
+        | Stmt::OpaqueBox { dst, src, .. }
+        | Stmt::OpaqueDowncast { dst, src, .. }
+        | Stmt::OpaqueUnwrap { dst, src, .. } => {
+            f(*dst);
+            f(*src);
+        }
+        Stmt::Binary { dst, a, b, .. } | Stmt::Eq { dst, a, b, .. } => {
+            f(*dst);
+            f(*a);
+            f(*b);
+        }
+        Stmt::MakeRecord { dst, fields, .. } => {
+            f(*dst);
+            for s in fields {
+                f(*s);
+            }
+        }
+        Stmt::ArrayNew { dst, cap, .. } => {
+            f(*dst);
+            if let Some(c) = cap {
+                f(*c);
+            }
+        }
+        Stmt::ArrayPush { arr, val, .. } => {
+            f(*arr);
+            f(*val);
+        }
+        Stmt::ArrayLen { dst, arr, .. }
+        | Stmt::ArrayPop { dst, arr, .. }
+        | Stmt::MapEntries { dst, map: arr, .. } => {
+            f(*dst);
+            f(*arr);
+        }
+        Stmt::ArrayGet { dst, arr, idx, .. } => {
+            f(*dst);
+            f(*arr);
+            f(*idx);
+        }
+        Stmt::ArraySet { arr, idx, val, .. } => {
+            f(*arr);
+            f(*idx);
+            f(*val);
+        }
+        Stmt::ArraySlice {
+            dst, arr, from, to, ..
+        } => {
+            f(*dst);
+            f(*arr);
+            f(*from);
+            f(*to);
+        }
+        Stmt::MapNew { dst, cap, .. } => {
+            f(*dst);
+            if let Some(c) = cap {
+                f(*c);
+            }
+        }
+        Stmt::MapPut {
+            dst, map, key, val, ..
+        } => {
+            if let Some(d) = dst {
+                f(*d);
+            }
+            f(*map);
+            f(*key);
+            if let Some(v) = val {
+                f(*v);
+            }
+        }
+        Stmt::MapGet { dst, map, key, .. }
+        | Stmt::MapHas { dst, map, key }
+        | Stmt::MapRemove { dst, map, key } => {
+            f(*dst);
+            f(*map);
+            f(*key);
+        }
+        Stmt::MapEntryField { dst, pair, .. } => {
+            f(*dst);
+            f(*pair);
+        }
+        Stmt::Str {
+            dst, recv, args, ..
+        }
+        | Stmt::Bytes {
+            dst, recv, args, ..
+        } => {
+            f(*dst);
+            if let Some(r) = recv {
+                f(*r);
+            }
+            for a in args {
+                f(*a);
+            }
+        }
+        Stmt::BytesIndex {
+            dst, bytes, idx, ..
+        } => {
+            f(*dst);
+            f(*bytes);
+            f(*idx);
+        }
+        Stmt::IntMethod { dst, a, b, .. } => {
+            f(*dst);
+            f(*a);
+            f(*b);
+        }
+        Stmt::FloatMath { dst, args, .. } => {
+            f(*dst);
+            for a in args {
+                f(*a);
+            }
+        }
+        Stmt::Runtime(call) => {
+            if let Some((d, _)) = call.dst {
+                f(d);
+            }
+            for arg in &call.args {
+                match arg {
+                    RArg::Raw(s) | RArg::Bits(s, _) | RArg::BitsFromI32(s, _) => f(*s),
+                    RArg::I32(_) | RArg::I64(_) | RArg::Desc(_) => {}
+                }
+            }
+        }
+        Stmt::Call { dst, args, .. } => {
+            if let Some(d) = dst {
+                f(*d);
+            }
+            for a in args {
+                f(*a);
+            }
+        }
+        Stmt::CallClosure {
+            dst, callee, args, ..
+        } => {
+            if let Some(d) = dst {
+                f(*d);
+            }
+            f(*callee);
+            for a in args {
+                f(*a);
+            }
+        }
+        Stmt::CallInterface {
+            dst, recv, args, ..
+        } => {
+            if let Some(d) = dst {
+                f(*d);
+            }
+            f(*recv);
+            for a in args {
+                f(*a);
+            }
+        }
+        Stmt::HostCall { dst, args, .. } => {
+            if let Some(d) = dst {
+                f(*d);
+            }
+            for a in args {
+                f(*a);
+            }
+        }
+        Stmt::MakeClosure { dst, captures, .. } | Stmt::AsyncStart { dst, captures, .. } => {
+            f(*dst);
+            for c in captures {
+                f(*c);
+            }
+        }
+        Stmt::Panic { msg, .. } => f(*msg),
+        Stmt::Await { dst, fut, .. } => {
+            f(*dst);
+            f(*fut);
+        }
+        Stmt::Ret { val } => {
+            if let Some(v) = val {
+                f(*v);
+            }
+        }
+        Stmt::If { cond, .. } => f(*cond),
+        Stmt::Loop { cond_slot, .. } => f(*cond_slot),
+        Stmt::PollDispatch { .. } => {}
+        Stmt::CheckFault
+        | Stmt::TraceSite { .. }
+        | Stmt::FuelTick { .. }
+        | Stmt::CancelCheck
+        | Stmt::GuardSite { .. }
+        | Stmt::SetState { .. }
+        | Stmt::PollReturn { .. }
+        | Stmt::Break
+        | Stmt::Continue => {}
+    }
+}
+
+struct LoopScope {
+    start: u32,
+    slots: HashSet<Slot>,
+}
+
+struct SlotIntervals {
+    pos: u32,
+    intervals: Vec<Option<(u32, u32)>>,
+    loops: Vec<LoopScope>,
+}
+
+impl SlotIntervals {
+    fn new(nslots: usize) -> Self {
+        SlotIntervals {
+            pos: 0,
+            intervals: vec![None; nslots],
+            loops: Vec::new(),
+        }
+    }
+
+    fn extend(&mut self, slot: Slot, lo: u32, hi: u32) {
+        if let Some(entry) = self.intervals.get_mut(slot as usize) {
+            match entry {
+                Some((a, b)) => {
+                    *a = (*a).min(lo);
+                    *b = (*b).max(hi);
+                }
+                None => *entry = Some((lo, hi)),
+            }
+        }
+    }
+
+    fn touch(&mut self, slot: Slot) {
+        let p = self.pos;
+        self.extend(slot, p, p);
+        if let Some(scope) = self.loops.last_mut() {
+            scope.slots.insert(slot);
+        }
+    }
+
+    fn close_loop(&mut self) {
+        let end = self.pos;
+        let scope = self.loops.pop().expect("loop scope");
+        let start = scope.start;
+        for slot in scope.slots {
+            self.extend(slot, start, end);
+            if let Some(parent) = self.loops.last_mut() {
+                parent.slots.insert(slot);
+            }
+        }
+    }
+
+    fn walk_stmts(&mut self, stmts: &[Stmt]) {
+        for stmt in stmts {
+            self.walk_stmt(stmt);
+        }
+    }
+
+    fn walk_stmt(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                self.pos += 1;
+                self.touch(*cond);
+                self.walk_stmts(then_body);
+                self.walk_stmts(else_body);
+            }
+            Stmt::Loop {
+                cond,
+                cond_slot,
+                body,
+                update,
+            } => {
+                self.pos += 1;
+                let start = self.pos;
+                self.loops.push(LoopScope {
+                    start,
+                    slots: HashSet::new(),
+                });
+                self.walk_stmts(cond);
+                self.touch(*cond_slot);
+                self.walk_stmts(body);
+                self.walk_stmts(update);
+                self.close_loop();
+            }
+            Stmt::PollDispatch { blocks } => {
+                self.pos += 1;
+                let start = self.pos;
+                self.loops.push(LoopScope {
+                    start,
+                    slots: HashSet::new(),
+                });
+                for block in blocks {
+                    self.walk_stmts(block);
+                }
+                self.close_loop();
+            }
+            _ => {
+                self.pos += 1;
+                let mut slots = Vec::new();
+                direct_slots(stmt, &mut |s| slots.push(s));
+                for s in slots {
+                    self.touch(s);
+                }
+            }
+        }
+    }
+}
+
+fn pool_key(wasm: WasmTy, owned: bool) -> usize {
+    let base = match wasm {
+        WasmTy::I32 => 0,
+        WasmTy::I64 => 1,
+        WasmTy::F32 => 2,
+        WasmTy::F64 => 3,
+    };
+    base + if owned { 4 } else { 0 }
+}
+
+fn pool_wasm(key: usize) -> WasmTy {
+    match key % 4 {
+        0 => WasmTy::I32,
+        1 => WasmTy::I64,
+        2 => WasmTy::F32,
+        _ => WasmTy::F64,
+    }
+}
+
+/// Color the plan's non-parameter, non-state slots into a small set of wasm
+/// locals by conservative live intervals over the structured statement tree.
+/// Owned and borrowed slots never share a local, and persistent owned slots
+/// (released at the frame exit sweep) stay live to the end.
+fn color_slots(
+    plan: &FuncPlan,
+    slot_local: &mut [u32],
+    base: u32,
+    state_offsets: Option<&[Option<u32>]>,
+) -> Vec<WasmTy> {
+    let nslots = plan.slots.len();
+    let mut intervals = SlotIntervals::new(nslots);
+    intervals.walk_stmts(&plan.body);
+    let end = intervals.pos;
+    for (i, info) in plan.slots.iter().enumerate() {
+        if info.persistent && info.owned && intervals.intervals[i].is_some() {
+            intervals.intervals[i] = Some((0, end));
+        }
+    }
+    let mut pools: [Vec<(u32, u32, Slot)>; 8] = std::array::from_fn(|_| Vec::new());
+    for i in 0..nslots {
+        if slot_local[i] != u32::MAX {
+            continue;
+        }
+        if state_offsets.is_some_and(|offs| offs.get(i).is_some_and(|o| o.is_some())) {
+            continue;
+        }
+        let info = &plan.slots[i];
+        let range = match intervals.intervals[i] {
+            Some(range) => Some(range),
+            None if info.owned => Some((end.saturating_add(1), end.saturating_add(1))),
+            None => None,
+        };
+        if let Some((start, hi)) = range {
+            pools[pool_key(info.wasm, info.owned)].push((start, hi, i as Slot));
+        }
+    }
+    let mut extra: Vec<WasmTy> = Vec::new();
+    for (key, pool) in pools.iter_mut().enumerate() {
+        pool.sort_by_key(|&(start, hi, _)| (start, hi));
+        let mut colors: Vec<(u32, u32)> = Vec::new();
+        let ty = pool_wasm(key);
+        for &(start, hi, slot) in pool.iter() {
+            let avail = colors.iter().position(|(last_end, _)| *last_end < start);
+            let local = if let Some(ci) = avail {
+                colors[ci].0 = hi;
+                colors[ci].1
+            } else {
+                let local = base + extra.len() as u32;
+                extra.push(ty);
+                colors.push((hi, local));
+                local
+            };
+            slot_local[slot as usize] = local;
+        }
+    }
+    extra
 }
 
 // field placeholders added via patch below
@@ -1278,20 +1783,13 @@ fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
         }
         slot_local[*s as usize] = i as u32;
     }
-    let mut extra: Vec<WasmTy> = Vec::new();
-    let mut next_local = nparams;
-    for s in 0..plan.slots.len() {
-        if slot_local[s] == u32::MAX {
-            slot_local[s] = next_local;
-            next_local += 1;
-            extra.push(plan.slots[s].wasm);
-        }
-    }
-    let mut fe = FuncEmitter::new(env, params, result, plan.kind, extra)?;
+    let extra = color_slots(plan, &mut slot_local, nparams + FIXED_LOCALS, None);
+    let mut fe = FuncEmitter::new(env, params, result, plan.kind, extra);
     fe.slot_local = slot_local;
     fe.slot_wasm = plan.slots.iter().map(|s| s.wasm).collect();
     fe.slot_ty = plan.slots.iter().map(|s| s.ty).collect();
     fe.slot_owned = plan.slots.iter().map(|s| s.owned).collect();
+    fe.owned_locals = fe.sweep_owned_locals();
     fe.ctrl.push(Ctrl::Exit);
     fe.ins(I::Block(BlockType::Empty));
     if let Some(fn_id) = plan.trace_fn {
@@ -1301,12 +1799,11 @@ fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
     fe.emit_stmts(&plan.body)?;
     fe.ins(I::End);
     fe.ctrl.pop();
-    // release every owned reference slot left at return/fault
-    for s in 0..plan.slots.len() as u32 {
-        if fe.slot_owned[s as usize] {
-            fe.emit_slot_get(s)?;
-            fe.call_rt("rut_runtime_value_release")?;
-        }
+    // release every owned local left at return/fault (one per colored local)
+    for i in 0..fe.owned_locals.len() {
+        let local = fe.owned_locals[i];
+        fe.ins(I::LocalGet(local));
+        fe.call_rt("rut_runtime_value_release")?;
     }
     if plan.trace_fn.is_some() {
         fe.call_rt("rut_runtime_trace_pop")?;
@@ -1325,20 +1822,27 @@ fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
     fe.ins(I::LocalGet(fe.ret_local));
     fe.ins(I::End);
     fe.ins(I::End);
-    Ok(fe.func)
+    Ok(fe.finish())
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
     fn emit_stmts(&mut self, stmts: &[Stmt]) -> Result<(), EmitError> {
+        self.enter_depth()?;
         for s in stmts {
             let mark = self.mark();
-            self.emit_stmt(s)?;
+            let result = self.emit_stmt(s);
             self.reset(mark);
+            if let Err(e) = result {
+                self.leave_depth();
+                return Err(e);
+            }
         }
+        self.leave_depth();
         Ok(())
     }
 
     fn emit_stmt(&mut self, stmt: &Stmt) -> Result<(), EmitError> {
+        self.check_depth()?;
         match stmt {
             Stmt::ConstI32 { dst, val } => {
                 self.release_slot_if_owned(*dst)?;
@@ -1487,7 +1991,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.emit_slot_get_typed(*arr, WasmTy::I32)?;
                 self.emit_slot_get_typed(*idx, WasmTy::I32)?;
                 self.call_rt("rut_runtime_value_array_get")?;
-                let bits = self.tmp_i64()?;
+                let bits = self.tmp_i64();
                 self.ins(I::LocalSet(bits));
                 self.check_fault()?;
                 self.emit_slot_from_bits(*dst, *elem_ty, bits, true)?;
@@ -1500,7 +2004,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             } => {
                 self.emit_slot_get_typed(*arr, WasmTy::I32)?;
                 self.emit_slot_get_typed(*idx, WasmTy::I32)?;
-                let bits = self.tmp_i64()?;
+                let bits = self.tmp_i64();
                 self.emit_bits_to_local(*val, *elem_ty, bits)?;
                 if self.env.ctx.is_ref(*elem_ty) {
                     self.clear_slot_raw(*val)?;
@@ -1512,7 +2016,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             Stmt::ArrayPop { dst, arr, elem_ty } => {
                 self.emit_slot_get_typed(*arr, WasmTy::I32)?;
                 self.call_rt("rut_runtime_value_array_pop")?;
-                let bits = self.tmp_i64()?;
+                let bits = self.tmp_i64();
                 self.ins(I::LocalSet(bits));
                 self.check_fault()?;
                 self.emit_slot_from_bits(*dst, *elem_ty, bits, false)?;
@@ -1526,11 +2030,18 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.emit_slot_set_raw(*dst)?;
                 self.check_fault()?;
             }
-            Stmt::MapNew { dst, ty } => {
+            Stmt::MapNew { dst, ty, cap } => {
                 self.release_slot_if_owned(*dst)?;
                 self.ins(I::I32Const(ty.as_bits() as i32));
+                match cap {
+                    Some(slot) => self.emit_slot_get_typed(*slot, WasmTy::I32)?,
+                    None => {
+                        self.ins(I::I32Const(0));
+                    }
+                }
                 self.call_rt("rut_runtime_value_map_new")?;
                 self.emit_slot_set_raw(*dst)?;
+                self.check_fault()?;
             }
             Stmt::MapPut {
                 dst,
@@ -1541,12 +2052,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 val_ty,
             } => {
                 self.emit_slot_get_typed(*map, WasmTy::I32)?;
-                let kb = self.tmp_i64()?;
+                let kb = self.tmp_i64();
                 self.emit_bits_to_local(*key, *key_ty, kb)?;
                 if self.env.ctx.is_ref(*key_ty) {
                     self.clear_slot_raw(*key)?;
                 }
-                let vb = self.tmp_i64()?;
+                let vb = self.tmp_i64();
                 if let Some(v) = val {
                     self.emit_bits_to_local(*v, *val_ty, vb)?;
                     if self.env.ctx.is_ref(*val_ty) {
@@ -1559,7 +2070,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.ins(I::LocalGet(kb));
                 self.ins(I::LocalGet(vb));
                 self.call_rt("rut_runtime_value_map_put")?;
-                let res = self.tmp_i32()?;
+                let res = self.tmp_i32();
                 self.ins(I::LocalSet(res));
                 self.check_fault()?;
                 if let Some(d) = dst {
@@ -1647,7 +2158,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.emit_bytes_index(*dst, *bytes, *idx, *elem_ty)?;
             }
             Stmt::OpaqueBox { dst, src, inner_ty } => {
-                let bits = self.tmp_i64()?;
+                let bits = self.tmp_i64();
                 self.emit_bits_to_local(*src, *inner_ty, bits)?;
                 if self.env.ctx.is_ref(*inner_ty) {
                     self.clear_slot_raw(*src)?;
@@ -1699,7 +2210,9 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             }
             Stmt::Runtime(call) => {
                 self.emit_runtime_call(call)?;
-                self.check_fault()?;
+                if runtime_call_may_fault(call.name) {
+                    self.check_fault()?;
+                }
             }
             Stmt::Call {
                 dst,
@@ -1720,10 +2233,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 }
                 self.ins(I::Call(wasm_call));
                 if let Some(d) = dst {
-                    let tmp = self.tmp(self.slot_wasm[*d as usize])?;
+                    let tmp = self.tmp(self.slot_wasm[*d as usize]);
                     self.ins(I::LocalSet(tmp));
                     for a in args {
+                        let mark = self.mark();
                         self.clear_slot_raw(*a)?;
+                        self.reset(mark);
                     }
                     self.release_slot_if_owned(*d)?;
                     self.ins(I::LocalGet(tmp));
@@ -1731,7 +2246,9 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 } else {
                     // returns i32 by our convention even for nil; drop it
                     for a in args {
+                        let mark = self.mark();
                         self.clear_slot_raw(*a)?;
+                        self.reset(mark);
                     }
                     self.ins(I::Drop);
                 }
@@ -1779,7 +2296,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 state_desc,
                 poll_id,
                 release_table,
-                capture_offsets,
+                capture_fields,
                 captures,
             } => {
                 self.emit_async_start(
@@ -1787,7 +2304,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     *state_desc,
                     *poll_id,
                     *release_table,
-                    capture_offsets,
+                    capture_fields,
                     captures,
                 )?;
             }
@@ -1812,6 +2329,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.ins(I::LocalSet(self.guard_span_end_local));
                 self.ins(I::I32Const(*trace_meta as i32));
                 self.ins(I::LocalSet(self.guard_trace_local));
+                self.ins(I::I32Const(*span_start as i32));
+                self.ins(I::I32Const(*span_end as i32));
+                self.ins(I::I32Const(*trace_meta as i32));
+                self.call_rt("rut_runtime_site_set")?;
+                self.ins(I::I32Const(*trace_meta as i32));
+                self.call_rt("rut_runtime_trace_site")?;
             }
             Stmt::SetState { state } => {
                 self.ins(I::LocalGet(self.state_ptr_local));
@@ -1897,6 +2420,13 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     fn emit_poll_return(&mut self, status: i32) -> Result<(), EmitError> {
         if self.poll_traced {
             self.call_rt("rut_runtime_trace_pop")?;
+        }
+        // Release non-state owned locals still held as the poll invocation
+        // exits (state fields are owned by the state release thunk).
+        for i in 0..self.owned_locals.len() {
+            let local = self.owned_locals[i];
+            self.ins(I::LocalGet(local));
+            self.call_rt("rut_runtime_value_release")?;
         }
         self.ins(I::I32Const(status));
         self.ins(I::Return);
@@ -2093,7 +2623,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                         ret_wasm.unwrap_or(WasmTy::I32)
                     }
                 };
-                let tmp = self.tmp(rw)?;
+                let tmp = self.tmp(rw);
                 self.ins(I::LocalSet(tmp));
                 match kind {
                     RetKind::Raw | RetKind::OwnedHandle => {
@@ -2162,7 +2692,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .ctx
             .opt_elem(opt_ty)
             .ok_or_else(|| EmitError::new("MakeOpt on non-opt type"))?;
-        let bits = self.tmp_i64()?;
+        let bits = self.tmp_i64();
         self.emit_bits_to_local(src, elem, bits)?;
         if self.env.ctx.is_ref(elem) {
             self.clear_slot_raw(src)?;
@@ -2182,7 +2712,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .ctx
             .opt_elem(opt_ty)
             .ok_or_else(|| EmitError::new("DerefOpt on non-opt type"))?;
-        let handle = self.tmp_i32()?;
+        let handle = self.tmp_i32();
         self.emit_slot_get_typed(src, WasmTy::I32)?;
         self.ins(I::LocalSet(handle));
         self.ins(I::LocalGet(handle));
@@ -2195,7 +2725,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         if self.env.ctx.is_ref(elem) {
             // If the handle is an Opt cell (kind 14), use its inner;
             // otherwise it is a flattened raw payload (reflect rows).
-            let kind = self.tmp_i32()?;
+            let kind = self.tmp_i32();
             self.ins(I::LocalGet(handle));
             self.ins(I::I32Load(MemArg {
                 offset: 12,
@@ -2203,7 +2733,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 memory_index: 0,
             }));
             self.ins(I::LocalSet(kind));
-            let inner = self.tmp_i32()?;
+            let inner = self.tmp_i32();
             self.ins(I::LocalGet(kind));
             self.ins(I::I32Const(14));
             self.ins(I::I32Eq);
@@ -2223,7 +2753,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         } else {
             self.ins(I::LocalGet(handle));
             self.call_rt("rut_runtime_value_opt_inner")?;
-            let bits = self.tmp_i64()?;
+            let bits = self.tmp_i64();
             self.ins(I::LocalSet(bits));
             self.emit_slot_from_bits(dst, elem, bits, false)?;
         }
@@ -2248,13 +2778,14 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 fields.len()
             )));
         }
-        let rec = self.tmp_i32()?;
+        let rec = self.tmp_i32();
         self.ins(I::I32Const(ty.as_bits() as i32));
         self.call_rt("rut_runtime_value_new")?;
         self.check_fault()?;
         self.ins(I::LocalSet(rec));
         for (i, (f, fty)) in fields.iter().zip(field_tys.iter()).enumerate() {
-            let bits = self.tmp_i64()?;
+            let mark = self.mark();
+            let bits = self.tmp_i64();
             self.emit_bits_to_local(*f, *fty, bits)?;
             if self.env.ctx.is_ref(*fty) {
                 self.clear_slot_raw(*f)?;
@@ -2265,6 +2796,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             self.ins(I::I32Const(fty.as_bits() as i32));
             self.call_rt("rut_runtime_value_field_set")?;
             self.ins(I::Drop);
+            self.reset(mark);
         }
         self.release_slot_if_owned(dst)?;
         self.ins(I::LocalGet(rec));
@@ -2286,25 +2818,18 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .map_kv(self.slot_ty[map as usize])
             .map(|(k, _)| k)
             .unwrap_or(TY_NIL);
-        let ptr = self.tmp_i32()?;
+        let ptr = self.tmp_i32();
         self.ins(I::I32Const(8));
         self.call_rt("rut_runtime_temp_alloc")?;
         self.ins(I::LocalSet(ptr));
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Eqz);
-        self.ins(I::If(BlockType::Empty));
-        self.ins(I::I32Const(TrapKind::OutOfMemory.as_u32() as i32));
-        self.call_rt("rut_runtime_terminal_fault")?;
-        self.ins(I::Unreachable);
-        self.ins(I::End);
         self.emit_slot_get_typed(map, WasmTy::I32)?;
         self.emit_bits_from_slot(key, key_ty)?;
         self.ins(I::LocalGet(ptr));
         self.call_rt("rut_runtime_value_map_get")?;
-        let found = self.tmp_i32()?;
+        let found = self.tmp_i32();
         self.ins(I::LocalSet(found));
         self.check_fault()?;
-        let val_bits = self.tmp_i64()?;
+        let val_bits = self.tmp_i64();
         self.ins(I::LocalGet(ptr));
         self.ins(I::I64Load(MemArg {
             offset: 0,
@@ -2320,8 +2845,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.emit_slot_set_raw(dst)?;
         self.ins(I::LocalGet(found));
         self.ins(I::If(BlockType::Empty));
-        if self.env.ctx.is_ref(val_ty) && val_ty != TY_NIL {
-            let retained = self.tmp_i32()?;
+        if val_ty == TY_NIL {
+            // unit map: both present and absent lookups answer nil
+        } else if self.env.ctx.is_ref(val_ty) {
+            let retained = self.tmp_i32();
             self.ins(I::LocalGet(val_bits));
             self.ins(I::I32WrapI64);
             self.call_rt("rut_runtime_value_retain")?;
@@ -2333,11 +2860,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             self.emit_slot_set_raw(dst)?;
         } else {
             self.ins(I::I32Const(opt_ty.as_bits() as i32));
-            if val_ty == TY_NIL {
-                self.ins(I::I64Const(0));
-            } else {
-                self.ins(I::LocalGet(val_bits));
-            }
+            self.ins(I::LocalGet(val_bits));
             self.call_rt("rut_runtime_value_new_opt")?;
             self.emit_slot_set_raw(dst)?;
         }
@@ -2352,17 +2875,17 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         map_ty: TypeId,
         arr_ty: TypeId,
     ) -> Result<(), EmitError> {
-        let map_h = self.tmp_i32()?;
+        let map_h = self.tmp_i32();
         self.emit_slot_get_typed(map, WasmTy::I32)?;
         self.call_rt("rut_runtime_value_retain")?;
         self.ins(I::LocalSet(map_h));
-        let box_h = self.tmp_i32()?;
+        let box_h = self.tmp_i32();
         self.ins(I::LocalGet(map_h));
         self.ins(I::I64ExtendI32U);
         self.ins(I::I32Const(map_ty.as_bits() as i32));
         self.call_rt("rut_runtime_value_opaque_box")?;
         self.ins(I::LocalSet(box_h));
-        let entries = self.tmp_i32()?;
+        let entries = self.tmp_i32();
         self.ins(I::LocalGet(box_h));
         self.call_rt("rut_runtime_reflect_value_entries")?;
         self.ins(I::LocalSet(entries));
@@ -2375,7 +2898,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.raise_fault_branch(TrapKind::Invalid.as_u32(), "map entries unavailable", 0)?;
         self.ins(I::End);
         self.ctrl.pop();
-        let opt = self.tmp_i32()?;
+        let opt = self.tmp_i32();
         self.ins(I::LocalGet(entries));
         self.ins(I::I32Const(arr_ty.as_bits() as i32));
         self.call_rt("rut_runtime_value_opaque_downcast")?;
@@ -2389,11 +2912,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.raise_fault_branch(TrapKind::Invalid.as_u32(), "map entries unavailable", 0)?;
         self.ins(I::End);
         self.ctrl.pop();
-        let bits = self.tmp_i64()?;
+        let bits = self.tmp_i64();
         self.ins(I::LocalGet(opt));
         self.call_rt("rut_runtime_value_opt_inner")?;
         self.ins(I::LocalSet(bits));
-        let arr_h = self.tmp_i32()?;
+        let arr_h = self.tmp_i32();
         if self.env.ctx.is_ref(arr_ty) {
             self.ins(I::LocalGet(bits));
             self.ins(I::I32WrapI64);
@@ -2419,22 +2942,22 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         field: u32,
         ty: TypeId,
     ) -> Result<(), EmitError> {
-        let pair_h = self.tmp_i32()?;
+        let pair_h = self.tmp_i32();
         self.emit_slot_get_typed(pair, WasmTy::I32)?;
         self.ins(I::LocalSet(pair_h));
-        let vrec = self.tmp_i32()?;
+        let vrec = self.tmp_i32();
         self.ins(I::LocalGet(pair_h));
         self.ins(I::I32Const(field as i32));
         self.call_rt("rut_runtime_value_field_get")?;
         self.ins(I::I32WrapI64);
         self.ins(I::LocalSet(vrec));
-        let box_h = self.tmp_i32()?;
+        let box_h = self.tmp_i32();
         self.ins(I::LocalGet(vrec));
         self.ins(I::I32Const(0));
         self.call_rt("rut_runtime_value_field_get")?;
         self.ins(I::I32WrapI64);
         self.ins(I::LocalSet(box_h));
-        let opt = self.tmp_i32()?;
+        let opt = self.tmp_i32();
         self.ins(I::LocalGet(box_h));
         self.ins(I::I32Const(ty.as_bits() as i32));
         self.call_rt("rut_runtime_value_opaque_downcast")?;
@@ -2446,12 +2969,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.raise_fault_branch(TrapKind::Invalid.as_u32(), "map entry box mismatch", 0)?;
         self.ins(I::End);
         self.ctrl.pop();
-        let bits = self.tmp_i64()?;
+        let bits = self.tmp_i64();
         self.ins(I::LocalGet(opt));
         self.call_rt("rut_runtime_value_opt_inner")?;
         self.ins(I::LocalSet(bits));
         if self.env.ctx.is_ref(ty) {
-            let h = self.tmp_i32()?;
+            let h = self.tmp_i32();
             self.ins(I::LocalGet(bits));
             self.ins(I::I32WrapI64);
             self.call_rt("rut_runtime_value_retain")?;
@@ -2484,7 +3007,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .or_else(|| Some(Vec::new()))
             .unwrap_or_default();
         let _ = field_tys;
-        let rec = self.tmp_i32()?;
+        let rec = self.tmp_i32();
         self.ins(I::I32Const(closure_ty.as_bits() as i32));
         self.call_rt("rut_runtime_value_new")?;
         self.check_fault()?;
@@ -2514,8 +3037,8 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     }
 
     fn emit_panic(&mut self, msg: Slot, trace_meta: u32) -> Result<(), EmitError> {
-        let ptr = self.tmp_i32()?;
-        let len = self.tmp_i32()?;
+        let ptr = self.tmp_i32();
+        let len = self.tmp_i32();
         self.emit_slot_get_typed(msg, WasmTy::I32)?;
         self.call_rt("rut_runtime_str_ptr")?;
         self.ins(I::LocalSet(ptr));
@@ -2590,7 +3113,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                         self.emit_slot_set_raw(dst)?;
                     }
                     Some(TyKind::Prim(p)) if p.is_int() => {
-                        let v = self.tmp_i64()?;
+                        let v = self.tmp_i64();
                         self.emit_bits_to_local(src, ty, v)?;
                         if p.is_unsigned() {
                             // any nonzero unsigned negation overflows
@@ -2598,7 +3121,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                             self.ins(I::I64Const(0));
                             self.ins(I::I64Ne);
                             self.emit_fault_if(TrapKind::Overflow.as_u32(), "negate overflow")?;
-                            let zero = self.tmp_i64()?;
+                            let zero = self.tmp_i64();
                             self.ins(I::I64Const(0));
                             self.ins(I::LocalSet(zero));
                             self.emit_slot_from_bits(dst, ty, zero, false)?;
@@ -2613,7 +3136,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                             self.ins(I::I64Const(min));
                             self.ins(I::I64Eq);
                             self.emit_fault_if(TrapKind::Overflow.as_u32(), "negate overflow")?;
-                            let r = self.tmp_i64()?;
+                            let r = self.tmp_i64();
                             self.ins(I::I64Const(0));
                             self.ins(I::LocalGet(v));
                             self.ins(I::I64Sub);
@@ -2769,15 +3292,15 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         ty: TypeId,
         p: PrimTy,
     ) -> Result<(), EmitError> {
-        let av = self.tmp_i64()?;
-        let bv = self.tmp_i64()?;
+        let av = self.tmp_i64();
+        let bv = self.tmp_i64();
         self.emit_bits_to_local(a, ty, av)?;
         self.emit_bits_to_local(b, ty, bv)?;
         let wide64 = matches!(p, PrimTy::I64 | PrimTy::U64);
         let unsigned = p.is_unsigned();
         match op {
             BinOp::And | BinOp::Or | BinOp::Xor => {
-                let r = self.tmp_i64()?;
+                let r = self.tmp_i64();
                 self.ins(I::LocalGet(av));
                 self.ins(I::LocalGet(bv));
                 self.ins(match op {
@@ -2789,8 +3312,8 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.emit_slot_from_bits(dst, ty, r, false)?;
             }
             BinOp::Shl | BinOp::Shr => {
-                let r = self.tmp_i64()?;
-                let mask = self.tmp_i64()?;
+                let r = self.tmp_i64();
+                let mask = self.tmp_i64();
                 self.ins(I::I64Const(63));
                 self.ins(I::LocalSet(mask));
                 self.ins(I::LocalGet(av));
@@ -2827,7 +3350,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                         },
                     )?;
                 }
-                let r = self.tmp_i64()?;
+                let r = self.tmp_i64();
                 let is_divmod = matches!(op, BinOp::Div | BinOp::Mod);
                 let signed_min_overflow =
                     !unsigned && is_divmod && !wide64 || (!unsigned && is_divmod && wide64);
@@ -3069,13 +3592,13 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         elem: TypeId,
         mode: EqMode,
     ) -> Result<(), EmitError> {
-        let ha = self.tmp_i32()?;
-        let hb = self.tmp_i32()?;
+        let ha = self.tmp_i32();
+        let hb = self.tmp_i32();
         self.emit_slot_get_typed(a, WasmTy::I32)?;
         self.ins(I::LocalSet(ha));
         self.emit_slot_get_typed(b, WasmTy::I32)?;
         self.ins(I::LocalSet(hb));
-        let res = self.tmp_i32()?;
+        let res = self.tmp_i32();
         // res = (ha == 0 && hb == 0)
         self.ins(I::LocalGet(ha));
         self.ins(I::I32Eqz);
@@ -3096,14 +3619,14 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             self.env.ctx.kind(elem),
             Some(TyKind::Prim(PrimTy::F32)) | Some(TyKind::Prim(PrimTy::F64))
         );
-        let ia = self.tmp_i64()?;
-        let ib = self.tmp_i64()?;
+        let ia = self.tmp_i64();
+        let ib = self.tmp_i64();
         if self.env.ctx.is_ref(elem) {
             // both handles: if Opt cells use inner, else flattened raw
             self.emit_opt_inner_handle(ha, ia)?;
             self.emit_opt_inner_handle(hb, ib)?;
             match self.env.ctx.kind(elem).cloned() {
-                Some(TyKind::Str) | Some(TyKind::Bytes) => {
+                Some(TyKind::Str) | Some(TyKind::Bytes) | Some(TyKind::Opt { .. }) => {
                     self.ins(I::LocalGet(ia));
                     self.ins(I::LocalGet(ib));
                     self.ins(I::I32Const(elem.as_bits() as i32));
@@ -3176,7 +3699,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
 
     fn emit_opt_inner_handle(&mut self, handle_local: u32, out: u32) -> Result<(), EmitError> {
         // out receives i64 bits (low i32 handle)
-        let kind = self.tmp_i32()?;
+        let kind = self.tmp_i32();
         self.ins(I::LocalGet(handle_local));
         self.ins(I::I32Load(MemArg {
             offset: 12,
@@ -3206,10 +3729,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         out: u32,
     ) -> Result<(), EmitError> {
         // load opt handle, check kind; if Opt -> opt_inner bits, else raw bits
-        let h = self.tmp_i32()?;
+        let h = self.tmp_i32();
         self.emit_slot_get_typed(slot, WasmTy::I32)?;
         self.ins(I::LocalSet(h));
-        let kind = self.tmp_i32()?;
+        let kind = self.tmp_i32();
         self.ins(I::LocalGet(h));
         self.ins(I::I32Load(MemArg {
             offset: 12,
@@ -3251,9 +3774,9 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         if fp == PrimTy::F32 {
             self.ins(I::F64PromoteF32);
         }
-        let x = self.tmp_f64()?;
+        let x = self.tmp_f64();
         self.ins(I::LocalSet(x));
-        let out = self.tmp_i64()?;
+        let out = self.tmp_i64();
         self.ins(I::I64Const(0));
         self.ins(I::LocalSet(out));
         // NaN is the only value unequal to itself: leave 0 in `out`.
@@ -3355,10 +3878,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .ctx
             .prim(to)
             .ok_or_else(|| EmitError::new("cast target not primitive"))?;
-        let out = self.tmp_i64()?;
+        let out = self.tmp_i64();
         match (fp.is_float(), tp.is_float()) {
             (false, false) => {
-                let tmp = self.tmp_i64()?;
+                let tmp = self.tmp_i64();
                 self.emit_bits_to_local(src, from, tmp)?;
                 // truncate to target width and canonicalize
                 self.ins(I::LocalGet(tmp));
@@ -3402,19 +3925,25 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.ins(I::LocalSet(out));
             }
             (false, true) => {
-                let tmp = self.tmp_i64()?;
+                let tmp = self.tmp_i64();
                 self.emit_bits_to_local(src, from, tmp)?;
                 self.ins(I::LocalGet(tmp));
-                if fp.is_unsigned() {
-                    self.ins(I::F64ConvertI64U);
-                } else {
-                    self.ins(I::F64ConvertI64S);
-                }
                 if tp == PrimTy::F32 {
-                    self.ins(I::F32DemoteF64);
-                    self.ins(I::F64PromoteF32);
+                    self.ins(if fp.is_unsigned() {
+                        I::F32ConvertI64U
+                    } else {
+                        I::F32ConvertI64S
+                    });
+                    self.ins(I::I32ReinterpretF32);
+                    self.ins(I::I64ExtendI32U);
+                } else {
+                    self.ins(if fp.is_unsigned() {
+                        I::F64ConvertI64U
+                    } else {
+                        I::F64ConvertI64S
+                    });
+                    self.ins(I::I64ReinterpretF64);
                 }
-                self.ins(I::I64ReinterpretF64);
                 self.ins(I::LocalSet(out));
             }
             (true, false) => {
@@ -3509,11 +4038,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .ctx
             .prim(ty)
             .ok_or_else(|| EmitError::new("int method on non-primitive"))?;
-        let av = self.tmp_i64()?;
-        let bv = self.tmp_i64()?;
+        let av = self.tmp_i64();
+        let bv = self.tmp_i64();
         self.emit_bits_to_local(a, ty, av)?;
         self.emit_bits_to_local(b, ty, bv)?;
-        let raw = self.tmp_i64()?;
+        let raw = self.tmp_i64();
         match method {
             IntMethod::WrappingAdd
             | IntMethod::WrappingSub
@@ -3544,7 +4073,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     }
                 }
                 self.ins(I::LocalSet(raw));
-                let norm = self.tmp_i64()?;
+                let norm = self.tmp_i64();
                 self.emit_norm_bits_to_local(p, raw, norm)?;
                 self.emit_slot_from_bits(dst, ty, norm, false)?;
                 Ok(())
@@ -3596,7 +4125,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                             },
                         )
                     };
-                    let clamped = self.tmp_i64()?;
+                    let clamped = self.tmp_i64();
                     self.ins(I::LocalGet(raw));
                     self.ins(I::I64Const(min));
                     self.ins(I::I64LtS);
@@ -3622,7 +4151,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             }
             IntMethod::CheckedAdd | IntMethod::CheckedSub | IntMethod::CheckedMul => {
                 let wide64 = matches!(p, PrimTy::I64 | PrimTy::U64);
-                let ok = self.tmp_i32()?;
+                let ok = self.tmp_i32();
                 if !wide64 {
                     match method {
                         IntMethod::CheckedAdd => {
@@ -3647,12 +4176,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 } else {
                     self.emit_checked64(p, method, av, bv, raw, ok)?;
                 }
-                let norm = self.tmp_i64()?;
+                let norm = self.tmp_i64();
                 self.emit_norm_bits_to_local(p, raw, norm)?;
                 let tty =
                     tuple_ty.ok_or_else(|| EmitError::new("checked method lacks tuple type"))?;
                 self.release_slot_if_owned(dst)?;
-                let rec = self.tmp_i32()?;
+                let rec = self.tmp_i32();
                 self.ins(I::I32Const(tty.as_bits() as i32));
                 self.call_rt("rut_runtime_value_new")?;
                 self.check_fault()?;
@@ -3685,8 +4214,8 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         av: u32,
         bv: u32,
     ) -> Result<(), EmitError> {
-        let r = self.tmp_i64()?;
-        let ov = self.tmp_i32()?;
+        let r = self.tmp_i64();
+        let ov = self.tmp_i32();
         match (method, p) {
             (IntMethod::SaturatingAdd, PrimTy::U64) => {
                 self.ins(I::LocalGet(av));
@@ -3787,7 +4316,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             }
             (IntMethod::SaturatingMul, _) => {
                 // use checked mul then clamp
-                let ok = self.tmp_i32()?;
+                let ok = self.tmp_i32();
                 self.emit_checked64(p, IntMethod::CheckedMul, av, bv, r, ok)?;
                 self.ins(I::LocalGet(ok));
                 self.ins(I::I32Eqz);
@@ -3966,6 +4495,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.call_rt("rut_runtime_value_str_from_code")?;
                 self.release_slot_if_owned(dst)?;
                 self.emit_slot_set_raw(dst)?;
+                self.check_fault()?;
             }
             StrOp::Join => {
                 self.emit_slot_get_typed(args[0], WasmTy::I32)?;
@@ -3977,11 +4507,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             StrOp::Concat | StrOp::ConcatAccum => {
                 let accum = matches!(op, StrOp::ConcatAccum);
                 let n = args.len();
-                let bytes = self.tmp_i32()?;
+                let bytes = self.tmp_i32();
                 self.ins(I::I32Const((n * 4) as i32));
                 self.call_rt("rut_runtime_temp_alloc")?;
                 self.ins(I::LocalSet(bytes));
-                self.guard_oom(bytes)?;
                 for (i, a) in args.iter().enumerate() {
                     self.ins(I::LocalGet(bytes));
                     self.emit_slot_get_typed(*a, WasmTy::I32)?;
@@ -3999,7 +4528,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.ins(I::LocalGet(bytes));
                 self.ins(I::I32Const(n as i32));
                 self.call_rt("rut_runtime_value_str_concat")?;
-                let res = self.tmp_i32()?;
+                let res = self.tmp_i32();
                 self.ins(I::LocalSet(res));
                 self.ins(I::LocalGet(bytes));
                 self.call_rt("rut_runtime_temp_free")?;
@@ -4009,9 +4538,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     if self.env.ctx.is_ref(self.slot_ty[*a as usize])
                         && self.slot_owned[*a as usize]
                     {
+                        let mark = self.mark();
                         self.emit_slot_get_typed(*a, WasmTy::I32)?;
                         self.call_rt("rut_runtime_value_release")?;
                         self.clear_slot_raw(*a)?;
+                        self.reset(mark);
                     }
                 }
                 self.release_slot_if_owned(dst)?;
@@ -4021,12 +4552,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             StrOp::FromVal => {
                 let v = args[0];
                 let ty = arg_ty.unwrap();
-                let bits = self.tmp_i64()?;
+                let bits = self.tmp_i64();
                 self.emit_bits_to_local(v, ty, bits)?;
                 self.ins(I::LocalGet(bits));
                 self.ins(I::I32Const(ty.as_bits() as i32));
                 self.call_rt("rut_runtime_value_to_str")?;
-                let res = self.tmp_i32()?;
+                let res = self.tmp_i32();
                 self.ins(I::LocalSet(res));
                 self.check_fault()?;
                 if self.env.ctx.is_ref(ty) && self.slot_owned[v as usize] {
@@ -4059,20 +4590,19 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             }
             BytesOp::FromArray => {
                 let arr = recv.unwrap();
-                let len = self.tmp_i32()?;
+                let len = self.tmp_i32();
                 self.emit_slot_get_typed(arr, WasmTy::I32)?;
                 self.call_rt("rut_runtime_value_array_len")?;
                 self.ins(I::LocalSet(len));
-                let ptr = self.tmp_i32()?;
-                // alloc at least one byte: temp_alloc(0) returns 0 (the OOM
-                // sentinel) and the empty copy never dereferences the buffer
+                let ptr = self.tmp_i32();
+                // alloc at least one byte: an empty array never dereferences
+                // the buffer but keeps a valid non-null pointer
                 self.ins(I::LocalGet(len));
                 self.ins(I::I32Const(1));
                 self.ins(I::I32Add);
                 self.call_rt("rut_runtime_temp_alloc")?;
                 self.ins(I::LocalSet(ptr));
-                self.guard_oom(ptr)?;
-                let i = self.tmp_i32()?;
+                let i = self.tmp_i32();
                 self.ins(I::I32Const(0));
                 self.ins(I::LocalSet(i));
                 self.ins(I::Block(BlockType::Empty));
@@ -4103,7 +4633,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.ins(I::LocalGet(ptr));
                 self.ins(I::LocalGet(len));
                 self.call_rt("rut_runtime_value_new_bytes")?;
-                let res = self.tmp_i32()?;
+                let res = self.tmp_i32();
                 self.ins(I::LocalSet(res));
                 self.ins(I::LocalGet(ptr));
                 self.call_rt("rut_runtime_temp_free")?;
@@ -4133,7 +4663,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         idx: Slot,
         _elem_ty: TypeId,
     ) -> Result<(), EmitError> {
-        let len = self.tmp_i32()?;
+        let len = self.tmp_i32();
         self.emit_slot_get_typed(bytes, WasmTy::I32)?;
         self.call_rt("rut_runtime_bytes_len")?;
         self.ins(I::LocalSet(len));
@@ -4145,11 +4675,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.ins(I::LocalGet(len));
         self.ins(I::I32GeS);
         self.ins(I::I32Or);
-        self.emit_fault_if(
-            TrapKind::IndexOutOfBounds.as_u32(),
-            "bytes index out of bounds",
-        )?;
-        let ptr = self.tmp_i32()?;
+        self.ins(I::If(BlockType::Empty));
+        self.ctrl.push(Ctrl::If);
+        self.emit_bytes_index_out_of_bounds(idx, len)?;
+        self.ins(I::End);
+        self.ctrl.pop();
+        let ptr = self.tmp_i32();
         self.emit_slot_get_typed(bytes, WasmTy::I32)?;
         self.call_rt("rut_runtime_bytes_ptr")?;
         self.ins(I::LocalSet(ptr));
@@ -4166,48 +4697,106 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
+    fn emit_bytes_index_out_of_bounds(&mut self, idx: Slot, len: u32) -> Result<(), EmitError> {
+        let idx_text = self.tmp_i32();
+        self.emit_slot_get_typed(idx, WasmTy::I32)?;
+        self.ins(I::I64ExtendI32S);
+        self.ins(I::I32Const(TY_I32.as_bits() as i32));
+        self.call_rt("rut_runtime_value_to_str")?;
+        self.ins(I::LocalSet(idx_text));
+        let len_text = self.tmp_i32();
+        self.ins(I::LocalGet(len));
+        self.ins(I::I64ExtendI32S);
+        self.ins(I::I32Const(TY_I32.as_bits() as i32));
+        self.call_rt("rut_runtime_value_to_str")?;
+        self.ins(I::LocalSet(len_text));
+        let prefix = *self
+            .env
+            .ctx
+            .strings
+            .get("bytes index ")
+            .ok_or_else(|| EmitError::new("missing static string: bytes index prefix"))?;
+        let middle = *self
+            .env
+            .ctx
+            .strings
+            .get(" out of bounds (len ")
+            .ok_or_else(|| EmitError::new("missing static string: bytes index middle"))?;
+        let suffix = *self
+            .env
+            .ctx
+            .strings
+            .get(")")
+            .ok_or_else(|| EmitError::new("missing static string: bytes index suffix"))?;
+        let parts = self.tmp_i32();
+        self.ins(I::I32Const(20));
+        self.call_rt("rut_runtime_temp_alloc")?;
+        self.ins(I::LocalSet(parts));
+        for (off, handle) in [(0u64, prefix), (8, middle), (16, suffix)] {
+            self.ins(I::LocalGet(parts));
+            self.ins(I::I32Const(handle as i32));
+            self.ins(I::I32Store(MemArg {
+                offset: off,
+                align: 2,
+                memory_index: 0,
+            }));
+        }
+        for (off, handle) in [(4u64, idx_text), (12, len_text)] {
+            self.ins(I::LocalGet(parts));
+            self.ins(I::LocalGet(handle));
+            self.ins(I::I32Store(MemArg {
+                offset: off,
+                align: 2,
+                memory_index: 0,
+            }));
+        }
+        let msg = self.tmp_i32();
+        self.ins(I::I32Const(0));
+        self.ins(I::LocalGet(parts));
+        self.ins(I::I32Const(5));
+        self.call_rt("rut_runtime_value_str_concat")?;
+        self.ins(I::LocalSet(msg));
+        self.ins(I::LocalGet(parts));
+        self.call_rt("rut_runtime_temp_free")?;
+        self.ins(I::Drop);
+        let mptr = self.tmp_i32();
+        self.ins(I::LocalGet(msg));
+        self.call_rt("rut_runtime_str_ptr")?;
+        self.ins(I::LocalSet(mptr));
+        let mlen = self.tmp_i32();
+        self.ins(I::LocalGet(msg));
+        self.call_rt("rut_runtime_str_byte_len")?;
+        self.ins(I::LocalSet(mlen));
+        self.ins(I::I32Const(TrapKind::IndexOutOfBounds.as_u32() as i32));
+        self.ins(I::LocalGet(mptr));
+        self.ins(I::LocalGet(mlen));
+        self.ins(I::LocalGet(self.guard_span_start_local));
+        self.ins(I::LocalGet(self.guard_span_end_local));
+        self.ins(I::LocalGet(self.guard_trace_local));
+        self.call_rt("rut_runtime_fault_new")?;
+        self.ins(I::LocalSet(self.trap_local));
+        for handle in [msg, idx_text, len_text] {
+            self.ins(I::LocalGet(handle));
+            self.call_rt("rut_runtime_value_release")?;
+        }
+        let depth = self.depth_to(Ctrl::Exit)?;
+        self.ins(I::Br(depth));
+        Ok(())
+    }
+
     fn emit_opaque_unwrap(
         &mut self,
         dst: Slot,
         src: Slot,
         want_ty: TypeId,
     ) -> Result<(), EmitError> {
-        let opt = self.tmp_i32()?;
+        let bits = self.tmp_i64();
         self.emit_slot_get_typed(src, WasmTy::I32)?;
         self.ins(I::I32Const(want_ty.as_bits() as i32));
-        self.call_rt("rut_runtime_value_opaque_downcast")?;
-        self.ins(I::LocalSet(opt));
-        self.check_fault()?;
-        self.ins(I::LocalGet(opt));
-        self.ins(I::I32Eqz);
-        self.ins(I::If(BlockType::Empty));
-        self.ctrl.push(Ctrl::If);
-        let msg = format!(
-            "BadUnbox: cannot recover `{}` from erased box",
-            self.env.ctx.type_name(want_ty)
-        );
-        self.raise_fault_branch(TrapKind::BadUnbox.as_u32(), &msg, 0)?;
-        self.ins(I::End);
-        self.ctrl.pop();
-        let bits = self.tmp_i64()?;
-        self.ins(I::LocalGet(opt));
-        self.call_rt("rut_runtime_value_opt_inner")?;
+        self.call_rt("rut_runtime_value_opaque_unbox")?;
         self.ins(I::LocalSet(bits));
-        // ownership: opt cell owns inner; retain for result then release opt
-        if self.env.ctx.is_ref(want_ty) {
-            let h = self.tmp_i32()?;
-            self.ins(I::LocalGet(bits));
-            self.ins(I::I32WrapI64);
-            self.call_rt("rut_runtime_value_retain")?;
-            self.ins(I::LocalSet(h));
-            self.release_slot_if_owned(dst)?;
-            self.ins(I::LocalGet(h));
-            self.emit_slot_set_raw(dst)?;
-        } else {
-            self.emit_slot_from_bits(dst, want_ty, bits, false)?;
-        }
-        self.ins(I::LocalGet(opt));
-        self.call_rt("rut_runtime_value_release")?;
+        self.check_fault()?;
+        self.emit_slot_from_bits(dst, want_ty, bits, false)?;
         Ok(())
     }
 }
@@ -4226,10 +4815,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.env.ctx.type_name(fn_ty)
             ))
         })?;
-        let callee_local = self.tmp_i32()?;
+        let callee_local = self.tmp_i32();
         self.emit_slot_get_typed(callee, WasmTy::I32)?;
         self.ins(I::LocalSet(callee_local));
-        let table_idx = self.tmp_i32()?;
+        let table_idx = self.tmp_i32();
         self.ins(I::LocalGet(callee_local));
         self.ins(I::I32Const(0));
         self.call_rt("rut_runtime_value_field_get")?;
@@ -4245,7 +4834,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             table_index: 0,
         });
         let res = if let Some(d) = dst {
-            let tmp = self.tmp(self.slot_wasm[d as usize])?;
+            let tmp = self.tmp(self.slot_wasm[d as usize]);
             self.ins(I::LocalSet(tmp));
             Some(tmp)
         } else {
@@ -4255,7 +4844,9 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             })
         };
         for a in args {
+            let mark = self.mark();
             self.clear_slot_raw(*a)?;
+            self.reset(mark);
         }
         if self.env.ctx.is_ref(self.slot_ty[callee as usize]) && self.slot_owned[callee as usize] {
             self.emit_slot_get_typed(callee, WasmTy::I32)?;
@@ -4282,20 +4873,20 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         ret_ty: TypeId,
     ) -> Result<(), EmitError> {
         let ret_wasm = WasmTy::of_type(&self.env.ctx, ret_ty);
-        let res = self.tmp(ret_wasm)?;
+        let res = self.tmp(ret_wasm);
         if let Some(d) = dst {
             self.release_slot_if_owned(d)?;
         }
         // use a dedicated result local zeroed
         self.emit_zero_value(ret_wasm);
         self.ins(I::LocalSet(res));
-        let matched = self.tmp_i32()?;
+        let matched = self.tmp_i32();
         self.ins(I::I32Const(0));
         self.ins(I::LocalSet(matched));
-        let recv_handle = self.tmp_i32()?;
+        let recv_handle = self.tmp_i32();
         self.emit_slot_get_typed(recv, WasmTy::I32)?;
         self.ins(I::LocalSet(recv_handle));
-        let type_id = self.tmp_i32()?;
+        let type_id = self.tmp_i32();
         self.ins(I::LocalGet(recv_handle));
         self.ins(I::I32Load(MemArg {
             offset: 8,
@@ -4324,6 +4915,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             return Ok(());
         }
         for (t, body_id) in candidates {
+            let mark = self.mark();
             let body_key = linked
                 .bodies
                 .get(body_id as usize)
@@ -4351,12 +4943,17 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             self.ins(I::I32Const(1));
             self.ins(I::LocalSet(matched));
             for a in args {
+                let arg_mark = self.mark();
                 self.clear_slot_raw(*a)?;
+                self.reset(arg_mark);
             }
             if takes_self && self.slot_owned[recv as usize] {
+                let recv_mark = self.mark();
                 self.clear_slot_raw(recv)?;
+                self.reset(recv_mark);
             }
             self.ins(I::End);
+            self.reset(mark);
         }
         self.ins(I::LocalGet(matched));
         self.ins(I::I32Eqz);
@@ -4401,120 +4998,71 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 info.params.len()
             )));
         }
-        // convert all args into i64 bits locals
-        let mut arg_bits = Vec::with_capacity(args.len());
+        for pty in &info.params {
+            packet_supported(&self.env.ctx, *pty)?;
+        }
+        packet_supported(&self.env.ctx, inner_ret_ty)?;
+        if !is_async {
+            packet_supported(&self.env.ctx, ret_ty)?;
+        }
+        // stage all args through the runtime packet encoder
+        let enc = self.tmp_i32();
+        self.call_rt("rut_runtime_reflect_packet_new")?;
+        self.ins(I::LocalSet(enc));
         for (a, pty) in args.iter().zip(info.params.iter()) {
-            let b = self.tmp_i64()?;
+            let mark = self.mark();
+            let b = self.tmp_i64();
             self.emit_bits_to_local(*a, *pty, b)?;
-            arg_bits.push((b, *pty));
+            self.ins(I::LocalGet(enc));
+            self.ins(I::I32Const(pty.as_bits() as i32));
+            self.ins(I::LocalGet(b));
+            self.call_rt("rut_runtime_reflect_packet_push")?;
+            self.reset(mark);
         }
-        let payload_len = self.tmp_i32()?;
-        let refs_count = self.tmp_i32()?;
-        self.ins(I::I32Const(0));
-        self.ins(I::LocalSet(payload_len));
-        self.ins(I::I32Const(0));
-        self.ins(I::LocalSet(refs_count));
-        for (b, ty) in &arg_bits {
-            self.wire_measure(*ty, *b, payload_len, refs_count)?;
-        }
-        let total = self.tmp_i32()?;
-        self.ins(I::I32Const(PACKET_HEADER_BYTES as i32));
-        self.ins(I::LocalGet(refs_count));
-        self.ins(I::I32Const(4));
-        self.ins(I::I32Mul);
-        self.ins(I::I32Add);
-        self.ins(I::LocalGet(payload_len));
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(total));
-        let ptr = self.tmp_i32()?;
-        self.ins(I::LocalGet(total));
-        self.call_rt("rut_runtime_temp_alloc")?;
+        let ptr = self.tmp_i32();
+        self.ins(I::LocalGet(enc));
+        self.call_rt("rut_runtime_reflect_packet_finish")?;
         self.ins(I::LocalSet(ptr));
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Eqz);
+        // A fault from push/finish releases the built packet before exit.
+        self.call_rt("rut_runtime_fault_pending")?;
         self.ins(I::If(BlockType::Empty));
-        self.ins(I::I32Const(TrapKind::OutOfMemory.as_u32() as i32));
-        self.call_rt("rut_runtime_terminal_fault")?;
-        self.ins(I::Unreachable);
+        self.ctrl.push(Ctrl::If);
+        self.ins(I::LocalGet(ptr));
+        self.ins(I::If(BlockType::Empty));
+        self.ins(I::LocalGet(ptr));
+        self.call_rt("rut_runtime_packet_free")?;
+        self.ins(I::Drop);
         self.ins(I::End);
-        // header
+        self.ins(I::End);
+        self.ctrl.pop();
+        self.check_fault()?;
+        let total = self.tmp_i32();
         self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Const(RUT_PKT_MAGIC as i32));
-        self.ins(I::I32Store(MemArg {
-            offset: 0,
-            align: 2,
-            memory_index: 0,
-        }));
+        self.call_rt("rut_runtime_reflect_packet_len")?;
+        self.ins(I::LocalSet(total));
+        self.call_rt("rut_runtime_fault_pending")?;
+        self.ins(I::If(BlockType::Empty));
+        self.ctrl.push(Ctrl::If);
         self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Const(RUT_PKT_VERSION as i32));
-        self.ins(I::I32Store(MemArg {
-            offset: 4,
-            align: 2,
-            memory_index: 0,
-        }));
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Const(RutPacketStatus::Ok.as_u32() as i32));
-        self.ins(I::I32Store(MemArg {
-            offset: 8,
-            align: 2,
-            memory_index: 0,
-        }));
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::LocalGet(payload_len));
-        self.ins(I::I32Store(MemArg {
-            offset: 12,
-            align: 2,
-            memory_index: 0,
-        }));
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::LocalGet(refs_count));
-        self.ins(I::I32Store(MemArg {
-            offset: 16,
-            align: 2,
-            memory_index: 0,
-        }));
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Const(0));
-        self.ins(I::I32Store(MemArg {
-            offset: 20,
-            align: 2,
-            memory_index: 0,
-        }));
-        let refs_base = self.tmp_i32()?;
-        self.ins(I::LocalGet(ptr));
-        self.ins(I::I32Const(24));
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(refs_base));
-        let payload_base = self.tmp_i32()?;
-        self.ins(I::LocalGet(refs_base));
-        self.ins(I::LocalGet(refs_count));
-        self.ins(I::I32Const(4));
-        self.ins(I::I32Mul);
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(payload_base));
-        let off = self.tmp_i32()?;
-        let ridx = self.tmp_i32()?;
-        self.ins(I::I32Const(0));
-        self.ins(I::LocalSet(off));
-        self.ins(I::I32Const(0));
-        self.ins(I::LocalSet(ridx));
-        for (b, ty) in &arg_bits {
-            self.wire_write(*ty, *b, payload_base, off, refs_base, ridx)?;
-        }
+        self.call_rt("rut_runtime_packet_free")?;
+        self.ins(I::Drop);
+        self.ins(I::End);
+        self.ctrl.pop();
+        self.check_fault()?;
         // call host import
         self.ins(I::LocalGet(ptr));
         self.ins(I::LocalGet(total));
         self.ins(I::Call(import_idx));
-        let token = self.tmp_i32()?;
+        let token = self.tmp_i32();
         self.ins(I::LocalSet(token));
         self.ins(I::LocalGet(ptr));
-        self.call_rt("rut_runtime_temp_free")?;
+        self.call_rt("rut_runtime_packet_free")?;
         self.ins(I::Drop);
         if is_async {
             self.ins(I::LocalGet(token));
             self.ins(I::I32Const(inner_ret_ty.as_bits() as i32));
             self.call_rt("rut_runtime_future_from_host")?;
-            let res = self.tmp_i32()?;
+            let res = self.tmp_i32();
             self.ins(I::LocalSet(res));
             self.check_fault()?;
             if let Some(d) = dst {
@@ -4526,7 +5074,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             self.ins(I::LocalGet(token));
             self.ins(I::I32Const(inner_ret_ty.as_bits() as i32));
             self.call_rt("rut_runtime_adopt_host_result")?;
-            let res = self.tmp_i64()?;
+            let res = self.tmp_i64();
             self.ins(I::LocalSet(res));
             self.check_fault()?;
             if let Some(d) = dst {
@@ -4536,55 +5084,73 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         // release temporary argument values now consumed by the call
         for a in args {
             if self.env.ctx.is_ref(self.slot_ty[*a as usize]) && self.slot_owned[*a as usize] {
+                let mark = self.mark();
                 self.emit_slot_get_typed(*a, WasmTy::I32)?;
                 self.call_rt("rut_runtime_value_release")?;
                 self.clear_slot_raw(*a)?;
+                self.reset(mark);
             }
         }
         Ok(())
     }
 }
 
+fn packet_unsupported(ctx: &Ctx<'_>, ty: TypeId) -> EmitError {
+    EmitError::new(format!(
+        "packet wire unsupported for type `{}`",
+        ctx.type_name(ty)
+    ))
+}
+
+/// Strict recursive packet-shape predicate: offers and host rows require every
+/// nested field/element/key/value to be a packet shape.
+fn packet_supported(ctx: &Ctx<'_>, ty: TypeId) -> Result<(), EmitError> {
+    let mut seen = HashSet::new();
+    packet_supported_inner(ctx, ty, &mut seen)
+}
+
+fn packet_supported_inner(
+    ctx: &Ctx<'_>,
+    ty: TypeId,
+    seen: &mut HashSet<TypeId>,
+) -> Result<(), EmitError> {
+    if !seen.insert(ty) {
+        return Ok(());
+    }
+    match ctx.kind(ty) {
+        Some(TyKind::Nil)
+        | Some(TyKind::Prim(_))
+        | Some(TyKind::Str)
+        | Some(TyKind::Bytes)
+        | Some(TyKind::Opaque)
+        | Some(TyKind::Enum { .. }) => Ok(()),
+        Some(TyKind::Opt { elem }) | Some(TyKind::Array { elem }) => {
+            packet_supported_inner(ctx, *elem, seen)
+        }
+        Some(TyKind::Map { key, val }) => {
+            packet_supported_inner(ctx, *key, seen)?;
+            packet_supported_inner(ctx, *val, seen)
+        }
+        Some(TyKind::Struct { fields }) => {
+            for f in fields {
+                packet_supported_inner(ctx, f.ty, seen)?;
+            }
+            Ok(())
+        }
+        Some(
+            TyKind::IfaceObj { .. }
+            | TyKind::Fn { .. }
+            | TyKind::Future { .. }
+            | TyKind::Param { .. }
+            | TyKind::Err,
+        )
+        | None => Err(packet_unsupported(ctx, ty)),
+    }
+}
+
 impl<'e, 'a> FuncEmitter<'e, 'a> {
     fn wasm_for_type(&self, ty: TypeId) -> WasmTy {
         WasmTy::of_type(&self.env.ctx, ty)
-    }
-
-    fn opt_inner_bits_from_handle(&mut self, h: u32, out: u32) -> Result<(), EmitError> {
-        let kind = self.tmp_i32()?;
-        self.ins(I::LocalGet(h));
-        self.ins(I::I32Load(MemArg {
-            offset: 12,
-            align: 2,
-            memory_index: 0,
-        }));
-        self.ins(I::LocalSet(kind));
-        self.ins(I::LocalGet(kind));
-        self.ins(I::I32Const(14));
-        self.ins(I::I32Eq);
-        self.ins(I::If(BlockType::Empty));
-        self.ins(I::LocalGet(h));
-        self.call_rt("rut_runtime_value_opt_inner")?;
-        self.ins(I::LocalSet(out));
-        self.ins(I::Else);
-        self.ins(I::LocalGet(h));
-        self.ins(I::I64ExtendI32U);
-        self.ins(I::LocalSet(out));
-        self.ins(I::End);
-        Ok(())
-    }
-
-    fn handle_from_bits(&mut self, bits: u32, out: u32) {
-        self.ins(I::LocalGet(bits));
-        self.ins(I::I32WrapI64);
-        self.ins(I::LocalSet(out));
-    }
-
-    fn add_len_const(&mut self, len_local: u32, n: i32) {
-        self.ins(I::LocalGet(len_local));
-        self.ins(I::I32Const(n));
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(len_local));
     }
 
     fn emit_local_to_bits(&mut self, local: u32, ty: TypeId, out: u32) -> Result<(), EmitError> {
@@ -4594,324 +5160,52 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn wire_measure(
-        &mut self,
-        ty: TypeId,
-        bits: u32,
-        len_local: u32,
-        refs_local: u32,
-    ) -> Result<(), EmitError> {
-        match self.env.ctx.kind(ty).cloned() {
-            Some(TyKind::Nil) => {}
-            Some(TyKind::Prim(p)) => {
-                let w = match p {
-                    PrimTy::Bool | PrimTy::I8 | PrimTy::U8 => 1,
-                    PrimTy::I16 | PrimTy::U16 => 2,
-                    PrimTy::I32 | PrimTy::U32 | PrimTy::F32 => 4,
-                    PrimTy::I64 | PrimTy::U64 | PrimTy::F64 => 8,
-                };
-                self.add_len_const(len_local, w);
-            }
-            Some(TyKind::Str) | Some(TyKind::Bytes) => {
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                self.ins(I::LocalGet(h));
-                self.call_rt(if matches!(self.env.ctx.kind(ty), Some(TyKind::Str)) {
-                    "rut_runtime_str_byte_len"
-                } else {
-                    "rut_runtime_bytes_len"
-                })?;
-                let n = self.tmp_i32()?;
-                self.ins(I::LocalSet(n));
-                self.ins(I::LocalGet(len_local));
-                self.ins(I::LocalGet(n));
-                self.ins(I::I32Add);
-                self.ins(I::I32Const(4));
-                self.ins(I::I32Add);
-                self.ins(I::LocalSet(len_local));
-            }
-            Some(TyKind::Opt { elem }) => {
-                self.add_len_const(len_local, 1);
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                self.ins(I::LocalGet(h));
-                self.ins(I::I32Const(0));
-                self.ins(I::I32Ne);
-                self.ins(I::If(BlockType::Empty));
-                let inner = self.tmp_i64()?;
-                self.opt_inner_bits_from_handle(h, inner)?;
-                self.wire_measure(elem, inner, len_local, refs_local)?;
-                self.ins(I::End);
-            }
-            Some(TyKind::Struct { fields }) => {
-                self.add_len_const(len_local, 4);
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                for (i, f) in fields.iter().enumerate() {
-                    let fb = self.tmp_i64()?;
-                    self.ins(I::LocalGet(h));
-                    self.ins(I::I32Const(i as i32));
-                    self.call_rt("rut_runtime_value_field_get")?;
-                    self.ins(I::LocalSet(fb));
-                    self.wire_measure(f.ty, fb, len_local, refs_local)?;
-                }
-            }
-            Some(TyKind::Opaque) => {
-                self.add_len_const(len_local, 0);
-                self.add_ref_count(refs_local, 1);
-            }
-            _ if self.env.ctx.is_ref(ty) => {
-                self.add_ref_count(refs_local, 1);
-            }
-            _ => {
-                return Err(EmitError::new(format!(
-                    "wire encoding unsupported for type `{}`",
-                    self.env.ctx.type_name(ty)
-                )))
-            }
-        }
-        Ok(())
-    }
-
-    fn add_ref_count(&mut self, refs_local: u32, n: i32) {
-        self.ins(I::LocalGet(refs_local));
-        self.ins(I::I32Const(n));
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(refs_local));
-    }
-
-    fn wire_write(
-        &mut self,
-        ty: TypeId,
-        bits: u32,
-        payload_base: u32,
-        off: u32,
-        refs_base: u32,
-        ridx: u32,
-    ) -> Result<(), EmitError> {
-        match self.env.ctx.kind(ty).cloned() {
-            Some(TyKind::Nil) => {}
-            Some(TyKind::Prim(p)) => {
-                let addr_tmp = self.tmp_i32()?;
-                self.ins(I::LocalGet(payload_base));
-                self.ins(I::LocalGet(off));
-                self.ins(I::I32Add);
-                self.ins(I::LocalSet(addr_tmp));
-                let w = match p {
-                    PrimTy::Bool | PrimTy::I8 | PrimTy::U8 => 1,
-                    PrimTy::I16 | PrimTy::U16 => 2,
-                    PrimTy::I32 | PrimTy::U32 | PrimTy::F32 => 4,
-                    PrimTy::I64 | PrimTy::U64 | PrimTy::F64 => 8,
-                };
-                self.ins(I::LocalGet(addr_tmp));
-                if w == 8 {
-                    self.ins(I::LocalGet(bits));
-                    self.ins(I::I64Store(MemArg {
-                        offset: 0,
-                        align: 3,
-                        memory_index: 0,
-                    }));
-                } else {
-                    self.ins(I::LocalGet(bits));
+    fn emit_local_from_bits(&mut self, local: u32, ty: TypeId, bits: u32) -> Result<(), EmitError> {
+        self.ins(I::LocalGet(bits));
+        if self.env.ctx.is_ref(ty) {
+            self.ins(I::I32WrapI64);
+        } else {
+            match self.env.ctx.kind(ty) {
+                Some(TyKind::Prim(PrimTy::Bool)) => {
                     self.ins(I::I32WrapI64);
-                    match w {
-                        1 => self.ins(I::I32Store8(MemArg {
-                            offset: 0,
-                            align: 0,
-                            memory_index: 0,
-                        })),
-                        2 => self.ins(I::I32Store16(MemArg {
-                            offset: 0,
-                            align: 1,
-                            memory_index: 0,
-                        })),
-                        _ => self.ins(I::I32Store(MemArg {
-                            offset: 0,
-                            align: 2,
-                            memory_index: 0,
-                        })),
-                    }
+                    self.ins(I::I32Const(0));
+                    self.ins(I::I32Ne);
                 }
-                self.add_len_const(off, w);
-            }
-            Some(TyKind::Str) | Some(TyKind::Bytes) => {
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                let n = self.tmp_i32()?;
-                let src = self.tmp_i32()?;
-                let is_str = matches!(self.env.ctx.kind(ty), Some(TyKind::Str));
-                self.ins(I::LocalGet(h));
-                self.call_rt(if is_str {
-                    "rut_runtime_str_byte_len"
-                } else {
-                    "rut_runtime_bytes_len"
-                })?;
-                self.ins(I::LocalSet(n));
-                self.ins(I::LocalGet(h));
-                self.call_rt(if is_str {
-                    "rut_runtime_str_ptr"
-                } else {
-                    "rut_runtime_bytes_ptr"
-                })?;
-                self.ins(I::LocalSet(src));
-                // length prefix
-                self.ins(I::LocalGet(payload_base));
-                self.ins(I::LocalGet(off));
-                self.ins(I::I32Add);
-                self.ins(I::LocalGet(n));
-                self.ins(I::I32Store(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.add_len_const(off, 4);
-                let dst = self.tmp_i32()?;
-                self.ins(I::LocalGet(payload_base));
-                self.ins(I::LocalGet(off));
-                self.ins(I::I32Add);
-                self.ins(I::LocalSet(dst));
-                self.copy_bytes_loop(dst, src, n)?;
-                self.ins(I::LocalGet(off));
-                self.ins(I::LocalGet(n));
-                self.ins(I::I32Add);
-                self.ins(I::LocalSet(off));
-            }
-            Some(TyKind::Opt { elem }) => {
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                let tag = self.tmp_i32()?;
-                self.ins(I::LocalGet(h));
-                self.ins(I::I32Const(0));
-                self.ins(I::I32Ne);
-                self.ins(I::LocalSet(tag));
-                self.ins(I::LocalGet(payload_base));
-                self.ins(I::LocalGet(off));
-                self.ins(I::I32Add);
-                self.ins(I::LocalGet(tag));
-                self.ins(I::I32Store8(MemArg {
-                    offset: 0,
-                    align: 0,
-                    memory_index: 0,
-                }));
-                self.add_len_const(off, 1);
-                self.ins(I::LocalGet(tag));
-                self.ins(I::If(BlockType::Empty));
-                let inner = self.tmp_i64()?;
-                self.opt_inner_bits_from_handle(h, inner)?;
-                self.wire_write(elem, inner, payload_base, off, refs_base, ridx)?;
-                self.ins(I::End);
-            }
-            Some(TyKind::Struct { fields }) => {
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                self.ins(I::LocalGet(payload_base));
-                self.ins(I::LocalGet(off));
-                self.ins(I::I32Add);
-                self.ins(I::I32Const(fields.len() as i32));
-                self.ins(I::I32Store(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.add_len_const(off, 4);
-                for (i, f) in fields.iter().enumerate() {
-                    let fb = self.tmp_i64()?;
-                    self.ins(I::LocalGet(h));
-                    self.ins(I::I32Const(i as i32));
-                    self.call_rt("rut_runtime_value_field_get")?;
-                    self.ins(I::LocalSet(fb));
-                    self.wire_write(f.ty, fb, payload_base, off, refs_base, ridx)?;
+                Some(TyKind::Prim(PrimTy::I8)) => {
+                    self.ins(I::I32WrapI64);
+                    self.ins(I::I32Extend8S);
                 }
-            }
-            Some(TyKind::Opaque) => {
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                let prov = self.tmp_i32()?;
-                self.ins(I::LocalGet(h));
-                self.call_rt("rut_runtime_opaque_handle")?;
-                self.ins(I::LocalSet(prov));
-                self.check_fault()?;
-                self.ins(I::LocalGet(prov));
-                self.ins(I::If(BlockType::Empty));
-                self.ins(I::LocalGet(prov));
-                self.call_rt("rut_runtime_opaque_retain")?;
-                self.ins(I::Drop);
-                self.ins(I::End);
-                self.ins(I::LocalGet(refs_base));
-                self.ins(I::LocalGet(ridx));
-                self.ins(I::I32Const(4));
-                self.ins(I::I32Mul);
-                self.ins(I::I32Add);
-                self.ins(I::LocalGet(prov));
-                self.ins(I::I32Store(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.add_len_const(ridx, 1);
-            }
-            _ if self.env.ctx.is_ref(ty) => {
-                let h = self.tmp_i32()?;
-                self.handle_from_bits(bits, h);
-                self.ins(I::LocalGet(h));
-                self.call_rt("rut_runtime_value_retain")?;
-                self.ins(I::Drop);
-                self.ins(I::LocalGet(refs_base));
-                self.ins(I::LocalGet(ridx));
-                self.ins(I::I32Const(4));
-                self.ins(I::I32Mul);
-                self.ins(I::I32Add);
-                self.ins(I::LocalGet(h));
-                self.ins(I::I32Store(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.add_len_const(ridx, 1);
-            }
-            _ => {
-                return Err(EmitError::new(format!(
-                    "wire encoding unsupported for type `{}`",
-                    self.env.ctx.type_name(ty)
-                )))
+                Some(TyKind::Prim(PrimTy::I16)) => {
+                    self.ins(I::I32WrapI64);
+                    self.ins(I::I32Extend16S);
+                }
+                Some(TyKind::Prim(PrimTy::U8)) => {
+                    self.ins(I::I32WrapI64);
+                    self.ins(I::I32Const(0xff));
+                    self.ins(I::I32And);
+                }
+                Some(TyKind::Prim(PrimTy::U16)) => {
+                    self.ins(I::I32WrapI64);
+                    self.ins(I::I32Const(0xffff));
+                    self.ins(I::I32And);
+                }
+                Some(TyKind::Prim(PrimTy::I32)) | Some(TyKind::Prim(PrimTy::U32)) => {
+                    self.ins(I::I32WrapI64);
+                }
+                Some(TyKind::Prim(PrimTy::I64)) | Some(TyKind::Prim(PrimTy::U64)) => {}
+                Some(TyKind::Prim(PrimTy::F32)) => {
+                    self.ins(I::I32WrapI64);
+                    self.ins(I::F32ReinterpretI32);
+                }
+                Some(TyKind::Prim(PrimTy::F64)) => {
+                    self.ins(I::F64ReinterpretI64);
+                }
+                _ => {
+                    self.ins(I::I32WrapI64);
+                }
             }
         }
-        Ok(())
-    }
-
-    fn copy_bytes_loop(&mut self, dst: u32, src: u32, len: u32) -> Result<(), EmitError> {
-        let i = self.tmp_i32()?;
-        self.ins(I::I32Const(0));
-        self.ins(I::LocalSet(i));
-        self.ins(I::Block(BlockType::Empty));
-        self.ins(I::Loop(BlockType::Empty));
-        self.ins(I::LocalGet(i));
-        self.ins(I::LocalGet(len));
-        self.ins(I::I32GeS);
-        self.ins(I::BrIf(1));
-        self.ins(I::LocalGet(dst));
-        self.ins(I::LocalGet(i));
-        self.ins(I::I32Add);
-        self.ins(I::LocalGet(src));
-        self.ins(I::LocalGet(i));
-        self.ins(I::I32Add);
-        self.ins(I::I32Load8U(MemArg {
-            offset: 0,
-            align: 0,
-            memory_index: 0,
-        }));
-        self.ins(I::I32Store8(MemArg {
-            offset: 0,
-            align: 0,
-            memory_index: 0,
-        }));
-        self.ins(I::LocalGet(i));
-        self.ins(I::I32Const(1));
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(i));
-        self.ins(I::Br(0));
-        self.ins(I::End);
-        self.ins(I::End);
+        self.ins(I::LocalSet(local));
         Ok(())
     }
 }
@@ -5001,7 +5295,7 @@ fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, 
 
 fn emit_offer(env: &Env<'_>, offer: usize, direct: usize) -> Result<Function, EmitError> {
     let o = &env.prog.offers[offer];
-    emit_wire_adapter(env, &o.params, o.ret, direct)
+    emit_wire_adapter(env, &o.params, o.ret, direct, true)
 }
 
 fn emit_interface_adapter(
@@ -5010,260 +5304,14 @@ fn emit_interface_adapter(
     params: &[TypeId],
     ret: TypeId,
 ) -> Result<Function, EmitError> {
-    emit_wire_adapter(env, params, ret, body)
-}
-
-impl<'e, 'a> FuncEmitter<'e, 'a> {
-    fn advance_i32_local(&mut self, local: u32, n: i32) {
-        self.ins(I::LocalGet(local));
-        self.ins(I::I32Const(n));
-        self.ins(I::I32Add);
-        self.ins(I::LocalSet(local));
-    }
-
-    fn wire_decode(
-        &mut self,
-        ty: TypeId,
-        refs_base: u32,
-        cur: u32,
-        ridx: u32,
-        dest: u32,
-    ) -> Result<(), EmitError> {
-        match self.env.ctx.kind(ty).cloned() {
-            Some(TyKind::Nil) => {
-                self.ins(I::I32Const(0));
-                self.ins(I::LocalSet(dest));
-            }
-            Some(TyKind::Prim(p)) => match p {
-                PrimTy::Bool => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I32Load8U(MemArg {
-                        offset: 0,
-                        align: 0,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::I32Const(0));
-                    self.ins(I::I32Ne);
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 1);
-                }
-                PrimTy::I8 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I32Load8S(MemArg {
-                        offset: 0,
-                        align: 0,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 1);
-                }
-                PrimTy::U8 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I32Load8U(MemArg {
-                        offset: 0,
-                        align: 0,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 1);
-                }
-                PrimTy::I16 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I32Load16S(MemArg {
-                        offset: 0,
-                        align: 1,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 2);
-                }
-                PrimTy::U16 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I32Load16U(MemArg {
-                        offset: 0,
-                        align: 1,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 2);
-                }
-                PrimTy::I32 | PrimTy::U32 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I32Load(MemArg {
-                        offset: 0,
-                        align: 2,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 4);
-                }
-                PrimTy::F32 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::F32Load(MemArg {
-                        offset: 0,
-                        align: 2,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 4);
-                }
-                PrimTy::I64 | PrimTy::U64 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::I64Load(MemArg {
-                        offset: 0,
-                        align: 3,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 8);
-                }
-                PrimTy::F64 => {
-                    self.ins(I::LocalGet(cur));
-                    self.ins(I::F64Load(MemArg {
-                        offset: 0,
-                        align: 3,
-                        memory_index: 0,
-                    }));
-                    self.ins(I::LocalSet(dest));
-                    self.advance_i32_local(cur, 8);
-                }
-            },
-            Some(TyKind::Str) | Some(TyKind::Bytes) => {
-                let n = self.tmp_i32()?;
-                self.ins(I::LocalGet(cur));
-                self.ins(I::I32Load(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.ins(I::LocalSet(n));
-                self.advance_i32_local(cur, 4);
-                self.ins(I::LocalGet(cur));
-                self.ins(I::LocalGet(n));
-                let is_str = matches!(self.env.ctx.kind(ty), Some(TyKind::Str));
-                self.call_rt(if is_str {
-                    "rut_runtime_value_new_str"
-                } else {
-                    "rut_runtime_value_new_bytes"
-                })?;
-                self.check_fault()?;
-                self.ins(I::LocalSet(dest));
-                self.ins(I::LocalGet(cur));
-                self.ins(I::LocalGet(n));
-                self.ins(I::I32Add);
-                self.ins(I::LocalSet(cur));
-            }
-            Some(TyKind::Opaque) => {
-                let h = self.tmp_i32()?;
-                self.ins(I::LocalGet(refs_base));
-                self.ins(I::LocalGet(ridx));
-                self.ins(I::I32Const(4));
-                self.ins(I::I32Mul);
-                self.ins(I::I32Add);
-                self.ins(I::I32Load(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.ins(I::LocalSet(h));
-                self.advance_i32_local(ridx, 1);
-                self.ins(I::LocalGet(h));
-                self.ins(I::I32Const(0));
-                self.ins(I::I32Eq);
-                self.ins(I::If(BlockType::Empty));
-                self.ins(I::I32Const(0));
-                self.ins(I::LocalSet(dest));
-                self.ins(I::Else);
-                self.ins(I::LocalGet(h));
-                self.ins(I::I32Const(ty.as_bits() as i32));
-                self.call_rt("rut_runtime_value_opaque_new_provider")?;
-                self.ins(I::LocalSet(dest));
-                self.ins(I::End);
-            }
-            Some(TyKind::Opt { elem }) => {
-                let tag = self.tmp_i32()?;
-                self.ins(I::LocalGet(cur));
-                self.ins(I::I32Load8U(MemArg {
-                    offset: 0,
-                    align: 0,
-                    memory_index: 0,
-                }));
-                self.ins(I::LocalSet(tag));
-                self.advance_i32_local(cur, 1);
-                self.ins(I::I32Const(0));
-                self.ins(I::LocalSet(dest));
-                self.ins(I::LocalGet(tag));
-                self.ins(I::I32Const(0));
-                self.ins(I::I32Ne);
-                self.ins(I::If(BlockType::Empty));
-                let inner = self.tmp(self.wasm_for_type(elem))?;
-                self.wire_decode(elem, refs_base, cur, ridx, inner)?;
-                let bits = self.tmp_i64()?;
-                self.emit_local_to_bits(inner, elem, bits)?;
-                self.ins(I::I32Const(ty.as_bits() as i32));
-                self.ins(I::LocalGet(bits));
-                self.call_rt("rut_runtime_value_new_opt")?;
-                self.check_fault()?;
-                self.ins(I::LocalSet(dest));
-                self.ins(I::End);
-            }
-            Some(TyKind::Struct { fields }) => {
-                let _count = self.tmp_i32()?;
-                self.ins(I::LocalGet(cur));
-                self.ins(I::I32Load(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.ins(I::LocalSet(_count));
-                self.advance_i32_local(cur, 4);
-                let rec = self.tmp_i32()?;
-                self.ins(I::I32Const(ty.as_bits() as i32));
-                self.call_rt("rut_runtime_value_new")?;
-                self.check_fault()?;
-                self.ins(I::LocalSet(rec));
-                for (i, f) in fields.iter().enumerate() {
-                    let fv = self.tmp(self.wasm_for_type(f.ty))?;
-                    self.wire_decode(f.ty, refs_base, cur, ridx, fv)?;
-                    let fb = self.tmp_i64()?;
-                    self.emit_local_to_bits(fv, f.ty, fb)?;
-                    self.ins(I::LocalGet(rec));
-                    self.ins(I::I32Const(i as i32));
-                    self.ins(I::LocalGet(fb));
-                    self.ins(I::I32Const(f.ty.as_bits() as i32));
-                    self.call_rt("rut_runtime_value_field_set")?;
-                    self.ins(I::Drop);
-                }
-                self.ins(I::LocalGet(rec));
-                self.ins(I::LocalSet(dest));
-            }
-            _ if self.env.ctx.is_ref(ty) => {
-                let h = self.tmp_i32()?;
-                self.ins(I::LocalGet(refs_base));
-                self.ins(I::LocalGet(ridx));
-                self.ins(I::I32Const(4));
-                self.ins(I::I32Mul);
-                self.ins(I::I32Add);
-                self.ins(I::I32Load(MemArg {
-                    offset: 0,
-                    align: 2,
-                    memory_index: 0,
-                }));
-                self.ins(I::LocalSet(h));
-                self.advance_i32_local(ridx, 1);
-                self.ins(I::LocalGet(h));
-                self.call_rt("rut_runtime_value_retain")?;
-                self.ins(I::LocalSet(dest));
-            }
-            _ => {
-                return Err(EmitError::new(format!(
-                    "wire decode unsupported for type `{}`",
-                    self.env.ctx.type_name(ty)
-                )))
-            }
-        }
-        Ok(())
-    }
+    // Interface adapters are invoked only by runtime reflection dispatch;
+    // ordinary interface calls use direct body dispatch. Existing language
+    // features carry open/unsupported shapes (async methods return
+    // `Future<T>`, `flow::Flow` holds a callback field), so emit the adapter
+    // with the standard ref-handle conversions and let the runtime packet
+    // codec return `InvalidPacket` if such an interface is actually
+    // reflect-dispatched. Offers and host rows stay strictly validated.
+    emit_wire_adapter(env, params, ret, body, false)
 }
 
 fn emit_wire_adapter(
@@ -5271,148 +5319,84 @@ fn emit_wire_adapter(
     params: &[TypeId],
     ret: TypeId,
     direct: usize,
+    validate_packet: bool,
 ) -> Result<Function, EmitError> {
+    if validate_packet {
+        for p in params {
+            packet_supported(&env.ctx, *p)?;
+        }
+        packet_supported(&env.ctx, ret)?;
+    }
     let mut fe = FuncEmitter::new(
         env,
         vec![WasmTy::I32, WasmTy::I32],
         Some(WasmTy::I32),
         FuncKind::Adapter,
         Vec::new(),
-    )?;
+    );
     fe.emit_fuel_tick(1)?;
-    let ok_ptr = fe.tmp_i32()?;
+    let ok_ptr = fe.tmp_i32();
     fe.ins(I::I32Const(0));
     fe.ins(I::LocalSet(ok_ptr));
     fe.ctrl.push(Ctrl::Exit);
     fe.ins(I::Block(BlockType::Empty));
-    let refs_base = fe.tmp_i32()?;
+    let cur = fe.tmp_i32();
     fe.ins(I::LocalGet(0));
-    fe.ins(I::I32Const(24));
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalSet(refs_base));
-    let payload_base = fe.tmp_i32()?;
-    fe.ins(I::LocalGet(refs_base));
-    fe.ins(I::LocalGet(0));
-    fe.ins(I::I32Load(MemArg {
-        offset: 16,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::I32Const(4));
-    fe.ins(I::I32Mul);
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalSet(payload_base));
-    let cur = fe.tmp_i32()?;
-    fe.ins(I::LocalGet(payload_base));
+    fe.ins(I::LocalGet(1));
+    fe.call_rt("rut_runtime_reflect_packet_decode_new")?;
     fe.ins(I::LocalSet(cur));
-    let ridx = fe.tmp_i32()?;
-    fe.ins(I::I32Const(0));
-    fe.ins(I::LocalSet(ridx));
+    fe.check_fault()?;
     let mut locals = Vec::with_capacity(params.len());
+    let bits = fe.tmp_i64();
     for p in params {
-        let l = fe.tmp(fe.wasm_for_type(*p))?;
-        fe.wire_decode(*p, refs_base, cur, ridx, l)?;
+        fe.ins(I::LocalGet(cur));
+        fe.ins(I::I32Const(p.as_bits() as i32));
+        fe.call_rt("rut_runtime_reflect_packet_take")?;
+        fe.ins(I::LocalSet(bits));
+        let wasm = fe.wasm_for_type(*p);
+        let l = fe.alloc_local(wasm);
+        fe.emit_local_from_bits(l, *p, bits)?;
         locals.push(l);
     }
+    fe.ins(I::LocalGet(cur));
+    fe.call_rt("rut_runtime_reflect_packet_decode_end")?;
+    // If decoding faulted, release any owned ref params already decoded
+    // before branching to the trap packet path.
+    fe.call_rt("rut_runtime_fault_pending")?;
+    fe.ins(I::If(BlockType::Empty));
+    fe.ctrl.push(Ctrl::If);
+    for (p, l) in params.iter().zip(locals.iter()) {
+        if env.ctx.is_ref(*p) {
+            fe.ins(I::LocalGet(*l));
+            fe.call_rt("rut_runtime_value_release")?;
+        }
+    }
+    fe.ins(I::End);
+    fe.ctrl.pop();
+    fe.check_fault()?;
     for l in &locals {
         fe.ins(I::LocalGet(*l));
     }
     let direct_idx = env.import_funcs + direct as u32;
     fe.ins(I::Call(direct_idx));
     let ret_wasm = fe.wasm_for_type(ret);
-    let result = fe.tmp(ret_wasm)?;
+    let result = fe.tmp(ret_wasm);
     fe.ins(I::LocalSet(result));
     fe.check_fault()?;
-    let rbits = fe.tmp_i64()?;
+    let rbits = fe.tmp_i64();
     fe.emit_local_to_bits(result, ret, rbits)?;
-    let plen = fe.tmp_i32()?;
-    let rcount = fe.tmp_i32()?;
-    fe.ins(I::I32Const(0));
-    fe.ins(I::LocalSet(plen));
-    fe.ins(I::I32Const(0));
-    fe.ins(I::LocalSet(rcount));
-    fe.wire_measure(ret, rbits, plen, rcount)?;
-    let total = fe.tmp_i32()?;
-    fe.ins(I::I32Const(PACKET_HEADER_BYTES as i32));
-    fe.ins(I::LocalGet(rcount));
-    fe.ins(I::I32Const(4));
-    fe.ins(I::I32Mul);
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalGet(plen));
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalSet(total));
-    let pkt = fe.tmp_i32()?;
-    fe.ins(I::LocalGet(total));
-    fe.call_rt("rut_runtime_packet_alloc")?;
+    let enc = fe.tmp_i32();
+    fe.call_rt("rut_runtime_reflect_packet_new")?;
+    fe.ins(I::LocalSet(enc));
+    fe.ins(I::LocalGet(enc));
+    fe.ins(I::I32Const(ret.as_bits() as i32));
+    fe.ins(I::LocalGet(rbits));
+    fe.call_rt("rut_runtime_reflect_packet_push")?;
+    let pkt = fe.tmp_i32();
+    fe.ins(I::LocalGet(enc));
+    fe.call_rt("rut_runtime_reflect_packet_finish")?;
     fe.ins(I::LocalSet(pkt));
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::I32Eqz);
-    fe.ins(I::If(BlockType::Empty));
-    fe.ins(I::I32Const(TrapKind::OutOfMemory.as_u32() as i32));
-    fe.call_rt("rut_runtime_terminal_fault")?;
-    fe.ins(I::Unreachable);
-    fe.ins(I::End);
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::I32Const(RUT_PKT_MAGIC as i32));
-    fe.ins(I::I32Store(MemArg {
-        offset: 0,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::I32Const(RUT_PKT_VERSION as i32));
-    fe.ins(I::I32Store(MemArg {
-        offset: 4,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::I32Const(RutPacketStatus::Ok.as_u32() as i32));
-    fe.ins(I::I32Store(MemArg {
-        offset: 8,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::LocalGet(plen));
-    fe.ins(I::I32Store(MemArg {
-        offset: 12,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::LocalGet(rcount));
-    fe.ins(I::I32Store(MemArg {
-        offset: 16,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::I32Const(0));
-    fe.ins(I::I32Store(MemArg {
-        offset: 20,
-        align: 2,
-        memory_index: 0,
-    }));
-    let out_refs = fe.tmp_i32()?;
-    fe.ins(I::LocalGet(pkt));
-    fe.ins(I::I32Const(24));
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalSet(out_refs));
-    let out_payload = fe.tmp_i32()?;
-    fe.ins(I::LocalGet(out_refs));
-    fe.ins(I::LocalGet(rcount));
-    fe.ins(I::I32Const(4));
-    fe.ins(I::I32Mul);
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalSet(out_payload));
-    let off = fe.tmp_i32()?;
-    let oridx = fe.tmp_i32()?;
-    fe.ins(I::I32Const(0));
-    fe.ins(I::LocalSet(off));
-    fe.ins(I::I32Const(0));
-    fe.ins(I::LocalSet(oridx));
-    fe.wire_write(ret, rbits, out_payload, off, out_refs, oridx)?;
+    fe.check_fault()?;
     if env.ctx.is_ref(ret) {
         fe.ins(I::LocalGet(result));
         fe.call_rt("rut_runtime_value_release")?;
@@ -5436,104 +5420,49 @@ fn emit_wire_adapter(
     fe.call_rt("rut_runtime_packet_free")?;
     fe.ins(I::Drop);
     fe.ins(I::End);
-    let tlen = fe.tmp_i32()?;
+    let fpkt = fe.tmp_i32();
     fe.ins(I::LocalGet(trap_local));
-    fe.call_rt("rut_runtime_trap_len")?;
-    fe.ins(I::LocalSet(tlen));
-    let ftotal = fe.tmp_i32()?;
-    fe.ins(I::I32Const(PACKET_HEADER_BYTES as i32));
-    fe.ins(I::LocalGet(tlen));
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalSet(ftotal));
-    let fpkt = fe.tmp_i32()?;
-    fe.ins(I::LocalGet(ftotal));
-    fe.call_rt("rut_runtime_packet_alloc")?;
+    fe.call_rt("rut_runtime_reflect_packet_failed")?;
     fe.ins(I::LocalSet(fpkt));
-    fe.guard_oom(fpkt)?;
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::I32Const(RUT_PKT_MAGIC as i32));
-    fe.ins(I::I32Store(MemArg {
-        offset: 0,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::I32Const(RUT_PKT_VERSION as i32));
-    fe.ins(I::I32Store(MemArg {
-        offset: 4,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::I32Const(RutPacketStatus::Failed.as_u32() as i32));
-    fe.ins(I::I32Store(MemArg {
-        offset: 8,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::LocalGet(tlen));
-    fe.ins(I::I32Store(MemArg {
-        offset: 12,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::I32Const(0));
-    fe.ins(I::I32Store(MemArg {
-        offset: 16,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::I32Const(0));
-    fe.ins(I::I32Store(MemArg {
-        offset: 20,
-        align: 2,
-        memory_index: 0,
-    }));
-    fe.ins(I::LocalGet(trap_local));
-    fe.ins(I::LocalGet(fpkt));
-    fe.ins(I::I32Const(24));
-    fe.ins(I::I32Add);
-    fe.ins(I::LocalGet(tlen));
-    fe.call_rt("rut_runtime_trap_read")?;
-    fe.ins(I::Drop);
-    fe.ins(I::LocalGet(trap_local));
-    fe.call_rt("rut_runtime_trap_free")?;
     fe.ins(I::LocalGet(fpkt));
     fe.ins(I::LocalSet(ok_ptr));
     fe.ins(I::End);
     fe.ins(I::LocalGet(ok_ptr));
     fe.ins(I::End);
-    Ok(fe.func)
+    Ok(fe.finish())
 }
 
 fn emit_release_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
-    let mut fe = FuncEmitter::new(env, vec![WasmTy::I32], None, FuncKind::Release, Vec::new())?;
+    let mut fe = FuncEmitter::new(env, vec![WasmTy::I32], None, FuncKind::Release, Vec::new());
+    if let Some(fn_id) = plan.trace_fn {
+        fe.ins(I::I32Const(fn_id as i32));
+        fe.call_rt("rut_runtime_trace_push")?;
+    }
     fe.emit_fuel_tick(1)?;
-    let state_param = 0u32;
-    // param 0 is the state pointer
-    let _ = state_param;
-    for off in &plan.release_offsets {
-        let tmp = fe.tmp_i32()?;
+    // O(1) scratch: one temp shared by every release entry; param 0 is the
+    // state pointer.
+    let tmp = fe.tmp_i32();
+    for entry in &plan.release_entries {
+        let word_off = STATE_BITS_OFFSET + (entry.bit / 32) * 4;
+        let mask = 1u32 << (entry.bit % 32);
         fe.ins(I::LocalGet(0));
         fe.ins(I::I32Load(MemArg {
-            offset: *off as u64,
+            offset: word_off as u64,
             align: 2,
             memory_index: 0,
         }));
-        fe.ins(I::LocalSet(tmp));
-        fe.ins(I::LocalGet(tmp));
-        fe.ins(I::I32Const(0));
-        fe.ins(I::I32Ne);
+        fe.ins(I::I32Const(mask as i32));
+        fe.ins(I::I32And);
         fe.ins(I::If(BlockType::Empty));
-        fe.ins(I::LocalGet(tmp));
-        fe.call_rt("rut_runtime_value_release")?;
+        fe.emit_state_field_release(0, entry.offset, tmp)?;
+        fe.emit_state_bits_and_not(0, word_off, mask);
         fe.ins(I::End);
     }
+    if plan.trace_fn.is_some() {
+        fe.call_rt("rut_runtime_trace_pop")?;
+    }
     fe.ins(I::End);
-    Ok(fe.func)
+    Ok(fe.finish())
 }
 
 fn emit_poll_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
@@ -5550,20 +5479,18 @@ fn emit_poll_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError>
         }
         slot_local[*s as usize] = i as u32;
     }
-    let mut extra: Vec<WasmTy> = Vec::new();
-    let mut next_local = nparams;
-    for s in 0..plan.slots.len() {
-        if slot_local[s] == u32::MAX {
-            slot_local[s] = next_local;
-            next_local += 1;
-            extra.push(plan.slots[s].wasm);
-        }
-    }
-    let mut fe = FuncEmitter::new(env, params, result, plan.kind, extra)?;
+    let extra = color_slots(
+        plan,
+        &mut slot_local,
+        nparams + FIXED_LOCALS,
+        Some(&state.offsets),
+    );
+    let mut fe = FuncEmitter::new(env, params, result, plan.kind, extra);
     fe.slot_local = slot_local;
     fe.slot_wasm = plan.slots.iter().map(|s| s.wasm).collect();
     fe.slot_ty = plan.slots.iter().map(|s| s.ty).collect();
     fe.slot_owned = plan.slots.iter().map(|s| s.owned).collect();
+    fe.owned_locals = fe.sweep_owned_locals();
     fe.has_state_ptr = true;
     fe.state_offsets = state.offsets.clone();
     fe.async_state = Some(state.clone());
@@ -5601,7 +5528,7 @@ fn emit_poll_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError>
     fe.ins(I::End);
     fe.ins(I::I32Const(0));
     fe.ins(I::End);
-    Ok(fe.func)
+    Ok(fe.finish())
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
@@ -5611,13 +5538,13 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         state_desc: TypeId,
         poll_id: u32,
         release_table: u32,
-        capture_offsets: &[u32],
+        capture_fields: &[ReleaseEntry],
         captures: &[Slot],
     ) -> Result<(), EmitError> {
-        if capture_offsets.len() != captures.len() {
-            return Err(EmitError::new("async capture offset/arity mismatch"));
+        if capture_fields.len() != captures.len() {
+            return Err(EmitError::new("async capture field/arity mismatch"));
         }
-        let state_ptr = self.tmp_i32()?;
+        let state_ptr = self.tmp_i32();
         self.ins(I::I32Const(state_desc.as_bits() as i32));
         self.call_rt("rut_runtime_state_alloc")?;
         self.ins(I::LocalSet(state_ptr));
@@ -5629,21 +5556,25 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             align: 2,
             memory_index: 0,
         }));
-        // store retained capture cell handles into state record
-        for (off, cap) in capture_offsets.iter().zip(captures.iter()) {
+        // store retained capture cell handles into state record, marking
+        // each capture field initialized in the init bitset
+        let cap_tmp = self.tmp_i32();
+        for (field, cap) in capture_fields.iter().zip(captures.iter()) {
             self.emit_slot_get_typed(*cap, WasmTy::I32)?;
             self.call_rt("rut_runtime_value_retain")?;
-            let tmp = self.tmp_i32()?;
-            self.ins(I::LocalSet(tmp));
+            self.ins(I::LocalSet(cap_tmp));
             self.ins(I::LocalGet(state_ptr));
-            self.ins(I::LocalGet(tmp));
+            self.ins(I::LocalGet(cap_tmp));
             self.ins(I::I32Store(MemArg {
-                offset: *off as u64,
+                offset: field.offset as u64,
                 align: 2,
                 memory_index: 0,
             }));
+            let word_off = STATE_BITS_OFFSET + (field.bit / 32) * 4;
+            let mask = 1u32 << (field.bit % 32);
+            self.emit_state_bits_or(state_ptr, word_off, mask);
         }
-        let fut = self.tmp_i32()?;
+        let fut = self.tmp_i32();
         self.ins(I::I32Const(poll_id as i32));
         self.ins(I::I32Const(release_table as i32));
         self.ins(I::LocalGet(state_ptr));
@@ -5659,7 +5590,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.ins(I::Loop(BlockType::Empty));
         self.ctrl.push(Ctrl::Loop);
         self.emit_fuel_tick(1)?;
-        let st = self.tmp_i32()?;
+        let st = self.tmp_i32();
         self.ins(I::LocalGet(self.state_ptr_local));
         self.ins(I::I32Load(MemArg {
             offset: 0,
@@ -5689,7 +5620,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .clone()
             .ok_or_else(|| EmitError::new("await outside poll plan"))?;
         self.emit_cancel_check()?;
-        let status = self.tmp_i32()?;
+        let status = self.tmp_i32();
         self.emit_slot_get_typed(fut, WasmTy::I32)?;
         self.call_rt("rut_runtime_future_await")?;
         self.ins(I::LocalSet(status));
@@ -5700,7 +5631,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.emit_slot_get_typed(fut, WasmTy::I32)?;
         self.ins(I::I32Const(elem_ty.as_bits() as i32));
         self.call_rt("rut_runtime_future_take")?;
-        let bits = self.tmp_i64()?;
+        let bits = self.tmp_i64();
         self.ins(I::LocalSet(bits));
         self.emit_slot_from_bits(dst, elem_ty, bits, false)?;
         self.ins(I::Else);
@@ -5720,7 +5651,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.ins(I::I32Const(2));
         self.ins(I::I32Eq);
         self.ins(I::If(BlockType::Empty));
-        let trap = self.tmp_i32()?;
+        let trap = self.tmp_i32();
         self.emit_slot_get_typed(fut, WasmTy::I32)?;
         self.call_rt("rut_runtime_future_raise")?;
         self.ins(I::LocalSet(trap));

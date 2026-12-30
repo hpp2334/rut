@@ -1,37 +1,62 @@
-//! Capture discovery over a typed IR tree (the backend's one capture
-//! list; parent closure creation and child hidden parameters read the
-//! same ordered list).
+//! Capture discovery over a typed IR tree: the backend's one capture home.
+//! One walk answers both the child hidden-capture list (`captures`, ordered
+//! by first use) and the current body's captured bindings (`captured_bindings`,
+//! the bindings that must live in heap capture cells rather than direct
+//! local slots).
 
+use crate::keyed::BindingId;
 use crate::typed::{
     AssignTarget, CallIr, FStrPart, IrNode, Kind, LocalRef, PathPlan, RecvIr, TypedIr,
 };
 
-pub(crate) fn captures(ir: &TypedIr) -> Vec<LocalRef> {
-    let mut out = Vec::new();
-    let mut scan = Scan { out: &mut out };
+/// The result of one capture scan over a body.
+pub(crate) struct CaptureScan {
+    /// References escaping this body to an ancestor frame.
+    pub(crate) escaping: Vec<LocalRef>,
+    /// This body's own bindings referenced from a nested child body.
+    pub(crate) captured: Vec<BindingId>,
+}
+
+pub(crate) fn analyze(ir: &TypedIr) -> CaptureScan {
+    let mut scan = Scan {
+        out: CaptureScan {
+            escaping: Vec::new(),
+            captured: Vec::new(),
+        },
+    };
     walk(ir, ir.body, 0, &mut scan);
-    out
+    scan.out
 }
 
-struct Scan<'a> {
-    out: &'a mut Vec<LocalRef>,
+pub(crate) fn captures(ir: &TypedIr) -> Vec<LocalRef> {
+    analyze(ir).escaping
 }
 
-impl Scan<'_> {
+pub(crate) fn captured_bindings(ir: &TypedIr) -> Vec<BindingId> {
+    analyze(ir).captured
+}
+
+struct Scan {
+    out: CaptureScan,
+}
+
+impl Scan {
     fn local(&mut self, lr: LocalRef, depth: u32) {
         if lr.up > depth {
             let r = LocalRef {
                 up: lr.up - depth,
                 binding: lr.binding,
             };
-            if !self.out.contains(&r) {
-                self.out.push(r);
+            if !self.out.escaping.contains(&r) {
+                self.out.escaping.push(r);
             }
+        } else if depth > 0 && lr.up == depth && !self.out.captured.contains(&lr.binding) {
+            self.out.captured.push(lr.binding);
         }
     }
 }
 
-fn walk(ir: &TypedIr, node: IrNode, depth: u32, scan: &mut Scan<'_>) {
+fn walk(ir: &TypedIr, node: IrNode, depth: u32, scan: &mut Scan) {
     let kind = &ir.node(node).kind;
     match kind {
         Kind::Block {
@@ -169,7 +194,7 @@ fn walk(ir: &TypedIr, node: IrNode, depth: u32, scan: &mut Scan<'_>) {
     }
 }
 
-fn walk_plan(plan: &PathPlan, depth: u32, scan: &mut Scan<'_>) {
+fn walk_plan(plan: &PathPlan, depth: u32, scan: &mut Scan) {
     match plan {
         PathPlan::Local(lr) => scan.local(*lr, depth),
         PathPlan::FieldChain { head, .. } => scan.local(*head, depth),
@@ -177,7 +202,7 @@ fn walk_plan(plan: &PathPlan, depth: u32, scan: &mut Scan<'_>) {
     }
 }
 
-fn walk_call(ir: &TypedIr, call: &CallIr, depth: u32, scan: &mut Scan<'_>) {
+fn walk_call(ir: &TypedIr, call: &CallIr, depth: u32, scan: &mut Scan) {
     if let Some(recv) = &call.recv {
         match recv {
             RecvIr::Local(lr) => scan.local(*lr, depth),

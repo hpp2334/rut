@@ -209,13 +209,14 @@ fn stage_package(
         .ok_or_else(|| format!("{prefix}: the archive carries no rut.jsonc"))?;
     let manifest_text = String::from_utf8_lossy(manifest_bytes);
     // the zip boundary parses on the ONE grammar (the manifest grammar
-    // has no wire pair)
-    let manifest = crate::bundle::parse_manifest(&manifest_text)
-        .map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
+    // has no wire pair), named by the archive entry path so its
+    // syntax/duplicate diagnostics carry path:line:col
+    let manifest = crate::bundle::parse_manifest_named(&manifest_key, &manifest_text)
+        .map_err(|e| e.to_string())?;
     let name = manifest
         .name
         .clone()
-        .ok_or_else(|| format!("{prefix}rut.jsonc: no `name`"))?;
+        .ok_or_else(|| format!("{manifest_key}: no `name`"))?;
     // the entry mount — ONE shape: `src/index.rut` is the root module
     // (its declared `host function` rows ride beside ordinary source,
     // the compile lowers them); its own-package import edges stage the

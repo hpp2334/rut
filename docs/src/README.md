@@ -78,16 +78,16 @@ docs/       this book (built with mdbook)
 Build the CLI binary from a checkout:
 
 ```sh
-cargo build --release -p rut-cli   # the `rut` binary: run / fmt / pack / dump
+cargo build --release -p rut-cli   # the `rut` binary: run / new / install / publish / fmt / pack / dump
 ```
 
 No checkout? `cargo install --git https://github.com/hpp2334/rut.git --locked rut-cli` puts the same binary on your
 `PATH` ([Quick Start](quick-start/installation.md)).
 
 That binary is the **temporary-run** lane — running package
-directories and source zips, `fmt`, `dump`, `pack`, `provider build`.
-To *use* rut in your own project, depend on the engine crates as a git
-dependency — the crates are not on crates.io
+directories and source zips, `fmt`, `dump`, `pack`, `new`, `install`,
+`publish`. To *use* rut in your own project, depend on the engine crates
+as a git dependency — the crates are not on crates.io
 ([Quick Start](quick-start/installation.md)).
 
 ## License

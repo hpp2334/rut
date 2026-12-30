@@ -85,9 +85,9 @@ untouched).
 through the postfix assert `e!`** — one `?` layer per `!`, and a `nil`
 operand traps `NilDeref` at the `!`'s own site. `f! = v` is not an
 assignable target (an assert is not a place). There is no implicit
-deref anywhere: `p.x`, `p.m(..)`, `p[i]`, `for (x of p)`, arithmetic
+deref anywhere: `p.x`, `p.m(..)`, `p[i]`, `for (let x of p)`, arithmetic
 on `p`'s payload — every use of a nullable demands the assert first,
-spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`.
+spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (let x of p!)`.
 
 ```rut
 import { panic } from "builtin";
@@ -115,7 +115,8 @@ offer function main() -> nil {
 - `p == nil` / `p != nil` compare against the null slot — the guard;
   `?T == ?T` compares as `T | nil` (see
   [Rc, dispose, and identity](rc-dispose-identity.md)); a MIXED
-  `?T`/`T` compare is a compile error — spell `p! == t`.
+  `?T`/`T` compare is a compile error —
+  ``mixed optional compare — spell `p! == t` or compare the optional with `nil` ``.
 - The guard idiom: `if (f != nil) { let t = f!; t.x(); }` — inside a
   true guard the assert cannot trap, but the compiler does not prove
   it (no flow typing). The `!` is the author's mark: `grep '!'` over a
@@ -127,9 +128,10 @@ offer function main() -> nil {
   `let p: ?Node = nil` and a `left: nil` field in a literal just work.
   Absence reads plainly: a lookup returns `?V`, and `nil` means "not
   found".
-- When the cell's refcount reaches zero, the engine runs the type's
-  `[disposal]` member — the cell-death hook
-  (see [Rc, dispose, and identity](rc-dispose-identity.md)).
+- When the cell's refcount reaches zero, the engine queues the type's
+  `[disposal]` member — the cell-death hook — to run at the next drain
+  boundary (weak boxes null first; see
+  [Rc, dispose, and identity](rc-dispose-identity.md)).
 - Across the host boundary `?T` crosses nil-flattened when its element
   crosses — an `offer function -> (?T, err)` is a first-struct host answer.
 
@@ -154,7 +156,7 @@ present values compare exactly as their `T` does. See
 
 `bytes` bindings share the cell like every other value, and `bytes`
 is immutable in the language: there is no `clone` member, no copy
-escape hatch. `bytes.concat(a, b)` is the ONE materializing op (by
+escape hatch. `bytes::concat(a, b)` is the ONE materializing op (by
 design, disclosed): the fresh owned join, both operands' window bytes
 copying out. `bytes::from(a)` shares the array's live window; the
 array's first write copies. Every other type shares on binding, and a

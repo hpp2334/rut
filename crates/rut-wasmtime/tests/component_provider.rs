@@ -144,6 +144,314 @@ fn sync_call_guest(ping_field: &str, boom_field: &str) -> Vec<u8> {
     wat::parse_str(&wat).expect("sync component guest wat")
 }
 
+fn wat_bytes(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for b in bytes {
+        out.push_str(&format!("\\{:02x}", b));
+    }
+    out
+}
+
+/// An inline WAT component exporting the exact `rut:provider/api` contract.
+/// `describe` returns the encoded descriptor for `demands`; `call` returns an
+/// OK `i32` outcome (42) except for `trap_call_hash`, which executes
+/// `unreachable`; `call-async` always executes `unreachable`.
+fn inline_provider_component(
+    package: &str,
+    demands: &[EngineDemand],
+    trap_call_hash: Option<u64>,
+) -> Vec<u8> {
+    let rows: Vec<rut_abi::provider::DescriptorRow<'_>> = demands
+        .iter()
+        .map(|d| rut_abi::provider::DescriptorRow {
+            row_hash: d.row_hash,
+            type_params: d.type_params,
+            params: &d.params,
+            ret: d.ret,
+            is_async: d.is_async,
+        })
+        .collect();
+    let mut desc = vec![0u8; 4096];
+    let n = rut_abi::provider::encode_descriptor(package, &rows, &mut desc)
+        .expect("descriptor encodes");
+    desc.truncate(n);
+
+    // describe return area: ok discriminant + list<u8> ptr/len.
+    let mut describe_ret = vec![0u8; 12];
+    describe_ret[4..8].copy_from_slice(&4096u32.to_le_bytes());
+    describe_ret[8..12].copy_from_slice(&(desc.len() as u32).to_le_bytes());
+    // call outcome return area: status ok, no refs, payload = i32(42).
+    let mut call_ret = vec![0u8; 20];
+    call_ret[12..16].copy_from_slice(&2048u32.to_le_bytes());
+    call_ret[16..20].copy_from_slice(&4u32.to_le_bytes());
+    let payload = 42i32.to_le_bytes();
+    let trap_branch = match trap_call_hash {
+        Some(hash) => {
+            format!("(if (i64.eq (local.get 0) (i64.const {hash})) (then (unreachable)))")
+        }
+        None => String::new(),
+    };
+    let wat = format!(
+        r#"
+(component
+  (type $outcome (record (field "status" u8) (field "refs" (list u32)) (field "payload" (list u8))))
+  (type $cancel-result (result (error string)))
+  (type $describe-result (result (list u8) (error string)))
+  (type $describe-fn (func (result $describe-result)))
+  (type $call-fn (func (param "row-hash" u64) (param "args" (list u8)) (result $outcome)))
+  (type $call-async-fn (func (param "token" u32) (param "row-hash" u64) (param "args" (list u8)) (result $outcome)))
+  (type $cancel-fn (func (param "token" u32) (result $cancel-result)))
+  (type $opaque-drop-fn (func (param "local" u32) (result $cancel-result)))
+  (core module $m
+    (memory (export "mem") 1)
+    (data (i32.const 512) "{describe_ret}")
+    (data (i32.const 1024) "{call_ret}")
+    (data (i32.const 2048) "{payload}")
+    (data (i32.const 4096) "{desc}")
+    (func (export "describe") (result i32) (i32.const 512))
+    (func (export "call") (param i64 i32 i32) (result i32)
+      {trap_branch}
+      (i32.const 1024))
+    (func (export "call_async") (param i32 i64 i32 i32) (result i32) (unreachable))
+    (func (export "callback") (param i32 i32 i32) (result i32) (i32.const 0))
+    (func (export "cancel") (param i32) (result i32) (i32.const 3072))
+    (func (export "opaque_drop") (param i32) (result i32) (i32.const 3072))
+    (func (export "realloc") (param i32 i32 i32 i32) (result i32) (i32.const 8192))
+  )
+  (core instance $ci (instantiate $m))
+  (alias core export $ci "mem" (core memory $mem))
+  (alias core export $ci "describe" (core func $core_describe))
+  (alias core export $ci "call" (core func $core_call))
+  (alias core export $ci "call_async" (core func $core_call_async))
+  (alias core export $ci "callback" (core func $core_callback))
+  (alias core export $ci "cancel" (core func $core_cancel))
+  (alias core export $ci "opaque_drop" (core func $core_opaque_drop))
+  (alias core export $ci "realloc" (core func $core_realloc))
+  (func $describe (type $describe-fn) (canon lift (core func $core_describe) (memory $mem)))
+  (func $call (type $call-fn) (canon lift (core func $core_call) (memory $mem) (realloc $core_realloc)))
+  (func $call-async (type $call-async-fn) (canon lift (core func $core_call_async) (memory $mem) (realloc $core_realloc) async (callback $core_callback)))
+  (func $cancel (type $cancel-fn) (canon lift (core func $core_cancel) (memory $mem) (realloc $core_realloc)))
+  (func $opaque-drop (type $opaque-drop-fn) (canon lift (core func $core_opaque_drop) (memory $mem) (realloc $core_realloc)))
+  (instance $api
+    (export "outcome" (type $outcome))
+    (export "describe" (func $describe))
+    (export "call" (func $call))
+    (export "call-async" (func $call-async))
+    (export "cancel" (func $cancel))
+    (export "opaque-drop" (func $opaque-drop))
+  )
+  (export "rut:provider/api@1.0.0" (instance $api))
+)
+"#,
+        describe_ret = wat_bytes(&describe_ret),
+        call_ret = wat_bytes(&call_ret),
+        payload = wat_bytes(&payload),
+        desc = wat_bytes(&desc),
+        trap_branch = trap_branch,
+    );
+    let mut bytes = wat::parse_str(&wat).expect("inline provider component wat");
+    // The pinned `wat` 1.240 parser predates async component function types;
+    // flip the call-async function type tag from sync (0x40) to async (0x43).
+    const ASYNC_TYPE_PREFIX: &[u8] = b"\x40\x03\x05token";
+    let matches: Vec<usize> = bytes
+        .windows(ASYNC_TYPE_PREFIX.len())
+        .enumerate()
+        .filter_map(|(i, w)| (w == ASYNC_TYPE_PREFIX).then_some(i))
+        .collect();
+    assert_eq!(matches.len(), 1, "single call-async function type");
+    bytes[matches[0]] = 0x43;
+    bytes
+}
+
+fn inline_wasi_record(bytes: Vec<u8>) -> ProviderRecord {
+    let sha = rut_host::sha256(&bytes);
+    ProviderRecord {
+        package_name: "fixture".into(),
+        package_hash: HASH,
+        kind: rut_abi::provider::ProviderKind::Wasi,
+        target: "wasm32-wasip3".into(),
+        artifact_path: "host/wasi/wasm32-wasip3/inline.wasi.wasm".into(),
+        abi: 1,
+        imports: Vec::new(),
+        artifact_sha256: sha,
+        artifact_bytes: bytes,
+    }
+}
+
+fn sync_and_async_guest(good_field: &str, async_field: &str) -> Vec<u8> {
+    let wat = format!(
+        r#"
+(module
+  (import "rut:memory" "memory" (memory 0))
+  (import "rut:table" "table" (table 2 2 funcref))
+  (import "rut:runtime" "rut_runtime_packet_alloc" (func $packet_alloc (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_temp_alloc" (func $temp_alloc (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_temp_free" (func $temp_free (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_adopt_host_result" (func $adopt (param i32 i32) (result i64)))
+  (import "rut:runtime" "rut_runtime_future_from_host" (func $from_host (param i32 i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_state_alloc" (func $state_alloc (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_future_mint" (func $mint (param i32 i32 i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_launch" (func $launch (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_future_await" (func $await (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_future_take" (func $take (param i32 i32) (result i64)))
+  (import "rut:runtime" "rut_runtime_future_raise" (func $future_raise (param i32) (result i32)))
+  (import "rut:runtime" "rut_runtime_future_reject" (func $future_reject (param i32 i32 i32)))
+  (import "rut:runtime" "rut_runtime_future_resolve" (func $resolve (param i32 i64 i32)))
+  (import "rut:runtime" "rut_runtime_future_cancelled" (func $cancelled (param i32) (result i32)))
+  (import "rut:runtime" "__fuel" (global $fuel (mut i64)))
+  (import "rut:runtime" "__fuel_used" (global $fuel_used (mut i64)))
+  (import "rut:host" "{good_field}" (func $good (param i32 i32) (result i32)))
+  (import "rut:host" "{async_field}" (func $async_row (param i32 i32) (result i32)))
+  (export "memory" (memory 0))
+  (data (i32.const 0x400000) "\00\00\00\00\00\00\00\00")
+  (func (export "good") (param i32 i32) (result i32)
+    (local $args i32) (local $tok i32) (local $val i64) (local $p i32)
+    (local.set $args (call $temp_alloc (i32.const 28)))
+    (i32.store (local.get $args) (i32.const 0x5254504b))
+    (i32.store (i32.add (local.get $args) (i32.const 4)) (i32.const 1))
+    (i32.store (i32.add (local.get $args) (i32.const 8)) (i32.const 0))
+    (i32.store (i32.add (local.get $args) (i32.const 12)) (i32.const 4))
+    (i32.store (i32.add (local.get $args) (i32.const 16)) (i32.const 0))
+    (i32.store (i32.add (local.get $args) (i32.const 20)) (i32.const 0))
+    (i32.store (i32.add (local.get $args) (i32.const 24)) (i32.const 1))
+    (local.set $tok (call $good (local.get $args) (i32.const 28)))
+    (drop (call $temp_free (local.get $args)))
+    (local.set $val (call $adopt (local.get $tok) (i32.const 7)))
+    (local.set $p (call $packet_alloc (i32.const 28)))
+    (i32.store (local.get $p) (i32.const 0x5254504b))
+    (i32.store (i32.add (local.get $p) (i32.const 4)) (i32.const 1))
+    (i32.store (i32.add (local.get $p) (i32.const 8)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 12)) (i32.const 4))
+    (i32.store (i32.add (local.get $p) (i32.const 16)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 20)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 24)) (i32.wrap_i64 (local.get $val)))
+    (local.get $p))
+  (func (export "start_task") (param i32 i32) (result i32)
+    (local $args i32) (local $h i32) (local $cf i32) (local $st i32) (local $tf i32) (local $p i32)
+    (local.set $args (call $temp_alloc (i32.const 28)))
+    (i32.store (local.get $args) (i32.const 0x5254504b))
+    (i32.store (i32.add (local.get $args) (i32.const 4)) (i32.const 1))
+    (i32.store (i32.add (local.get $args) (i32.const 8)) (i32.const 0))
+    (i32.store (i32.add (local.get $args) (i32.const 12)) (i32.const 4))
+    (i32.store (i32.add (local.get $args) (i32.const 16)) (i32.const 0))
+    (i32.store (i32.add (local.get $args) (i32.const 20)) (i32.const 0))
+    (i32.store (i32.add (local.get $args) (i32.const 24)) (i32.const 3))
+    (local.set $h (call $async_row (local.get $args) (i32.const 28)))
+    (drop (call $temp_free (local.get $args)))
+    (local.set $cf (call $from_host (local.get $h) (i32.const 7)))
+    (i32.store (i32.const 0x400000) (local.get $cf))
+    (local.set $st (call $state_alloc (i32.const 0)))
+    (local.set $tf (call $mint (i32.const 2) (i32.const 0) (local.get $st)))
+    (drop (call $launch (local.get $tf)))
+    (local.set $p (call $packet_alloc (i32.const 28)))
+    (i32.store (local.get $p) (i32.const 0x5254504b))
+    (i32.store (i32.add (local.get $p) (i32.const 4)) (i32.const 1))
+    (i32.store (i32.add (local.get $p) (i32.const 8)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 12)) (i32.const 4))
+    (i32.store (i32.add (local.get $p) (i32.const 16)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 20)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 24)) (i32.const 0))
+    (local.get $p))
+  (func (export "read_value") (param i32 i32) (result i32)
+    (local $p i32)
+    (local.set $p (call $packet_alloc (i32.const 28)))
+    (i32.store (local.get $p) (i32.const 0x5254504b))
+    (i32.store (i32.add (local.get $p) (i32.const 4)) (i32.const 1))
+    (i32.store (i32.add (local.get $p) (i32.const 8)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 12)) (i32.const 4))
+    (i32.store (i32.add (local.get $p) (i32.const 16)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 20)) (i32.const 0))
+    (i32.store (i32.add (local.get $p) (i32.const 24)) (i32.load (i32.const 0x400004)))
+    (local.get $p))
+  (func (export "rut_poll") (param $pf i32) (param $fut i32) (param $st i32) (result i32)
+    (local $cf i32) (local $r i32) (local $v i64) (local $tr i32)
+    (if (i32.eq (local.get $pf) (i32.const 2))
+      (then
+        (if (i32.eq (call $cancelled (local.get $fut)) (i32.const 1))
+          (then (return (i32.const 3))))
+        (local.set $cf (i32.load (i32.const 0x400000)))
+        (local.set $r (call $await (local.get $cf)))
+        (if (i32.eq (local.get $r) (i32.const 0))
+          (then
+            (local.set $v (call $take (local.get $cf) (i32.const 7)))
+            (i32.store (i32.const 0x400004) (i32.wrap_i64 (local.get $v)))
+            (call $resolve (local.get $fut) (local.get $v) (i32.const 7))
+            (return (i32.const 1))))
+        (if (i32.eq (local.get $r) (i32.const 2))
+          (then
+            (local.set $tr (call $future_raise (local.get $cf)))
+            (if (i32.ne (local.get $tr) (i32.const 0))
+              (then
+                (call $future_reject (local.get $fut) (local.get $tr) (i32.const 0))))
+            (return (i32.const 2))))
+        (if (i32.eq (local.get $r) (i32.const 3)) (then (return (i32.const 3))))
+        (return (i32.const 0))))
+    (i32.const 0)))
+"#
+    );
+    wat::parse_str(&wat).expect("sync+async guest wat")
+}
+
+static STDERR_CAPTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+struct StderrCapture {
+    _scratch: rut_testkit::Scratch,
+    path: std::path::PathBuf,
+    saved_fd: i32,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl StderrCapture {
+    fn start() -> StderrCapture {
+        let lock = STDERR_CAPTURE_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let scratch = rut_testkit::Scratch::new("component-provider-stderr");
+        let path = scratch.join("stderr.log");
+        let cpath = std::ffi::CString::new(path.to_str().expect("utf8 path")).unwrap();
+        let saved_fd = unsafe {
+            let fd = libc::open(
+                cpath.as_ptr(),
+                libc::O_CREAT | libc::O_WRONLY | libc::O_TRUNC,
+                0o600,
+            );
+            assert!(fd >= 0, "open stderr capture file");
+            let saved = libc::dup(2);
+            assert!(saved >= 0, "dup stderr");
+            assert_eq!(libc::dup2(fd, 2), 2, "redirect stderr");
+            libc::close(fd);
+            saved
+        };
+        StderrCapture {
+            _scratch: scratch,
+            path,
+            saved_fd,
+            _lock: lock,
+        }
+    }
+
+    fn restore(&mut self) {
+        if self.saved_fd >= 0 {
+            unsafe {
+                libc::dup2(self.saved_fd, 2);
+                libc::close(self.saved_fd);
+            }
+            self.saved_fd = -1;
+        }
+    }
+
+    fn finish(mut self) -> String {
+        self.restore();
+        std::fs::read_to_string(&self.path).unwrap_or_default()
+    }
+}
+
+impl Drop for StderrCapture {
+    fn drop(&mut self) {
+        self.restore();
+    }
+}
+
 #[test]
 fn component_wasi_sync_roundtrip_and_trap() {
     let record = wasi_record("fixture", HASH);
@@ -169,6 +477,56 @@ fn component_wasi_sync_roundtrip_and_trap() {
         .expect_err("boom row fails");
     assert_eq!(err.kind, TrapKind::Panic);
     assert!(err.message.contains("boom"), "{}", err.message);
+}
+
+#[test]
+fn component_wasi_call_trap_is_contained_and_reset_recovers() {
+    let capture = StderrCapture::start();
+    let demands: Vec<EngineDemand> = fixture_demands(HASH)
+        .into_iter()
+        .filter(|d| d.leaf == "ping" || d.leaf == "boom")
+        .collect();
+    let ping = demands.iter().find(|d| d.leaf == "ping").unwrap();
+    let boom = demands.iter().find(|d| d.leaf == "boom").unwrap();
+    let record = inline_wasi_record(inline_provider_component(
+        "fixture",
+        &demands,
+        Some(boom.row_hash),
+    ));
+    let input = base_input(
+        sync_call_guest(
+            &binding_field(ping.binding_id),
+            &binding_field(boom.binding_id),
+        ),
+        vec![
+            offer("ping", "ping", vec![], Shape::elem(TY_I32)),
+            offer("boom", "boom", vec![], Shape::elem(TY_I32)),
+        ],
+        demands,
+        vec![record],
+    );
+    let mut engine = Engine::builder(input).build().expect("component build");
+    let out: i32 = engine.call_offer("ping", ()).expect("ping");
+    assert_eq!(out, 42);
+
+    let err = engine
+        .call_offer::<_, i32>("boom", ())
+        .expect_err("trapping export fails the row");
+    assert_eq!(err.kind, TrapKind::Panic, "{}", err.message);
+    assert_ne!(err.kind, TrapKind::ProviderResetRequired);
+    assert!(!err.message.contains("wasm backtrace"), "{}", err.message);
+
+    engine
+        .reset()
+        .expect("reset after trapped component succeeds");
+    let out: i32 = engine.call_offer("ping", ()).expect("ping after reset");
+    assert_eq!(out, 42);
+
+    let stderr = capture.finish();
+    assert!(
+        !stderr.contains("wasm backtrace") && !stderr.contains("panicked"),
+        "component trap leaked to host stderr: {stderr}"
+    );
 }
 
 #[test]
@@ -462,6 +820,60 @@ fn component_wasi_opaque_dedupe_and_reset() {
         .call_offer("opaque_new", ())
         .expect("new after reset");
     assert!(!tok3.is_nil());
+}
+
+#[test]
+fn component_wasi_async_call_trap_is_contained_and_reset_recovers() {
+    let capture = StderrCapture::start();
+    let i32s = Shape::elem(TY_I32);
+    let demands = vec![
+        demand(HASH, "index.rut", "good", 0, &[i32s], i32s, false),
+        demand(HASH, "index.rut", "async_bad", 0, &[i32s], i32s, true),
+    ];
+    let good = &demands[0];
+    let async_bad = &demands[1];
+    let record = inline_wasi_record(inline_provider_component("fixture", &demands, None));
+    let mut input = base_input(
+        sync_and_async_guest(
+            &binding_field(good.binding_id),
+            &binding_field(async_bad.binding_id),
+        ),
+        vec![
+            offer("good", "good", vec![], i32s),
+            offer("start_task", "start_task", vec![], i32s),
+            offer("read_value", "read_value", vec![], i32s),
+        ],
+        demands,
+        vec![record],
+    );
+    input.static_end = rut_abi::layout::STATIC_BASE + 0x10;
+    let mut engine = Engine::builder(input).build().expect("component build");
+    engine.clock_mode(ClockMode::Virtual);
+    let out: i32 = engine.call_offer("good", ()).expect("good before trap");
+    assert_eq!(out, 42);
+
+    let _: i32 = engine
+        .call_offer("start_task", ())
+        .expect("start async task");
+    assert_eq!(engine.pending(), 1);
+    let err = engine
+        .drive(Wait::NonBlock)
+        .expect_err("trapping call-async export fails the future");
+    assert_eq!(err.kind, TrapKind::Panic, "{}", err.message);
+    assert_ne!(err.kind, TrapKind::ProviderResetRequired);
+    assert!(!err.message.contains("wasm backtrace"), "{}", err.message);
+
+    engine.reset().expect("reset after async trap succeeds");
+    let out: i32 = engine
+        .call_offer("good", ())
+        .expect("good after reset on fresh component session");
+    assert_eq!(out, 42);
+
+    let stderr = capture.finish();
+    assert!(
+        !stderr.contains("wasm backtrace") && !stderr.contains("panicked"),
+        "component async trap leaked to host stderr: {stderr}"
+    );
 }
 
 #[test]

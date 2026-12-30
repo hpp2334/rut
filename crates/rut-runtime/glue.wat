@@ -36,8 +36,10 @@
     call $fatal_trap
     unreachable)
 
-  ;; Exported fuel-exhausted bridge: call the engine hook then trap.
-  (func (export "rut_runtime_fuel_exhausted")
+  ;; Internal fuel-exhausted bridge: call the engine hook then trap. The
+  ;; core's exported `rut_runtime_fuel_exhausted` writes the terminal
+  ;; packet first, then calls this hook.
+  (func (export "__rut_fuel_exhausted")
     call $fuel_exhausted
     unreachable)
 

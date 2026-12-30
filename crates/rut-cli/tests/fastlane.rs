@@ -40,7 +40,9 @@ fn engine() -> rut_wasmtime::Engine {
     );
     let program = program.root("app").build();
     let compiled = common::compile_clean(program);
+    let cache = common::test_module_cache();
     common::build_engine(
+        &cache,
         compiled,
         rut_testkit::fixture_policy("fastlane"),
         20_000_000,

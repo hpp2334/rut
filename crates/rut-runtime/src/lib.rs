@@ -11,9 +11,6 @@
 
 #![cfg_attr(all(target_arch = "wasm32", not(feature = "embed")), no_std)]
 
-#[cfg(all(target_arch = "wasm32", not(feature = "embed")))]
-extern crate alloc;
-
 /// The committed runtime core wasm artifact (feature `embed` gates ONLY
 /// this constant; both engines include the same bytes).
 #[cfg(feature = "embed")]

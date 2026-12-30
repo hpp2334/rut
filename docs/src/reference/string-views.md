@@ -29,7 +29,7 @@ world
   bounds are resolved once at slice time (a UTF-8 walk only when the
   string is non-ASCII).
 - The result is an ordinary `str`: it prints, compares by content
-  (`==`), iterates (`for (c of w)`), renders in f-strings, and
+  (`==`), iterates (`for (let c of w)`), renders in f-strings, and
   `len()` counts its own codepoints. **There is no separate view type
   on the surface** — a slice of a `str` *is* a `str`.
 - Binding the slice shares it like every cell (see
@@ -103,7 +103,7 @@ pointer pass (no copy) for a reference-element array, whose window
 elements are retained. There is no `?[T]` box and no `!`: the result is
 a plain `[T]`.
 
-- reads: `w[i]`, `w.len()`, `for (x of w)` — an out-of-bounds index
+- reads: `w[i]`, `w.len()`, `for (let x of w)` — an out-of-bounds index
   traps against the slice's own length (`array index {i} out of bounds
   (len {n})`);
 - the first `set`/`push`/`pop` on either side of a live share copies

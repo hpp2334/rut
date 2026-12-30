@@ -7,31 +7,25 @@
 // (a closure per STAGE, never per element). Pipelines are the clarity
 // tier: the fused builtin loops stay the perf tier.
 //
-// The base follows BOTH laws: the one-sequence law makes `[T]` the only
-// sequence (`ArrFlow` is both the array entry and the array sink), and
-// the map law makes the keyed table the `map<K, V>` primitive — a set
-// is `map<T, nil>`, so there is NO set wrapper (`SetFlow` retired with
-// the nmapset experiment) and no container dependency: the entry
-// adapters for `[T]`, `str`, `bytes` compile over nothing but the push
-// contract.
+// The base follows the one-sequence law: `[T]` is the only sequence,
+// `ArrFlow<T>` is the array sink, and the map law makes the keyed table
+// the `map<K, V>` primitive — a set is `map<T, nil>`, so there is NO set
+// wrapper (`SetFlow` retired with the nmapset experiment).
 
-// The entry interface: a source becomes a pipeline. A type satisfies
-// it STRUCTURALLY — by having `into_flow` in its own body —
-// so `Flow` itself carries the identity member, and the builtin
-// targets (which can carry no members) enter through the declared
-// wrappers — conformance is DECLARED: each adapter names `IntoFlow`
-// on its own head. Generic
-// `X requires IntoFlow<E>` code accepts chains and adapters alike.
+// The entry interface: a source becomes a pipeline. `Flow::new` wraps a
+// raw push function, and a user type satisfies it STRUCTURALLY — by
+// having `into_flow` in its own body; `Flow` itself carries the identity
+// member. Generic `X requires IntoFlow<E>` code accepts chains and such
+// types alike.
 export interface IntoFlow<E> {
     function into_flow(self) -> Flow<E>;
 }
 
 // The sink interface: a pipeline materializes into the implementing
 // type — the member is a no-self static (`function from_flow(it: Flow<E>)
-// -> Self`), and the adapters are the only shapes that can carry it
-// (the sink targets are foreign structs). The call site spells it:
-// `ArrFlow<T>::from_flow(pipe)`, `collected()` unwraps — wrappers are
-// explicit manufacture; nothing is auto-inserted.
+// -> Self`), and `ArrFlow<T>` is the reachable sink adapter. The call
+// site spells it: `ArrFlow<T>::from_flow(pipe)`, `collected()` unwraps —
+// wrappers are explicit manufacture; nothing is auto-inserted.
 export interface FromFlow<E> {
     function from_flow(it: Flow<E>) -> Self;
 }
@@ -187,30 +181,10 @@ struct FoldState<A> {
 // `X requires IntoFlow<E>` code accepts pipelines unchanged. `Flow`'s
 // own body carries it — the one registration-free row.
 
-// The builtin structural targets carry no members (primitives and
-// composites never satisfy anything), so they enter through the
-// spelled adapters — one-field structs whose bodies carry
-// `into_flow`.
-
-// The builtin array: the ENTRY AND the SINK. A fused loop over the
-// shared handle, the emit's `false` stopping the walk; `from_flow`
-// materializes the pipeline into a fresh `[T]` and wraps it,
-// `collected` unwraps.
-export struct ArrFlow<T> implement IntoFlow<T>, FromFlow<T> {
+// The array sink: `ArrFlow<T>` wraps a fresh `[T]`; `from_flow`
+// materializes the pipeline into it, `collected` unwraps.
+export struct ArrFlow<T> implement FromFlow<T> {
     inner: [T];
-
-    public function into_flow(self) -> Flow<T> {
-        return
-            Flow::new(
-                function (emit: function(T) -> bool) -> nil {
-                    for (let x of self.inner) {
-                        if (!emit(x)) {
-                            return;
-                        }
-                    }
-                },
-            );
-    }
 
     // the sink (the FromFlow member): the EXPLICIT pipeline — the call
     // site manufactures the wrapper (`ArrFlow<T>::from_flow(it)`).
@@ -222,39 +196,5 @@ export struct ArrFlow<T> implement IntoFlow<T>, FromFlow<T> {
 
     public function collected(self) -> [T] {
         return self.inner;
-    }
-}
-
-export struct StrFlow implement IntoFlow<str> {
-    inner: str;
-
-    public function into_flow(self) -> Flow<str> {
-        return
-            Flow::new(
-                function (emit: function(str) -> bool) -> nil {
-                    for (let c of self.inner) {
-                        if (!emit(c)) {
-                            return;
-                        }
-                    }
-                },
-            );
-    }
-}
-
-export struct BytesFlow implement IntoFlow<u8> {
-    inner: bytes;
-
-    public function into_flow(self) -> Flow<u8> {
-        return
-            Flow::new(
-                function (emit: function(u8) -> bool) -> nil {
-                    for (let b of self.inner) {
-                        if (!emit(b)) {
-                            return;
-                        }
-                    }
-                },
-            );
     }
 }

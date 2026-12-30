@@ -39,28 +39,37 @@ Laws:
   launch (or its first awaiter); a second launch traps
   (`the future is already driven or settled`). Any number of waiters
   may `await` it while it runs — that is the join, below.
-- One member: `abort()` — `true` if the future was unsettled (the task
-  is cancelled, or an engine-sourced future settles `Cancelled`),
-  `false` when it had already settled (a repeat abort is stable and
-  harmless).
+- One member: `abort()` — `true` only when this call initiates
+  cancellation of an unsettled future; every later call returns `false`
+  immediately, even before the cancelled task polls, and an abort after
+  settle returns `false`.
 
 ## Cancellation
 
 `launch_future` starts a cold `Guest` child by atomically marking it
 `Running`, creating exactly one task, and pushing that task to the back
-of the **priority** ready deque (so inline child continuation runs ahead
-of unrelated tasks). `abort()` marks the future cancelled:
+of the ordinary ready FIFO — behind the priority FIFO of inline cold
+children and woken waiters. The initiating `abort()` marks the future
+cancelled:
 
 - a **running task** is flagged; it checks the flag at poll entry, each
   await, and its return boundary — cancellation never interrupts
   mid-expression;
 - a **waiting task** is detached from its wait list (timer / host future
-  / child) and marked ready so it reaches its cancel check (a cold task
-  cancelled before its first drive never runs its body);
-- a cancelled task's state record releases its initialized slots through
+  / child) and marked ready so it reaches its cancel check; a cold task
+  cancelled before its first drive never runs its body, and its Guest
+  state is released through `release_fn` once;
+- a cancelled owner recursively cancels its owned child futures even
+  when another reference retains them: a running child task is
+  flagged, detached and requeued on the priority FIFO, a cold Guest
+  child releases its state through its release thunk once and settles
+  `Cancelled`, and waiters wake and observe `Cancelled` (a retained
+  alias cannot keep the child alive or let it settle `Done`; a later
+  joiner observes cancellation);
+- a cancelled task's state record releases its initialized refs through
   `release_fn`, `[disposal]` bodies run in the queued drain, and the
-  future settles `Cancelled` — which cancels the tasks waiting on it, so
-  a chain of awaiters cancels too;
+  future settles `Cancelled` — which cancels the tasks waiting on it,
+  so a chain of awaiters cancels too;
 - an engine-sourced future (timer, race, host future) settles
   `Cancelled` directly — a pending `sleep`'s timer entry is dropped, a
   race cancels/detaches its inline children, a host future calls the
@@ -114,11 +123,17 @@ async function echoed<T>(f: Future<T>) -> T {
 A `Failed` future re-raises its trap in each waiter; a `Cancelled` one
 cancels them — a join never answers a zero value for a future that did
 not finish. Dropping/cancelling a waiter does not cancel a launched
-future; inline-owned child futures are owned by the parent state and are
-released/cancelled with it. Future-cell death atomically cancels and
-detaches all its tasks (removing ready/timer/waiter entries and
-generation-fencing stale task handles) before freeing the future/state
-cell.
+future. Ownership is a runtime graph: a future minted while a task runs
+is owned by that task until `launch_future` detaches it or it becomes
+the task's settled answer; externally minted futures awaited as
+parameters are joins, not owned children. Cancelling the parent
+recursively cancels its owned children even when another reference
+retains them, and a child handed to `launch_future` is detached and
+survives. The settled future owns exactly one reference to its answer:
+each waiter's take clones it and teardown releases it once. Future-cell
+death atomically cancels and detaches all its tasks (removing
+ready/timer/waiter entries and generation-fencing stale task handles)
+before freeing the future/state cell.
 
 ## Racing — `select2` / `select_all`
 
@@ -206,24 +221,43 @@ offer function main() {
 
 - `done.resolve(v)` settles the future and wakes its waiter; it
   answers `false` when the future already settled — resolved,
-  cancelled, or abandoned (the same stability `abort()` has). The
-  right consumes itself: one resolve.
+  cancelled, or abandoned (the same stability `abort()` has), and a
+  repeat resolve disturbs nothing. The right consumes itself: one
+  resolve. The resolver's argument is **borrowed**: on success the
+  settled future acquires its own owned copy of a reference-typed
+  answer, so the caller's handle stays valid and may be dropped
+  immediately without losing the payload the waiter receives. On
+  success the future owns that one answer reference until teardown,
+  each waiter's take clones it, and teardown releases it once; a failed
+  resolve acquires or releases nothing.
 - `Completer<T>` is only the **right**, not the future — a
   `LaunchedFutureHandle` sibling. `await` diagnoses on it; the engine
   minted future it settles is the awaitable.
+- A bare statement, block tail, or `when` statement arm that discards a
+  `Future<T>` diagnoses with the await/launch advice instead of running
+  nothing; `let _ = f;` is the only silent escape. See
+  [Discarded futures and value-position hints](async.md#discarded-futures-and-value-position-hints).
 
 ## Structure and fairness
 
-- Launched futures are **unstructured**: aborting a future does not
-  abort futures it awaits. A parent's own inline child futures are
-  cancelled/released with it; separately launched tasks own their own
-  handles. Structured scopes — `scope { .. }` cancelling children on
-  exit — are the specified remedy.
-- Scheduling is two-level as in [async and await](async.md): inline cold
-  children and woken waiters on the priority FIFO deque ahead of
-  unrelated root/launched ready tasks, timers by `(deadline, sequence)`.
-  One greedy task cannot starve unrelated work because each poll turn
-  runs a task to its next suspension/return, and fuel bounds it.
+- Launched futures are **unstructured**: `launch_future` detaches a
+  future from its minter, and aborting a task does not cancel a future
+  it merely joins. Ownership is a runtime graph beside task scheduling,
+  not a refcount side effect: a future minted while a task runs is owned
+  by that task until `launch_future` detaches it or it becomes the
+  task's settled answer; an externally minted future awaited as a
+  parameter is a join, not an owned child; a parent's `abort()` cancels
+  its owned children recursively even if another reference retains
+  them. `OwnerKind` is the scheduling classification only — ownership
+  lives in the runtime ownership graph. Structured scopes —
+  `scope { .. }` cancelling children on exit — are the specified remedy.
+- Scheduling is two-level as in [async and await](async.md): the
+  priority FIFO holds inline cold children and woken waiters ahead of
+  unrelated root/launched ready tasks; `launch_future` pushes its task
+  to the back of the ordinary ready FIFO. Timers order by
+  `(deadline, sequence)`; `sleep(0)` is `sleep(1)`. One greedy task
+  cannot starve unrelated work because each poll turn runs a task to
+  its next suspension/return, and fuel bounds it.
 - `HostEngine::pending()` counts unfinished tasks, armed timers, and
   watched host futures — the idle test behind `drive`
   ([async and await](async.md), [the embedder's driving

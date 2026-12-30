@@ -12,7 +12,7 @@ walks a value's `public` fields, decode builds one back (see
 
 Reflection reads the whole table, so the capability is opt-in per
 package: a pkg imports `builtin::reflect` only where its **own** manifest
-declares it. A `use` line without the declaration refuses at name
+declares it. An `import` line without the declaration refuses at name
 resolution, and the diagnostic names the fix:
 
 ```jsonc
@@ -112,8 +112,8 @@ struct Row {
 
 offer function main() {
     let log = Logger::new("json");
-    let ages: map<str, i32> = map<str, i32>{ "ada": 36, "bob": 25 };
-    let tags: map<str, nil> = map<str, nil>{ "red": nil, "blue": nil };
+    let ages: map<str, i32> = map<str, i32>{ "ada": 36 };
+    let tags: map<str, nil> = map<str, nil>{ "red": nil };
     let (m, e1) = encode_json(ages);
     let (t, e2) = encode_json(tags);
     let (r, e3) = encode_json(Row { name: "wall", shade: Shade::Dark, note: nil });
@@ -127,17 +127,25 @@ offer function main() {
 ```
 
 ```text
-{"ada":36,"bob":25} | ["red","blue"] | {"name":"wall","shade":"Dark","note":null}
-tags=2
+{"ada":36} | ["red"] | {"name":"wall","shade":"Dark","note":null}
+tags=1
 ```
 
 - `[T]` encodes and decodes as a JSON array.
 - A `map<K, V>` encodes as an object over the legal key shapes
   (`str`, `i64`, `u64`, `bool`); decode parses the key text back per
-  the declared key type. A duplicate key answers last-writer-wins.
+  the declared key type. A repeated JSON object key is **last-writer-wins**
+  in every reflection walker: a repeated struct field keeps the last value
+  (validated as that field), a repeated map key keeps the last value and
+  one entry, and a repeated set key keeps one member. `JsonReader::key()`
+  still streams every member in source order; a custom
+  `OverriddenJsonCodec::of_json` body owns its own key loop and duplicate
+  policy. Map object member order is **unordered** — it follows the map's
+  hash iteration, so JSON object member order is not contractual.
 - **A set is `map<K, nil>`**, and it travels as the keys' JSON array —
   the only shape with no value column (see
-  [Primitive types](primitive-types.md#keyed-tables--mapk-v)).
+  [Primitive types](primitive-types.md#keyed-tables--mapk-v)). The
+  array's order is **unordered** for the same reason.
 - `bytes` keys and `bytes` values refuse: there is no JSON spelling.
 
 ## The Value view
@@ -171,12 +179,14 @@ The full surface:
 | `v.ty()` / `v.kind()` | the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …) |
 | `v.field(i) -> ?Value` | field `i`'s sub-view (declaration order; non-`public` → `nil`) |
 | `v.set_field(i, x) -> bool` | the one write door — parent-addressed; a const field refuses |
-| `v.len()` / `v.at(i)` / `v.entries()` | `[T]` and `map` reads: count, element, the birth-order pairs |
+| `v.len()` | `[T]` and `map` count (`?i32`; non-container → `nil`) |
+| `v.at(i) -> ?Value` | `[T]` element `i` (non-array or out of range → `nil`) |
+| `v.entries() -> ?[(Value, Value)]` | a map's entry pairs (unordered) — a fresh snapshot array at call time (non-map → `nil`) |
 | `v.is_nil()` / `v.unwrap()` | `?T` and `opaque` views |
 | `v.get_enum_member() -> ?str` | the enum member's name (non-Enum → `nil`) |
 | `v.get<T>() -> ?T` | the typed recovery door (below) |
 | `Value::of_struct(t, fields)` | total construction: every field, declaration order, all `public` |
-| `Value::of_array(t, elems)` / `of_map(t, pairs)` | build the containers back |
+| `Value::of_array(t, elems)` / `of_map(t, pairs)` | build the containers back; `of_map` inserts pairs with `put` semantics (a repeated key keeps the last value) |
 | `Value::of_enum_member(t, i)` / `of_opt(t, v)` | build an enum member / box a `?T` |
 
 `Type` is the identity handle the queries hang on:
@@ -185,7 +195,7 @@ The full surface:
 |---|---|
 | `t.name()` | the display name — `"Point"`, `"map<str, i32>"` |
 | `t.eq(other)` | the identity comparison (a `Value` never compares with `==`) |
-| `t.field_count()` / `field_name(i)` / `field_type(i)` / `field_visible(i)` | the record's fields — names and types are not secrets, the dial answers |
+| `t.field_count()` / `field_name(i)` / `field_type(i)` / `field_visible(i)` | the record's fields — names and types are not secrets; `field_visible(i)` answers the `public` crossing bit |
 | `t.member_count()` / `member_name(i)` | the enum's members |
 | `t.elem()` / `t.key_type()` / `t.val_type()` | `?T`'s payload, `[T]`'s element, `map<K, V>`'s columns |
 | `t.dispatch(iface, m, args) -> ?Value` | an interface **static** method, run by declaration (json's decode dispatch) |
@@ -196,16 +206,28 @@ leaves): turning a name into a position is the consumer's own loop
 over `field_name`/`member_name`, which is exactly what json's key
 matching does.
 
+`v.entries()` answers a fresh `[(Value, Value)]` array of the map's
+entry pairs (unordered — hash-table iteration order, with no
+insertion-order promise), so a live-map mutation after the call does
+not change the taken snapshot. `of_map` folds its pair list through
+`put`: a repeated key keeps the last value and `len()` counts distinct
+keys.
+
 ## The public face
 
-Reflection's read face is the `public` face. A field that is not `public`
-never reads: `v.field(i)` answers `nil`, `v.set_field(..)` answers
-`false`, and `Value::of_struct` refuses to build the record. The dial
-itself stays answerable — `field_count`/`field_name`/`field_type`
-still list a hidden field (names and types are not secrets), and
-`field_visible(i)` reports it. A struct whose fields are all hidden
-encodes as `{}` and refuses to decode: there is no visible shape to
-construct.
+Visibility is compile-time type-table data: each field's `FieldInfo.vis` is
+stamped into the type descriptor's flags when the compiler emits the
+program. `field_visible(i)` answers the `public` (crossing) bit — true only
+for `public`, false for `public(pkg)` and private.
+
+Reflection's read face is the `public` face and reads that metadata with no
+runtime caller-package visibility guard. A field that is not `public` never
+reads: `v.field(i)` answers `nil`, `v.set_field(..)` answers `false`, and
+`Value::of_struct` refuses to build the record. The metadata itself stays
+answerable — `field_count`/`field_name`/`field_type` still list a hidden
+field (names and types are not secrets), and `field_visible(i)` reports the
+`public` bit. A struct whose fields are all hidden encodes as `{}` and
+refuses to decode: there is no visible shape to construct.
 
 ## Const fields — literals may omit, reflection may not
 

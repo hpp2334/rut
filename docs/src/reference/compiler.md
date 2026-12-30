@@ -34,7 +34,7 @@ its declared `deps` plus the `closure` of transitively referenced owners,
 and its resolved import index). It answers one `PkgCompiledData`; no
 package compile mints a program id or touches another package's tables.
 The graph collects the program once, gates every package's parse panel
-and use heads together, hands each package its `CompiledDeps`, compiles
+and import heads together, hands each package its `CompiledDeps`, compiles
 the packages in topological order, and hands the compiled data to the
 **Linker** — the only place a program id is minted (`link::Linker`). The
 Linker lays the compiler-private `Linked` program (global type/interface/
@@ -126,7 +126,7 @@ diagnostics are one list that stops the schedule.
 | `Compile::build_vtables` | `Compile` | settled dispatch tables | fills pairs added by private bodies and closed unions |
 | `Compile::specialize` | `Compile` | `(Template, type_args)` → `LocalBody` | asked at the call/member sites |
 | `Compile::snapshot` | `Compile` | package state → `PkgCompiledData` | the compile's one read-half door |
-| `Linker::link` | `rut-compiler/link` | compiled data graph → `Linked` | assigns final ids, maps `HostKey → HostBindingId`, lays types/ifaces/dispatch/host rows, renumbers bodies (retains typed IR), L1–L4 checks |
+| `Linker::link` | `rut-compiler/link` | compiled data graph → `Linked` | assigns final ids, maps `HostKey → HostBindingId`, lays types/ifaces/dispatch/host rows, renumbers bodies (retains typed IR), missing-body/vtable/disposal/host-constraint/duplicate-`HostKey` checks |
 | `Compilation::emit_wasm` | `rut-compiler/wasm` | `Linked` (+ retained typed bodies) → `Emitted` | place `FuelTick`/`CancelCheck` on emitted copies; async state-machine transform; structured wasm encode; static image; element/table layout; offers; host demands; binding-id collision check |
 
 The middle stages are deliberately **one crate**: `Compile` is the
@@ -173,11 +173,13 @@ Generic calls get their instantiation inferred or take it explicitly
 
 Laws enforced here:
 
-- **The `==` law** — primitives and `str` compare by value; every other
-  type — records and tuples included — compares by cell identity;
-  `?T == ?T` compares as `T | nil` and `p == nil` / `p != nil` compare
-  against null, while a mixed nullable/plain compare is the demand-`!`
-  error.
+- **The `==` law** — numeric/`bool` primitives compare by value, `str`
+  and `bytes` by content; every other type — records and tuples
+  included — compares by cell identity; `?T == ?T` compares as `T | nil`
+  and `p == nil` / `p != nil` compare against null, while a mixed
+  nullable/plain compare is the demand-`!` error and a comparison between
+  two different non-nullable types diagnoses
+  ``cannot compare `A` with `B` — operands must have the same type``.
 - **The type-question folds** — an `is_same_type<T, U>()` call with
   both arguments concrete folds to a constant; when both sides of an
   `==`/`!=` are `__builtin_typeof` spellings, the comparison folds the
@@ -188,9 +190,17 @@ Laws enforced here:
 - **Interface bounds** — a `T requires I` bound admits exactly the
   types whose head names `I` ([Interfaces and dispatch](interfaces.md)).
 - **The const law** — a module constant has one type and one value,
-  fixed when declarations are laid. A constant crosses packages iff its
-  type is `f64` and its value is a float; every other kind is refused at
-  the import leaf or the namespace walk.
+  fixed when declarations are laid, and its initializer is a load-time
+  literal (`Int`, `Float`, `Str` plain or raw, `Bool`; a `-`-signed
+  `Float` literal is its exact bit-level negation) — anything else is
+  refused with ``module `const` initializers must be load-time
+  expressions — literals only in this build``. A constant crosses
+  packages iff its type is `f64` and its value is a float; every other
+  kind is package-local and refused at the import leaf, a
+  `export { … } from` re-export edge, or the namespace walk with one
+  diagnostic: `` `{name}` is a module const — it does not cross packages;
+  only an `f64` float module const crosses — bind it inside its own
+  package or expose it through a function ``.
 - **The crossing rule** — an `offer function`'s published signature may
   only use types that cross the host boundary: primitives, `str`,
   `bytes`, `opaque`, `?T` over a crossing type, and tuples of crossing
@@ -245,8 +255,17 @@ There are two source linkages and **one host-row model**:
   `type_params`, `params`, `ret` (answer-only inner T), and `is_async`.
   `HostKey::for_decl` keeps the declaring module row and forces
   `ModuleId(0)` only for the marked engine prelude (`Pkg.engine_builtin`,
-  never a package merely named `builtin`). A generic host row prepends
-  one type-id `u32` leaf per type parameter to params and the hash.
+  never a package merely named `builtin`). Every host row is a
+  single-body leaf row regardless of generic parameters:
+  `Compile::lay_hosts` defines one body keyed
+  `BodyKey::Node { node, type_args: [] }` with `type_params =
+  generics.len()`, binding classifies `Linkage::Host` before genericity in
+  both named-import and namespace paths (so generic host rows live in
+  `foreign_fns`/`tree.fns`, never `ForeignGenericFn`), and call-site type
+  arguments are emitted as leading `u32` operands. A generic host row
+  prepends one type-id `u32` leaf per type parameter to params and the
+  hash; cross-package generic sync and async calls compile, emit one
+  demand with `type_params` and leading `TY_U32` shapes, and boot-bind.
 - **`Linkage::Intrinsic`** covers builtin rows. Compiler-lowered
   inline/launcher/codec/panic rows and runtime-backed rows
   (`reflect_*`/`StackTrace`/`Weak`) lower to `rut:runtime` calls or
@@ -269,8 +288,11 @@ wasm must be right the first time. The fixed pass set has no flags:
    intrinsics call `rut:runtime` imports; host rows call the uniform
    `h{:08x}` import via packed args in the runtime temp buffer.
 4. **Async transform** — async bodies become state-record poll machines
-   with dynamic `init_bits`, generated release thunks, and poll
-   selectors (`br_table`).
+   over only the values live across awaits, with an `init_bits` header
+   sized to the live ref fields, generated release thunks that release
+   initialized state refs once, and poll selectors (`br_table`).
+   Child-future ownership and cancellation are runtime ownership-graph
+   edges, not compiler state tags.
 5. **Fuel placement** — `FuelTick { cost: 1 }` at every function entry
    and loop-body entry on the emitted copy; no pass reorders/removes/
    folds checkpoints.
@@ -296,9 +318,12 @@ The Linker reads compiled data only and mints every program id:
    map each package's local slot offsets into it;
 4. renumber each kept body's types and retained typed-IR references and
    record each package's `Numbering`;
-5. run the L1–L4 checks (missing body, missing vtable/disposal fill,
-   host constraints, duplicate `HostKey`), prove no unsettled reference
-   remains, and answer `Linked` (retained typed IR bodies + host rows).
+5. run the missing-body, missing vtable/disposal-fill, host-constraint,
+   and duplicate `HostKey` checks, prove no unsettled reference remains,
+   and answer `Linked` (retained typed IR bodies + host rows). An
+   unresolved-body linker failure is a source-spanned diagnostic from the
+   reserving call site (`file:line:col`) naming the target
+   package/declaration, never an unspanned internal body tag.
 
 The wasm backend (`Compilation::emit_wasm`) then consumes `Linked`:
 `wasm::lower` transforms/plans bodies (async state machines, structured
@@ -311,11 +336,15 @@ emit/link error.
 ## Async lowering
 
 Async bodies are transformed on the emitted copy from retained typed IR:
-each becomes a named state record + generated release thunk + poll
-function selected by a guest `br_table`; `StateAlloc`/`FutureMint`/
+each becomes a named state record (only the values live across awaits
+plus an `init_bits` header sized to its live ref fields) + generated
+release thunk (releases initialized state refs once) + poll function
+selected by a guest `br_table`; `StateAlloc`/`FutureMint`/
 `FutureFromHost`/`FutureAwait`/`FutureTake`/`FutureRaise`/`FutureResolve`
 /`FutureReject`/`FutureCancel`/`AdoptHostResult`/`Fault*`/`CancelCheck`
-lower to runtime calls and explicit checks. The full protocol lives in
+lower to runtime calls and explicit checks. Ownership and cancellation
+of child futures live in the runtime ownership graph, not in compiler
+state or the release thunk. The full protocol lives in
 [Async and await](async.md) and [launched futures](launched-futures.md).
 
 ## Determinism

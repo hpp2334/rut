@@ -44,8 +44,7 @@ rut-wasmtime = { path = "../rut-wasmtime" }
 
 [dev-dependencies]
 # a test's scratch directory — it dies with the test
-rut-testkit = { workspace = true }
-rut-provider = { path = "../rut-provider" }
+rut-testkit = { workspace = true, features = ["disk-cache"] }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

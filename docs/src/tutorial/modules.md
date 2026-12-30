@@ -16,18 +16,22 @@ no load-time side-effect ordering to reason about; the host loads your
 module and calls one of its offer functions (`offer function main` for
 a plain program).
 
-Module-level `const` initializers must be load-time literals — `42`,
-`"app"`, `true`. Arithmetic, record literals, and calls to user
-functions are not accepted in this build (there is no mutable module
-state; programs build their state in `main`).
+Module-level `const` initializers must be load-time literals — `Int`
+(`42`), `Float` (`1.5`, or a `-`-signed float literal such as `-1.5`),
+`Str` (`"app"`, or a raw string `r"..."` — a raw string is an ordinary
+`Str` literal), or `Bool` (`true`). Any other operator, call, or
+collection literal is refused (``module `const` initializers must be
+load-time expressions — literals only in this build``); there is no
+mutable module state, and programs build their state in `main`.
 
 ```rut
 import { Logger } from "ink";
 
 struct Point { x: f32; y: f32 }
 
-const version = 1;                       // fine: a literal
-const app_name = "app";                  // any literal works
+const version = 1;                       // fine: an Int literal
+const app_name = "app";                  // fine: a Str literal
+const banner = r"raw\ttext";             // fine: a raw string is a Str literal
 
 function main_body() { /* statements live here */ }
 
@@ -215,13 +219,16 @@ rut.lock written: 2 rows (2 added, 0 changed, 0 dropped)
 dear rut, hello from a package
 ```
 
-Resolution walks `deps` recursively (a dep's own `deps` mount with
-it), with a cycle guard and first-mount-wins. The walk decides what is
-**mounted**; what a source may **name** is its own manifest's
-business: `deps` ∪ `builtin` (plus `dev-deps` at the
-program root). A name that is mounted but undeclared — riding along on
-someone else's row — refuses with a dedicated diagnostic naming the
-mount edge and the row to add
+Resolution walks `deps` recursively (a dep's own `deps` mount with it)
+over one package graph: a path dependency cycle refuses with `path
+dependency cycle: ...`, and a plain-path dep whose name is already
+claimed by a different package refuses with `package name conflict: ...`;
+content-addressed identity dirs and url/registry rows coexist by
+identity. The walk decides what is **mounted**; what a source may
+**name** is its own manifest's business: `deps` ∪ `builtin` (plus
+`dev-deps` at the program root). A name that is mounted but undeclared —
+riding along on someone else's row — refuses with a dedicated diagnostic
+naming the mount edge and the row to add
 ([dependency kinds](../reference/dependency-kinds.md)).
 
 ## One package, several files

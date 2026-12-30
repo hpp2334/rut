@@ -112,6 +112,11 @@ pub(crate) struct Types {
     /// `check_map_field_keys` reports once at the instantiation that
     /// created it, never at the field's declaration spelling.
     map_key_instantiation: Option<ModuleFileSpan>,
+    /// the stored labels of `CaptureCell`/`Derived` rows, maintained with
+    /// their row names so label contexts read a map, never rescan rows.
+    stored_labels: std::collections::HashMap<TypeKey, rut_ir::Name>,
+    /// the package compile's label memo: each key label derives once.
+    label_memo: std::cell::RefCell<crate::keyed::LabelMemo>,
 }
 
 /// The compiler-pass result: `Err(())` means a diag has already been
@@ -149,6 +154,8 @@ impl Types {
             param_rows: std::collections::HashMap::new(),
             sig_memo: std::collections::HashMap::new(),
             map_key_instantiation: None,
+            stored_labels: std::collections::HashMap::new(),
+            label_memo: std::cell::RefCell::new(crate::keyed::LabelMemo::new()),
         }
     }
 
@@ -160,32 +167,38 @@ impl Types {
         self.keys.lookup(key)
     }
 
-    /// A CaptureCell/Derived row's stored label; every other row derives.
-    pub(crate) fn stored_label(&self, ty: TypeId) -> Option<&rut_ir::Name> {
-        let key = self.key_of(ty);
-        if matches!(
-            key,
-            crate::keyed::TypeKey::CaptureCell { .. } | crate::keyed::TypeKey::Derived { .. }
-        ) {
-            Some(&self.types.type_at(ty).name)
-        } else {
-            None
+    /// The stored labels of `CaptureCell`/`Derived` rows, keyed for O(1)
+    /// lookup by every compile-side label context.
+    pub(crate) fn stored_labels(&self) -> &std::collections::HashMap<TypeKey, rut_ir::Name> {
+        &self.stored_labels
+    }
+
+    /// The compile's shared label memo, borrowed for one derivation pass.
+    pub(crate) fn label_memo(&self) -> std::cell::RefMut<'_, crate::keyed::LabelMemo> {
+        self.label_memo.borrow_mut()
+    }
+
+    fn record_stored_label(&mut self, key: &TypeKey, name: &rut_ir::Name) {
+        if matches!(key, TypeKey::CaptureCell { .. } | TypeKey::Derived { .. }) {
+            self.stored_labels.insert(key.clone(), name.clone());
+            self.label_memo.get_mut().clear();
         }
     }
 
-    pub(crate) fn stored_labels(&self) -> Vec<(crate::keyed::TypeKey, rut_ir::Name)> {
-        let mut out = Vec::new();
-        for i in 0..self.types.rows.len() {
-            let id = TypeId::from_bits(i as u32);
-            if let Some(n) = self.stored_label(id) {
-                out.push((self.key_of(id), n.clone()));
-            }
+    /// Set a row's stored name, keeping the stored-label map and label
+    /// memo coherent for `CaptureCell`/`Derived` rows.
+    pub(crate) fn set_row_name(&mut self, ty: TypeId, name: rut_ir::Name) {
+        if let Some(key) = self.keys.id_key(ty).cloned() {
+            self.record_stored_label(&key, &name);
         }
-        out
+        self.types.row_mut(ty).name = name;
     }
 
     pub(crate) fn forget_key(&mut self, key: &crate::keyed::TypeKey) {
         self.keys.forget(key);
+        if self.stored_labels.remove(key).is_some() {
+            self.label_memo.get_mut().clear();
+        }
     }
 
     // ---- the package's read doors ----
@@ -375,13 +388,18 @@ impl Types {
             // laid is an `Err` placeholder keyed at the same key; the
             // composing door fills it in place.
             if matches!(self.types.kind(ty), TyKind::Err) {
+                self.record_stored_label(&key, &name);
                 let row = self.types.row_mut(ty);
                 row.kind = kind;
                 row.name = name;
             }
             return ty;
         }
-        let ty = self.types.push(RutType { name, kind });
+        let ty = self.types.push(RutType {
+            name: name.clone(),
+            kind,
+        });
+        self.record_stored_label(&key, &name);
         self.keys.record(ty, key);
         self.grow_dispatch(ty);
         ty
@@ -391,7 +409,11 @@ impl Types {
     /// keep `push` (Law 6: what stays outside the composing door). The
     /// three dispatch rows follow the rows.
     pub(crate) fn push_row(&mut self, kind: TyKind, key: TypeKey, name: rut_ir::Name) -> TypeId {
-        let ty = self.types.push(RutType { name, kind });
+        let ty = self.types.push(RutType {
+            name: name.clone(),
+            kind,
+        });
+        self.record_stored_label(&key, &name);
         self.keys.record(ty, key);
         self.grow_dispatch(ty);
         ty

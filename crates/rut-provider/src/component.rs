@@ -1,6 +1,17 @@
 //! The WASI 0.3 component provider lane (`wasm32-wasip3`): generated
 //! `rut:provider/api` bindings and the row-table dispatch identical to the
 //! core lanes.
+//!
+//! Row types/arity follow the shared SDK grammar (`?T`/`Option<T>` and 0-8
+//! arguments). The SDK installs a silent recording panic hook once per wasm
+//! instance so default Rust panic output never reaches WASI/browser stderr;
+//! unwinding panics are contained as `TrapKind::Panic` failed outcomes. A
+//! wasm panic/trap that aborts the component instance is normalized to a
+//! failed outcome by the component adapter (`rut-wasmtime`), which recreates
+//! the store; the adapter is the reset-recovery authority, not this lane.
+//! Handles dropped through `opaque-drop` release through the same
+//! [`crate::opaque_drop_local`] path that invokes [`crate::on_opaque_drop`]
+//! hooks exactly once.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -49,7 +60,9 @@ pub fn describe_component(
     describe_payload(package, rows).ok_or_else(|| "provider descriptor encoding failed".to_owned())
 }
 
-/// `call`: sync rows only, with panics/errors mapped to FAILED trap outcomes.
+/// `call`: sync rows only, with unwinding panics mapped to FAILED
+/// `TrapKind::Panic` outcomes. A wasm panic/trap that aborts the component
+/// instance is normalized by the component adapter (reset authority).
 pub fn call_component(
     package: &'static str,
     rows: &'static [RowDef],
@@ -231,7 +244,9 @@ pub fn cancel_component(token: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// `opaque-drop`: drop one provider-local opaque handle (idempotent).
+/// `opaque-drop`: drop one provider-local opaque handle through the shared
+/// local drop path (idempotent; `on_opaque_drop` hooks fire once for live
+/// handles; unknown/zero ids are silent no-ops).
 pub fn opaque_drop_component(local: u32) -> Result<(), String> {
     if local == 0 {
         return Ok(());

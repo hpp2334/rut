@@ -52,25 +52,23 @@
 //! never a silent ignore.
 //!
 //! The manifest text is **JSONC** — `//` line comments, `/* */` block
-//! comments, and trailing commas are all legal — parsed by
-//! `serde_json` behind a syntax-stripping front stage
-//! (`jsonc::strip`, the position law lives there): the comment and
-//! comma bytes become spaces, `serde_json` sees plain JSON, and a
-//! malformed file's error keeps the parser's own wording under a
-//! `line N:` prefix that names the ORIGINAL file's line. Everything
-//! above the syntax is PATH-TARGETED — a value-law error names the
-//! key's path (`deps.gen: unknown key 'feats'`), never a line. The old
-//! `_`-prefixed prose lane
+//! comments, and trailing commas are all legal — parsed by the one
+//! located parser (`jsonc`): syntax and duplicate-key errors carry the
+//! file path, 1-based line and 1-based column (`path:line:col: msg`)
+//! for the named door and `line:col: msg` for the unnamed in-memory
+//! door. Duplicate object keys are refused everywhere at the second key
+//! span (`duplicate key \`key\` in path`); no last-wins or first-wins
+//! policy exists. Everything above the syntax is PATH-TARGETED — a
+//! value-law error names the key's path (`deps.gen: unknown key
+//! 'feats'`), never a line. The old `_`-prefixed prose lane
 //! (`"_comment"`) RETIRED with the JSONC cutover — an `_`-key refuses
-//! loudly naming the fix; and duplicate keys are last-wins (standard
-//! JSON semantics — the grammar adds no machinery).
+//! loudly naming the fix.
 //!
 //! The DATA lives in the pure compiler ([`rut_compiler::Manifest`] and
 //! [`rut_compiler::Builtin`] — the staged rows carry it and the mount
 //! table reads the dep tables off it); this module is the TEXT half —
 //! the one grammar that
-//! parses jsonc into those types (serde_json stays driver-side; the
-//! compiler's dependency line is exactly `rut-ast` + `rut-ir`).
+//! parses jsonc into those types.
 //! ONE grammar, every lane: the directory door, the source-zip
 //! boundary — the same value laws everywhere, no compat parameter,
 //! nothing grandfathered.
@@ -78,14 +76,14 @@
 mod descriptor;
 mod expect;
 mod providers;
-// crate-visible: the lock file parses through the same JSONC front
-// stage (strip) and keeps the same syntax-error shape (syntax_error)
+// crate-visible: the lock file and the publication rewrites consume the
+// same located grammar and syntax-error shape
 pub(crate) mod jsonc;
 mod render;
 pub(crate) mod walk;
 
-use serde_json::Value;
-use walk::{syntax_error, underscore_refused, walk_top_lane};
+use jsonc::JNode;
+use walk::{underscore_refused, walk_top_lane};
 
 // the manifest DATA — one home in the pure compiler; the grammar's
 // siblings (walk, descriptor, expect) import these through `super::`,
@@ -93,22 +91,97 @@ use walk::{syntax_error, underscore_refused, walk_top_lane};
 pub use render::render_manifest;
 pub use rut_compiler::{
     url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
-    version_satisfies, Builtin, HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
+    version_satisfies, Builtin, HostProviders, Manifest, ProviderDecl, ProviderKind,
 };
 
 pub(crate) use providers::{provider_files_from_entries, validate_provider_files};
 
-/// Parse the manifest: **JSONC** syntax (comments + trailing commas,
-/// stripped by `jsonc::strip` before the parser sees them — the
-/// positions never move), then standard JSON (`serde_json`), then this
-/// format's value laws — top-level `name` and the dep objects `deps` /
-/// `dev-deps` whose values are descriptor objects. Unknown top-level
-/// keys refuse loudly naming the key (the retired `type`/`entry` keys
-/// keep their dedicated retirement refusals). Syntax errors keep the
-/// `line N:` prefix (the ORIGINAL file's line); value laws are
-/// path-targeted.
+/// A malformed manifest — a load error, never a runtime trap. It carries
+/// one diagnostic: an optional file `path`, optional 1-based `line` and
+/// `column` (present for syntax and duplicate-key refusals), and the
+/// message. The display has one shape: `path:line:col: msg` for a named
+/// located error, `line:col: msg` for an unnamed located error,
+/// `path: msg` for a named path-targeted value law, and `msg` otherwise.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestError {
+    pub path: Option<String>,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+    pub message: String,
+}
+
+impl ManifestError {
+    /// Build a path-targeted manifest error (no location).
+    pub fn new(msg: impl Into<String>) -> ManifestError {
+        ManifestError {
+            path: None,
+            line: None,
+            column: None,
+            message: msg.into(),
+        }
+    }
+
+    fn located(path: Option<&str>, text: &str, err: jsonc::JsoncError) -> ManifestError {
+        let (line, column) = jsonc::line_col(text, err.offset);
+        ManifestError {
+            path: path.map(str::to_string),
+            line: Some(line),
+            column: Some(column),
+            message: err.message,
+        }
+    }
+
+    fn with_path(mut self, path: Option<&str>) -> ManifestError {
+        if self.path.is_none() {
+            self.path = path.map(str::to_string);
+        }
+        self
+    }
+}
+
+impl std::fmt::Display for ManifestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&jsonc::render_diagnostic(
+            self.path.as_deref(),
+            self.line,
+            self.column,
+            &self.message,
+        ))
+    }
+}
+
+impl std::error::Error for ManifestError {}
+
+/// The package-name law: valid `[a-zA-Z0-9_]+`, non-empty, and never the
+/// reserved engine name `builtin`. One home for manifest parsing and the
+/// CLI's scaffold.
+pub fn check_pkg_name(name: &str) -> Result<(), ManifestError> {
+    if name == rut_ir::sym::ENGINE_PKG {
+        return Err(ManifestError::new(format!(
+            "`{}` is reserved — it names the language's engine package; choose another package name",
+            rut_ir::sym::ENGINE_PKG
+        )));
+    }
+    if !valid_pkg_name(name) {
+        return Err(ManifestError::new(format!(
+            "`{name}` is not a legal package name — [a-zA-Z0-9_]+, non-empty"
+        )));
+    }
+    Ok(())
+}
+
+/// Parse an in-memory manifest: **JSONC** syntax through the located
+/// parser, then this format's value laws. Syntax errors render
+/// `line:col: msg`; value laws are path-targeted.
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
-    parse_manifest_lane(text, false)
+    parse_manifest_lane(text, false, None)
+}
+
+/// Parse a manifest read from `path`: identical to [`parse_manifest`]
+/// except every diagnostic prefixes `path:`, and located syntax errors
+/// carry the file's 1-based line and column (`path:line:col: msg`).
+pub fn parse_manifest_named(path: &str, text: &str) -> Result<Manifest, ManifestError> {
+    parse_manifest_lane(text, false, Some(path))
 }
 
 /// The engine's own door: parse the ENGINE's embedded manifest
@@ -120,31 +193,60 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
 /// surface); the engine's own record IS that package, so its name is
 /// exactly what it must spell. Every other value law rides unchanged.
 pub fn parse_manifest_engine(text: &str) -> Result<Manifest, ManifestError> {
-    parse_manifest_lane(text, true)
+    parse_manifest_lane(text, true, None)
 }
 
-/// The one parse lane behind both doors: `engine_own` lifts only the
+/// The one parse lane behind the doors: `engine_own` lifts only the
 /// reserved-name refusal (the user reservation stays byte-identical).
-fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, ManifestError> {
-    let plain = jsonc::strip(text);
-    let root: Value = serde_json::from_str(&plain).map_err(|e| syntax_error(&e))?;
-    let Some(root) = root.as_object() else {
-        return Err(ManifestError::new("manifest: expected a JSON object"));
+fn parse_manifest_lane(
+    text: &str,
+    engine_own: bool,
+    path: Option<&str>,
+) -> Result<Manifest, ManifestError> {
+    let tree = jsonc::parse(text, "manifest").map_err(|e| ManifestError::located(path, text, e))?;
+    parse_manifest_tree(&tree, path, engine_own)
+}
+
+/// Parse a manifest while also answering its located JSONC tree — the
+/// publication rewrites consume the same tree's member spans.
+pub(crate) fn parse_manifest_tree_named(
+    path: &str,
+    text: &str,
+) -> Result<(Manifest, JNode), ManifestError> {
+    let tree =
+        jsonc::parse(text, "manifest").map_err(|e| ManifestError::located(Some(path), text, e))?;
+    let manifest = parse_manifest_tree(&tree, Some(path), false)?;
+    Ok((manifest, tree))
+}
+
+fn parse_manifest_tree(
+    tree: &JNode,
+    path: Option<&str>,
+    engine_own: bool,
+) -> Result<Manifest, ManifestError> {
+    let Some(root) = tree.as_object() else {
+        return Err(ManifestError::new("manifest: expected a JSON object").with_path(path));
     };
     let mut m = Manifest::default();
-    for (key, value) in root {
+    for member in root {
+        let key = &member.key;
+        let value = &member.value;
         if key.starts_with('_') {
             // the retired prose lane — loud, never a silent ignore
-            return Err(underscore_refused_top(key));
+            return Err(underscore_refused_top(key).with_path(path));
         }
-        walk_top_lane(key, value, &mut m)?;
+        match walk_top_lane(key, value, &mut m) {
+            Ok(()) => {}
+            Err(e) => return Err(e.with_path(path)),
+        }
     }
     // a registry descriptor requires the manifest's top-level origin
     for (spec, desc) in &m.deps {
         if desc.contains_key("version") && m.registry.is_none() {
             return Err(ManifestError::new(format!(
                 "deps.{spec}: a `version` descriptor requires a top-level `registry` origin"
-            )));
+            ))
+            .with_path(path));
         }
     }
     // THE RESERVED NAME: `builtin` names the language's engine package.
@@ -152,18 +254,27 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
     // declare a dep under it (first-mount-wins would otherwise let a
     // user tree shadow the engine surface). The engine's OWN record is
     // exempt — it IS the reserved package (see `parse_manifest_engine`).
-    if !engine_own && m.name.as_deref() == Some(rut_ir::sym::ENGINE_PKG) {
-        return Err(ManifestError::new(format!(
-            "`{}` is reserved — it names the language's engine package; choose another package name",
-            rut_ir::sym::ENGINE_PKG
-        )));
+    if let Some(name) = &m.name {
+        if let Err(e) = check_pkg_name(name) {
+            if name == rut_ir::sym::ENGINE_PKG {
+                if !engine_own {
+                    return Err(e.with_path(path));
+                }
+            } else {
+                return Err(ManifestError::new(format!(
+                    "name: '{name}' is not a bare package name — expected [a-zA-Z0-9_]+"
+                ))
+                .with_path(path));
+            }
+        }
     }
     for (table, rows) in [("deps", &m.deps), ("dev-deps", &m.dev_deps)] {
         if rows.contains_key(rut_ir::sym::ENGINE_PKG) {
             return Err(ManifestError::new(format!(
                 "`{}` is reserved — the engine package rides every world; a `[{table}]` row cannot name it",
                 rut_ir::sym::ENGINE_PKG
-            )));
+            ))
+            .with_path(path));
         }
     }
     // D4: `deps` beside `dev-deps` under the same name is the
@@ -173,7 +284,8 @@ fn parse_manifest_lane(text: &str, engine_own: bool) -> Result<Manifest, Manifes
         if m.dev_deps.contains_key(name) {
             return Err(ManifestError::new(format!(
                 "`{name}` appears in both `[deps]` and `[dev-deps]` — a package is either pulled transitively or held for development, never both"
-            )));
+            ))
+            .with_path(path));
         }
     }
     Ok(m)

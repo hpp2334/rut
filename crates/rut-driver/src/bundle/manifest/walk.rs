@@ -1,55 +1,22 @@
 //! The section walkers: top-level keys, the dep tables, `style` — plus
-//! the syntax boundary (serde_json's diagnostics become the module's
-//! single-line `line N:` shape; value laws are path-targeted instead)
-//! and the `_`-key retirement.
-
-use serde_json::{Map, Value};
+//! the located-tree spellings and the `_`-key retirement.
 
 use super::descriptor::{check_dep_key, parse_deps_descriptor, parse_dev_descriptor};
 use super::expect::{expect_field_string, expect_string};
-use super::{valid_pkg_name, valid_registry_origin, valid_version, Manifest, ManifestError};
-
-// ---- the syntax boundary: serde_json's diagnostics become the
-// module's single-line `line N:` shape. serde_json's Display appends
-// `at line L column C` to its message; the location moves into the
-// prefix, the parser's own wording carries the rest. ----
-
-/// A JSON syntax error as one `line N: <message>` diagnostic.
-/// Crate-visible: the lock file parses through the same JSONC front
-/// stage and keeps the same error shape.
-pub(crate) fn syntax_error(err: &serde_json::Error) -> ManifestError {
-    let line = err.line().max(1);
-    let raw = err.to_string();
-    let message = strip_location(&raw).unwrap_or(raw.as_str());
-    ManifestError::new(format!("line {line}: {message}"))
-}
-
-/// Drop serde_json's `at line L column C` tail (it is already the
-/// prefix); a message that merely ends with a similar phrase (a url in
-/// an error?) keeps its text whole.
-fn strip_location(message: &str) -> Option<&str> {
-    let at = message.rfind(" at line ")?;
-    let rest = &message[at + " at line ".len()..];
-    let (line, column) = rest.split_once(" column ")?;
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if digits(line) && digits(column) {
-        Some(&message[..at])
-    } else {
-        None
-    }
-}
+use super::jsonc::{JMember, JNode};
+use super::{valid_registry_origin, valid_version, Manifest, ManifestError};
 
 /// The value as spelled — the "found X" text of the type refusals,
-/// JSON-spelled by serde_json's own Display.
-pub(super) fn raw(value: &Value) -> String {
-    value.to_string()
+/// compact JSON like serde_json's own `Value::to_string`.
+pub(super) fn raw(value: &JNode) -> String {
+    value.raw()
 }
 
 /// A table value must be an object — `{table}: expected an object`.
 pub(super) fn expect_object<'a>(
     table: &str,
-    value: &'a Value,
-) -> Result<&'a Map<String, Value>, ManifestError> {
+    value: &'a JNode,
+) -> Result<&'a [JMember], ManifestError> {
     value.as_object().ok_or_else(|| {
         ManifestError::new(format!("{table}: expected an object, found {}", raw(value)))
     })
@@ -76,18 +43,14 @@ pub(crate) fn underscore_refused(path: &str, key: &str) -> ManifestError {
 /// their dedicated retirement refusals.
 pub(super) fn walk_top_lane(
     key: &str,
-    value: &Value,
+    value: &JNode,
     m: &mut Manifest,
 ) -> Result<(), ManifestError> {
     match key {
         "name" => {
-            let name = expect_string(key, value)?;
-            if !valid_pkg_name(&name) {
-                return Err(ManifestError::new(format!(
-                    "name: '{name}' is not a bare package name — expected [a-zA-Z0-9_]+"
-                )));
-            }
-            m.name = Some(name);
+            // the bare-name law is `check_pkg_name`'s single home,
+            // enforced by the parse lane after the tree walk
+            m.name = Some(expect_string(key, value)?);
         }
         "version" => {
             let version = expect_string(key, value)?;
@@ -179,15 +142,18 @@ pub(super) fn walk_top_lane(
 
 /// The `deps` object: exact specifier → descriptor; the descriptor
 /// laws are [`parse_deps_descriptor`]'s.
-pub(super) fn walk_deps(value: &Value, m: &mut Manifest) -> Result<(), ManifestError> {
+pub(super) fn walk_deps(value: &JNode, m: &mut Manifest) -> Result<(), ManifestError> {
     let table = expect_object("deps", value)?;
-    for (spec, v) in table {
+    for member in table {
+        let spec = &member.key;
         if spec.starts_with('_') {
             return Err(underscore_refused("deps", spec));
         }
         check_dep_key("deps", spec)?;
-        m.deps
-            .insert(spec.clone(), parse_deps_descriptor("deps", spec, v)?);
+        m.deps.insert(
+            spec.clone(),
+            parse_deps_descriptor("deps", spec, &member.value)?,
+        );
     }
     Ok(())
 }
@@ -196,14 +162,15 @@ pub(super) fn walk_deps(value: &Value, m: &mut Manifest) -> Result<(), ManifestE
 /// laws are [`parse_dev_descriptor`]'s (`path` only — dev presence is
 /// name-based at the root, and the peer machinery's `lib`/`optional`
 /// keys died with `peer-deps`).
-pub(super) fn walk_dev_table(value: &Value, m: &mut Manifest) -> Result<(), ManifestError> {
+pub(super) fn walk_dev_table(value: &JNode, m: &mut Manifest) -> Result<(), ManifestError> {
     let table = expect_object("dev-deps", value)?;
-    for (spec, v) in table {
+    for member in table {
+        let spec = &member.key;
         if spec.starts_with('_') {
             return Err(underscore_refused("dev-deps", spec));
         }
         check_dep_key("dev-deps", spec)?;
-        let desc = parse_dev_descriptor("dev-deps", spec, v)?;
+        let desc = parse_dev_descriptor("dev-deps", spec, &member.value)?;
         m.dev_deps.insert(spec.clone(), desc);
     }
     Ok(())
@@ -213,14 +180,17 @@ pub(super) fn walk_dev_table(value: &Value, m: &mut Manifest) -> Result<(), Mani
 /// — the fmt crate validates keys and parses values (the manifest
 /// stays schema-free, the deps-table law); unknown keys ride, refused
 /// only by the tool that knows its schema.
-pub(super) fn walk_style(value: &Value, m: &mut Manifest) -> Result<(), ManifestError> {
+pub(super) fn walk_style(value: &JNode, m: &mut Manifest) -> Result<(), ManifestError> {
     let table = expect_object("style", value)?;
-    for (key, v) in table {
+    for member in table {
+        let key = &member.key;
         if key.starts_with('_') {
             return Err(underscore_refused("style", key));
         }
-        m.style
-            .insert(key.clone(), expect_field_string("style", key, v)?);
+        m.style.insert(
+            key.clone(),
+            expect_field_string("style", key, &member.value)?,
+        );
     }
     Ok(())
 }
@@ -229,9 +199,11 @@ pub(super) fn walk_style(value: &Value, m: &mut Manifest) -> Result<(), Manifest
 /// Strict keys (the grammar carries no unknown capability — a typo
 /// refuses loudly, naming the key) and boolean values; an absent
 /// table spells the all-false default.
-pub(super) fn walk_builtin(value: &Value, m: &mut Manifest) -> Result<(), ManifestError> {
+pub(super) fn walk_builtin(value: &JNode, m: &mut Manifest) -> Result<(), ManifestError> {
     let table = expect_object("builtin", value)?;
-    for (key, v) in table {
+    for member in table {
+        let key = &member.key;
+        let v = &member.value;
         if key.starts_with('_') {
             return Err(underscore_refused("builtin", key));
         }

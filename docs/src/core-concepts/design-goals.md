@@ -79,7 +79,7 @@ implementation — is fourfold, and each item has a structural answer:
    grammar — absence is `nil` on a nullable type, errors are values, and
    the handful of reserved words each name what to write instead
    (rut has no value operator at all: static type questions ask
-   `core::ty::is_same_type`, and the compiler's internal
+   `is_same_type<T, U>()`, and the compiler's internal
    `__builtin_typeof` never leaves the engine package (`builtin`)). Nothing legacy can
    accrete.
 

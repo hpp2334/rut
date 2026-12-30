@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
 use rut_ast::parser::{spec_kind, SpecKind};
-use rut_ast::{Ast, ItemRef, Vis};
+use rut_ast::{Ast, ItemRef, Span, Vis};
 use rut_ir::Interner;
 
 use super::{MidMiss, ModuleSource, SpecLookup, SpecRefused};
@@ -270,11 +270,12 @@ fn walk(
     Ok(())
 }
 
-/// one parsed file's own-package edges, source order — the walk's
-/// seeds (`import` and `export … from` alike; the dep lane's bare
-/// specifiers stay out: they resolve against the package table, never
-/// the rows). The ONE door every lane reads — no per-crate copy.
-pub(crate) fn own_edges_of(ast: &Ast) -> Vec<SpecEdge> {
+/// One parsed file's own-package edge sites, source order: the
+/// specifier text beside its own specifier span (`import` and
+/// `export … from` alike; the dep lane's bare specifiers stay out:
+/// they resolve against the package table, never the rows). The ONE
+/// door every lane reads — no per-crate copy.
+pub(crate) fn own_edge_sites_of(ast: &Ast) -> Vec<(String, Span)> {
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
         let ItemRef::Import(h) = it else {
@@ -284,12 +285,32 @@ pub(crate) fn own_edges_of(ast: &Ast) -> Vec<SpecEdge> {
         if matches!(spec_kind(&d.spec.text), Ok(SpecKind::Bare) | Err(_)) {
             continue;
         }
-        out.push(SpecEdge::Seed {
-            spec: d.spec.text.clone(),
-            reexport: d.vis() != Vis::Self_,
-        });
+        out.push((d.spec.text.clone(), d.spec.span));
     }
     out
+}
+
+/// one parsed file's own-package edges, source order — the walk's
+/// seeds. Derived from [`own_edge_sites_of`] (the span beside each
+/// specifier) with the edge's re-export flag from the import's
+/// visibility.
+pub(crate) fn own_edges_of(ast: &Ast) -> Vec<SpecEdge> {
+    let mut flags = Vec::new();
+    for it in ast.root().items(ast) {
+        let ItemRef::Import(h) = it else {
+            continue;
+        };
+        let d = h.get(ast);
+        if matches!(spec_kind(&d.spec.text), Ok(SpecKind::Bare) | Err(_)) {
+            continue;
+        }
+        flags.push(d.vis() != Vis::Self_);
+    }
+    own_edge_sites_of(ast)
+        .into_iter()
+        .zip(flags)
+        .map(|((spec, _), reexport)| SpecEdge::Seed { spec, reexport })
+        .collect()
 }
 
 /// Resolve a package's file set: parse `root_text`, walk every

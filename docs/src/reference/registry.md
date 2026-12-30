@@ -11,13 +11,14 @@ its digest, and pack/install/publish round-trip the declaration unchanged
 [host functions](host-fns.md)). A release tag `<name>@v<version>`
 triggers `.github/workflows/publish-package.yml`, which pins stable
 `1.100.0` with the wasm32 targets (`wasm32-unknown-unknown` +
-`wasm32-wasip3`), **builds `rut` first**, runs `rut provider build
---check` (building/validating `wasi` WASI 0.3 components and `web-wasm`
-core modules, plus the pinned-container native verification job; a rust
-row has no artifact to build/check — a rust-only package is a clean
-no-op and a mixed rust + `web-wasm` package checks only the web-wasm
-row, with no `provider.lock.json` rust entry), mints a GitHub
-OIDC token with audience `REGISTRY_ORIGIN`, and runs `rut publish
+`wasm32-wasip3`), **builds `rut` first**, rebuilds the package's declared
+external provider artifacts with the direct cargo recipes and flags from
+`scripts/wasm-flags.env` (copying them to their declared channel paths),
+verifies native artifacts in the pinned container from
+`scripts/provider-builder.env`, and asserts `git diff --exit-code --
+"$pkg/host" provider.lock.json`; a rust row has no artifact to build or
+check and no `provider.lock.json` entry. It then mints a GitHub OIDC
+token with audience `REGISTRY_ORIGIN`, and runs `rut publish
 pkgs/<name>/rut --registry <REGISTRY_ORIGIN> --tag "$GITHUB_REF_NAME"`
 ([the rut CLI](cli.md#publish)). Published versions are immutable: `201`
 published, `200` unchanged, `409 version_exists` for a different digest,
@@ -91,8 +92,9 @@ refuses loudly and publishes nothing.
 ### Locked install — verifies pins without alias resolution
 
 `rut install --locked` never calls metadata and never resolves an
-alias. It maps each registry manifest row to a lock row satisfying all
-of:
+alias, and never fetches an unpinned URL (a `+` drift row before any
+network access, `rut.lock untouched`). It maps each registry manifest row
+to a lock row satisfying all of:
 
 - the row's `pkg` is the manifest dependency key;
 - the row is a registry row carrying an exact `version`;
@@ -101,10 +103,17 @@ of:
   `registry`.
 
 It then fetches that pinned URL if the store is cold, verifies the
-pinned `sha256`, and writes nothing. A manifest bump outside the pinned
-version/alias, a changed registry origin, or any other drift refuses
+pinned `sha256`, and writes nothing. Before any depot or wire access it
+also checks direct-url rows: an unpinned URL is `+` drift (exit 2,
+`rut.lock untouched`) and is never fetched; a lock row whose `pkg`
+disagrees with the manifest dep key is a `~` drift row naming the url and
+both names. A manifest bump outside the pinned version/alias, a changed
+registry origin, two dep keys naming one url, or any other drift refuses
 (exit 2), names `rut.lock untouched`, and requests no metadata. A lock
-with no satisfying row is the same refusal.
+with no satisfying row is the same refusal. A missing `rut.lock` is
+empty; a present but unreadable/directory/dangling/non-UTF-8/malformed
+lock is a loud exit-2 refusal naming the lock path, never treated as no
+lock.
 
 ## Lock format version 2
 
@@ -114,13 +123,23 @@ with no satisfying row is the same refusal.
 - a registry row carries `pkg`/`version`/`url`/`sha256` (exact
   version, canonical exact-version URL, full bytes digest);
 - a direct `url` row keeps `pkg`/`url`/`sha256` (no `version` field);
-- rows remain sorted by URL, byte-deterministic, and URL is the row
-  identity; `version` must be strict canonical `x.y.z`.
+- rows remain sorted by URL, byte-deterministic, and the url is the
+  fetch key while `pkg` is the package identity — the manifest dep key
+  equals the lock row's `pkg` equals the source zip's package name, and
+  one url has one package name in a closure; `version` must be strict
+  canonical `x.y.z`;
+- lock JSONC uses the one located grammar: duplicate object keys are
+  refused at the second key span (`path:line:col`) as well as duplicate
+  URLs; a present lock that is unreadable, a directory, a dangling
+  symlink, non-UTF-8, or malformed refuses loudly (absent means empty).
 
 The only lock format is version 2; any other `format_version` is
 refused loudly (`format_version: expected 2, found 1`) and is never
 migrated, rewritten or cleaned — plain install leaves the file
-untouched.
+untouched. Plain install compares the rendered lock bytes with the
+existing bytes: a byte-identical lock (including the empty-deps lock)
+prints `rut.lock unchanged (N rows, no drift)` and writes nothing,
+leaving bytes/inode/mtime unchanged.
 
 ## Offline `run` and `pack`
 

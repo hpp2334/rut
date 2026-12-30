@@ -10,6 +10,7 @@ use rut_ir::types::{PrimTy, TyKind, TypeId, BOOT_LEN};
 
 use crate::keyed::BodyKey;
 use crate::link::{Linked, LinkedBodyCode};
+use crate::wasm::plan::state_record_size;
 use crate::wasm::HostDemandRow;
 
 #[derive(Clone, Debug)]
@@ -35,8 +36,8 @@ pub(crate) struct Desc {
 
 #[derive(Clone, Debug)]
 pub(crate) struct TraceSiteMeta {
-    pub(crate) fn_id: u16,
-    pub(crate) call_site_id: u16,
+    pub(crate) fn_id: u32,
+    pub(crate) call_site_id: u32,
     pub(crate) line: u32,
     pub(crate) col: u32,
 }
@@ -44,6 +45,7 @@ pub(crate) struct TraceSiteMeta {
 #[derive(Clone, Debug)]
 pub(crate) struct TraceFnMeta {
     pub(crate) name: String,
+    pub(crate) module_path: String,
     pub(crate) line: u32,
     pub(crate) col: u32,
 }
@@ -64,6 +66,7 @@ pub(crate) struct Ctx<'a> {
     pub(crate) string_order: Vec<String>,
     pub(crate) trace_fns: Vec<TraceFnMeta>,
     pub(crate) trace_sites: Vec<TraceSiteMeta>,
+    pub(crate) site_ids: HashMap<(u32, u32, u32), u32>,
     pub(crate) body_ids: HashMap<BodyKey, u32>,
     pub(crate) host_imports: Vec<HostImport>,
     pub(crate) host_by_body: HashMap<BodyKey, usize>,
@@ -95,12 +98,14 @@ impl<'a> Ctx<'a> {
                     let (line, col) = ir.pos.first().copied().unwrap_or((1, 1));
                     trace_fns.push(TraceFnMeta {
                         name: name.to_string(),
+                        module_path: body.module_path.to_string(),
                         line,
                         col,
                     });
                 }
                 LinkedBodyCode::Host { .. } => trace_fns.push(TraceFnMeta {
                     name: String::new(),
+                    module_path: body.module_path.to_string(),
                     line: 0,
                     col: 0,
                 }),
@@ -114,6 +119,7 @@ impl<'a> Ctx<'a> {
             string_order: Vec::new(),
             trace_fns,
             trace_sites: Vec::new(),
+            site_ids: HashMap::new(),
             body_ids,
             host_imports: Vec::new(),
             host_by_body: HashMap::new(),
@@ -318,9 +324,10 @@ impl<'a> Ctx<'a> {
         (id, cap_cell_tys.to_vec())
     }
 
-    /// A synthetic async state record descriptor: raw zeroed fields with
-    /// manual field drop and a fixed byte size.
-    pub(crate) fn state_type(&mut self, size: u32) -> TypeId {
+    /// A synthetic async state record descriptor: state-word header, an
+    /// `init_bits` bitset wide enough for every state ref field, then the
+    /// live-across-await fields as raw 8-byte slots with manual field drop.
+    pub(crate) fn state_type(&mut self, init_bits: u32, fields: u32) -> TypeId {
         let id = TypeId::from_bits(self.descs.len() as u32);
         self.descs.push(Desc {
             name: format!("State#{}", id.as_bits()),
@@ -331,7 +338,7 @@ impl<'a> Ctx<'a> {
             elem: TypeId::from_bits(0),
             key: TypeId::from_bits(0),
             val: TypeId::from_bits(0),
-            layout_size: size,
+            layout_size: state_record_size(init_bits, fields),
             ty_kind: None,
         });
         id
@@ -348,11 +355,15 @@ impl<'a> Ctx<'a> {
     }
 
     pub(crate) fn next_site(&mut self, fn_id: u32, line: u32, col: u32) -> u32 {
+        if let Some(&id) = self.site_ids.get(&(fn_id, line, col)) {
+            return id;
+        }
         let id = self.next_site_id;
         self.next_site_id += 1;
+        self.site_ids.insert((fn_id, line, col), id);
         self.trace_sites.push(TraceSiteMeta {
-            fn_id: fn_id as u16,
-            call_site_id: id as u16,
+            fn_id,
+            call_site_id: id,
             line,
             col,
         });
@@ -758,6 +769,10 @@ pub(crate) fn build_static(
         name_offsets
             .entry(key)
             .or_insert_with(|| intern_name(&f.name, &mut names));
+        let mkey = format!("p:{}", f.module_path);
+        name_offsets
+            .entry(mkey)
+            .or_insert_with(|| intern_name(&f.module_path, &mut names));
     }
     let program_name_key = format!("n:{}", ctx.program_name);
     if !name_offsets.contains_key(&program_name_key) {
@@ -793,7 +808,7 @@ pub(crate) fn build_static(
     }
 
     // vtable entries + descriptors: per type row
-    // determine per-type entries list: (iface method ret_ty, body_id option)
+    // determine per-type entries list: (concrete body ret_ty (marker 0), body_id option)
     struct VtEntryDraft {
         iface_ty: u32,
         body: Option<u32>,
@@ -836,12 +851,13 @@ pub(crate) fn build_static(
                 .and_then(|row| row.get(global_slot as usize))
                 .copied()
                 .flatten();
-            let ret_ty = ctx
-                .linked
-                .ifaces
-                .get(*iface as usize)
-                .and_then(|d| d.methods.get(*method as usize))
-                .map(|m| m.ret.as_bits())
+            let ret_ty = body
+                .and_then(|b| ctx.linked.bodies.get(b as usize))
+                .and_then(|body| match &body.code {
+                    LinkedBodyCode::Rut { ir, .. } => ctx.resolve_key(&ir.ret),
+                    LinkedBodyCode::Host { .. } => None,
+                })
+                .map(|ty| ty.as_bits())
                 .unwrap_or(0);
             let iface_ty = iface_type_ids.get(iface).copied().unwrap_or(u32::MAX);
             vt_entries.push(VtEntryDraft {
@@ -1056,14 +1072,16 @@ pub(crate) fn build_static(
         put32(&mut img, fa + 4, nl);
         put32(&mut img, fa + 8, f.line);
         put32(&mut img, fa + 12, f.col);
+        let (mo, ml) = name_offsets[&format!("p:{}", f.module_path)];
+        put32(&mut img, fa + 16, mo);
+        put32(&mut img, fa + 20, ml);
     }
     for (i, s) in ctx.trace_sites.iter().enumerate() {
         let sa = trace_sites_off + i as u32 * TRACE_SITE_DESC_BYTES as u32;
         put32(&mut img, sa, s.line);
         put32(&mut img, sa + 4, s.col);
-        let packed = (s.fn_id as u32 & 0xffff) | ((s.call_site_id as u32 & 0xffff) << 16);
-        put32(&mut img, sa + 8, packed);
-        put32(&mut img, sa + 12, 0);
+        put32(&mut img, sa + 8, s.fn_id);
+        put32(&mut img, sa + 12, s.call_site_id);
     }
     // static string cells
     for (i, s) in ctx.string_order.iter().enumerate() {

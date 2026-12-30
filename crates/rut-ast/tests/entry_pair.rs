@@ -27,6 +27,17 @@ fn fail_fast_is_err_first_diag_no_tree() {
         Ok(_) => panic!("fail-fast must stop at the first diag"),
     };
     assert!(!err.msg.is_empty());
+
+    // an unclosed brace is a diagnostic too: fail-fast refuses the source
+    let err = match parse(
+        "offer function main() {\n    let x = 1;\n".to_string(),
+        &mut Interner::new(),
+    ) {
+        Err(d) => d,
+        Ok(_) => panic!("fail-fast must refuse an unclosed block"),
+    };
+    assert!(err.msg.contains('}'), "{err:?}");
+    assert!(err.msg.contains("end of file"), "{err:?}");
 }
 
 // ---- the FENCED fixture: identity damage + the lex tier ----
@@ -199,6 +210,50 @@ fn enum_members_fence_in_the_list() {
         .collect();
     assert_eq!(kinds, vec!["member", "error", "member"], "{kinds:?}");
     assert!(!ast.is_clean());
+}
+
+#[test]
+fn over_cap_source_is_fail_fast_err_and_a_shallow_fenced_tree() {
+    // over MAX_DEPTH: fail-fast refuses with the one root cause ...
+    let src = format!("const x = {}1{};\n", "(".repeat(100), ")".repeat(100));
+    let err = match parse(src.clone(), &mut Interner::new()) {
+        Err(d) => d,
+        Ok(_) => panic!("fail-fast must refuse over-deep source"),
+    };
+    assert_eq!(err.msg, "nesting too deep", "{err:?}");
+
+    // ... while recovery still returns a shallow fenced tree, one row,
+    // no ancestor `expected an expression` cascade.
+    let doc = parse_with_recover(src, &mut Interner::new());
+    let ast = doc.ast();
+    assert!(!ast.is_clean());
+    let diags = ast.errors();
+    assert_eq!(
+        diags.iter().filter(|d| d.msg == "nesting too deep").count(),
+        1,
+        "one depth row: {diags:?}"
+    );
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d.msg.contains("expected an expression")),
+        "no cascade: {diags:?}"
+    );
+    let items = ast.root().items(ast);
+    assert!(
+        items.len() <= 2,
+        "the root stays shallow (lex fence + item): {items:?}"
+    );
+    let fenced = items.iter().any(|it| match it {
+        ItemRef::Error(_) => true,
+        ItemRef::ModuleConst(h) => matches!(h.get(ast).init, ExprRef::Error(_)),
+        _ => false,
+    });
+    assert!(
+        fenced,
+        "the over-deep construct is a fence, not a deep tree"
+    );
+    let _ = rut_ast::AstPrinter::json_of(&doc);
 }
 
 // ---- docs at allocation + the span×src join ----

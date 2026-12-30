@@ -4,6 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "disk-cache")]
+mod disk_cache;
+#[cfg(feature = "disk-cache")]
+pub use disk_cache::DiskModuleCache;
+
 /// A test's scratch directory. It dies with the guard — on pass, on
 /// panic, on early return.
 pub struct Scratch {

@@ -9,9 +9,18 @@ use rut_ir::IdentId;
 
 use super::PkgScope;
 use crate::identity::Spec;
-use crate::keyed::{IfaceKey, NodeKey};
+use crate::keyed::{IfaceKey, NodeId, NodeKey};
 use crate::module_tree::ModuleId;
 use crate::pkg::ImportIndex;
+
+/// A typed own-package import binding: a namespace binds a module target; a
+/// named leaf binds its resolved declaration's module and node. Every
+/// own-package resolution lane asks this door, never the local spelling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OwnBinding {
+    Module(ModuleId),
+    Decl { module: ModuleId, node: NodeId },
+}
 
 impl<'a> PkgScope<'a> {
     /// the imported types, read (the conformance reader's foreign arm)
@@ -150,7 +159,7 @@ impl<'a> PkgScope<'a> {
     /// own-package binding claims the name for its file: the dep lanes
     /// must not bind it there.
     pub(crate) fn import_bound_in_file(&self, in_: ModuleId, name: IdentId) -> bool {
-        if self.own_import_target(in_, name).is_some() {
+        if self.own_binding(in_, name).is_some() {
             return false;
         }
         self.import_sites
@@ -158,18 +167,28 @@ impl<'a> PkgScope<'a> {
             .is_some_and(|sites| sites.contains(&in_))
     }
 
-    /// The module an own-package import binding in module `in_`'s file
-    /// targets — `import { X } from "./imp"` in the root targets `imp`.
-    /// `None` = the name is not own-bound there (the dep lanes carry
-    /// on).
-    pub(crate) fn own_import_target(&self, in_: ModuleId, name: IdentId) -> Option<ModuleId> {
+    /// The typed own-package import binding for local name `local` in
+    /// module `in_`'s file — a namespace binds its module, a named leaf binds
+    /// its resolved declaration target (`import { X as Y } from "./imp"`).
+    /// `None` = the name is not own-bound there (the dep lanes carry on).
+    pub(crate) fn own_binding(&self, in_: ModuleId, local: IdentId) -> Option<OwnBinding> {
         self.imported.source_leaves().find_map(|b| {
-            if b.file != in_ || b.name(self.files()).ident != name {
+            if b.file != in_ || b.name(self.files()).ident != local {
                 return None;
             }
-            match b.target {
+            match &b.target {
+                crate::pkg::ImportTarget::Own {
+                    target,
+                    decl: Some(node),
+                    ..
+                } => Some(OwnBinding::Decl {
+                    module: *target,
+                    node: *node,
+                }),
                 crate::pkg::ImportTarget::Own { target, .. }
-                | crate::pkg::ImportTarget::OwnNamespace { target, .. } => Some(target),
+                | crate::pkg::ImportTarget::OwnNamespace { target, .. } => {
+                    Some(OwnBinding::Module(*target))
+                }
                 crate::pkg::ImportTarget::Dep { .. } => None,
             }
         })
@@ -550,6 +569,7 @@ pub(crate) struct GenMethodRow {
     pub(crate) fid: u32,
     pub(crate) generics: Vec<rut_ir::Name>,
     pub(crate) marker: u8,
+    pub(crate) vis: rut_ir::types::FieldVis,
 }
 
 #[derive(Clone, Debug)]

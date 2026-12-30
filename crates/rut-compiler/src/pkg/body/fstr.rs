@@ -109,11 +109,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.placeholder_mentions(ty) {
             return Ok(());
         }
+        if let Some(hint) = self.future_value_hint(ty, TY_STR) {
+            self.compile.build.err(sp, hint);
+            return Err(());
+        }
         match self.compile.types.table().kind(ty) {
             TyKind::Prim(_) | TyKind::Str | TyKind::Enum { .. } => Ok(()),
             _ => {
                 self.compile.build.err(sp, format!(
-                    "`{}` is not formattable inside f\"...\" — use `debug.str(x)` or a `to_string()` method",
+                    "`{}` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first",
                     self.ty_name(ty)
                 ));
                 Err(())

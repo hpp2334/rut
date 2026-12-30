@@ -10,7 +10,7 @@ rut reaches your project in two ways, ranked by intent:
    [embed](../reference/embedding.md).
 2. **Build the `rut` CLI** from a checkout of this repository — the
    **temporary-run** lane: running package directories and source zips,
-   `fmt`, `dump`, `pack`, `publish`, `new`, `install`, `provider build`.
+   `fmt`, `dump`, `pack`, `publish`, `new`, `install`.
    The fastest way to poke at the language; not the way anyone ships.
 
 Both lanes build the same engine, and the crates are not published to
@@ -45,8 +45,7 @@ lane uses (`wat = "=1.240.0"`, `wasmparser = "=0.240.0"`,
 `wasm-encoder = "=0.240.0"` in `Cargo.lock`). There is **no
 `wasm-tools` CLI** dependency: WAT assembly, validation and the runtime
 artifact transform use the pinned crates, and the exact flags live in
-`scripts/wasm-flags.env`. The old preview1 `wasm32-wasip1` target is not
-a provider target.
+`scripts/wasm-flags.env`. Preview1 is not a provider target.
 
 ### Depend on the crates
 
@@ -171,12 +170,21 @@ cargo build --release -p rut-cli
 export PATH="$PWD/target/release:$PATH"
 ```
 
-Provider packages need their committed artifacts to exist; in a
-checkout the gate is:
-
-```sh
-cargo run -p rut-cli -- provider build --check --workspace
-```
+Provider packages carry their committed artifacts in the tree; they are
+rebuilt with plain cargo using the pinned `1.100.0` toolchain, the flags
+in `scripts/wasm-flags.env`, and the recipes in [building provider
+artifacts with cargo](../reference/providers.md#building-provider-artifacts-with-cargo):
+`RUT_PROVIDER_WASIP3_RUSTFLAGS cargo build --release --locked --target
+wasm32-wasip3` for `wasi` components, `RUT_PROVIDER_RUSTFLAGS cargo
+build --release --locked --target wasm32-unknown-unknown` for `web-wasm`
+core modules, and the host-triple cdylib recipe for `native`. The release
+workflow `.github/workflows/publish-package.yml` performs these direct
+cargo builds for the released package, copies each artifact to its
+declared `host/<channel>/…` path, verifies native artifacts in the pinned
+container from `scripts/provider-builder.env`, and asserts `git diff
+--exit-code -- "$pkg/host" provider.lock.json` before publishing. The
+fixture lane's direct-cargo check is
+`scripts/build-fixture-providers.sh --check`. Commit any rebuilt bytes.
 
 All three lanes end in the same `rut` binary — call it by path or put
 it on your `PATH` (the pages here use the bare name). `rut --help`
@@ -198,8 +206,7 @@ Commands:
   publish  publish one package version to the registries (reads RUT_OIDC_TOKEN)
   fmt      the source formatter — canonical house layout, rewrite in place
   pack     pack a package directory into a deterministic source zip (`<dir>.zip`)
-  provider build/check package-local provider artifacts (wasi/native/web-wasm)
-  dump     the AST + WASM readbacks for one file
+  dump     the AST + IR readbacks for one file
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -255,7 +262,9 @@ versions, verifies metadata digests, and pins the source zips in
 `hello/rut.lock`. `rut run` and `rut pack` never download: every url
 and registry dep must already sit in the global dep store
 (`$RUT_HOME/deps`, `~/.rut` by default), and `rut install --locked`
-re-verifies the lock without writing. From a checkout,
+re-verifies the lock without writing or fetching an unpinned URL
+(an unreadable or malformed lock refuses loudly naming the lock path).
+From a checkout,
 `crates/rut-cli/template/` carries the scaffold `rut new hello` writes:
 the five repo packages as per-package registry `version` rows
 (`0.2.0`, version-lockstep with the workspace), a canonical placeholder

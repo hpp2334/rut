@@ -4,6 +4,28 @@
 //! face maps the enum's class to an exit code through [`Failure`]. What
 //! must be reported while work is running travels as [`Event`]s through
 //! the caller's [`Sink`]. `deps` answers `Result`/`String`.
+//!
+//! # Exit-code law
+//!
+//! Exactly two failure classes map once (`FailureKind` → `cmd::exit_by`):
+//!
+//! - **Usage → `2`** (usage/input/package refusal): clap usage, unreadable
+//!   or missing path, `run`/`pack`/`install` load or pack refusal,
+//!   manifest error, missing url dep, install drift, `fmt` no-files/read,
+//!   `dump` read (and input/gate), `new` clobber/name, `publish`
+//!   input/token/tag/origin/manifest/pack-bytes refusal.
+//! - **Runtime → `1`** (runtime/answer): compile diagnostics, `run`
+//!   boot/trap/policy/offer errors, `fmt` parse/style/readback/symlink
+//!   refusal and `--check` drift, `fmt` output-write failure, `pack`
+//!   output-write failure, `publish` network/server error, and source
+//!   diagnostic blocks.
+//!
+//! `0` is success. Every domain's `From` impl classifies its variants by
+//! this table; `run` delegates a pack refusal to the same class `pack`
+//! gives it (a manifest/packer refusal is `2` in both, source
+//! diagnostics are `1` in both) and adds no internal `run: pack:` stage
+//! prefix. `rut provider` is not a command: clap refuses it as an
+//! unknown subcommand (`2`).
 
 pub mod deps;
 pub mod dump;
@@ -11,7 +33,6 @@ pub mod fmt;
 pub mod install;
 pub mod new;
 pub mod pack;
-pub mod provider;
 pub mod publish;
 pub mod run;
 

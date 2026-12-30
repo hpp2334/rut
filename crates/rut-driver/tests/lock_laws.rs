@@ -241,14 +241,12 @@ fn jsonc_comments_and_trailing_commas_parse() {
 }
 
 #[test]
-fn syntax_errors_name_the_original_line() {
+fn syntax_errors_name_the_original_line_and_column() {
     // the position law: a comment above the mistake does not move
-    // the line serde_json reports
+    // the line or column the located parser reports
     let text = "{\n  // the header\n  \"format\": six,\n}";
     let err = parse_lock(text).unwrap_err();
-    let msg = err.to_string();
-    assert!(msg.starts_with("line 3: "), "{msg}");
-    assert!(msg.contains("expected value"), "{msg}");
+    assert_eq!(err.to_string(), "3:13: expected value");
 }
 
 // ---- the renderer ----

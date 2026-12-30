@@ -368,6 +368,29 @@ fn run_main_i32(g: &common::GraphOutput) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
+/// Run a compiled program's `main` and answer its `f64`.
+fn run_main_f64(g: &common::GraphOutput) -> f64 {
+    let flat = g.program.clone().expect("linked program");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(2_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    vm.call::<_, f64>("main", ()).expect("run")
+}
+
+/// The one module-const crossing diagnostic, name filled in.
+fn const_crossing_msg(name: &str) -> String {
+    format!(
+        "`{name}` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function"
+    )
+}
+
 /// The root that declares `a`, `b`, and (for two hops) `c`, then the
 /// consumer.
 fn own_root(consumer: &str) -> String {
@@ -811,9 +834,10 @@ fn a_re_exported_name_binds_across_packages() {
 
 #[test]
 fn a_re_exported_module_const_stays_refused() {
-    // the ONE kind step 1 refuses: a module `const` is not an export
-    // const, so the re-exporter's own `pub use` binds nothing and the
-    // use line names the kind honestly.
+    // only an `f64` float module const crosses a package boundary; a
+    // non-f64 const is package-local, so the re-exporter's `export { …
+    // } from` refuses at the re-export edge with the one const-crossing
+    // diagnostic.
     let g = cross_chain_graph(
         "export const MAX: i32 = 7;\n",
         "export { MAX } from \"utilx\";\n",
@@ -821,12 +845,83 @@ fn a_re_exported_module_const_stays_refused() {
         "import { MAX } from \"midx\";\noffer function main() -> i32 { return MAX; }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert!(
-        g.diags[0].msg.contains("`MAX` is a module const")
-            && g.diags[0].msg.contains("does not cross packages"),
-        "got: {}",
-        g.diags[0].msg
+    assert_eq!(g.diags[0].msg, const_crossing_msg("MAX"));
+    assert_eq!(g.diags[0].file, "midx", "refused at the re-export edge");
+}
+
+/// `app` over a single `utilx` dep: a direct/namespace const consumer.
+fn const_utilx_graph(utilx: &str, app: &str) -> common::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_driver::Pkg::builder("utilx", utilx).build())
+                .pkg(
+                    rut_driver::Pkg::builder("app", app)
+                        .manifest(rut_driver::Manifest::lib("app", &["utilx"]))
+                        .build(),
+                )
+                .root("app")
+                .build(),
+        )
+        .build()
+        .compile()
+    {
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
+            program: None,
+        },
+    }
+}
+
+#[test]
+fn an_f64_float_module_const_crosses_every_edge() {
+    let utilx = "export const RATE: f64 = 2.5;\n";
+    // direct import
+    let g = const_utilx_graph(
+        utilx,
+        "import { RATE } from \"utilx\";\noffer function main() -> f64 { return RATE; }\n",
     );
+    assert!(g.diags.is_empty(), "direct import: {:?}", msgs(&g));
+    assert_eq!(run_main_f64(&g), 2.5);
+    // a re-export chain through `midx`
+    let g = cross_chain_graph(
+        utilx,
+        "export { RATE } from \"utilx\";\n",
+        &[],
+        "import { RATE } from \"midx\";\noffer function main() -> f64 { return RATE; }\n",
+    );
+    assert!(g.diags.is_empty(), "re-export chain: {:?}", msgs(&g));
+    assert_eq!(run_main_f64(&g), 2.5);
+    // namespace path through the dep
+    let g = const_utilx_graph(
+        utilx,
+        "import * as utilx from \"utilx\";\noffer function main() -> f64 { return utilx::RATE; }\n",
+    );
+    assert!(g.diags.is_empty(), "namespace path: {:?}", msgs(&g));
+    assert_eq!(run_main_f64(&g), 2.5);
+}
+
+#[test]
+fn a_non_f64_module_const_refuses_with_the_one_message() {
+    // direct import
+    let g = const_utilx_graph(
+        "export const MAX: i32 = 7;\n",
+        "import { MAX } from \"utilx\";\noffer function main() -> i32 { return MAX; }\n",
+    );
+    assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
+    assert_eq!(g.diags[0].msg, const_crossing_msg("MAX"));
+
+    // re-export edge
+    let g = cross_chain_graph(
+        "export const MAX: i32 = 7;\n",
+        "export { MAX } from \"utilx\";\n",
+        &[],
+        "import { MAX } from \"midx\";\noffer function main() -> i32 { return MAX; }\n",
+    );
+    assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
+    assert_eq!(g.diags[0].msg, const_crossing_msg("MAX"));
+    assert_eq!(g.diags[0].file, "midx", "refused at the re-export edge");
 }
 
 #[test]

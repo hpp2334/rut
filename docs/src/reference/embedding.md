@@ -181,10 +181,15 @@ let answer: i32 = engine.call_offer("ping_offer", (41,))?;
 - The boot join is loud and before guest execution: a missing
   registration names package `Spec`/row count; a registration with no
   rust declaration, a duplicate, or a package-name/wrapper mismatch
-  refuses; provider rows must match compiled demands one-for-one by
+  refuses; a wrong-Spec registration for a package that declares
+  `kind: "rust"` names the declared Spec(s) and says the registration
+  Spec does not match (injection refused is reserved for undeclared
+  names/Specs), and a provider name at another package's Spec names both
+  packages. Provider rows must match compiled demands one-for-one by
   `(module_path, leaf, row_hash, type_params, params, ret, is_async)`,
-  with missing/extra/duplicate/mismatched rows refused. No fallback to
-  `wasi`/`native` exists.
+  with every missing/extra row reported by locator/hash (never a
+  count-only error) and mismatches naming the locator and both row
+  hashes. No fallback to `wasi`/`native` exists.
 - Mixed `rust` + `web-wasm` package: the same `EngineInput` carries both
   the rust declaration and the web-wasm artifact record. Native wasmtime
   binds the Rust provider; the browser does not load Rust, ignores the
@@ -225,7 +230,7 @@ program value:
 
 | lane | what it does |
 |---|---|
-| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle`. |
+| `rut_native::dir_pkgs(dir)` | the closure: one package graph (`[deps]` recursion; path cycles refuse with `path dependency cycle: ...`, plain-path name conflicts refuse with `package name conflict: ...`, content-addressed identity dirs and url/registry rows coexist by identity, name-mismatch is an error), lock pins vouched at the depot door (absent is empty; unreadable/malformed refuses; lock `pkg` equals the manifest dep key), url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle`. |
 | `rut_driver::Packer::builder(&fs, &depot).build().pack(dir)` | the packer: walks the closure and answers `Packed` (source-zip bytes). `Bundle::parse(packed.bytes())` is the same program. |
 
 **The program value** — `rut_driver::Bundle` — has two origins: the
@@ -257,7 +262,7 @@ engine's own and refused otherwise.
 ### Hand mounts carry a manifest
 
 A hand-offered world is lawed by the same declaration table as a walked
-one — nameability is declaration-scoped, so a consumer may `use`
+one — nameability is declaration-scoped, so a consumer may `import`
 exactly the heads ITS manifest names:
 
 - **Real manifests** — parse the embedded jsonc and stamp it:
@@ -307,8 +312,8 @@ let program = rut_driver::Bundle::parse(&bytes)?;
 ```
 
 The zip stages as source pkgs — every package (root and embedded deps)
-is source, first-mount-wins, and the root's package name claims the
-default entrypoint. Wasm hosts `include_bytes!` a zip their build script
+is source, identical identities dedup by content identity and the root's
+package name claims the default entrypoint. Wasm hosts `include_bytes!` a zip their build script
 embedded through `rut_native::embed_zip`, and parse through
 `Bundle::parse`. The layout, placement grammar, provider artifact rules,
 and identity law are [source packages and the source
@@ -330,7 +335,7 @@ zip](source-zip.md).
 
 | API | Meaning |
 |---|---|
-| `Session::builder()` | the compose lane: `.bundle(program)` consumes the program into the run (first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.build()`, `.compile()` |
+| `Session::builder()` | the compose lane: `.bundle(program)` consumes the frozen program into the run (mounts in order, duplicate row keys dedup; the last rooted bundle claims the entrypoint), `.build()`, `.compile()` |
 | `Compiled` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `rust_provider_targets() -> &[RustProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
 | `Diag { file, start, end, kind, msg }` | the public package-keyed diagnostic record |
 | `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | external provider policy authoring data for one declared artifact target (`wasi`/`native`/`web-wasm`); no rust row |
@@ -490,10 +495,15 @@ uncapped fuel/heap with a 1_000_000 cancel allowance. Browser
   host trap (`ProviderProtocol`/`ProviderResetRequired`), never silent
   retries.
 - Native provider crates catch unwinding panics at the ABI boundary and
-  map them to FAILED results or negative statuses. The Rust host boundary
-  likewise catches panics in a Rust row handler, async future
-  construction, or `RustFuture::poll` and maps them to `TrapKind::Panic`;
-  a panic in cancel/reset/drop is a loud reset failure.
+  map them to FAILED results or negative statuses. Wasm32 provider
+  instances install the SDK's silent recording panic hook so a row panic
+  never prints default panic text or a backtrace. On the component lane a
+  row trap is a contained FAILED/Panic outcome and the adapter recreates
+  the poisoned component Store before the next command or reset, so reset
+  succeeds after a trapped row. The Rust host boundary likewise catches
+  panics in a Rust row handler, async future construction, or
+  `RustFuture::poll` and maps them to `TrapKind::Panic`; a panic in
+  cancel/reset/drop is a loud reset failure.
 
 | `TrapKind` | raised by |
 |---|---|

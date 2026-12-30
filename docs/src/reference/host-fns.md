@@ -25,7 +25,17 @@ export host function emit(bus: opaque, topic: str, payload: str) -> nil;
 ```
 
 Any file of any package may declare `host function` / `host async
-function` rows. A row under a sub-module sits in that module's file; the
+function` rows. `host` is a true reserved keyword everywhere in rut
+source: it cannot name a declaration, field, parameter, member, or
+label; only the `host function` / `host async function` linkage heads
+use it (the manifest key `host` is JSON data, not a source identifier).
+A host row is a package-internal demand with the ordinary item
+visibility dial (`export`/`export(pkg)`/unannotated file-private):
+every declared row lays its demand, and a provider implementation
+requires no `public`. An unannotated row is callable only in its
+declaring file; `export(pkg)` shares it across the package; `export`
+also adds it to the package's rut-facing cross-package export surface. A
+row under a sub-module sits in that module's file; the
 compiler's identity for the row is the structured **`HostKey { spec:
 Spec, module: ModuleId, name: Box<str> }`**, and the compiled demand
 row carries the exact `Spec` + `module_path` (the file's path under
@@ -38,7 +48,11 @@ Consumers reach such a package the ordinary ways:
 
 - declared in the manifest's `deps`
   ([project structure](project-structure.md), [dependency kinds](dependency-kinds.md));
-  resolution is recursive, **first mount wins**;
+  resolution walks the one package graph recursively: a path cycle
+  refuses (`path dependency cycle: ...`), a plain-path dep key claimed by
+  another directory refuses (`package name conflict: ...`), content-
+  addressed identity dirs (`<name>@<fp16>`) and url/registry rows coexist
+  by identity;
 - offered programmatically through `Bundle::builder()` / `Pkg::builder`
   ([embedding](embedding.md)).
 
@@ -88,13 +102,15 @@ duplicates are refused. A `rust` row may coexist with `web-wasm` rows
 refuses), no provider bytes to the packer or `Spec` provider-file set,
 and no entry to `provider.lock.json`. Its manifest bytes still ride the
 package manifest, so changing the rust row changes `Spec`/the source-zip
-digest. `rut provider build`/`--check` skip rust rows: a rust-only
-manifest is a clean no-op, and a mixed rust + `web-wasm` manifest builds
-and checks only the web-wasm row.
+digest. It has nothing to build or check: external `wasi`/`web-wasm`/
+`native` artifacts are committed files rebuilt with the plain cargo
+recipe in [building provider artifacts with
+cargo](providers.md#building-provider-artifacts-with-cargo), and the
+`rut` CLI has no artifact-build/check command.
 
 The full manifest grammar, channel paths, capability catalog v2, identity,
 the two artifact shapes (core ABI v1 + the `rut:provider@1.0.0` component
-WIT contract), build lane, and policy live on the
+WIT contract), plain-cargo artifact build recipe, and policy live on the
 [providers](providers.md) page. In short: `rut-abi::provider` and
 `crates/rut-abi/wit/rut-provider.wit` are the one wire/ABI home,
 `rut-provider` is the authoring SDK for **external** artifact rows
@@ -111,11 +127,14 @@ door.
 
 The rows compile in the owning package's own compile: `host::lay` records
 each row's `HostRowRecord` (its `HostKey`, keyed signature and
-declaration). An `export` row joins the package's exports (a narrower row
-stays intra-package, still declared, its host row still present for the
-package's own calls). A consumer's compile type-checks calls against the
-declared signatures; the providers bind at boot against the compiled
-demands for the exact `Spec`. The package packs into a source zip with
+declaration). A host row is a package-internal demand with the item
+visibility dial (`export`/`export(pkg)`/unannotated file-private); no
+`public` is required for its provider implementation. An unannotated
+row is callable only in its declaring file, `export(pkg)` shares it
+across the package, and `export` adds it to the package's
+cross-package export surface. A
+consumer's compile type-checks calls against the declared signatures; the
+providers bind at boot against the compiled demands for the exact `Spec`. The package packs into a source zip with
 its declared provider artifacts at the exact channel paths; a `rust`
 declaration rides only as manifest bytes
 ([source packages and the source zip](source-zip.md)).
@@ -167,15 +186,27 @@ Rules:
   shape and descriptor shape structurally; no host signature names an
   anonymous type by a runtime id.
 - **Generic host rows** — a `host function` / `host async function` may
-  declare type parameters. Each type parameter crosses as one prepended
-  `u32` type-id operand ahead of the value arguments (`RowSpec.type_params`
-  counts them; `params` begins with one `Shape::elem(TY_U32)` leaf per
-  type parameter in the wire shape and hash; the SDK's `sync_row!(...,
-  type_params = n, name: (u32, …) -> T)` spells the concrete handler
-  signature). A type parameter in the value-signature leaf position is
-  not a crossing type and refuses at its span. A generic host row used
-  as a first-class function value refuses. An async host row's answer
-  is one crossing shape, never a tuple.
+  declare type parameters. Every host row is a single-body leaf row
+  regardless of generics: one `BodyKey::Node { node, type_args: [] }`
+  with `type_params = generics.len()`, and `Linkage::Host` classification
+  beats genericity in named-import and namespace binding, so generic host
+  rows live in `foreign_fns`/`tree.fns` (never `ForeignGenericFn`). Each
+  type parameter crosses as one prepended `u32` type-id operand ahead of
+  the value arguments (`RowSpec.type_params` counts them; `params` begins
+  with one `Shape::elem(TY_U32)` leaf per type parameter in the wire shape
+  and hash; the SDK's `sync_row!(..., type_params = n, name: (u32, …) ->
+  T)` spells the concrete handler signature). Cross-package generic sync
+  and async host calls (named and namespace) compile, emit one demand
+  with leading `u32` shapes, and boot-bind. A type parameter in the
+  value-signature leaf position is not a crossing type and refuses at its
+  span. A generic host row used as a first-class function value refuses.
+  An async host row's answer is one crossing shape, never a tuple. No
+  user diagnostic carries an internal unspanned linker body tag; an
+  unresolved linker body carries the reserving call's source span naming
+  the target package/declaration.
+- **`host` is reserved** — the keyword cannot name a declaration, field,
+  parameter, member, or label; it appears only in the `host function` /
+  `host async function` linkage head.
 - **No consts on a host row** — a host row is a function row; constants
   live beside it as ordinary module consts. The manifest's old `consts`
   table is retired: the key refuses loudly.
@@ -207,7 +238,7 @@ Rules:
 
 builtin's exported names — the intrinsics and the structs — are
 **import-gated**: they resolve only through `import { .. } from "builtin"`,
-the way a package's names do. Using one without the use line is a
+the way a package's names do. Using one without the import line is a
 resolution miss that names the fix, never a bare "unknown name":
 
 ```text
@@ -227,7 +258,7 @@ A provider row's Rust handler type **is** the rut row's wire shape. The
 provider author declares rows with the SDK (`rut-provider`):
 
 ```rust
-use rut_provider::{provider, sync_row, async_row, opaque, Ret, RowOutcome};
+use rut_provider::{provider, sync_row, async_row, opaque, RowOutcome};
 
 provider!(package = "server", rows = [
     sync_row!(module = "index.rut", subscribe: (opaque, str, str) -> ()),
@@ -249,8 +280,13 @@ closures supplied by the embedding binary (next section).
 
 - The handler parameter/return types are concrete Rust wire types
   (`i8..i64`, `u8..u64`, `f32`, `f64`, `bool`, `String`/`&str`, `Vec<u8>`,
-  `Opaque`, `Option<T>`, tuples of 1..=8) — an unsupported type is a
-  compile error at the macro site.
+  `Opaque`, `Option<T>`, tuples of 1..=8) — a row declaration spells them
+  with one shared type grammar: primitives, `str`, `bytes`, `opaque`,
+  `()`, tuples of 1–8, and `?T`/`Option<T>` in either parameter or return
+  position (both normalize to Rust `Option<T>` and `Shape::opt`). Nested
+  options and unsupported types are clear `compile_error!`s at the macro
+  site. `sync_row!` and `async_row!` accept exact handler arity 0–8 on
+  native, `web-wasm`, and `wasm32-wasip3`.
 - A sync row returns `RowOutcome<T>`: `Ok(v)`, `Failed(Trap)`, or
   `Cancelled`. On the core lanes (native/`web-wasm`) an async row
   returns `AsyncPoll<T>`: `Ready(outcome)`, `Pending`, `PendingUnwakeable`,
@@ -261,6 +297,18 @@ closures supplied by the embedding binary (next section).
   the SDK awaits inside the component's `call-async`. A `Failed(Trap)`
   becomes a FAILED outcome/result block whose `TrapPacket` the guest
   receives on the fault channel.
+- `on_opaque_drop(fn(u32))` registers opaque-drop hooks beside
+  `on_reset(fn())`: each hook fires exactly once when an opaque handle's
+  last reference drops (unknown or 0 ids call nothing), and reset invokes
+  the hooks for every still-live id before clearing the handle set.
+- A provider row panic is a contained row failure: wasm32 builds install
+  the SDK's silent recording panic hook once per provider instance, native
+  builds leave the host panic hook untouched and catch unwinding at the
+  boundary, and the row answers FAILED with `TrapKind::Panic` — no default
+  panic text or backtrace reaches stderr, and reset never fails because a
+  row panicked. On the component lane a trapped/poisoned Store is
+  recreated before the next command or reset, so reset succeeds and a
+  fresh session serves the next call.
 - Every provider instance runs **outside** the guest Store; a row body
   receives no engine/guest handle and can never re-enter the guest.
 
@@ -382,24 +430,28 @@ let engine = rut_wasmtime::Engine::builder(input)
 - The boot join runs before any guest code: every manifest rust
   declaration must receive exactly one registration for its exact `Spec`
   hash. Missing registration fails naming the package `Spec`/row count;
-  registering for a package with no rust declaration (injection), a
-  duplicate registration, or a registration whose package name differs
-  fails loudly. If multiple loaded specs share a package name, bare
-  `rust_provider(..)` is ambiguous and names the candidate hashes — use
-  `rust_provider_for`.
+  duplicate registration fails; if multiple loaded specs share a package
+  name, bare `rust_provider(..)` is ambiguous and names the candidate
+  hashes — use `rust_provider_for`. Explicit-Spec errors distinguish a
+  wrong Spec from injection: a package that declares `kind: "rust"` at
+  another Spec is told the declared Spec(s) and that the registration Spec
+  does not match (register with the declared Spec); a provider name
+  registered at another package's Spec names both packages; `"injection
+  refused"` is reserved for names/Specs with no declaration.
 - Provider rows match the package's compiled `HostDemandRow`s one-for-one
   by `(module_path, leaf, row_hash)` and exact `type_params`/params/ret/
-  `is_async` shapes; missing, extra, duplicate, or mismatched rows fail
-  boot naming package `Spec`, locator, and shape/hash, with no partial
-  bind. A rust declaration with zero demands is valid and requires a
-  zero-row provider.
+  `is_async` shapes. Missing or extra rows always report the full row set
+  — package `Spec`, kind/target, locator (`module_path/leaf` on the demand
+  side), `row_hash`, `type_params`, and `is_async` — never a count-only
+  message; shape/async mismatches name the locator and both row hashes.
+  No partial bind exists. A rust declaration with zero demands is valid
+  and requires a zero-row provider.
 - There is no fallback to `wasi`/`native` when registration is missing.
   `rut run` has no Rust provider registration door, so running a package
   whose demands are rust-declared fails boot with the missing-registration
   error naming the package, `Spec`, and row count — run it from a Rust
   embedder registering `rust_provider`/`rust_provider_for`. Packing,
-  publishing, installing, and provider build still work because `rust` is
-  declaration-only.
+  publishing, and installing work because `rust` is declaration-only.
 - The browser never loads Rust providers and exposes no registration API:
   rust declarations are validated and ignored by browser selection. A
   rust + `web-wasm` package uses the Rust provider on native wasmtime and
@@ -450,7 +502,8 @@ artifacts and the host policy **bind**. The loader checks each exact
    descriptor). On the browser, rust declarations are validated and
    ignored, and no registration API exists.
 4. Any mismatch fails boot loudly naming package `Spec`, target, kind,
-   and row — **before** any provider row body runs. A host demand with no
+   and every affected row (locator/hash/type_params/is_async; never a
+   count-only row error) — **before** any provider row body runs. A host demand with no
    matching selected provider (including a denied capability, a missing
    native allowlist entry, a missing rust registration, or a browser
    package with only a rust declaration) is a boot failure. Unselected

@@ -1,6 +1,6 @@
-//! Scalar and array literals: `load_lit`'s bidirectional
-//! inference (`numeric_hint`'s nullable peel), the array
-//! literal, and the `[v; n]` repeat fill.
+//! Scalar and array literals: the one typed-literal door
+//! (`resolve_literal`'s target inference, sign folding and checks),
+//! the array literal, and the `[v; n]` repeat fill.
 
 use super::*;
 use crate::pkg::state::TypeComposing;
@@ -25,6 +25,34 @@ fn is_zero_fill(ast: &rut_ast::Ast, e: ExprRef) -> bool {
     }
 }
 
+/// The inclusive signed range of an integer primitive.
+fn int_range(p: PrimTy) -> (i128, i128) {
+    match p {
+        PrimTy::U8 => (0, u8::MAX as i128),
+        PrimTy::U16 => (0, u16::MAX as i128),
+        PrimTy::U32 => (0, u32::MAX as i128),
+        PrimTy::U64 => (0, u64::MAX as i128),
+        PrimTy::I8 => (i8::MIN as i128, i8::MAX as i128),
+        PrimTy::I16 => (i16::MIN as i128, i16::MAX as i128),
+        PrimTy::I32 => (i32::MIN as i128, i32::MAX as i128),
+        PrimTy::I64 => (i64::MIN as i128, i64::MAX as i128),
+        _ => (i64::MIN as i128, i64::MAX as i128),
+    }
+}
+
+/// The smallest honest integer suffix for an unsuffixed value with no
+/// numeric target: `i64` when it fits, else `u64` for a non-negative
+/// value; a negative value below `i64::MIN` fits no suffix.
+fn honest_int_suffix(v: i128) -> Option<&'static str> {
+    if (i64::MIN as i128..=i64::MAX as i128).contains(&v) {
+        Some("i64")
+    } else if v >= 0 && v <= u64::MAX as i128 {
+        Some("u64")
+    } else {
+        None
+    }
+}
+
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_lit_expr(
         &mut self,
@@ -33,7 +61,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let m = self.recorder.mark();
-        let ty = match self.load_lit(lit.clone(), expected, sp) {
+        let (ty, lit_val) = match self.resolve_literal(lit, false, expected, sp) {
             Ok(v) => v,
             Err(e) => {
                 self.recorder.abort(m);
@@ -41,14 +69,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
         let key = self.compile.types.key_of(ty);
-        self.recorder.node(
-            crate::typed::Kind::Lit {
-                lit: crate::typed::LitVal::from(lit),
-            },
-            key,
-            m,
-            sp,
-        );
+        self.recorder
+            .node(crate::typed::Kind::Lit { lit: lit_val }, key, m, sp);
         Ok(ty)
     }
 
@@ -205,127 +227,160 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    pub(crate) fn load_lit(
+    /// The one typed-literal door: resolve the target type (suffix
+    /// wins, then `numeric_hint`, then the default), fold a leading
+    /// sign into the value, apply the unsuffixed ceilings and the
+    /// integer target's range, and answer target-shaped bits.
+    pub(crate) fn resolve_literal(
         &mut self,
         lit: Lit,
+        negated: bool,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
-    ) -> TcResult<TypeId> {
+    ) -> TcResult<(TypeId, crate::typed::LitVal)> {
+        use crate::typed::LitVal;
+        if negated && !matches!(lit, Lit::Int(..) | Lit::Float(..)) {
+            self.compile.build.err(sp, "negation needs a number");
+            return Err(());
+        }
         match lit {
             Lit::Int(v, sfx) => {
+                let signed = if negated { -(v as i128) } else { v as i128 };
+                let hint_ty = self.numeric_hint(expected);
+                let expected_prim =
+                    match hint_ty.map(|e| self.compile.types.table().kind(e).clone()) {
+                        Some(TyKind::Prim(p)) => Some(p),
+                        _ => None,
+                    };
                 let ty = match sfx {
                     Some(s) => int_suffix_ty(s),
                     None => {
-                        // an unsuffixed literal defaults to
-                        // `i32` and adapts bidirectionally — but only while
-                        // it FITS that default. Past it the literal must
-                        // declare itself: `Vec<u64>.from([..])` no longer
-                        // silently absorbs a 20-digit literal, so a dropped
-                        // or doubled digit can't masquerade as a value.
-                        let over_default = v > i32::MAX as u64;
-                        if over_default {
-                            let hint = match expected
-                                .map(|e| self.compile.types.table().kind(e).clone())
-                            {
-                                Some(TyKind::Prim(p)) if p.is_float() => {
-                                    format!(" — in a float position write `{v}.0`")
+                        let outside_i32 = signed < i32::MIN as i128 || signed > i32::MAX as i128;
+                        match expected_prim {
+                            // The annotated target owns the literal's range
+                            // and its suffix hint: a value that does not fit
+                            // names that target; a value that fits but is
+                            // past the `i32` default hints the target's own
+                            // spelling.
+                            Some(p) if p.is_int() => {
+                                let (min, max) = int_range(p);
+                                if signed < min || signed > max {
+                                    self.compile.build.err(
+                                        sp,
+                                        format!(
+                                            "integer literal {signed} does not fit `{}`",
+                                            p.name()
+                                        ),
+                                    );
+                                    return Err(());
                                 }
-                                _ => String::new(),
-                            };
-                            self.compile.build.err(sp, format!(
-                                "integer literal {v} exceeds the `i32` default — add an explicit suffix like `u64`{hint}"
-                            ));
-                        }
-                        match self.numeric_hint(expected) {
-                            // bidirectional inference: an int
-                            // literal adapts to the expected numeric type — int
-                            // widths AND float positions (`x: f32 = 1`)
-                            Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Prim(p) if p.is_int()) => {
-                                e
+                                if outside_i32 {
+                                    self.compile.build.err(sp, format!(
+                                        "integer literal {signed} exceeds the `i32` default — add an explicit suffix like `{}`",
+                                        p.name()
+                                    ));
+                                    return Err(());
+                                }
+                                hint_ty.expect("an int expected hint has a type")
                             }
-                            Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Prim(p) if p.is_float()) =>
-                            {
-                                return Ok(e);
+                            // An integer literal in a float position suggests
+                            // the float form, never an integer suffix.
+                            Some(p) if p.is_float() => {
+                                if outside_i32 {
+                                    self.compile.build.err(sp, format!(
+                                        "integer literal {signed} exceeds the `i32` default — in a float position write `{signed}.0`"
+                                    ));
+                                    return Err(());
+                                }
+                                hint_ty.expect("a float expected hint has a type")
                             }
-                            // past the default without a suffix there is no
-                            // honest type left — `u64` is the smallest width
-                            // that holds the value and keeps codegen going
-                            // for the remaining diagnostics
-                            _ if over_default => TY_U64,
-                            _ => TY_I32,
+                            // No numeric target: default `i32`, and past it
+                            // name the smallest suffix that actually holds the
+                            // value.
+                            _ => {
+                                if outside_i32 {
+                                    let hint = match honest_int_suffix(signed) {
+                                        Some(suffix) => {
+                                            format!(" — add an explicit suffix like `{suffix}`")
+                                        }
+                                        None => " — no integer suffix fits it".to_string(),
+                                    };
+                                    self.compile.build.err(
+                                        sp,
+                                        format!(
+                                            "integer literal {signed} exceeds the `i32` default{hint}"
+                                        ),
+                                    );
+                                    return Err(());
+                                }
+                                TY_I32
+                            }
                         }
                     }
                 };
-                // range check
-                if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
-                    let (min, max): (i128, i128) = match p {
-                        PrimTy::U8 => (0, u8::MAX as i128),
-                        PrimTy::U16 => (0, u16::MAX as i128),
-                        PrimTy::U32 => (0, u32::MAX as i128),
-                        PrimTy::U64 => (0, u64::MAX as i128),
-                        PrimTy::I8 => (i8::MIN as i128, i8::MAX as i128),
-                        PrimTy::I16 => (i16::MIN as i128, i16::MAX as i128),
-                        PrimTy::I32 => (i32::MIN as i128, i32::MAX as i128),
-                        PrimTy::I64 => (i64::MIN as i128, i64::MAX as i128),
-                        _ => (i64::MIN as i128, i64::MAX as i128),
-                    };
-                    if (v as i128) < min || (v as i128) > max {
-                        self.compile.build.err(
-                            sp,
-                            format!("integer literal {v} does not fit `{}`", self.ty_name(ty)),
-                        );
-                    }
+                let TyKind::Prim(p) = self.compile.types.table().kind(ty).clone() else {
+                    return Ok((ty, LitVal::Int(signed as i64 as u64, sfx)));
+                };
+                if p.is_float() {
+                    return Ok((ty, LitVal::Float((signed as f64).to_bits(), None)));
                 }
-                Ok(ty)
+                let (min, max) = int_range(p);
+                if signed < min || signed > max {
+                    self.compile.build.err(
+                        sp,
+                        format!(
+                            "integer literal {signed} does not fit `{}`",
+                            self.ty_name(ty)
+                        ),
+                    );
+                    return Err(());
+                }
+                Ok((ty, LitVal::Int(signed as i64 as u64, sfx)))
             }
-            Lit::Float(bits, sfx) => {
-                // the same law as the ints above, for the `f32` default: an
+            Lit::Float(raw_bits, sfx) => {
+                let val = f64::from_bits(raw_bits);
+                let val = if negated { -val } else { val };
+                // The same law as the ints above, for the `f32` default: an
                 // unsuffixed literal whose magnitude only exists in f64
                 // must say so (precision is not the trigger — range is)
-                if sfx.is_none() {
-                    let x = f64::from_bits(bits);
-                    if !x.is_finite() || x.abs() > f32::MAX as f64 {
-                        self.compile.build.err(sp, format!(
-                            "float literal {:e} exceeds the `f32` default — add an explicit `f64` suffix",
-                            x
-                        ));
-                    }
+                if sfx.is_none() && (!val.is_finite() || val.abs() > f32::MAX as f64) {
+                    self.compile.build.err(sp, format!(
+                        "float literal {:e} exceeds the `f32` default — add an explicit `f64` suffix",
+                        val
+                    ));
+                    return Err(());
                 }
                 let ty = match sfx {
                     Some(s) => float_suffix_ty(s),
                     None => match self.numeric_hint(expected) {
-                        Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Prim(p) if p.is_float()) => {
+                        Some(e)
+                            if matches!(
+                                self.compile.types.table().kind(e),
+                                TyKind::Prim(p) if p.is_float()
+                            ) =>
+                        {
                             e
                         }
                         _ => TY_F32,
                     },
                 };
-                // The lexer stores literals as f64 bits. Narrow that payload
-                // to the register's width so an `f32` literal actually carries
-                // f32 precision in its slot — arithmetic and `str()` re-narrow,
-                // but float comparisons read the slot back as f64.
-                let bits = if ty == TY_F32 {
-                    (f64::from_bits(bits) as f32 as f64).to_bits()
-                } else {
-                    bits
-                };
-                let _ = bits;
-                Ok(ty)
+                Ok((ty, LitVal::Float(val.to_bits(), sfx)))
             }
-            Lit::Str(_) | Lit::RawStr(_) => Ok(TY_STR),
-            Lit::Bool(_) => Ok(TY_BOOL),
+            // `nil`: typed by the expected position — `let p: *T = nil`,
+            // `p == nil` — and otherwise the `nil` type's own value. The
+            // null slot IS zero bits (Slot::null).
             Lit::Nil => {
-                // `nil`: typed by the expected position —
-                // `let p: *T = nil`, `p == nil` — and otherwise the `nil`
-                // type's own value. The null slot IS zero bits (Slot::null).
                 let ty = match expected {
                     Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Opt { .. }) => {
                         e
                     }
                     _ => TY_NIL,
                 };
-                Ok(ty)
+                Ok((ty, LitVal::Nil))
             }
+            Lit::Str(s) => Ok((TY_STR, LitVal::Str(s.into()))),
+            Lit::RawStr(s) => Ok((TY_STR, LitVal::RawStr(s.into()))),
+            Lit::Bool(b) => Ok((TY_BOOL, LitVal::Bool(b))),
         }
     }
 }

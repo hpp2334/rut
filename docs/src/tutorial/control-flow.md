@@ -37,7 +37,8 @@ hits=12 first=false warm=false hot=true
 ```
 
 The condition must be a `bool` — there is no truthiness coercion, and
-no parenthesized-assignment footgun.
+no parenthesized-assignment footgun. Any other type diagnoses
+``condition must be `bool` — found `X`; there is no truthiness coercion``.
 
 ### `if` is an expression too
 
@@ -102,9 +103,10 @@ marks[4]=1 marks[5]=0 stopped at m=14
 ```
 
 **`for..of`** iterates a sequence: `[T]` (arrays), `map<K, V>`
-(yielding the entry pair), `str` (yielding one-codepoint `str`s),
-`bytes` (yielding `u8`s). Anything else refuses — a user type drives
-its own walk through its members (see
+(yielding the entry pair in unordered hash-table order, as a snapshot
+taken at loop start), `str` (yielding one-codepoint `str`s), `bytes`
+(yielding `u8`s). Anything else refuses — a user type drives its own
+walk through its members (see
 [interfaces](../reference/interfaces.md)):
 
 ```rut
@@ -133,8 +135,8 @@ body's reassignment of it).
 
 **Indexed `for`** is the C shape. The header is a normal binding too:
 the update clause assigns the counter every iteration, so the header
-spells plain `let` — `const` there refuses at parse (the induction
-variable is reassigned by the loop).
+spells plain `let` — `const` there refuses at parse with
+``a `const` induction variable is reassigned by the loop — spell `let` ``.
 
 ```rut
 import { Logger } from "ink";
@@ -217,9 +219,10 @@ offer function main() {
 ```
 
 The trailing `if` in `fact` is the statement form in tail position —
-its arms produce the body's answer. Tails are not special to function bodies:
-any block's last expression without `;` is that block's value, which is
-exactly how the `if`-as-expression arms above yield theirs.
+its arms produce the body's answer. A tail `when` works the same way.
+Tails are not special to function bodies: any block's last expression
+without `;` is that block's value, which is exactly how the
+`if`-as-expression arms above yield theirs.
 
 ## `when` — the one match
 
@@ -293,17 +296,34 @@ let w =
 ### Patterns
 
 The patterns are: enum members (`Light::Red`), literals (integers,
-floats, `bool`, `str`), comma-separated alternatives, and `else`.
-There are no ranges, no destructuring, and no guards — an `if` inside
-the arm body does that job.
+floats, `bool`, `str`, including negative literals such as `-1` and
+`-1.5`), comma-separated alternatives, and the wildcards `else` / `_`.
+A literal pattern must have the scrutinee's type — a mismatch diagnoses
+`` `when` pattern `P` does not match the scrutinee type `T` ``. `nil` is
+not a pattern — it diagnoses
+`` `nil` is not a pattern — match `when (v != nil)` / `when (v == nil)` ``;
+use the guard idiom below. An unknown enum member diagnoses
+`` `Text` is not a member of ValueKind ``. There are no ranges, no
+destructuring, and no guards — an `if` inside the arm body does that
+job. Patterns are resolved before coverage is checked, so a typo in an
+enum member reports the unknown member instead of the real variant as
+missing.
 
 ### Exhaustiveness is enforced
 
+Enums and `bool` are the only enumerable scrutinee types.
+
 - **Enum scrutinee:** either cover every member or add `else`. A
-  partial `when` over an enum is a compile error — when you add a
-  member later, the compiler finds every `when` you must extend.
-- **Any other scrutinee:** `else` is mandatory (integers and strings
-  cannot be enumerated).
+  partial `when` over an enum diagnoses
+  `` `when` over an enum must be exhaustive — `Member` is not covered and there is no `else` arm ``,
+  naming every uncovered member — when you add a member later, the
+  compiler finds every `when` you must extend.
+- **`bool` scrutinee:** cover both `true` and `false` with no `else`,
+  or add `else`/`_`. A missing literal diagnoses
+  `` `when` over `bool` must cover `true` and `false` — `false` is not covered ``.
+- **Any other scrutinee:** `else`/`_` is mandatory (integers and strings
+  cannot be enumerated); its absence diagnoses
+  `` `when` over `i32` needs an `else` arm — only enums and `bool` are enumerable ``.
 
 ```rut
 import { Logger } from "ink";
@@ -325,7 +345,7 @@ function drive(l: Light) {
 function describe(n: i32) -> str {
     return when (n) {
         0    -> "zero",
-        else -> "not zero",            // non-enum scrutinee: else REQUIRED
+        else -> "not zero",            // integers aren't enumerable: else REQUIRED
     };
 }
 
@@ -343,7 +363,8 @@ zero
 not zero
 ```
 
-`when` over a `bool` reads nicely as a two-arm check:
+`when` over a `bool` reads nicely as a two-arm check — `true` and
+`false` are enumerable, so no `else` is needed:
 
 ```rut
 import { Logger } from "ink";
@@ -354,8 +375,8 @@ offer function main() {
     let log = Logger::new("nullable");
     let p: ?Point = Point { x: 1, y: 2 };
     when (p != nil) {
-        true -> { log.info(f"point {p!.x} {p!.y}"); },
-        else -> { log.info("point: nil"); },
+        true  -> { log.info(f"point {p!.x} {p!.y}"); },
+        false -> { log.info("point: nil"); },
     }
 }
 ```
@@ -364,14 +385,26 @@ offer function main() {
 point 1 2
 ```
 
-Duplicate patterns — and arms made unreachable by an earlier one — are
-compile errors.
+Duplicate patterns diagnose ``duplicate pattern `P` ``. Patterns made
+unreachable by an earlier one (after `else`/`_`, or after earlier arms
+already cover every enum member or both `true` and `false`) diagnose
+``unreachable pattern `P` — an earlier pattern already matches it``.
+An exact repeat is reported as the duplicate, not as unreachable.
 
 ### One type across the arms
 
-All arm expressions must agree: that shared type is the `when`'s type.
-A `when` that builds a value usually reads best wrapped in a function —
-the function's return type then pins every arm:
+The `when`'s type comes from its compiled arms. When context supplies an
+expected type — a function return type, an annotated `let`, a call
+argument — every arm is checked against it. Without one, the first arm
+fixes the type and every later arm must agree; comparisons, calls, enum
+members, and blocks all work as arms. A `when` in tail position is the
+block's tail: in a function body it is the implicit return, just like
+`if`. Used as a statement, the `when`'s value is discarded and block arms
+written for effect stay statement blocks (the arms need not agree).
+
+A `when` that builds a value reads best with a context type — the
+function's return type then pins every arm — and a tail `when` answers
+without spelling `return`:
 
 ```rut
 import { Logger } from "ink";
@@ -379,21 +412,22 @@ import { Logger } from "ink";
 enum Light { Green, Yellow, Red }
 
 function light_for(i: i32) -> Light {
-    return when (i) {
+    when (i) {
         0    -> Light::Green,
         1    -> Light::Yellow,
         else -> Light::Red,
-    };
+    }
 }
 
 offer function main() {
     let log = Logger::new("light");
-    log.info(f"{light_for(0)} {light_for(1)} {light_for(5)}");
+    let raw = when (1) { 0 -> 1 == 0, else -> 1 > 0 };
+    log.info(f"{light_for(0)} {light_for(1)} {light_for(5)} {raw}");
 }
 ```
 
 ```text
-Green Yellow Red
+Green Yellow Red true
 ```
 
 ## Put it together

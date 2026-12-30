@@ -8,14 +8,14 @@ static type system never loosens, and rut has no cast syntax for it
 
 ## The surface
 
-`opaque` is a declared engine primitive, **ambient** — no `use` gates
+`opaque` is a declared engine primitive, **ambient** — no `import` gates
 it. Its entire API:
 
 | Member | Meaning |
 |---|---|
-| `opaque(v)` | erasure: box any value; answers the `opaque` box |
-| `opaque::downcast<T>(o) -> ?T` | checked recovery: the box's inner cell on a match, `nil` on a mismatch |
-| `unopaque<T>(o) -> T` | the erasure inverse: the typed value on a match, the bad-cast trap on a mismatch |
+| `opaque(v)` | erasure: box any value, interface objects included, by its exact static spelling; answers the `opaque` box |
+| `opaque::downcast<T>(o) -> ?T` | checked recovery: the box's inner cell when the exact spelling matches, `nil` on a mismatch |
+| `unopaque<T>(o) -> T` | the erasure inverse: the typed value on an exact match, the `BadUnbox` trap on a mismatch |
 
 ```rut
 import { Logger } from "ink";
@@ -43,10 +43,12 @@ wrong == nil: true
 
 ## The laws
 
-- **Construction is erasure.** Every value can become `opaque`. Under
-  the all-cells regime, boxing is **zero-copy**: the box stores the
-  payload's cell handle, so mutations through the original name are
-  visible through the box (the alias law, see
+- **Construction is erasure.** Every value can become `opaque` —
+  interface objects included — and the box records the value's **exact
+  static spelling** at the seal site. Under the all-cells regime, boxing
+  is **zero-copy**: the box stores the payload's cell handle, so
+  mutations through the original name are visible through the box (the
+  alias law, see
   [By-reference and nullable](by-reference-and-nullable.md)). A
   primitive payload copies the bits — value semantics where aliasing is
   unobservable:
@@ -77,7 +79,9 @@ wrong == nil: true
   `downcast<T>` reports a miss as `nil`, `unopaque<T>(b) -> T` demands
   the sealed type: a match moves the payload out (the same inner-cell
   alias law — a record's recovery writes through to the source), a
-  mismatch is the `BadUnbox` trap naming both types:
+  mismatch is the `BadUnbox` trap naming **both** the requested type and
+  the erased actual type: ``BadUnbox: cannot recover `{want}` from erased box holding `{actual}` ``
+  (for example ``BadUnbox: cannot recover `str` from erased box holding `i32` ``):
 
   ```rut
   import { Logger } from "ink";
@@ -94,23 +98,22 @@ wrong == nil: true
   7
   ```
 
-  The split is the language's cast discipline: a mismatch the compiler
-  can know is a compile error — an interface-typed TYPE ARGUMENT
-  (`unopaque<Drawable>`) diagnoses without a run (the next bullet's
-  concrete-type-argument law); an interface OBJECT seals like any cell
-  and `unopaque<Shape>` recovers it by that spelling at run time;
-  every other mismatch is a runtime fact of the erased content and
-  traps, never a silent zero.
-  Reach for `downcast<T>` when `nil` is a meaningful miss; reach for
-  `unopaque<T>` when only the exact type will do.
-- **The type argument must be concrete.** An interface-typed type argument
-  (`opaque::downcast<Drawable>`) is a compile error — interface-typed values
-  have no recovery path by design.
+  The split is the language's cast discipline: the box matches only its
+  exact static spelling, so any mismatch — interface spelling included —
+  is a runtime fact of the erased content and traps, never a silent
+  zero. Reach for `downcast<T>` when `nil` is a meaningful miss; reach
+  for `unopaque<T>` when only the exact type will do.
+- **Interface type arguments are legal.** `opaque::downcast<Drawable>`
+  and `unopaque<Drawable>` compile; an interface spelling recovers a box
+  sealed **as that interface**, and only that exact spelling matches (a
+  box sealed as a concrete implementer does not match the interface
+  spelling). Visibility stays a compile-time/static rule — no runtime
+  visibility guard is involved.
 - **A box's type question is the recovery**: a statically-`opaque`
   value is an `opaque`, always — asking what the box "really is" is
   the recovery's job. `opaque::downcast<T>(o) != nil` is the check and
   the recovery in one spelling (the miss is the null; see the laws
-  above); the static identity question is `core::ty::is_same_type`'s,
+  above); the static identity question is `is_same_type<T, U>()`'s,
   spelled on types, never on boxes.
 
   ```rut
@@ -129,8 +132,10 @@ wrong == nil: true
 
 - **Boxes are never equal unless identical**: `opaque(v) == opaque(v)`
   is `false` — two boxes, two cells. Box once, compare boxes.
-- **Interface-typed values cannot be boxed**: erasure takes a concrete
-  value. Fixed arrays box fine; their identity covers the element type.
+- **Interface values box too**: an interface object seals like any cell
+  under its exact static spelling, and `opaque::downcast<I>` /
+  `unopaque<I>` recover it at that interface spelling. Fixed arrays box
+  fine; their identity covers the element type.
 
 ## Composition and costs
 
@@ -165,7 +170,12 @@ offer function main() {
   takes/returns `opaque` as a provider-local `u32` handle (0 = null) —
   a core result-block local handle or a component `outcome.refs` entry;
   the table maps it to a global refcounted handle, deduping
-  `(provider, local)` and queueing releases. An in-process `kind: "rust"`
+  `(provider, local)` and queueing releases. The provider releases a
+  dropped handle through `opaque_drop` (component `opaque-drop`); the SDK
+  hook `on_opaque_drop(fn(u32))` fires exactly once when that handle's
+  last reference drops (unknown or 0 ids call nothing), and reset invokes
+  the hooks for every still-live id before clearing the handle set.
+  An in-process `kind: "rust"`
   row takes/returns `HostOpaque` directly:
   `HostOpaque::new<T: Send + Sync + 'static>(v)` mints an
   `Arc<dyn Any + Send + Sync>` payload entry in the same table,

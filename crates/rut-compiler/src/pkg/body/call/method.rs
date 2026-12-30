@@ -416,6 +416,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             .types
                             .find_foreign_method(&self.compile.scope, rt, name)
                     {
+                        let (is_disposal, mname) = {
+                            let m = &self.compile.scope.foreign_inherents()[ih].methods[midx];
+                            (m.marker == rut_ir::MARKER_DISPOSAL, m.name.text.to_string())
+                        };
+                        self.refuse_disposal_call(is_disposal, &mname, sp)?;
                         let takes_self = self.compile.types.exported_method_takes_self(
                             self.compile.scope.foreign_inherents()[ih].target,
                             &self.compile.scope.foreign_inherents()[ih].methods[midx],

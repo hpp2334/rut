@@ -47,10 +47,12 @@ impl MemFs {
 
 impl Fs for MemFs {
     fn read(&self, key: &str) -> Result<Vec<u8>, FsError> {
-        self.files
-            .get(key)
-            .cloned()
-            .ok_or_else(|| FsError::Other(format!("{key}: no such file")))
+        self.files.get(key).cloned().ok_or_else(|| {
+            FsError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{key}: no such file"),
+            ))
+        })
     }
 
     fn list(&self, dir: &str) -> Result<Vec<Stat>, FsError> {

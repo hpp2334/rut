@@ -38,10 +38,10 @@ declaration-only
 adds no file under `host/` or `host/rust/` (any file there is refused),
 and adds no provider bytes to `Spec`; the manifest bytes including the
 rust row still ride the zip and its digest. `rut pack`/`rut publish`/
-`rut install` keep the declaration, and `rut provider build`/`--check`
-skip it (a rust-only manifest provider build is a clean no-op; a mixed
-rust + `web-wasm` package builds/checks only the web-wasm row;
-`provider.lock.json` has no rust entries). Every dep sits one level down
+`rut install` keep the declaration; external artifacts are rebuilt with
+the plain cargo recipe ([providers](providers.md#building-provider-artifacts-with-cargo))
+and validated at pack/boot, while a rust row has nothing to build or
+check and no `provider.lock.json` entry. Every dep sits one level down
 under `deps/<name>@<fp16>/` (including its own external provider files
 and rust declaration), where the dirname is the dep's **content
 identity**. A dep tree may itself carry `deps/` (the closure is embedded
@@ -70,8 +70,11 @@ the replaced descriptor blocks rides. Provider rows (`host.providers`,
 including a `kind: "rust"` declaration) are never rewritten. The
 manifest's top-level `registry` origin is removed; the package's own
 release `version` field stays. A published source zip carries no
-registry reachability. The surgery is textual and comment-aware; the result is
-re-parsed and compared against the original, and any drift refuses at
+registry reachability. The rewrite edits the one located JSONC tree's
+member value spans (so duplicate keys and `{,}`/`[,]` refuse in the same
+parser, and comments/trailing commas outside the replaced values are
+preserved); the result is re-parsed through that same parser and compared
+against the original, and any drift refuses at
 pack (`normalize the manifest's dep rows and re-pack`). A url row the
 walk *records as a miss* keeps its `url` spelling: the **driver's**
 packer stages a partial but coherent zip, and the unbound import fails at
@@ -243,12 +246,13 @@ scripts are gone from the tree; per-package releases publish through the
 registry and consumers use the manifest `registry` + `version`
 descriptors and the lock-v2 pins ([the package registry and
 consumption](registry.md)). The release workflow builds `rut` first,
-runs `rut provider build --check` for the package (a rust declaration
-has no artifact to build/check; a mixed rust + `web-wasm` package checks
-only the web-wasm row), and verifies native artifacts in the pinned
-builder container before publishing. `provider.lock.json` has no rust
-entries; a rust row is declaration-only and the manifest bytes carrying
-it still ride the published zip and its digest.
+rebuilds the package's declared external provider artifacts with the
+direct cargo recipes and flags, copies them to their channel paths,
+verifies native artifacts in the pinned builder container, and asserts
+`git diff --exit-code -- "$pkg/host" provider.lock.json` before
+publishing. `provider.lock.json` has no rust entries; a rust row is
+declaration-only, has nothing to build or check, and the manifest bytes
+carrying it still ride the published zip and its digest.
 
 The laws:
 
@@ -261,7 +265,7 @@ The laws:
   walks into a fetched zip: the lock keeps direct rows only.
 - **Generics compile at the consumer.** A source zip delivers by
   compiling: the consumer's toolchain compiles the embedded trees in its
-  own closure, so a consumer-spelled `JsonArr<Todo>` monomorphizes from
+  own closure, so a consumer-spelled `ArrFlow<Todo>` monomorphizes from
   source at the consumer's compile — there is no compiled ledger to
   consult.
 - **Duplicate mounts are safe.** Two source zips may carry the same dep

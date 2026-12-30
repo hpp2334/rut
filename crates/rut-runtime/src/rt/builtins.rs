@@ -1,22 +1,22 @@
 //! Builtin intrinsic exports: stacktrace, weak, codec (reflect lives in
 //! `reflect.rs`, float math rows in `float.rs`).
 
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use rut_abi::packet::TrapKind;
 
 use super::cells::{self, CellBody, CellKind, TraceFrame};
 use super::state::{self, state};
+use super::support::{RString, RVec};
 use super::sys;
 
 // ---- stacktrace ----
 
 pub fn stack_trace_capture() -> i32 {
-    let frames = sys::shadow_frames()
-        .into_iter()
-        .map(|(fn_id, call_site)| TraceFrame { fn_id, call_site })
-        .collect::<Vec<_>>();
+    let alloc = state().alloc;
+    let raw = sys::shadow_frames(alloc);
+    let mut frames = RVec::with_capacity_in(raw.len(), alloc);
+    for (fn_id, call_site) in raw {
+        frames.push(TraceFrame { fn_id, call_site });
+    }
     cells::trace_cell(frames)
 }
 
@@ -48,10 +48,11 @@ pub fn stack_trace_name(handle: i32, i: i32) -> i32 {
     let Some(f) = trace_frame(handle, i) else {
         return 0;
     };
-    let st = state();
-    let b = st.view.trace_fn_name(f.fn_id);
-    let text = String::from_utf8_lossy(b).into_owned();
-    cells::str_from_text(&text)
+    let view = state().view;
+    let alloc = state().alloc;
+    let b = view.trace_fn_name(f.fn_id);
+    let text = RString::from_utf8_lossy_in(b, alloc);
+    cells::str_from_text(text.as_str())
 }
 
 pub fn stack_trace_line(handle: i32, i: i32) -> i32 {
@@ -75,20 +76,21 @@ pub fn stack_trace_render(handle: i32) -> i32 {
         return cells::str_from_text("");
     };
     let view = state().view;
-    let prog = String::from_utf8_lossy(view.program_name()).into_owned();
-    let mut out = String::new();
+    let alloc = state().alloc;
+    let prog = RString::from_utf8_lossy_in(view.program_name(), alloc);
+    let mut out = RString::new_in(alloc);
     for (i, f) in frames.iter().enumerate() {
         sys::fuel_check(1);
         if i > 0 {
             out.push('\n');
         }
-        let name = String::from_utf8_lossy(view.trace_fn_name(f.fn_id)).into_owned();
+        let name = RString::from_utf8_lossy_in(view.trace_fn_name(f.fn_id), alloc);
         let (line, col) = view.trace_pos(f.fn_id, f.call_site);
         out.push_str("at ");
-        out.push_str(&name);
+        out.push_str(name.as_str());
         if line == 0 && col == 0 {
             out.push_str(" (");
-            out.push_str(&prog);
+            out.push_str(prog.as_str());
             out.push_str(" #");
             cells::push_u64(&mut out, f.fn_id as u64);
             out.push_str(" @ site ");
@@ -96,7 +98,7 @@ pub fn stack_trace_render(handle: i32) -> i32 {
             out.push(')');
         } else {
             out.push_str(" (");
-            out.push_str(&prog);
+            out.push_str(prog.as_str());
             out.push(':');
             cells::push_u64(&mut out, line as u64);
             out.push(':');
@@ -104,18 +106,35 @@ pub fn stack_trace_render(handle: i32) -> i32 {
             out.push(')');
         }
     }
-    cells::str_from_text(&out)
+    cells::str_from_text(out.as_str())
 }
 
 // ---- weak ----
 
+fn weak_non_ref_message(desc: u32) -> RString {
+    let alloc = state().alloc;
+    let label = cells::type_name(desc);
+    let mut msg = RString::new_in(alloc);
+    msg.push_str("Weak::new needs a reference type — ");
+    let name = label.as_str();
+    if name.is_empty() || name == "<err>" || name == "?" {
+        msg.push_str("a primitive or function value is not a reference type");
+    } else {
+        msg.push('`');
+        msg.push_str(name);
+        msg.push_str("` is not one");
+    }
+    msg
+}
+
 pub fn weak_new(value: i32, desc: u32) -> i32 {
-    if value <= 0 {
-        cells::raise_fault(TrapKind::Invalid, "Weak::new: nil value");
+    if desc != 0 && !cells::type_is_ref(desc) {
+        let msg = weak_non_ref_message(desc);
+        cells::raise_fault(TrapKind::Invalid, msg.as_str());
         return 0;
     }
-    if desc != 0 && !cells::type_is_ref(desc) {
-        cells::raise_fault(TrapKind::Invalid, "Weak::new: non-reference value");
+    if value <= 0 {
+        cells::raise_fault(TrapKind::Invalid, "Weak::new: nil has no cell to watch");
         return 0;
     }
     if cells::header(value).is_none() {
@@ -124,7 +143,15 @@ pub fn weak_new(value: i32, desc: u32) -> i32 {
     }
     let weak = cells::weak_cell(value);
     if !cells::is_static(value) {
-        state().weak_lists.entry(value).or_default().push(weak);
+        let st = state();
+        let alloc = st.alloc;
+        if let Some(list) = st.weak_lists.get_mut(&value) {
+            list.push(weak);
+        } else {
+            let mut list = RVec::new_in(alloc);
+            list.push(weak);
+            st.weak_lists.insert(value, list);
+        }
     }
     weak
 }
@@ -157,7 +184,7 @@ pub fn weak_clear(weak: i32) {
 
 pub fn codec_encode_utf8(s: i32) -> i32 {
     match cells::str_bytes(s) {
-        Some(b) => cells::bytes_cell(cells::copy_bytes_charged(b)),
+        Some(b) => cells::bytes_cell(cells::copy_bytes_charged(b, state().alloc)),
         None => {
             cells::raise_fault(TrapKind::Invalid, "encode_utf8: not a str");
             0
@@ -177,9 +204,10 @@ pub fn codec_decode_utf8(b: i32) -> i64 {
             ok as u32 as i64 as u64 as i64
         }
         Err(e) => {
-            let mut msg = String::from("invalid utf-8 at byte ");
+            let mut msg = RString::new_in(state().alloc);
+            msg.push_str("invalid UTF-8 at octet ");
             cells::push_u64(&mut msg, e.valid_up_to() as u64);
-            let err = cells::str_from_text(&msg);
+            let err = cells::str_from_text(msg.as_str());
             ((err as u32 as u64) << 32) as i64
         }
     }
@@ -195,7 +223,8 @@ pub fn codec_hex_encode(b: i32) -> i32 {
         return 0;
     };
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = Vec::with_capacity(bytes.len() * 2);
+    let alloc = state().alloc;
+    let mut out = RVec::with_capacity_in(bytes.len() * 2, alloc);
     for &x in bytes {
         sys::fuel_check(1);
         out.push(HEX[(x >> 4) as usize]);
@@ -213,7 +242,7 @@ pub fn codec_hex_decode(b: i32) -> i32 {
         cells::raise_fault(TrapKind::Invalid, "hex_decode: odd length");
         return 0;
     }
-    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut out = RVec::with_capacity_in(bytes.len() / 2, state().alloc);
     let mut i = 0;
     while i < bytes.len() {
         sys::fuel_check(1);
@@ -253,7 +282,7 @@ pub fn codec_base64_encode(b: i32) -> i32 {
         cells::raise_fault(TrapKind::Invalid, "base64_encode: not bytes");
         return 0;
     };
-    let mut out = Vec::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut out = RVec::with_capacity_in(bytes.len().div_ceil(3) * 4, state().alloc);
     let mut i = 0;
     while i < bytes.len() {
         sys::fuel_check(1);
@@ -283,7 +312,7 @@ pub fn codec_base64_decode(b: i32) -> i32 {
         cells::raise_fault(TrapKind::Invalid, "base64_decode: not bytes");
         return 0;
     };
-    let mut vals = Vec::with_capacity(bytes.len());
+    let mut vals = RVec::with_capacity_in(bytes.len(), state().alloc);
     for &c in bytes {
         sys::fuel_check(1);
         if c == b'=' || c == b'\n' || c == b'\r' {
@@ -299,7 +328,7 @@ pub fn codec_base64_decode(b: i32) -> i32 {
         cells::raise_fault(TrapKind::Invalid, "base64_decode: bad length");
         return 0;
     }
-    let mut out = Vec::with_capacity(vals.len() / 4 * 3);
+    let mut out = RVec::with_capacity_in(vals.len() / 4 * 3, state().alloc);
     let mut i = 0;
     while i + 1 < vals.len() {
         sys::fuel_check(1);

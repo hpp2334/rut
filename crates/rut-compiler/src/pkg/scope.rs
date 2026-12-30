@@ -36,7 +36,7 @@ mod names;
 // define that are named outside `scope`
 pub(crate) use foreigns::{
     DepMod, ForeignEnumRow, ForeignFn, ForeignGeneric, ForeignGenericFn, ForeignIface,
-    ForeignInherent, GenMethodRow, InherentRow, Site,
+    ForeignInherent, GenMethodRow, InherentRow, OwnBinding, Site,
 };
 pub(crate) use names::{gate_msg, NameKind, OneNameRow};
 
@@ -398,9 +398,19 @@ impl<'a> PkgScope<'a> {
     /// identity, [`Types`]' job.
     pub(crate) fn lookup(&self, in_: ModuleId, id: IdentId) -> Option<Binding> {
         // level 1 — the import bindings, per file
-        if let Some(target) = self.own_import_target(in_, id) {
-            if let Some(key) = self.key_in(target, id, crate::pkg::scope::DeclKind::Const) {
-                return Some(Binding::Const(target, key));
+        let own = self.own_binding(in_, id);
+        if let Some(OwnBinding::Decl { module, node }) = own {
+            let key = crate::keyed::NodeKey {
+                pkg: self.own_spec().clone(),
+                module,
+                node,
+            };
+            if self
+                .bindings
+                .values()
+                .any(|b| b.key == key && b.kind == DeclKind::Const)
+            {
+                return Some(Binding::Const(module, key));
             }
         }
         if let Some(leaf) = self.imported.source_leaves().find(|b| {
@@ -436,8 +446,17 @@ impl<'a> PkgScope<'a> {
         if let Some(f) = self.foreign_fns.get(&(Site::Module(in_), id)) {
             return Some(Binding::ForeignFn(f.clone()));
         }
-        if let Some(target) = self.own_import_target(in_, id) {
-            if let Some(key) = self.key_in(target, id, crate::pkg::scope::DeclKind::Fn) {
+        if let Some(OwnBinding::Decl { module, node }) = own {
+            let key = crate::keyed::NodeKey {
+                pkg: self.own_spec().clone(),
+                module,
+                node,
+            };
+            if self
+                .bindings
+                .values()
+                .any(|b| b.key == key && b.kind == DeclKind::Fn)
+            {
                 let any = rut_ast::AnyHandle {
                     kind: key.node.kind,
                     idx: key.node.idx,

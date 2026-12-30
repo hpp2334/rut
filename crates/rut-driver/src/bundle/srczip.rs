@@ -223,33 +223,29 @@ pub fn rewrite_for_zip(
     dep_paths: &BTreeMap<String, String>,
     missed: &[String],
 ) -> Result<String, SrcZipError> {
-    let original = super::manifest::parse_manifest(text)
-        .map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
-    let mut out = text.to_string();
-    // the deps block: each row's descriptor block becomes the one
+    let (original, tree) = super::manifest::parse_manifest_tree_named("rut.jsonc", text)
+        .map_err(|e| SrcZipError(e.to_string()))?;
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    // the deps block: each row's located value span becomes the one
     // canonical path spelling. A manifest with no `deps` object and no
     // rows to rewrite rides as-is — a leaf dep's manifest has none.
     if !dep_paths.is_empty() {
-        let deps_span = find_object_row(&out, "deps").ok_or_else(|| {
+        let deps_member = tree.member("deps").ok_or_else(|| {
             SrcZipError(format!(
                 "rut.jsonc has no `deps` object but the closure carries {} dep(s)",
                 dep_paths.len()
             ))
         })?;
-        let deps_text = &out[deps_span.clone()];
-        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         for (spec, rel) in dep_paths {
-            let desc = find_object_row(deps_text, spec).ok_or_else(|| {
+            let member = deps_member.value.member(spec).ok_or_else(|| {
                 SrcZipError(format!(
                     "rut.jsonc lost its `{spec}` dep row — the manifest and the closure disagree"
                 ))
             })?;
-            let abs = deps_span.start + desc.start..deps_span.start + desc.end;
-            edits.push((abs, format!("{{ \"path\": \"{rel}\" }}")));
-        }
-        edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
-        for (span, replacement) in edits {
-            out.replace_range(span, &replacement);
+            edits.push((
+                member.value.span.clone(),
+                format!("{{ \"path\": \"{rel}\" }}"),
+            ));
         }
     }
     // rows the closure did not collect: a descriptor that would keep
@@ -257,14 +253,11 @@ pub fn rewrite_for_zip(
     // walk's url-dep ledger): its row keeps its url spelling (the zip
     // is partial but coherent — the reader mounts no group for it and
     // an unbound `use` fails at compile, the doors' signal)
-    let parsed_deps = super::manifest::parse_manifest(text)
-        .map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?
-        .deps;
-    for spec in parsed_deps.keys() {
+    for spec in original.deps.keys() {
         if dep_paths.contains_key(spec) {
             continue;
         }
-        let is_missed = parsed_deps[spec]
+        let is_missed = original.deps[spec]
             .get("url")
             .is_some_and(|url| missed.iter().any(|m| m == url));
         if !is_missed {
@@ -275,10 +268,15 @@ pub fn rewrite_for_zip(
         }
     }
     // the published manifest carries no registry reachability: the
-    // top-level `registry` row is removed (deps rows became `path`
-    // rows; `version` release metadata stays)
-    if remove_top_level_row(&mut out, "registry") {
-        // removed cleanly (with its separator comma)
+    // top-level `registry` member is removed by its located span plus
+    // its separator comma (`version` release metadata stays)
+    if let Some(member) = tree.member("registry") {
+        edits.push((member_removal(text, &member.span), String::new()));
+    }
+    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    let mut out = text.to_string();
+    for (span, replacement) in edits {
+        out.replace_range(span, &replacement);
     }
     // the re-parse gate: everything the rewrite does not touch must
     // survive (the deps rows are checked separately below — they are
@@ -308,7 +306,8 @@ pub fn rewrite_for_zip(
     }
     // the count check: collected rows + the rows this manifest itself
     // keeps as recorded misses (url-spelled)
-    let missed_here = parsed_deps
+    let missed_here = original
+        .deps
         .values()
         .filter(|d| d.get("url").is_some_and(|u| missed.iter().any(|m| m == u)))
         .count();
@@ -330,61 +329,17 @@ pub fn rewrite_for_zip(
     Ok(out)
 }
 
-/// The span of one top-level object member (`"key": value`) in a JSONC
-/// manifest — the key's opening quote through the end of its value
-/// (excluding any separator comma). Comment-aware like the object-row
-/// scanner below.
-fn top_level_member_span(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
-    let b = text.as_bytes();
-    let mut i = 0usize;
-    skip_ws_comments(b, &mut i);
-    if b.get(i) != Some(&b'{') {
-        return None;
-    }
-    i += 1;
-    loop {
-        skip_ws_comments(b, &mut i);
-        if i >= b.len() || b[i] == b'}' {
-            return None;
-        }
-        if b[i] != b'"' {
-            return None;
-        }
-        let key_start = i;
-        let token = read_string(b, &mut i)?;
-        skip_ws_comments(b, &mut i);
-        if b.get(i) != Some(&b':') {
-            return None;
-        }
-        i += 1;
-        skip_ws_comments(b, &mut i);
-        skip_value(b, &mut i)?;
-        let value_end = i;
-        if token == key {
-            return Some(key_start..value_end);
-        }
-        skip_ws_comments(b, &mut i);
-        if b.get(i) == Some(&b',') {
-            i += 1;
-        }
-    }
-}
-
-/// Remove one top-level member from a JSONC object textually, taking
-/// its separator comma with it (preceding comma if any, else the
+/// The removal range for one located member: its own span plus its
+/// separator comma (the preceding comma when one exists, else the
 /// following one) so the surrounding comments and members stay valid.
-fn remove_top_level_row(text: &mut String, key: &str) -> bool {
-    let Some(span) = top_level_member_span(text, key) else {
-        return false;
-    };
+fn member_removal(text: &str, span: &std::ops::Range<usize>) -> std::ops::Range<usize> {
     let b = text.as_bytes();
     let mut prev = span.start;
     while prev > 0 && (b[prev - 1] as char).is_ascii_whitespace() {
         prev -= 1;
     }
     if prev > 0 && b[prev - 1] == b',' {
-        text.replace_range(prev - 1..span.end, "");
-        return true;
+        return prev - 1..span.end;
     }
     let mut next = span.end;
     while next < b.len() && (b[next] as char).is_ascii_whitespace() {
@@ -393,162 +348,7 @@ fn remove_top_level_row(text: &mut String, key: &str) -> bool {
     if next < b.len() && b[next] == b',' {
         next += 1;
     }
-    text.replace_range(span.start..next, "");
-    true
-}
-
-// ---- the JSONC scanner -------------------------------------------------
-
-/// The span of a top-level scalar row (`"key": value`) — the object's
-/// first `{` to its matching `}`. `pub(crate)`: the pack lane's
-/// dev-deps twin scans with the same scanner (ONE grammar, ONE
-/// scanner).
-pub(crate) fn find_object_row(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
-    let b = text.as_bytes();
-    let mut i = 0usize;
-    while i < b.len() {
-        skip_ws_comments(b, &mut i);
-        if i >= b.len() {
-            break;
-        }
-        if b[i] == b'{' {
-            i += 1;
-            // scan the object's member keys at this depth
-            loop {
-                skip_ws_comments(b, &mut i);
-                if i >= b.len() || b[i] == b'}' {
-                    return None;
-                }
-                if b[i] != b'"' {
-                    return None; // not a member key — malformed; let the parser refuse
-                }
-                let key_tok = read_string(b, &mut i)?;
-                skip_ws_comments(b, &mut i);
-                if i >= b.len() || b[i] != b':' {
-                    return None;
-                }
-                i += 1;
-                skip_ws_comments(b, &mut i);
-                if key_tok == key {
-                    // the value's object: brace-match from here
-                    if i >= b.len() || b[i] != b'{' {
-                        return None;
-                    }
-                    let end = match_brace(b, i)?;
-                    return Some(i..end + 1);
-                }
-                skip_value(b, &mut i)?;
-                skip_ws_comments(b, &mut i);
-                if i < b.len() && b[i] == b',' {
-                    i += 1;
-                }
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-fn skip_ws_comments(b: &[u8], i: &mut usize) {
-    loop {
-        while *i < b.len() && (b[*i] as char).is_ascii_whitespace() {
-            *i += 1;
-        }
-        if *i + 1 < b.len() && b[*i] == b'/' && b[*i + 1] == b'/' {
-            while *i < b.len() && b[*i] != b'\n' {
-                *i += 1;
-            }
-            continue;
-        }
-        if *i + 1 < b.len() && b[*i] == b'/' && b[*i + 1] == b'*' {
-            *i += 2;
-            while *i + 1 < b.len() && !(b[*i] == b'*' && b[*i + 1] == b'/') {
-                *i += 1;
-            }
-            *i = (*i + 2).min(b.len());
-            continue;
-        }
-        break;
-    }
-}
-
-/// Read one JSON string token — the UNQUOTED contents (the scanner
-/// compares keys against bare names).
-fn read_string(b: &[u8], i: &mut usize) -> Option<String> {
-    if b.get(*i) != Some(&b'"') {
-        return None;
-    }
-    let start = *i;
-    *i += 1;
-    while *i < b.len() {
-        match b[*i] {
-            b'\\' => *i += 2,
-            b'"' => {
-                *i += 1;
-                return String::from_utf8(b[start + 1..*i - 1].to_vec()).ok();
-            }
-            _ => *i += 1,
-        }
-    }
-    None
-}
-
-/// Skip one JSON value (string, number, literal, object, array) —
-/// string- and comment-aware brace/bracket matching for containers.
-fn skip_value(b: &[u8], i: &mut usize) -> Option<()> {
-    skip_ws_comments(b, i);
-    match b.get(*i)? {
-        b'"' => {
-            read_string(b, i)?;
-            Some(())
-        }
-        b'{' | b'[' => {
-            let end = match_brace(b, *i)?;
-            *i = end + 1;
-            Some(())
-        }
-        _ => {
-            // a scalar: to the next delimiter
-            while *i < b.len() && !matches!(b[*i], b',' | b'}' | b']' | b'\n') {
-                *i += 1;
-            }
-            Some(())
-        }
-    }
-}
-
-/// At an opening `{` or `[`: the index of its matching closer,
-/// string- and comment-aware.
-fn match_brace(b: &[u8], open: usize) -> Option<usize> {
-    let (o, c) = match b[open] {
-        b'{' => (b'{', b'}'),
-        b'[' => (b'[', b']'),
-        _ => return None,
-    };
-    let mut depth = 0usize;
-    let mut i = open;
-    while i < b.len() {
-        match b[i] {
-            b'"' => {
-                read_string(b, &mut i)?;
-                continue;
-            }
-            _ if b[i] == b'/' && i + 1 < b.len() && (b[i + 1] == b'/' || b[i + 1] == b'*') => {
-                skip_ws_comments(b, &mut i);
-                continue;
-            }
-            _ if b[i] == o => depth += 1,
-            _ if b[i] == c => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
+    span.start..next
 }
 
 fn get16(d: &[u8], at: usize) -> Option<u16> {

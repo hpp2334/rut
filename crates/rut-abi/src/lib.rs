@@ -26,7 +26,7 @@ pub mod thunks;
 
 pub use packet::{
     encode_trap_packet, PacketHeader, ProviderResultStatus, ResultBlockHeader, RutPacketStatus,
-    TrapKind, TrapPacket,
+    TrapFrameRef, TrapKind, TrapPacket, TrapSiteRef,
 };
 
 // Packet payload framing keeps scalars shape-tag-free in descriptor field

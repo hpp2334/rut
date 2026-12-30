@@ -14,7 +14,7 @@ pub fn static_end() -> u32 {
 }
 
 use rut_abi::layout::*;
-use rut_abi::packet::TrapKind;
+use rut_abi::packet::{encode_trap_packet, TrapFrameRef, TrapKind, TrapSiteRef, MAX_TRAP_FRAMES};
 use rut_abi::static_data::*;
 
 #[link(wasm_import_module = "rut:glue")]
@@ -31,8 +31,8 @@ extern "C" {
     fn __rut_call_thunk1(idx: i32, arg: i32);
     #[link_name = "__rut_call_iface"]
     fn __rut_call_iface(idx: i32, args_ptr: i32, args_len: i32) -> i32;
-    #[link_name = "rut_runtime_fuel_exhausted"]
-    fn rut_runtime_fuel_exhausted();
+    #[link_name = "__rut_fuel_exhausted"]
+    fn glue_fuel_exhausted();
 }
 
 #[link(wasm_import_module = "rut:engine")]
@@ -69,13 +69,30 @@ pub fn fuel_check(cost: i64) {
         if fuel < 0 {
             sat_add_used(cost);
         } else if fuel < cost {
-            rut_runtime_fuel_exhausted();
-            core::arch::wasm32::unreachable();
+            fuel_exhausted();
         } else {
             glue_fuel_set(fuel - cost);
             sat_add_used(cost);
         }
     }
+}
+
+/// Encode the terminal OutOfFuel packet from the last known site/frames,
+/// then signal the engine hook and trap.
+fn fuel_exhausted() -> ! {
+    write_terminal_packet(TrapKind::OutOfFuel, b"out of fuel");
+    unsafe {
+        glue_fuel_exhausted();
+    }
+    core::arch::wasm32::unreachable();
+}
+
+/// The runtime entry guest fuel ticks import: writes the terminal packet
+/// before the engine hook so ordinary `--fuel` exhaustion carries its site
+/// and frames.
+#[no_mangle]
+pub extern "C" fn rut_runtime_fuel_exhausted() {
+    fuel_exhausted();
 }
 
 unsafe fn sat_add_used(cost: i64) {
@@ -239,9 +256,12 @@ pub fn shadow_set_depth(d: u32) {
 pub fn trace_push(fn_id: u32) {
     let d = shadow_depth();
     if d >= SHADOW_STACK_FRAMES {
-        let _ = trap_slot_write;
         trap_slot_write(TRAP_SLOT_SHADOW_OVERFLOW_OFFSET, 1);
-        terminal_fault_kind(TrapKind::ShadowStackOverflow);
+        write_terminal_packet(
+            TrapKind::ShadowStackOverflow,
+            b"terminal fault ShadowStackOverflow",
+        );
+        fatal_trap_kind(TrapKind::ShadowStackOverflow);
     }
     let at = SHADOW_STACK_BASE + d * SHADOW_FRAME_BYTES;
     write_u32(at, fn_id);
@@ -267,10 +287,13 @@ pub fn trace_pop() {
     }
 }
 
+use super::heap::HeapAlloc;
+use super::support::RVec;
+
 /// Snapshot shadow frames innermost-first as `(fn_id, call_site_id)`.
-pub fn shadow_frames() -> alloc::vec::Vec<(u32, u32)> {
+pub fn shadow_frames(alloc: HeapAlloc) -> RVec<(u32, u32)> {
     let d = shadow_depth();
-    let mut out = alloc::vec::Vec::with_capacity(d as usize);
+    let mut out = RVec::with_capacity_in(d as usize, alloc);
     let mut i = d;
     while i > 0 {
         fuel_check(1);
@@ -279,6 +302,65 @@ pub fn shadow_frames() -> alloc::vec::Vec<(u32, u32)> {
         out.push((read_u32(at), read_u32(at + 4)));
     }
     out
+}
+
+/// Encode the last known trap site and active shadow frames into the fixed
+/// terminal scratch packet without touching the heap (safe on fuel/stack
+/// exhaustion). The engine reads it before the fatal-trap fallback.
+fn write_terminal_packet(kind: TrapKind, message: &'static [u8]) {
+    let st = super::state::state();
+    let view = st.view;
+    let ts = st.trap_site;
+    let site = if ts.present {
+        Some(TrapSiteRef {
+            module: ts.module,
+            span_start: ts.span_start,
+            span_end: ts.span_end,
+            line: ts.line,
+            col: ts.col,
+        })
+    } else {
+        None
+    };
+    let d = shadow_depth();
+    let depth = d.min(MAX_TRAP_FRAMES as u32);
+    let blank = TrapFrameRef {
+        module: b"",
+        line: 0,
+        col: 0,
+    };
+    let mut frames = [blank; MAX_TRAP_FRAMES];
+    let mut i = 0u32;
+    while i < depth {
+        let at = SHADOW_STACK_BASE + (d - 1 - i) * SHADOW_FRAME_BYTES;
+        let fn_id = read_u32(at);
+        let call_site = read_u32(at + 4);
+        let (line, col) = view.trace_pos_no_fuel(fn_id, call_site);
+        frames[i as usize] = TrapFrameRef {
+            module: view.trace_module(fn_id),
+            line,
+            col,
+        };
+        i += 1;
+    }
+    let out = unsafe {
+        core::slice::from_raw_parts_mut(TRAP_SCRATCH_BASE as *mut u8, TRAP_SCRATCH_BYTES as usize)
+    };
+    let Some((n, _)) = encode_trap_packet(
+        kind.as_u32(),
+        site,
+        message,
+        &frames[..depth as usize],
+        d > MAX_TRAP_FRAMES as u32,
+        out,
+    ) else {
+        return;
+    };
+    trap_slot_write(TRAP_SLOT_LEN_OFFSET, n as u32);
+    trap_slot_write(
+        TRAP_SLOT_SCRATCH_OFFSET,
+        if n > 0 { TRAP_SCRATCH_BASE } else { 0 },
+    );
 }
 
 // ---- static-data view ----
@@ -452,20 +534,58 @@ impl StaticView {
         self.name_bytes(off, len)
     }
 
+    /// The module path of a trace function (the display file key the
+    /// compiler recorded for the body's module).
+    pub fn trace_module(&self, fn_id: u32) -> &'static [u8] {
+        if !self.present || fn_id >= self.trace_fn_count || self.trace_fns_off == 0 {
+            return b"";
+        }
+        let a = self.trace_fns_off + fn_id * TRACE_FN_DESC_BYTES as u32;
+        let off = read_u32(a + trace_fn_offset::MODULE_OFF as u32);
+        let len = read_u32(a + trace_fn_offset::MODULE_LEN as u32);
+        self.name_bytes(off, len)
+    }
+
     /// Resolve a `(fn_id, call_site_id)` pair to `(line, col)` using the
-    /// trace-site table (matching the packed pair), falling back to the
-    /// trace-fn definition position, else `(0, 0)`.
+    /// trace-site table (matching the full 32-bit pair), falling back to
+    /// the trace-fn definition position, else `(0, 0)`.
     pub fn trace_pos(&self, fn_id: u32, call_site_id: u32) -> (u32, u32) {
+        self.trace_pos_with(fn_id, call_site_id, true)
+    }
+
+    /// The same resolution without fuel charging: the terminal-packet path
+    /// runs on an exhausted budget, so it must not re-enter `fuel_check`.
+    fn trace_pos_no_fuel(&self, fn_id: u32, call_site_id: u32) -> (u32, u32) {
+        self.trace_pos_with(fn_id, call_site_id, false)
+    }
+
+    fn trace_pos_with(&self, fn_id: u32, call_site_id: u32, charge_fuel: bool) -> (u32, u32) {
         if !self.present {
             return (0, 0);
         }
         if self.trace_sites_off != 0 {
-            let packed = (fn_id & 0xffff) | ((call_site_id & 0xffff) << 16);
+            // Compiler-minted call-site ids are the 1-based table index;
+            // resolve them in O(1) without charging a linear scan.
+            if call_site_id > 0 && call_site_id <= self.trace_site_count {
+                let a = self.trace_sites_off + (call_site_id - 1) * TRACE_SITE_DESC_BYTES as u32;
+                if read_u32(a + trace_site_offset::FN_ID as u32) == fn_id
+                    && read_u32(a + trace_site_offset::CALL_SITE as u32) == call_site_id
+                {
+                    return (
+                        read_u32(a + trace_site_offset::LINE as u32),
+                        read_u32(a + trace_site_offset::COL as u32),
+                    );
+                }
+            }
             let mut i = 0u32;
             while i < self.trace_site_count {
-                fuel_check(1);
+                if charge_fuel {
+                    fuel_check(1);
+                }
                 let a = self.trace_sites_off + i * TRACE_SITE_DESC_BYTES as u32;
-                if read_u32(a + trace_site_offset::PACKED as u32) == packed {
+                if read_u32(a + trace_site_offset::FN_ID as u32) == fn_id
+                    && read_u32(a + trace_site_offset::CALL_SITE as u32) == call_site_id
+                {
                     return (
                         read_u32(a + trace_site_offset::LINE as u32),
                         read_u32(a + trace_site_offset::COL as u32),
@@ -485,14 +605,16 @@ impl StaticView {
     }
 
     /// A trace-site record by table index (for `fault_new` trace_meta):
-    /// returns `(fn_id, call_site_id)` packed into a u32.
+    /// returns its full `(fn_id, call_site_id)` pair.
     pub fn trace_site_meta(&self, index: u32) -> Option<(u32, u32)> {
         if !self.present || self.trace_sites_off == 0 || index >= self.trace_site_count {
             return None;
         }
         let a = self.trace_sites_off + index * TRACE_SITE_DESC_BYTES as u32;
-        let packed = read_u32(a + trace_site_offset::PACKED as u32);
-        Some((packed & 0xffff, packed >> 16))
+        Some((
+            read_u32(a + trace_site_offset::FN_ID as u32),
+            read_u32(a + trace_site_offset::CALL_SITE as u32),
+        ))
     }
 
     pub fn program_name(&self) -> &'static [u8] {

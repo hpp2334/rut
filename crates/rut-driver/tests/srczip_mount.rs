@@ -95,6 +95,54 @@ fn source_zip_mounts_a_flat_lib() {
 }
 
 #[test]
+fn source_zip_manifest_syntax_errors_carry_path_and_line_col() {
+    // root entry manifest: named by its archive path, located line:col
+    let entries = entries_of(&[
+        ("rut.jsonc", "{\n  \"name\": \"app\",\n  \"deps\": {\n"),
+        (
+            "src/index.rut",
+            "offer function main() -> i32 { return 0; }\n",
+        ),
+    ]);
+    let zip = write_srczip(&entries).expect("zip writes");
+    let err = rut_driver::Bundle::parse(&zip)
+        .expect_err("the malformed manifest refuses")
+        .to_string();
+    assert!(
+        err.contains("rut.jsonc:") && !err.contains("line "),
+        "the root archive manifest error carries path:line:col: {err}"
+    );
+
+    // embedded group entry manifest: the group's own archive path
+    let entries = entries_of(&[
+        (
+            "rut.jsonc",
+            r#"{"name": "root", "deps": {"x": {"path": "deps/x@0000000000000000"}}}"#,
+        ),
+        (
+            "src/index.rut",
+            "offer function main() -> i32 { return 0; }\n",
+        ),
+        (
+            "deps/x@0000000000000000/rut.jsonc",
+            "{\n  \"name\": \"x\",\n",
+        ),
+        (
+            "deps/x@0000000000000000/src/index.rut",
+            "export function x() -> i32 { return 1; }\n",
+        ),
+    ]);
+    let zip = write_srczip(&entries).expect("zip writes");
+    let err = rut_driver::Bundle::parse(&zip)
+        .expect_err("the malformed group manifest refuses")
+        .to_string();
+    assert!(
+        err.contains("deps/x@0000000000000000/rut.jsonc:") && !err.contains("line "),
+        "the group archive manifest error carries its own path:line:col: {err}"
+    );
+}
+
+#[test]
 fn source_zip_mounts_children_by_record() {
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "tree"}"#),

@@ -140,28 +140,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(r);
         }
         // an own-package import binding (the intra-package import):
-        // the name resolves through the TARGET module's function —
-        // names are package-unique, so the ordinary free-function call
-        // lowers it, the crossing predicate gating at the import site
-        if let Some(target) = self.compile.scope.own_import_target(self.module(), name) {
-            if let Some(fnode) = self.compile.build.fn_in(&self.compile.scope, target, name) {
-                let from = self.module();
-                let vis = fnode.get(self.compile.scope.files()).vis();
-                if !self.compile.scope.vis_crosses(from, target, vis) {
-                    self.compile.build.err(
-                        sp,
-                        format!(
-                            "`{}::{}` — {}",
-                            self.compile.scope.modules().name(target),
-                            self.spelling(src_name),
-                            self.compile
-                                .scope
-                                .vis_hint(self.spelling(src_name), from, target, vis)
-                        ),
-                    );
-                    return Err(());
+        // the typed target names the declaration node; the ordinary
+        // free-function call lowers it, the crossing predicate gating
+        if let Some(crate::pkg::scope::OwnBinding::Decl { module, node }) =
+            self.compile.scope.own_binding(self.module(), name)
+        {
+            let key = crate::keyed::NodeKey {
+                pkg: self.compile.scope.own_spec().clone(),
+                module,
+                node,
+            };
+            if let Some(entry) = self.compile.build.decl(&key).cloned() {
+                if matches!(&entry.kind, crate::keyed::DeclSpec::Function { .. }) {
+                    if let Some(fnode) = self.compile.build.fn_node(&key) {
+                        let from = self.module();
+                        if !self.compile.scope.vis_crosses(from, module, entry.vis) {
+                            self.compile.build.err(
+                                sp,
+                                format!(
+                                    "`{}::{}` — {}",
+                                    self.compile.scope.modules().name(module),
+                                    self.spelling(src_name),
+                                    self.compile.scope.vis_hint(
+                                        self.spelling(src_name),
+                                        from,
+                                        module,
+                                        entry.vis
+                                    )
+                                ),
+                            );
+                            return Err(());
+                        }
+                        return self.compile_resolved_fn_call(
+                            fnode, src_name, generics, args, expected, sp,
+                        );
+                    }
                 }
-                return self.compile_free_fn_call(target, src_name, generics, args, expected, sp);
             }
         }
         // imported function: the ONE call lane (the compile law) — the
@@ -310,30 +324,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(sp, msg);
                 return Err(());
             }
-            // the static head is a bare type name: it resolves in the
-            // current file (phase 3). A type of another file names its
-            // import fix.
-            if let Some(home) = self.compile.scope.type_home(base) {
-                if home != self.module() {
-                    let home_key = self.compile.scope.modules().name(home);
-                    let spec = if home_key.is_empty() {
-                        "@".to_string()
-                    } else {
-                        format!("@/{home_key}")
-                    };
-                    self.compile.build.err(
-                        sp,
-                        format!(
-                            "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
-                            self.spelling(segs[0].name),
-                            self.compile.scope.modules().module_path(home),
-                            home_key,
-                            self.spelling(segs[0].name),
-                        ),
-                    );
-                    return Err(());
-                }
-            }
             // an in-scope TYPE PARAMETER as the static head (the
             // rut-json batch phase 1's sanctioned checker gap 2):
             // `T::decode(r)` — the trait's Self param spelled by name
@@ -365,7 +355,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let base_generics = segs[0].generics.clone();
             let member_generics = segs[1].generics.clone();
             return self
-                .compile_static_call(
+                .compile_static_call_here(
                     base,
                     segs[0].name,
                     base_generics,

@@ -16,6 +16,9 @@ rut-abi = { path = "../rut-abi" }
 rut-wasmcheck = { path = "../rut-wasmcheck" }
 wasm-encoder = { workspace = true }
 
+[dev-dependencies]
+wasmparser = { workspace = true }
+
 # opt into the workspace lint gate (warnings = deny)
 [lints]
 workspace = true

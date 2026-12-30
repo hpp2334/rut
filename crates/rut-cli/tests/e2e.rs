@@ -24,16 +24,24 @@ fn run_case(src: &str, fuel: u64) -> (Vec<String>, Option<String>, u64) {
         "unexpected diags:\n{}",
         out.render_diags()
     );
-    let mut engine = common::build_engine(out, ProviderPolicy::new(), fuel, Some(4 * 1024 * 1024));
-    let trap = match engine.call_offer::<_, ()>("main", ()) {
+    let cache = common::test_module_cache();
+    let mut engine = common::build_engine(
+        &cache,
+        out,
+        ProviderPolicy::new(),
+        fuel,
+        Some(4 * 1024 * 1024),
+    );
+    let mut trap = match engine.call_offer::<_, ()>("main", ()) {
         Ok(()) => None,
         Err(t) => Some(t.kind.name().to_string()),
     };
-    let mut lines = engine.take_output_lines();
     if trap.is_none() {
-        common::drive_idle(&mut engine).expect("drive to idle");
-        lines.extend(engine.take_output_lines());
+        trap = common::drive_idle(&mut engine)
+            .err()
+            .map(|t| t.kind.name().to_string());
     }
+    let lines = engine.take_output_lines();
     let fuel_used = engine.fuel_used();
     (lines, trap, fuel_used)
 }
@@ -793,7 +801,14 @@ fn offer_engine(src: &str) -> rut_wasmtime::Engine {
         "unexpected diags:\n{}",
         out.render_diags()
     );
-    common::build_engine(out, ProviderPolicy::new(), 1_000_000, Some(4 * 1024 * 1024))
+    let cache = common::test_module_cache();
+    common::build_engine(
+        &cache,
+        out,
+        ProviderPolicy::new(),
+        1_000_000,
+        Some(4 * 1024 * 1024),
+    )
 }
 
 #[test]
@@ -1481,19 +1496,63 @@ offer function main() -> nil {
     let i = 300 as u8 as i32;
     let j = -2.9 as i32;
     let k = 1.0e300f64 as u8;
+    let l = 3 as f32;
+    let m = -3 as f32;
+    let n = 300u32 as f32;
+    let o = 16777216 as f32;
+    let p = 16777217 as f32;
+    let q = 16777215 as f32;
+    let r = 1000000i64 as f32;
+    let s = 3 as f64;
+    let t = -3 as f64;
+    let u = 300u32 as f64;
+    let v = 16777217 as f64;
+    let w = 1000000i64 as f64;
     Logger::new("app").info(f"{a} {b} {c} {d} {e} {f} {g} {h} {i} {j} {k}");
+    Logger::new("app").info(f"{l} {m} {n} {o} {p} {q} {r}");
+    Logger::new("app").info(f"{s} {t} {u} {v} {w}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
     assert_eq!(trap, None);
-    assert_eq!(lines, vec!["44 255 -1 2 2147483647 0 212 88 44 -2 255"]);
+    assert_eq!(
+        lines,
+        vec![
+            "44 255 -1 2 2147483647 0 212 88 44 -2 255",
+            "3 -3 300 16777216 16777216 16777215 1000000",
+            "3 -3 300 16777217 1000000",
+        ]
+    );
 
-    // the cast RHS is restricted to the numeric primitives at the parse
-    // level — anything else leaves `as` unmatched, so `1 as str` is a
-    // syntax error
-    let bad = "offer function main() -> nil { let x = 1 as str; }";
-    let out = compile_bare(bad, "main");
-    assert!(out.diags().iter().any(|d| d.msg.contains("expected")));
+    // the cast's RHS names a type; the typechecker owns the
+    // numeric-primitive judgement — anything else is the cast
+    // diagnostic, never a parser cascade
+    let bad_cases = [
+        ("1 as str", "`str` is not one"),
+        ("1 as bool", "`bool` is not one"),
+        ("true as i32", "found `bool`"),
+        ("false as u8", "found `bool`"),
+        ("true as f64", "found `bool`"),
+    ];
+    for (expr, needle) in bad_cases {
+        let src = format!("offer function main() -> nil {{ let x = {expr}; }}");
+        let out = compile_bare(&src, "main");
+        let diags = out.diags();
+        assert_eq!(
+            diags.len(),
+            1,
+            "one cast diag, no parser cascade for `{expr}`: {:?}",
+            diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+        assert!(
+            diags[0]
+                .msg
+                .contains("`as` converts between numeric primitives")
+                && diags[0].msg.contains(needle),
+            "want the numeric-primitive cast diag naming {needle:?}: {:?}",
+            diags[0].msg
+        );
+    }
 }
 
 #[test]
@@ -1547,6 +1606,71 @@ fn unsuffixed_int_literals_must_fit_i32() {
     let float_fixed = "offer function main() -> nil { let x: f64 = 1.0e300f64; }";
     let out = compile_bare(float_fixed, "main");
     assert!(out.diags().is_empty());
+
+    // negated signed-MIN literals fold the sign and fit exactly
+    for src in [
+        "offer function main() -> nil { let a: i8 = -128i8; }",
+        "offer function main() -> nil { let a: i16 = -32768i16; }",
+        "offer function main() -> nil { let a: i32 = -2147483648i32; }",
+        "offer function main() -> nil { let a: i64 = -9223372036854775808i64; }",
+        "offer function main() -> nil { let a: i8 = -128; }",
+        "offer function main() -> nil { let c = -128i8; }",
+        "offer function main() -> nil { let d = -2147483648; }",
+    ] {
+        let out = compile_bare(src, "main");
+        assert!(
+            out.diags().is_empty(),
+            "MIN literal must compile: {src}\ndiags: {:?}",
+            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+    }
+
+    // bare MIN magnitudes and positive overflow are range errors
+    for (src, needle) in [
+        (
+            "offer function main() -> nil { let a = 128i8; }",
+            "does not fit `i8`",
+        ),
+        (
+            "offer function main() -> nil { let a = 32768i16; }",
+            "does not fit `i16`",
+        ),
+        (
+            "offer function main() -> nil { let a = 2147483648i32; }",
+            "does not fit `i32`",
+        ),
+        (
+            "offer function main() -> nil { let a = 9223372036854775808i64; }",
+            "does not fit `i64`",
+        ),
+        (
+            "offer function main() -> nil { let x: u8 = -1; }",
+            "does not fit `u8`",
+        ),
+    ] {
+        let out = compile_bare(src, "main");
+        assert!(
+            out.diags().iter().any(|d| d.msg.contains(needle)),
+            "want {needle:?} in {src}: {:?}",
+            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+    }
+
+    // unsuffixed MIN past the i32 default is one ceiling diagnostic
+    let unsuffixed_min = "offer function main() -> nil { let x = -9223372036854775808; }";
+    let out = compile_bare(unsuffixed_min, "main");
+    assert_eq!(
+        out.diags().len(),
+        1,
+        "one ceiling diagnostic: {:?}",
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    assert!(
+        out.diags()[0].msg.contains("exceeds the `i32` default")
+            && out.diags()[0].msg.contains("i64"),
+        "the ceiling names the i64 escape: {:?}",
+        out.diags()[0].msg
+    );
 }
 
 #[test]
@@ -2373,8 +2497,14 @@ offer function next_call() -> i64 {
         "unexpected diags:\n{}",
         out.render_diags()
     );
-    let mut engine =
-        common::build_engine(out, ProviderPolicy::new(), 100_000, Some(4 * 1024 * 1024));
+    let cache = common::test_module_cache();
+    let mut engine = common::build_engine(
+        &cache,
+        out,
+        ProviderPolicy::new(),
+        100_000,
+        Some(4 * 1024 * 1024),
+    );
     let trap = engine
         .call_offer::<_, ()>("main", ())
         .err()

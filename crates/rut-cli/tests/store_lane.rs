@@ -531,3 +531,48 @@ fn a_generic_url_dep_closure_runs() {
         "the run never rewrites the store artifact"
     );
 }
+
+#[test]
+fn a_directory_lock_refuses_run_and_pack_loudly_at_the_gate() {
+    let (root, app) = consumer_world("dir-lock", "", "offer function main() -> nil { return; }\n");
+    // a project with no url deps still cannot treat a directory lock as
+    // "no lock" — the pre-gate reads it and refuses
+    let lock = app.join("rut.lock");
+    std::fs::create_dir(&lock).unwrap();
+    let home = root.join("home");
+
+    for cmd in ["run", "pack"] {
+        let (code, _out, err) = rut(&home, &[cmd, app.to_str().unwrap()]);
+        assert_eq!(code, 2, "{cmd}: {err}");
+        assert!(err.starts_with(&format!("{cmd}: ")), "{cmd}: {err}");
+        assert!(err.contains("cannot read "), "{cmd}: {err}");
+        assert!(err.contains("rut.lock"), "{cmd}: {err}");
+        assert!(
+            err.contains("Is a directory") || err.contains("directory"),
+            "{cmd}: {err}"
+        );
+        assert!(!err.contains(&format!("{cmd}: pack:")), "{cmd}: {err}");
+    }
+    std::fs::remove_dir(&lock).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_lock_symlink_refuses_run_and_pack_loudly_at_the_gate() {
+    let (root, app) = consumer_world(
+        "dangling-lock",
+        "",
+        "offer function main() -> nil { return; }\n",
+    );
+    let lock = app.join("rut.lock");
+    std::os::unix::fs::symlink(app.join("missing.lock"), &lock).unwrap();
+    let home = root.join("home");
+    for cmd in ["run", "pack"] {
+        let (code, _out, err) = rut(&home, &[cmd, app.to_str().unwrap()]);
+        assert_eq!(code, 2, "{cmd}: {err}");
+        assert!(err.starts_with(&format!("{cmd}: ")), "{cmd}: {err}");
+        assert!(err.contains("cannot read "), "{cmd}: {err}");
+        assert!(err.contains("rut.lock"), "{cmd}: {err}");
+    }
+    std::fs::remove_file(&lock).unwrap();
+}

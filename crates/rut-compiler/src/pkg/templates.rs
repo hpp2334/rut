@@ -10,7 +10,7 @@ use crate::pkg::Compile;
 use std::collections::{HashSet, VecDeque};
 
 use rut_ast::{AnyHandle, FieldDeclNode, FnNode, Handle, MethodDeclNode, NodeKindId};
-use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
+use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId, TY_BOOL};
 use rut_ir::{sym, Name};
 
 use crate::filed::InFile;
@@ -34,6 +34,17 @@ fn pkg_filed(key: &NodeKey) -> crate::filed::PkgFiled<AnyHandle> {
     crate::filed::PkgFiled {
         pkg: key.pkg.clone(),
         at: InFile::new(key.module, any_handle(key)),
+    }
+}
+
+fn assign_target_key(target: &crate::typed::AssignTarget) -> Option<&TypeKey> {
+    use crate::typed::AssignTarget::*;
+    match target {
+        Local { ty, .. } | Field { ty, .. } => Some(ty),
+        Chain { last, .. } => Some(&last.ty),
+        IndexMap { val, .. } => Some(val),
+        IndexSeq { elem, .. } => Some(elem),
+        Defer => None,
     }
 }
 
@@ -658,7 +669,7 @@ impl Compile<'_> {
         if let Some(tpl) = tpl {
             return self.specialize(&tpl, type_args, at).map(|b| b.0);
         }
-        Ok(self.build.body_slot(key.clone()).0)
+        Ok(self.build.body_slot_at(key.clone(), at).0)
     }
 
     /// Enumerate closed-union exported generics and specialize each
@@ -743,7 +754,9 @@ impl Compile<'_> {
     }
 
     /// Specialize a template at concrete `type_args`: substitute its typed
-    /// IR, place every concrete key, lower it into the keyed body slot.
+    /// IR, place every concrete key, re-check the placeholder-deferred
+    /// verdicts against the now-concrete types, lower it into the keyed
+    /// body slot.
     pub(crate) fn specialize(
         &mut self,
         tpl: &Template,
@@ -781,6 +794,7 @@ impl Compile<'_> {
         scan_ir(&ir, &mut keys, &mut refs);
         let result = (|| -> TcResult<LocalBody> {
             self.place_keys(&keys, at)?;
+            self.recheck_specialized(&tpl, &key, &ir)?;
             let shape = self.shape_of(&tpl, &type_args);
             self.lower_body(key, &ir, shape)
         })();
@@ -788,6 +802,176 @@ impl Compile<'_> {
             self.build.undo_specialization(&tpl.decl, &type_args);
         }
         result
+    }
+
+    /// Re-check the placeholder-deferred verdicts of a specialized body's
+    /// typed IR now that substitution made its types concrete: every
+    /// condition is exact `bool`, every cast is numeric-only, and `%` /
+    /// `%=` are integer-only. Runs in the template declaration's owner
+    /// context so a diagnostic carries that owner's file label.
+    fn recheck_specialized(&mut self, tpl: &Template, key: &BodyKey, ir: &TypedIr) -> TcResult<()> {
+        let pkg = tpl.decl.pkg.clone();
+        let module = tpl.decl.module;
+        let body = key.clone();
+        self.in_owner(pkg, module, Some(body), |this| this.recheck_ir(ir))
+    }
+
+    fn recheck_ir(&mut self, ir: &TypedIr) -> TcResult<()> {
+        for (idx, node) in ir.nodes.iter().enumerate() {
+            let sp = ir.span(crate::typed::IrNode(idx as u32));
+            match &node.kind {
+                Kind::IfStmt { cond, .. }
+                | Kind::IfExpr { cond, .. }
+                | Kind::While { cond, .. }
+                | Kind::ForC { cond, .. } => {
+                    let Some(ty) = self.specialized_key_type(&ir.node(*cond).ty) else {
+                        continue;
+                    };
+                    if ty != TY_BOOL && !self.deferred_recheck_type(ty) {
+                        let name = self.ty_name(ty).text.to_string();
+                        self.err(
+                            ir.span(*cond),
+                            format!(
+                                "condition must be `bool` — found `{name}`; there is no truthiness coercion"
+                            ),
+                        );
+                        return Err(());
+                    }
+                }
+                Kind::Cast { from, to, .. } => {
+                    let Some(from) = self.specialized_key_type(from) else {
+                        continue;
+                    };
+                    let Some(to) = self.specialized_key_type(to) else {
+                        continue;
+                    };
+                    if self.deferred_recheck_type(from) || self.deferred_recheck_type(to) {
+                        continue;
+                    }
+                    let to_ok = matches!(
+                        self.types.table().kind(to),
+                        TyKind::Prim(p) if crate::pkg::state::numeric_prim(*p)
+                    );
+                    if !to_ok {
+                        let name = self.ty_name(to).text.to_string();
+                        self.err(
+                            sp,
+                            format!(
+                                "`as` converts between numeric primitives — `{name}` is not one"
+                            ),
+                        );
+                        return Err(());
+                    }
+                    let from_ok = matches!(
+                        self.types.table().kind(from),
+                        TyKind::Prim(p) if crate::pkg::state::numeric_prim(*p)
+                    );
+                    if !from_ok {
+                        let name = self.ty_name(from).text.to_string();
+                        self.err(
+                            sp,
+                            format!("`as` converts between numeric primitives — found `{name}`"),
+                        );
+                        return Err(());
+                    }
+                }
+                Kind::Binary {
+                    op: crate::typed::BinKind::Mod,
+                    lhs,
+                    rhs,
+                } => {
+                    let Some(lt) = self.specialized_key_type(&ir.node(*lhs).ty) else {
+                        continue;
+                    };
+                    let Some(rt) = self.specialized_key_type(&ir.node(*rhs).ty) else {
+                        continue;
+                    };
+                    if self.deferred_recheck_type(lt) || self.deferred_recheck_type(rt) {
+                        continue;
+                    }
+                    if lt != rt {
+                        let lname = self.ty_name(lt).text.to_string();
+                        let rname = self.ty_name(rt).text.to_string();
+                        self.err(
+                            sp,
+                            format!("`%` needs integers — found `{lname}` and `{rname}`"),
+                        );
+                        return Err(());
+                    }
+                    let lt_int =
+                        matches!(self.types.table().kind(lt), TyKind::Prim(p) if p.is_int());
+                    let rt_int =
+                        matches!(self.types.table().kind(rt), TyKind::Prim(p) if p.is_int());
+                    if !lt_int || !rt_int {
+                        let ty = if !lt_int { lt } else { rt };
+                        let name = self.ty_name(ty).text.to_string();
+                        self.err(sp, format!("`%` needs integers — found `{name}`"));
+                        return Err(());
+                    }
+                }
+                Kind::Assign {
+                    op: Some(crate::typed::BinKind::Mod),
+                    target,
+                    value,
+                    ..
+                } => {
+                    let Some(key) = assign_target_key(target) else {
+                        continue;
+                    };
+                    let Some(ty) = self.specialized_key_type(key) else {
+                        continue;
+                    };
+                    if self.deferred_recheck_type(ty) {
+                        continue;
+                    }
+                    if let Some(value) = value {
+                        let Some(vty) = self.specialized_key_type(&ir.node(*value).ty) else {
+                            continue;
+                        };
+                        if self.deferred_recheck_type(vty) {
+                            continue;
+                        }
+                        if vty != ty {
+                            let tname = self.ty_name(ty).text.to_string();
+                            let vname = self.ty_name(vty).text.to_string();
+                            self.err(
+                                sp,
+                                format!("assignment type mismatch: `{tname}` vs `{vname}`"),
+                            );
+                            return Err(());
+                        }
+                        if !matches!(self.types.table().kind(vty), TyKind::Prim(p) if p.is_int()) {
+                            let name = self.ty_name(vty).text.to_string();
+                            self.err(sp, format!("`%` needs integers — found `{name}`"));
+                            return Err(());
+                        }
+                    }
+                    if !matches!(self.types.table().kind(ty), TyKind::Prim(p) if p.is_int()) {
+                        let name = self.ty_name(ty).text.to_string();
+                        self.err(sp, format!("`%` needs integers — found `{name}`"));
+                        return Err(());
+                    }
+                }
+                Kind::Lambda { child } | Kind::AsyncBlock { child } => {
+                    self.recheck_ir(&child.ir)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn deferred_recheck_type(&self, ty: TypeId) -> bool {
+        self.types.is_err(ty)
+            || self.types.is_placeholder(ty)
+            || self.types.mentions_placeholder(ty)
+    }
+
+    fn specialized_key_type(&self, key: &TypeKey) -> Option<TypeId> {
+        match key {
+            TypeKey::Fixed(id) => Some(*id),
+            _ => self.types.lookup_key(key),
+        }
     }
     pub(crate) fn shape_of(&self, tpl: &Template, type_args: &[TypeKey]) -> FuncShape {
         let args: Vec<String> = type_args

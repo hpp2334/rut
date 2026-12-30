@@ -184,8 +184,13 @@ provider owns its resources behind its local handle table; the host's
 - **`http`** — `HttpClient`/`Response`/`ByteStream` wrappers over
   `net/` + `stream/` rows implemented by its `wasi` (`wasi:http`
   outgoing handler) and `web-wasm` (browser fetch) providers.
-- **`json`'s** container wrapper families are pure rut over the guest's
-  builtin `[T]`/primitive `map` — no host calls.
+- **`json`** — pure rut over the guest's builtin `[T]`/primitive `map`
+  with no host calls: its reflection walker (`encode_json` /
+  `decode_json` / `decode_json_bytes`, plus `write_json` / `read_json`
+  over `JsonWriter` / `JsonReader`) and `OverriddenJsonCodec` compose
+  directly on the guest containers.
 - **keyed collections are primitives, not host state** — `map<K, V>`
-  lives in the runtime/guest; a set is `map<K, nil>`
+  lives in the runtime/guest in unordered hash-table order (a `for..of`
+  loop takes a snapshot at loop start; no insertion order is promised);
+  a set is `map<K, nil>`
   ([primitive types](primitive-types.md#keyed-tables--mapk-v)).

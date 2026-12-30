@@ -70,17 +70,22 @@ node 1
 ### Construction — `Weak::new(v)`
 
 - Construction is a **struct method**; there is no type bound. `T` may
-  be any type — `Weak<i32>` compiles, and `Weak::new(3)` traps at
-  runtime: *"weak needs a reference type"*. A `function` value and a
-  non-reference cell are the same runtime trap.
+  be any type — `Weak<i32>` compiles — and validation checks the
+  descriptor before the handle: a non-reference descriptor (a primitive,
+  a `function` value, a non-cell type — even for value `0`) traps
+  `Invalid` with
+  ``Weak::new needs a reference type — `i32` is not one`` (naming the
+  type); a nil value traps `Weak::new: nil has no cell to watch`; a
+  bogus positive handle traps `Weak::new: invalid value handle`.
 - Works over **any cell**: a struct, `[T]`, enum, `str`,
   `bytes`, a user `opaque` box, or a host box.
-- `Weak::new(nil)` traps ("weak on nil").
+- `Weak::new(nil)` traps `Invalid` with `Weak::new: nil has no cell to watch`.
 - **`Weak::new(v)` consumes the argument's temporary** and nulls its
   register (the engine's one consuming op): the weak observes the
-  *binding's* lifetime, never a temporary's. `Weak::new(make())` watches
-  a referent that dies as soon as the temporary is released —
-  `upgrade()` answers `nil`. Bind the value first:
+  *binding's* lifetime, never a temporary's. The temporary's reference is
+  released at the end of the statement's evaluation region, so
+  `Weak::new(make())` watches a referent that dies at that statement's
+  end — `upgrade()` answers `nil`. Bind the value first:
 
   ```rut
   import { Weak } from "builtin";
@@ -113,13 +118,20 @@ node 1
   box containing nil.
 - On `Weak<?U>` (legal) the answer is `??U` — the sticky-`?` law
   ([by-reference and nullable](by-reference-and-nullable.md)).
-- `upgrade()` on nil traps ("upgrade on nil"); on a non-weak value it
-  traps ("upgrade on non-weak").
+- `upgrade()` is a `Weak` member: a dead referent answers `nil`, never a
+  runtime trap; a non-weak receiver resolves its own member set (or does
+  not typecheck).
 
 ## Deterministic ordering
 
-The referent's death **nulls every weak box before anything that runs
-user code** — before the dispose pin, before payload teardown. A
+Every owned non-persistent reference temporary is released at the end of
+the evaluation region that consumed it — a statement body, an
+`if`/`while`/`for` condition or header, a `when` scrutinee, a block tail,
+a return expression — and early `break`/`continue`/`return` drops the
+active regions first. Persistent bindings, parameters, captures and async
+state slots are not temporaries. When that release is a referent's last
+strong reference, its death **nulls every weak box before anything that
+runs user code** — before the dispose pin, before payload teardown. A
 dispose body that calls `upgrade()` sees `nil`, with no window:
 
 ```rut

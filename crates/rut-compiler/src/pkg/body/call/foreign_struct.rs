@@ -57,8 +57,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
+        let owner = dname
+            .map(|d| self.type_label_text(d))
+            .unwrap_or_else(|| self.ty_name(rt));
+        if let Some(msg) = self.compile.carried_member_vis_err(ih, midx, &owner) {
+            self.compile.build.err(sp, msg);
+            return Err(());
+        }
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
+        let is_disposal = m.marker == rut_ir::MARKER_DISPOSAL;
         let (name, func, mgen) = (m.name, m.fid, m.generics);
+        self.refuse_disposal_call(is_disposal, &name.text, sp)?;
         // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
         // IS the signature's params[0] (the one-signature law) — spelled
@@ -72,9 +81,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             &self.compile.scope.foreign_inherents()[ih].methods[midx],
         );
         if !takes_self {
-            let owner = dname
-                .map(|d| self.type_label_text(d))
-                .unwrap_or_else(|| self.ty_name(rt).to_string());
             self.compile.build.err(
                 sp,
                 format!(

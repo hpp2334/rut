@@ -109,6 +109,40 @@ fn a_crlf_sibling_does_not_move_the_rendered_line() {
     );
 }
 
+/// A child's very long line renders a bounded, labeled snippet instead
+/// of echoing the whole line.
+#[test]
+fn a_long_line_diag_renders_bounded_and_labeled() {
+    let long = format!(
+        "export function helper() -> i64 {{\n    let q = {}undefined_name;\n}}\n",
+        " ".repeat(300_000)
+    );
+    let compiled = compile(world(&[("a", A), ("b", &long)]));
+    let text = compiled.render_diags();
+    assert!(text.contains("--> app/b:2:"), "{text}");
+    assert!(text.len() <= 64 * 1024, "bounded: {} bytes", text.len());
+    assert!(text.contains('…'), "clipped snippet marker: {text}");
+    assert!(!text.contains(&" ".repeat(1000)), "snippet is bounded");
+}
+
+/// Grouped rendering labels each file and dedups an exact duplicate row.
+#[test]
+fn duplicate_grouped_rows_render_once_with_file_labels() {
+    let src = "let x = bad;\n";
+    let mut sources = std::collections::BTreeMap::new();
+    sources.insert("app/b".to_string(), src);
+    let d = rut_driver::Diag {
+        file: "app/b".to_string(),
+        start: 8,
+        end: 11,
+        kind: "name".to_string(),
+        msg: "unknown name".to_string(),
+    };
+    let text = common::render_diags_grouped(&[d.clone(), d], &sources, None);
+    assert_eq!(text.matches("error: ").count(), 1, "{text}");
+    assert!(text.contains("--> app/b:1:9\n"), "{text}");
+}
+
 /// The compose door CONSUMES the bundle — its pkgs move into the run,
 /// nothing is cloned — and a multi-pkg program still composes and
 /// links.

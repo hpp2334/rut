@@ -7,6 +7,7 @@
 //! by at least `n` `#`s. Every byte between the delimiters is the value
 //! — no escapes (raw), no indentation stripping, no newline magic.
 
+use rut_ast::lexer::diag::{render_diags, DIAG_SUMMARY};
 use rut_ast::lexer::lexer::lex;
 use rut_ast::lexer::token::Tok;
 
@@ -215,10 +216,114 @@ fn fstr1_escapes_still_work() {
 
 #[test]
 fn fstr_holes_stay_single_line() {
-    // a hole spilling past its line diagnoses, multi-line body or not
+    // a hole spilling past its line diagnoses, multi-line body or not;
+    // the following line resumes as literal text, where the lone `}` is
+    // its own refusal
     let (_, diags) = lex("f#\"a {\nx} b\"#");
-    assert_eq!(diags.len(), 1);
-    assert!(diags[0].msg.contains("unterminated format-string hole"));
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("unterminated format-string hole")),
+        "{diags:?}"
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("unmatched `}` in format string")),
+        "{diags:?}"
+    );
+}
+
+#[test]
+fn fstr_lone_brace_is_refused_but_doubled_is_literal() {
+    let (_, diags) = lex("f\"a}b\"");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "unmatched `}` in format string — write `}}` for a literal brace"
+    );
+    assert_eq!(diags[0].span.lo, 3);
+    let (f, d) = fstr_of("f\"a}}b\"");
+    assert_eq!(d, 0);
+    assert_eq!(lit_chunks(&f), vec!["a}b"]);
+}
+
+#[test]
+fn fstr_hole_refuses_nested_plain_and_raw_strings() {
+    const NESTED: &str =
+        "nested string literals are not allowed inside an f-string hole — bind it to a name first";
+    // a nested plain literal: `\"` and the inner `}` neither close the
+    // literal nor disturb the hole's brace balance
+    let src = r#"f"a={"x\"}y"}b""#;
+    let (toks, diags) = lex(src);
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].msg, NESTED);
+    assert_eq!(diags[0].span.lo as usize, src.find("\"x").unwrap());
+    let Tok::FStr(f) = &toks[0].tok else {
+        panic!("expected one format literal, got {toks:?}");
+    };
+    assert_eq!(lit_chunks(f), vec!["a=", "b"]);
+    match &f.parts[1] {
+        rut_ast::lexer::token::FPart::Hole(hole) => {
+            assert!(
+                hole.iter()
+                    .all(|t| !matches!(t.tok, Tok::Str(_) | Tok::RawStr(_))),
+                "refused literal leaks a token: {hole:?}"
+            );
+        }
+        other => panic!("expected a hole, got {other:?}"),
+    }
+    // a nested raw literal with its own hash level and an embedded `}`
+    let src = r##"f"a={r#"x"}y"#}b""##;
+    let (toks, diags) = lex(src);
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].msg, NESTED);
+    assert_eq!(diags[0].span.lo as usize, src.find("r#\"").unwrap() + 2);
+    let Tok::FStr(f) = &toks[0].tok else {
+        panic!("expected one format literal, got {toks:?}");
+    };
+    assert_eq!(lit_chunks(f), vec!["a=", "b"]);
+    match &f.parts[1] {
+        rut_ast::lexer::token::FPart::Hole(hole) => {
+            assert!(
+                hole.iter()
+                    .all(|t| !matches!(t.tok, Tok::Str(_) | Tok::RawStr(_))),
+                "refused literal leaks a token: {hole:?}"
+            );
+        }
+        other => panic!("expected a hole, got {other:?}"),
+    }
+}
+
+#[test]
+fn malformed_deep_fstrings_are_bounded() {
+    let src = "f\"{".repeat(1000);
+    let (_, diags) = lex(&src);
+    assert_eq!(
+        diags.iter().filter(|d| d.msg == "nesting too deep").count(),
+        1,
+        "one root-cause row: {diags:?}"
+    );
+    assert!(
+        !diags.iter().any(|d| d.msg.contains("unterminated")),
+        "no per-level unterminated rows: {diags:?}"
+    );
+    assert!(diags.len() <= 2, "bounded diagnostics: {diags:?}");
+    // over the panel budget the root cause survives and the summary is
+    // appended exactly once, with no unbounded output
+    let noisy = format!("{}const x = {};", "@".repeat(50), "f\"{".repeat(1000));
+    let (_, diags) = lex(&noisy);
+    assert!(
+        diags.iter().any(|d| d.msg == "nesting too deep"),
+        "the root cause is in the panel: {diags:?}"
+    );
+    let rendered = render_diags(&noisy, &diags);
+    assert!(rendered.contains("nesting too deep"), "{rendered}");
+    assert_eq!(
+        rendered.matches(DIAG_SUMMARY).count(),
+        1,
+        "one budget summary: {rendered}"
+    );
 }
 
 #[test]

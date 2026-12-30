@@ -5,7 +5,7 @@
 use crate::keyed::{
     BodyEntry, DeclEntry, DeclSpec, DispatchRows, ExportRow, HostRowRecord, IfaceBase,
     IfaceDescKeys, IfaceEntry, IfaceKey, IfaceMethodKeys, ModuleRow, ModuleSurface,
-    PkgCompiledData, Specialization, Template, TypeEntry, TypeKey,
+    PkgCompiledData, PkgCompiledDataParts, Specialization, Template, TypeEntry, TypeKey,
 };
 use crate::module_tree::ModuleId;
 use crate::pkg::Compile;
@@ -119,7 +119,7 @@ impl Compile<'_> {
         let host_rows: Vec<HostRowRecord> = self.hosts.records().cloned().collect();
         let decls: Vec<DeclEntry> = self.build.decls().to_vec();
 
-        PkgCompiledData {
+        PkgCompiledData::assemble(PkgCompiledDataParts {
             spec,
             engine_builtin: pkg.engine_builtin,
             modules,
@@ -133,7 +133,7 @@ impl Compile<'_> {
             offers,
             dispatch,
             host_rows,
-        }
+        })
     }
 
     fn iface_method_takes_self(&self, key: &IfaceKey, name: rut_ir::IdentId) -> Option<bool> {

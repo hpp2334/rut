@@ -111,6 +111,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, &param) in gf.args.iter().enumerate() {
             self.infer_placeholders(param, arg_tys[i], gf, &mut env, sp)?;
         }
+        // the concrete parameter heads: a `Future<T>` head refuses a
+        // non-Future argument as an argument mismatch (the receipt law),
+        // never as a generic cannot-infer
+        let mut head_mismatch = false;
+        for (i, &param) in gf.args.iter().enumerate() {
+            let head = self.compile.subst_template_ty(param, &env);
+            if self.reject_non_future_arg(i, head, arg_tys[i], self.at_any(args[i].any())) {
+                head_mismatch = true;
+            }
+        }
+        if head_mismatch {
+            return Err(());
+        }
         for p in &gf.params {
             // bound when the env carries the parameter's carried row OR
             // the site spelled its argument explicitly (a parameter no
@@ -279,8 +292,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
+        let owner = dname
+            .map(|d| self.type_label_text(d))
+            .unwrap_or_else(|| self.ty_name(self_ty));
+        if let Some(msg) = self.compile.carried_member_vis_err(ih, midx, &owner) {
+            self.compile.build.err(member_span, msg);
+            return Err(());
+        }
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
+        let is_disposal = m.marker == rut_ir::MARKER_DISPOSAL;
         let (name, mgen) = (m.name, m.generics);
+        self.refuse_disposal_call(is_disposal, &name.text, member_span)?;
         // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
         let site_args = self.check_method_generics(&name.text, mgen.len(), member_generics)?;

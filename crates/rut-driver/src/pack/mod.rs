@@ -28,8 +28,10 @@
 //! own laws, surfaced as pack errors. Source sharing stays what it
 //! always was outside a package: a directory (`rut run <dir>`).
 
+mod check;
 mod dir;
 mod error;
+mod graph;
 mod walk;
 
 pub(crate) use error::LoadError;
@@ -37,7 +39,7 @@ pub use error::PackError;
 
 use std::collections::BTreeMap;
 
-use crate::bundle::{parse_manifest, SrcZipError};
+use crate::bundle::{parse_manifest_named, SrcZipError};
 use crate::depot::Depot;
 use crate::fs::Fs;
 use crate::program::MissingDep;
@@ -157,29 +159,31 @@ pub(crate) fn rewrite_dev_deps_for_zip(
     text: &str,
     dev_paths: &BTreeMap<String, String>,
 ) -> Result<String, SrcZipError> {
-    // the input parses (the ONE grammar) — the re-parse gate below
-    // covers the output
-    parse_manifest(text).map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
+    // the input parses (the ONE located grammar) — the re-parse gate
+    // below covers the output
+    let (_original, tree) = crate::bundle::manifest::parse_manifest_tree_named("rut.jsonc", text)
+        .map_err(|e| SrcZipError(e.to_string()))?;
     let mut out = text.to_string();
     if dev_paths.is_empty() {
         return Ok(out);
     }
-    let deps_span = crate::bundle::srczip::find_object_row(&out, "dev-deps").ok_or_else(|| {
+    let dev_member = tree.member("dev-deps").ok_or_else(|| {
         SrcZipError(format!(
             "rut.jsonc has no `dev-deps` object but the dev closure carries {} dep(s)",
             dev_paths.len()
         ))
     })?;
-    let deps_text = &out[deps_span.clone()];
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
     for (spec, rel) in dev_paths {
-        let desc = crate::bundle::srczip::find_object_row(deps_text, spec).ok_or_else(|| {
+        let member = dev_member.value.member(spec).ok_or_else(|| {
             SrcZipError(format!(
                 "rut.jsonc lost its `{spec}` dev-dep row — the manifest and the closure disagree"
             ))
         })?;
-        let abs = deps_span.start + desc.start..deps_span.start + desc.end;
-        edits.push((abs, format!("{{ \"path\": \"{rel}\" }}")));
+        edits.push((
+            member.value.span.clone(),
+            format!("{{ \"path\": \"{rel}\" }}"),
+        ));
     }
     edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
     for (span, replacement) in edits {
@@ -187,6 +191,6 @@ pub(crate) fn rewrite_dev_deps_for_zip(
     }
     // the re-parse gate: everything the rewrite does not touch must
     // survive
-    parse_manifest(&out).map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
+    parse_manifest_named("rut.jsonc", &out).map_err(|e| SrcZipError(e.to_string()))?;
     Ok(out)
 }

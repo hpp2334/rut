@@ -58,8 +58,8 @@ struct TraceFnRow {
 struct TraceSiteRow {
     line: u32,
     col: u32,
-    fn_id: u16,
-    call_site: u16,
+    fn_id: u32,
+    call_site: u32,
 }
 
 #[derive(Clone)]
@@ -326,7 +326,7 @@ impl StaticBuilder {
         id
     }
 
-    pub fn add_trace_site(&mut self, line: u32, col: u32, fn_id: u16, call_site: u16) -> u32 {
+    pub fn add_trace_site(&mut self, line: u32, col: u32, fn_id: u32, call_site: u32) -> u32 {
         let id = self.trace_sites.len() as u32;
         self.trace_sites.push(TraceSiteRow {
             line,
@@ -537,14 +537,14 @@ impl StaticBuilder {
         }
         for (i, s) in self.trace_sites.iter().enumerate() {
             let a = trace_sites_off + i as u32 * TRACE_SITE_DESC_BYTES as u32;
-            put_u32(&mut bytes, a, s.line);
-            put_u32(&mut bytes, a + 4, s.col);
+            put_u32(&mut bytes, a + trace_site_offset::LINE as u32, s.line);
+            put_u32(&mut bytes, a + trace_site_offset::COL as u32, s.col);
+            put_u32(&mut bytes, a + trace_site_offset::FN_ID as u32, s.fn_id);
             put_u32(
                 &mut bytes,
-                a + 8,
-                (s.fn_id as u32) | ((s.call_site as u32) << 16),
+                a + trace_site_offset::CALL_SITE as u32,
+                s.call_site,
             );
-            put_u32(&mut bytes, a + 12, 0);
         }
         for (i, v) in self.vtables.iter().enumerate() {
             let a = vtables_off + i as u32 * VTABLE_DESC_BYTES as u32;

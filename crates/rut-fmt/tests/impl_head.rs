@@ -137,6 +137,24 @@ fn impl_clause_comments_keep_their_source_position() {
 }
 
 #[test]
+fn comments_inside_the_impl_body_do_not_escape_the_clause_drain() {
+    let src = "struct P implement Shape { // [body open]\n    // [body note]\n    x: i32;\n} // [decl tail]\nfunction g() { }\n";
+    let out = fmt(src);
+    let body_open = out.find("[body open]").expect("body open marker");
+    let body_note = out.find("[body note]").expect("body note marker");
+    let decl_tail = out.find("[decl tail]").expect("decl tail marker");
+    let g = out.find("function g()").expect("next item");
+    assert!(
+        body_open < body_note && body_note < decl_tail && decl_tail < g,
+        "{out}"
+    );
+    assert!(out.contains("{ // [body open]"), "{out}");
+    assert!(out.contains("} // [decl tail]"), "{out}");
+    let again = fmt(&out);
+    assert_eq!(out, again, "idempotent: {out:?} / {again:?}");
+}
+
+#[test]
 fn impl_list_is_idempotent() {
     for src in [
         "struct A implement X, Y, Z { }\nstruct B implement Q { n: i32; }\n",

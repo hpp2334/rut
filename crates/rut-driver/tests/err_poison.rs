@@ -161,11 +161,8 @@ fn poisoned_closure_param_is_quiet() {
 
 /// A poison `as`-cast: the operand (a poison-typed binding) rides the
 /// numeric cast silently — the numeric verdicts against `<err>` never
-/// fire. (The `as` grammar accepts only the ten numeric primitive
-/// names as its want — `crates/rut-ast/src/parser/expr.rs`'s
-/// `is_numeric_prim` — so a cast WANT can never itself be an unknown
-/// spelling; the unknown-want quietness is the `is_same_type` pin
-/// below.)
+/// fire. The parser now accepts any type after `as`; the typechecker
+/// owns the numeric-only judgement.
 #[test]
 fn poisoned_cast_is_quiet() {
     let src = "offer function main() {\n\
@@ -175,6 +172,21 @@ fn poisoned_cast_is_quiet() {
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the cast on `<err>` is silent: {ms:?}");
+    assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
+}
+
+/// A poison cast WANT: the unknown type spelling resolves to `<err>`,
+/// and the cast's numeric-primitive check stays silent on it — the
+/// unknown spelling is the one diagnostic.
+#[test]
+fn poisoned_cast_want_is_quiet() {
+    let src = "offer function main() {\n\
+               \x20   let x = 5;\n\
+               \x20   let n = x as Bogus;\n\
+               }\n";
+    let ds = compile(src).diags;
+    let ms = msgs(&ds);
+    assert_eq!(ds.len(), 1, "one diag, no cast follow-on: {ms:?}");
     assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
 }
 

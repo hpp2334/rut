@@ -9,7 +9,7 @@ mod common;
 
 use common::{first_fn_body, parse};
 
-use rut_ast::{BlockNode, FnNode, ItemRef, Span, StmtRef};
+use rut_ast::{BlockNode, ExprRef, FnNode, ItemRef, Span};
 
 #[test]
 fn block_spans_end_at_their_own_brace() {
@@ -29,8 +29,8 @@ fn block_spans_end_at_their_own_brace() {
 
 #[test]
 fn a_when_arm_ends_at_its_own_last_token() {
-    // `when` is a statement — module scope fences it — so the pin's
-    // when rides a fn body. Layout:
+    // a `when` immediately before the enclosing `}` is the block's tail
+    // expression — the pin's when rides a fn body's tail. Layout:
     //
     //    44..45   `1`       — arm 0's own first token
     //    73..74   `}`       — arm 0's body closer (no comma written)
@@ -41,11 +41,9 @@ fn a_when_arm_ends_at_its_own_last_token() {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = first_fn_body(ast);
-    let StmtRef::When(wh) = body.get(ast).stmts[0] else {
-        panic!(
-            "expected a when statement, got {:?}",
-            body.get(ast).stmts[0]
-        );
+    let tail = body.get(ast).tail.expect("the when is the body tail");
+    let ExprRef::WhenExpr(wh) = tail else {
+        panic!("expected a when expression tail, got {tail:?}");
     };
     let arms = &wh.get(ast).arms;
     assert_eq!(arms.len(), 2);

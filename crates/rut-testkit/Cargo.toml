@@ -5,6 +5,12 @@ edition.workspace = true
 license-file.workspace = true
 description = "dev-only test support: a scratch directory dies with the test, fixture packages/providers, source zip door"
 
+[features]
+default = []
+# Test-side cross-process Wasmtime module cache; native test targets only
+# (never enabled by the wasm32 host lane).
+disk-cache = ["dep:rut-wasmtime"]
+
 [dependencies]
 # the ONE packer behind `package_zip` — a test's door to a repo
 # package's source zip (feature-less: no wire)
@@ -13,6 +19,7 @@ rut-driver = { path = "../rut-driver" }
 rut-host = { path = "../rut-host" }
 rut-abi = { path = "../rut-abi" }
 rut-compiler = { path = "../rut-compiler" }
+rut-wasmtime = { path = "../rut-wasmtime", optional = true }
 
 [dev-dependencies]
 rut-wasmtime = { path = "../rut-wasmtime" }

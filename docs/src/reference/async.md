@@ -105,27 +105,37 @@ Rules:
 - Cancellation is a flag plus a drain ([launched futures](launched-futures.md)): a running task is flagged and checks
   cancellation at poll entry, each await, and its return boundary; a
   waiting task is detached from its wait list and marked ready to reach
-  a cancel check; a cold task cancelled before first drive never runs.
-  Its state record releases initialized slots through the release
+  a cancel check; a cold task cancelled before first drive never runs
+  its body, and its Guest state is released through the release thunk
+  once. Its state record releases initialized refs through the release
   thunk, `[disposal]` bodies run in the queue drain, and its future
-  settles `Cancelled`; a cancelled future cancels the tasks waiting on
-  it. A failed future does the same with `Failed`, and the trap
-  re-raises in each waiter.
+  settles `Cancelled`; a cancelled owner recursively cancels its owned
+  child futures — even when another reference retains the child —
+  flagging, detaching and requeueing a running child task on the
+  priority FIFO and releasing a cold child's state through its release
+  thunk once; waiters wake and observe `Cancelled`. A failed future
+  does the same with `Failed`, and the trap re-raises in each waiter.
 
 ## What the compiler emits
 
 An async body is transformed into:
 
 1. **A named state record type** (ordinary record layout/RC) allocated
-   in the runtime heap by `StateAlloc { desc }`: `state: u32`,
-   `init_bits` bitset sized to the record's droppable/ref slots (never
-   capped at 32), plus scalars/refs/captures live across awaits, result/
-   trap handles, and owned child-future fields with ownership tags.
+   in the runtime heap by `StateAlloc { desc }`: a state-word header, an
+   `init_bits` header — a bitset with one bit per reference field stored
+   in the record, with no fixed slot cap — and only the values live
+   across an `await` — scalars, refs, and capture cells needed past a
+   suspension. The synthetic state descriptor sets manual field drop.
    `FutureMint { poll_fn_idx, release_fn_idx, state_ptr }` moves the
    state cell into the future.
 2. **A generated `release_fn(state_ptr)`** (funcref-table thunk) that
-   releases initialized refs/owned children in reverse/top-down order
-   once and clears the bits.
+   walks its typed `(offset, bit)` release entries using one shared
+   scratch local — scratch use is independent of state size — releases
+   each initialized state ref once through `rut_runtime_value_release`,
+   and clears its init bit. It never releases uninitialized or
+   moved-out slots, and it does not own child futures — ownership and
+   cancellation of child futures live in the runtime ownership graph,
+   not in compiler state.
 3. **A generated poll function** `poll_fn(fut, state_ptr) -> i32`,
    selected by a `br_table` through guest `rut_poll(poll_fn_idx, fut,
    state)` (the selector is not a table index).
@@ -151,11 +161,13 @@ Each poll begins with the state dispatch and a cancel check
   by `(owner_future, task_id, task_generation)` with no owner args in
   the call. `READY` takes an owned clone (`FutureTake`); `PENDING`
   registered the waiter and the parent returns `PENDING`;
-  `COLD_STARTED` atomically starts a cold `Guest` or `Race` child (one
-  task, pushed to the back of the **priority** ready deque) and then
-  registers the waiter unless the race already settled; `FAILED`
-  propagates a cloned trap; `CANCELLED` cancels the parent. No nested
-  wasm poll recursion ever happens.
+  `COLD_STARTED` atomically starts a cold `Guest` or `Race` child as an
+  **inline child** — its one Guest task enters the back of the
+  **priority FIFO** (the inline-child and woken-waiter lane ahead of
+  unrelated root/launched tasks) — and then registers the waiter unless
+  the race already settled; `FAILED` propagates a cloned trap;
+  `CANCELLED` cancels the parent. No nested wasm poll recursion ever
+  happens.
 
 The future cell's source is `Guest { poll_fn_idx, release_fn_idx,
 state_ptr, state_desc } | Host { host_fut_handle, result_desc } |
@@ -182,8 +194,55 @@ A second `launch` on a driven or settled future is a runtime trap
 (`the future is already driven or settled`); a launch of an
 engine-sourced future that already runs is a no-op. A `Failed` future
 re-raises its trap in every waiter; a `Cancelled` one cancels them.
-Dropping a waiter does not cancel a launched child; dropping a parent
-cancels/detaches its inline-owned children.
+Dropping a waiter does not cancel a launched future. Ownership is a
+runtime graph: a future minted while a task runs (async call/block,
+`sleep`, race, completer, host future) is owned by that task until
+`launch_future` detaches it or it becomes the task's settled answer; an
+externally minted future awaited as a parameter is a join and is not
+owned. Cancelling a parent recursively cancels its owned children even
+when another reference retains them: a retained alias observes
+`Cancelled`, a later joiner never receives a `Done` answer, and a
+future handed to `launch_future` is detached and survives the parent's
+cancel. The future cell owns exactly one reference to its settled
+answer: `FutureResolve` transfers ownership, `Completer.resolve` borrows
+and acquires its own owned copy of a reference-typed answer on success
+(acquiring or releasing nothing on failure), `FutureTake` clones per
+waiter, and teardown releases the answer once.
+
+## Discarded futures and value-position hints
+
+A `Future<T>` value is never silently discarded. In a bare expression
+statement, a statement-block tail (such as `if (true) { work() }`), or
+a `when` statement arm, it is a compile diagnostic:
+
+```text
+discarded `Future<nil>` — a cold future runs nothing until it is awaited or launched; `await` it or `launch_future` it, or bind it with `let _ =` to discard it explicitly
+```
+
+`let _ = f;` is the only silent escape; discarding any non-Future
+statement value stays quiet, and `let _ = work();` / `let f = work();` /
+`await work();` / `launch_future(work());` are legal silent controls.
+
+Where a `Future<T>` lands in a value position that expects a non-Future
+value, the mismatch carries the same await/launch advice instead of a
+bare mismatch: the shared hint is
+`` `Future<T>` is a cold future; `await` it to get `T`, or `launch_future` it ``.
+For example:
+
+- `return work()` (returning `nil`):
+  ``return type mismatch: `nil` expected, `Future<nil>` returned — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it``
+- `let x: nil = work();`:
+  ``let `x` is `nil` but the initializer is `Future<nil>` — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it``
+- `1 + work()` (a `Future<i32>` operand):
+  ``operands cannot mix `i32` and `Future<i32>` — `Future<i32>` is a cold future; `await` it to get `i32`, or `launch_future` it``
+- an f-string hole or call argument with a future appends/emits the same
+  await/launch hint.
+
+A `LaunchedFutureHandle<T>` receipt is not a `Future`: `launch_future` on
+a receipt reports
+``argument 1 is `LaunchedFutureHandle<nil>`, `Future<nil>` expected — a receipt is not a Future and cannot be re-launched``,
+and `await h` reports
+``cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched``.
 
 ## Task scheduling
 
@@ -193,13 +252,21 @@ task: { future_handle, owner: Root | Launched | InlineChild,
         generation }
 ```
 
-The ready queue is two-level: a priority FIFO deque (inline cold
-children and woken waiters) ahead of unrelated root/launched ready tasks;
-waking the currently polling task sets a pending-ready generation bit so
-`complete_poll(task, PENDING)` preserves `Ready` without duplicate
-enqueue. Timers order by `(deadline_ms, insertion_seq)`; `sleep(0)` is
-`sleep(1)`. `rut_runtime_ready()` pops the next ready task, sets the
-current task context, and returns its id (>0, or 0 when none);
+`owner` is the scheduling classification (`OwnerKind`) only. The
+runtime ownership graph lives in runtime state beside task scheduling:
+a future minted while a task runs records that task as its owner, the
+task tracks its owned children, and cancelling the owner recursively
+cancels them even if another reference retains them.
+
+The ready queue is two-level: the priority FIFO — inline cold children
+and woken waiters — is drained ahead of the ordinary FIFO of unrelated
+root/launched ready tasks; `launch_future` enqueues its task on the
+ordinary FIFO. Waking the currently polling task sets a pending-ready
+generation bit so `complete_poll(task, PENDING)` preserves `Ready`
+without duplicate enqueue. Timers order by `(deadline_ms, seq)`;
+`sleep(0)` is `sleep(1)`.
+`rut_runtime_ready()` pops the next ready task, sets the current task
+context, and returns its id (>0, or 0 when none);
 `rut_runtime_complete_poll(task, status)` clears it. Task accessors:
 `rut_runtime_task_poll_fn`, `task_fut`, `task_state_ptr`.
 

@@ -21,7 +21,7 @@ they are worth internalizing before any syntax:
 - **wrapper = manufacture** — a one-field wrapper struct manufactures
   a member home for a type that cannot carry one (a primitive, a
   composite); the call site spells the manufacture through the
-  wrapper's own constructor method (`JsonI64::new(..)`), every time.
+  wrapper's own constructor method (`NumI64::new(..)`), every time.
 - **marker = designation** — the one bracket marker, `[disposal]`, is
   an engine hook (the cell-death call), not polymorphism; no marker
   arms a call form (v31 retired `[constructor]`/`[iterable]`). An empty
@@ -40,7 +40,7 @@ And the corollaries that keep the model honest:
   dispatches; the marker designates. No mechanism does two jobs.
 - **No mechanism may make a type's capability depend on imports.** A
   type's members and its `implement` list are where the type is declared;
-  no `use` anywhere can add or remove them.
+  no `import` anywhere can add or remove them.
 - **Wrappers are explicit manufacture at the call site.** A primitive
   crosses into polymorphism inside a spelled wrapper construction —
   never auto-inserted.
@@ -180,7 +180,7 @@ uncertain origin costs one itable hop, never a wrong static bind.
 
 ## Type questions
 
-The static identity question is `core::ty::is_same_type`'s —
+The static identity question is `is_same_type<T, U>()`'s —
 `is_same_type<Circle, Square>()` folds to a constant, spelled on
 types. What interfaces add is the erased side: an interface-typed value carries a real cell
 that still names its exact struct, and the erasure lane

@@ -13,11 +13,11 @@
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::{
-    BlockNode, ExprRef, Handle, IfNode, ItemRef, ModKind, ModifierNode, ModuleNode, ParamRef,
-    PatRef, StmtRef, TyRef, Vis,
+    BlockNode, ErrorNode, ExprRef, Handle, IfNode, ItemRef, ModKind, ModifierNode, ModuleNode,
+    ParamRef, PatRef, StmtRef, TyRef, Vis,
 };
 
-use crate::parser::expr::{AtomFrame, ExprFrame, ExprMode, FStrFrame, LambdaFrame};
+use crate::parser::expr::{AtomFrame, ExprFrame, FStrFrame, LambdaFrame};
 use crate::parser::item::{
     classify_export, classify_item, EnumFrame, FnFrame, ImportFrame, InterfaceFrame, MethodFrame,
     ModuleConstFrame, ParamsFrame, PrimitiveFrame, SurfaceFrame, TyDeclFrame, TypeAliasFrame,
@@ -55,7 +55,27 @@ pub(crate) enum Done {
         scrut: ExprRef,
         arms: Vec<Handle<crate::WhenArmNode>>,
     },
+    /// The ONE depth-budget refusal path: a shallow fence covering the
+    /// over-deep construct, handed to the parent so it absorbs it as a
+    /// completed shallow child (never `Failed` / ancestor cascade).
+    Fenced(Handle<ErrorNode>),
     Failed,
+}
+
+/// What result the fenced child would have produced, so an item frame
+/// (whose absorbs live in `item.rs`) receives the typed shallow child
+/// instead of the raw `Fenced` marker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FenceKind {
+    Item,
+    Stmt,
+    Expr,
+    Ty,
+    Pat,
+    Block,
+    If,
+    When,
+    FStr,
 }
 
 pub(crate) enum Step {
@@ -119,50 +139,120 @@ impl Frame {
                 Frame::Lambda(f) => f.step(p),
                 Frame::FStr(f) => f.step(p),
             },
-            Some(d) => match self {
-                Frame::Module(f) => f.absorb(p, d),
-                Frame::Export(f) => f.absorb(p, d),
-                Frame::Import(f) => f.absorb(p, d),
-                Frame::Alias(f) => f.absorb(p, d),
-                Frame::ModuleConst(f) => f.absorb(p, d),
-                Frame::Enum(f) => f.absorb(p, d),
-                Frame::Struct(f) => f.absorb(p, d),
-                Frame::Interface(f) => f.absorb(p, d),
-                Frame::Fn(f) => f.absorb(p, d),
-                Frame::Method(f) => f.absorb(p, d),
-                Frame::Surface(f) => f.absorb(p, d),
-                Frame::Primitive(f) => f.absorb(p, d),
-                Frame::TypeBody(f) => f.absorb(p, d),
-                Frame::Params(f) => f.absorb(p, d),
-                Frame::Block(f) => f.absorb(p, d),
-                Frame::Stmt(f) => f.absorb(p, d),
-                Frame::If(f) => f.absorb(p, d),
-                Frame::When(f) => f.absorb(p, d),
-                Frame::Pattern(f) => f.absorb(p, d),
-                Frame::Type(f) => f.absorb(p, d),
-                Frame::Expr(f) => f.absorb(p, d),
-                Frame::Atom(f) => f.absorb(p, d),
-                Frame::Lambda(f) => f.absorb(p, d),
-                Frame::FStr(f) => f.absorb(p, d),
-            },
+            Some(d) => {
+                // Item-declaration frames live in `item.rs`; their
+                // absorbs stay untouched by mapping the fenced marker
+                // to the typed shallow child the refused frame would
+                // have produced. Every other frame absorbs `Fenced`
+                // itself.
+                let d = if self.is_item_frame() {
+                    match d {
+                        Done::Fenced(h) => match p.fence_kind() {
+                            FenceKind::Ty => {
+                                p.last_ty_depth = p.fenced_expr_depth();
+                                Done::Ty(TyRef::Error(h))
+                            }
+                            FenceKind::Pat => Done::Pat(PatRef::Error(h)),
+                            FenceKind::Block => Done::Block(p.shallow_block(h)),
+                            FenceKind::Stmt => Done::Stmt(StmtRef::Error(h)),
+                            FenceKind::Item => Done::Item(ItemRef::Error(h)),
+                            FenceKind::Expr | FenceKind::If | FenceKind::When | FenceKind::FStr => {
+                                Done::Expr(ExprRef::Error(h))
+                            }
+                        },
+                        other => other,
+                    }
+                } else {
+                    d
+                };
+                match self {
+                    Frame::Module(f) => f.absorb(p, d),
+                    Frame::Export(f) => f.absorb(p, d),
+                    Frame::Import(f) => f.absorb(p, d),
+                    Frame::Alias(f) => f.absorb(p, d),
+                    Frame::ModuleConst(f) => f.absorb(p, d),
+                    Frame::Enum(f) => f.absorb(p, d),
+                    Frame::Struct(f) => f.absorb(p, d),
+                    Frame::Interface(f) => f.absorb(p, d),
+                    Frame::Fn(f) => f.absorb(p, d),
+                    Frame::Method(f) => f.absorb(p, d),
+                    Frame::Surface(f) => f.absorb(p, d),
+                    Frame::Primitive(f) => f.absorb(p, d),
+                    Frame::TypeBody(f) => f.absorb(p, d),
+                    Frame::Params(f) => f.absorb(p, d),
+                    Frame::Block(f) => f.absorb(p, d),
+                    Frame::Stmt(f) => f.absorb(p, d),
+                    Frame::If(f) => f.absorb(p, d),
+                    Frame::When(f) => f.absorb(p, d),
+                    Frame::Pattern(f) => f.absorb(p, d),
+                    Frame::Type(f) => f.absorb(p, d),
+                    Frame::Expr(f) => f.absorb(p, d),
+                    Frame::Atom(f) => f.absorb(p, d),
+                    Frame::Lambda(f) => f.absorb(p, d),
+                    Frame::FStr(f) => f.absorb(p, d),
+                }
+            }
         }
     }
 
-    /// Frames whose stack depth is bounded by the shared NEST_MAX budget
-    /// (C3).
-    pub(crate) fn nests(&self) -> bool {
+    /// The ONE depth budget: every frame that introduces a structural
+    /// AST parent counts one level.
+    pub(crate) fn counts_depth(&self) -> bool {
+        matches!(
+            self,
+            Frame::Block(_)
+                | Frame::If(_)
+                | Frame::When(_)
+                | Frame::Type(_)
+                | Frame::Expr(_)
+                | Frame::Lambda(_)
+                | Frame::FStr(_)
+                | Frame::Pattern(_)
+        )
+    }
+
+    fn is_item_frame(&self) -> bool {
+        matches!(
+            self,
+            Frame::Import(_)
+                | Frame::Alias(_)
+                | Frame::ModuleConst(_)
+                | Frame::Enum(_)
+                | Frame::Struct(_)
+                | Frame::Interface(_)
+                | Frame::Fn(_)
+                | Frame::Method(_)
+                | Frame::Surface(_)
+                | Frame::Primitive(_)
+                | Frame::TypeBody(_)
+                | Frame::Params(_)
+        )
+    }
+
+    /// The kind of shallow child a refused push would have completed.
+    pub(crate) fn fence_kind(&self) -> FenceKind {
         match self {
-            Frame::Block(_) | Frame::Type(_) => true,
-            Frame::Expr(f) => f.mode == ExprMode::UnaryOnly,
-            _ => false,
+            Frame::Module(_) => FenceKind::Item,
+            Frame::Type(_) => FenceKind::Ty,
+            Frame::Pattern(_) => FenceKind::Pat,
+            Frame::Block(_) => FenceKind::Block,
+            Frame::If(_) => FenceKind::If,
+            Frame::When(_) => FenceKind::When,
+            Frame::FStr(_) => FenceKind::FStr,
+            Frame::Stmt(_) => FenceKind::Stmt,
+            _ => FenceKind::Expr,
         }
     }
 
-    /// Full-expression frames — the EXPR_MAX budget.
-    pub(crate) fn counts_full_expr(&self) -> bool {
+    /// The opener/offending token of a frame about to be pushed for the
+    /// over-depth diagnostic.
+    pub(crate) fn offender_span(&self, p: &Parser) -> Span {
         match self {
-            Frame::Expr(f) => f.mode == ExprMode::Full,
-            _ => false,
+            Frame::Expr(f) => f.opener(),
+            Frame::Type(f) => f.opener(),
+            Frame::Lambda(f) => f.opener(),
+            Frame::FStr(f) => f.opener(),
+            _ => p.span(),
         }
     }
 }
@@ -208,6 +298,7 @@ impl ModuleFrame {
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
             Done::Item(i) => self.items.push(i),
+            Done::Fenced(h) => self.items.push(ItemRef::Error(h)),
             Done::Failed => self.recover(p),
             _ => unreachable!("module frame receives items"),
         }
@@ -261,6 +352,7 @@ impl ExportFrame {
     pub(crate) fn absorb(&mut self, _p: &mut Parser, d: Done) -> Step {
         match d {
             Done::Item(i) => Step::Pop(Done::Item(i)),
+            Done::Fenced(h) => Step::Pop(Done::Item(ItemRef::Error(h))),
             _ => Step::Pop(Done::Failed),
         }
     }

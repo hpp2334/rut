@@ -608,3 +608,221 @@ fn the_help_names_only_directories_and_zips() {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(text.contains("source zip"), "{text}");
 }
+
+#[test]
+fn an_unclosed_main_refuses_the_run_with_the_missing_closer_diagnostic() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = scratch("unclosed-main");
+    let dir = root.join("hello");
+    write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() {\n    let x = 1;\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <unclosed main>");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "the unclosed brace refuses the run: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("unclosed `{` — expected `}` before end of file"),
+        "the missing-closer diagnostic: {stderr}"
+    );
+}
+
+// ---- error contract: one prefix, named manifests, source vs input ----
+
+/// A manifest grammar error is a usage refusal (exit 2) naming the
+/// manifest path with line:column, prefixed `run: `/`pack: ` exactly
+/// once — never `run: pack:`.
+#[test]
+fn a_manifest_error_exits_2_with_a_named_location_in_run_and_pack() {
+    let home = rut_testkit::Scratch::new("cli-runlane-manifest-error-home");
+    let root = scratch("manifest-error");
+    let dir = root.join("bad");
+    write(
+        &dir,
+        "rut.jsonc",
+        "{\n  \"name\": \"bad\",\n  \"deps\": {,}\n}\n",
+    );
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <bad manifest>");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.starts_with("run: "), "{stderr}");
+    assert!(stderr.contains("rut.jsonc:3:"), "{stderr}");
+    assert!(!stderr.contains("run: pack:"), "{stderr}");
+
+    let out = rut_cmd(&home)
+        .args(["pack", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut pack <bad manifest>");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.starts_with("pack: "), "{stderr}");
+    assert!(stderr.contains("rut.jsonc:3:"), "{stderr}");
+    assert!(!stderr.contains("pack: pack:"), "{stderr}");
+}
+
+/// Source diagnostics render once as the shared diagnostic block, exit
+/// 1, in BOTH run and pack (no `pack:`/`run:` command prefix).
+#[test]
+fn source_diagnostics_exit_1_without_a_command_prefix_in_run_and_pack() {
+    let home = rut_testkit::Scratch::new("cli-runlane-source-diag-home");
+    let root = scratch("source-diag");
+    let dir = root.join("bad");
+    write(&dir, "rut.jsonc", r#"{"name": "bad"}"#);
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() -> nil {\n    let x = @@;\n    return;\n}\n",
+    );
+
+    for cmd in ["run", "pack"] {
+        let out = rut_cmd(&home)
+            .args([cmd, dir.to_str().unwrap()])
+            .output()
+            .expect("run rut with a broken source");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{cmd}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("unexpected character `@`"),
+            "{cmd}: {stderr}"
+        );
+        assert!(!stderr.contains("run: pack:"), "{cmd}: {stderr}");
+        assert!(!stderr.starts_with("run: "), "{cmd}: {stderr}");
+        assert!(!stderr.starts_with("pack: "), "{cmd}: {stderr}");
+        assert!(!stderr.contains("pack: "), "{cmd}: {stderr}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn permission_denied_directory_and_manifest_are_io_errors() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = rut_testkit::Scratch::new("cli-runlane-perm-home");
+    let root = scratch("perm");
+
+    // an unreadable package directory (manifest read is denied)
+    let perm = root.join("perm");
+    write(&perm, "rut.jsonc", r#"{"name": "perm"}"#);
+    write(
+        &perm,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    std::fs::set_permissions(&perm, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let out = rut_cmd(&home)
+        .args(["run", perm.to_str().unwrap()])
+        .output()
+        .expect("run rut run <perm>");
+    std::fs::set_permissions(&perm, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("run: cannot read "), "{stderr}");
+    assert!(stderr.contains("Permission denied"), "{stderr}");
+    assert!(
+        !stderr.contains("not a runnable unit"),
+        "permission is IO, not a missing manifest: {stderr}"
+    );
+
+    // an unreadable manifest file in a readable directory
+    let manifest = root.join("unreadable_manifest");
+    write(&manifest, "rut.jsonc", r#"{"name": "m"}"#);
+    write(
+        &manifest,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    let manifest_file = manifest.join("rut.jsonc");
+    std::fs::set_permissions(&manifest_file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let out = rut_cmd(&home)
+        .args(["run", manifest.to_str().unwrap()])
+        .output()
+        .expect("run rut run <unreadable manifest>");
+    std::fs::set_permissions(&manifest_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("run: cannot read "), "{stderr}");
+    assert!(stderr.contains("rut.jsonc"), "{stderr}");
+    assert!(stderr.contains("Permission denied"), "{stderr}");
+
+    // an unreadable source file under src/
+    let srcpkg = root.join("unreadable_source");
+    write(&srcpkg, "rut.jsonc", r#"{"name": "s"}"#);
+    write(
+        &srcpkg,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    let src_file = srcpkg.join("src/index.rut");
+    std::fs::set_permissions(&src_file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let out = rut_cmd(&home)
+        .args(["run", srcpkg.to_str().unwrap()])
+        .output()
+        .expect("run rut run <unreadable source>");
+    std::fs::set_permissions(&src_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("run: cannot read "), "{stderr}");
+    assert!(stderr.contains("Permission denied"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recovery_lock_refusal_keeps_the_command_prefix_and_never_duplicates() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = rut_testkit::Scratch::new("cli-runlane-recovery-prefix-home");
+    let root = scratch("recovery-prefix");
+    let dir = root.join("perm");
+    write(&dir, "rut.jsonc", r#"{"name": "perm"}"#);
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    // both the manifest and the lock are under the unreadable directory:
+    // the primary refusal is the manifest read; the recovery lock probe
+    // fails too and must stay on the same `run: ` prefix
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <perm>");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("run: cannot read "), "{stderr}");
+    for line in stderr.lines() {
+        assert!(
+            line.starts_with("run: "),
+            "every recovery line carries the one prefix: {stderr}"
+        );
+    }
+    assert!(
+        stderr.lines().count() <= 2,
+        "no extra unprefixed or duplicated recovery line: {stderr}"
+    );
+}

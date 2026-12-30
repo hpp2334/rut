@@ -1,18 +1,19 @@
 //! Typed IR → backend plan lowering. Sync bodies lower to structured
 //! statements; async bodies lower to a state-record poll machine.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use rut_ast::lexer::MAX_DEPTH;
 use rut_ir::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
 use rut_ir::{sym, IdentId};
 
 use crate::keyed::{BindingId, BodyKey, BuiltinOp, CallTarget, NativeTable, TypeKey};
 use crate::link::{Linked, LinkedBodyCode};
+use crate::typed::captures;
 use crate::typed::{
     AssignTarget, BinKind, CallIr, ChildIr, FStrPart, IrNode, Kind, LitVal, LocalRef, PathPlan,
     PatternPlan, RecvIr, RuntimeIntrinsic, SliceKindIr, TypedIr, UnKind,
 };
-use crate::wasm::captures;
 use crate::wasm::ctx::Ctx;
 use crate::wasm::plan::*;
 use crate::wasm::{builtin_export, EmitError};
@@ -41,7 +42,7 @@ pub(crate) struct AsyncInfo {
     pub(crate) state_desc: TypeId,
     pub(crate) poll_id: u32,
     pub(crate) release_table: u32,
-    pub(crate) capture_offsets: Vec<u32>,
+    pub(crate) capture_fields: Vec<ReleaseEntry>,
 }
 
 impl ProgramBuilder {
@@ -296,6 +297,9 @@ fn lower_body_impl(
 struct BindingCell {
     slot: Slot,
     inner_ty: TypeId,
+    /// `true` when `slot` holds a heap `CaptureCell` handle; `false` when
+    /// it is a direct local slot holding the value itself.
+    cell: bool,
 }
 
 struct Lowerer<'a, 'b, 'c> {
@@ -308,12 +312,24 @@ struct Lowerer<'a, 'b, 'c> {
     /// per-slot explicit backing offset for async state (None for local)
     offsets: Vec<Option<u32>>,
     bindings: HashMap<LocalRef, BindingCell>,
+    /// this body's bindings captured by a nested child (always heap cells)
+    captured: HashSet<BindingId>,
     out: Vec<Vec<Stmt>>,
     params: Vec<Slot>,
+    /// mark stack for open evaluation regions (slot count at region open)
+    region_marks: Vec<usize>,
+    /// slot-count floor of each enclosing loop's per-iteration region
+    loop_floors: Vec<usize>,
     last_site_meta: u32,
-    guard_span_start: u32,
-    guard_span_end: u32,
-    guard_trace_meta: u32,
+    /// active expression/statement node nesting; the innermost node owns
+    /// the fault-site metadata of any fallible instruction it lowers
+    site_stack: Vec<IrNode>,
+    /// last GuardSite metadata written in each open statement block;
+    /// consecutive identical sites in one linear block coalesce into one
+    /// update, and control transfers/trace changes start a fresh block state
+    guard_state: Vec<Option<(u32, u32, u32)>>,
+    /// active AST nesting depth (one level per expression/statement node)
+    depth: u32,
 }
 
 fn lower_sync_body(
@@ -342,6 +358,10 @@ fn lower_sync_body_inner(
 ) -> Result<FuncPlan, EmitError> {
     let ret_ty = resolve_key(ctx, &ir.ret)?;
     let ret_wasm = WasmTy::of_type(ctx, ret_ty);
+    let captures::CaptureScan {
+        escaping: cap_refs,
+        captured,
+    } = captures::analyze(ir);
     let mut l = Lowerer {
         ctx,
         builder,
@@ -351,20 +371,26 @@ fn lower_sync_body_inner(
         slots: Vec::new(),
         offsets: Vec::new(),
         bindings: HashMap::new(),
+        captured: captured.into_iter().collect(),
         out: vec![Vec::new()],
         params: Vec::new(),
+        region_marks: Vec::new(),
+        loop_floors: Vec::new(),
         last_site_meta: 0,
-        guard_span_start: 0,
-        guard_span_end: 0,
-        guard_trace_meta: 0,
+        site_stack: Vec::new(),
+        guard_state: vec![None],
+        depth: 0,
     };
     let mut kind = FuncKind::Direct;
+    // Prologue allocations (capture cells and captured parameters) have no
+    // statement node of their own: anchor their guard site on the body root
+    // so an allocation terminal trap never reads a stale/zero site.
+    l.site_stack.push(ir.body);
     if let Some(cap_tys) = cap_tys {
         let closure_ty = TypeId::from_bits(13); // i32 ref slot for the hidden closure handle
         let closure_slot = l.alloc_slot(closure_ty, false, false);
         l.params.push(closure_slot);
         kind = FuncKind::Lambda { closure_slot };
-        let cap_refs = captures::captures(ir);
         if cap_refs.len() != cap_tys.len() {
             return Err(EmitError::new(format!(
                 "lambda capture arity drift: {} refs vs {} types",
@@ -379,6 +405,7 @@ fn lower_sync_body_inner(
                 .cell_inner(cty)
                 .ok_or_else(|| EmitError::new("lambda capture type is not a capture cell"))?;
             let slot = l.alloc_slot(cty, false, false);
+            l.mark_persistent(slot);
             l.emit(Stmt::Runtime(RuntimeCall {
                 dst: Some((slot, RetKind::Bits(cty))),
                 name: "rut_runtime_value_field_get",
@@ -389,8 +416,13 @@ fn lower_sync_body_inner(
             } else {
                 // primitive captures copy by value: each invocation gets
                 // its own cell seeded from the closure snapshot.
-                let val = l.read_cell(BindingCell { slot, inner_ty });
+                let val = l.read_cell(BindingCell {
+                    slot,
+                    inner_ty,
+                    cell: true,
+                });
                 let fresh = l.alloc_owned(cty);
+                l.mark_persistent(fresh);
                 l.rt(
                     Some((fresh, RetKind::OwnedHandle)),
                     "rut_runtime_value_new",
@@ -400,17 +432,26 @@ fn lower_sync_body_inner(
                     BindingCell {
                         slot: fresh,
                         inner_ty,
+                        cell: true,
                     },
                     val,
                 );
                 fresh
             };
-            l.bindings.insert(*lr, BindingCell { slot, inner_ty });
+            l.bindings.insert(
+                *lr,
+                BindingCell {
+                    slot,
+                    inner_ty,
+                    cell: true,
+                },
+            );
         }
     }
     for pb in &ir.params {
         let ty = l.ty(&pb.ty)?;
         let slot = l.alloc_slot(ty, true, false);
+        l.mark_persistent(slot);
         l.params.push(slot);
         l.bind_value_cell(
             LocalRef {
@@ -422,13 +463,14 @@ fn lower_sync_body_inner(
             true,
         )?;
     }
+    l.site_stack.pop();
     let is_field_init = matches!(
         key,
         BodyKey::Node { node, .. } if node.node.kind == rut_ast::NodeKindId::FieldDecl
     );
     if is_field_init {
-        let val = l.expr(ir.body)?;
-        l.emit(Stmt::Ret { val: Some(val) });
+        let val = l.eval_protected(|l| l.expr(ir.body))?;
+        l.emit_return(Some(val));
     } else if let Kind::Block {
         stmts,
         tail,
@@ -440,20 +482,19 @@ fn lower_sync_body_inner(
             l.stmt(*s)?;
         }
         if let Some(t) = tail {
-            let v = l.expr(*t)?;
-            l.emit(Stmt::Ret { val: Some(v) });
+            let v = l.eval_protected(|l| l.expr(*t))?;
+            l.emit_return(Some(v));
         } else if let Some(ti) = tail_if {
-            match l.if_stmt_value(*ti)? {
-                Some(v) => l.emit(Stmt::Ret { val: Some(v) }),
-                None => l.emit(Stmt::Ret { val: None }),
-            }
+            let v = l.eval_tail_if(*ti)?;
+            l.emit_return(v);
         } else {
-            l.emit(Stmt::Ret { val: None });
+            l.emit_return(None);
         }
     } else {
-        let v = l.expr(ir.body)?;
-        l.emit(Stmt::Ret { val: Some(v) });
+        let v = l.eval_protected(|l| l.expr(ir.body))?;
+        l.emit_return(Some(v));
     }
+    l.guard_state.pop();
     let body = l.out.pop().unwrap();
     let slots = l.slots;
     let params = l.params;
@@ -466,7 +507,7 @@ fn lower_sync_body_inner(
         ret_wasm,
         trace_fn: Some(trace_fn),
         state: None,
-        release_offsets: Vec::new(),
+        release_entries: Vec::new(),
     })
 }
 
@@ -483,6 +524,10 @@ fn lower_async_body(
 ) -> Result<AsyncInfo, EmitError> {
     let ret_ty = resolve_key(ctx, &ir.ret)?;
     let ret_wasm = WasmTy::of_type(ctx, ret_ty);
+    let captures::CaptureScan {
+        escaping: cap_refs,
+        captured,
+    } = captures::analyze(ir);
     let mut l = Lowerer {
         ctx,
         builder,
@@ -492,14 +537,16 @@ fn lower_async_body(
         slots: Vec::new(),
         offsets: Vec::new(),
         bindings: HashMap::new(),
+        captured: captured.into_iter().collect(),
         out: vec![Vec::new()],
         params: Vec::new(),
+        region_marks: Vec::new(),
+        loop_floors: Vec::new(),
         last_site_meta: 0,
-        guard_span_start: 0,
-        guard_span_end: 0,
-        guard_trace_meta: 0,
+        site_stack: Vec::new(),
+        guard_state: vec![None],
+        depth: 0,
     };
-    let cap_refs = captures::captures(ir);
     if cap_refs.len() != cap_tys.len() {
         return Err(EmitError::new(format!(
             "async capture arity drift: {} refs vs {} types",
@@ -520,8 +567,16 @@ fn lower_async_body(
             .cell_inner(cty)
             .ok_or_else(|| EmitError::new("async capture type is not a capture cell"))?;
         let slot = l.alloc_slot(cty, true, false);
+        l.mark_persistent(slot);
         cap_slot_indices.push(slot);
-        l.bindings.insert(*lr, BindingCell { slot, inner_ty });
+        l.bindings.insert(
+            *lr,
+            BindingCell {
+                slot,
+                inner_ty,
+                cell: true,
+            },
+        );
     }
     // body
     if let Kind::Block {
@@ -535,20 +590,19 @@ fn lower_async_body(
             l.stmt(*st)?;
         }
         if let Some(t) = tail {
-            let v = l.expr(*t)?;
-            l.emit(Stmt::Ret { val: Some(v) });
+            let v = l.eval_protected(|l| l.expr(*t))?;
+            l.emit_return(Some(v));
         } else if let Some(ti) = tail_if {
-            match l.if_stmt_value(*ti)? {
-                Some(v) => l.emit(Stmt::Ret { val: Some(v) }),
-                None => l.emit(Stmt::Ret { val: None }),
-            }
+            let v = l.eval_tail_if(*ti)?;
+            l.emit_return(v);
         } else {
-            l.emit(Stmt::Ret { val: None });
+            l.emit_return(None);
         }
     } else {
-        let v = l.expr(ir.body)?;
-        l.emit(Stmt::Ret { val: Some(v) });
+        let v = l.eval_protected(|l| l.expr(ir.body))?;
+        l.emit_return(Some(v));
     }
+    l.guard_state.pop();
     let sync_body = l.out.pop().unwrap();
     let base_slots = l.slots.clone();
     let n = base_slots.len();
@@ -560,42 +614,80 @@ fn lower_async_body(
         ty: TY_I32,
         wasm: WasmTy::I32,
         owned: false,
+        persistent: true,
     });
     slots.push(SlotInfo {
         ty: TY_I32,
         wasm: WasmTy::I32,
         owned: false,
+        persistent: true,
     });
-    let mut offsets: Vec<Option<u32>> = Vec::with_capacity(n + 2);
-    let mut ref_slots = Vec::new();
-    for (i, s) in base_slots.iter().enumerate() {
-        let off = 8u32 + (i as u32) * 8;
-        offsets.push(Some(off));
-        if l.ctx.is_ref(s.ty) {
-            ref_slots.push(off);
-        }
-    }
-    offsets.push(None);
-    offsets.push(None);
-    let size = 8 + 8 * (n as u32);
-    let state_desc = l.ctx.state_type(size);
     let poll_id = l.ctx.poll_id(key);
     let release_table = l.builder.table_slot(TableTarget::Release(key.clone()))?;
-    let capture_offsets: Vec<u32> = cap_slot_indices.iter().map(|&s| 8 + 8 * s).collect();
-    let async_state = AsyncState {
-        offsets: offsets.clone(),
+    // transform structured plan into CFG state blocks
+    let ref_flags: Vec<bool> = slots.iter().map(|s| l.ctx.is_ref(s.ty)).collect();
+    let placeholder = AsyncState {
+        offsets: Vec::new(),
+        bits: Vec::new(),
         release_table,
         fut_slot,
         state_slot,
     };
-    // transform structured plan into CFG state blocks
-    let ref_flags: Vec<bool> = slots.iter().map(|s| l.ctx.is_ref(s.ty)).collect();
-    let blocks = transform_async_body(sync_body, &slots, &async_state, ret_ty, ref_flags)?;
+    let blocks = transform_async_body(sync_body, &slots, &placeholder, ret_ty, ref_flags.clone())?;
     let _ = ret_wasm;
     let max_state = blocks.len();
     if max_state > u16::MAX as usize {
         return Err(EmitError::new("async state machine has too many states"));
     }
+    // Promote only slots live across an await boundary; capture cells are
+    // the state's incoming environment and always live in the record.
+    let mut promoted = async_live_across_await(&blocks, n, &base_slots, &ref_flags[..n]);
+    for &s in &cap_slot_indices {
+        promoted[s as usize] = true;
+    }
+    let promoted_fields = promoted.iter().filter(|&&p| p).count() as u32;
+    let mut bits: Vec<Option<u32>> = vec![None; n];
+    let mut bit_count = 0u32;
+    for i in 0..n {
+        if promoted[i] && base_slots[i].owned && l.ctx.is_ref(base_slots[i].ty) {
+            bits[i] = Some(bit_count);
+            bit_count += 1;
+        }
+    }
+    let fields_base = state_fields_base(bit_count);
+    let mut offsets: Vec<Option<u32>> = vec![None; n];
+    let mut release_entries = Vec::new();
+    let mut field_idx = 0u32;
+    for i in 0..n {
+        if promoted[i] {
+            let off = fields_base + field_idx * 8;
+            field_idx += 1;
+            offsets[i] = Some(off);
+            if let Some(bit) = bits[i] {
+                release_entries.push(ReleaseEntry { offset: off, bit });
+            }
+        }
+    }
+    offsets.push(None);
+    offsets.push(None);
+    bits.push(None);
+    bits.push(None);
+    let state_desc = l.ctx.state_type(bit_count, promoted_fields);
+    let mut capture_fields = Vec::with_capacity(cap_slot_indices.len());
+    for &s in &cap_slot_indices {
+        let offset = offsets[s as usize]
+            .ok_or_else(|| EmitError::new("async capture slot is not a state field"))?;
+        let bit =
+            bits[s as usize].ok_or_else(|| EmitError::new("async capture slot has no init bit"))?;
+        capture_fields.push(ReleaseEntry { offset, bit });
+    }
+    let async_state = AsyncState {
+        offsets,
+        bits,
+        release_table,
+        fut_slot,
+        state_slot,
+    };
     let poll_plan = FuncPlan {
         kind: FuncKind::Poll,
         params: vec![fut_slot, state_slot],
@@ -605,7 +697,7 @@ fn lower_async_body(
         ret_wasm: WasmTy::I32,
         trace_fn: Some(trace_fn),
         state: Some(async_state),
-        release_offsets: Vec::new(),
+        release_entries: Vec::new(),
     };
     let release_plan = FuncPlan {
         kind: FuncKind::Release,
@@ -614,9 +706,9 @@ fn lower_async_body(
         body: Vec::new(),
         ret_ty: TY_NIL,
         ret_wasm: WasmTy::I32,
-        trace_fn: None,
+        trace_fn: Some(trace_fn),
         state: None,
-        release_offsets: ref_slots,
+        release_entries,
     };
     builder.funcs[poll_idx] = Some(poll_plan);
     builder.funcs[release_idx] = Some(release_plan);
@@ -624,8 +716,526 @@ fn lower_async_body(
         state_desc,
         poll_id,
         release_table,
-        capture_offsets,
+        capture_fields,
     })
+}
+
+fn collect_stmt_access(
+    stmt: &Stmt,
+    slots: &[SlotInfo],
+    refs: &[bool],
+    uses: &mut [bool],
+    defs: &mut [bool],
+) {
+    let owned = |s: Slot| slots.get(s as usize).is_some_and(|i| i.owned);
+    let is_ref = |s: Slot| refs.get(s as usize).copied().unwrap_or(false);
+    macro_rules! u {
+        ($s:expr) => {
+            if let Some(b) = uses.get_mut($s as usize) {
+                *b = true;
+            }
+        };
+    }
+    macro_rules! d {
+        ($s:expr) => {
+            if let Some(b) = defs.get_mut($s as usize) {
+                *b = true;
+            }
+        };
+    }
+    match stmt {
+        Stmt::ConstStr { dst, .. }
+        | Stmt::ConstI32 { dst, .. }
+        | Stmt::ConstI64 { dst, .. }
+        | Stmt::ConstF32 { dst, .. }
+        | Stmt::ConstF64 { dst, .. }
+        | Stmt::TypeId { dst, .. } => d!(*dst),
+        Stmt::Zero { dst } => {
+            if owned(*dst) {
+                u!(*dst);
+            }
+            d!(*dst);
+        }
+        Stmt::Clear { dst } => d!(*dst),
+        Stmt::RetainCopy { dst, src } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::Move { dst, src } => {
+            if dst != src {
+                u!(*src);
+                d!(*dst);
+                d!(*src);
+            }
+        }
+        Stmt::Unary { dst, src, .. } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::Binary { dst, a, b, .. } => {
+            u!(*a);
+            u!(*b);
+            d!(*dst);
+        }
+        Stmt::Eq { dst, a, b, .. } => {
+            u!(*a);
+            u!(*b);
+            d!(*dst);
+        }
+        Stmt::Cast { dst, src, .. } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::CastI64Low { dst, src } | Stmt::CastI64High { dst, src } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::MakeOpt { dst, src, .. } => {
+            u!(*src);
+            if is_ref(*src) {
+                d!(*src);
+            }
+            d!(*dst);
+        }
+        Stmt::DerefOpt { dst, src, .. } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::MakeRecord { dst, fields, .. } => {
+            for f in fields {
+                u!(*f);
+                if is_ref(*f) {
+                    d!(*f);
+                }
+            }
+            d!(*dst);
+        }
+        Stmt::ArrayNew { dst, cap, .. } => {
+            if let Some(c) = cap {
+                u!(*c);
+            }
+            d!(*dst);
+        }
+        Stmt::ArrayPush { arr, val, .. } => {
+            u!(*arr);
+            u!(*val);
+        }
+        Stmt::ArrayLen { dst, arr, .. } => {
+            u!(*arr);
+            d!(*dst);
+        }
+        Stmt::ArrayGet { dst, arr, idx, .. } => {
+            u!(*arr);
+            u!(*idx);
+            d!(*dst);
+        }
+        Stmt::ArraySet { arr, idx, val, .. } => {
+            u!(*arr);
+            u!(*idx);
+            u!(*val);
+            if is_ref(*val) {
+                d!(*val);
+            }
+        }
+        Stmt::ArrayPop { dst, arr, .. } => {
+            u!(*arr);
+            d!(*dst);
+        }
+        Stmt::ArraySlice { dst, arr, from, to } => {
+            u!(*arr);
+            u!(*from);
+            u!(*to);
+            d!(*dst);
+        }
+        Stmt::MapNew { dst, cap, .. } => {
+            if let Some(c) = cap {
+                u!(*c);
+            }
+            d!(*dst);
+        }
+        Stmt::MapPut {
+            dst, map, key, val, ..
+        } => {
+            u!(*map);
+            u!(*key);
+            if is_ref(*key) {
+                d!(*key);
+            }
+            if let Some(v) = val {
+                u!(*v);
+                if is_ref(*v) {
+                    d!(*v);
+                }
+            }
+            if let Some(dst) = dst {
+                d!(*dst);
+            }
+        }
+        Stmt::MapGet { dst, map, key, .. } => {
+            u!(*map);
+            u!(*key);
+            d!(*dst);
+        }
+        Stmt::MapHas { dst, map, key } => {
+            u!(*map);
+            u!(*key);
+            d!(*dst);
+        }
+        Stmt::MapRemove { dst, map, key } => {
+            u!(*map);
+            u!(*key);
+            d!(*dst);
+        }
+        Stmt::MapEntries { dst, map, .. } => {
+            u!(*map);
+            d!(*dst);
+        }
+        Stmt::MapEntryField { dst, pair, .. } => {
+            u!(*pair);
+            d!(*dst);
+        }
+        Stmt::Str {
+            dst,
+            op,
+            recv,
+            args,
+            ..
+        } => {
+            if let Some(r) = recv {
+                u!(*r);
+            }
+            for a in args {
+                u!(*a);
+            }
+            match op {
+                StrOp::Concat | StrOp::ConcatAccum => {
+                    for a in args {
+                        if is_ref(*a) && owned(*a) {
+                            d!(*a);
+                        }
+                    }
+                }
+                StrOp::FromVal => {
+                    if let Some(&v) = args.first() {
+                        if is_ref(v) && owned(v) {
+                            d!(v);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            d!(*dst);
+        }
+        Stmt::Bytes {
+            dst, recv, args, ..
+        } => {
+            if let Some(r) = recv {
+                u!(*r);
+            }
+            for a in args {
+                u!(*a);
+            }
+            d!(*dst);
+        }
+        Stmt::BytesIndex {
+            dst, bytes, idx, ..
+        } => {
+            u!(*bytes);
+            u!(*idx);
+            d!(*dst);
+        }
+        Stmt::OpaqueBox { dst, src, .. } => {
+            u!(*src);
+            if is_ref(*src) {
+                d!(*src);
+            }
+            d!(*dst);
+        }
+        Stmt::OpaqueDowncast { dst, src, .. } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::OpaqueUnwrap { dst, src, .. } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::IntMethod { dst, a, b, .. } => {
+            u!(*a);
+            u!(*b);
+            d!(*dst);
+        }
+        Stmt::FloatMath { dst, args, .. } => {
+            for a in args {
+                u!(*a);
+            }
+            d!(*dst);
+        }
+        Stmt::Runtime(call) => {
+            for arg in &call.args {
+                match arg {
+                    RArg::Raw(s) | RArg::Bits(s, _) | RArg::BitsFromI32(s, _) => u!(*s),
+                    RArg::I32(_) | RArg::I64(_) | RArg::Desc(_) => {}
+                }
+            }
+            if let Some((dst, _)) = call.dst {
+                d!(dst);
+            }
+        }
+        Stmt::Call { dst, args, .. } => {
+            for a in args {
+                u!(*a);
+                d!(*a);
+            }
+            if let Some(dst) = dst {
+                d!(*dst);
+            }
+        }
+        Stmt::CallClosure {
+            dst, callee, args, ..
+        } => {
+            u!(*callee);
+            for a in args {
+                u!(*a);
+                d!(*a);
+            }
+            if is_ref(*callee) && owned(*callee) {
+                d!(*callee);
+            }
+            if let Some(dst) = dst {
+                d!(*dst);
+            }
+        }
+        Stmt::CallInterface {
+            dst, recv, args, ..
+        } => {
+            u!(*recv);
+            for a in args {
+                u!(*a);
+                d!(*a);
+            }
+            if owned(*recv) {
+                d!(*recv);
+            }
+            if let Some(dst) = dst {
+                d!(*dst);
+            }
+        }
+        Stmt::HostCall { dst, args, .. } => {
+            for a in args {
+                u!(*a);
+                if is_ref(*a) && owned(*a) {
+                    d!(*a);
+                }
+            }
+            if let Some(dst) = dst {
+                d!(*dst);
+            }
+        }
+        Stmt::MakeClosure { dst, captures, .. } | Stmt::AsyncStart { dst, captures, .. } => {
+            for c in captures {
+                u!(*c);
+            }
+            d!(*dst);
+        }
+        Stmt::IsZero { dst, src, .. } => {
+            u!(*src);
+            d!(*dst);
+        }
+        Stmt::Panic { msg, .. } => u!(*msg),
+        Stmt::PollReturn { .. } => {
+            // A persistent owned slot (binding cell or capture) stays owned
+            // until the poll exits; the poll-exit sweep releases it when it
+            // is not a state field, so it is live to every exit.
+            for (i, info) in slots.iter().enumerate() {
+                if info.persistent && info.owned {
+                    if let Some(b) = uses.get_mut(i) {
+                        *b = true;
+                    }
+                }
+            }
+        }
+        Stmt::CheckFault
+        | Stmt::TraceSite { .. }
+        | Stmt::FuelTick { .. }
+        | Stmt::CancelCheck
+        | Stmt::GuardSite { .. }
+        | Stmt::SetState { .. }
+        | Stmt::Break
+        | Stmt::Continue => {}
+        Stmt::PollDispatch { blocks } => {
+            for block in blocks {
+                for s in block {
+                    collect_stmt_access(s, slots, refs, uses, defs);
+                }
+            }
+        }
+        Stmt::Await { dst, fut, .. } => {
+            u!(*fut);
+            d!(*dst);
+        }
+        Stmt::Ret { val } => {
+            if let Some(v) = val {
+                u!(*v);
+            }
+        }
+        Stmt::If {
+            cond,
+            then_body,
+            else_body,
+        } => {
+            u!(*cond);
+            for s in then_body {
+                collect_stmt_access(s, slots, refs, uses, defs);
+            }
+            for s in else_body {
+                collect_stmt_access(s, slots, refs, uses, defs);
+            }
+        }
+        Stmt::Loop {
+            cond,
+            cond_slot,
+            body,
+            update,
+        } => {
+            for s in cond {
+                collect_stmt_access(s, slots, refs, uses, defs);
+            }
+            u!(*cond_slot);
+            for s in body {
+                collect_stmt_access(s, slots, refs, uses, defs);
+            }
+            for s in update {
+                collect_stmt_access(s, slots, refs, uses, defs);
+            }
+        }
+    }
+}
+
+fn block_successors(block: &[Stmt]) -> Vec<usize> {
+    match block.last() {
+        Some(Stmt::Continue) => block
+            .iter()
+            .rev()
+            .find_map(|s| match s {
+                Stmt::SetState { state } => Some(*state as usize),
+                _ => None,
+            })
+            .into_iter()
+            .collect(),
+        Some(Stmt::If {
+            then_body,
+            else_body,
+            ..
+        }) => {
+            let mut out = Vec::new();
+            for body in [then_body, else_body] {
+                if let Some(t) = body.iter().find_map(|s| match s {
+                    Stmt::SetState { state } => Some(*state as usize),
+                    _ => None,
+                }) {
+                    out.push(t);
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Standard backward liveness over the async block CFG, returning the slots
+/// live at any `await` suspension point (live before the await: its `fut`
+/// plus every value needed after it, minus the `dst` it defines).
+fn async_live_across_await(
+    blocks: &[Vec<Stmt>],
+    base: usize,
+    slots: &[SlotInfo],
+    refs: &[bool],
+) -> Vec<bool> {
+    let nb = blocks.len();
+    let mut succs = Vec::with_capacity(nb);
+    let mut use_b = vec![vec![false; base]; nb];
+    let mut def_b = vec![vec![false; base]; nb];
+    for (bi, block) in blocks.iter().enumerate() {
+        succs.push(block_successors(block));
+        for stmt in block {
+            let (mut su, mut sd) = (vec![false; base], vec![false; base]);
+            collect_stmt_access(stmt, slots, refs, &mut su, &mut sd);
+            for i in 0..base {
+                if su[i] && !def_b[bi][i] {
+                    use_b[bi][i] = true;
+                }
+                if sd[i] {
+                    def_b[bi][i] = true;
+                }
+            }
+        }
+    }
+    let mut live_in = vec![vec![false; base]; nb];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for b in 0..nb {
+            let mut out = vec![false; base];
+            for &s in &succs[b] {
+                if s < nb {
+                    for i in 0..base {
+                        out[i] |= live_in[s][i];
+                    }
+                }
+            }
+            let mut inn = use_b[b].clone();
+            for i in 0..base {
+                if out[i] && !def_b[b][i] {
+                    inn[i] = true;
+                }
+            }
+            if inn != live_in[b] {
+                live_in[b] = inn;
+                changed = true;
+            }
+        }
+    }
+    let mut across = vec![false; base];
+    for (bi, block) in blocks.iter().enumerate() {
+        let mut live = vec![false; base];
+        for &s in &succs[bi] {
+            if s < nb {
+                for i in 0..base {
+                    live[i] |= live_in[s][i];
+                }
+            }
+        }
+        for stmt in block.iter().rev() {
+            if let Stmt::Await { dst, fut, .. } = stmt {
+                let mut before = live.clone();
+                if (*dst as usize) < base {
+                    before[*dst as usize] = false;
+                }
+                if (*fut as usize) < base {
+                    before[*fut as usize] = true;
+                }
+                for i in 0..base {
+                    if before[i] {
+                        across[i] = true;
+                    }
+                }
+                live = before;
+            } else {
+                let mut su = vec![false; base];
+                let mut sd = vec![false; base];
+                collect_stmt_access(stmt, slots, refs, &mut su, &mut sd);
+                for i in 0..base {
+                    if sd[i] {
+                        live[i] = false;
+                    }
+                    if su[i] {
+                        live[i] = true;
+                    }
+                }
+            }
+        }
+    }
+    across
 }
 
 struct AsyncTransform<'a> {
@@ -871,6 +1481,28 @@ impl AsyncTransform<'_> {
 }
 
 impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
+    /// Enter one AST node's lowering frame; refuse past the shared cap
+    /// before a host-recursive walk can overflow.
+    fn enter_depth(&mut self) -> Result<(), EmitError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            self.depth -= 1;
+            return Err(EmitError::new("nesting too deep"));
+        }
+        Ok(())
+    }
+
+    fn leave_depth(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn check_depth(&self) -> Result<(), EmitError> {
+        if self.depth > MAX_DEPTH {
+            return Err(EmitError::new("nesting too deep"));
+        }
+        Ok(())
+    }
+
     fn ty(&self, key: &TypeKey) -> Result<TypeId, EmitError> {
         self.ctx
             .resolve_key(key)
@@ -885,11 +1517,111 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         let wasm = WasmTy::of_type(self.ctx, ty);
         let owned = owned && self.ctx.is_ref(ty);
         let s = self.slots.len() as Slot;
-        self.slots.push(SlotInfo { ty, wasm, owned });
+        self.slots.push(SlotInfo {
+            ty,
+            wasm,
+            owned,
+            persistent: false,
+        });
         self.offsets.push(None);
         self.out.push(Vec::new());
         let _ = self.out.pop();
         s
+    }
+
+    fn mark_persistent(&mut self, slot: Slot) {
+        self.slots[slot as usize].persistent = true;
+    }
+
+    fn open_region(&mut self) -> usize {
+        let mark = self.slots.len();
+        self.region_marks.push(mark);
+        mark
+    }
+
+    fn pop_region(&mut self, mark: usize) {
+        // Normal close pops the region on top; on an error bubble any inner
+        // region opened under the same mark is discarded with it.
+        if let Some(pos) = self.region_marks.iter().rposition(|&m| m == mark) {
+            self.region_marks.truncate(pos);
+        }
+    }
+
+    fn close_region(&mut self, mark: usize, keep: &[Slot]) {
+        self.pop_region(mark);
+        self.emit_drops_from(mark, keep);
+    }
+
+    fn emit_drops_from(&mut self, floor: usize, keep: &[Slot]) {
+        let drops: Vec<Slot> = self
+            .slots
+            .iter()
+            .enumerate()
+            .skip(floor)
+            .filter_map(|(i, info)| {
+                (info.owned && !info.persistent && !keep.contains(&(i as Slot)))
+                    .then_some(i as Slot)
+            })
+            .collect();
+        for s in drops {
+            self.emit(Stmt::Zero { dst: s });
+        }
+    }
+
+    /// Evaluate one expression as its own region, keeping only its result slot
+    /// alive past the region's end; every other temporary dies here.
+    fn eval_protected(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<Slot, EmitError>,
+    ) -> Result<Slot, EmitError> {
+        let mark = self.open_region();
+        match f(self) {
+            Ok(slot) => {
+                self.close_region(mark, &[slot]);
+                Ok(slot)
+            }
+            Err(e) => {
+                self.pop_region(mark);
+                Err(e)
+            }
+        }
+    }
+
+    fn eval_tail_if(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+        let mark = self.open_region();
+        match self.child_tail_if(node) {
+            Ok(slot) => {
+                match slot {
+                    Some(s) => self.close_region(mark, &[s]),
+                    None => self.close_region(mark, &[]),
+                }
+                Ok(slot)
+            }
+            Err(e) => {
+                self.pop_region(mark);
+                Err(e)
+            }
+        }
+    }
+
+    fn child_tail_if(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+        self.enter_depth()?;
+        let result = self.if_stmt_value(node);
+        self.leave_depth();
+        result
+    }
+
+    /// Drop every active region's temporaries before an early exit,
+    /// sparing `keep` (the return-value slot).
+    fn emit_active_drops(&mut self, keep: &[Slot]) {
+        let floor = self.region_marks.iter().copied().min().unwrap_or(0);
+        self.emit_drops_from(floor, keep);
+    }
+
+    fn emit_return(&mut self, val: Option<Slot>) {
+        let keep: Vec<Slot> = val.into_iter().collect();
+        self.emit_active_drops(&keep);
+        self.emit(Stmt::Ret { val });
     }
 
     fn alloc_owned(&mut self, ty: TypeId) -> Slot {
@@ -905,7 +1637,30 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     }
 
     fn emit(&mut self, stmt: Stmt) {
+        if self.stmt_may_fault(&stmt) {
+            self.emit_guard_here();
+        }
+        let resets = matches!(
+            &stmt,
+            Stmt::Runtime(_)
+                | Stmt::TraceSite { .. }
+                | Stmt::If { .. }
+                | Stmt::Loop { .. }
+                | Stmt::PollDispatch { .. }
+                | Stmt::Call { .. }
+                | Stmt::CallClosure { .. }
+                | Stmt::CallInterface { .. }
+                | Stmt::HostCall { .. }
+                | Stmt::Await { .. }
+                | Stmt::Panic { .. }
+                | Stmt::Ret { .. }
+                | Stmt::Break
+                | Stmt::Continue
+        );
         self.out.last_mut().unwrap().push(stmt);
+        if resets {
+            *self.guard_state.last_mut().unwrap() = None;
+        }
     }
 
     fn runtime_intrinsic(&mut self, intrinsic: RuntimeIntrinsic) {
@@ -917,9 +1672,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
 
     fn push(&mut self) {
         self.out.push(Vec::new());
+        self.guard_state.push(None);
     }
 
     fn pop(&mut self) -> Vec<Stmt> {
+        self.guard_state.pop();
         self.out.pop().unwrap()
     }
 
@@ -929,33 +1686,6 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
 
     fn rt(&mut self, dst: Option<(Slot, RetKind)>, name: &'static str, args: Vec<RArg>) {
         self.emit(Stmt::Runtime(RuntimeCall { dst, name, args }));
-        if dst.is_some() || true {
-            // every runtime call may set the catchable fault slot; the
-            // check is cheap and keeps propagation uniform.
-            let skip = name == "rut_runtime_fault_pending"
-                || name == "rut_runtime_fault_take"
-                || name == "rut_runtime_fault_raise"
-                || name == "rut_runtime_fault_new"
-                || name == "rut_runtime_trace_push"
-                || name == "rut_runtime_trace_site"
-                || name == "rut_runtime_trace_pop"
-                || name == "rut_runtime_value_retain"
-                || name == "rut_runtime_value_release"
-                || name == "rut_runtime_temp_free"
-                || name == "rut_runtime_str_ptr"
-                || name == "rut_runtime_str_byte_len"
-                || name == "rut_runtime_bytes_ptr"
-                || name == "rut_runtime_bytes_len"
-                || name == "rut_runtime_value_str_ptr"
-                || name == "rut_runtime_value_str_byte_len"
-                || name == "rut_runtime_value_bytes_ptr"
-                || name == "rut_runtime_value_bytes_len"
-                || name == "rut_runtime_opaque_retain"
-                || name == "rut_runtime_opaque_drop";
-            if !skip {
-                self.emit(Stmt::CheckFault);
-            }
-        }
     }
 
     fn const_i32(&mut self, ty: TypeId, val: i32) -> Slot {
@@ -1013,6 +1743,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     }
 
     fn copy_capture_cell(&mut self, parent: BindingCell) -> Result<Slot, EmitError> {
+        debug_assert!(parent.cell, "copy_capture_cell expects a capture cell");
         let cty = self.slots[parent.slot as usize].ty;
         let val = self.read_cell(parent);
         let fresh = self.alloc_owned(cty);
@@ -1025,6 +1756,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             BindingCell {
                 slot: fresh,
                 inner_ty: parent.inner_ty,
+                cell: true,
             },
             val,
         );
@@ -1039,33 +1771,119 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         consume_val: bool,
     ) -> Result<BindingCell, EmitError> {
         if let Some(bc) = self.bindings.get(&lr).copied() {
+            if bc.cell {
+                if consume_val {
+                    self.store_cell_field(bc, val);
+                } else {
+                    let tmp = self.retain_slot(val, inner_ty);
+                    self.store_cell_field(bc, tmp);
+                }
+            } else if consume_val {
+                self.emit(Stmt::Move {
+                    dst: bc.slot,
+                    src: val,
+                });
+            } else {
+                self.store_direct_copy(bc, val);
+            }
+            return Ok(bc);
+        }
+        let bc = if self.captured.contains(&lr.binding) {
+            let cell_ty = self.capture_cell_type(lr.binding, inner_ty)?;
+            let cell_slot = self.alloc_owned(cell_ty);
+            self.mark_persistent(cell_slot);
+            self.rt(
+                Some((cell_slot, RetKind::OwnedHandle)),
+                "rut_runtime_value_new",
+                vec![RArg::Desc(cell_ty)],
+            );
+            BindingCell {
+                slot: cell_slot,
+                inner_ty,
+                cell: true,
+            }
+        } else {
+            let slot = self.alloc_slot(inner_ty, true, false);
+            self.mark_persistent(slot);
+            BindingCell {
+                slot,
+                inner_ty,
+                cell: false,
+            }
+        };
+        self.bindings.insert(lr, bc);
+        if bc.cell {
             if consume_val {
                 self.store_cell_field(bc, val);
             } else {
                 let tmp = self.retain_slot(val, inner_ty);
                 self.store_cell_field(bc, tmp);
             }
-            return Ok(bc);
-        }
-        let cell_ty = self.capture_cell_type(lr.binding, inner_ty)?;
-        let cell_slot = self.alloc_owned(cell_ty);
-        self.rt(
-            Some((cell_slot, RetKind::OwnedHandle)),
-            "rut_runtime_value_new",
-            vec![RArg::Desc(cell_ty)],
-        );
-        let bc = BindingCell {
-            slot: cell_slot,
-            inner_ty,
-        };
-        self.bindings.insert(lr, bc);
-        if consume_val {
-            self.store_cell_field(bc, val);
+        } else if consume_val {
+            self.emit(Stmt::Move {
+                dst: bc.slot,
+                src: val,
+            });
         } else {
-            let tmp = self.retain_slot(val, inner_ty);
-            self.store_cell_field(bc, tmp);
+            self.store_direct_copy(bc, val);
         }
         Ok(bc)
+    }
+
+    fn store_direct_copy(&mut self, bc: BindingCell, val: Slot) {
+        debug_assert!(!bc.cell, "store_direct_copy expects a direct local");
+        if self.ctx.is_ref(bc.inner_ty) {
+            self.emit(Stmt::RetainCopy {
+                dst: bc.slot,
+                src: val,
+            });
+        } else if self.ctx.prim(bc.inner_ty).is_some() {
+            self.emit(Stmt::Cast {
+                dst: bc.slot,
+                from: bc.inner_ty,
+                to: bc.inner_ty,
+                src: val,
+            });
+        } else {
+            self.emit(Stmt::Zero { dst: bc.slot });
+        }
+    }
+
+    fn read_binding(&mut self, bc: BindingCell) -> Slot {
+        if bc.cell {
+            self.read_cell(bc)
+        } else {
+            self.read_direct(bc)
+        }
+    }
+
+    fn read_direct(&mut self, bc: BindingCell) -> Slot {
+        debug_assert!(!bc.cell, "read_direct expects a direct local");
+        let dst = self.alloc_owned(bc.inner_ty);
+        if self.ctx.is_ref(bc.inner_ty) {
+            self.emit(Stmt::RetainCopy { dst, src: bc.slot });
+        } else if self.ctx.prim(bc.inner_ty).is_some() {
+            self.emit(Stmt::Cast {
+                dst,
+                from: bc.inner_ty,
+                to: bc.inner_ty,
+                src: bc.slot,
+            });
+        } else {
+            self.emit(Stmt::Clear { dst });
+        }
+        dst
+    }
+
+    fn write_binding(&mut self, bc: BindingCell, val: Slot) {
+        if bc.cell {
+            self.store_cell_field(bc, val);
+        } else {
+            self.emit(Stmt::Move {
+                dst: bc.slot,
+                src: val,
+            });
+        }
     }
 
     fn retain_slot(&mut self, src: Slot, ty: TypeId) -> Slot {
@@ -1081,6 +1899,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     }
 
     fn store_cell_field(&mut self, bc: BindingCell, val: Slot) {
+        debug_assert!(bc.cell, "store_cell_field expects a capture cell");
         let tmp_i = self.alloc_i32();
         self.rt(
             Some((tmp_i, RetKind::Raw)),
@@ -1098,6 +1917,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     }
 
     fn read_cell(&mut self, bc: BindingCell) -> Slot {
+        debug_assert!(bc.cell, "read_cell expects a capture cell");
         let dst = self.alloc_owned(bc.inner_ty);
         self.rt(
             Some((dst, RetKind::BorrowedBits(bc.inner_ty))),
@@ -1127,29 +1947,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         matches!(self.ir.node(node).kind, Kind::Lit { lit: LitVal::Nil })
     }
 
-    fn emit_guard_site(&mut self, span_start: u32, span_end: u32, trace_meta: u32) {
-        if self.guard_span_start == span_start
-            && self.guard_span_end == span_end
-            && self.guard_trace_meta == trace_meta
-        {
-            return;
-        }
-        self.guard_span_start = span_start;
-        self.guard_span_end = span_end;
-        self.guard_trace_meta = trace_meta;
-        self.emit(Stmt::GuardSite {
-            span_start,
-            span_end,
-            trace_meta,
-        });
-    }
-
-    fn enter_node_site(&mut self, node: IrNode) -> (u32, u32, u32) {
-        let saved = (
-            self.guard_span_start,
-            self.guard_span_end,
-            self.guard_trace_meta,
-        );
+    fn site_of(&mut self, node: IrNode) -> (u32, u32, u32) {
         let sp = self.ir.span(node).span();
         let (line, col) = self.ir.pos.get(node.0 as usize).copied().unwrap_or((0, 0));
         let trace_meta = if line != 0 || col != 0 {
@@ -1157,22 +1955,97 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         } else {
             0
         };
-        self.emit_guard_site(sp.lo, sp.hi, trace_meta);
-        saved
+        (sp.lo, sp.hi, trace_meta)
     }
 
-    fn leave_node_site(&mut self, saved: (u32, u32, u32)) {
-        self.emit_guard_site(saved.0, saved.1, saved.2);
+    /// The single fault-site rule: a fallible instruction carries the
+    /// innermost active source node's span and trace metadata, emitted
+    /// immediately before it and never restored afterwards.
+    fn emit_guard_here(&mut self) {
+        let Some(node) = self.site_stack.last().copied() else {
+            return;
+        };
+        let site = self.site_of(node);
+        let state = self.guard_state.last_mut().unwrap();
+        if *state == Some(site) {
+            return;
+        }
+        *state = Some(site);
+        let (span_start, span_end, trace_meta) = site;
+        self.out.last_mut().unwrap().push(Stmt::GuardSite {
+            span_start,
+            span_end,
+            trace_meta,
+        });
+    }
+
+    fn stmt_may_fault(&self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::Runtime(call) => runtime_call_may_fault(call.name),
+            Stmt::Binary { op, ty, .. } => {
+                let Some(p) = self.ctx.prim(*ty) else {
+                    return false;
+                };
+                if !p.is_int() {
+                    return false;
+                }
+                match op {
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => true,
+                    BinOp::Shl | BinOp::Shr => !matches!(p, PrimTy::I64 | PrimTy::U64),
+                    _ => false,
+                }
+            }
+            Stmt::Unary {
+                op: UnOp::Neg, ty, ..
+            } => self.ctx.prim(*ty).is_some_and(|p| p.is_int()),
+            Stmt::Str { op, .. } => !matches!(op, StrOp::Len | StrOp::StartsWith),
+            Stmt::IntMethod { method, .. } => matches!(
+                method,
+                IntMethod::CheckedAdd | IntMethod::CheckedSub | IntMethod::CheckedMul
+            ),
+            Stmt::DerefOpt { .. }
+            | Stmt::MakeOpt { .. }
+            | Stmt::MakeRecord { .. }
+            | Stmt::ArrayNew { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayGet { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArraySlice { .. }
+            | Stmt::MapNew { .. }
+            | Stmt::MapPut { .. }
+            | Stmt::MapGet { .. }
+            | Stmt::MapEntries { .. }
+            | Stmt::MapEntryField { .. }
+            | Stmt::Bytes { .. }
+            | Stmt::BytesIndex { .. }
+            | Stmt::OpaqueBox { .. }
+            | Stmt::OpaqueDowncast { .. }
+            | Stmt::OpaqueUnwrap { .. }
+            | Stmt::Call { .. }
+            | Stmt::CallClosure { .. }
+            | Stmt::CallInterface { .. }
+            | Stmt::HostCall { .. }
+            | Stmt::MakeClosure { .. }
+            | Stmt::AsyncStart { .. }
+            | Stmt::Panic { .. }
+            | Stmt::Await { .. }
+            | Stmt::FuelTick { .. } => true,
+            _ => false,
+        }
     }
 
     fn expr(&mut self, node: IrNode) -> Result<Slot, EmitError> {
-        let saved = self.enter_node_site(node);
+        self.enter_depth()?;
+        self.site_stack.push(node);
         let result = self.expr_inner(node);
-        self.leave_node_site(saved);
+        self.site_stack.pop();
+        self.leave_depth();
         result
     }
 
     fn expr_inner(&mut self, node: IrNode) -> Result<Slot, EmitError> {
+        self.check_depth()?;
         let data = self.ir.node(node).clone();
         let mut slot = self.form(node, &data.kind)?;
         if let Some(ek) = data.expected {
@@ -1204,6 +2077,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     }
 
     fn form(&mut self, node: IrNode, kind: &Kind) -> Result<Slot, EmitError> {
+        self.check_depth()?;
         match kind {
             Kind::Block { value, .. } => {
                 if *value {
@@ -1433,16 +2307,6 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         let dst = self.alloc_owned(ty);
         match lit {
             LitVal::Int(v, _) => match self.ctx.kind(ty) {
-                Some(TyKind::Prim(PrimTy::F32)) => {
-                    let f = (*v as f64) as f32;
-                    self.emit(Stmt::ConstF32 { dst, val: f });
-                }
-                Some(TyKind::Prim(PrimTy::F64)) => {
-                    self.emit(Stmt::ConstF64 {
-                        dst,
-                        val: *v as f64,
-                    });
-                }
                 Some(TyKind::Prim(PrimTy::I64)) | Some(TyKind::Prim(PrimTy::U64)) => {
                     self.emit(Stmt::ConstI64 {
                         dst,
@@ -1491,7 +2355,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         match plan {
             PathPlan::Local(lr) => {
                 let bc = self.place(*lr)?;
-                Ok(self.read_cell(bc))
+                Ok(self.read_binding(bc))
             }
             PathPlan::ConstBits { ty, bits, .. } => {
                 let t = self.ty(ty)?;
@@ -1544,7 +2408,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             }
             PathPlan::FieldChain { head, hops } => {
                 let bc = self.place(*head)?;
-                let mut cur = self.read_cell(bc);
+                let mut cur = self.read_binding(bc);
                 for hop in hops {
                     let fty = self.ty(&hop.ty)?;
                     let dst = self.alloc_owned(fty);
@@ -1648,6 +2512,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         lhs: IrNode,
         rhs: IrNode,
     ) -> Result<Slot, EmitError> {
+        self.check_depth()?;
         use BinKind::*;
         if matches!(op, And | Or) {
             let l = self.expr(lhs)?;
@@ -1750,12 +2615,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
 
     fn read_local(&mut self, lr: LocalRef) -> Result<Slot, EmitError> {
         let bc = self.place(lr)?;
-        Ok(self.read_cell(bc))
+        Ok(self.read_binding(bc))
     }
 
     fn write_local(&mut self, lr: LocalRef, val: Slot) -> Result<(), EmitError> {
         let bc = self.place(lr)?;
-        self.store_cell_field(bc, val);
+        self.write_binding(bc, val);
         Ok(())
     }
 
@@ -1872,7 +2737,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             }
             AssignTarget::Chain { head, hops, last } => {
                 let bc = self.place(*head)?;
-                let mut cur = self.read_cell(bc);
+                let mut cur = self.read_binding(bc);
                 for hop in hops {
                     let fty = self.ty(&hop.ty)?;
                     let dst = self.alloc_owned(fty);
@@ -2073,6 +2938,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 binding: cap.binding,
             };
             let bc = self.place(parent_ref)?;
+            if !bc.cell {
+                return Err(EmitError::new(format!(
+                    "lambda capture binding {} in {} is not a capture cell",
+                    cap.binding.0,
+                    self.key.key_desc()
+                )));
+            }
             let cty = self.slots[bc.slot as usize].ty;
             cap_tys.push(cty);
             let slot = if self.ctx.is_ref(bc.inner_ty) {
@@ -2123,6 +2995,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 binding: cap.binding,
             };
             let bc = self.place(parent_ref)?;
+            if !bc.cell {
+                return Err(EmitError::new(format!(
+                    "async capture binding {} in {} is not a capture cell",
+                    cap.binding.0,
+                    self.key.key_desc()
+                )));
+            }
             let cty = self.slots[bc.slot as usize].ty;
             cap_tys.push(cty);
             let slot = if self.ctx.is_ref(bc.inner_ty) {
@@ -2151,7 +3030,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             state_desc: info.state_desc,
             poll_id: info.poll_id,
             release_table: info.release_table,
-            capture_offsets: info.capture_offsets,
+            capture_fields: info.capture_fields,
             captures: cap_slots,
         });
         Ok(dst)
@@ -2210,7 +3089,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 .map_kv(ty)
                 .ok_or_else(|| EmitError::new("map literal not map type"))?;
             let dst = self.alloc_owned(ty);
-            self.emit(Stmt::MapNew { dst, ty });
+            self.emit(Stmt::MapNew { dst, ty, cap: None });
             for e in entries {
                 let k = self.expr(e.key)?;
                 let v = self.expr(e.val)?;
@@ -2287,11 +3166,17 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             self.expr(value)?
         };
         let count_slot = self.expr(count)?;
+        let checked_count = self.alloc_owned(TY_I32);
+        self.rt(
+            Some((checked_count, RetKind::Raw)),
+            "rut_runtime_check_length",
+            vec![RArg::I32(1), RArg::Raw(count_slot)],
+        );
         let dst = self.alloc_owned(ty);
         self.emit(Stmt::ArrayNew {
             dst,
             ty,
-            cap: Some(count_slot),
+            cap: Some(checked_count),
         });
         let idx = self.const_i32(TY_I32, 0);
         let cond = self.alloc_bool();
@@ -2300,24 +3185,26 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             dst: cond,
             op: BinOp::Lt,
             a: idx,
-            b: count_slot,
+            b: checked_count,
             ty: TY_I32,
         }];
-        let body = vec![
-            Stmt::FuelTick { cost: 1 },
-            Stmt::ArrayPush {
-                arr: dst,
-                val,
-                elem_ty,
-            },
-        ];
-        let update = vec![Stmt::Binary {
+        self.push();
+        self.emit(Stmt::FuelTick { cost: 1 });
+        self.emit(Stmt::ArrayPush {
+            arr: dst,
+            val,
+            elem_ty,
+        });
+        let body = self.pop();
+        self.push();
+        self.emit(Stmt::Binary {
             dst: idx,
             op: BinOp::Add,
             a: idx,
             b: one,
             ty: TY_I32,
-        }];
+        });
+        let update = self.pop();
         self.emit(Stmt::Loop {
             cond: cond_instrs,
             cond_slot: cond,
@@ -2379,7 +3266,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         arms: &[crate::typed::WhenArmIr],
         as_stmt: bool,
     ) -> Result<Slot, EmitError> {
-        let s = self.expr(scrut)?;
+        let s = self.eval_protected(|l| l.expr(scrut))?;
         let st = self.slots[s as usize].ty;
         let rty = match result_ty {
             Some(k) => self.ty(k)?,
@@ -2460,7 +3347,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         rest: &[IrNode],
         has_else: bool,
     ) -> Result<Slot, EmitError> {
-        let c = self.expr(cond)?;
+        let c = self.eval_protected(|l| l.expr(cond))?;
         let ty = self.node_ty(node)?;
         let dst = self.alloc_owned(ty);
         let then_b = {
@@ -2504,8 +3391,18 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
 
     fn branch_expr(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
         match &self.ir.node(node).kind.clone() {
-            Kind::Block { .. } => self.lower_block_value(node),
-            Kind::IfStmt { .. } => self.if_stmt_value(node),
+            Kind::Block { .. } => {
+                self.enter_depth()?;
+                let result = self.lower_block_value(node);
+                self.leave_depth();
+                result
+            }
+            Kind::IfStmt { .. } => {
+                self.enter_depth()?;
+                let result = self.if_stmt_value(node);
+                self.leave_depth();
+                result
+            }
             _ => Ok(Some(self.expr(node)?)),
         }
     }
@@ -2520,7 +3417,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         else {
             return Err(EmitError::new("expected if statement"));
         };
-        let c = self.expr(cond)?;
+        let c = self.eval_protected(|l| l.expr(cond))?;
         let ty = self.node_ty(node)?;
         let dst = if value_mode && ty != TY_NIL {
             Some(self.alloc_owned(ty))
@@ -2588,10 +3485,26 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             self.stmt(s)?;
         }
         if let Some(t) = tail {
-            let _ = self.expr(t)?;
+            let mark = self.open_region();
+            let result = self.expr(t);
+            match result {
+                Ok(_) => self.close_region(mark, &[]),
+                Err(e) => {
+                    self.pop_region(mark);
+                    return Err(e);
+                }
+            }
         }
         if let Some(t) = tail_if {
-            let _ = self.if_stmt_value(t)?;
+            let mark = self.open_region();
+            let result = self.child_tail_if(t);
+            match result {
+                Ok(_) => self.close_region(mark, &[]),
+                Err(e) => {
+                    self.pop_region(mark);
+                    return Err(e);
+                }
+            }
         }
         Ok(())
     }
@@ -2610,19 +3523,57 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             self.stmt(s)?;
         }
         if let Some(t) = tail {
-            return Ok(Some(self.expr(t)?));
+            let mark = self.open_region();
+            let result = self.expr(t);
+            match result {
+                Ok(slot) => {
+                    self.close_region(mark, &[slot]);
+                    return Ok(Some(slot));
+                }
+                Err(e) => {
+                    self.pop_region(mark);
+                    return Err(e);
+                }
+            }
         }
         if let Some(t) = tail_if {
-            return self.if_stmt_value(t);
+            let mark = self.open_region();
+            let result = self.child_tail_if(t);
+            match result {
+                Ok(slot) => {
+                    match slot {
+                        Some(s) => self.close_region(mark, &[s]),
+                        None => self.close_region(mark, &[]),
+                    }
+                    return Ok(slot);
+                }
+                Err(e) => {
+                    self.pop_region(mark);
+                    return Err(e);
+                }
+            }
         }
         Ok(None)
     }
 
     fn stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
-        let saved = self.enter_node_site(node);
+        self.enter_depth()?;
+        self.site_stack.push(node);
+        let mark = self.open_region();
         let result = self.stmt_inner(node);
-        self.leave_node_site(saved);
-        result
+        self.leave_depth();
+        let out = match result {
+            Ok(()) => {
+                self.close_region(mark, &[]);
+                Ok(())
+            }
+            Err(e) => {
+                self.pop_region(mark);
+                Err(e)
+            }
+        };
+        self.site_stack.pop();
+        out
     }
 
     fn stmt_inner(&mut self, node: IrNode) -> Result<(), EmitError> {
@@ -2644,7 +3595,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 if value_mode {
                     let _ = self.if_stmt_value(node)?;
                 } else {
-                    let c = self.expr(cond)?;
+                    let c = self.eval_protected(|l| l.expr(cond))?;
                     self.push();
                     if let Some(t) = rest.first() {
                         self.branch_stmt(*t)?;
@@ -2667,12 +3618,37 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 Ok(())
             }
             Kind::While { cond, body, .. } => {
+                let floor = self.slots.len();
+                self.loop_floors.push(floor);
                 self.push();
-                let c = self.expr(cond)?;
+                let mark = self.open_region();
+                let c = match self.expr(cond) {
+                    Ok(c) => {
+                        self.close_region(mark, &[c]);
+                        c
+                    }
+                    Err(e) => {
+                        self.pop_region(mark);
+                        self.loop_floors.pop();
+                        return Err(e);
+                    }
+                };
                 let cond_b = self.pop();
                 self.push();
-                self.lower_block_stmt(body)?;
+                let body_mark = self.open_region();
+                let body_res = self.block_stmt_guarded(body);
+                match body_res {
+                    Ok(()) => {
+                        self.close_region(body_mark, &[]);
+                    }
+                    Err(e) => {
+                        self.pop_region(body_mark);
+                        self.loop_floors.pop();
+                        return Err(e);
+                    }
+                }
                 let body_b = self.pop();
+                self.loop_floors.pop();
                 self.emit(Stmt::Loop {
                     cond: cond_b,
                     cond_slot: c,
@@ -2697,10 +3673,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             } => self.for_c(init, &cond, &update, &body, &binding),
             Kind::Return { value } => {
                 let v = match value {
-                    Some(n) => Some(self.expr(n)?),
+                    Some(n) => Some(self.eval_protected(|l| l.expr(n))?),
                     None => None,
                 };
-                self.emit(Stmt::Ret { val: v });
+                self.emit_return(v);
                 Ok(())
             }
             Kind::When {
@@ -2712,10 +3688,20 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 Ok(())
             }
             Kind::Break => {
+                if let Some(&floor) = self.loop_floors.last() {
+                    self.emit_drops_from(floor, &[]);
+                } else {
+                    self.emit_active_drops(&[]);
+                }
                 self.emit(Stmt::Break);
                 Ok(())
             }
             Kind::Continue => {
+                if let Some(&floor) = self.loop_floors.last() {
+                    self.emit_drops_from(floor, &[]);
+                } else {
+                    self.emit_active_drops(&[]);
+                }
                 self.emit(Stmt::Continue);
                 Ok(())
             }
@@ -2734,13 +3720,20 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
 
     fn branch_stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
         match &self.ir.node(node).kind {
-            Kind::Block { .. } => self.lower_block_stmt(node),
+            Kind::Block { .. } => self.block_stmt_guarded(node),
             Kind::IfStmt { .. } => self.stmt(node),
             _ => {
                 let _ = self.expr(node)?;
                 Ok(())
             }
         }
+    }
+
+    fn block_stmt_guarded(&mut self, node: IrNode) -> Result<(), EmitError> {
+        self.enter_depth()?;
+        let result = self.lower_block_stmt(node);
+        self.leave_depth();
+        result
     }
 
     fn let_stmt(
@@ -2786,7 +3779,15 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         body: &IrNode,
         binding: &(crate::keyed::BindingId, TypeKey),
     ) -> Result<(), EmitError> {
-        let v = self.expr(init)?;
+        let floor = self.slots.len();
+        self.loop_floors.push(floor);
+        let v = match self.eval_protected(|l| l.expr(init)) {
+            Ok(v) => v,
+            Err(e) => {
+                self.loop_floors.pop();
+                return Err(e);
+            }
+        };
         let bty = self.ty(&binding.1)?;
         self.bind_value_cell(
             LocalRef {
@@ -2798,14 +3799,33 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             true,
         )?;
         self.push();
-        let c = self.expr(*cond)?;
+        let c = self.eval_protected(|l| l.expr(*cond))?;
         let cond_b = self.pop();
         self.push();
-        self.lower_block_stmt(*body)?;
+        let body_mark = self.open_region();
+        let body_res = self.block_stmt_guarded(*body);
+        match body_res {
+            Ok(()) => self.close_region(body_mark, &[]),
+            Err(e) => {
+                self.pop_region(body_mark);
+                self.loop_floors.pop();
+                return Err(e);
+            }
+        }
         let body_b = self.pop();
         self.push();
-        let _ = self.expr(*update)?;
+        let update_mark = self.open_region();
+        let update_res = self.expr(*update);
+        match update_res {
+            Ok(_) => self.close_region(update_mark, &[]),
+            Err(e) => {
+                self.pop_region(update_mark);
+                self.loop_floors.pop();
+                return Err(e);
+            }
+        }
         let update_b = self.pop();
+        self.loop_floors.pop();
         self.emit(Stmt::Loop {
             cond: cond_b,
             cond_slot: c,
@@ -2838,7 +3858,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if map {
             return self.for_of_map(iter, body, loop_bindings, destructure);
         }
-        let it = self.expr(iter)?;
+        let it = self.eval_protected(|l| l.expr(iter))?;
         let iter_ty = self.slots[it as usize].ty;
         let (elem_ty, len_slot) = match self.ctx.kind(iter_ty).cloned() {
             Some(TyKind::Array { elem }) => {
@@ -2885,6 +3905,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             ty: TY_I32,
         }];
         self.push();
+        let body_mark = self.open_region();
+        self.loop_floors.push(body_mark);
         let elem_slot = self.alloc_owned(elem_ty);
         match self.ctx.kind(iter_ty).cloned() {
             Some(TyKind::Array { .. }) => {
@@ -2933,22 +3955,33 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 );
                 let t = self.ty(bty)?;
                 let bc = self.place(LocalRef { up: 0, binding: *b })?;
-                self.store_cell_field(bc, f);
+                self.write_binding(bc, f);
                 let _ = t;
             }
         } else if let Some((b, _)) = loop_bindings.first() {
             let bc = self.place(LocalRef { up: 0, binding: *b })?;
-            self.store_cell_field(bc, elem_slot);
+            self.write_binding(bc, elem_slot);
         }
-        self.lower_block_stmt(*body)?;
+        let body_res = self.block_stmt_guarded(*body);
+        match body_res {
+            Ok(()) => self.close_region(body_mark, &[]),
+            Err(e) => {
+                self.pop_region(body_mark);
+                self.loop_floors.pop();
+                return Err(e);
+            }
+        }
+        self.loop_floors.pop();
         let body_b = self.pop();
-        let update = vec![Stmt::Binary {
+        self.push();
+        self.emit(Stmt::Binary {
             dst: idx,
             op: BinOp::Add,
             a: idx,
             b: one,
             ty: TY_I32,
-        }];
+        });
+        let update = self.pop();
         self.emit(Stmt::Loop {
             cond: cond_b,
             cond_slot: cond,
@@ -2966,7 +3999,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
         destructure: bool,
     ) -> Result<(), EmitError> {
-        let it = self.expr(iter)?;
+        let it = self.eval_protected(|l| l.expr(iter))?;
         let iter_ty = self.slots[it as usize].ty;
         let (key_ty, val_ty) = self
             .ctx
@@ -2998,6 +4031,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             ty: TY_I32,
         }];
         self.push();
+        let body_mark = self.open_region();
+        self.loop_floors.push(body_mark);
         let pair_slot = self.alloc_owned(pair_ty);
         self.emit(Stmt::ArrayGet {
             dst: pair_slot,
@@ -3031,7 +4066,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 if self.slots[src as usize].ty != t {
                     return Err(EmitError::new("map destructure binding type mismatch"));
                 }
-                self.store_cell_field(bc, src);
+                self.write_binding(bc, src);
             }
         } else if let Some((b, bty)) = loop_bindings.first() {
             let t = self.ty(bty)?;
@@ -3042,17 +4077,28 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 fields: vec![kslot, vslot],
             });
             let bc = self.place(LocalRef { up: 0, binding: *b })?;
-            self.store_cell_field(bc, tuple_slot);
+            self.write_binding(bc, tuple_slot);
         }
-        self.lower_block_stmt(*body)?;
+        let body_res = self.block_stmt_guarded(*body);
+        match body_res {
+            Ok(()) => self.close_region(body_mark, &[]),
+            Err(e) => {
+                self.pop_region(body_mark);
+                self.loop_floors.pop();
+                return Err(e);
+            }
+        }
+        self.loop_floors.pop();
         let body_b = self.pop();
-        let update = vec![Stmt::Binary {
+        self.push();
+        self.emit(Stmt::Binary {
             dst: idx,
             op: BinOp::Add,
             a: idx,
             b: one,
             ty: TY_I32,
-        }];
+        });
+        let update = self.pop();
         self.emit(Stmt::Loop {
             cond: cond_b,
             cond_slot: cond,
@@ -3064,9 +4110,9 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(())
     }
 
-    fn mark_site(&mut self, _node: IrNode) {
-        if self.guard_trace_meta != 0 {
-            let site = self.guard_trace_meta;
+    fn mark_site(&mut self, node: IrNode) {
+        let (_, _, site) = self.site_of(node);
+        if site != 0 {
             self.last_site_meta = site;
             self.emit(Stmt::TraceSite { site });
         }
@@ -3092,7 +4138,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             match recv {
                 RecvIr::Local(lr) => {
                     let bc = self.place(*lr)?;
-                    recv_slot = Some(self.read_cell(bc));
+                    recv_slot = Some(self.read_binding(bc));
                     recv_ty = Some(bc.inner_ty);
                 }
                 RecvIr::Expr(n) => {
@@ -3437,7 +4483,9 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                     .copied()
                     .ok_or_else(|| EmitError::new("`Weak::new` needs one argument"))?;
                 let val_ty = self.slots[val as usize].ty;
-                let first = if self.ctx.is_ref(val_ty) {
+                // The runtime validates the descriptor before the handle;
+                // a non-reference argument's handle word is ignored.
+                let first = if matches!(WasmTy::of_type(self.ctx, val_ty), WasmTy::I32) {
                     RArg::Raw(val)
                 } else {
                     RArg::I32(0)
@@ -3975,11 +5023,19 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if symbol == sym::NEW || symbol == sym::WITH_CAPACITY {
+            let cap = if symbol == sym::WITH_CAPACITY {
+                let arg = *args
+                    .first()
+                    .ok_or_else(|| EmitError::new("with_capacity arity"))?;
+                RArg::Raw(arg)
+            } else {
+                RArg::I32(0)
+            };
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
                 "rut_runtime_value_map_new",
-                vec![RArg::Desc(node_ty)],
+                vec![RArg::Desc(node_ty), cap],
             );
             return Ok(dst);
         }

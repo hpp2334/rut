@@ -166,7 +166,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         if matches!(self.compile.types.table().kind(rt), TyKind::IfaceObj { .. }) {
-            self.compile.build.err(sp, "interface objects have no fields — `d.x` on an interface-typed value is a compile error");
+            self.compile.build.err(
+                sp,
+                format!(
+                    "`{}` is an interface object — it has no fields; call a member on a value",
+                    self.ty_name(rt)
+                ),
+            );
             return Err(());
         }
         self.compile.build.err(

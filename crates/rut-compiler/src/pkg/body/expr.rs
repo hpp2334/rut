@@ -18,14 +18,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         node: ExprRef,
         expected: Option<TypeId>,
     ) -> TcResult<TypeId> {
-        if !self.descend() {
+        // A block, when and if expression node is counted by its own
+        // dispatch (block value, `compile_when_inner`, `compile_if_expr`),
+        // and an atom leaf adds no AST nesting level — so one structural
+        // AST parent counts exactly once.
+        let counted = !matches!(
+            node,
+            ExprRef::Block(_)
+                | ExprRef::WhenExpr(_)
+                | ExprRef::If(_)
+                | ExprRef::Lit(_)
+                | ExprRef::Path(_)
+                | ExprRef::Self_(_)
+        );
+        if counted && !self.descend() {
             self.ascend();
             return Err(());
         }
         let node_start = self.recorder.nodes_len();
         let expected_key = expected.map(|e| self.compile.types.key_of(e));
         let mut r = self.compile_expr_inner(node, expected);
-        self.ascend();
+        if counted {
+            self.ascend();
+        }
         self.recorder.set_expected(node_start, expected_key);
         // nullable coercion at value positions — ONE direction only:
         // a `T` where `?T` is expected boxes into a fresh one-slot
@@ -70,6 +85,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // arrays deep-copy here, once, at the expression boundary. Receivers
         // and assignment-target chains bypass this wrapper and alias.
         r
+    }
+
+    /// The one exact-bool condition door: every `if`, `while`, and C-style
+    /// `for` condition flows through here. The condition must be the exact
+    /// type `bool`; poison (`types.is_err`) and generic placeholder rows
+    /// defer silently, and any other concrete type is one spanned diagnostic.
+    pub(crate) fn compile_condition(
+        &mut self,
+        cond: ExprRef,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let t = self.compile_expr(cond, Some(TY_BOOL))?;
+        if t == TY_BOOL {
+            return Ok(t);
+        }
+        if self.compile.types.is_err(t) || self.placeholder_head(t) || self.placeholder_mentions(t)
+        {
+            return Ok(t);
+        }
+        self.compile.build.err(
+            sp,
+            format!(
+                "condition must be `bool` — found `{}`; there is no truthiness coercion",
+                self.ty_name(t)
+            ),
+        );
+        Err(())
     }
 
     pub(crate) fn compile_expr_inner(
@@ -460,14 +502,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The unary operators: `!` and negation, over a numeric-hinted operand.
+    /// A negated literal is folded into a single typed `Kind::Lit` node.
     fn compile_unary(
         &mut self,
         uh: Handle<UnaryNode>,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
+        let (op, expr) = {
+            let n = uh.get(self.ast());
+            (n.op, n.expr)
+        };
+        if op == UnOp::Neg {
+            if let ExprRef::Lit(lh) = expr {
+                let lit = lh.get(self.ast()).lit.clone();
+                let m = self.recorder.mark();
+                let (ty, lit_val) = match self.resolve_literal(lit, true, expected, sp) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.recorder.abort(m);
+                        return Err(e);
+                    }
+                };
+                let key = self.compile.types.key_of(ty);
+                self.recorder
+                    .node(crate::typed::Kind::Lit { lit: lit_val }, key, m, sp);
+                return Ok(ty);
+            }
+        }
         let m = self.recorder.mark();
-        let op = uh.get(self.ast()).op;
         let ty = match self.compile_unary_inner(uh, expected, sp) {
             Ok(t) => t,
             Err(e) => {
@@ -614,7 +677,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         };
-        let TyKind::Prim(from_prim) = self.compile.types.table().kind(from).clone() else {
+        let Some(from_prim) = (if let TyKind::Prim(p) = self.compile.types.table().kind(from) {
+            numeric_prim(*p).then_some(*p)
+        } else {
+            None
+        }) else {
             self.compile.build.err(
                 sp,
                 format!(

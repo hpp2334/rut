@@ -387,8 +387,19 @@ offer function main() -> i32 {
     if (m.kind() != reflect::Kind::Map) { return 4; }
     if (m.len()! != 2) { return 5; }
     let pairs = m.entries()!;
-    if (pairs[0].0.get<str>()! != "apple") { return 6; }
-    if (pairs[0].1.get<i32>()! != 1) { return 7; }
+    if (pairs.len() != 2) { return 5; }
+    let apple_ok = false;
+    let pear_ok = false;
+    let pi = 0;
+    while (pi < pairs.len()) {
+        let k = pairs[pi].0.get<str>()!;
+        let val = pairs[pi].1.get<i32>()!;
+        if (k == "apple" && val == 1) { apple_ok = true; }
+        if (k == "pear" && val == 2) { pear_ok = true; }
+        pi = pi + 1;
+    }
+    if (!apple_ok) { return 6; }
+    if (!pear_ok) { return 7; }
 
     let built = reflect::Value::of_map(reflect::type_of<map<str, i32>>(), [
         (reflect::Value::of<str>("pear"), reflect::Value::of<i32>(2)),
@@ -397,7 +408,18 @@ offer function main() -> i32 {
     ])!;
     if (built.len()! != 2) { return 8; }
     let back = built.entries()!;
-    if (back[0].1.get<i32>()! != 9) { return 9; }
+    if (back.len() != 2) { return 8; }
+    let pear_nine = false;
+    let fig_three = false;
+    let bi = 0;
+    while (bi < back.len()) {
+        let k = back[bi].0.get<str>()!;
+        let val = back[bi].1.get<i32>()!;
+        if (k == "pear" && val == 9) { pear_nine = true; }
+        if (k == "fig" && val == 3) { fig_three = true; }
+        bi = bi + 1;
+    }
+    if (!pear_nine || !fig_three) { return 9; }
     return 0;
 }
 "#,

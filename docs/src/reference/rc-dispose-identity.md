@@ -16,8 +16,17 @@ closures' captured cells — is a **heap cell handle**:
   [Modules and visibility](modules-and-visibility.md)), never by the
   sharing.
 
+Every owned non-persistent reference temporary is released at the end of
+the evaluation region that consumed it — a statement body, an
+`if`/`while`/`for` condition or header, a `when` scrutinee, a block tail,
+a return expression — and early `break`/`continue`/`return` drops the
+active regions first. Persistent bindings, parameters, captures and async
+state slots are not temporaries. A read-only consumer retains the
+reference it reads without claiming container ownership; a transfer
+(`pop`, move) transfers exactly once.
+
 There is no eager copy of any composite — bindings share by reference.
-**`bytes.concat(a, b)` is the one copy escape hatch**: the fresh owned
+**`bytes::concat(a, b)` is the one copy escape hatch**: the fresh owned
 join — both operands' octets copy out (`bytes::from(a)` shares the
 array's live window; the array's first write copies). Every other type
 shares on binding; a
@@ -59,18 +68,22 @@ main is done
 closed tcp://edge
 ```
 
-- A `[disposal]` member runs when the cell's refcount reaches
-  **zero** — deterministic destruction, not a collector callback. The
-  dying value arrives as `self`; the fields release after the body
-  returns. The member's NAME IS FREE — the bracket designates, the
-  spelling never does (one `[disposal]` member per struct).
+- A `[disposal]` member is queued when the cell's refcount reaches
+  **zero** and runs at the next drain boundary — deterministic
+  destruction, not a collector callback. The dying value arrives as
+  `self`; the fields release after the body returns. The member's NAME
+  IS FREE — the bracket designates, the spelling never does (one
+  `[disposal]` member per struct).
+- The hook is **engine-only** and not callable: every source method-call
+  spelling is refused at compile time with
+  `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``.
 - `cx: DisposalContext` is **engine-minted**, one per call. It is
   empty today — the parameter exists so the context can grow
   additively without ever touching the marker's signature.
 - `DisposalContext` is the **import-gated** builtin `intrinsic struct`:
   `import { DisposalContext } from "builtin";` brings it in
   ([builtin and the packages](packages.md)). Using it without the
-  use line diagnoses
+  import line diagnoses
   `` `DisposalContext` is not in scope — `import { DisposalContext } from "builtin"` ``.
   The marker stands alone — there is no `Disposal` interface behind it
   and no import for the bracket word itself.
@@ -78,8 +91,11 @@ closed tcp://edge
   per-value attach and nothing to attach twice.
 - The body runs at a call boundary, not re-entrantly inside the
   release; the full sequence — weak boxes nulled first, then
-  `dispose`, then the recursive field walk — is
-  [the Rc heap](rc-heap.md)'s destruction order.
+  `dispose`, then the iterative field walk — is
+  [the Rc heap](rc-heap.md)'s destruction order. The field walk drains
+  children through an explicit runtime worklist, never recursive
+  `release` calls on the wasm stack, so a deep linked list completes
+  without a raw wasm trap.
 - The host side of the same law: a host payload's finalizer runs at
   cell death, before the payload's own Rust `Drop`.
 
@@ -111,6 +127,10 @@ offer function main() {
 7
 ```
 
+A weak only watches a cell: `Weak::new` over a non-reference descriptor
+traps `Invalid` with
+``Weak::new needs a reference type — `T` is not one`` (naming the
+type), and a nil value traps `Weak::new: nil has no cell to watch`.
 The referent's death nulls every weak box before any user code runs.
 A weak edge closes no cycle: strong cycles (two records holding each
 other, a container that holds its own observer) still leak to engine
@@ -142,5 +162,13 @@ element-wise story. `a != b` is its negation.
 - Field-wise comparison is a library interface contract (`hash` + `eq`
   spelled per type) — the mechanism value-keyed maps ride. It is
   not connected to `==`.
+- Incompatible equality is a compile error:
+  ``cannot compare `A` with `B` — operands must have the same type``; a
+  comparison with `nil` against a non-nullable diagnoses
+  `` `nil` compares only with a nullable — `A` is not `?T` ``; a mixed
+  optional/required compare diagnoses
+  ``mixed optional compare — spell `p! == t` or compare the optional with `nil` ``.
+  The `operands must have equal width` wording belongs only to arithmetic
+  and bitwise operators whose operands are mismatched numbers/ints.
 - `when` literal patterns are unaffected: arms match compile-time
   values, never runtime `==`.

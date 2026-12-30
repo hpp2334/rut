@@ -11,7 +11,7 @@ use common::parse;
 
 use rut_ast::{
     AnyHandle, AstPrinter, BinaryNode, BlockNode, ErrorNode, LetStmtNode, MethodDeclNode,
-    ModuleNode, NodeKind, StructNode, TyPathNode, WhenArmNode, WhenStmtNode,
+    ModuleNode, NodeKind, StructNode, TyPathNode, WhenArmNode, WhenExprNode,
 };
 
 const SRC: &str = "\
@@ -116,8 +116,8 @@ fn ancestors_walk_the_closed_positions() {
         "the arm's block is in the chain: {kinds:?}"
     );
     assert!(
-        chain.iter().any(|&a| a.is::<WhenStmtNode>()),
-        "the when stmt is in the chain: {kinds:?}"
+        chain.iter().any(|&a| a.is::<WhenExprNode>()),
+        "the tail when expr is in the chain: {kinds:?}"
     );
     // the chain is the spine: arm → stmt → … → module, self first
     assert_eq!(kinds.last(), Some(&"Module"), "the root closes: {kinds:?}");

@@ -795,3 +795,236 @@ offer function main() -> i64 {
         "the private fn, module const, enum and member segment keep their refusals"
     );
 }
+
+#[test]
+fn named_own_import_supports_static_member_record_annotation_and_enum() {
+    let mut app = source_pkg(
+        "app",
+        r#"import { Item, Mode, ONE, bump } from "@/model";
+
+offer function main() -> i64 {
+    let a = Item::new(2);
+    let b: Item = Item { id: a.id };
+    let m = Mode::Fast;
+    let n = when (m) {
+        Mode::Fast -> 1,
+        Mode::Slow -> 2,
+    };
+    let f: function(i32) -> i32 = bump;
+    let g: function() -> i32 = Item::zero;
+    let h = Item::new;
+    let c = h(4);
+    return (b.id + f(ONE) + g() + n + c.id) as i64;
+}
+"#,
+    );
+    app.mods.insert(
+        "model".to_string(),
+        mod_source(
+            "model.rut",
+            r#"export struct Item {
+    public id: i32;
+    public function new(id: i32) -> Self { return Self { id: id }; }
+    public function zero() -> i32 { return 7; }
+}
+export enum Mode { Fast, Slow }
+export const ONE: i32 = 3;
+export function bump(x: i32) -> i32 { return x + 10; }
+"#,
+        ),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    // b.id 2 + f(3)=13 + zero 7 + n 1 + new(4).id 4
+    run_main(g, 27);
+}
+
+#[test]
+fn own_aliases_resolve_types_static_calls_values_consts_and_generics() {
+    let mut app = source_pkg(
+        "app",
+        r#"import { Thing as T2, Box as B, Color as C, helper as h, ONE as O } from "@/model";
+
+offer function main() -> i64 {
+    let t = T2 { x: 1 };
+    let n: T2 = t;
+    let b = T2::new(2);
+    let bx: B<i32> = B::new(3);
+    let bx2: B<i32> = B { v: 4 };
+    let c = C::Blue;
+    let p = when (c) {
+        C::Blue -> 1,
+        C::Red -> 2,
+    };
+    let v = h() + O;
+    let g: function() -> i32 = h;
+    return (n.x + b.get() + bx.v + bx2.v + p + v + g()) as i64;
+}
+"#,
+    );
+    app.mods.insert(
+        "model".to_string(),
+        mod_source(
+            "model.rut",
+            r#"export struct Thing {
+    public x: i32;
+    public function new(x: i32) -> Self { return Self { x: x }; }
+    public function get(self) -> i32 { return self.x; }
+}
+export struct Box<T> {
+    public v: T;
+    public function new(v: T) -> Self { return Self { v: v }; }
+}
+export enum Color { Red, Blue }
+export function helper() -> i32 { return 7; }
+export const ONE: i32 = 1;
+"#,
+        ),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    // 1 + 2 + 3 + 4 + 1 + 8 + 7
+    run_main(g, 26);
+}
+
+#[test]
+fn own_child_index_import_and_namespace_forms_both_work() {
+    let mut app = source_pkg(
+        "app",
+        r#"import { Box, Mode } from "@/lib";
+import * as lib from "@/lib";
+
+offer function main() -> i64 {
+    let b = Box::new(3);
+    let m = Mode::Fast;
+    let n = when (m) {
+        Mode::Fast -> 1,
+        Mode::Slow -> 2,
+    };
+    let nb = lib::Box::new(4);
+    let nm = lib::Mode::Slow;
+    let w = when (nm) {
+        Mode::Fast -> 10,
+        Mode::Slow -> 20,
+    };
+    return (b.n + n + nb.n + w) as i64;
+}
+"#,
+    );
+    app.mods.insert(
+        "lib".to_string(),
+        mod_source(
+            "lib/index.rut",
+            r#"export struct Box {
+    public n: i32;
+    public function new(n: i32) -> Self { return Self { n: n }; }
+}
+export enum Mode { Fast, Slow }
+"#,
+        ),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    run_main(g, 28); // 3 + 1 + 4 + 20
+}
+
+#[test]
+fn own_import_public_pkg_crosses_and_private_method_refuses() {
+    let model = r#"export(pkg) struct Vault {
+    public(pkg) n: i32;
+    public function new(n: i32) -> Self { return Self { n: n }; }
+    public(pkg) function pkg_m(self) -> i32 { return self.n + 1; }
+    function secret(self) -> i32 { return self.n + 2; }
+    function hidden() -> i32 { return 9; }
+}
+"#;
+    let mut app = source_pkg(
+        "app",
+        r#"import { Vault } from "@/vault";
+
+offer function main() -> i64 {
+    let v = Vault::new(40);
+    return (v.pkg_m() + v.n) as i64;
+}
+"#,
+    );
+    app.mods
+        .insert("vault".to_string(), mod_source("vault.rut", model));
+    run_main(graph_of(vec![app.freeze()], "app"), 81);
+
+    let mut app = source_pkg(
+        "app",
+        r#"import { Vault } from "@/vault";
+
+offer function main() -> i64 {
+    let v = Vault::new(1);
+    let a = v.secret();
+    let b = Vault::hidden();
+    return (a + b) as i64;
+}
+"#,
+    );
+    app.mods
+        .insert("vault".to_string(), mod_source("vault.rut", model));
+    let g = graph_of(vec![app.freeze()], "app");
+    let ms = msgs(&g);
+    assert_eq!(ms.len(), 2, "two private refusals: {ms:?}");
+    assert!(
+        ms.iter()
+            .any(|m| m.contains("`secret` is private to `vault.rut`")),
+        "{ms:?}"
+    );
+    assert!(
+        ms.iter()
+            .any(|m| m.contains("`hidden` is private to `vault.rut`")),
+        "{ms:?}"
+    );
+}
+
+#[test]
+fn own_import_unknown_variant_and_unimported_hint_controls() {
+    let mut app = source_pkg(
+        "app",
+        r#"import { JobKind } from "@/jobs";
+
+offer function main() -> i64 {
+    let m = JobKind::Retry;
+    return 0;
+}
+"#,
+    );
+    app.mods.insert(
+        "jobs".to_string(),
+        mod_source("jobs.rut", "export enum JobKind { Fetch, Parse }\n"),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    assert_eq!(
+        msgs(&g),
+        vec!["no member `Retry` on enum `JobKind`".to_string()]
+    );
+
+    let mut app = source_pkg(
+        "app",
+        r#"offer function main() -> i64 {
+    let x = Item::new(1);
+    return 0;
+}
+"#,
+    );
+    app.mods.insert(
+        "model".to_string(),
+        mod_source(
+            "model.rut",
+            r#"export struct Item {
+    public id: i32;
+    public function new(id: i32) -> Self { return Self { id: id }; }
+}
+"#,
+        ),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    let ms = msgs(&g);
+    assert_eq!(ms.len(), 1, "one import-hint miss: {ms:?}");
+    assert!(
+        ms[0].contains("`Item` is declared in `model.rut`")
+            && ms[0].contains("import it: `import { Item } from \"@/model\"`"),
+        "the true miss keeps the import hint: {ms:?}"
+    );
+}

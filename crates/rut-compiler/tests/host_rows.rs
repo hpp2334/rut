@@ -54,6 +54,27 @@ fn compile(pkg: StagedPkg) -> Compilation {
     compiler.compile(&spec)
 }
 
+fn compile_all(pkgs: Vec<StagedPkg>, root: &str) -> Compilation {
+    let mut compiler = Compiler::new();
+    for pkg in pkgs {
+        compiler.add_pkg(pkg);
+    }
+    compiler.compile(&key(root))
+}
+
+fn assert_no_internal_l1(compiled: &Compilation) {
+    let rendered = compiled.render_diags();
+    assert!(
+        !rendered.contains("(L1)"),
+        "no internal (L1) tag in a rendered diagnostic:\n{rendered}"
+    );
+    assert!(
+        compiled.diags().iter().all(|d| !d.msg.contains("(L1)")),
+        "no internal (L1) tag in a structured diagnostic: {:?}",
+        compiled.diags()
+    );
+}
+
 fn demand<'a>(emitted: &'a Emitted, leaf: &str) -> &'a HostDemandRow {
     emitted
         .host_demands
@@ -279,7 +300,7 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
     );
 }
 
-/// A GENERIC host row used as a VALUE refuses.
+/// A GENERIC host row used as a VALUE refuses at the value's own span.
 #[test]
 fn a_generic_host_row_used_as_a_value_refuses() {
     let mut compiler = Compiler::new();
@@ -291,17 +312,249 @@ fn a_generic_host_row_used_as_a_value_refuses() {
     app.manifest = Manifest::lib("app", &["p"]);
     compiler.add_pkg(app);
     let compiled = compiler.compile(&key("app"));
+    let diag = compiled
+        .diags()
+        .iter()
+        .find(|d| d.msg.contains("is generic"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the generic refusal fires at the value: {:?}",
+                compiled
+                    .diags()
+                    .iter()
+                    .map(|d| d.msg.clone())
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(diag.end > diag.start, "source-located: {diag:?}");
+    assert!(!diag.file.is_empty(), "file-labelled: {diag:?}");
+    assert_no_internal_l1(&compiled);
+}
+
+/// A cross-package generic sync host row binds into the host lane: one
+/// body key with empty type_args, and the emitted demand carries one
+/// leading `u32` type parameter.
+#[test]
+fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
+    let mut app = staged(
+        "app",
+        "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load<i64>(7);\n}\n",
+    );
+    app.manifest = Manifest::lib("app", &["p"]);
+    let compiled = compile_all(
+        vec![
+            staged("p", "export host function load<T>(x: i64) -> i64;\n"),
+            app,
+        ],
+        "app",
+    );
     assert!(
-        compiled
-            .diags()
-            .iter()
-            .any(|d| d.msg.contains("is generic")),
-        "the generic refusal fires at the value: {:?}",
+        compiled.diags().is_empty(),
+        "the generic host call compiles: {:?}",
         compiled
             .diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
+    );
+    assert_no_internal_l1(&compiled);
+    let emitted = compiled.emit_wasm().expect("the generic host call emits");
+    let d = demand(&emitted, "load");
+    assert_eq!(d.package_name, "p");
+    assert_eq!(d.module_path, "index.rut");
+    assert_eq!(d.type_params, 1);
+    assert_eq!(
+        d.params,
+        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
+        "the wire signature leads with one u32 type id per parameter"
+    );
+    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert!(!d.is_async);
+}
+
+/// The namespace form of a cross-package generic host row rides the same
+/// host lane (and the same empty-type_args body key).
+#[test]
+fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
+    let mut app = staged(
+        "app",
+        "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load<i64>(7);\n}\n",
+    );
+    app.manifest = Manifest::lib("app", &["p"]);
+    let compiled = compile_all(
+        vec![
+            staged_children(
+                "p",
+                "export * as net from \"./net\";\n",
+                &[(
+                    "net/index.rut",
+                    "export host function load<T>(x: i64) -> i64;\n",
+                )],
+            ),
+            app,
+        ],
+        "app",
+    );
+    assert!(
+        compiled.diags().is_empty(),
+        "the namespace generic host call compiles: {:?}",
+        compiled
+            .diags()
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+    );
+    assert_no_internal_l1(&compiled);
+    let emitted = compiled.emit_wasm().expect("the generic host call emits");
+    let d = demand(&emitted, "load");
+    assert_eq!(d.package_name, "p");
+    assert_eq!(d.module_path, "net/index.rut");
+    assert_eq!(d.type_params, 1);
+    assert_eq!(
+        d.params,
+        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
+        "the wire signature leads with one u32 type id per parameter"
+    );
+    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert!(!d.is_async);
+}
+
+/// A cross-package generic ASYNC host row compiles and emits one async
+/// demand with the leading type-parameter u32 shape.
+#[test]
+fn a_cross_package_async_generic_host_row_compiles_and_emits() {
+    let mut app = staged(
+        "app",
+        "import { wait } from \"p\";\n\nexport async function job() -> i64 {\n    return await wait<i64>(7);\n}\n",
+    );
+    app.manifest = Manifest::lib("app", &["p"]);
+    let compiled = compile_all(
+        vec![
+            staged("p", "export host async function wait<T>(x: i64) -> i64;\n"),
+            app,
+        ],
+        "app",
+    );
+    assert!(
+        compiled.diags().is_empty(),
+        "the async generic host call compiles: {:?}",
+        compiled
+            .diags()
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+    );
+    assert_no_internal_l1(&compiled);
+    let emitted = compiled
+        .emit_wasm()
+        .expect("the async generic host call emits");
+    let d = demand(&emitted, "wait");
+    assert_eq!(d.package_name, "p");
+    assert_eq!(d.module_path, "index.rut");
+    assert_eq!(d.type_params, 1);
+    assert_eq!(
+        d.params,
+        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
+        "the wire signature leads with one u32 type id per parameter"
+    );
+    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert!(d.is_async);
+}
+
+/// Wrong type-argument counts on generic host calls stay source-located
+/// (both named and namespace import forms).
+#[test]
+fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
+    let cases = [
+        (
+            "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load<i64, i64>(7);\n}\n",
+            "takes 1 type argument, 2 given",
+        ),
+        (
+            "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load(7);\n}\n",
+            "takes 1 type argument, 0 given",
+        ),
+    ];
+    for (src, expected) in cases {
+        let mut app = staged("app", src);
+        app.manifest = Manifest::lib("app", &["p"]);
+        let compiled = compile_all(
+            vec![
+                staged_children(
+                    "p",
+                    "export * as net from \"./net\";\nexport { load } from \"@/net\";\n",
+                    &[(
+                        "net/index.rut",
+                        "export host function load<T>(x: i64) -> i64;\n",
+                    )],
+                ),
+                app,
+            ],
+            "app",
+        );
+        let diag = compiled
+            .diags()
+            .iter()
+            .find(|d| d.msg.contains(expected))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the type-argument count refusal fires: {:?}",
+                    compiled
+                        .diags()
+                        .iter()
+                        .map(|d| d.msg.clone())
+                        .collect::<Vec<_>>()
+                )
+            });
+        assert!(diag.end > diag.start, "source-located: {diag:?}");
+        assert!(!diag.file.is_empty(), "file-labelled: {diag:?}");
+        assert_no_internal_l1(&compiled);
+    }
+}
+
+/// A non-exported host row is still a package-internal demand: the row
+/// is collected, an ordinary exported function calls it, and the emitted
+/// guest carries its demand; an `export` control row stays exported and
+/// counted beside it.
+#[test]
+fn a_non_exported_host_row_lays_its_demand_and_an_export_row_counts_too() {
+    let src = "\
+host function local(x: i64) -> i64;
+export host function pub_row(x: i64) -> i64;
+
+export function g() -> i64 {
+    return local(1) + pub_row(2);
+}
+";
+    let pkg = staged("pkg", src);
+    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
+    let rows = rows_of(&loaded, "pkg");
+    let mut names: Vec<&str> = rows.iter().map(|r| r.name()).collect();
+    names.sort();
+    assert_eq!(names, vec!["local", "pub_row"], "both rows load: {rows:?}");
+
+    let compiled = compile(pkg);
+    assert!(
+        compiled.diags().is_empty(),
+        "both rows compile clean: {:?}",
+        compiled
+            .diags()
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+    );
+    let emitted = compiled.emit_wasm().expect("the package emits");
+    assert_eq!(demand(&emitted, "local").package_name, "pkg");
+    assert_eq!(
+        demand(&emitted, "local").params,
+        vec![Shape::elem(shape::TY_I64)]
+    );
+    assert_eq!(demand(&emitted, "pub_row").package_name, "pkg");
+    assert_eq!(
+        emitted.host_demands.len(),
+        2,
+        "both demands count: {:?}",
+        emitted.host_demands
     );
 }
 

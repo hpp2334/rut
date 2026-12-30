@@ -104,7 +104,6 @@ pub(crate) fn dump_of(emitted: &Emitted) -> String {
     out
 }
 
-mod captures;
 mod ctx;
 mod emit;
 mod lower;

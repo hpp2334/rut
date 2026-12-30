@@ -576,3 +576,166 @@ fn complete_kinds_answer_not_incomplete() {
     }
     assert!(seen > 0);
 }
+
+// ---- the opener-owns-closer law: open braces stay incomplete AND diagnose ----
+
+const UNCLOSED_BRACE_MSG: &str = "unclosed `{` — expected `}` before end of file";
+
+fn assert_unclosed_diag(src: &str, opener: u32) {
+    let (_, diags) = parse(src);
+    assert!(!diags.is_empty(), "{src:?}: must diagnose");
+    let row = diags
+        .iter()
+        .find(|d| d.msg == UNCLOSED_BRACE_MSG)
+        .unwrap_or_else(|| panic!("{src:?}: missing unclosed-brace row: {diags:?}"));
+    assert!(row.msg.contains('}'), "{row:?}");
+    assert!(row.msg.contains("end of file"), "{row:?}");
+    assert_eq!(
+        (row.span.lo, row.span.hi),
+        (opener, opener + 1),
+        "{src:?}: anchored at the opener"
+    );
+    let fail = rut_ast::parser::parse(src.to_string(), &mut rut_ir::Interner::new());
+    assert!(fail.is_err(), "{src:?}: fail-fast refuses the source");
+}
+
+#[test]
+fn an_unclosed_block_at_eof_is_diagnosed_and_still_incomplete() {
+    let src = "offer function main() {\n    let x = 1;\n";
+    let opener = src.find('{').unwrap() as u32;
+    assert_unclosed_diag(src, opener);
+
+    let (doc, _) = parse(src);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Fn(h) = items[0] else {
+        panic!("the fn survives: {items:?}");
+    };
+    let body = h.get(ast).body.expect("the partial body");
+    assert!(!body.get(ast).closed, "EOF did not close the block");
+    assert!(ast.is_incomplete(body.any()));
+
+    // the clean closed counterpart stays diag-free
+    let closed = "offer function main() {\n    let x = 1;\n}\n";
+    let (_, diags) = parse(closed);
+    assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
+}
+
+#[test]
+fn an_unclosed_struct_body_at_eof_is_diagnosed_and_still_incomplete() {
+    let src = "struct S {\n    x: i32;\n";
+    let opener = src.find('{').unwrap() as u32;
+    assert_unclosed_diag(src, opener);
+
+    let (doc, _) = parse(src);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("the struct survives: {items:?}");
+    };
+    assert!(!h.get(ast).closed, "EOF did not close the body");
+    assert!(ast.is_incomplete(h.any()));
+
+    let closed = "struct S {\n    x: i32;\n}\n";
+    let (_, diags) = parse(closed);
+    assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
+}
+
+#[test]
+fn an_unclosed_interface_body_at_eof_is_diagnosed_and_still_incomplete() {
+    let src = "interface I {\n    function m(self);\n";
+    let opener = src.find('{').unwrap() as u32;
+    assert_unclosed_diag(src, opener);
+
+    let (doc, _) = parse(src);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Interface(h) = items[0] else {
+        panic!("the interface survives: {items:?}");
+    };
+    assert!(!h.get(ast).closed, "EOF did not close the body");
+    assert!(ast.is_incomplete(h.any()));
+
+    let closed = "interface I {\n    function m(self);\n}\n";
+    let (_, diags) = parse(closed);
+    assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
+}
+
+#[test]
+fn an_unclosed_intrinsic_struct_body_at_eof_is_diagnosed_and_still_incomplete() {
+    let src = "intrinsic struct S {\n    function m(self) -> i32;\n";
+    let opener = src.find('{').unwrap() as u32;
+    assert_unclosed_diag(src, opener);
+
+    let (doc, _) = parse(src);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("the intrinsic struct survives: {items:?}");
+    };
+    assert!(!h.get(ast).closed, "EOF did not close the body");
+    assert!(ast.is_incomplete(h.any()));
+
+    let closed = "intrinsic struct S {\n    function m(self) -> i32;\n}\n";
+    let (_, diags) = parse(closed);
+    assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
+}
+
+#[test]
+fn an_unclosed_intrinsic_primitive_body_at_eof_is_diagnosed_and_still_incomplete() {
+    let src = "intrinsic primitive map<K, V> {\n    function len(self) -> i32;\n";
+    let opener = src.find('{').unwrap() as u32;
+    assert_unclosed_diag(src, opener);
+
+    let (doc, _) = parse(src);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Primitive(h) = items[0] else {
+        panic!("the primitive survives: {items:?}");
+    };
+    assert!(!h.get(ast).closed, "EOF did not close the body");
+    assert!(ast.is_incomplete(h.any()));
+
+    let closed = "intrinsic primitive map<K, V> {\n    function len(self) -> i32;\n}\n";
+    let (_, diags) = parse(closed);
+    assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
+}
+
+#[test]
+fn nested_unclosed_if_yields_one_diagnostic_per_opener() {
+    let src = "offer function main() {\n    if (true) {\n        let x = 1;\n";
+    let (doc, diags) = parse(src);
+    let unclosed: Vec<_> = diags
+        .iter()
+        .filter(|d| d.msg == UNCLOSED_BRACE_MSG)
+        .collect();
+    assert_eq!(unclosed.len(), 2, "one row per opener: {diags:?}");
+    let openers: Vec<u32> = src.match_indices('{').map(|(i, _)| i as u32).collect();
+    for row in unclosed {
+        assert_eq!(row.span.hi, row.span.lo + 1);
+        assert!(
+            openers.contains(&row.span.lo),
+            "row at an opener: {:?}",
+            row.span
+        );
+    }
+    // both blocks stay incomplete
+    let ast = doc.ast();
+    let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
+        panic!()
+    };
+    let outer = h.get(ast).body.expect("the fn body");
+    assert!(!outer.get(ast).closed);
+    assert!(ast.is_incomplete(outer.any()));
+    let inner = outer.get(ast).stmts.iter().find_map(|s| match s {
+        StmtRef::If(i) => Some(i.get(ast).then),
+        _ => None,
+    });
+    let inner = inner.expect("the if branch survives");
+    assert!(!inner.get(ast).closed);
+    assert!(ast.is_incomplete(inner.any()));
+
+    let closed = "offer function main() {\n    if (true) {\n        let x = 1;\n    }\n}\n";
+    let (_, diags) = parse(closed);
+    assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
+}

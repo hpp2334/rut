@@ -7,28 +7,29 @@
 //! deterministic: rows sorted by url, fixed field order
 //! (`pkg`[/`version`]/`url`/`sha256`), 2-space indent, the header comment, a
 //! trailing newline — the same closure renders the same bytes, so the
-//! file diffs cleanly and commits without churn. The url is the
-//! identity (the fetch key); `pkg` is display-only (the first spec in
-//! collect order that named the url): the same name under two urls is
-//! two rows, the same url under two names is one.
+//! file diffs cleanly and commits without churn. The url is the fetch
+//! key; `pkg` is the package identity — one url has one package name
+//! in a closure, and the manifest dep key, the lock row's `pkg`, and
+//! the archive name must agree (the walk and install lanes own the
+//! identity cross-check; this grammar parses and carries the field).
 //!
-//! Parsing goes through the manifest's JSONC front stage
-//! (`jsonc::strip`, the position law lives there) — comments and
-//! trailing commas are legal, so hand-edits still load — then
-//! `serde_json`, then the value laws, PATH-TARGETED like the
-//! manifest's: `deps[1].sha256: must be 64 hex digits…`, hex stored
-//! lowercase (uppercase input normalizes), a duplicate url across rows
-//! refused, `format` must be `"rutlock"`, `format_version` must be the
-//! exact known version. Unknown keys ride — forward compatibility, the
+//! Parsing goes through the manifest's one located JSONC parser
+//! (`bundle::manifest::jsonc`) — comments and trailing commas are
+//! legal, so hand-edits still load; duplicate object keys in any
+//! object are refused at the second key span alongside the value law's
+//! duplicate-url refusal. Syntax/duplicate diagnostics carry the file
+//! path, 1-based line and 1-based column for the named door
+//! (`path:line:col: msg`) and `line:col: msg` for the unnamed in-memory
+//! door; the value laws are PATH-TARGETED like the manifest's:
+//! `deps[1].sha256: must be 64 hex digits…`, hex stored lowercase
+//! (uppercase input normalizes), a duplicate url across rows refused,
+//! `format` must be `"rutlock"`, `format_version` must be the exact
+//! known version. Unknown keys ride — forward compatibility, the
 //! manifest's rule.
 
 use std::collections::BTreeSet;
 
-use serde_json::Value;
-use thiserror::Error;
-
-use crate::bundle::manifest::jsonc::strip;
-use crate::bundle::manifest::walk::syntax_error;
+use crate::bundle::manifest::jsonc::{self, JMember, JNode};
 
 /// The only format spell the grammar knows.
 pub const FORMAT: &str = "rutlock";
@@ -39,17 +40,68 @@ pub const FORMAT: &str = "rutlock";
 pub const FORMAT_VERSION: u64 = 2;
 
 /// A malformed rut.lock — [`ManifestError`]'s twin: a load error,
-/// never a runtime trap; one line, path-targeted.
+/// never a runtime trap. It carries one diagnostic: an optional file
+/// `path`, optional 1-based `line` and `column` (present for syntax and
+/// duplicate-key refusals), and the message; the display is
+/// `path:line:col: msg` / `line:col: msg` / `path: msg` / `msg` by the
+/// same rule as [`ManifestError`].
 ///
 /// [`ManifestError`]: crate::bundle::manifest::ManifestError
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-#[error("{0}")]
-pub struct LockError(pub String);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LockError {
+    pub path: Option<String>,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+    pub message: String,
+}
 
-/// One lock row: the url is the identity, the sha256 is the law at
-/// the mount door, and `pkg` is display-only (the first spec in
-/// collect order that named the url — never the fetch key). A registry
-/// row carries its resolved exact `version`; a direct url row has none.
+impl LockError {
+    /// Build a path-targeted lock error (no location).
+    pub fn new(message: impl Into<String>) -> LockError {
+        LockError {
+            path: None,
+            line: None,
+            column: None,
+            message: message.into(),
+        }
+    }
+
+    fn located(path: Option<&str>, text: &str, err: jsonc::JsoncError) -> LockError {
+        let (line, column) = jsonc::line_col(text, err.offset);
+        LockError {
+            path: path.map(str::to_string),
+            line: Some(line),
+            column: Some(column),
+            message: err.message,
+        }
+    }
+
+    fn with_path(mut self, path: Option<&str>) -> LockError {
+        if self.path.is_none() {
+            self.path = path.map(str::to_string);
+        }
+        self
+    }
+}
+
+impl std::fmt::Display for LockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&jsonc::render_diagnostic(
+            self.path.as_deref(),
+            self.line,
+            self.column,
+            &self.message,
+        ))
+    }
+}
+
+impl std::error::Error for LockError {}
+
+/// One lock row: the url is the fetch key, the sha256 is the law at
+/// the mount door, and `pkg` is the package identity (the manifest dep
+/// key / archive name; the walk and install lanes cross-check it). A
+/// registry row carries its resolved exact `version`; a direct url row
+/// has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockRow {
     pub pkg: String,
@@ -81,55 +133,74 @@ impl LockFile {
 
 /// The "found X" text of the value refusals: the value as JSON spells
 /// it, or `nothing` when the key is absent.
-fn found(value: Option<&Value>) -> String {
+fn found(value: Option<&JNode>) -> String {
     match value {
-        Some(v) => v.to_string(),
+        Some(v) => v.raw(),
         None => "nothing".into(),
     }
 }
 
-/// Parse the lock: **JSONC** syntax (comments + trailing commas,
-/// stripped before the parser sees them — the positions never move),
-/// then standard JSON (`serde_json`), then the value laws. Syntax
-/// errors keep the `line N:` prefix (the ORIGINAL file's line); the
-/// value laws are path-targeted.
+/// The member value of an object row by key (duplicates never reach the
+/// tree — the located parser refuses them).
+fn field<'a>(obj: &'a [JMember], key: &str) -> Option<&'a JNode> {
+    obj.iter().find(|m| m.key == key).map(|m| &m.value)
+}
+
+/// Parse an in-memory lock: **JSONC** syntax through the one located
+/// parser, then the value laws. Syntax errors render `line:col: msg`;
+/// the value laws are path-targeted.
 pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
-    let plain = strip(text);
-    let root: Value =
-        serde_json::from_str(&plain).map_err(|e| LockError(syntax_error(&e).to_string()))?;
-    let Some(root) = root.as_object() else {
-        return Err(LockError("rut.lock: expected a JSON object".into()));
+    parse_lock_lane(text, None)
+}
+
+/// Parse a lock read from `path`: identical to [`parse_lock`] except
+/// every diagnostic prefixes `path:`, and located syntax/duplicate
+/// errors carry the file's 1-based line and column
+/// (`path:line:col: msg`).
+pub fn parse_lock_named(path: &str, text: &str) -> Result<LockFile, LockError> {
+    parse_lock_lane(text, Some(path))
+}
+
+fn parse_lock_lane(text: &str, path: Option<&str>) -> Result<LockFile, LockError> {
+    let tree = jsonc::parse(text, "rut.lock").map_err(|e| LockError::located(path, text, e))?;
+    parse_lock_tree(&tree).map_err(|e| e.with_path(path))
+}
+
+fn parse_lock_tree(root: &JNode) -> Result<LockFile, LockError> {
+    let Some(obj) = root.as_object() else {
+        return Err(LockError::new("rut.lock: expected a JSON object"));
     };
     // the format gates: an exact spell and an exact version — the
     // lock is machine-generated, so anything else is a hand-edit or a
     // future file this grammar must refuse loudly, not misread
-    match root.get("format") {
-        Some(Value::String(s)) if s == FORMAT => {}
+    match field(obj, "format") {
+        Some(v) if v.as_str() == Some(FORMAT) => {}
         other => {
-            return Err(LockError(format!(
+            return Err(LockError::new(format!(
                 "format: expected '{FORMAT}', found {}",
                 found(other)
             )));
         }
     }
-    match root.get("format_version").and_then(Value::as_u64) {
+    match field(obj, "format_version").and_then(JNode::as_u64) {
         Some(FORMAT_VERSION) => {}
         Some(other) => {
-            return Err(LockError(format!(
+            return Err(LockError::new(format!(
                 "format_version: expected {FORMAT_VERSION}, found {other}"
             )));
         }
         None => {
-            return Err(LockError(format!(
+            return Err(LockError::new(format!(
                 "format_version: expected an integer, found {}",
-                found(root.get("format_version"))
+                found(field(obj, "format_version"))
             )));
         }
     }
-    let Some(rows) = root.get("deps").and_then(Value::as_array) else {
-        return Err(LockError(format!(
+    let deps_value = field(obj, "deps");
+    let Some(rows) = deps_value.and_then(JNode::as_array) else {
+        return Err(LockError::new(format!(
             "deps: expected an array, found {}",
-            found(root.get("deps"))
+            found(deps_value)
         )));
     };
     let mut out = Vec::with_capacity(rows.len());
@@ -137,7 +208,7 @@ pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
     for (i, row) in rows.iter().enumerate() {
         let path = format!("deps[{i}]");
         let Some(obj) = row.as_object() else {
-            return Err(LockError(format!(
+            return Err(LockError::new(format!(
                 "{path}: expected an object, found {}",
                 found(Some(row))
             )));
@@ -145,16 +216,16 @@ pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
         // the known fields; every other key rides (forward
         // compatibility, the manifest's rule)
         let pkg = field_string(&path, obj, "pkg")?;
-        let version = match obj.get("version") {
+        let version = match field(obj, "version") {
             None => None,
             Some(v) => {
                 let Some(text) = v.as_str() else {
-                    return Err(LockError(format!(
+                    return Err(LockError::new(format!(
                         "{path}: expected a string for 'version'"
                     )));
                 };
                 if !crate::bundle::manifest::valid_version(text) {
-                    return Err(LockError(format!(
+                    return Err(LockError::new(format!(
                         "{path}: version '{text}' is not a canonical x.y.z release version — three non-negative integers in 0..=4294967295, no leading zeros"
                     )));
                 }
@@ -165,7 +236,7 @@ pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
         // the url is the identity: one url, one row — a duplicate is
         // a corrupt or hand-mangled lock, refused at parse
         if !seen.insert(url.clone()) {
-            return Err(LockError(format!(
+            return Err(LockError::new(format!(
                 "{path}: url '{url}' appears twice — the url is the identity: one url, one row"
             )));
         }
@@ -183,27 +254,25 @@ pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
 /// A row's string field — the diagnostic names the row's path and the
 /// key (`deps[1]: expected a string for 'pkg'`), the manifest's
 /// `expect_field_string` shape.
-fn field_string(
-    path: &str,
-    obj: &serde_json::Map<String, Value>,
-    key: &str,
-) -> Result<String, LockError> {
-    let Some(v) = obj.get(key) else {
-        return Err(LockError(format!("{path}: missing '{key}'")));
+fn field_string(path: &str, obj: &[JMember], key: &str) -> Result<String, LockError> {
+    let Some(v) = field(obj, key) else {
+        return Err(LockError::new(format!("{path}: missing '{key}'")));
     };
     match v.as_str() {
         Some(s) => Ok(s.to_string()),
-        None => Err(LockError(format!("{path}: expected a string for '{key}'"))),
+        None => Err(LockError::new(format!(
+            "{path}: expected a string for '{key}'"
+        ))),
     }
 }
 
 /// The row's pin: exactly 64 hex digits, stored LOWERCASE — the law
 /// the mount door compares the fetched bytes' hash against
 /// (byte-exact, so the parse normalizes first).
-fn pin(path: &str, obj: &serde_json::Map<String, Value>) -> Result<String, LockError> {
+fn pin(path: &str, obj: &[JMember]) -> Result<String, LockError> {
     let v = field_string(path, obj, "sha256")?;
     if v.len() != 64 || !v.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(LockError(format!(
+        return Err(LockError::new(format!(
             "{path}.sha256: must be 64 hex digits, found '{v}'"
         )));
     }

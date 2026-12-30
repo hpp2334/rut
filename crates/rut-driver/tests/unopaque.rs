@@ -50,7 +50,7 @@ fn diags_of(src: &str) -> Vec<String> {
 fn every_kind_round_trips_through_the_box() {
     // i32, f64, bool, str, bytes, a record, a tuple — box, recover,
     // compare: the recovered value IS the sealed one
-    let src = "struct Point { public x: i32; public y: i32; }\noffer function main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (vb as i32) + (vs == \"hi\") as i32\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
+    let src = "struct Point { public x: i32; public y: i32; }\noffer function main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (if (vb) { 1 } else { 0 }) + (if (vs == \"hi\") { 1 } else { 0 })\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
     assert_eq!(run_main(src), 7 + 2 + 1 + 1 + 3 + 3 + 4 + 3);
 }
 
@@ -64,13 +64,13 @@ fn a_record_recovery_shares_the_source_cell() {
 
 #[test]
 fn a_mismatch_is_the_bad_unbox_trap() {
-    // the erased content is a runtime fact: the box holds i32, f64 is
-    // recovered — the trap names both types
+    // the erased content is a runtime fact: the box holds i32, str is
+    // recovered — the trap names both the requested and actual types
     let src = "\
 offer function main() -> i32 {
     let b = opaque(7);
-    let v: f64 = unopaque<f64>(b);
-    return v as i32;
+    let v: str = unopaque<str>(b);
+    return v.len();
 }
 ";
     let out = compile(src);
@@ -88,44 +88,43 @@ offer function main() -> i32 {
     let err = vm
         .call::<_, i32>("main", ())
         .expect_err("the mismatch traps");
-    let msg = format!("{err:?}");
-    assert!(msg.contains("BadUnbox"), "{msg}");
-    assert!(
-        msg.contains("i32") && msg.contains("f64"),
-        "the trap names both types: {msg}"
+    assert_eq!(err.kind, rut_vm::TrapKind::BadUnbox);
+    assert_eq!(
+        err.msg,
+        "BadUnbox: cannot recover `str` from erased box holding `i32`"
     );
 }
 
 #[test]
 fn an_interface_spelling_recovers_its_own_seal_at_runtime() {
-    // the seal amendment (the reflect plan's): a box may carry an
-    // interface object, and the recovery is the seal's exact inversion
-    // — `unopaque<Shape>` on a box sealed AS `Shape` recovers the
-    // object (the old Future-only exception, now general); on anything
-    // else the mismatch is the runtime BadUnbox naming both types
+    // the opaque-seal law: a box may carry an interface object, and both
+    // `downcast<Draw>` and `unopaque<Draw>` recover a box sealed AS
+    // `Draw`; on anything else the mismatch is the runtime BadUnbox
+    // naming both the requested interface and the actual type
     let round_trip = "\
-interface Shape { function area(self) -> f64; }
-struct Sq implement Shape { s: f64;
-    public function new(s: f64) -> Sq { return Sq { s: s }; }
-    public function area(self) -> f64 { return self.s * self.s; }
+interface Draw { function draw(self) -> i32; }
+struct Dot implement Draw { n: i32;
+    public function new(n: i32) -> Dot { return Dot { n: n }; }
+    public function draw(self) -> i32 { return self.n; }
 }
 offer function main() -> i32 {
-    let sq: Shape = Sq::new(3.0);
-    let b = opaque(sq);
-    let back: Shape = unopaque<Shape>(b);
-    return back.area() as i32;
+    let d: Draw = Dot::new(7);
+    let b = opaque(d);
+    let down = opaque::downcast<Draw>(b);
+    let back: Draw = unopaque<Draw>(b);
+    return down!.draw() * 10 + back.draw();
 }
 ";
-    assert_eq!(run_main(round_trip), 9);
+    assert_eq!(run_main(round_trip), 77);
     let mismatch = "\
-interface Shape { function area(self) -> f64; }
-struct Sq implement Shape { s: f64;
-    public function area(self) -> f64 { return self.s * self.s; }
+interface Draw { function draw(self) -> i32; }
+struct Dot implement Draw { n: i32;
+    public function draw(self) -> i32 { return self.n; }
 }
 offer function main() -> i32 {
     let b = opaque(5);
-    let s: Shape = unopaque<Shape>(b);
-    return 0;
+    let d: Draw = unopaque<Draw>(b);
+    return d.draw();
 }
 ";
     let out = compile(mismatch);
@@ -143,11 +142,11 @@ offer function main() -> i32 {
     let err = vm
         .call::<_, i32>("main", ())
         .expect_err("the mismatch traps");
-    let msg = format!("{err:?}");
-    assert!(msg.contains("BadUnbox"), "{msg}");
+    assert_eq!(err.kind, rut_vm::TrapKind::BadUnbox);
     assert!(
-        msg.contains("Shape") && msg.contains("i32"),
-        "the trap names both types: {msg}"
+        err.msg.contains("Draw") && err.msg.contains("i32"),
+        "the trap names both types: {}",
+        err.msg
     );
 }
 

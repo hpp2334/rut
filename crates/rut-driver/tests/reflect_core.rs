@@ -10,7 +10,7 @@
 //! `set_field` refuses, `of_struct` is total over them); the
 //! nil-never-panic law (wrong kind / out of bounds answer `nil`) and
 //! the family-widening death pin (an I32 box answers `get<i64>()`
-//! nil); `entries` birth order, snapshot semantics and the set's nil
+//! nil); `entries` unordered snapshot semantics and the set's nil
 //! half; the construction doors (`of_struct`/`of_array`/`of_map`/
 //! `of_enum_member`/`of_opt`) as total-or-nil; `get<T>`'s concrete
 //! half (through interface seals), interface half (by declaration,
@@ -170,7 +170,7 @@ function dump_elems(v: reflect::Value) -> str {
     return str::join(["[", str::join(parts), "]"]);
 }
 
-// a map's entries: the birth-order snapshot
+// a map's entries: an unordered snapshot
 function dump_pairs(v: reflect::Value) -> str {
     let ps = v.entries()!;
     let parts: [str] = [];
@@ -260,7 +260,7 @@ offer function main() -> str {
     out.push(dump(reflect::Value::of<bytes>(bytes::from([72, 105]))));
     // containers
     out.push(dump(reflect::Value::of<[i32]>([1, 2, 3])));
-    out.push(dump(reflect::Value::of<map<str, i32>>(map<str, i32>{ "b": 2, "a": 1 })));
+    out.push(dump(reflect::Value::of<map<str, i32>>(map<str, i32>{ "a": 1 })));
     // enum, struct
     out.push(dump(reflect::Value::of<Color>(Color::Green)));
     out.push(dump(reflect::Value::of<Point>(Point::new(1, 2))));
@@ -284,7 +284,7 @@ offer function main() -> str {
 #[test]
 fn every_kind_shape_dumps_verbatim() {
     let out = probe(KINDS_SRC, "main");
-    assert_eq!(out, "nilbool:truebool:falsei8:-8i16:16i32:-32i64:64u8:8u16:16u32:32u64:64f32=1.5f64=2.25str:heybytes:2[i32:1,i32:2,i32:3]map{str:b=i32:2,str:a=i32:1}enum:GreenPoint{x=i32:1,y=i32:2}Circle{r=i32:3}functionopaqueopt:i32:5opt:nil(u32, bool){0=u32:9,1=bool:true}", "the kind walk's report: {out}");
+    assert_eq!(out, "nilbool:truebool:falsei8:-8i16:16i32:-32i64:64u8:8u16:16u32:32u64:64f32=1.5f64=2.25str:heybytes:2[i32:1,i32:2,i32:3]map{str:a=i32:1}enum:GreenPoint{x=i32:1,y=i32:2}Circle{r=i32:3}functionopaqueopt:i32:5opt:nil(u32, bool){0=u32:9,1=bool:true}", "the kind walk's report: {out}");
 }
 
 // ---- the pub face: hidden fields read nil, write false, and still
@@ -339,6 +339,51 @@ offer function main() -> str {
 fn the_pub_face_hides_reads_and_writes_but_still_lists_names() {
     let out = probe(PUB_FACE_SRC, "main");
     assert_eq!(out, "f0=i32:4f1=nilset1=falseset0=trueafter0=i32:9count=2name0=aname1=sectype0=i32type1=strvis0=truevis1=falseof_struct=nil", "the pub face's report: {out}");
+}
+
+// ---- the visibility dial: field_visible answers the `public` crossing
+// bit only — true for `public`, false for `public(pkg)` and private ----
+
+const VIS_DIAL_SRC: &str = r#"
+export struct Trio {
+    public a: i32;
+    public(pkg) b: i32;
+    c: i32;
+    public function new(a: i32, b: i32, c: i32) -> Trio { return Trio { a: a, b: b, c: c }; }
+}
+
+offer function main() -> str {
+    let out: [str] = [];
+    let v = reflect::Value::of<Trio>(Trio::new(1, 2, 3));
+    let t = v.ty();
+    let a = "visible(0)=false";
+    if (t.field_visible(0)) { a = "visible(0)=true"; }
+    out.push(a);
+    let b = "visible(1)=true";
+    if (!t.field_visible(1)) { b = "visible(1)=false"; }
+    out.push(b);
+    let c = "visible(2)=true";
+    if (!t.field_visible(2)) { c = "visible(2)=false"; }
+    out.push(c);
+    out.push(str::join(["field(0)=", dump(v.field(0)!)]));
+    let f1 = "field(1)=hit";
+    if (v.field(1) == nil) { f1 = "field(1)=nil"; }
+    out.push(f1);
+    let f2 = "field(2)=hit";
+    if (v.field(2) == nil) { f2 = "field(2)=nil"; }
+    out.push(f2);
+    return str::join(out);
+}
+"#;
+
+#[test]
+fn field_visible_answers_only_the_public_crossing_bit() {
+    let out = probe(VIS_DIAL_SRC, "main");
+    assert_eq!(
+        out,
+        "visible(0)=truevisible(1)=falsevisible(2)=falsefield(0)=i32:1field(1)=nilfield(2)=nil",
+        "the visibility dial's report: {out}"
+    );
 }
 
 // ---- const fields: slots like any other on the read side, the
@@ -500,12 +545,42 @@ fn misses_answer_nil_never_panic_and_never_widen() {
     assert_eq!(out, "get<i64>=nilget<i32>=hitget<i8>=nilget<bool>=nilget<str>=nilget<i32>-on-str=nili8:3get<f64>=hitget<bool>=hitlen-arr=3len-map=2len-i32=nillen-str=nillen-struct=nilat1=i32:2at3=nilat-1=nilat-str=nilopt-at0=opt:i32:7opt-at1=nilopt-at9=nilentries-i32=nilentries-str=nilentries-arr=nilentries-nil=nilunwrap-i32=nilmember-struct=nilfield-i32=nilsetfield-i32=false", "the nil-on-miss report: {out}");
 }
 
-// ---- entries: birth order, the snapshot, the set's nil half ----
+// ---- entries: the unordered snapshot and the set's nil half ----
 
 const ENTRIES_SRC: &str = r#"
+function key_count(ps: [(reflect::Value, reflect::Value)], want: str) -> i32 {
+    let n = 0;
+    let i = 0;
+    while (i < ps.len()) {
+        if (ps[i].0.get<str>()! == want) { n = n + 1; }
+        i = i + 1;
+    }
+    return n;
+}
+
+function value_for(ps: [(reflect::Value, reflect::Value)], want: str) -> i32 {
+    let v = 0 - 1;
+    let i = 0;
+    while (i < ps.len()) {
+        if (ps[i].0.get<str>()! == want) { v = ps[i].1.get<i32>()!; }
+        i = i + 1;
+    }
+    return v;
+}
+
+function pair_sum(ps: [(reflect::Value, reflect::Value)]) -> i32 {
+    let s = 0;
+    let i = 0;
+    while (i < ps.len()) {
+        s = s + ps[i].1.get<i32>()!;
+        i = i + 1;
+    }
+    return s;
+}
+
 offer function main() -> str {
     let out: [str] = [];
-    // birth order: of_map keeps the pairs' given order
+    // of_map mints a hash map; entries() is an unordered snapshot
     let v = reflect::Value::of_map(
         reflect::type_of<map<str, i32>>(),
         [
@@ -514,21 +589,45 @@ offer function main() -> str {
             (reflect::Value::of<str>("c"), reflect::Value::of<i32>(3)),
         ],
     )!;
-    out.push(dump(v));
+    let ps = v.entries()!;
+    out.push(str::join([
+        "len=", num(v.len()!), ",entries=", num(ps.len()),
+        ",a=", num(key_count(ps, "a")), ",b=", num(key_count(ps, "b")),
+        ",c=", num(key_count(ps, "c")),
+        ",av=", num(value_for(ps, "a")), ",bv=", num(value_for(ps, "b")),
+        ",cv=", num(value_for(ps, "c")), ",sum=", num(pair_sum(ps)),
+    ]));
     // the snapshot: entries() answers a frozen array — the live map
     // grows, the taken snapshot does not
-    let ps = v.entries()!;
+    let shot = v.entries()!;
     let live = v.get<map<str, i32>>()!;
     live.put("d", 4);
-    out.push(str::join(["live-len=", num(v.len()!)]));
-    out.push(str::join(["shot-len=", num(ps.len())]));
-    out.push(str::join(["shot0=", dump(ps[0].0)]));
-    out.push(str::join(["shot2=", dump(ps[2].0), "=", dump(ps[2].1)]));
+    out.push(str::join([
+        "live=", num(v.len()!), ",shot=", num(shot.len()),
+        ",a=", num(key_count(shot, "a")), ",b=", num(key_count(shot, "b")),
+        ",c=", num(key_count(shot, "c")), ",d=", num(key_count(shot, "d")),
+        ",sum=", num(pair_sum(shot)),
+    ]));
     // the set's nil value half: a map<K, nil>'s entries carry nil views
     let tags = reflect::Value::of<map<str, nil>>(map<str, nil>{ "x": nil, "y": nil });
-    out.push(dump(tags));
-    // duplicate keys: put semantics — the later pair wins, the first
-    // insertion's position stays
+    let tp = tags.entries()!;
+    let tnil = 0;
+    let tx = 0;
+    let ty = 0;
+    let ti = 0;
+    while (ti < tp.len()) {
+        if (tp[ti].1.kind() == reflect::Kind::Nil) { tnil = tnil + 1; }
+        let k = tp[ti].0.get<str>()!;
+        if (k == "x") { tx = tx + 1; }
+        if (k == "y") { ty = ty + 1; }
+        ti = ti + 1;
+    }
+    out.push(str::join([
+        "set=", num(tp.len()), ",nil=", num(tnil),
+        ",x=", num(tx), ",y=", num(ty), ",tlen=", num(tags.len()!),
+    ]));
+    // duplicate keys: put semantics — the later pair wins, len counts
+    // distinct keys
     let dup = reflect::Value::of_map(
         reflect::type_of<map<str, i32>>(),
         [
@@ -537,15 +636,24 @@ offer function main() -> str {
             (reflect::Value::of<str>("a"), reflect::Value::of<i32>(9)),
         ],
     )!;
-    out.push(dump(dup));
+    let dp = dup.entries()!;
+    out.push(str::join([
+        "dup=", num(dup.len()!), ",count=", num(dp.len()),
+        ",a=", num(key_count(dp, "a")), ",b=", num(key_count(dp, "b")),
+        ",av=", num(value_for(dp, "a")), ",bv=", num(value_for(dp, "b")),
+    ]));
     return str::join(out);
 }
 "#;
 
 #[test]
-fn entries_keep_birth_order_snapshot_and_the_set_nil_half() {
+fn entries_are_an_unordered_snapshot_with_the_set_nil_half() {
     let out = probe(ENTRIES_SRC, "main");
-    assert_eq!(out, "map{str:a=i32:1,str:b=i32:2,str:c=i32:3}live-len=4shot-len=3shot0=str:ashot2=str:c=i32:3map{str:x=nil,str:y=nil}map{str:a=i32:9,str:b=i32:2}", "the entries report: {out}");
+    assert_eq!(
+        out,
+        "len=3,entries=3,a=1,b=1,c=1,av=1,bv=2,cv=3,sum=6live=4,shot=3,a=1,b=1,c=1,d=0,sum=6set=2,nil=2,x=1,y=1,tlen=2dup=2,count=2,a=1,b=1,av=9,bv=2",
+        "the entries report: {out}"
+    );
 }
 
 // ---- the construction doors: total or nil ----

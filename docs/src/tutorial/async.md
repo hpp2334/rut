@@ -28,6 +28,20 @@ async function countdown(log: Logger, n: u32) {
 }
 ```
 
+A `Future<T>` is never silently discarded: a future in a bare
+statement, a statement-block tail, or a `when` statement arm is a
+compile diagnostic:
+``discarded `Future<nil>` — a cold future runs nothing until it is awaited or launched; `await` it or `launch_future` it, or bind it with `let _ =` to discard it explicitly``.
+`let _ =` is the only silent escape; discarding any non-Future
+statement value stays quiet. A future in a value position (return, `let`
+initializer, call argument, arithmetic, f-string) gets the
+`` `Future<T>` is a cold future; `await` it to get `T`, or `launch_future` it ``
+advice instead of a generic mismatch — `return work()` reports
+``return type mismatch: `nil` expected, `Future<nil>` returned — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it``.
+A `LaunchedFutureHandle` receipt is not a Future: `launch_future(receipt)`
+is an argument mismatch naming the receipt, and `await h` diagnoses the
+receipt directly.
+
 `async function` is sugar over
 the `async { }` block — the block is the primitive, an expression that
 mints the future where it stands and answers `Future<T>`:
@@ -51,10 +65,18 @@ Two consume paths:
   live state and returns `PENDING`, never parking a wasm stack.
 - **`launch_future(fut)`** — hand it to the driving loop and keep a
   receipt. Returns a `LaunchedFutureHandle<T>`, which is *not* a future:
-  it cannot be awaited or re-launched. Its `abort()` marks
-  cancellation: a running task is flagged and dies at its next cancel
-  check, a waiting task is detached and marked ready to reach one, and
-  state release + `[disposal]` bodies run in the queued drain.
+  it cannot be awaited or re-launched. It enqueues its task on the
+  ordinary ready FIFO; only inline cold children and woken waiters ride
+  the priority FIFO. Its `abort()` returns `true` only on the call that
+  initiates cancellation (every repeat and an abort after settle return
+  `false` immediately). A running task is flagged and dies at its next
+  cancel check, a waiting task is detached and marked ready to reach
+  one, a cold Guest child's state releases through its release thunk
+  once, and `[disposal]` bodies run in the queued drain. Aborting a
+  parent also cancels its owned child futures — even when another
+  reference retains them — while a future handed to `launch_future` is
+  detached and survives; an externally minted future awaited as a
+  parameter is a join and is not owned.
 
 `sleep(ms)` is the one built-in pender — a `Future<nil>` armed on the
 runtime's clock at `now + max(ms, 1)`. `sleep(0)` is `sleep(1)` — a real
@@ -79,7 +101,7 @@ contract](../reference/embedding.md#the-embedders-driving-contract)).
 So a program launches work from `main` and the output simply appears:
 
 ```sh
-rut run countdown/   # a module dir (rut.jsonc + main.rut); main launches the countdown
+rut run countdown/   # a module dir (rut.jsonc + src/index.rut); main launches the countdown
 ```
 
 ```text
@@ -203,8 +225,13 @@ wins a race.
 Joining a launched future's value is live: `await f` on a future
 another task drives **joins** it — the awaiting task registers and wakes
 with the same answer. What stays refused is `await` on the *receipt*:
-`await h` on a `LaunchedFutureHandle` diagnoses — the receipt is not a
-Future and cannot be re-launched. See
+`await h` on a `LaunchedFutureHandle` diagnoses
+``cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched``.
+A manual `Completer<T>`'s `done.resolve(v)` borrows its argument: on
+success the settled future acquires its own owned copy of a
+reference-typed answer, so the resolver may drop its handle immediately
+and the waiter still receives the payload; a failed resolve returns
+`false` and acquires or releases nothing. See
 [launched futures](../reference/launched-futures.md) for the race and
 completer surfaces.
 

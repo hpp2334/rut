@@ -151,7 +151,7 @@ const INVENTORY: [(&str, &str); 44] = [
     ),
     (
         "lit.rs",
-        "scalar and array literals: `load_lit` inference, array literal and `[v; n]` repeat fill",
+        "scalar and array literals: typed literal inference, array literal and `[v; n]` repeat fill",
     ),
     (
         "loop.rs",
@@ -199,7 +199,7 @@ const INVENTORY: [(&str, &str); 44] = [
     ),
     (
         "when.rs",
-        "`when`: statement/expression typecheck, arm-unification hints, exhaustiveness and pattern tests",
+        "`when`: statement/expression typecheck, compiled-arm type inference, resolved-pattern coverage/unreachable analysis, and pattern tests",
     ),
     (
         "widen.rs",

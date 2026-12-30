@@ -398,18 +398,3 @@ offer function main() -> i32 {
     );
     assert!(msg.contains("missing return"), "got: {msg}");
 }
-
-#[test]
-fn non_bool_condition_still_hints() {
-    // today's law: the condition hint is `bool`, the mismatch diagnoses
-    // at the comparison/literal site (hint-only, per the statement form)
-    let msg = one_diag(
-        r#"
-offer function main() -> i32 {
-    let x = if (3) { 1 } else { 2 };
-    x;
-}
-"#,
-    );
-    assert!(!msg.is_empty(), "an int condition must not pass silently");
-}

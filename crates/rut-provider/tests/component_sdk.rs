@@ -159,8 +159,8 @@ fn component_outcome_failed_and_cancelled_pass_through() {
     assert_eq!(outcome.status, ProviderResultStatus::Failed as u8);
     assert!(outcome.refs.is_empty());
     let packet = TrapPacket::decode(&outcome.payload).expect("trap packet");
-    assert_eq!(packet.kind, TrapKind::Panic);
-    assert_eq!(packet.message, b"boom");
+    assert_eq!(packet.kind(), TrapKind::Panic);
+    assert_eq!(packet.message(), b"boom");
 
     let outcome = component_outcome_from_result(
         Shape::elem(TY_I32),
@@ -176,7 +176,7 @@ fn component_outcome_failed_and_cancelled_pass_through() {
     let outcome = component_outcome_from_result(Shape::elem(TY_I32), bad);
     assert_eq!(outcome.status, ProviderResultStatus::Failed as u8);
     let packet = TrapPacket::decode(&outcome.payload).expect("protocol trap packet");
-    assert_eq!(packet.kind, TrapKind::ProviderProtocol);
+    assert_eq!(packet.kind(), TrapKind::ProviderProtocol);
 }
 
 #[test]

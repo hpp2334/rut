@@ -60,9 +60,14 @@ defines the runtime ABI wrappers and export `rut_runtime_fuel_exhausted`,
 and implements the funcref-table trampolines (`call_indirect` over the
 guest-owned table indices). The runtime core holds:
 
-- the runtime heap allocator and byte accounting (`heap_used`/`heap_peak`),
-  with a recorded byte limit (`rut_runtime_init(static_end,
-  heap_limit_bytes)`; `0` = uncapped);
+- the one explicit runtime heap: a pinned `Heap` in the runtime state
+  with a `HeapAlloc` handle passed to every container, over the region
+  starting at `align_up(static_end, 16)`; the backend grows that region
+  only through engine-checked linear-memory growth, every allocation
+  checks the recorded byte limit (`rut_runtime_init(static_end,
+  heap_limit_bytes)`; `0` = uncapped) before any write, and any failure
+  is a direct terminal `OutOfMemory` (no `Option`/null/cleanup/rollback
+  path); byte accounting is `heap_used`/`heap_peak`;
 - values: tagged cells + static type descriptors (layout, ref-field mask,
   disposal/release table indices), clone/retain/release/move, records,
   arrays, strings/bytes, maps, options, tuples;

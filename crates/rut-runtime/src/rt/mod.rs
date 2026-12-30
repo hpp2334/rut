@@ -9,8 +9,11 @@ mod float_fmt;
 mod futures;
 mod heap;
 mod hostfut;
+mod map;
 mod reflect;
+mod size;
 mod state;
+mod support;
 mod sys;
 
 use rut_abi::packet::TrapKind;
@@ -180,7 +183,7 @@ pub extern "C" fn rut_runtime_temp_alloc(len: i32) -> i32 {
     if len <= 0 {
         return 0;
     }
-    heap::try_alloc(len as u32, heap::KIND_TEMP).unwrap_or(0)
+    heap::alloc_raw(len as u32, heap::AllocKind::Temp)
 }
 
 #[no_mangle]
@@ -193,7 +196,7 @@ pub extern "C" fn rut_runtime_packet_alloc(len: i32) -> i32 {
     if len <= 0 {
         return 0;
     }
-    heap::try_alloc(len as u32, heap::KIND_PACKET).unwrap_or(0)
+    heap::alloc_raw(len as u32, heap::AllocKind::Packet)
 }
 
 #[no_mangle]
@@ -214,6 +217,11 @@ pub extern "C" fn rut_runtime_trace_site(call_site_id: i32) {
 #[no_mangle]
 pub extern "C" fn rut_runtime_trace_pop() {
     sys::trace_pop();
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_site_set(span_start: i32, span_end: i32, trace_meta: i32) {
+    faults::site_set(span_start, span_end, trace_meta);
 }
 
 #[no_mangle]
@@ -558,8 +566,8 @@ pub extern "C" fn rut_runtime_value_array_slice(handle: i32, from: i32, to: i32)
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_value_map_new(desc: i32) -> i32 {
-    cells::value_map_new(desc as u32)
+pub extern "C" fn rut_runtime_value_map_new(desc: i32, cap: i32) -> i32 {
+    cells::value_map_new(desc as u32, cap)
 }
 
 #[no_mangle]
@@ -595,6 +603,16 @@ pub extern "C" fn rut_runtime_value_opaque_box(bits: i64, desc: i32) -> i32 {
 #[no_mangle]
 pub extern "C" fn rut_runtime_value_opaque_downcast(handle: i32, desc: i32) -> i32 {
     cells::value_opaque_downcast(handle, desc as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_value_opaque_unbox(handle: i32, desc: i32) -> i64 {
+    cells::value_opaque_unbox(handle, desc as u32) as i64
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_check_length(op: i32, n: i32) -> i32 {
+    size::check_length(op, n)
 }
 
 #[no_mangle]
@@ -839,6 +857,48 @@ pub extern "C" fn rut_runtime_reflect_type_of(desc: i32) -> i32 {
 #[no_mangle]
 pub extern "C" fn rut_runtime_reflect_is_same_type(a: i32, b: i32) -> i32 {
     reflect::reflect_is_same_type(a, b)
+}
+
+// ---- reflect packet codec ----
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_new() -> i32 {
+    reflect::packet_new()
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_push(enc: i32, desc: i32, bits: i64) {
+    reflect::packet_push(enc, desc, bits);
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_finish(enc: i32) -> i32 {
+    reflect::packet_finish(enc)
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_len(ptr: i32) -> i32 {
+    reflect::packet_len(ptr)
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_decode_new(ptr: i32, len: i32) -> i32 {
+    hostfut::packet_decode_new(ptr, len)
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_take(cur: i32, desc: i32) -> i64 {
+    hostfut::packet_take(cur, desc)
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_decode_end(cur: i32) {
+    hostfut::packet_decode_end(cur);
+}
+
+#[no_mangle]
+pub extern "C" fn rut_runtime_reflect_packet_failed(trap: i32) -> i32 {
+    hostfut::packet_failed(trap)
 }
 
 // ---- launchers ----

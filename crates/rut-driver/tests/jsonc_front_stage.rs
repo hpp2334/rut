@@ -1,13 +1,10 @@
 //! The JSONC front stage through the public doors — every manifest and
-//! lock parse rides `jsonc::strip` (the same stage, pinned by
+//! lock parse rides the one located parser (the same stage, pinned by
 //! `lock_laws.rs`'s front-stage test), so the comment/comma laws pin
 //! through `parse_manifest`/`parse_lock`: comments in every table
 //! position, strings immune, trailing commas at every nesting level,
 //! CRLF, the block-comment corners, and the position law (a syntax
-//! error names the ORIGINAL line). Re-pinned from `jsonc.rs`'s
-//! `#[cfg(test)]` module (Phase 8): same scenarios, same names — the
-//! assertions ride the grammar doors, the strip-internal byte shapes
-//! died with them.
+//! error names the ORIGINAL line and column).
 
 use rut_driver::{parse_lock, parse_manifest};
 
@@ -187,39 +184,37 @@ fn a_late_close_is_code_and_refuses() {
 }
 
 #[test]
-fn multiline_block_comments_keep_the_line_count() {
+fn multiline_block_comments_keep_the_line_and_column() {
     // THE position law's shape: the comment's newlines are kept, so
     // the mistake AFTER a multiline comment reports on its ORIGINAL
-    // line — nothing moved
+    // line and column — nothing moved
     let text = "{\n  /* one\n     two\n     three */\n  \"name\": six\n}";
     let err = parse_manifest(text).unwrap_err();
-    assert!(err.to_string().starts_with("line 5:"), "{err}");
+    assert_eq!(err.to_string(), "5:11: expected value");
 }
 
-// ---- the error lanes: serde_json's own wording, original lines ----
+// ---- the error lanes: the located parser's own wording ----
 
 #[test]
-fn unterminated_block_comment_is_serde_jsons_eof() {
+fn unterminated_block_comment_refuses() {
     let text = "{\n  /* never closed\n  \"name\": \"x\"\n}";
     let err = parse_manifest(text).unwrap_err();
-    assert!(err.to_string().contains("EOF while parsing"), "{err}");
+    assert_eq!(err.to_string(), "2:3: unterminated block comment");
 }
 
 #[test]
-fn a_bare_slash_is_the_syntax_error_it_always_was() {
-    // a lone `/` starts nothing — leave it for serde_json to refuse
+fn a_bare_slash_is_a_syntax_error() {
+    // a lone `/` starts no comment — it is not a value
     let text = "{\n  \"name\": \"x\",\n  / bad\n}";
     let err = parse_manifest(text).unwrap_err();
-    assert!(err.to_string().contains("line 3"), "{err}");
+    assert_eq!(err.to_string(), "3:3: expected object key");
 }
 
 #[test]
-fn syntax_errors_name_the_original_line_after_jsonc_syntax() {
-    // THE position law, end to end: comments and an elided comma
-    // above the mistake do not move the line the parser reports —
-    // the refusal carries the `line N:` prefix naming the ORIGINAL
-    // file's line
+fn syntax_errors_name_the_original_line_and_column_after_jsonc_syntax() {
+    // THE position law, end to end: comments and a trailing comma
+    // above the mistake do not move the location the parser reports
     let text = "{\n  // the header\n  /* multi\n     line */\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}";
     let err = parse_manifest(text).unwrap_err();
-    assert!(err.to_string().starts_with("line 6:"), "{err}");
+    assert_eq!(err.to_string(), "6:23: expected value");
 }

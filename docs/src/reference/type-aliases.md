@@ -50,7 +50,7 @@ offer function main() {
 - Visibility: `export` / `export(pkg)` parse on
   `type` (see [Modules and visibility](modules-and-visibility.md)).
   Like every name, the alias is usable in a consumer only when the
-  consumer's `use` names it.
+  consumer's `import` names it.
 
 ## Union aliases — bound-only
 

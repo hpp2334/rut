@@ -232,7 +232,11 @@ fn assert_sequence(file: &str, seq: usize, text0: &str, seed: u64, steps: usize)
     let mut old = norm;
     let mut rng = Rng::new(seed ^ (seq as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     for step in 0..steps {
-        let new = mutate(&mut rng, &old);
+        // canonical-source law: the document's Source is always canonical
+        // text (one leading BOM stripped, LF only), so a mutation that
+        // lands a U+FEFF fragment at byte 0 is normalized as the cold
+        // entry would normalize it; a mid-file BOM stays content
+        let new = canonical(&mutate(&mut rng, &old)).into_owned();
         let e = Edit::between(&old, &new);
         // the edit interns into the SAME table its document was parsed
         // with (the world-owned-table shape, in miniature)
@@ -319,8 +323,10 @@ with {braces} and " quotes
 let f = f"values {x} and {{escaped}} and { a + b }";
 let fm = f#"
 multi {line}
-holes { with " strings } inside
+holes {{ with " strings }} inside
 "#;
+let refused = f"nested { "a\"}b" }";
+let lone = f"a}b";
 /* block comment
    spanning lines
    with " and { inside */

@@ -21,6 +21,13 @@ embed = []
 [dependencies]
 rut-abi = { path = "../rut-abi" }
 
+# The no_std runtime core is wasm32-only; these allocator/map crates are used
+# only by `src/rt` on that target (native lanes build the artifact tooling).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dlmalloc = { version = "=0.2.13", default-features = false }
+allocator-api2 = { version = "=0.2.22", default-features = false }
+rut-hashbrown = { path = "../../third_party/hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "inline-more"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # pinned locked helper crates for the self-contained artifact build lane
 wat = { workspace = true }

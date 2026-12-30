@@ -30,6 +30,14 @@ export interface Decoder<E> {
   member set (`Decoder<E>` ≠ `Decoder<F>`). Interface generic
   parameters take **no bounds** — an interface is a flat requirement,
   not a constraint stack.
+- **Names are unique per declaration.** Interface method names are unique
+  per interface — a duplicate diagnoses `` duplicate method `f` on `I` ``
+  whether the signatures are identical or conflicting — and the
+  interface's generic parameters and each method's parameters are unique
+  too (`` duplicate generic parameter `T` on `I` ``,
+  `` duplicate parameter `a` on `I.m` ``). A duplicate is rejected at the
+  declaration, before any implementer is checked, so conflicting method
+  rows never surface as implementer signature-mismatch errors.
 - Members carry **no dial** — no `public`, no `export` — they are as visible as the interface.
 - **No `requires` list on the interface.** Bound-taking code spells
   `T requires Shape` at the use site; the interface itself stays a
@@ -69,12 +77,11 @@ struct Point implement Shape, Serializable {
 The clause is a naming position, nothing more:
 
 - **Placement.** After the head's generics and every `requires` bound:
-  `struct JsonI64 implement
-  JsonSerialize { .. }`.
+  `struct Flow<E> implement IntoFlow<E>`, `struct Point implement Shape { .. }`.
 - **Each entry is a type path** — module-qualified and generic
   instantiations are legal (`implement flow::IntoFlow<E>`).
 - **It resolves in the type's own module** under the ordinary
-  use/visibility gate. A foreign interface must be `use`d there.
+  import/visibility gate. A foreign interface must be imported there.
 - **Interfaces only.** A listed name that is not an interface
   diagnoses — `Shape` is a contract, `Point` is not.
 - **No duplicates.** Naming the same interface instantiation twice is
@@ -216,8 +223,10 @@ function call_it() { admit(Point { x: 1, y: 2 }); }
 - **Returns and boxing sites** read the same declaration before the
   box is built.
 
-An interface-typed value **cannot be downcast**: use it through the
-interface, or erase explicitly through `opaque`.
+An interface-typed value **cannot be downcast directly**: use it through
+the interface, or erase explicitly through `opaque` — an interface object
+seals under its exact static spelling, and `opaque::downcast<I>` /
+`unopaque<I>` recover it at that interface spelling.
 
 ## The wrapper route — manufacturing a conformance
 
@@ -231,7 +240,7 @@ export interface Encodable {
     function encode(self) -> str;
 }
 
-struct JsonI64 implement Encodable {
+struct NumI64 implement Encodable {
     inner: i64;
 
     public function new(v: i64) -> Self { return Self { inner: v }; }
@@ -241,23 +250,25 @@ struct JsonI64 implement Encodable {
 function dump(x: Encodable) -> str { return x.encode(); }
 
 offer function main() {
-    let s: str = dump(JsonI64::new(64));   // spelled manufacture
+    let s: str = dump(NumI64::new(64));   // spelled manufacture
 }
 ```
 
-- `dump(JsonI64::new(64))` — ✓ spelled, sound, per-call. The json package spells exactly this shape for real
-  (`encode_json(JsonI64::new(64))` — see
-  [builtin and the packages](packages.md)).
+- `dump(NumI64::new(64))` — ✓ spelled, sound, per-call.
 - `dump(64)` — ✗ **forever**. No auto-insertion exists at any layer:
   the wrapper's constructor method IS the manufacture
-  (`JsonI64::new(64)`), and its spelling is the audit trail.
+  (`NumI64::new(64)`), and its spelling is the audit trail.
 - Wrappers compose: a generic wrapper's bound checks at instantiation —
   `struct SWrap<T requires Encodable> { v: T; }` admits only
   instantiations whose argument implements the bound, and the
   wrapper's own clause lets `SWrap` implement in turn (recursive
   wrappers are legal).
-- The json and flow wrapper families (`JsonI64`/`JsonF64`/…,
-  `ArrFlow`/`JsonArr`/…) are exactly this shape — see
+- The real package surfaces use this shape where a wrapper is needed
+  (`ArrFlow<T>` carries the `FromFlow<E>` sink) and avoid wrappers
+  where the language already offers reflection or an interface opt-in:
+  `json`'s `encode_json`/`decode_json` take bare values through the
+  reflection walker with no bound, and a custom wire shape opts in by
+  naming `OverriddenJsonCodec` on the type's head — see
   [builtin and the packages](packages.md).
 
 ## Dispatch — the two-rule law
@@ -280,7 +291,7 @@ a property of the call site, fixed at compile time.
 - **Itable** — the receiver is interface-typed with multiple possible
   concrete origins; the call consults the value's itable — the
   per-(concrete type × interface) method table:
-  - heterogeneous container elements — `for (s of shapes)` over a
+  - heterogeneous container elements — `for (let s of shapes)` over a
     `[Shape]`;
   - interface-typed field/element loads;
   - branch-merged origins — `let s = if (c) { a } else { b };` where
@@ -295,9 +306,9 @@ is conservative: any merge, indirection load, or cross-function flow
 counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs an itable hop, never a wrong static bind.
 
-**The use-both gate**: spelling an interface's name — a type
+**The import-both gate**: spelling an interface's name — a type
 annotation, a generic bound — requires the interface's
-`use` at the calling module (the diagnostic names the missing head).
+`import` at the calling module (the diagnostic names the missing head).
 Calls need less: a concrete receiver binds the type's own inherent
 member, and an interface-typed value dispatches through the
 descriptor its signature carried — the value's proof travels with
@@ -308,7 +319,7 @@ foreign interface can never silently change what a call site means
 ## Type questions
 
 rut has no type-test keyword: the static identity question is
-`core::ty::is_same_type`'s, and the erased value's question is
+`is_same_type<T, U>()`'s, and the erased value's question is
 `opaque::downcast`'s.
 
 - **Static — `is_same_type<T, U>()`**: the call folds to a constant
@@ -319,9 +330,10 @@ rut has no type-test keyword: the static identity question is
   widening does not rename the value's row.
 - **Erased — `opaque::downcast<T>(o) != nil`**: the check and the
   recovery in one spelling (see
-  [opaque — erasure and downcast](opaque.md)). Interface-typed values
-  cannot be erased, so the recovery lane never meets an interface
-  object.
+  [opaque — erasure and downcast](opaque.md)). Interface type arguments
+  are legal: an interface object seals like any cell under its exact
+  static spelling, and an interface spelling recovers a box sealed **as
+  that interface** (only the exact spelling matches).
 - The declared `type_impls` table remains the conformance truth —
   the reflection plan's `get_implements<T>` door (not yet in the
   language) reads it; no keyword probes it.
@@ -412,6 +424,10 @@ struct Db {
 `[disposal]`'s contract: `function <free>(self, cx: DisposalContext)` —
 the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
+The hook is **engine-only**: every source method-call spelling is refused
+at compile time with
+`` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``,
+and `DisposalContext` is engine-minted, so no user call target exists.
 
 **The engine's async type** — `Future<T>` is the one engine type kind
 in `builtin` that carries
@@ -439,12 +455,12 @@ The model trades three guarantees for its one mechanism, on purpose:
   reachable from (an admission is not the declaration).
 - **Wrappers at every primitive boundary.** Because primitives cannot
   carry an `implement` clause, every polymorphic hand-off of a primitive
-  spells a wrapper construction — `dump(JsonI64::new(64))`, per call site.
+  spells a wrapper construction — `dump(NumI64::new(64))`, per call site.
   The spelling is the price of having no auto-insertion; the payback
   is that a wrapper's presence is greppable and its cost is visible.
 - **Bare containers never derive.** A `[T]`, a tuple, or a `?T` will
   never grow members; container polymorphism always goes through an
-  explicit wrapper family (`JsonArr<T>`, `ArrFlow<T>`, …), never a
+  explicit sink adapter (`ArrFlow<T>` for the flow sink), never a
   compiler-derived instance.
 
 ## Equality

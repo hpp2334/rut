@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
@@ -24,7 +25,7 @@ use rut_host::{
 use wasmtime::component::{
     Component, Func, Instance, JoinHandle as ComponentJoinHandle, Linker, ResourceTable, Val,
 };
-use wasmtime::{Config, Engine, Store, WasmFeatures};
+use wasmtime::{Config, Engine, OptLevel, Store, WasmBacktraceDetails, WasmFeatures};
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use wasmtime_wasi_http::{WasiHttpCtx, WasiHttpCtxView, WasiHttpView};
@@ -37,17 +38,34 @@ fn reset_err(msg: impl Into<String>) -> Trap {
     Trap::new(TrapKind::ProviderResetRequired, msg)
 }
 
-fn failed_outcome(msg: &str) -> ProviderOutcome {
+/// A bounded trap description: first line only, no wasm stack dump.
+fn trap_text(raw: &str) -> String {
+    const MAX_TRAP_TEXT_BYTES: usize = 240;
+    let cut = raw
+        .find("\nwasm backtrace:")
+        .or_else(|| raw.find("wasm backtrace:"))
+        .unwrap_or(raw.len());
+    let head = raw[..cut].lines().next().unwrap_or("").trim();
+    let mut out = String::new();
+    for ch in head.chars() {
+        if out.len() + ch.len_utf8() > MAX_TRAP_TEXT_BYTES {
+            out.push_str("...");
+            break;
+        }
+        out.push(ch);
+    }
+    if out.is_empty() {
+        "component trap".to_owned()
+    } else {
+        out
+    }
+}
+
+fn failed_outcome(kind: TrapKind, msg: &str) -> ProviderOutcome {
     let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
-    let (n, _) = encode_trap_packet(
-        TrapKind::ProviderProtocol.as_u32(),
-        0,
-        0,
-        msg.as_bytes(),
-        &[],
-        &mut buf,
-    )
-    .unwrap_or((0, false));
+    let msg = trap_text(msg);
+    let (n, _) = encode_trap_packet(kind.as_u32(), None, msg.as_bytes(), &[], false, &mut buf)
+        .unwrap_or((0, false));
     buf.truncate(n);
     ProviderOutcome {
         status: ProviderResultStatus::Failed as u32,
@@ -61,6 +79,10 @@ fn failed_outcome(msg: &str) -> ProviderOutcome {
 /// core features (GC/SIMD/threads/memory64/exceptions/stack-switching) off.
 pub(crate) fn component_config() -> Result<Config, Trap> {
     let mut cfg = Config::new();
+    // Fast one-shot compilation: no optimization pass, functions compiled in
+    // parallel on the host (host worker threads, never guest cells).
+    cfg.cranelift_opt_level(OptLevel::None);
+    cfg.parallel_compilation(true);
     cfg.concurrency_support(true);
     cfg.wasm_component_model(true);
     cfg.wasm_component_model_async(true);
@@ -69,6 +91,8 @@ pub(crate) fn component_config() -> Result<Config, Trap> {
     cfg.wasm_component_model_threading(false);
     cfg.wasm_component_model_memory64(false);
     cfg.wasm_component_model_error_context(false);
+    cfg.wasm_backtrace_max_frames(None);
+    cfg.wasm_backtrace_details(WasmBacktraceDetails::Disable);
     for f in [
         WasmFeatures::FUNCTION_REFERENCES,
         WasmFeatures::TAIL_CALL,
@@ -191,7 +215,7 @@ impl OutputDrainer {
 enum AsyncEntry {
     Running,
     Ready(ProviderOutcome),
-    Failed(String),
+    Failed { kind: TrapKind, msg: String },
     Cancelled,
 }
 
@@ -203,6 +227,7 @@ struct SharedState {
 
 struct ComponentShared {
     state: Mutex<SharedState>,
+    poisoned: AtomicBool,
 }
 
 impl ComponentShared {
@@ -213,6 +238,7 @@ impl ComponentShared {
                 wakes: Vec::new(),
                 session_failed: None,
             }),
+            poisoned: AtomicBool::new(false),
         }
     }
 
@@ -221,6 +247,34 @@ impl ComponentShared {
         s.futures.clear();
         s.wakes.clear();
         s.session_failed = None;
+        self.poisoned.store(false, Ordering::SeqCst);
+    }
+
+    fn is_poisoned(&self) -> bool {
+        self.poisoned.load(Ordering::SeqCst)
+    }
+
+    fn clear_poisoned(&self) {
+        self.poisoned.store(false, Ordering::SeqCst);
+    }
+
+    /// The current component instance trapped: settle every running async
+    /// future as a contained Panic failure and flag the session for
+    /// recreation (never a session-wide reset failure).
+    fn poison(&self, msg: &str) {
+        self.poisoned.store(true, Ordering::SeqCst);
+        let mut s = self.state.lock().unwrap();
+        let mut woken = Vec::new();
+        for (&id, entry) in s.futures.iter_mut() {
+            if matches!(entry, AsyncEntry::Running) {
+                *entry = AsyncEntry::Failed {
+                    kind: TrapKind::Panic,
+                    msg: msg.to_owned(),
+                };
+                woken.push(id);
+            }
+        }
+        s.wakes.extend(woken);
     }
 
     fn register(&self, fut_id: u32) -> Result<(), String> {
@@ -262,7 +316,9 @@ impl ComponentShared {
     fn is_terminal(&self, fut_id: u32) -> bool {
         matches!(
             self.state.lock().unwrap().futures.get(&fut_id),
-            Some(AsyncEntry::Ready(_)) | Some(AsyncEntry::Failed(_)) | Some(AsyncEntry::Cancelled)
+            Some(AsyncEntry::Ready(_))
+                | Some(AsyncEntry::Failed { .. })
+                | Some(AsyncEntry::Cancelled)
         )
     }
 
@@ -272,7 +328,10 @@ impl ComponentShared {
         let mut woken = Vec::new();
         for (&id, entry) in s.futures.iter_mut() {
             if matches!(entry, AsyncEntry::Running) {
-                *entry = AsyncEntry::Failed(trap.message.clone());
+                *entry = AsyncEntry::Failed {
+                    kind: TrapKind::Panic,
+                    msg: trap.message.clone(),
+                };
                 woken.push(id);
             }
         }
@@ -284,7 +343,7 @@ impl ComponentShared {
         let outcome = match s.futures.get(&fut_id) {
             Some(AsyncEntry::Running) => return Ok(ProviderAsyncPoll::Pending),
             Some(AsyncEntry::Ready(_)) => s.futures.remove(&fut_id),
-            Some(AsyncEntry::Failed(_)) => s.futures.remove(&fut_id),
+            Some(AsyncEntry::Failed { .. }) => s.futures.remove(&fut_id),
             Some(AsyncEntry::Cancelled) => s.futures.remove(&fut_id),
             None => {
                 if let Some(trap) = &s.session_failed {
@@ -297,7 +356,7 @@ impl ComponentShared {
         };
         let outcome = match outcome {
             Some(AsyncEntry::Ready(o)) => o,
-            Some(AsyncEntry::Failed(msg)) => failed_outcome(&msg),
+            Some(AsyncEntry::Failed { kind, msg }) => failed_outcome(kind, &msg),
             Some(AsyncEntry::Cancelled) => ProviderOutcome {
                 status: ProviderResultStatus::Cancelled as u32,
                 refs: Vec::new(),
@@ -432,10 +491,104 @@ struct ComponentSession {
     drainer: Arc<Mutex<OutputDrainer>>,
 }
 
+enum PendingReply {
+    Call(Sender<Result<ProviderOutcome, Trap>>),
+    CallAsync {
+        fut_id: u32,
+        registered: bool,
+        reply: Sender<Result<ProviderAsyncStart, Trap>>,
+    },
+    Cancel(Sender<Result<(), Trap>>),
+    OpaqueDrop(Sender<Result<(), Trap>>),
+    Describe(Sender<Result<Vec<u8>, Trap>>),
+    Reset(Sender<Result<(), Trap>>),
+}
+
+enum PostReply {
+    Reply(Sender<Result<(), Trap>>),
+    Reset(Sender<Result<(), Trap>>),
+}
+
 enum SessionExit {
-    Reset { reply: Sender<Result<(), Trap>> },
+    Reset {
+        reply: Sender<Result<(), Trap>>,
+    },
     Shutdown,
-    SessionError(String),
+    Poisoned {
+        message: String,
+        post_reply: Option<Sender<Result<(), Trap>>>,
+    },
+    SessionError {
+        message: String,
+        post_reply: Option<Sender<Result<(), Trap>>>,
+    },
+}
+
+fn finish_session_error(
+    pending: Option<PendingReply>,
+    raw_message: String,
+    shared: &ComponentShared,
+) -> SessionExit {
+    let message = trap_text(&raw_message);
+    let exit = match pending {
+        Some(PendingReply::Call(reply)) => {
+            let _ = reply.send(Ok(failed_outcome(
+                TrapKind::Panic,
+                &format!("component provider call trapped: {message}"),
+            )));
+            SessionExit::SessionError {
+                message: message.clone(),
+                post_reply: None,
+            }
+        }
+        Some(PendingReply::CallAsync {
+            fut_id,
+            registered,
+            reply,
+        }) => {
+            if registered {
+                shared.complete(
+                    fut_id,
+                    AsyncEntry::Failed {
+                        kind: TrapKind::Panic,
+                        msg: format!("component provider call-async trapped: {message}"),
+                    },
+                );
+                let _ = reply.send(Ok(ProviderAsyncStart::Registered));
+            } else {
+                shared.remove(fut_id);
+                let _ = reply.send(Ok(ProviderAsyncStart::StartupFailed(format!(
+                    "component provider call-async trapped: {message}"
+                ))));
+            }
+            SessionExit::SessionError {
+                message: message.clone(),
+                post_reply: None,
+            }
+        }
+        Some(PendingReply::Cancel(reply)) | Some(PendingReply::OpaqueDrop(reply)) => {
+            SessionExit::SessionError {
+                message: message.clone(),
+                post_reply: Some(reply),
+            }
+        }
+        Some(PendingReply::Describe(reply)) => {
+            let _ = reply.send(Err(proto(format!(
+                "component provider describe failed: {message}"
+            ))));
+            SessionExit::SessionError {
+                message: message.clone(),
+                post_reply: None,
+            }
+        }
+        Some(PendingReply::Reset(reply)) => SessionExit::Reset { reply },
+        None => SessionExit::SessionError {
+            message: message.clone(),
+            post_reply: None,
+        },
+    };
+    shared.poison(&format!("component provider session trapped: {message}"));
+    exit
 }
 
 fn build_linker(
@@ -558,7 +711,7 @@ async fn call_export(
     let mut results = vec![Val::U8(0)];
     func.call_concurrent(accessor, &params, &mut results)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| trap_text(&e.to_string()))?;
     Ok(results.into_iter().next().unwrap_or(Val::U8(0)))
 }
 
@@ -658,13 +811,11 @@ async fn invoke_cancel(
     accessor: &wasmtime::component::Accessor<WasiComponentState>,
     cancel: Func,
     fut_id: u32,
-) -> Result<(), Trap> {
+) -> Result<Result<(), Trap>, String> {
     match call_export(accessor, cancel, vec![Val::U32(fut_id)]).await {
-        Ok(val) => parse_unit_result(&val)
-            .map_err(|msg| reset_err(format!("component provider cancel failed: {msg}"))),
-        Err(msg) => Err(reset_err(format!(
-            "component provider cancel trapped: {msg}"
-        ))),
+        Ok(val) => Ok(parse_unit_result(&val)
+            .map_err(|msg| reset_err(format!("component provider cancel failed: {msg}")))),
+        Err(msg) => Err(msg),
     }
 }
 
@@ -676,8 +827,11 @@ fn run_session(
 ) -> SessionExit {
     let funcs = session.funcs;
     let drainer = session.drainer.clone();
-    let shared = shared.clone();
+    let shared_outer = shared.clone();
+    let shared_loop = shared.clone();
     let store = &mut session.store;
+    let in_flight: Arc<Mutex<Option<PendingReply>>> = Arc::new(Mutex::new(None));
+    let in_flight_loop = in_flight.clone();
     wasmtime_wasi::runtime::in_tokio(async move {
         let run = store
             .run_concurrent(async move |accessor| {
@@ -687,16 +841,47 @@ fn run_session(
                         drop(std::mem::take(&mut active));
                         return SessionExit::Shutdown;
                     };
+                    if shared_loop.is_poisoned() {
+                        match cmd {
+                            Command::Shutdown => {
+                                drop(std::mem::take(&mut active));
+                                return SessionExit::Shutdown;
+                            }
+                            Command::Reset { reply } => {
+                                drop(std::mem::take(&mut active));
+                                return SessionExit::Reset { reply };
+                            }
+                            other => {
+                                queue.lock().unwrap().commands.push_front(other);
+                                drop(std::mem::take(&mut active));
+                                return SessionExit::Poisoned {
+                                    message: "component provider session trapped".to_owned(),
+                                    post_reply: None,
+                                };
+                            }
+                        }
+                    }
                     match cmd {
                         Command::Describe { reply } => {
+                            *in_flight_loop.lock().unwrap() =
+                                Some(PendingReply::Describe(reply.clone()));
                             let res = match call_export(accessor, funcs.describe, Vec::new()).await
                             {
                                 Ok(val) => parse_describe_result(&val),
-                                Err(msg) => Err(proto(format!(
-                                    "component provider describe trapped: {msg}"
-                                ))),
+                                Err(msg) => {
+                                    let msg = format!("component provider describe trapped: {msg}");
+                                    shared_loop.poison(&msg);
+                                    drainer.lock().unwrap().drain();
+                                    *in_flight_loop.lock().unwrap() = None;
+                                    let _ = reply.send(Err(proto(msg.clone())));
+                                    return SessionExit::Poisoned {
+                                        message: msg,
+                                        post_reply: None,
+                                    };
+                                }
                             };
                             drainer.lock().unwrap().drain();
+                            *in_flight_loop.lock().unwrap() = None;
                             let _ = reply.send(res);
                         }
                         Command::Call {
@@ -704,6 +889,8 @@ fn run_session(
                             args,
                             reply,
                         } => {
+                            *in_flight_loop.lock().unwrap() =
+                                Some(PendingReply::Call(reply.clone()));
                             let params = vec![
                                 Val::U64(row_hash),
                                 Val::List(args.into_iter().map(Val::U8).collect()),
@@ -711,15 +898,27 @@ fn run_session(
                             let res = match call_export(accessor, funcs.call, params).await {
                                 Ok(val) => match parse_outcome(&val) {
                                     Ok(outcome) => Ok(outcome),
-                                    Err(msg) => Ok(failed_outcome(&format!(
-                                        "component provider call outcome malformed: {msg}"
-                                    ))),
+                                    Err(msg) => Ok(failed_outcome(
+                                        TrapKind::ProviderProtocol,
+                                        &format!(
+                                            "component provider call outcome malformed: {msg}"
+                                        ),
+                                    )),
                                 },
-                                Err(msg) => Ok(failed_outcome(&format!(
-                                    "component provider call trapped: {msg}"
-                                ))),
+                                Err(msg) => {
+                                    let msg = format!("component provider call trapped: {msg}");
+                                    shared_loop.poison(&msg);
+                                    drainer.lock().unwrap().drain();
+                                    *in_flight_loop.lock().unwrap() = None;
+                                    let _ = reply.send(Ok(failed_outcome(TrapKind::Panic, &msg)));
+                                    return SessionExit::Poisoned {
+                                        message: msg,
+                                        post_reply: None,
+                                    };
+                                }
                             };
                             drainer.lock().unwrap().drain();
+                            *in_flight_loop.lock().unwrap() = None;
                             let _ = reply.send(res);
                         }
                         Command::CallAsync {
@@ -728,17 +927,23 @@ fn run_session(
                             fut_id,
                             reply,
                         } => {
-                            if let Err(msg) = shared.register(fut_id) {
+                            if let Err(msg) = shared_loop.register(fut_id) {
                                 let _ = reply.send(Ok(ProviderAsyncStart::StartupFailed(msg)));
                                 continue;
                             }
+                            *in_flight_loop.lock().unwrap() =
+                                Some(PendingReply::CallAsync {
+                                    fut_id,
+                                    registered: true,
+                                    reply: reply.clone(),
+                                });
                             let params = vec![
                                 Val::U32(fut_id),
                                 Val::U64(row_hash),
                                 Val::List(args.into_iter().map(Val::U8).collect()),
                             ];
                             let task_func = funcs.call_async;
-                            let task_shared = shared.clone();
+                            let task_shared = shared_loop.clone();
                             let task_drainer = drainer.clone();
                             let spawned = accessor.spawn(async move |accessor| {
                                 let mut results = vec![Val::U8(0)];
@@ -748,13 +953,29 @@ fn run_session(
                                 {
                                     Ok(()) => match parse_outcome(&results[0]) {
                                         Ok(outcome) => AsyncEntry::Ready(outcome),
-                                        Err(msg) => AsyncEntry::Failed(format!(
-                                            "component provider call-async outcome malformed: {msg}"
-                                        )),
+                                        Err(msg) => AsyncEntry::Failed {
+                                            kind: TrapKind::ProviderProtocol,
+                                            msg: format!(
+                                                "component provider call-async outcome malformed: {msg}"
+                                            ),
+                                        },
                                     },
-                                    Err(e) => AsyncEntry::Failed(format!(
-                                        "component provider call-async trapped: {e}"
-                                    )),
+                                    Err(e) => {
+                                        let msg = format!(
+                                            "component provider call-async trapped: {}",
+                                            trap_text(&e.to_string())
+                                        );
+                                        task_drainer.lock().unwrap().drain();
+                                        task_shared.complete(
+                                            fut_id,
+                                            AsyncEntry::Failed {
+                                                kind: TrapKind::Panic,
+                                                msg: msg.clone(),
+                                            },
+                                        );
+                                        task_shared.poison(&msg);
+                                        return Ok(());
+                                    }
                                 };
                                 task_drainer.lock().unwrap().drain();
                                 task_shared.complete(fut_id, completion);
@@ -763,26 +984,46 @@ fn run_session(
                             match spawned {
                                 Ok(join) => {
                                     active.insert(fut_id, join);
+                                    *in_flight_loop.lock().unwrap() = None;
                                     let _ = reply.send(Ok(ProviderAsyncStart::Registered));
                                 }
                                 Err(e) => {
-                                    let msg =
-                                        format!("component provider call-async spawn failed: {e}");
-                                    shared.remove(fut_id);
+                                    let msg = format!(
+                                        "component provider call-async spawn failed: {}",
+                                        trap_text(&e.to_string())
+                                    );
+                                    shared_loop.remove(fut_id);
+                                    *in_flight_loop.lock().unwrap() = None;
                                     let _ = reply.send(Ok(ProviderAsyncStart::StartupFailed(msg)));
                                 }
                             }
                         }
                         Command::Cancel { fut_id, reply } => {
                             let was_active =
-                                active.contains_key(&fut_id) && !shared.is_terminal(fut_id);
+                                active.contains_key(&fut_id) && !shared_loop.is_terminal(fut_id);
+                            *in_flight_loop.lock().unwrap() =
+                                Some(PendingReply::Cancel(reply.clone()));
                             let res = if !was_active {
                                 Ok(())
                             } else if cooperative_cancel {
                                 // Provider cancel barrier first: it wakes and
                                 // settles the suspended component task; the
                                 // task is then left to finish inside the store.
-                                invoke_cancel(accessor, funcs.cancel, fut_id).await
+                                match invoke_cancel(accessor, funcs.cancel, fut_id).await {
+                                    Ok(inner) => inner,
+                                    Err(msg) => {
+                                        let msg = format!("component provider cancel trapped: {msg}");
+                                        shared_loop.poison(&msg);
+                                        drainer.lock().unwrap().drain();
+                                        *in_flight_loop.lock().unwrap() = None;
+                                        shared_loop.mark_cancelled(fut_id);
+                                        drop(active.remove(&fut_id));
+                                        return SessionExit::Poisoned {
+                                            message: msg,
+                                            post_reply: Some(reply),
+                                        };
+                                    }
+                                }
                             } else {
                                 // The component runtime lacks cross-task
                                 // wakeup, so calling its cancel export while
@@ -795,12 +1036,15 @@ fn run_session(
                                 }
                                 Ok(())
                             };
-                            shared.mark_cancelled(fut_id);
+                            shared_loop.mark_cancelled(fut_id);
                             drop(active.remove(&fut_id));
                             drainer.lock().unwrap().drain();
+                            *in_flight_loop.lock().unwrap() = None;
                             let _ = reply.send(res);
                         }
                         Command::OpaqueDrop { local, reply } => {
+                            *in_flight_loop.lock().unwrap() =
+                                Some(PendingReply::OpaqueDrop(reply.clone()));
                             let res = match call_export(
                                 accessor,
                                 funcs.opaque_drop,
@@ -813,29 +1057,41 @@ fn run_session(
                                         "component provider opaque-drop failed: {msg}"
                                     ))
                                 }),
-                                Err(msg) => Err(reset_err(format!(
-                                    "component provider opaque-drop trapped: {msg}"
-                                ))),
+                                Err(msg) => {
+                                    let msg =
+                                        format!("component provider opaque-drop trapped: {msg}");
+                                    shared_loop.poison(&msg);
+                                    drainer.lock().unwrap().drain();
+                                    *in_flight_loop.lock().unwrap() = None;
+                                    return SessionExit::Poisoned {
+                                        message: msg,
+                                        post_reply: Some(reply),
+                                    };
+                                }
                             };
                             drainer.lock().unwrap().drain();
+                            *in_flight_loop.lock().unwrap() = None;
                             let _ = reply.send(res);
                         }
                         Command::Reset { reply } => {
+                            *in_flight_loop.lock().unwrap() =
+                                Some(PendingReply::Reset(reply.clone()));
                             let tasks: Vec<(u32, ComponentJoinHandle)> =
                                 std::mem::take(&mut active).into_iter().collect();
                             if cooperative_cancel {
                                 for (fut_id, _join) in tasks {
                                     let _ = invoke_cancel(accessor, funcs.cancel, fut_id).await;
-                                    shared.mark_cancelled(fut_id);
+                                    shared_loop.mark_cancelled(fut_id);
                                 }
                             } else {
                                 for (fut_id, join) in tasks {
                                     join.abort();
                                     let _ = join.await;
-                                    shared.mark_cancelled(fut_id);
+                                    shared_loop.mark_cancelled(fut_id);
                                 }
                             }
                             drainer.lock().unwrap().drain();
+                            *in_flight_loop.lock().unwrap() = None;
                             return SessionExit::Reset { reply };
                         }
                         Command::Shutdown => {
@@ -844,13 +1100,13 @@ fn run_session(
                             if cooperative_cancel {
                                 for (fut_id, _join) in tasks {
                                     let _ = invoke_cancel(accessor, funcs.cancel, fut_id).await;
-                                    shared.mark_cancelled(fut_id);
+                                    shared_loop.mark_cancelled(fut_id);
                                 }
                             } else {
                                 for (fut_id, join) in tasks {
                                     join.abort();
                                     let _ = join.await;
-                                    shared.mark_cancelled(fut_id);
+                                    shared_loop.mark_cancelled(fut_id);
                                 }
                             }
                             drainer.lock().unwrap().drain();
@@ -863,7 +1119,12 @@ fn run_session(
         match run {
             Ok(exit) => exit,
             Err(e) => {
-                SessionExit::SessionError(format!("component provider event loop failed: {e}"))
+                let message = format!(
+                    "component provider event loop failed: {}",
+                    trap_text(&e.to_string())
+                );
+                let pending = in_flight.lock().unwrap().take();
+                finish_session_error(pending, message, &shared_outer)
             }
         }
     })
@@ -894,7 +1155,7 @@ fn worker_main(job: WorkerJob, rx: CommandReceiver, ready: Sender<Result<(), Tra
         cooperative_cancel,
     } = job;
     let mut ready = Some(ready);
-    let mut reset_reply: Option<Sender<Result<(), Trap>>> = None;
+    let mut post_reply: Option<PostReply> = None;
     let queue = rx.queue.clone();
     loop {
         let mut session =
@@ -905,17 +1166,27 @@ fn worker_main(job: WorkerJob, rx: CommandReceiver, ready: Sender<Result<(), Tra
                     if let Some(tx) = ready.take() {
                         let _ = tx.send(Err(e.clone()));
                     }
-                    if let Some(tx) = reset_reply.take() {
+                    if let Some(pending) = post_reply.take() {
+                        let tx = match pending {
+                            PostReply::Reply(tx) | PostReply::Reset(tx) => tx,
+                        };
                         let _ = tx.send(Err(e));
                     }
                     return;
                 }
             };
+        shared.clear_poisoned();
         if let Some(tx) = ready.take() {
             let _ = tx.send(Ok(()));
         }
-        if let Some(tx) = reset_reply.take() {
-            shared.reset();
+        if let Some(pending) = post_reply.take() {
+            let tx = match pending {
+                PostReply::Reply(tx) => tx,
+                PostReply::Reset(tx) => {
+                    shared.reset();
+                    tx
+                }
+            };
             let _ = tx.send(Ok(()));
         }
         let exit = run_session(&mut session, queue.clone(), &shared, cooperative_cancel);
@@ -924,18 +1195,21 @@ fn worker_main(job: WorkerJob, rx: CommandReceiver, ready: Sender<Result<(), Tra
         match exit {
             SessionExit::Shutdown => return,
             SessionExit::Reset { reply } => {
-                reset_reply = Some(reply);
+                post_reply = Some(PostReply::Reset(reply));
             }
-            SessionExit::SessionError(msg) => {
-                let trap = reset_err(format!("{label} component event loop failed: {msg}"));
-                shared.fail_all(&trap);
-                if let Some(tx) = reset_reply.take() {
-                    let _ = tx.send(Err(trap.clone()));
-                }
-                if let Some(tx) = ready.take() {
-                    let _ = tx.send(Err(trap));
-                }
-                return;
+            SessionExit::Poisoned {
+                message,
+                post_reply: reply,
+            } => {
+                shared.poison(&format!("{label} component session trapped: {message}"));
+                post_reply = reply.map(PostReply::Reply);
+            }
+            SessionExit::SessionError {
+                message,
+                post_reply: reply,
+            } => {
+                shared.poison(&format!("{label} component event loop failed: {message}"));
+                post_reply = reply.map(PostReply::Reply);
             }
         }
     }

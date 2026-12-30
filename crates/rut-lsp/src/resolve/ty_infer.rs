@@ -27,6 +27,7 @@
 
 use crate::doc::is_cap;
 use crate::doc::IntSuffix;
+use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::{
     Ast, BinOp, BindKind, Binding, BlockNode, ElseBranch, ExprRef, Handle, Lit, PathSeg, SelfNode,
     StmtRef, TyRef,
@@ -58,6 +59,19 @@ pub(crate) fn expr_ty<'a>(
     e: ExprRef,
     qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
+    expr_ty_at(home, idxs, e, qual, 0)
+}
+
+fn expr_ty_at<'a>(
+    home: &File,
+    idxs: &[&'a File],
+    e: ExprRef,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
+    depth: u32,
+) -> Option<Ty> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     let ast = home.doc.ast();
     match e {
         // the literal defaults are the engine's own law
@@ -82,11 +96,11 @@ pub(crate) fn expr_ty<'a>(
         }
         ExprRef::Path(h) => {
             let segs = &h.get(ast).segs;
-            path_ty(home, idxs, h.span(ast).lo, segs, qual)
+            path_ty(home, idxs, h.span(ast).lo, segs, qual, depth + 1)
         }
         ExprRef::Call(h) => {
             let d = h.get(ast);
-            call_ty(home, idxs, ast, d.callee, &d.args, qual)
+            call_ty(home, idxs, ast, d.callee, &d.args, qual, depth + 1)
         }
         ExprRef::Method(h) => {
             let d = h.get(ast);
@@ -102,7 +116,7 @@ pub(crate) fn expr_ty<'a>(
                 }
                 return None;
             }
-            let ty = expr_ty(home, idxs, d.recv, qual)?;
+            let ty = expr_ty_at(home, idxs, d.recv, qual, depth + 1)?;
             member_ret(
                 home,
                 idxs,
@@ -112,11 +126,12 @@ pub(crate) fn expr_ty<'a>(
                 &d.generics,
                 &d.args,
                 qual,
+                depth + 1,
             )
         }
         ExprRef::Field(h) => {
             let d = h.get(ast);
-            let ty = expr_ty(home, idxs, d.recv, qual)?;
+            let ty = expr_ty_at(home, idxs, d.recv, qual, depth + 1)?;
             let out = field_ty(idxs, ty.head_ident()?, d.name.ident)?;
             // a QUALIFIED field type (`c: m::Counter`): the type
             // ladder's qualified lane names the declaring view — the
@@ -132,7 +147,7 @@ pub(crate) fn expr_ty<'a>(
         }
         ExprRef::Index(h) => {
             let d = h.get(ast);
-            let recv = expr_ty(home, idxs, d.recv, qual)?;
+            let recv = expr_ty_at(home, idxs, d.recv, qual, depth + 1)?;
             let recv = canonical_in(idxs, recv);
             // the builtin table's read is `?V` — NOT the sequence
             // element rule (`map<K, V>`'s first argument is the KEY,
@@ -150,7 +165,7 @@ pub(crate) fn expr_ty<'a>(
             let elems = &h.get(ast).elems;
             let parts: Option<Vec<Ty>> = elems
                 .iter()
-                .map(|&e| expr_ty(home, idxs, e, qual))
+                .map(|&e| expr_ty_at(home, idxs, e, qual, depth + 1))
                 .collect();
             parts.map(|p| Ty {
                 text: format!(
@@ -167,14 +182,14 @@ pub(crate) fn expr_ty<'a>(
             .get(ast)
             .elems
             .first()
-            .and_then(|&e| expr_ty(home, idxs, e, qual))
+            .and_then(|&e| expr_ty_at(home, idxs, e, qual, depth + 1))
             .map(|t| Ty {
                 text: format!("[{}]", t.text),
                 shape: Shape::Array(Box::new(t)),
             }),
         ExprRef::ArrayRepeat(h) => {
             let d = h.get(ast);
-            expr_ty(home, idxs, d.value, qual).map(|t| Ty {
+            expr_ty_at(home, idxs, d.value, qual, depth + 1).map(|t| Ty {
                 text: format!("[{}]", t.text),
                 shape: Shape::Array(Box::new(t)),
             })
@@ -192,7 +207,8 @@ pub(crate) fn expr_ty<'a>(
                 | BinOp::And
                 | BinOp::Or => Some(Ty::named_wk("bool")),
                 // same-type arithmetic; the left operand decides
-                _ => expr_ty(home, idxs, d.lhs, qual).or_else(|| expr_ty(home, idxs, d.rhs, qual)),
+                _ => expr_ty_at(home, idxs, d.lhs, qual, depth + 1)
+                    .or_else(|| expr_ty_at(home, idxs, d.rhs, qual, depth + 1)),
             }
         }
         // `await e` = unwrap: e's type head EXACTLY `Future` → the
@@ -201,7 +217,7 @@ pub(crate) fn expr_ty<'a>(
         // rejects awaiting an optional future, so `?Future<..>` stays
         // a miss; a non-Future is a miss too (never wrong text)
         ExprRef::Await(h) => {
-            let t = expr_ty(home, idxs, h.get(ast).expr, qual)?;
+            let t = expr_ty_at(home, idxs, h.get(ast).expr, qual, depth + 1)?;
             // an `Opt` spells `?..` — never exactly `Future`
             if t.opt_inner().is_some() {
                 return None;
@@ -215,7 +231,7 @@ pub(crate) fn expr_ty<'a>(
         // (the engine's `deref_one` law). A non-Opt operand is a miss —
         // never wrong text
         ExprRef::Assert(h) => {
-            let t = expr_ty(home, idxs, h.get(ast).expr, qual)?;
+            let t = expr_ty_at(home, idxs, h.get(ast).expr, qual, depth + 1)?;
             t.opt_inner().cloned()
         }
         // `async { .. }` mints `Future<T>` — the engine's
@@ -226,7 +242,8 @@ pub(crate) fn expr_ty<'a>(
         // (no answer-field write), so a tail-only block answers
         // `Future<nil>` exactly like the engine
         ExprRef::AsyncBlock(h) => {
-            let t = first_return(ast, h.get(ast).body).and_then(|e| expr_ty(home, idxs, e, qual));
+            let t = first_return(ast, h.get(ast).body, depth + 1)
+                .and_then(|e| expr_ty_at(home, idxs, e, qual, depth + 1));
             Some(future_ty(t.unwrap_or_else(|| Ty::named_wk("nil"))))
         }
         _ => None,
@@ -256,6 +273,19 @@ pub(crate) fn binding_ty<'a>(
     b: &Binding,
     qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
+    binding_ty_at(home, idxs, b, qual, 0)
+}
+
+fn binding_ty_at<'a>(
+    home: &File,
+    idxs: &[&'a File],
+    b: &Binding,
+    qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
+    depth: u32,
+) -> Option<Ty> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     if let Some(sp) = b.ty_span {
         return Some(Ty::of_annotation(home, sp));
     }
@@ -268,13 +298,13 @@ pub(crate) fn binding_ty<'a>(
         if let ExprRef::Tuple(th) = init {
             let ast = home.doc.ast();
             if let Some(&elem) = th.get(ast).elems.get(i) {
-                return expr_ty(home, idxs, elem, qual);
+                return expr_ty_at(home, idxs, elem, qual, depth + 1);
             }
         }
         // sub-lane 2 — any OTHER init answers through its inferred
         // tuple TYPE: the call's written ret, the awaited future's
         // payload, a cast, a field read — whatever prices the init
-        let ty = canonical_in(idxs, expr_ty(home, idxs, init, qual)?);
+        let ty = canonical_in(idxs, expr_ty_at(home, idxs, init, qual, depth + 1)?);
         // a for-of over the builtin table destructures the entry pair
         // (`for (const (k, v) of t)`), never a tuple the table spells
         if matches!(b.kind, BindKind::IterVar) {
@@ -293,7 +323,7 @@ pub(crate) fn binding_ty<'a>(
         // the whole tuple (arity overflow, non-tuple init)
         return None;
     }
-    let ty = canonical_in(idxs, expr_ty(home, idxs, init, qual)?);
+    let ty = canonical_in(idxs, expr_ty_at(home, idxs, init, qual, depth + 1)?);
     if matches!(b.kind, BindKind::IterVar) {
         // a for-of over the builtin table binds the entry PAIR
         // (`for (const p of t)` → `(K, V)`), a sequence its element
@@ -322,7 +352,11 @@ fn path_ty<'a>(
     pos: u32,
     segs: &[PathSeg],
     qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
+    depth: u32,
 ) -> Option<Ty> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     let head = segs.first()?.name;
     let text = home.doc.text(head.span);
     if segs.len() >= 2 {
@@ -330,7 +364,7 @@ fn path_ty<'a>(
         // is not a name-resolution shape (locals are not namespaces),
         // so this answers only when the head really binds a type text
         let head_ty = rut_ast::resolve_binding(home.doc.bindings(), pos, head.ident)
-            .and_then(|b| binding_ty(home, idxs, b, qual))
+            .and_then(|b| binding_ty_at(home, idxs, b, qual, depth + 1))
             .or_else(|| {
                 // a capitalized head is the type itself (`Color::Red`)
                 is_cap(text).then(|| Ty::named(head.ident, text.to_string()))
@@ -353,9 +387,9 @@ fn path_ty<'a>(
         return None;
     }
     let own = rut_ast::resolve_binding(home.doc.bindings(), pos, head.ident)
-        .and_then(|b| binding_ty(home, idxs, b, qual));
+        .and_then(|b| binding_ty_at(home, idxs, b, qual, depth + 1));
     own.or_else(|| {
-        module_const_ty(idxs.iter().copied(), head.ident).and_then(|t| {
+        module_const_ty_at(idxs.iter().copied(), head.ident, depth + 1).and_then(|t| {
             // the module-const receiver keys the HEAD only (a computed
             // head keys a name, never the qualified walk)
             t.head_ident().map(|_| t)
@@ -376,7 +410,11 @@ fn call_ty<'a>(
     callee: ExprRef,
     args: &[ExprRef],
     qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
+    depth: u32,
 ) -> Option<Ty> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     if let ExprRef::Path(h) = callee {
         let pos = h.span(ast).lo;
         let segs = &h.get(ast).segs;
@@ -384,7 +422,7 @@ fn call_ty<'a>(
             // a local of fn type shadows the file scope (the layer law)
             if let Some(b) = rut_ast::resolve_binding(home.doc.bindings(), pos, segs[0].name.ident)
             {
-                if let Some(t) = binding_ty(home, idxs, b, qual) {
+                if let Some(t) = binding_ty_at(home, idxs, b, qual, depth + 1) {
                     if let Shape::Fn { ret, .. } = t.shape {
                         return Some(*ret);
                     }
@@ -405,6 +443,7 @@ fn call_ty<'a>(
                     &segs[0].generics,
                     args,
                     qual,
+                    depth + 1,
                 );
             }
             // the unique free fn by name over the inference window (the
@@ -421,6 +460,7 @@ fn call_ty<'a>(
                     &segs[0].generics,
                     args,
                     qual,
+                    depth + 1,
                 );
             }
             return None;
@@ -475,6 +515,7 @@ fn call_ty<'a>(
                     &segs[1].generics,
                     call_args,
                     qual,
+                    depth + 1,
                 ) {
                     return Some(t);
                 }
@@ -497,6 +538,7 @@ fn call_ty<'a>(
                 &segs.last().expect("path has segments").generics,
                 args,
                 qual,
+                depth + 1,
             );
         }
         return None;
@@ -548,7 +590,11 @@ fn member_ret<'a>(
     written: &[TyRef],
     args: &[ExprRef],
     qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
+    depth: u32,
 ) -> Option<Ty> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     let recv = canonical_in(idxs, recv.clone());
     let ty_id = recv.head_ident();
     let env = receiver_env(idxs, &recv, ty_id);
@@ -560,11 +606,31 @@ fn member_ret<'a>(
                 file: m.file,
                 h: m.h,
             };
-            call_ret(home, idxs, ast, &f, m.ty(), &env, written, args, qual)
+            call_ret(
+                home,
+                idxs,
+                ast,
+                &f,
+                m.ty(),
+                &env,
+                written,
+                args,
+                qual,
+                depth + 1,
+            )
         }
-        MemberTarget::Method(f) => {
-            call_ret(home, idxs, ast, &f, f.ret(), &env, written, args, qual)
-        }
+        MemberTarget::Method(f) => call_ret(
+            home,
+            idxs,
+            ast,
+            &f,
+            f.ret(),
+            &env,
+            written,
+            args,
+            qual,
+            depth + 1,
+        ),
         // an enum variant is no callee — nothing to price
         MemberTarget::EnumMember(_) => None,
     }
@@ -676,7 +742,11 @@ fn call_ret<'a>(
     written: &[TyRef],
     args: &[ExprRef],
     qual: &impl Fn(&[rut_ast::IdentId], bool) -> Option<QualHit<'a>>,
+    depth: u32,
 ) -> Option<Ty> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     let vars = f.generics();
     let mut map: Vec<(rut_ast::IdentId, Ty)> = env.to_vec();
     for (v, w) in vars.iter().zip(written.iter()) {
@@ -698,7 +768,7 @@ fn call_ret<'a>(
         if !declared.mentions_any(&vars) {
             continue;
         }
-        let Some(inferred) = expr_ty(home, idxs, *a, qual) else {
+        let Some(inferred) = expr_ty_at(home, idxs, *a, qual, depth + 1) else {
             continue;
         };
         declared.unify(&inferred, &vars, &mut map);
@@ -748,44 +818,53 @@ fn future_ty(inner: Ty) -> Ty {
 /// answer (display answers with the first; disagreeing returns are
 /// already the check lane's diagnosis). A lambda's returns are the
 /// lambda's own — the scan stops at its body
-fn first_return(ast: &Ast, body: Handle<BlockNode>) -> Option<ExprRef> {
+fn first_return(ast: &Ast, body: Handle<BlockNode>, depth: u32) -> Option<ExprRef> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     body.get(ast)
         .stmts
         .iter()
-        .find_map(|&s| stmt_return(ast, s))
+        .find_map(|&s| stmt_return(ast, s, depth + 1))
 }
 
-fn stmt_return(ast: &Ast, s: StmtRef) -> Option<ExprRef> {
+fn stmt_return(ast: &Ast, s: StmtRef, depth: u32) -> Option<ExprRef> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     match s {
         StmtRef::Return(h) => h.get(ast).value,
         StmtRef::If(h) => {
             let d = h.get(ast);
-            first_return(ast, d.then).or_else(|| match d.els {
-                Some(ElseBranch::Block(b)) => first_return(ast, b),
-                Some(ElseBranch::If(i)) => stmt_return(ast, StmtRef::If(i)),
+            first_return(ast, d.then, depth + 1).or_else(|| match d.els {
+                Some(ElseBranch::Block(b)) => first_return(ast, b, depth + 1),
+                Some(ElseBranch::If(i)) => stmt_return(ast, StmtRef::If(i), depth + 1),
                 None => None,
             })
         }
-        StmtRef::While(h) => first_return(ast, h.get(ast).body),
-        StmtRef::ForOf(h) => first_return(ast, h.get(ast).body),
-        StmtRef::ForC(h) => first_return(ast, h.get(ast).body),
+        StmtRef::While(h) => first_return(ast, h.get(ast).body, depth + 1),
+        StmtRef::ForOf(h) => first_return(ast, h.get(ast).body, depth + 1),
+        StmtRef::ForC(h) => first_return(ast, h.get(ast).body, depth + 1),
         StmtRef::When(h) => h
             .get(ast)
             .arms
             .iter()
-            .find_map(|a| expr_return(ast, a.get(ast).body)),
-        StmtRef::Expr(e) => expr_return(ast, e),
+            .find_map(|a| expr_return(ast, a.get(ast).body, depth + 1)),
+        StmtRef::Expr(e) => expr_return(ast, e, depth + 1),
         _ => None,
     }
 }
 
-fn expr_return(ast: &Ast, e: ExprRef) -> Option<ExprRef> {
+fn expr_return(ast: &Ast, e: ExprRef, depth: u32) -> Option<ExprRef> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     match e {
-        ExprRef::Block(b) => first_return(ast, b),
+        ExprRef::Block(b) => first_return(ast, b, depth + 1),
         ExprRef::Lambda(_) => None,
         _ => rut_ast::expr_children(ast, e)
             .into_iter()
-            .find_map(|c| expr_return(ast, c)),
+            .find_map(|c| expr_return(ast, c, depth + 1)),
     }
 }
 
@@ -801,7 +880,14 @@ fn field_ty(idxs: &[&File], ty_id: rut_ast::IdentId, field: rut_ast::IdentId) ->
     })
 }
 
-fn float_literal_suffix(ast: &Ast, e: ExprRef) -> Option<Option<crate::doc::FloatSuffix>> {
+fn float_literal_suffix(
+    ast: &Ast,
+    e: ExprRef,
+    depth: u32,
+) -> Option<Option<crate::doc::FloatSuffix>> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     match e {
         ExprRef::Lit(h) => match &h.get(ast).lit {
             Lit::Float(_, sfx) => Some(*sfx),
@@ -810,7 +896,7 @@ fn float_literal_suffix(ast: &Ast, e: ExprRef) -> Option<Option<crate::doc::Floa
         ExprRef::Unary(h) => {
             let n = h.get(ast);
             (n.op == rut_ast::UnOp::Neg)
-                .then(|| float_literal_suffix(ast, n.expr))
+                .then(|| float_literal_suffix(ast, n.expr, depth + 1))
                 .flatten()
         }
         _ => None,
@@ -825,6 +911,16 @@ pub(crate) fn module_const_ty<'a, I>(idxs: I, id: rut_ast::IdentId) -> Option<Ty
 where
     I: IntoIterator<Item = &'a File>,
 {
+    module_const_ty_at(idxs, id, 0)
+}
+
+fn module_const_ty_at<'a, I>(idxs: I, id: rut_ast::IdentId, depth: u32) -> Option<Ty>
+where
+    I: IntoIterator<Item = &'a File>,
+{
+    if depth >= MAX_DEPTH {
+        return None;
+    }
     let hits: Vec<Option<Ty>> = idxs
         .into_iter()
         .flat_map(|f| {
@@ -837,9 +933,9 @@ where
                         // a const's unannotated float initializer is f64
                         let init = l.init();
                         let ast = f.doc.ast();
-                        match float_literal_suffix(ast, init) {
+                        match float_literal_suffix(ast, init, depth + 1) {
                             Some(sfx) => Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("f64"))),
-                            None => expr_ty(f, &[f], init, &|_, _| None),
+                            None => expr_ty_at(f, &[f], init, &|_, _| None, depth + 1),
                         }
                     }
                 })

@@ -28,6 +28,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // the law's one face: owner, subst, span
     pub(crate) fn project_member(
         &mut self,
+        dtext: &str,
         dname: IdentId,
         struct_subst: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
@@ -39,7 +40,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<MemberProj> {
         let md = mnode.get(self.compile.scope.files()).clone();
         let mname = md.name.ident;
-        let dtext = self.type_label_text(dname);
         // the method's name spells against ITS file's text (the member
         // may live in another module than this call)
         let mtext = self
@@ -48,11 +48,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .files()
             .text(InFile::new(mnode.file, md.name.span))
             .to_string();
+        self.refuse_disposal_call(
+            md.marker().is_some_and(|m| m.ident == sym::DISPOSAL_MARKER),
+            &mtext,
+            sp,
+        )?;
         // the member dial, exactly as on a call — asked from the
         // walk's module (the caller's side of the crossing predicate)
         if let Some(msg) = self.compile.scope.member_vis_err(
             self.module(),
-            &dtext,
+            dtext,
             mnode.span(self.compile.scope.files()),
             &mtext,
             md.vis(),
@@ -163,6 +168,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mname = member.name.ident;
         match self.resolve_member_head(dname, head_mod) {
             ResolvedHead::Data(n, d) => {
+                let dtext = self.spelling(head.name).to_string();
                 let methods = self.local_struct_methods(&d);
                 let generics = match &d.kind {
                     crate::keyed::DeclSpec::Struct { generics, .. } => generics.clone(),
@@ -175,7 +181,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         format!(
                             "no member `{}` on struct `{}`",
                             self.spelling(member.name),
-                            self.type_label_text(n)
+                            dtext
                         ),
                     );
                     return Err(());
@@ -193,6 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 let subst: Vec<(rut_ir::Name, TypeId)> = generics.into_iter().zip(args).collect();
                 self.project_member(
+                    &dtext,
                     n,
                     &subst,
                     self_ty,
@@ -380,7 +387,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         takes_self: bool,
         expected: Option<TypeId>,
     ) -> TcResult<Vec<TypeId>> {
-        let dtext = self.type_label_text(dname);
+        let dtext = self.spelling(head.name).to_string();
         if !head.generics.is_empty() {
             // the spelled head args are the struct's binders, by arity —
             // the call lane's own text.

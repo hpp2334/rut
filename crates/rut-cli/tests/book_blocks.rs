@@ -11,7 +11,10 @@
 //! tutorial walking the reader through building a package, excerpts that
 //! omit their setup) live in SKIP below with the reason.
 
-use rut_host::{ClockMode, DriveOutcome, HostEngine, Limits, ProviderPolicy, Wait};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use rut_host::{ClockMode, DriveOutcome, EngineInput, HostEngine, Limits, ProviderPolicy, Wait};
 
 /// Blocks that cannot run today, each with the reason it is left out.
 /// Format: (path relative to the repo root, rut-block index (1-based),
@@ -94,6 +97,12 @@ fn book_blocks_compile_and_run() {
         files.len()
     );
 
+    let cache: Arc<dyn rut_wasmtime::ModuleCache> =
+        Arc::new(rut_testkit::DiskModuleCache::new().expect("disk cache"));
+    let mut pkg_rows: HashMap<&'static str, Vec<rut_driver::Pkg>> = HashMap::new();
+    let mut compiled_blocks: HashMap<(String, Vec<&'static str>), (EngineInput, ProviderPolicy)> =
+        HashMap::new();
+
     let mut seen_runnable = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for path in &files {
@@ -119,53 +128,65 @@ fn book_blocks_compile_and_run() {
             // the book's host lane: mount the repo packages the block
             // imports by bare specifier (source zips with their declared
             // provider artifacts) and compile the root module.
-            let mut program = rut_driver::Bundle::builder();
-            let mut heads: Vec<&str> = Vec::new();
+            let mut heads: Vec<&'static str> = Vec::new();
             for name in ["ink", "flow", "json", "http"] {
                 if body.contains(&format!("from \"{name}\"")) {
-                    let zip = rut_testkit::package_zip(name);
-                    let mounted = rut_driver::Bundle::parse(&zip)
-                        .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));
-                    for p in mounted.pkgs() {
-                        program = program.pkg(p.clone());
-                    }
                     heads.push(name);
                 }
             }
-            program = program.pkg(
-                rut_driver::Pkg::builder("main", &body)
-                    .manifest(rut_driver::Manifest::lib("main", &heads))
-                    .build(),
-            );
-            let program = program.root("main").build();
-            let compiled = match rut_driver::Session::builder()
-                .bundle(program)
-                .build()
-                .compile()
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    failures.push(format!("{rel}#{n}: compile: {e}"));
+            let key = (body.clone(), heads.clone());
+            let (input, policy) = if let Some((input, policy)) = compiled_blocks.get(&key) {
+                (input.clone(), policy.clone())
+            } else {
+                let mut program = rut_driver::Bundle::builder();
+                for &name in &heads {
+                    if !pkg_rows.contains_key(name) {
+                        let zip = rut_testkit::package_zip(name);
+                        let mounted = rut_driver::Bundle::parse(&zip)
+                            .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));
+                        pkg_rows.insert(name, mounted.pkgs().to_vec());
+                    }
+                    for p in &pkg_rows[name] {
+                        program = program.pkg(p.clone());
+                    }
+                }
+                program = program.pkg(
+                    rut_driver::Pkg::builder("main", &body)
+                        .manifest(rut_driver::Manifest::lib("main", &heads))
+                        .build(),
+                );
+                let program = program.root("main").build();
+                let compiled = match rut_driver::Session::builder()
+                    .bundle(program)
+                    .build()
+                    .compile()
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        failures.push(format!("{rel}#{n}: compile: {e}"));
+                        continue;
+                    }
+                };
+                if !compiled.diags().is_empty() {
+                    failures.push(format!("{rel}#{n}: diags:\n{}", compiled.render_diags()));
                     continue;
                 }
-            };
-            if !compiled.diags().is_empty() {
-                failures.push(format!("{rel}#{n}: diags:\n{}", compiled.render_diags()));
-                continue;
-            }
-            let policy = match provider_policy(&compiled) {
-                Ok(p) => p,
-                Err(e) => {
-                    failures.push(format!("{rel}#{n}: {e}"));
-                    continue;
-                }
-            };
-            let input = match compiled.into_engine_input() {
-                Ok(i) => i,
-                Err(e) => {
-                    failures.push(format!("{rel}#{n}: engine input: {e}"));
-                    continue;
-                }
+                let policy = match provider_policy(&compiled) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        failures.push(format!("{rel}#{n}: {e}"));
+                        continue;
+                    }
+                };
+                let input = match compiled.into_engine_input() {
+                    Ok(i) => i,
+                    Err(e) => {
+                        failures.push(format!("{rel}#{n}: engine input: {e}"));
+                        continue;
+                    }
+                };
+                compiled_blocks.insert(key, (input.clone(), policy.clone()));
+                (input, policy)
             };
 
             // generous per-block budget: fuel is checkpoint units (function
@@ -176,6 +197,7 @@ fn book_blocks_compile_and_run() {
                 heap_limit_bytes: Some(64 * 1024 * 1024),
             };
             let mut engine = match rut_wasmtime::Engine::builder(input)
+                .module_cache(cache.clone())
                 .provider_policy(policy)
                 .limits(limits)
                 .build()

@@ -26,6 +26,12 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn not_in_prelude_scope(&self, in_: ModuleId, n: rut_ast::Name) -> Option<String> {
         self.prelude_pubs.contains(&n.ident).then(|| {
             let name = self.spelling(in_, n);
+            if self.already_bound_in(in_, n.ident) {
+                return format!(
+                    "`{name}` is already bound in `{}`",
+                    self.modules().module_path(in_)
+                );
+            }
             format!("`{name}` is not in scope — `import {{ {name} }} from \"builtin\"`")
         })
     }
@@ -61,21 +67,73 @@ impl<'a> PkgScope<'a> {
         })
     }
 
+    /// Is `name` already bound (a declaration or an import leaf) in
+    /// `in_`'s file? A hint never suggests importing a spelling the file
+    /// already owns.
+    fn already_bound_in(&self, in_: ModuleId, name: IdentId) -> bool {
+        self.one_name_has((in_, name)) || self.own_binding(in_, name).is_some()
+    }
+
+    /// The honest fix text for a bare name declared in `home` but read in
+    /// `in_`: an import line only when the target actually exports it and
+    /// the current file does not already bind the spelling; otherwise the
+    /// reason the import would not work.
+    pub(crate) fn import_fix(&self, in_: ModuleId, home: ModuleId, name: rut_ast::Name) -> String {
+        let n = self.spelling(in_, name);
+        if self.already_bound_in(in_, name.ident) {
+            return format!(
+                "`{n}` is already bound in `{}`",
+                self.modules().module_path(in_)
+            );
+        }
+        match self.decl_vis(home, name.ident) {
+            Some(vis) if self.vis_crosses(in_, home, vis) => {
+                let spec = match self.modules().name(home).is_empty() {
+                    true => "@".to_string(),
+                    false => format!("@/{}", self.modules().name(home)),
+                };
+                format!("import it: `import {{ {n} }} from \"{spec}\"`")
+            }
+            Some(_) => format!(
+                "`{n}` is private to `{}` — mark it `export`/`export(pkg)` there",
+                self.modules().module_path(home)
+            ),
+            None => format!(
+                "`{n}` is not exported by `{}`",
+                self.modules().module_path(home)
+            ),
+        }
+    }
+
+    /// The declared item's visibility in `home` (off its own AST node).
+    fn decl_vis(&self, home: ModuleId, name: IdentId) -> Option<Vis> {
+        let item = self.pkg().decl_named(home, name)?;
+        let ast = self.files().ast(home);
+        match item.value {
+            ItemRef::Import(h) => Some(h.get(ast).vis()),
+            ItemRef::Alias(h) => Some(h.get(ast).vis()),
+            ItemRef::ModuleConst(h) => Some(h.get(ast).vis()),
+            ItemRef::Enum(h) => Some(h.get(ast).vis()),
+            ItemRef::Struct(h) => Some(h.get(ast).vis()),
+            ItemRef::Interface(h) => Some(h.get(ast).vis()),
+            ItemRef::Fn(h) => Some(h.get(ast).vis()),
+            _ => None,
+        }
+    }
+
     /// The "declared elsewhere" hint (S2) for a bare name that missed
     /// the current file: name the file that declares it, and spell the
-    /// `import` fix (the spec is the `@/` form; `@` for the root).
+    /// verified fix (an import line only when the target exports it and
+    /// the file does not already bind it).
     pub(crate) fn elsewhere_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
         let home = self.decl_home(name.ident)?;
         if home == in_ {
             return None;
         }
         let n = self.spelling(in_, name);
-        let spec = match self.modules().name(home).is_empty() {
-            true => "@".to_string(),
-            false => format!("@/{}", self.modules().name(home)),
-        };
+        let fix = self.import_fix(in_, home, name);
         Some(format!(
-            "`{n}` is declared in `{}` — import it: `import {{ {n} }} from \"{spec}\"`",
+            "`{n}` is declared in `{}` — {fix}",
             self.modules().module_path(home),
         ))
     }
@@ -85,7 +143,17 @@ impl<'a> PkgScope<'a> {
     /// binding says where the name comes from (the edge's specifier).
     pub(crate) fn use_elsewhere_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
         let sites = self.import_sites.get(&name.ident)?;
+        // A same-file-only import site is a live binding, not a hint: return
+        // `None` so probing callers fall through to the resolution lane that
+        // owns the name (e.g. a namespace import's qualified value path).
         let other = *sites.iter().find(|m| **m != in_)?;
+        if self.already_bound_in(in_, name.ident) {
+            return Some(format!(
+                "`{}` is already bound in `{}`",
+                self.spelling(in_, name),
+                self.modules().module_path(in_)
+            ));
+        }
         let where_ = if other == ModuleId(0) {
             "the root file".to_string()
         } else {
@@ -124,12 +192,35 @@ impl<'a> PkgScope<'a> {
         name: rut_ast::Name,
         inputs: &crate::pkg::CompileInputs,
     ) -> Option<String> {
-        (!inputs.dep_exports_named(name.ident).is_empty()).then(|| {
-            format!(
-                "`{}` is not bound — no `import` names it",
-                self.spelling(in_, name)
-            )
-        })
+        let n = self.spelling(in_, name);
+        if self.already_bound_in(in_, name.ident) {
+            return Some(format!(
+                "`{n}` is already bound in `{}`",
+                self.modules().module_path(in_)
+            ));
+        }
+        if !inputs.dep_exports_named(name.ident).is_empty() {
+            return Some(format!("`{n}` is not bound — no `import` names it"));
+        }
+        // A dependency's private declaration is not importable: name the
+        // reason and the widening rather than suggesting an import line.
+        for d in inputs.deps.iter().chain(inputs.closure.iter()) {
+            let data = &d.data;
+            let Some(decl) = data.decls.iter().find(|de| de.name.text.as_ref() == n) else {
+                continue;
+            };
+            let spec = d.pkg.pkg();
+            if decl.key.module == ModuleId(0) {
+                return Some(format!(
+                    "`{n}` is not exported by `{spec}` — mark it `export` there"
+                ));
+            }
+            let file = data.module_path(decl.key.module);
+            return Some(format!(
+                "`{n}` is not exported by `{spec}` — it is declared in `{spec}`'s `{file}` but `{spec}`'s `index.rut` does not re-export it"
+            ));
+        }
+        None
     }
 
     /// Where does `name` live, if anywhere? The "declared elsewhere"
@@ -365,6 +456,69 @@ impl Compile<'_> {
         Some(format!(
             "`{owner}.{label}` — {}",
             self.scope.carried_vis_hint(label, origin.pkg(), fvis)
+        ))
+    }
+
+    /// The member gate's carried half: a used foreign struct's inherent
+    /// method row carries its declared dial; every dial except `Pub`
+    /// refuses across the package door, naming the declaring package.
+    /// `None` = visible.
+    pub(crate) fn carried_member_vis_err(
+        &self,
+        ih: usize,
+        midx: usize,
+        owner_label: &str,
+    ) -> Option<String> {
+        let row = self.scope.foreign_inherents().get(ih)?;
+        let m = row.methods.get(midx)?;
+        if m.vis == FieldVis::Pub {
+            return None;
+        }
+        let origin = if let Some(key) = &row.owner {
+            key.pkg.pkg().to_string()
+        } else if let Some(key) = row.method_keys.get(midx).and_then(|k| k.as_ref()) {
+            key.pkg.pkg().to_string()
+        } else {
+            let dname = self
+                .types
+                .inst_data()
+                .get(&row.target)
+                .map(|(d, _)| *d)
+                .or_else(|| {
+                    self.types
+                        .table()
+                        .try_type_at(row.target)
+                        .map(|t| t.name.id)
+                });
+            match dname {
+                Some(d) => self
+                    .scope
+                    .foreign_origins
+                    .get(&d)
+                    .cloned()
+                    .unwrap_or_else(|| self.scope.owner_of_data(d))
+                    .pkg()
+                    .to_string(),
+                None => self.scope.own_spec().pkg().to_string(),
+            }
+        };
+        let mtext = m.name.text.to_string();
+        let label = if owner_label.is_empty() {
+            row.owner
+                .as_ref()
+                .and_then(|k| {
+                    self.inputs
+                        .data(&k.pkg)
+                        .and_then(|d| d.decl(k))
+                        .map(|e| e.name.text.to_string())
+                })
+                .unwrap_or_default()
+        } else {
+            owner_label.to_string()
+        };
+        Some(format!(
+            "`{label}.{mtext}` — {}",
+            self.scope.carried_vis_hint(&mtext, &origin, m.vis)
         ))
     }
 

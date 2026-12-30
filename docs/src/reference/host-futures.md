@@ -50,7 +50,23 @@ On the `wasm32-wasip3` component lane `async_row!` takes an `async fn`
 handler returning `RowOutcome<T>` (or a future resolving to it); the
 component's `call-async` awaits it and returns the encoded `outcome`. On
 the core lanes (`native` and `web-wasm`) the handler uses the
-`AsyncPoll<T>` state machine below:
+`AsyncPoll<T>` state machine below. Row declarations share the SDK's full
+type grammar — primitives, `str`, `bytes`, `opaque`, `()`, tuples 1–8,
+and `?T`/`Option<T>` in params and returns (both normalize to Rust
+`Option<T>` and `Shape::opt`; nested options/unsupported shapes are clear
+macro-site errors) — and exact handler arity 0–8 on every lane.
+
+A provider row panic/trap is contained: native `catch_unwind` and the
+wasm32 SDK's silent recording panic hook turn a row panic into a
+FAILED `TrapKind::Panic` outcome with no default panic text or backtrace
+on stderr; a component-lane `call`/`call-async` trap becomes a FAILED
+outcome for that call (a `cancel`/`opaque-drop` or session trap stays a
+contained command failure, never a worker/reset failure), the adapter
+poisons and drops the component Store and creates a fresh session before
+the next command or reset, and reset succeeds after a trapped row. `on_opaque_drop(fn(u32))`
+(beside `on_reset`) fires exactly once when an opaque handle's last
+reference drops (unknown/0 ids call nothing), and reset invokes the hooks
+for every still-live id before clearing the handle set.
 
 ```rust
 use rut_provider::{provider, async_row, AsyncPoll, RowOutcome};
@@ -141,7 +157,8 @@ returns `0` accepted / negative invalid. A `wasi` 0.3 component has no
 worker and completion records `WakeSource::WasiComponent`, then wakes the
 engine to poll the host future; cancellation invokes WIT
 `cancel(token)`, and reset cancels/drops in-flight calls and recreates
-the component instance. Browser `web-wasm` providers
+the component instance (a Store poisoned by a trapped row is recreated
+before the next command or reset). Browser `web-wasm` providers
 have no threads: completion is driven by capability Promise wakes in the
 host bridge (e.g. `browser:fetch`'s generation-fenced table). A wasm
 async row that starts a pending fetch returns `AsyncPoll::Poll` over the
@@ -187,11 +204,12 @@ pub enum RustPoll {
   ordered reset. A worker thread may call the stored `RustWake` from any
   host thread; the engine polls on its own turn.
 - **Terminal results.** `Ready(Ok(value))` normalizes as `OK`,
-  `Ready(Err(trap))` as `FAILED` (same trap kind/message/span/trace),
-  `Cancelled` as `CANCELLED`; all three settle through the same
-  host-future settle path (`host_future_*` hooks, runtime temp buffer,
-  `rut_runtime_host_future_settle`) as external providers. A panic in the async handler's future
-  construction or in `poll` is confined to `Err(Trap { kind: Panic, .. })`
+  `Ready(Err(trap))` as `FAILED` (same trap kind/message/primary
+  site/frames/truncation), `Cancelled` as `CANCELLED`; all three settle
+  through the same host-future settle path (`host_future_*` hooks,
+  runtime temp buffer, `rut_runtime_host_future_settle`) as external
+  providers. A panic in the async handler's future construction or in
+  `poll` is confined to `Err(Trap { kind: Panic, .. })`
   (`Ready(Err(...))` for a poll panic) — no unwind enters the guest.
 - **Cancel/drop.** Cancellation/drop calls `RustFuture::cancel` (the
   idempotent stop/release barrier) and drops the future; a panic in
@@ -200,8 +218,8 @@ pub enum RustPoll {
   opaque argument pins remain live until the host-future record is
   released.
 - **Bounds.** The async answer is one crossing shape, never a tuple;
-  `ret` is the inner `T`, never `Future<T>`. The Rust provider builder
-  rejects duplicate locators, bad `module_path`/`leaf`, wrong leading
+  `ret` is the inner `T`, never `Future<T>`. The Rust provider SDK's row
+  builder rejects duplicate locators, bad `module_path`/`leaf`, wrong leading
   `TY_U32` generic shapes, tuple answers, and `Future` returns at
   `build()` ([host functions](host-fns.md#in-process-rust-host-providers)).
 
@@ -280,16 +298,18 @@ rut_runtime_host_future_settle(host_fut_handle: i32,
 ```
 
 The status comes from `PacketHeader.status` (no separate status
-argument). Returns `0` handled/ignored (including late/unknown/foreign),
-`-1` cleaned OOM (engine terminal `OutOfMemory`), `-2` cleaned malformed
-/decode protocol error (engine terminal `InvalidPacket`). The runtime
-reads the self-describing header, releases `opaque_refs` via
-`opaque_drop` on failure/unknown/error, and on OK **validates the full
-packet shape before allocating cells**, then decodes; a partial
-allocation failure drops created cells and releases only untransferred
-pins. Settle is the sole freer of the temp buffer on every called path.
-`host_buffer` returning `0` (OOM) makes the engine skip settle and bump
-the `OpaqueTable` generation as sole reset authority (no double release).
+argument). Returns `0` handled/ignored (including late/unknown/foreign)
+or `-2` malformed/decode protocol error (engine terminal
+`InvalidPacket`). The runtime reads the self-describing header,
+releases `opaque_refs` via `opaque_drop` on failure/unknown/error, and
+on OK **validates the full packet shape before allocating cells**, then
+decodes; a malformed payload drops the partially built cells and
+releases only unconsumed pins. Any heap allocation failure is a direct
+terminal `OutOfMemory` trap (the explicit heap has no partial-allocation
+return path). Settle is the sole freer of the temp buffer on every
+called path. `host_buffer` returning `0` (OOM) is a terminal
+`OutOfMemory`: the engine skips settle and the ordered reset bumps the
+`OpaqueTable` generation as sole release authority (no double release).
 
 Cancellation/drop of a rut future calls `host_future_cancel`, which
 reaches the provider's `rut_host_cancel_async_v1` barrier on core lanes

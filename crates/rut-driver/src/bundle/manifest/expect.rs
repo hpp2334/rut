@@ -1,10 +1,9 @@
 //! The typed-value laws: what a key's value must BE. Type mismatches
 //! are PATH-TARGETED — the diagnostic names the key's path (`name`,
 //! `entry` + the key, `deps.gen`) instead of a line; only the JSON
-//! syntax layer keeps a `line N:` prefix.
+//! syntax layer keeps a located `line:col:` prefix.
 
-use serde_json::Value;
-
+use super::jsonc::JNode;
 use super::ManifestError;
 
 // ---- the typed values: the laws the manifest itself owns. A type
@@ -13,11 +12,12 @@ use super::ManifestError;
 // not the laws'. ----
 
 /// A top-level `key = "string"` value — the key IS the path.
-pub(super) fn expect_string(path: &str, value: &Value) -> Result<String, ManifestError> {
+pub(super) fn expect_string(path: &str, value: &JNode) -> Result<String, ManifestError> {
     match value.as_str() {
         Some(s) => Ok(s.to_string()),
         None => Err(ManifestError::new(format!(
-            "{path}: expected a string, found {value}"
+            "{path}: expected a string, found {}",
+            value.raw()
         ))),
     }
 }
@@ -27,7 +27,7 @@ pub(super) fn expect_string(path: &str, value: &Value) -> Result<String, Manifes
 pub(super) fn expect_field_string(
     table: &str,
     key: &str,
-    value: &Value,
+    value: &JNode,
 ) -> Result<String, ManifestError> {
     match value.as_str() {
         Some(s) => Ok(s.to_string()),

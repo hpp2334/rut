@@ -9,6 +9,31 @@ use crate::keyed::BodyKey;
 
 pub(crate) type Slot = u32;
 
+/// Byte offset of the async state record's `init_bits` bitset inside the
+/// state header: state word at 0, bitset words start at 4.
+pub(crate) const STATE_BITS_OFFSET: u32 = 4;
+
+/// One initialized-ref state field: its byte offset in the state record and
+/// its bit index in the `init_bits` bitset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ReleaseEntry {
+    pub(crate) offset: u32,
+    pub(crate) bit: u32,
+}
+
+/// First byte offset of the state record's 8-byte fields, after the state
+/// word and `bits`-wide init bitset (rounded up to 8 bytes).
+pub(crate) fn state_fields_base(bits: u32) -> u32 {
+    let words = bits.div_ceil(32);
+    let end = STATE_BITS_OFFSET + words * 4;
+    (end + 7) & !7u32
+}
+
+/// Total state-record byte size: header + init bitset + `fields` 8-byte slots.
+pub(crate) fn state_record_size(bits: u32, fields: u32) -> u32 {
+    state_fields_base(bits) + fields * 8
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WasmTy {
     I32,
@@ -36,6 +61,10 @@ pub(crate) struct SlotInfo {
     /// owning slot (ref types cleaned up at frame exit); borrowed capture
     /// slots are excluded from cleanup.
     pub(crate) owned: bool,
+    /// persistent slot (binding cell, parameter, capture, async state slot):
+    /// lives for the frame/state lifetime and is excluded from per-region
+    /// temporary drops; the frame sweep still owns its final release.
+    pub(crate) persistent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +136,56 @@ pub(crate) enum BytesOp {
     NewZeroed,
     FromArray,
     Concat,
+}
+
+/// Exhaustive set of pure (non-allocating, non-raising) runtime exports
+/// reachable through `Stmt::Runtime`: lowering's direct runtime names,
+/// the `builtin_export` leaves, and the async completion transforms. Any
+/// export not listed defaults to fallible/allocating, so it gets a guard
+/// site before its call and a `check_fault` branch after it.
+pub(crate) fn runtime_call_may_fault(name: &str) -> bool {
+    !matches!(
+        name,
+        "rut_runtime_fault_pending"
+            | "rut_runtime_fault_take"
+            | "rut_runtime_fault_raise"
+            | "rut_runtime_fault_new"
+            | "rut_runtime_trace_push"
+            | "rut_runtime_trace_site"
+            | "rut_runtime_trace_pop"
+            | "rut_runtime_site_set"
+            | "rut_runtime_value_retain"
+            | "rut_runtime_value_release"
+            | "rut_runtime_temp_free"
+            | "rut_runtime_str_ptr"
+            | "rut_runtime_str_byte_len"
+            | "rut_runtime_bytes_ptr"
+            | "rut_runtime_bytes_len"
+            | "rut_runtime_value_str_ptr"
+            | "rut_runtime_value_str_byte_len"
+            | "rut_runtime_value_bytes_ptr"
+            | "rut_runtime_value_bytes_len"
+            | "rut_runtime_value_str_len"
+            | "rut_runtime_value_field_get"
+            | "rut_runtime_value_field_set"
+            | "rut_runtime_value_array_len"
+            | "rut_runtime_value_map_len"
+            | "rut_runtime_value_enum_member"
+            | "rut_runtime_weak_upgrade"
+            | "rut_runtime_stack_trace_len"
+            | "rut_runtime_reflect_value_ty"
+            | "rut_runtime_reflect_value_kind"
+            | "rut_runtime_reflect_value_is_nil"
+            | "rut_runtime_reflect_value_set_field"
+            | "rut_runtime_reflect_type_kind"
+            | "rut_runtime_reflect_type_field_count"
+            | "rut_runtime_reflect_type_field_visible"
+            | "rut_runtime_reflect_type_member_count"
+            | "rut_runtime_reflect_type_of"
+            | "rut_runtime_reflect_is_same_type"
+            | "rut_runtime_opaque_retain"
+            | "rut_runtime_opaque_drop"
+    )
 }
 
 /// One call to a `rut:runtime` export. Arguments are read from slots and
@@ -296,6 +375,7 @@ pub(crate) enum Stmt {
     MapNew {
         dst: Slot,
         ty: TypeId,
+        cap: Option<Slot>,
     },
     MapPut {
         dst: Option<Slot>,
@@ -431,7 +511,7 @@ pub(crate) enum Stmt {
         state_desc: TypeId,
         poll_id: u32,
         release_table: u32,
-        capture_offsets: Vec<u32>,
+        capture_fields: Vec<ReleaseEntry>,
         captures: Vec<Slot>,
     },
     IsZero {
@@ -513,7 +593,7 @@ pub(crate) struct FuncPlan {
     pub(crate) ret_wasm: WasmTy,
     pub(crate) trace_fn: Option<u32>,
     pub(crate) state: Option<AsyncState>,
-    pub(crate) release_offsets: Vec<u32>,
+    pub(crate) release_entries: Vec<ReleaseEntry>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -534,6 +614,8 @@ pub(crate) enum FuncKind {
 pub(crate) struct AsyncState {
     /// semantic slot -> state record byte offset (None for poll params)
     pub(crate) offsets: Vec<Option<u32>>,
+    /// semantic slot -> init-bit index for owned state ref fields
+    pub(crate) bits: Vec<Option<u32>>,
     pub(crate) release_table: u32,
     pub(crate) fut_slot: Slot,
     pub(crate) state_slot: Slot,

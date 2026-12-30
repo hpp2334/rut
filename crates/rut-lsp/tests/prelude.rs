@@ -352,7 +352,7 @@ fn a_host_mod_tree_dep_mounts_through_the_walk() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|d| d["message"].as_str().unwrap().contains("equal width")),
+            .any(|d| d["message"].as_str().unwrap().contains("needs numbers")),
         "the check lane demonstrably ran: {a}"
     );
 

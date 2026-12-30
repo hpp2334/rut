@@ -313,7 +313,8 @@ fn a_cyclic_re_export_loads_and_refuses_at_g5_on_disk() {
 #[test]
 fn a_missing_target_names_the_specifier() {
     // `layout/grid/` gone entirely: the specifier resolves to nothing
-    // — R1 at the specifier's span, the first row of the refusal table
+    // — the pack source check refuses it at the import span as a
+    // Source-class diagnostic before the tree gate
     let root = world("missing", false);
     let pkg = root.join("pkg");
     std::fs::remove_dir_all(pkg.join("src/layout/grid")).unwrap();
@@ -322,19 +323,21 @@ fn a_missing_target_names_the_specifier() {
         "src/index.rut",
         "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\noffer function main() -> i32 { return c() + layout::span(); }\n",
     );
-    let program = load(&pkg);
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("the run composes; the miss is a compile diagnostic");
-    assert!(common::GraphOutput::from_compiled(compiled.clone())
-        .program
-        .is_none());
-    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
+    let err = pack_zip(&pkg, &empty())
+        .map(|_| ())
+        .expect_err("the missing own target refuses at the source check");
     assert!(
-        err.contains("no `layout/grid.rut` or `layout/grid/index.rut` resolves `@/layout/grid`"),
-        "{err}"
+        matches!(err, rut_driver::PackError::Source(_)),
+        "a source diagnostic is Source-class: {err:?}"
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains("no `layout/grid.rut` or `layout/grid/index.rut` resolves `@/layout/grid`"),
+        "{text}"
+    );
+    assert!(
+        text.contains("src/index.rut:2:"),
+        "the diagnostic is positioned at the import line: {text}"
     );
 }
 
@@ -353,33 +356,18 @@ fn a_directory_without_an_index_rut_refuses() {
         "src/index.rut",
         "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\nimport * as helpers from \"@/layout/grid/helpers\";\noffer function main() -> i32 { return c() + layout::span() + helpers::helper(); }\n",
     );
-    let (_program, missing) = common::load_packed(&pkg, &empty()).expect("the walk records");
-    let texts: Vec<String> = missing
-        .iter()
-        .map(|m| match m.why() {
-            rut_driver::MissWhy::MidEdit { expected, .. } => expected.clone(),
-            _ => String::new(),
-        })
-        .collect();
+    let err = pack_zip(&pkg, &empty())
+        .map(|_| ())
+        .expect_err("the directory without its barrel refuses at the source check");
     assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("`layout/grid/` has no `index.rut`")),
-        "{:?}",
-        missing
+        matches!(err, rut_driver::PackError::Source(_)),
+        "a source diagnostic is Source-class: {err:?}"
     );
-    let compiled = rut_driver::Session::builder()
-        .bundle(_program)
-        .build()
-        .compile()
-        .expect("the run composes; the miss is a compile diagnostic");
-    assert!(common::GraphOutput::from_compiled(compiled.clone())
-        .program
-        .is_none());
-    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
+    let text = err.to_string();
+    assert!(text.contains("`layout/grid/` has no `index.rut`"), "{text}");
     assert!(
-        err.contains("no `layout/grid.rut` or `layout/grid/index.rut`"),
-        "{err}"
+        text.contains("src/index.rut:2:"),
+        "the diagnostic is positioned at the import line: {text}"
     );
 }
 
@@ -467,33 +455,30 @@ fn collection_gathers_every_file_with_its_module_name() {
 
 #[test]
 fn a_broken_child_file_is_diagnosed_at_its_own_file() {
-    // the broken child's loud half is the compile's: the mount stays
-    // silent (decl-walking a broken file would guess), and the compile
-    // names the broken file — the display law, the file the error
-    // points at is the one that exists
+    // the broken child's syntax is a pack source diagnostic, rendered
+    // against the broken child file itself with its line/column
     let root = world("broken-child", false);
     let pkg = root.join("pkg");
-    // the LEAF breaks (a broken parent could not stage its own
-    // children — the pack's declaration walk needs the parent's
-    // edges); the compile still names the broken file
     write(
         &pkg,
         "src/layout/grid/index.rut",
         "export function broken( {{\n",
     );
-    let program = load(&root.join("pkg"));
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("the compile carries the diags");
+    let err = pack_zip(&root.join("pkg"), &empty())
+        .map(|_| ())
+        .expect_err("the broken child refuses at the source check");
     assert!(
-        compiled
-            .diags()
-            .iter()
-            .any(|d| d.file == ("pkg/layout/grid")),
-        "the broken child's syntax is the compile's loud half, at the child: {:?}",
-        common::GraphOutput::from_compiled(compiled.clone()).diags
+        matches!(err, rut_driver::PackError::Source(_)),
+        "a parse error is Source-class: {err:?}"
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains("src/layout/grid/index.rut:1:"),
+        "the broken child's syntax is rendered at its own file: {text}"
+    );
+    assert!(
+        !text.contains("nothing imports this module"),
+        "the reachability gate never masks the broken child: {text}"
     );
 }
 
@@ -1746,10 +1731,19 @@ fn member_visibility_fields_cross_package() {
     }
 
     // the method control: a used struct's inherent-method rows
-    // carries only `pub` fns, so a private (and a `pub(pkg)` /
-    // `pub(super)`) member call refuses across the door exactly as
-    // before this phase — the field change gates nothing there
-    for dial in [None, Some("public(pkg) ")] {
+    // carry the member dial, so a private (and a `public(pkg)`)
+    // member call refuses across the door with the carried wording
+    // naming the declaring package; `public` crosses clean
+    for (dial, expect) in [
+        (
+            None,
+            "`Counter.bump` — `bump` is private to package `dep` — declare it `public` to cross",
+        ),
+        (
+            Some("public(pkg) "),
+            "`Counter.bump` — `bump` is `public(pkg)` — visible only inside package `dep`; declare it `public` to cross",
+        ),
+    ] {
         let pkgs = vec![
             modpkg(
                 "dep",
@@ -1764,7 +1758,28 @@ fn member_visibility_fields_cross_package() {
             ),
         ];
         let diags = compile_with_diags(&pkgs, "pkg");
-        assert!(!diags.is_empty(), "`{dial:?} bump` refuses across the door");
+        assert_eq!(diags.len(), 1, "`{dial:?} bump` refuses once: {diags:?}");
+        assert!(
+            diags[0].contains(expect),
+            "`{dial:?} bump`: expected `{expect}` in {diags:?}"
+        );
+    }
+    {
+        let pkgs = vec![
+            modpkg(
+                "dep",
+                "export { Counter, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
+                vec![("a.rut", counter_mod(Some("public ")).as_str())],
+            ),
+            modpkg(
+                "pkg",
+                "import { Counter, mk } from \"dep\";\n\
+                 offer function main() -> i32 { let c = mk(41); return c.bump(); }\n",
+                vec![],
+            ),
+        ];
+        let diags = compile_with_diags(&pkgs, "pkg");
+        assert!(diags.is_empty(), "`public bump` crosses: {diags:?}");
     }
 
     // the closed mirror hole: a used GENERIC struct's literal routes

@@ -9,10 +9,12 @@ use std::path::Path;
 
 use rut_driver::{LockFile, LockRow};
 
-use super::deps::store;
+use super::deps::{pins, store};
+use super::pack::PackError;
 use super::{Event, Failure, Sink};
 
-/// Why an install refused. Every arm is usage (exit 2); the inner
+/// Why an install refused. Source diagnostics are the one runtime arm
+/// (exit 1, raw block); every other arm is usage (exit 2). The inner
 /// `String` arms are the shared helpers' own texts, prefixed here.
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
@@ -31,6 +33,8 @@ pub enum InstallError {
     LockParse { path: String, why: String },
     #[error("{0}")]
     Refusal(String),
+    #[error("{0}")]
+    Source(String),
 }
 
 impl From<String> for InstallError {
@@ -41,7 +45,11 @@ impl From<String> for InstallError {
 
 impl From<InstallError> for Failure {
     fn from(e: InstallError) -> Failure {
-        Failure::usage(e.to_string())
+        if matches!(&e, InstallError::Source(_)) {
+            Failure::runtime(e.to_string())
+        } else {
+            Failure::usage(e.to_string())
+        }
     }
 }
 
@@ -49,7 +57,7 @@ pub mod lock;
 mod mirror;
 mod resolve;
 
-use resolve::{collect_rows, progress_loop};
+use resolve::{collect_rows, progress_loop, ClosureRow};
 
 /// One install request: the project directory and the `--locked` mode.
 pub struct Request<'a> {
@@ -71,10 +79,24 @@ pub fn record_command(command: String) {
 pub fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), InstallError> {
     let dir = req.dir;
     let p = Path::new(dir);
-    if !p.is_dir() {
-        return Err(InstallError::NotDir {
-            dir: dir.to_string(),
-        });
+    match std::fs::metadata(p) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            return Err(InstallError::NotDir {
+                dir: dir.to_string(),
+            });
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(InstallError::NotDir {
+                dir: dir.to_string(),
+            });
+        }
+        Err(e) => {
+            return Err(InstallError::Inner(format!(
+                "cannot read {}: {e}",
+                p.display()
+            )));
+        }
     }
     // the per-project mutex, acquired ONCE at entry — every mode, before
     // any download or rut.lock write. The guard rides this scope (Drop
@@ -153,8 +175,15 @@ impl rut_driver::Fs for ResolvedLockFs<'_> {
 /// injected (the chicken-and-egg lane). An empty closure still writes
 /// an empty-deps lock: the record that the closure resolved to nothing.
 fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
+    // the one lock read: every read/parse refusal is loud; only a
+    // genuinely absent lock is empty
+    let existing = pins::read_file(p).map_err(InstallError::Inner)?;
+    let law = existing
+        .as_ref()
+        .map(|loaded| pins::map_of(&loaded.lock))
+        .unwrap_or_default();
     let remote = store::get_remote();
-    let got = progress_loop(p, &remote, false, events)?;
+    let got = progress_loop(p, &remote, false, &law, events)?;
     events.event(Event::Resolved {
         rows: got.rows.len(),
         downloaded: got.downloaded,
@@ -204,7 +233,7 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
             // the validate pack is the one install failure the poisoned
             // entry is named for — it evicts, exactly like run/pack's
             // pack refusals (the face prints the folded line)
-            return Err(pack_failure(p, &e.to_string()));
+            return Err(pack_failure(p, super::pack::from_driver(e)));
         }
     }
     let lock_path = p.join("rut.lock");
@@ -218,19 +247,14 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
             sha256: got.pins[&row.url].clone(),
         })
         .collect();
+    let text = rut_driver::render_lock(&LockFile::from_rows(rows.clone()));
     // the row diff vs the existing lock: a missing lock has no old
     // rows; a present lock already parsed at entry (an old
     // format_version is refused, never rewritten)
-    let old: Vec<LockRow> = match std::fs::read_to_string(&lock_path) {
-        Ok(t) => rut_driver::parse_lock(&t)
-            .map_err(|e| InstallError::LockParse {
-                path: lock_path.display().to_string(),
-                why: e.to_string(),
-            })?
-            .deps()
-            .to_vec(),
-        Err(_) => Vec::new(),
-    };
+    let old: Vec<LockRow> = existing
+        .as_ref()
+        .map(|loaded| loaded.lock.deps().to_vec())
+        .unwrap_or_default();
     let old_rows: BTreeMap<&str, &LockRow> = old.iter().map(|r| (r.url.as_str(), r)).collect();
     let new_urls: BTreeSet<&str> = rows.iter().map(|r| r.url.as_str()).collect();
     let added = rows
@@ -249,11 +273,16 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
         .iter()
         .filter(|r| !new_urls.contains(r.url.as_str()))
         .count();
-    if !old.is_empty() && added + changed + dropped == 0 {
+    // the unchanged law is byte identity of the rendered lock: an
+    // empty-deps lock already canonical prints unchanged too, and no
+    // write happens when the bytes already match
+    if existing
+        .as_ref()
+        .is_some_and(|loaded| loaded.bytes == text.as_bytes())
+    {
         events.event(Event::LockUnchanged { rows: rows.len() });
         return Ok(());
     }
-    let text = rut_driver::render_lock(&LockFile::from_rows(rows));
     // atomic: the lock lands whole or not at all (the store entry law).
     // The tmp name carries the pid — unique per writer, so even a
     // future caller bypassing the per-project mutex cannot interleave
@@ -273,7 +302,7 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
         });
     }
     events.event(Event::LockWritten {
-        rows: got.rows.len(),
+        rows: rows.len(),
         added,
         changed,
         dropped,
@@ -285,12 +314,40 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
 /// line into the block the face prints: master evicts here and nowhere
 /// else on install (a failed GET is not a poisoned entry), so the
 /// recovery door would over-evict if it owned this lane.
-fn pack_failure(project: &Path, err: &str) -> InstallError {
-    let mut text = format!("install: {err}");
-    if let Some(url) = store::evict_poisoned(project, err) {
-        text.push_str(&format!(
-            "\nevicted the poisoned cache entry for {url} — it re-fetches on the next install"
-        ));
+fn pack_failure(project: &Path, err: PackError) -> InstallError {
+    if err.is_source() {
+        return InstallError::Source(err.to_string());
+    }
+    let err_text = err.to_string();
+    let mut text = format!("install: {err_text}");
+    match store::evict_poisoned(project, &err_text) {
+        Ok(Some(url)) => {
+            text.push_str(&format!(
+                "\nevicted the poisoned cache entry for {url} — it re-fetches on the next install"
+            ));
+        }
+        Ok(None) => {}
+        Err(lock_err) => {
+            if !text.contains(&lock_err) {
+                text.push('\n');
+                if lock_err.starts_with("install: ") {
+                    text.push_str(&lock_err);
+                } else {
+                    text.push_str("install: ");
+                    text.push_str(&lock_err);
+                }
+            }
+        }
+    }
+    InstallError::Refusal(text)
+}
+
+/// The `--locked` drift refusal block: exit 2, lock untouched.
+fn drift_refusal(drift: Vec<String>) -> InstallError {
+    let mut text = String::from("install: --locked found drift, rut.lock untouched:\n");
+    for line in &drift {
+        text.push_str(line);
+        text.push('\n');
     }
     InstallError::Refusal(text)
 }
@@ -313,40 +370,79 @@ fn install_locked(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
     // the pre-check's rows ride the ONE closure walk (the same walk the
     // resolve pass drives — no second traversal)
     let rows = collect_rows(p)?;
-    let lock_path = p.join("rut.lock");
-    let lock_text = match std::fs::read_to_string(&lock_path) {
-        Ok(t) => t,
-        Err(_) if rows.is_empty() => {
+    // the lock is read once through the one strict door: absent is
+    // None; present-but-unreadable/dir/dangling/parse errors are loud
+    // even when the closure is empty (never `Lockless`)
+    let loaded = pins::read_file(p).map_err(InstallError::Inner)?;
+    let Some(loaded) = loaded else {
+        if rows.is_empty() {
             // nothing to verify passes — a no-dep project needs no lock
             events.event(Event::Lockless);
             return Ok(());
         }
-        Err(_) => {
-            return Err(InstallError::NoLock {
-                path: p.display().to_string(),
-            });
-        }
+        return Err(InstallError::NoLock {
+            path: p.display().to_string(),
+        });
     };
-    let lock = rut_driver::parse_lock(&lock_text).map_err(|e| InstallError::LockParse {
-        path: lock_path.display().to_string(),
-        why: e.to_string(),
-    })?;
+    let law = pins::map_of(&loaded.lock);
+    let lock_by_url: BTreeMap<&str, &LockRow> = loaded
+        .lock
+        .deps()
+        .iter()
+        .map(|row| (row.url.as_str(), row))
+        .collect();
+    // the pre-wire pin check: every direct-url row has a lock row whose
+    // pkg equals the manifest dep key; every registry row has a
+    // satisfying pinned row. Any miss is drift with no depot/wire touch.
+    let mut pre_drift = Vec::new();
+    for row in &rows {
+        match row {
+            ClosureRow::Url { spec, url } => match lock_by_url.get(url.as_str()) {
+                None => pre_drift.push(format!(
+                    "  + {url} (dep `{spec}` has no rut.lock row)"
+                )),
+                Some(lock_row) if lock_row.pkg != *spec => pre_drift.push(format!(
+                    "  ~ {url} (rut.lock: row for {url} names package `{}` but the manifest declares `{spec}`)",
+                    lock_row.pkg
+                )),
+                Some(_) => {}
+            },
+            ClosureRow::Registry {
+                spec,
+                registry,
+                request,
+            } => {
+                if pins::find_registry(&law, spec, registry, request).is_none() {
+                    if let Some((url, pin)) =
+                        pins::find_registry_pkg_mismatch(&law, spec, registry, request)
+                    {
+                        pre_drift.push(format!(
+                            "  ~ {url} (rut.lock: row for {url} names package `{}` but the manifest declares `{spec}`)",
+                            pin.pkg
+                        ));
+                    } else {
+                        pre_drift.push(format!(
+                            "  + dep `{spec}` requests {registry} version `{request}` — rut.lock has no satisfying pinned row"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if !pre_drift.is_empty() {
+        return Err(drift_refusal(pre_drift));
+    }
     let remote = store::get_remote();
-    let got = progress_loop(p, &remote, true, events)?;
+    let got = progress_loop(p, &remote, true, &law, events)?;
     let closure_urls: BTreeSet<&str> = got.rows.iter().map(|row| row.url.as_str()).collect();
     let mut drift = got.drift;
-    for row in lock.deps() {
+    for row in loaded.lock.deps() {
         if !closure_urls.contains(row.url.as_str()) {
             drift.push(format!("  - {} (no dep names this url anymore)", row.url));
         }
     }
     if !drift.is_empty() {
-        let mut text = String::from("install: --locked found drift, rut.lock untouched:\n");
-        for line in &drift {
-            text.push_str(line);
-            text.push('\n');
-        }
-        return Err(InstallError::Refusal(text));
+        return Err(drift_refusal(drift));
     }
     events.event(Event::Verified {
         rows: got.rows.len(),

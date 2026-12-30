@@ -330,6 +330,63 @@ offer function main() -> i32 {\n\
 }
 
 #[test]
+fn interface_adapters_allow_static_open_shape_signatures() {
+    let nested = "struct Flow { drive: function(i32) -> bool; n: i32; }\n\
+interface J { function take(f: Flow) -> Flow; }\n\
+struct S implement J { public function take(f: Flow) -> Flow { return f; } }\n\
+offer function main() -> i32 { return 0; }\n";
+    let async_iface = "interface Ticker { async function tick(self) -> u32; }\n\
+struct C implement Ticker { public async function tick(self) -> u32 { return 1; } }\n\
+offer function main() -> i32 { return 0; }\n";
+    let open_return = "interface I { function pick(self) -> I; }\n\
+struct S implement I { public function pick(self) -> I { return self; } }\n\
+offer function main() -> i32 { return 0; }\n";
+    for (label, src) in [
+        ("callback-carrying struct", nested),
+        ("async interface Future<T> return", async_iface),
+        ("direct open interface return", open_return),
+    ] {
+        let out = compile(None, src);
+        assert!(
+            out.diags().is_empty(),
+            "{label}: {:?}",
+            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+        assert!(
+            out.emit_wasm().is_ok(),
+            "{label}: statically dispatched interface adapter emits"
+        );
+    }
+}
+
+#[test]
+fn offers_and_host_rows_still_refuse_unsupported_signatures() {
+    // Offers and host rows keep the strict packet-shape rule; their
+    // declaration/crossing gates refuse a non-crossing shape before emit.
+    let offer = "struct Flow { drive: function(i32) -> bool; n: i32; }\n\
+offer function bad(f: Flow) -> i32 { return 0; }\n";
+    let out = compile(None, offer);
+    assert!(
+        out.diags()
+            .iter()
+            .any(|d| d.msg.contains("cross the host boundary")),
+        "{:?}",
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+
+    let host =
+        "export host function bad(f: function(str) -> bool) -> i32;\noffer function main() -> i32 { return 0; }\n";
+    let out = compile(None, host);
+    assert!(
+        out.diags()
+            .iter()
+            .any(|d| d.msg.contains("not a crossing type")),
+        "{:?}",
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn capture_cell_rows_are_keyed_and_labelled_in_the_emitted_module() {
     let out = compile(
         None,

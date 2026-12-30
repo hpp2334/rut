@@ -2,7 +2,9 @@
 //! local code sink, its declaration rows, the template closure and its
 //! dispatch rows. Private fields; every question and write is a door.
 
-use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
+use rut_ast::lexer::span::Span;
+use rut_ast::Doc;
 use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 use std::collections::HashMap;
@@ -11,8 +13,8 @@ use crate::filed::InFile;
 use crate::graph::OwnedDiag;
 use crate::identity::Spec;
 use crate::keyed::{
-    BodyCode, BodyEntry, BodyKey, DeclEntry, DeclSpec, DispatchRows, LocalBody, LocalIface,
-    LocalSlot, LocalTy, NodeKey, Specialization, Template, TypeKey,
+    BodyCode, BodyEntry, BodyKey, BodySite, DeclEntry, DeclSpec, DispatchRows, LocalBody,
+    LocalIface, LocalSlot, LocalTy, NodeId, NodeKey, Specialization, Template, TypeKey,
 };
 use crate::module_tree::ModuleId;
 use crate::pkg::scope::{DeclKind, PkgScope};
@@ -30,9 +32,10 @@ pub(crate) struct Build<'a> {
     /// this package's own code sink (local body/const numbering)
     program: ProgramCode,
     decls: Vec<DeclEntry>,
+    decl_index: HashMap<NodeKey, usize>,
     templates: Vec<Template>,
     specializations: Vec<Specialization>,
-    body_irs: Vec<(BodyKey, TypedIr)>,
+    body_irs: BodyIrStore,
     dispatch: DispatchRows,
     cycle_stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>,
     /// finalised rows read by `Compile::snapshot`
@@ -48,9 +51,10 @@ impl<'a> Build<'a> {
             scratch_insts: HashMap::new(),
             program: ProgramCode::new(),
             decls: Vec::new(),
+            decl_index: HashMap::new(),
             templates: Vec::new(),
             specializations: Vec::new(),
-            body_irs: Vec::new(),
+            body_irs: BodyIrStore::new(),
             dispatch: DispatchRows::default(),
             cycle_stack: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
             final_bodies: Vec::new(),
@@ -77,7 +81,36 @@ impl<'a> Build<'a> {
     }
 
     pub(crate) fn err_diag(&mut self, pkg: Spec, diag: Diag) {
-        self.diags.push(OwnedDiag { pkg, diag });
+        self.record_diag(pkg, diag);
+    }
+
+    /// One package budget: exact duplicate rows drop, the first
+    /// `nesting too deep` row survives past the cap, and a marker row
+    /// records overflow; the flat canonicalization runs in `take_diags`.
+    fn record_diag(&mut self, pkg: Spec, diag: Diag) {
+        if diag.msg == DIAG_SUMMARY {
+            return;
+        }
+        if self.diags.iter().any(|o| o.diag == diag) {
+            return;
+        }
+        let real = self
+            .diags
+            .iter()
+            .filter(|o| o.diag.msg != DIAG_SUMMARY)
+            .count();
+        let is_nest = diag.msg == "nesting too deep";
+        let has_nest = self.diags.iter().any(|o| o.diag.msg == "nesting too deep");
+        if real < DIAG_MAX || (is_nest && !has_nest) {
+            self.diags.push(OwnedDiag { pkg, diag });
+            return;
+        }
+        if !self.diags.iter().any(|o| o.diag.msg == DIAG_SUMMARY) {
+            self.diags.push(OwnedDiag {
+                pkg: self.pkg_spec.clone(),
+                diag: Diag::new(Span::new(0, 0), DIAG_SUMMARY),
+            });
+        }
     }
 
     pub(crate) fn diags(&self) -> &[OwnedDiag] {
@@ -86,14 +119,28 @@ impl<'a> Build<'a> {
 
     pub(crate) fn extend_diags(&mut self, rows: impl IntoIterator<Item = Diag>) {
         let pkg = self.pkg_spec.clone();
-        self.diags.extend(rows.into_iter().map(|diag| OwnedDiag {
-            pkg: pkg.clone(),
-            diag,
-        }));
+        for diag in rows {
+            self.record_diag(pkg.clone(), diag);
+        }
     }
 
     pub(crate) fn take_diags(&mut self) -> Vec<OwnedDiag> {
-        std::mem::take(&mut self.diags)
+        let raw = std::mem::take(&mut self.diags);
+        let flat: Vec<Diag> = raw.iter().map(|o| o.diag.clone()).collect();
+        let canonical = Doc::canonical_panel(flat);
+        let mut pool = raw;
+        let mut out = Vec::with_capacity(canonical.len());
+        for diag in canonical {
+            if let Some(pos) = pool.iter().position(|o| o.diag == diag) {
+                out.push(pool.remove(pos));
+            } else {
+                out.push(OwnedDiag {
+                    pkg: self.pkg_spec.clone(),
+                    diag,
+                });
+            }
+        }
+        out
     }
 
     pub(crate) fn truncate_diags(&mut self, mark: usize) {
@@ -108,6 +155,22 @@ impl<'a> Build<'a> {
         };
         let fid = self.program.slot_key(&key, &name).0;
         LocalBody(fid)
+    }
+
+    /// Reserve/reuse a body slot and record the source site that refers
+    /// to it (the Linker renders an unresolved body at that site).
+    pub(crate) fn body_slot_at(&mut self, key: BodyKey, at: ModuleFileSpan) -> LocalBody {
+        let slot = self.body_slot(key);
+        if !at.is_none() {
+            self.program.record_site(
+                slot.0,
+                BodySite {
+                    module: at.file,
+                    span: at.span(),
+                },
+            );
+        }
+        slot
     }
 
     pub(crate) fn define_body(&mut self, key: BodyKey, code: BodyCode) -> LocalBody {
@@ -130,6 +193,12 @@ impl<'a> Build<'a> {
     // ---- declarations / templates / dispatch / body IR ----
 
     pub(crate) fn put_decls(&mut self, decls: Vec<DeclEntry>) {
+        let mut index = HashMap::with_capacity(decls.len());
+        for (i, d) in decls.iter().enumerate() {
+            let prev = index.insert(d.key.clone(), i);
+            debug_assert!(prev.is_none(), "duplicate declaration key in Build");
+        }
+        self.decl_index = index;
         self.decls = decls;
     }
 
@@ -138,14 +207,44 @@ impl<'a> Build<'a> {
     }
 
     pub(crate) fn decl(&self, key: &NodeKey) -> Option<&DeclEntry> {
-        self.decls.iter().find(|d| &d.key == key)
+        let &i = self.decl_index.get(key)?;
+        self.decls.get(i)
     }
 
     pub(crate) fn decl_mut(&mut self, key: &NodeKey) -> Option<&mut DeclEntry> {
-        self.decls.iter_mut().find(|d| &d.key == key)
+        let &i = self.decl_index.get(key)?;
+        self.decls.get_mut(i)
+    }
+
+    /// Resolve one own-package declaration by its typed module/node address —
+    /// the own-import binding's target (never the local spelling).
+    pub(crate) fn decl_at(&self, module: ModuleId, node: NodeId) -> Option<&DeclEntry> {
+        let key = NodeKey {
+            pkg: self.pkg_spec.clone(),
+            module,
+            node,
+        };
+        self.decl(&key)
+    }
+
+    /// A free-function declaration's source node by its key.
+    pub(crate) fn fn_node(
+        &self,
+        key: &NodeKey,
+    ) -> Option<InFile<rut_ast::Handle<rut_ast::FnNode>>> {
+        self.decl(key)?;
+        let any = rut_ast::AnyHandle {
+            kind: key.node.kind,
+            idx: key.node.idx,
+        };
+        any.downcast::<rut_ast::FnNode>()
+            .map(|h| InFile::new(key.module, h))
     }
 
     pub(crate) fn push_decl(&mut self, d: DeclEntry) {
+        let slot = self.decls.len();
+        let prev = self.decl_index.insert(d.key.clone(), slot);
+        debug_assert!(prev.is_none(), "duplicate declaration key in Build");
         self.decls.push(d);
     }
 
@@ -388,22 +487,19 @@ impl<'a> Build<'a> {
     }
 
     pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr) {
-        if let Some((_, slot)) = self.body_irs.iter_mut().find(|(k, _)| *k == key) {
-            *slot = ir;
-        } else {
-            self.body_irs.push((key, ir));
-        }
+        self.body_irs.put(key, ir);
     }
 
-    pub(crate) fn body_ir_entries(&self) -> &[(BodyKey, TypedIr)] {
-        &self.body_irs
+    pub(crate) fn body_ir_entries(&self) -> impl Iterator<Item = (&BodyKey, &TypedIr)> + '_ {
+        self.body_irs.entries()
     }
 
     pub(crate) fn body_ir(&self, key: &BodyKey) -> Option<&TypedIr> {
-        self.body_irs
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, ir)| ir)
+        self.body_irs.get(key)
+    }
+
+    pub(crate) fn take_body_ir(&mut self, key: &BodyKey) -> Option<TypedIr> {
+        self.body_irs.take(key)
     }
 
     pub(crate) fn record_offers(&mut self, offers: Vec<(rut_ir::Name, LocalBody)>) {
@@ -449,9 +545,53 @@ impl<'a> Build<'a> {
             bodies.push(BodyEntry {
                 key,
                 code: slot.clone(),
+                site: self.program.slot_site(fid as u32),
             });
         }
         self.final_bodies = bodies;
+    }
+}
+
+/// The compile's retained typed body IRs: an insertion-ordered vector
+/// paired with a lockstep position index, so put/get/take are O(1) and
+/// iteration stays in insertion order.
+struct BodyIrStore {
+    entries: Vec<(BodyKey, Option<TypedIr>)>,
+    index: HashMap<BodyKey, usize>,
+}
+
+impl BodyIrStore {
+    fn new() -> BodyIrStore {
+        BodyIrStore {
+            entries: Vec::new(),
+            index: HashMap::new(),
+        }
+    }
+
+    fn put(&mut self, key: BodyKey, ir: TypedIr) {
+        if let Some(&slot) = self.index.get(&key) {
+            self.entries[slot].1 = Some(ir);
+        } else {
+            let slot = self.entries.len();
+            self.index.insert(key.clone(), slot);
+            self.entries.push((key, Some(ir)));
+        }
+    }
+
+    fn entries(&self) -> impl Iterator<Item = (&BodyKey, &TypedIr)> + '_ {
+        self.entries
+            .iter()
+            .filter_map(|(key, ir)| ir.as_ref().map(|ir| (key, ir)))
+    }
+
+    fn get(&self, key: &BodyKey) -> Option<&TypedIr> {
+        let &slot = self.index.get(key)?;
+        self.entries.get(slot)?.1.as_ref()
+    }
+
+    fn take(&mut self, key: &BodyKey) -> Option<TypedIr> {
+        let slot = self.index.remove(key)?;
+        self.entries.get_mut(slot)?.1.take()
     }
 }
 
@@ -476,6 +616,7 @@ pub(crate) struct ProgramCode {
     offers: Vec<(rut_ir::Name, LocalBody)>,
     key_slots: HashMap<BodyKey, u32>,
     slot_keys: Vec<Option<BodyKey>>,
+    slot_sites: Vec<Option<BodySite>>,
 }
 
 impl ProgramCode {
@@ -485,6 +626,7 @@ impl ProgramCode {
             offers: Vec::new(),
             key_slots: HashMap::new(),
             slot_keys: Vec::new(),
+            slot_sites: Vec::new(),
         }
     }
 
@@ -518,7 +660,21 @@ impl ProgramCode {
         let fid = self.bodies.len() as u32;
         self.bodies.push(None);
         self.slot_keys.push(None);
+        self.slot_sites.push(None);
         fid
+    }
+
+    pub(crate) fn record_site(&mut self, fid: u32, site: BodySite) {
+        let Some(slot) = self.slot_sites.get_mut(fid as usize) else {
+            return;
+        };
+        if slot.is_none() {
+            *slot = Some(site);
+        }
+    }
+
+    pub(crate) fn slot_site(&self, fid: u32) -> Option<BodySite> {
+        self.slot_sites.get(fid as usize).copied().flatten()
     }
 
     pub(crate) fn key_slot(&self, key: &BodyKey) -> Option<u32> {

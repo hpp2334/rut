@@ -46,7 +46,9 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_driver::Compiled {
 }
 
 fn run_offer(compiled: rut_driver::Compiled, offer: &str) -> i32 {
+    let cache = common::test_module_cache();
     let mut engine = common::build_engine(
+        &cache,
         compiled,
         rut_host::ProviderPolicy::new(),
         1_000_000,

@@ -57,7 +57,9 @@ fn boxes_engine() -> rut_wasmtime::Engine {
     );
     let program = program.root("app_boxes").build();
     let compiled = common::compile_clean(program);
+    let cache = common::test_module_cache();
     common::build_engine(
+        &cache,
         compiled,
         rut_testkit::fixture_policy("boxes"),
         1_000_000,
@@ -175,7 +177,9 @@ offer function churn(n: i64) -> nil {
         .root("churn")
         .build();
     let compiled = common::compile_clean(program);
+    let cache = common::test_module_cache();
     let mut engine = common::build_engine(
+        &cache,
         compiled,
         rut_host::ProviderPolicy::new(),
         100_000_000,

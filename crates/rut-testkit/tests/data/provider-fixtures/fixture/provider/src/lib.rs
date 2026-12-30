@@ -1,5 +1,5 @@
 //! Standalone fixture provider for the Phase 1 rut-provider/rut-host/engine
-//! tests. Built by `rut provider build` (the fixture provider lane).
+//! tests. Built by `scripts/build-fixture-providers.sh` (the fixture provider lane).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicBool, Ordering};

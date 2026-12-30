@@ -474,6 +474,16 @@ offer function dec_map_str(s: str) -> str {
     return f"OK:len={m.len()}";
 }
 
+offer function dec_map_str_get(s: str) -> str {
+    let (v, e) = decode_json<map<str, i64>>(s);
+    if (e != nil) {
+        return dec_err(e);
+    }
+    let m: map<str, i64> = v!;
+    let val: i64 = m.get("a")!;
+    return f"OK:len={m.len()}:v={val}";
+}
+
 offer function dec_map_i64(s: str) -> str {
     let (v, e) = decode_json<map<i64, i64>>(s);
     if (e != nil) {
@@ -545,6 +555,24 @@ offer function set_rt() -> str {
         return "RT";
     }
     return "DRIFT";
+}
+
+// decode a set document and report length plus membership of two keys
+offer function dec_set_doc(s: str, ka: str, kb: str) -> str {
+    let (v, e) = decode_json<map<str, nil>>(s);
+    if (e != nil) {
+        return dec_err(e);
+    }
+    let m: map<str, nil> = v!;
+    let a = "false";
+    if (m.has(ka)) {
+        a = "true";
+    }
+    let b = "false";
+    if (m.has(kb)) {
+        b = "true";
+    }
+    return f"OK:len={m.len()}:{ka}={a}:{kb}={b}";
 }
 
 // ---- the boundary pins: shapes with no JSON spelling ----

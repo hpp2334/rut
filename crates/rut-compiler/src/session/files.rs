@@ -11,7 +11,7 @@
 //! load order, named by their module names. Cold — read doors only: no
 //! edit lane.
 
-use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::diag::{Diag, DIAG_SUMMARY};
 use rut_ast::lexer::span::Span;
 use rut_ast::{Ast, Doc, ItemRef};
 use rut_ir::Interner;
@@ -118,12 +118,13 @@ impl PkgFiles {
     /// the order is the doc's own.
     pub(crate) fn errors(&self) -> impl Iterator<Item = Diag> + '_ {
         self.rows.iter().flat_map(|r| {
-            r.doc
-                .ast()
-                .errors()
-                .iter()
-                .cloned()
-                .map(|d| d.in_file(r.name.clone()))
+            r.doc.ast().errors().iter().cloned().map(|d| {
+                if d.msg == DIAG_SUMMARY {
+                    d
+                } else {
+                    d.in_file(r.name.clone())
+                }
+            })
         })
     }
 

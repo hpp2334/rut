@@ -63,10 +63,10 @@ fn failed_outcome(msg: &str) -> ProviderOutcome {
     let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
     let (n, _) = encode_trap_packet(
         TrapKind::ProviderProtocol.as_u32(),
-        0,
-        0,
+        None,
         msg.as_bytes(),
         &[],
+        false,
         &mut buf,
     )
     .unwrap_or((0, false));

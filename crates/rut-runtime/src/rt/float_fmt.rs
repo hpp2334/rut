@@ -3,8 +3,9 @@
 //! Display slots, so the Dragon shortest-digit walk runs on a small local
 //! bignum here.
 
-use alloc::string::String;
 use core::cmp::Ordering;
+
+use super::support::RString;
 
 const BIG_LIMBS: usize = 40;
 const POW5_13: u32 = 1_220_703_125;
@@ -291,7 +292,32 @@ fn shortest_digits(
     (digits, len, k)
 }
 
-fn render_decimal(out: &mut String, neg: bool, digits: &[u8], len: usize, k: i16) {
+fn render_decimal(out: &mut RString, neg: bool, digits: &[u8], len: usize, k: i16) {
+    let e = k as i32 - 1;
+    if !(-6..=20).contains(&e) {
+        if neg {
+            out.push('-');
+        }
+        out.push(digits[0] as char);
+        let mut end = len;
+        while end > 1 && digits[end - 1] == b'0' {
+            end -= 1;
+        }
+        if end > 1 {
+            out.push('.');
+            for &d in &digits[1..end] {
+                out.push(d as char);
+            }
+        }
+        out.push('e');
+        if e < 0 {
+            out.push('-');
+            super::cells::push_u64(out, (-e) as u64);
+        } else {
+            super::cells::push_u64(out, e as u64);
+        }
+        return;
+    }
     if neg {
         out.push('-');
     }
@@ -324,7 +350,7 @@ fn render_decimal(out: &mut String, neg: bool, digits: &[u8], len: usize, k: i16
     }
 }
 
-pub(crate) fn format_f64(out: &mut String, f: f64) {
+pub(crate) fn format_f64(out: &mut RString, f: f64) {
     let bits = f.to_bits();
     let neg = bits >> 63 != 0;
     let exp_bits = ((bits >> 52) & 0x7ff) as i32;
@@ -360,7 +386,7 @@ pub(crate) fn format_f64(out: &mut String, f: f64) {
     render_decimal(out, neg, &digits, len, k);
 }
 
-pub(crate) fn format_f32(out: &mut String, f: f32) {
+pub(crate) fn format_f32(out: &mut RString, f: f32) {
     let bits = f.to_bits();
     let neg = bits >> 31 != 0;
     let exp_bits = ((bits >> 23) & 0xff) as i32;

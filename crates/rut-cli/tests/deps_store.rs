@@ -125,7 +125,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     let err = format!(
         "dep `util` — sha256 pin mismatch for {url}: rut.lock pins {pin}, the fetched bytes hash to deadbeef"
     );
-    evict_poisoned(&project, &err);
+    evict_poisoned(&project, &err).expect("evict on readable lock");
     assert!(!store_dep_dir("util", &pin).exists(), "evicted");
     {
         let mut fs = rut_native::Disk::new();
@@ -239,7 +239,10 @@ fn eviction_removes_only_the_poisoned_url() {
     );
 
     // a non-pin error evicts nothing
-    evict_poisoned(&project, "some unrelated failure");
+    assert_eq!(
+        evict_poisoned(&project, "some unrelated failure").unwrap(),
+        None
+    );
     assert!(store_dep_dir("util", &pin).is_dir());
 
     // the pin error's phrase (the mount door's exact law) names the
@@ -249,10 +252,36 @@ fn eviction_removes_only_the_poisoned_url() {
     let err = format!(
         "dep `util` — sha256 pin mismatch for {url}: rut.lock pins {pin}, the fetched bytes hash to deadbeef"
     );
-    assert_eq!(evict_poisoned(&project, &err).as_deref(), Some(url));
+    assert_eq!(
+        evict_poisoned(&project, &err).unwrap().as_deref(),
+        Some(url)
+    );
     assert!(
         !store_dep_dir("util", &pin).exists(),
         "the poisoned dir is gone"
     );
     assert!(store_dep_dir("gen", &other).is_dir(), "the neighbor stays");
+}
+
+#[test]
+fn eviction_reports_an_unreadable_or_malformed_lock_loudly() {
+    let _home = Home::new("evict-bad-lock");
+    let project = locked_project("evict-bad-lock-project", &[]);
+    let lock = project.join("rut.lock");
+    std::fs::write(&lock, "{ not a lock").unwrap();
+    let err =
+        evict_poisoned(&project, "some unrelated failure").expect_err("a malformed lock is loud");
+    assert!(err.contains("rut.lock"), "{err}");
+    assert!(err.contains("format") || err.contains("expected"), "{err}");
+
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let err =
+        evict_poisoned(&project, "some unrelated failure").expect_err("a directory lock is loud");
+    assert!(err.contains("rut.lock"), "{err}");
+    assert!(
+        err.contains("cannot read") || err.contains("Is a directory"),
+        "{err}"
+    );
+    std::fs::remove_dir(&lock).unwrap();
 }

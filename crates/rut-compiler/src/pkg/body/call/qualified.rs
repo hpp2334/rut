@@ -165,17 +165,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // import that binds it
             let msg = match self.compile.scope.decl_home(name) {
                 Some(home) => {
-                    let home_key = self.compile.scope.modules().name(home);
-                    let spec = if home_key.is_empty() {
-                        "@".to_string()
-                    } else {
-                        format!("@/{home_key}")
-                    };
+                    let fix = self.compile.scope.import_fix(from, home, member_name);
                     format!(
-                        "`{}` is not declared in `{m_key}` — it lives in `{}` — import it: `import {{ {} }} from \"{spec}\"`",
+                        "`{}` is not declared in `{m_key}` — it lives in `{}` — {fix}",
                         self.spelling(member_name),
                         self.compile.scope.modules().module_path(home),
-                        self.spelling(member_name),
                     )
                 }
                 None => format!(
@@ -395,6 +389,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .build
                     .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
                 return Some(Err(()));
+            }
+            if ef.host_key.is_some() {
+                return Some(self.compile_foreign_call(
+                    name,
+                    &ef,
+                    generics.to_vec(),
+                    args.to_vec(),
+                    expected,
+                    sp,
+                ));
             }
             if !generics.is_empty() {
                 self.compile.build.err(

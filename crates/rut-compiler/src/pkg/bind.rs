@@ -570,8 +570,13 @@ impl Compile<'_> {
                         continue;
                     };
                     match &entry.kind {
-                        DeclSpec::Function { generics, .. } => {
-                            if generics.is_empty() {
+                        DeclSpec::Function {
+                            generics, linkage, ..
+                        } => {
+                            // Linkage beats genericity: a host row is a
+                            // single-body leaf row (empty type_args), never
+                            // a generic template row.
+                            if *linkage == Linkage::Host || generics.is_empty() {
                                 tree.fns.insert(
                                     row.name.id,
                                     self.make_fn(FnTarget {
@@ -649,22 +654,12 @@ impl Compile<'_> {
         self.scope
             .record_decl_owner(target_name, entry.key.pkg.clone());
         match &entry.kind {
-            DeclSpec::Function { .. } => {
-                let generics_empty = matches!(&entry.kind, DeclSpec::Function { generics, .. } if generics.is_empty());
-                if !generics_empty {
-                    let gf = self.make_generic_fn(FnTarget { entry, name: &name })?;
-                    self.scope.record_foreign_generic_fn(
-                        site,
-                        gf.name,
-                        gf.owner,
-                        gf.decl_module,
-                        gf.params,
-                        gf.args,
-                        gf.ret,
-                        gf.is_intrinsic,
-                        gf.decl,
-                    );
-                } else {
+            DeclSpec::Function {
+                generics, linkage, ..
+            } => {
+                // Linkage beats genericity: host rows (generic or not) bind
+                // as single-body leaf rows carrying their host key.
+                if *linkage == Linkage::Host || generics.is_empty() {
                     let f = self.make_fn(FnTarget { entry, name: &name })?;
                     self.scope.record_foreign_fn(
                         site,
@@ -676,6 +671,19 @@ impl Compile<'_> {
                         f.type_params,
                         f.is_intrinsic,
                         f.decl,
+                    );
+                } else {
+                    let gf = self.make_generic_fn(FnTarget { entry, name: &name })?;
+                    self.scope.record_foreign_generic_fn(
+                        site,
+                        gf.name,
+                        gf.owner,
+                        gf.decl_module,
+                        gf.params,
+                        gf.args,
+                        gf.ret,
+                        gf.is_intrinsic,
+                        gf.decl,
                     );
                 }
             }
@@ -845,6 +853,7 @@ impl Compile<'_> {
                 ret,
                 generics: mgen,
                 marker,
+                vis,
                 ..
             } = &m.kind
             else {
@@ -879,6 +888,7 @@ impl Compile<'_> {
                 } else {
                     0
                 },
+                vis: *vis,
             });
             keys.push(Some(mkey.clone()));
         }
@@ -914,6 +924,12 @@ impl Compile<'_> {
         else {
             return Err(());
         };
+        // Host rows are single-body leaf rows: binding routes them through
+        // `make_fn` (the host-key/type_params lane), never this template lane.
+        debug_assert!(
+            *linkage != Linkage::Host,
+            "host rows bind through make_fn, never make_generic_fn"
+        );
         let mut args = Vec::new();
         for p in params {
             args.push(self.place_dep_key(p)?);

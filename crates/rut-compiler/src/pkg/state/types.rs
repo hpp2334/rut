@@ -9,6 +9,7 @@ use crate::pkg::scope::PkgScope;
 use crate::pkg::state::TypeComposing;
 use crate::pkg::Compile;
 use rut_abi::shape::Shape;
+use rut_ast::lexer::MAX_DEPTH;
 
 /// A signature-resolution memo key: the annotation node FILED under its
 /// module file (two files can mint the same arena index), its
@@ -455,35 +456,68 @@ impl Types {
         m: ModuleId,
         node: TyRef,
         env: &[(rut_ir::Name, TypeId)],
-    ) -> bool {
+        depth: u32,
+    ) -> Option<bool> {
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let depth = depth + 1;
         match node {
-            TyRef::Path(h) => h.get(scope.ast(m)).segs.iter().any(|seg| {
-                env.iter().any(|(g, _)| g.id == seg.name.ident)
-                    || seg
-                        .generics
-                        .iter()
-                        .any(|g| self.mentions_any(scope, m, *g, env))
-            }),
-            TyRef::Self_(_) | TyRef::Error(_) => false,
+            TyRef::Path(h) => {
+                let segs = &h.get(scope.ast(m)).segs;
+                for seg in segs {
+                    if env.iter().any(|(g, _)| g.id == seg.name.ident) {
+                        return Some(true);
+                    }
+                    for g in &seg.generics {
+                        match self.mentions_any(scope, m, *g, env, depth) {
+                            Some(true) => return Some(true),
+                            Some(false) => {}
+                            None => return None,
+                        }
+                    }
+                }
+                Some(false)
+            }
+            TyRef::Self_(_) | TyRef::Error(_) => Some(false),
             TyRef::Fn(h) => {
                 let n = h.get(scope.ast(m));
-                n.params
-                    .iter()
-                    .any(|p| self.mentions_any(scope, m, *p, env))
-                    || n.ret.is_some_and(|r| self.mentions_any(scope, m, r, env))
+                for p in &n.params {
+                    match self.mentions_any(scope, m, *p, env, depth) {
+                        Some(true) => return Some(true),
+                        Some(false) => {}
+                        None => return None,
+                    }
+                }
+                match n.ret {
+                    Some(r) => self.mentions_any(scope, m, r, env, depth),
+                    None => Some(false),
+                }
             }
-            TyRef::Opt(h) => self.mentions_any(scope, m, h.get(scope.ast(m)).inner, env),
-            TyRef::Array(h) => self.mentions_any(scope, m, h.get(scope.ast(m)).elem, env),
-            TyRef::Tuple(h) => h
-                .get(scope.ast(m))
-                .elems
-                .iter()
-                .any(|e| self.mentions_any(scope, m, *e, env)),
-            TyRef::Union(h) => h
-                .get(scope.ast(m))
-                .elems
-                .iter()
-                .any(|e| self.mentions_any(scope, m, *e, env)),
+            TyRef::Opt(h) => self.mentions_any(scope, m, h.get(scope.ast(m)).inner, env, depth),
+            TyRef::Array(h) => self.mentions_any(scope, m, h.get(scope.ast(m)).elem, env, depth),
+            TyRef::Tuple(h) => {
+                let elems = &h.get(scope.ast(m)).elems;
+                for e in elems {
+                    match self.mentions_any(scope, m, *e, env, depth) {
+                        Some(true) => return Some(true),
+                        Some(false) => {}
+                        None => return None,
+                    }
+                }
+                Some(false)
+            }
+            TyRef::Union(h) => {
+                let elems = &h.get(scope.ast(m)).elems;
+                for e in elems {
+                    match self.mentions_any(scope, m, *e, env, depth) {
+                        Some(true) => return Some(true),
+                        Some(false) => {}
+                        None => return None,
+                    }
+                }
+                Some(false)
+            }
         }
     }
 
@@ -714,6 +748,20 @@ impl Types {
 }
 
 impl Compile<'_> {
+    /// Report the shared nesting cap at most once per package compile,
+    /// with the parser/lexer's exact `nesting too deep` text.
+    pub(crate) fn report_nesting_too_deep(&mut self, at: ModuleFileSpan) {
+        if self
+            .build
+            .diags()
+            .iter()
+            .any(|d| d.diag.msg == "nesting too deep")
+        {
+            return;
+        }
+        self.build.err(at, "nesting too deep");
+    }
+
     /// Does the name `Future` name the engine's own future here?
     fn engine_future(&self, m: ModuleId, name: IdentId) -> bool {
         let intrinsic_generic = |d: &crate::keyed::DeclEntry| {
@@ -731,11 +779,14 @@ impl Compile<'_> {
                 .build
                 .data_in(&self.scope, m, name)
                 .is_some_and(intrinsic_generic)
-            || self
-                .scope
-                .own_import_target(m, name)
-                .and_then(|target| self.build.data_in(&self.scope, target, name))
-                .is_some_and(intrinsic_generic)
+            || matches!(
+                self.scope.own_binding(m, name),
+                Some(crate::pkg::scope::OwnBinding::Decl { module, node })
+                    if self
+                        .build
+                        .decl_at(module, node)
+                        .is_some_and(intrinsic_generic)
+            )
     }
 
     /// Is `ty` an intrinsic (engine-minted) type? A local decl answers
@@ -832,10 +883,22 @@ impl Compile<'_> {
         self.scope.finish_alias(name);
     }
 
+    /// One type declaration's entry in module `m` by its declared spelling —
+    /// the same priority the qualified-leaf resolver always used.
+    fn leaf_entry_in(&self, m: ModuleId, name: IdentId) -> Option<crate::keyed::DeclEntry> {
+        self.build
+            .enum_in(&self.scope, m, name)
+            .cloned()
+            .or_else(|| self.build.data_in(&self.scope, m, name).cloned())
+            .or_else(|| self.build.iface_in(&self.scope, m, name).cloned())
+            .or_else(|| self.build.alias_in(&self.scope, m, name).cloned())
+    }
+
     /// The leaf of a qualified type path: a decl of module `m` (the
     /// path the segments walked), visible from `from` under the
     /// crossing predicate. Resolves exactly like the same decl would
     /// bare in its own module — generics and aliases included.
+    #[allow(clippy::too_many_arguments)] // the resolver's depth/report plumbing rides beside its context
     fn resolve_qualified_leaf_ty(
         &mut self,
         from: ModuleId,
@@ -843,34 +906,23 @@ impl Compile<'_> {
         leaf: &PathSeg,
         sp: ModuleFileSpan,
         env: &[(rut_ir::Name, TypeId)],
+        depth: u32,
+        deep: &mut bool,
     ) -> TypeId {
         let name = leaf.name.ident;
         let name_sp = leaf.name;
-        let generics = &leaf.generics;
         let m_key = self.scope.modules().name(m);
         // the decl must live in `m` — else the leaf-not-found error
         // naming the namespace (and where the name does live, with the
         // import that binds it, if anywhere)
-        let e_entry = self.build.enum_in(&self.scope, m, name).cloned();
-        let d_entry = self.build.data_in(&self.scope, m, name).cloned();
-        let i_entry = self.build.iface_in(&self.scope, m, name).cloned();
-        let a_entry = self.build.alias_in(&self.scope, m, name).cloned();
-        let found =
-            e_entry.is_some() || d_entry.is_some() || i_entry.is_some() || a_entry.is_some();
-        if !found {
+        let Some(entry) = self.leaf_entry_in(m, name) else {
             let msg = match self.scope.type_home(name) {
                 Some(home) => {
-                    let home_key = self.scope.modules().name(home);
-                    let spec = if home_key.is_empty() {
-                        "@".to_string()
-                    } else {
-                        format!("@/{home_key}")
-                    };
+                    let fix = self.scope.import_fix(from, home, name_sp);
                     format!(
-                        "`{}` is not declared in `{m_key}` — it lives in `{}` — import it: `import {{ {} }} from \"{spec}\"`",
+                        "`{}` is not declared in `{m_key}` — it lives in `{}` — {fix}",
                         self.scope.spelling(from, name_sp),
                         self.scope.modules().module_path(home),
-                        self.scope.spelling(from, name_sp)
                     )
                 }
                 None => format!(
@@ -880,152 +932,140 @@ impl Compile<'_> {
             };
             self.build.err(sp, msg);
             return TY_ERR;
-        }
+        };
+        self.resolve_leaf_entry_ty(from, entry, leaf, sp, env, depth, deep)
+    }
+
+    /// Resolve a type declaration's entry (the typed target — qualified leaf
+    /// or own-import binding) from `from` under the crossing predicate.
+    /// Diagnostics render the call-site spelling (`leaf.name`); identity uses
+    /// the declaration's own name id.
+    #[allow(clippy::too_many_arguments)] // the resolver's depth/report plumbing rides beside its context
+    fn resolve_leaf_entry_ty(
+        &mut self,
+        from: ModuleId,
+        entry: crate::keyed::DeclEntry,
+        leaf: &PathSeg,
+        sp: ModuleFileSpan,
+        env: &[(rut_ir::Name, TypeId)],
+        depth: u32,
+        deep: &mut bool,
+    ) -> TypeId {
+        let generics = &leaf.generics;
+        let name_sp = leaf.name;
+        let shown = self.scope.spelling(from, name_sp).to_string();
+        let m_key = self.scope.modules().name(entry.key.module);
         // the crossing predicate: the decl's tier vs the caller
-        let vis = e_entry
-            .as_ref()
-            .or(d_entry.as_ref())
-            .or(i_entry.as_ref())
-            .or(a_entry.as_ref())
-            .map(|e| e.vis)
-            .unwrap_or(Vis::Self_);
-        let home = m;
-        if !self.scope.vis_crosses(from, home, vis) {
-            let n = self.scope.spelling(from, name_sp);
-            let hint = self.scope.vis_hint(n, from, home, vis);
-            self.build.err(sp, format!("`{m_key}::{n}` — {hint}"));
+        if !self.scope.vis_crosses(from, entry.key.module, entry.vis) {
+            let hint = self
+                .scope
+                .vis_hint(&shown, from, entry.key.module, entry.vis);
+            self.build.err(sp, format!("`{m_key}::{shown}` — {hint}"));
             return TY_ERR;
         }
         // resolve per kind — the same arms the bare ladder runs
-        if let Some(e) = e_entry {
-            if !generics.is_empty() {
-                self.build.err(
-                    sp,
-                    format!(
-                        "enum `{}` takes no type arguments",
-                        self.scope.spelling(from, name_sp)
-                    ),
-                );
-            }
-            return self.types.decl_ty(&e);
-        }
-        if let Some(d) = d_entry {
-            let DeclSpec::Struct { generics: sgen, .. } = &d.kind else {
-                return TY_ERR;
-            };
-            if sgen.is_empty() {
+        match &entry.kind {
+            DeclSpec::Enum { .. } => {
                 if !generics.is_empty() {
-                    self.build.err(
-                        sp,
-                        format!(
-                            "`{}` takes no type arguments",
-                            self.scope.spelling(from, name_sp)
-                        ),
-                    );
+                    self.build
+                        .err(sp, format!("enum `{shown}` takes no type arguments"));
                 }
-                return self.types.decl_ty(&d);
+                self.types.decl_ty(&entry)
             }
-            if generics.len() != sgen.len() {
-                self.build.err(
-                    sp,
-                    format!(
-                        "`{}` takes {} type argument(s), {} given",
-                        self.scope.spelling(from, name_sp),
-                        sgen.len(),
-                        generics.len()
-                    ),
-                );
-                return TY_ERR;
-            }
-            let args: Vec<TypeId> = generics
-                .iter()
-                .map(|g| self.resolve_sig_ty_deep(from, *g, env, None))
-                .collect();
-            return self.instantiate(name, args, sp);
-        }
-        if let Some(tentry) = i_entry {
-            let DeclSpec::Interface {
-                generics: igeners, ..
-            } = &tentry.kind
-            else {
-                return TY_ERR;
-            };
-            let tid = self.types.decl_iface_id(&tentry);
-            if generics.is_empty() {
-                if tid == u32::MAX {
+            DeclSpec::Struct { generics: sgen, .. } => {
+                if sgen.is_empty() {
+                    if !generics.is_empty() {
+                        self.build
+                            .err(sp, format!("`{shown}` takes no type arguments"));
+                    }
+                    return self.types.decl_ty(&entry);
+                }
+                if generics.len() != sgen.len() {
                     self.build.err(
                         sp,
                         format!(
-                            "generic interface `{}` needs type arguments (e.g. `{}<i32>`)",
-                            self.scope.spelling(from, name_sp),
-                            self.scope.spelling(from, name_sp)
+                            "`{shown}` takes {} type argument(s), {} given",
+                            sgen.len(),
+                            generics.len()
                         ),
                     );
                     return TY_ERR;
                 }
-                return TypeComposing::iface_obj(tid).intern(&mut self.types, &mut self.names);
-            }
-            if generics.len() != igeners.len() {
-                self.build.err(
-                    sp,
-                    format!(
-                        "`{}` takes {} type argument(s), {} given",
-                        self.scope.spelling(from, name_sp),
-                        igeners.len(),
-                        generics.len()
-                    ),
-                );
-                return TY_ERR;
-            }
-            let args: Vec<TypeId> = generics
-                .iter()
-                .map(|g| self.resolve_sig_ty_deep(from, *g, env, None))
-                .collect();
-            let id = self.mk_iface_inst(&tentry.name, args);
-            return TypeComposing::iface_obj(id).intern(&mut self.types, &mut self.names);
-        }
-        if a_entry.is_some() {
-            self.validate_alias(name);
-            if !generics.is_empty() {
-                self.build.err(
-                    sp,
-                    format!(
-                        "alias `{}` takes no type arguments — aliases are non-generic",
-                        self.scope.spelling(from, name_sp)
-                    ),
-                );
-            }
-            let target = self
-                .build
-                .alias_in(&self.scope, m, name)
-                .map(|a| a.kind.clone());
-            return match target {
-                Some(DeclSpec::Alias {
-                    target: crate::keyed::AliasTarget::Type(k),
-                }) => self.types.lookup_key(&k).unwrap_or_else(|| {
-                    self.build.err(
-                        sp,
-                        format!(
-                            "alias `{}` did not resolve to a placed type",
-                            self.scope.spelling(from, name_sp)
-                        ),
-                    );
-                    TY_ERR
-                }),
-                Some(DeclSpec::Alias { .. }) => {
-                    self.build.err(
-                        sp,
-                        format!(
-                            "`{}` is a union alias — unions are bound-only, legal only in `requires` bounds",
-                            self.scope.spelling(from, name_sp)
-                        ),
-                    );
-                    TY_ERR
+                let args = self.resolve_type_args(from, generics, env, depth, deep);
+                if *deep {
+                    return TY_ERR;
                 }
-                _ => TY_ERR,
-            };
+                self.instantiate(entry.name.id, args, sp)
+            }
+            DeclSpec::Interface {
+                generics: igeners, ..
+            } => {
+                let tid = self.types.decl_iface_id(&entry);
+                if generics.is_empty() {
+                    if tid == u32::MAX {
+                        self.build.err(
+                            sp,
+                            format!(
+                                "generic interface `{shown}` needs type arguments (e.g. `{shown}<i32>`)"
+                            ),
+                        );
+                        return TY_ERR;
+                    }
+                    return TypeComposing::iface_obj(tid).intern(&mut self.types, &mut self.names);
+                }
+                if generics.len() != igeners.len() {
+                    self.build.err(
+                        sp,
+                        format!(
+                            "`{shown}` takes {} type argument(s), {} given",
+                            igeners.len(),
+                            generics.len()
+                        ),
+                    );
+                    return TY_ERR;
+                }
+                let args = self.resolve_type_args(from, generics, env, depth, deep);
+                if *deep {
+                    return TY_ERR;
+                }
+                let id = self.mk_iface_inst(&entry.name, args);
+                TypeComposing::iface_obj(id).intern(&mut self.types, &mut self.names)
+            }
+            DeclSpec::Alias { .. } => {
+                self.validate_alias(entry.name.id);
+                if !generics.is_empty() {
+                    self.build.err(
+                        sp,
+                        format!(
+                            "alias `{shown}` takes no type arguments — aliases are non-generic"
+                        ),
+                    );
+                }
+                let target = self.build.decl(&entry.key).map(|a| a.kind.clone());
+                match target {
+                    Some(DeclSpec::Alias {
+                        target: crate::keyed::AliasTarget::Type(k),
+                    }) => self.types.lookup_key(&k).unwrap_or_else(|| {
+                        self.build.err(
+                            sp,
+                            format!("alias `{shown}` did not resolve to a placed type"),
+                        );
+                        TY_ERR
+                    }),
+                    Some(DeclSpec::Alias { .. }) => {
+                        self.build.err(
+                            sp,
+                            format!(
+                                "`{shown}` is a union alias — unions are bound-only, legal only in `requires` bounds"
+                            ),
+                        );
+                        TY_ERR
+                    }
+                    _ => TY_ERR,
+                }
+            }
+            _ => TY_ERR,
         }
-        unreachable!("leaf found above but no arm took it")
     }
 
     /// A multi-seg type path (`layout::Column`): the namespace walk
@@ -1042,6 +1082,8 @@ impl Compile<'_> {
         segs: &[PathSeg],
         sp: ModuleFileSpan,
         env: &[(rut_ir::Name, TypeId)],
+        depth: u32,
+        deep: &mut bool,
     ) -> TypeId {
         let head_sp = segs[0].name;
         if segs[..segs.len() - 1]
@@ -1056,7 +1098,9 @@ impl Compile<'_> {
             let leaf = segs.last().expect("path has segments");
             let interior = &segs[1..segs.len() - 1];
             match self.scope.walk_ns_path(m, head_mod, interior) {
-                Ok(walked) => return self.resolve_qualified_leaf_ty(m, walked, leaf, sp, env),
+                Ok(walked) => {
+                    return self.resolve_qualified_leaf_ty(m, walked, leaf, sp, env, depth, deep)
+                }
                 Err((bad, walked)) => {
                     let at = if walked == ModuleId(0) {
                         self.scope.spelling(m, head_sp).to_string()
@@ -1162,11 +1206,10 @@ impl Compile<'_> {
                     );
                     return TY_ERR;
                 }
-                let args: Vec<TypeId> = leaf
-                    .generics
-                    .iter()
-                    .map(|gt| self.resolve_sig_ty_deep(m, *gt, env, None))
-                    .collect();
+                let args = self.resolve_type_args(m, &leaf.generics, env, depth, deep);
+                if *deep {
+                    return TY_ERR;
+                }
                 return self.instantiate_foreign_template(&g, leaf.name.ident, args, sp);
             }
             self.build.err(sp, format!("unknown type `{path}`"));
@@ -1189,7 +1232,14 @@ impl Compile<'_> {
     /// half's plain arm): primitives, builtins, user types (including
     /// generic structs), interface objects, fn types; naming-position
     /// resolution.
-    fn resolve_leaf(&mut self, m: ModuleId, node: TyRef, env: &[(rut_ir::Name, TypeId)]) -> TypeId {
+    fn resolve_leaf(
+        &mut self,
+        m: ModuleId,
+        node: TyRef,
+        env: &[(rut_ir::Name, TypeId)],
+        depth: u32,
+        deep: &mut bool,
+    ) -> TypeId {
         let sp = self.scope.at_any(m, node.any());
         match node {
             TyRef::Fn(h) => {
@@ -1199,30 +1249,50 @@ impl Compile<'_> {
                 };
                 let mut ptys = Vec::new();
                 for p in params {
-                    ptys.push(self.resolve_sig_ty_deep(m, p, env, None));
+                    ptys.push(self.resolve_sig_ty_deep_at(m, p, env, None, depth, deep));
+                    if *deep {
+                        return TY_ERR;
+                    }
                 }
                 // an omitted return is STRUCTURE (`None`) — the nil row,
                 // exactly what the parse's synthesized path spelled
                 let rty = match ret {
-                    Some(r) => self.resolve_sig_ty_deep(m, r, env, None),
+                    Some(r) => {
+                        let t = self.resolve_sig_ty_deep_at(m, r, env, None, depth, deep);
+                        if *deep {
+                            return TY_ERR;
+                        }
+                        t
+                    }
                     None => TY_NIL,
                 };
                 TypeComposing::fn_(ptys, rty).intern(&mut self.types, &mut self.names)
             }
             TyRef::Opt(h) => {
-                let elem = self.resolve_sig_ty_deep(m, h.get(self.scope.ast(m)).inner, env, None);
+                let inner = h.get(self.scope.ast(m)).inner;
+                let elem = self.resolve_sig_ty_deep_at(m, inner, env, None, depth, deep);
+                if *deep {
+                    return TY_ERR;
+                }
                 TypeComposing::opt(elem).intern(&mut self.types, &mut self.names)
             }
             TyRef::Array(h) => {
                 // `[T]` — the array type: grammar-spelled,
                 // resolved directly, no export row behind it
-                let elem = self.resolve_sig_ty_deep(m, h.get(self.scope.ast(m)).elem, env, None);
+                let elem_node = h.get(self.scope.ast(m)).elem;
+                let elem = self.resolve_sig_ty_deep_at(m, elem_node, env, None, depth, deep);
+                if *deep {
+                    return TY_ERR;
+                }
                 TypeComposing::array(elem).intern(&mut self.types, &mut self.names)
             }
             TyRef::Tuple(h) => {
                 let mut etys = Vec::new();
                 for e in h.get(self.scope.ast(m)).elems.clone() {
-                    etys.push(self.resolve_sig_ty_deep(m, e, env, None));
+                    etys.push(self.resolve_sig_ty_deep_at(m, e, env, None, depth, deep));
+                    if *deep {
+                        return TY_ERR;
+                    }
                 }
                 TypeComposing::tuple(etys).intern(&mut self.types, &mut self.names)
             }
@@ -1254,7 +1324,7 @@ impl Compile<'_> {
             TyRef::Path(h) => {
                 let segs = h.get(self.scope.ast(m)).segs.clone();
                 if segs.len() > 1 {
-                    return self.resolve_qualified_ty(m, &segs, sp, env);
+                    return self.resolve_qualified_ty(m, &segs, sp, env, depth, deep);
                 }
                 let seg = &segs[0];
                 let name = seg.name.ident;
@@ -1270,8 +1340,14 @@ impl Compile<'_> {
                 if name == sym::MAP {
                     return match seg.generics.as_slice() {
                         [k, v] => {
-                            let key = self.resolve_sig_ty_deep(m, *k, env, None);
-                            let val = self.resolve_sig_ty_deep(m, *v, env, None);
+                            let key = self.resolve_sig_ty_deep_at(m, *k, env, None, depth, deep);
+                            if *deep {
+                                return TY_ERR;
+                            }
+                            let val = self.resolve_sig_ty_deep_at(m, *v, env, None, depth, deep);
+                            if *deep {
+                                return TY_ERR;
+                            }
                             if !self.types.map_key_ok(key) {
                                 if self.types.map_key_instantiation.is_some() {
                                     // a template field resolving under
@@ -1324,7 +1400,11 @@ impl Compile<'_> {
                 // a boot row (a declared/imported type of the same name
                 // shadows it, RFC 0005)
                 if name == sym::OPAQUE
-                    && self.build.find_data(&self.scope, name).is_none()
+                    && self.build.data_in(&self.scope, m, name).is_none()
+                    && !matches!(
+                        self.scope.own_binding(m, name),
+                        Some(crate::pkg::scope::OwnBinding::Decl { .. })
+                    )
                     && self.scope.find_foreign_type(m, name).is_none()
                 {
                     if !seg.generics.is_empty() {
@@ -1346,7 +1426,10 @@ impl Compile<'_> {
                 if name == sym::FUTURE && self.engine_future(m, name) {
                     return match seg.generics.as_slice() {
                         [g] => {
-                            let elem = self.resolve_sig_ty_deep(m, *g, env, None);
+                            let elem = self.resolve_sig_ty_deep_at(m, *g, env, None, depth, deep);
+                            if *deep {
+                                return TY_ERR;
+                            }
                             TypeComposing::future(elem).intern(&mut self.types, &mut self.names)
                         }
                         _ => {
@@ -1405,23 +1488,36 @@ impl Compile<'_> {
                             );
                             return TY_ERR;
                         }
-                        let args: Vec<TypeId> = seg
-                            .generics
-                            .iter()
-                            .map(|g| self.resolve_sig_ty_deep(m, *g, env, None))
-                            .collect();
+                        let args = self.resolve_type_args(m, &seg.generics, env, depth, deep);
+                        if *deep {
+                            return TY_ERR;
+                        }
                         return self.instantiate(name, args, sp);
                     }
                     // an own-package import binding (the intra-package
-                    // import): the name resolves through the TARGET
-                    // module's decls — the same rungs the qualified leaf
-                    // rides (generics and the crossing predicate included)
-                    if let Some(target) = self.scope.own_import_target(m, name) {
-                        let leaf = PathSeg {
-                            name: seg.name,
-                            generics: seg.generics.clone(),
-                        };
-                        return self.resolve_qualified_leaf_ty(m, target, &leaf, sp, env);
+                    // import): the typed target resolves through its
+                    // declaration node — generics, aliases and the crossing
+                    // predicate included; diagnostics keep the call-site
+                    // spelling.
+                    if let Some(crate::pkg::scope::OwnBinding::Decl { module, node }) =
+                        self.scope.own_binding(m, name)
+                    {
+                        if let Some(entry) = self.build.decl_at(module, node).cloned() {
+                            if matches!(
+                                &entry.kind,
+                                DeclSpec::Struct { .. }
+                                    | DeclSpec::Enum { .. }
+                                    | DeclSpec::Interface { .. }
+                                    | DeclSpec::Alias { .. }
+                            ) {
+                                let leaf = PathSeg {
+                                    name: seg.name,
+                                    generics: seg.generics.clone(),
+                                };
+                                return self
+                                    .resolve_leaf_entry_ty(m, entry, &leaf, sp, env, depth, deep);
+                            }
+                        }
                     }
                     // the removed engine-contract names (v20): a spelled
                     // `Disposal` in type position names its marker; a
@@ -1469,11 +1565,10 @@ impl Compile<'_> {
                             );
                             return TY_ERR;
                         }
-                        let args: Vec<TypeId> = seg
-                            .generics
-                            .iter()
-                            .map(|g| self.resolve_sig_ty_deep(m, *g, env, None))
-                            .collect();
+                        let args = self.resolve_type_args(m, &seg.generics, env, depth, deep);
+                        if *deep {
+                            return TY_ERR;
+                        }
                         // the trait's signatures re-resolve from ITS
                         // module's AST — the filed decl's own file
                         let id = self.mk_iface_inst(&tentry.name, args);
@@ -1520,11 +1615,10 @@ impl Compile<'_> {
                                 );
                                 return TY_ERR;
                             }
-                            let args: Vec<TypeId> = seg
-                                .generics
-                                .iter()
-                                .map(|g| self.resolve_sig_ty_deep(m, *g, env, None))
-                                .collect();
+                            let args = self.resolve_type_args(m, &seg.generics, env, depth, deep);
+                            if *deep {
+                                return TY_ERR;
+                            }
                             let id = self
                                 .mint_foreign_iface_inst(&self.scope.ir_name(m, seg.name), args);
                             return TypeComposing::iface_obj(id)
@@ -1556,11 +1650,10 @@ impl Compile<'_> {
                                 );
                                 return TY_ERR;
                             }
-                            let args: Vec<TypeId> = seg
-                                .generics
-                                .iter()
-                                .map(|g| self.resolve_sig_ty_deep(m, *g, env, None))
-                                .collect();
+                            let args = self.resolve_type_args(m, &seg.generics, env, depth, deep);
+                            if *deep {
+                                return TY_ERR;
+                            }
                             return self.instantiate(name, args, sp);
                         }
                     }
@@ -1656,6 +1749,49 @@ impl Compile<'_> {
         env: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> TypeId {
+        let mut deep = false;
+        self.resolve_sig_ty_deep_at(m, node, env, self_ty, 0, &mut deep)
+    }
+
+    fn resolve_type_args(
+        &mut self,
+        m: ModuleId,
+        generics: &[TyRef],
+        env: &[(rut_ir::Name, TypeId)],
+        depth: u32,
+        deep: &mut bool,
+    ) -> Vec<TypeId> {
+        let mut args = Vec::with_capacity(generics.len());
+        for g in generics {
+            args.push(self.resolve_sig_ty_deep_at(m, *g, env, None, depth, deep));
+            if *deep {
+                break;
+            }
+        }
+        args
+    }
+
+    /// The depth-counted signature resolver: every structural type node
+    /// counts one level against the shared `MAX_DEPTH`; past the cap it
+    /// reports one `nesting too deep` and answers `TY_ERR`.
+    fn resolve_sig_ty_deep_at(
+        &mut self,
+        m: ModuleId,
+        node: TyRef,
+        env: &[(rut_ir::Name, TypeId)],
+        self_ty: Option<TypeId>,
+        depth: u32,
+        deep: &mut bool,
+    ) -> TypeId {
+        if depth >= MAX_DEPTH {
+            if !*deep {
+                *deep = true;
+                let at = self.scope.at_any(m, node.any());
+                self.report_nesting_too_deep(at);
+            }
+            return TY_ERR;
+        }
+        let depth = depth + 1;
         let is_self = |segs: &[rut_ast::PathSeg]| {
             segs.len() == 1 && segs[0].generics.is_empty() && segs[0].name.ident == sym::SELF_TY
         };
@@ -1683,23 +1819,33 @@ impl Compile<'_> {
                         return TypeComposing::opt(elem).intern(&mut self.types, &mut self.names);
                     }
                 }
-                let elem = self.resolve_sig_ty_deep(m, inner, env, self_ty);
+                let elem = self.resolve_sig_ty_deep_at(m, inner, env, self_ty, depth, deep);
+                if *deep {
+                    return TY_ERR;
+                }
                 return TypeComposing::opt(elem).intern(&mut self.types, &mut self.names);
             }
             TyRef::Tuple(h) => {
                 let mut etys = Vec::new();
                 for e in h.get(self.scope.ast(m)).elems.clone() {
-                    etys.push(self.resolve_sig_ty_deep(m, e, env, self_ty));
+                    etys.push(self.resolve_sig_ty_deep_at(m, e, env, self_ty, depth, deep));
+                    if *deep {
+                        return TY_ERR;
+                    }
                 }
                 return TypeComposing::tuple(etys).intern(&mut self.types, &mut self.names);
             }
             TyRef::Array(h) => {
-                let et = self.resolve_sig_ty_deep(m, h.get(self.scope.ast(m)).elem, env, self_ty);
+                let elem = h.get(self.scope.ast(m)).elem;
+                let et = self.resolve_sig_ty_deep_at(m, elem, env, self_ty, depth, deep);
+                if *deep {
+                    return TY_ERR;
+                }
                 return TypeComposing::array(et).intern(&mut self.types, &mut self.names);
             }
             _ => {}
         }
-        self.resolve_leaf(m, node, env)
+        self.resolve_leaf(m, node, env, depth, deep)
     }
 
     /// A signature resolves once per fn: the same annotation node under
@@ -1722,13 +1868,17 @@ impl Compile<'_> {
     ) -> TypeId {
         // an annotation that names no env ident is ENV-INDEPENDENT: keyed
         // once, answered once — the partial-env read and the completed-env
-        // read are one question
-        let key_env: Vec<(rut_ir::Name, TypeId)> =
-            if self.types.mentions_any(&self.scope, m, node, env) {
-                env.to_vec()
-            } else {
-                Vec::new()
-            };
+        // read are one question. The mention walk is depth-bounded by the
+        // same shared cap as the resolver.
+        let mentions = match self.types.mentions_any(&self.scope, m, node, env, 0) {
+            Some(v) => v,
+            None => {
+                let at = self.scope.at_any(m, node.any());
+                self.report_nesting_too_deep(at);
+                return TY_ERR;
+            }
+        };
+        let key_env: Vec<(rut_ir::Name, TypeId)> = if mentions { env.to_vec() } else { Vec::new() };
         // the memo key files the annotation node under the package and
         // module it resolves in — the key names the declaration's slot
         // (L7), like every stored shape
@@ -1741,7 +1891,8 @@ impl Compile<'_> {
         if let Some(&t) = self.types.sig_memo.get(&key) {
             return t;
         }
-        let t = self.resolve_sig_ty_deep(m, node, env, self_ty);
+        let mut deep = false;
+        let t = self.resolve_sig_ty_deep_at(m, node, env, self_ty, 0, &mut deep);
         self.types.sig_memo.insert(key, t);
         t
     }

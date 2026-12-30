@@ -9,6 +9,7 @@
 #![allow(dead_code)] // the shared fixture home: each suite uses its subset
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use rut_driver::{Depot, EntryMeta};
 
@@ -227,9 +228,21 @@ pub fn compile_clean(program: rut_driver::Bundle) -> rut_driver::Compiled {
     compiled
 }
 
+/// The CLI test harness's one compiled-module cache, owned by this test
+/// module. It is backed by the shared workspace `.rut-wt-cache` directory
+/// across processes; isolated tests that need their own directory use
+/// `DiskModuleCache::with_root` explicitly.
+pub fn test_module_cache() -> Arc<dyn rut_wasmtime::ModuleCache> {
+    static CACHE: OnceLock<Arc<dyn rut_wasmtime::ModuleCache>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| Arc::new(rut_testkit::DiskModuleCache::new().expect("disk cache")))
+        .clone()
+}
+
 /// Build the native wasmtime engine from a compiled program under a
-/// provider policy and limits.
+/// provider policy and limits, using the injected module cache.
 pub fn build_engine(
+    cache: &Arc<dyn rut_wasmtime::ModuleCache>,
     compiled: rut_driver::Compiled,
     policy: rut_host::ProviderPolicy,
     fuel: u64,
@@ -244,6 +257,7 @@ pub fn build_engine(
         heap_limit_bytes,
     };
     rut_wasmtime::Engine::builder(input)
+        .module_cache(cache.clone())
         .provider_policy(policy)
         .limits(limits)
         .build()
@@ -297,7 +311,8 @@ pub fn run_program_main(
             format!("compile diags:\n{}", compiled.render_diags()),
         ));
     }
-    let mut engine = build_engine(compiled, policy, fuel, heap_limit_bytes);
+    let cache = test_module_cache();
+    let mut engine = build_engine(&cache, compiled, policy, fuel, heap_limit_bytes);
     let res = engine
         .call_offer::<_, ()>("main", ())
         .map_err(|t| (t.kind, t.message));

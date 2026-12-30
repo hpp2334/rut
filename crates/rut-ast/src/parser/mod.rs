@@ -21,10 +21,10 @@
 //! covering everything, the `Doc` edit lane rides it with the dirty
 //! tail; `parse`/`parse_with_recover` are wrappers over `Doc::parse`.
 
-use crate::lexer::diag::Diag;
-use crate::lexer::span::{Span, NEST_MAX};
+use crate::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
+use crate::lexer::span::{Span, MAX_DEPTH};
 use crate::lexer::token::{Comment, Tok, Token};
-use crate::{CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
+use crate::{BlockNode, CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
 use rut_ir::Interner;
 
 mod expr;
@@ -33,13 +33,7 @@ mod item;
 mod stmt;
 mod ty;
 
-use frame::{Done, Frame, Step};
-
-/// Expression nesting budget (C3). Recursive descent cost ~13 host frames
-/// per level, so 64 fit a 1 MiB stack with margin; the frame machine has
-/// no host-stack cost of its own, but the *downstream* recursive walks
-/// (AST dump, fused typecheck) do — the cap keeps trees they visit shallow.
-pub(crate) const EXPR_MAX: u32 = 64;
+use frame::{Done, FenceKind, Frame, Step};
 
 /// The fail-fast entry: `Err` carries the FIRST diag and no tree was
 /// built; `Ok` implies a clean tree (`ast.is_clean()`). Takes the
@@ -93,7 +87,8 @@ pub fn parse_with_recover(src: String, names: &mut Interner) -> crate::Doc {
 /// global-first site, which survives the edit).
 ///
 /// Returns the root-level ITEM LIST (the throwaway module frame's
-/// payload — its slot is punched back) and the window's parse diags.
+/// payload — its slot is punched back), the window's parse diags, and
+/// the span where a fresh budget overflow first triggered (if any).
 #[allow(clippy::too_many_arguments)] // the one engine entry — its window and its facts, spelled flat
 pub(crate) fn parse_item_window(
     toks: &mut Vec<Token>,
@@ -104,7 +99,9 @@ pub(crate) fn parse_item_window(
     pre_items: Vec<ItemRef>,
     prev_end: u32,
     deep_already: bool,
-) -> (Vec<ItemRef>, Vec<Diag>) {
+    diag_recorded: usize,
+    diag_overflow: bool,
+) -> (Vec<ItemRef>, Vec<Diag>, Option<u32>) {
     let window = std::mem::take(toks);
     let store = std::mem::replace(ast, crate::Ast::new());
     // the parser gets a SCRATCH copy of the window: the grammar may
@@ -117,18 +114,29 @@ pub(crate) fn parse_item_window(
         pos: 0,
         max_pos: 0,
         diags: Vec::new(),
+        diag_recorded,
+        diag_overflow,
+        diag_overflow_at: None,
         frames: Vec::new(),
         inbox: None,
-        nest: 0,
-        nest_reported: deep_already,
-        expr_depth: 0,
-        expr_reported: deep_already,
+        depth: 0,
+        depth_reported: deep_already,
+        last_expr_depth: 0,
+        last_block_depth: 0,
+        last_ty_depth: 0,
+        last_pat_depth: 0,
+        fence_kind: FenceKind::Item,
         ast: store,
         names,
         comments: grafts,
         prev_end,
     };
     let root = p.run(pre_items);
+    let mut diags = p.diags;
+    if p.diag_overflow {
+        diags.push(Diag::new(Span::new(0, 0), DIAG_SUMMARY));
+    }
+    let overflow_at = p.diag_overflow_at;
     // the item list is the payload: take the throwaway module node out
     // of its arena (the hole is reused by the next allocation) and
     // hand the items back
@@ -139,7 +147,7 @@ pub(crate) fn parse_item_window(
     // tokens and all — is the parser's own and dies here)
     *toks = window;
     *ast = p.ast;
-    (module.items, p.diags)
+    (module.items, diags, overflow_at)
 }
 
 /// One enriched comment row — the doc-graft's fuel. [`Parser::doc_above`]
@@ -234,12 +242,34 @@ pub(crate) struct Parser<'a> {
     /// debug monotone-cursor witness (C4)
     max_pos: usize,
     pub(crate) diags: Vec<Diag>,
+    /// unique rows already recorded before this parse window (edit lane)
+    diag_recorded: usize,
+    /// the per-file budget was hit and further unique rows were suppressed
+    diag_overflow: bool,
+    /// where a fresh overflow event first triggered in this window
+    diag_overflow_at: Option<u32>,
     frames: Vec<Frame>,
     inbox: Option<Done>,
-    nest: u32,
-    nest_reported: bool,
-    expr_depth: u32,
-    expr_reported: bool,
+    /// THE one depth budget counter: active structural AST parents.
+    pub(crate) depth: u32,
+    /// the once-only `nesting too deep` verdict (per file; `deep_already`
+    /// presets it for edit ≡ cold).
+    pub(crate) depth_reported: bool,
+    /// side-channel depth of the last completed expression (the ONE
+    /// AST-depth value carried through every expression frame).
+    pub(crate) last_expr_depth: u32,
+    /// side-channel depth of the last completed block (its deepest
+    /// statement expression's local depth, block node included).
+    pub(crate) last_block_depth: u32,
+    /// side-channel depth of the last completed type (TypeFrame AST
+    /// nesting), combined at expression/statement wraps.
+    pub(crate) last_ty_depth: u32,
+    /// side-channel depth of the last completed pattern (its generic
+    /// type arms included)
+    pub(crate) last_pat_depth: u32,
+    /// the refused child's result kind, for `Fenced` absorption and the
+    /// item-frame conversion.
+    fence_kind: FenceKind,
     // the capsule store — nodes land here, complete, once
     pub(crate) ast: crate::Ast,
     /// the session's name table — the parse interns into it by `&mut`
@@ -294,21 +324,17 @@ impl Parser<'_> {
             == self.lines.partition_point(|&s| s < dot_hi)
     }
 
-    pub(crate) fn switch_to_hole(&mut self, toks: Vec<Token>) -> (Vec<Token>, usize, u32, u32) {
+    pub(crate) fn switch_to_hole(&mut self, toks: Vec<Token>) -> (Vec<Token>, usize) {
         let old_toks = std::mem::replace(&mut self.toks, toks);
         let old_pos = std::mem::replace(&mut self.pos, 0);
         self.max_pos = 0;
-        let ed = std::mem::replace(&mut self.expr_depth, 0);
-        let ne = std::mem::replace(&mut self.nest, 0);
-        (old_toks, old_pos, ed, ne)
+        (old_toks, old_pos)
     }
 
-    pub(crate) fn restore_from_hole(&mut self, toks: Vec<Token>, pos: usize, ed: u32, ne: u32) {
+    pub(crate) fn restore_from_hole(&mut self, toks: Vec<Token>, pos: usize) {
         self.toks = toks;
         self.pos = pos;
         self.max_pos = pos;
-        self.expr_depth = ed;
-        self.nest = ne;
     }
 
     pub(crate) fn at_eof(&self) -> bool {
@@ -323,7 +349,26 @@ impl Parser<'_> {
     }
 
     pub(crate) fn err(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diag::new(span, msg));
+        let diag = Diag::new(span, msg);
+        if self.diags.iter().any(|d| d == &diag) {
+            return;
+        }
+        let is_nest = diag.msg == "nesting too deep";
+        if self.diag_overflow {
+            if is_nest && !self.diags.iter().any(|d| d.msg == "nesting too deep") {
+                self.diags.push(diag);
+            }
+            return;
+        }
+        if self.diag_recorded + self.diags.len() < DIAG_MAX {
+            self.diags.push(diag);
+            return;
+        }
+        self.diag_overflow = true;
+        self.diag_overflow_at = Some(span.lo);
+        if is_nest && !self.diags.iter().any(|d| d.msg == "nesting too deep") {
+            self.diags.push(diag);
+        }
     }
     pub(crate) fn err_here(&mut self, msg: impl Into<String>) {
         let s = self.span();
@@ -345,19 +390,32 @@ impl Parser<'_> {
         }
     }
 
-    /// the ident consumption — returns the NAME (id + span), the
-    /// verdict recorded at the grammar site
+    /// The one name gate: consume an identifier token and return its
+    /// NAME (id + span). A refused reserved word never names anything —
+    /// the gate refuses it at its own token without consuming, so every
+    /// naming/reading position shares the one rule (`is_name_reserved`
+    /// is the one verdict; the lexer stays identifier-only and only
+    /// dedicated keyword heads read their words directly).
     pub(crate) fn expect_ident(&mut self, what: &str) -> Option<Name> {
         if let Tok::Ident(name) = self.tok().clone() {
-            let sp = self.bump().span;
-            return Some(Name {
-                ident: self.names.intern(&name),
-                span: sp,
-            });
+            if !is_name_reserved(&name) {
+                let sp = self.bump().span;
+                return Some(Name {
+                    ident: self.names.intern(&name),
+                    span: sp,
+                });
+            }
         }
         let found = self.peek(0).describe();
         self.err_here(format!("expected {what}, found {found}"));
         None
+    }
+
+    /// True when the cursor is a word the name gate would refuse. The
+    /// member law asks this to keep the reserved refusal ahead of its
+    /// own-line rule without duplicating the gate.
+    pub(crate) fn at_reserved_kw(&self) -> bool {
+        matches!(self.tok(), Tok::Ident(s) if is_name_reserved(s))
     }
 
     pub(crate) fn eat_punct(&mut self, tok: Tok) -> bool {
@@ -427,6 +485,53 @@ impl Parser<'_> {
         ErrorNode { span, diags }.alloc_plain(&mut self.ast)
     }
 
+    /// A fence from an explicit span + diag watermark (the Pratt / postfix
+    /// budget refusals, whose region is already parsed).
+    pub(crate) fn fence_span(&mut self, span: Span, mark: usize) -> Handle<ErrorNode> {
+        let diags = self.diags_since(mark);
+        ErrorNode { span, diags }.alloc_plain(&mut self.ast)
+    }
+
+    /// A shallow closed-false block carrying the fence (the block-shaped
+    /// absorption of `Done::Fenced`).
+    pub(crate) fn shallow_block(&mut self, h: Handle<ErrorNode>) -> Handle<BlockNode> {
+        let span = h.get(&self.ast).span;
+        self.last_block_depth = 1;
+        BlockNode {
+            span,
+            closed: false,
+            stmts: vec![crate::StmtRef::Error(h)],
+            tail: None,
+        }
+        .alloc_plain(&mut self.ast)
+    }
+
+    /// Is a completed expression of local AST depth `local` past the one
+    /// shared budget given the structural parents already active?
+    pub(crate) fn expr_depth_over(&self, local: u32) -> bool {
+        // `depth` includes the current expression frame (the expression
+        // root); local depth counts the AST parents under that root.
+        self.depth.saturating_sub(1).saturating_add(local) > MAX_DEPTH
+    }
+
+    /// The poison depth for a fenced (already over-budget) expression:
+    /// every further wrap refuses at once instead of rebuilding depth.
+    pub(crate) fn fenced_expr_depth(&self) -> u32 {
+        MAX_DEPTH
+    }
+
+    pub(crate) fn fence_kind(&self) -> FenceKind {
+        self.fence_kind
+    }
+
+    /// Emit the once-only depth verdict at `span`.
+    pub(crate) fn report_depth(&mut self, span: Span) {
+        if !self.depth_reported {
+            self.depth_reported = true;
+            self.err(span, "nesting too deep");
+        }
+    }
+
     // ---- docs at allocation (D7) ----
 
     /// the doc chain directly above `lo` — the Go-convention rules,
@@ -475,11 +580,8 @@ impl Parser<'_> {
                     self.push_child(child);
                 }
                 Step::Pop(d) => {
-                    if frame.nests() {
-                        self.nest -= 1;
-                    }
-                    if frame.counts_full_expr() {
-                        self.expr_depth -= 1;
+                    if frame.counts_depth() {
+                        self.depth = self.depth.saturating_sub(1);
                     }
                     match d {
                         Done::Root(h) => root = Some(h),
@@ -492,86 +594,272 @@ impl Parser<'_> {
     }
 
     fn push_child(&mut self, child: Frame) {
-        if child.counts_full_expr() && self.expr_depth >= EXPR_MAX {
-            if !self.expr_reported {
-                self.expr_reported = true;
-                self.err(self.span(), "nesting too deep");
-            }
-            self.skim_to_closer();
-            self.inbox = Some(Done::Failed);
-            return;
-        }
-        if child.nests() && self.nest >= NEST_MAX {
-            if !self.nest_reported {
-                self.nest_reported = true;
-                self.err(self.span(), "nesting too deep");
-            }
-            let d = match child {
-                Frame::Block(bf) => {
-                    self.skim_balanced();
-                    Done::Block(bf.empty(self))
+        if child.counts_depth() && self.depth >= MAX_DEPTH {
+            let kind = child.fence_kind();
+            let span = child.offender_span(self);
+            let before = self
+                .toks
+                .partition_point(|t| t.span.lo < span.lo)
+                .min(self.pos);
+            let mark = self.mark();
+            self.fence_kind = kind;
+            match kind {
+                FenceKind::Ty => self.last_ty_depth = self.fenced_expr_depth(),
+                FenceKind::Expr | FenceKind::If | FenceKind::When | FenceKind::FStr => {
+                    self.last_expr_depth = self.fenced_expr_depth();
                 }
-                _ => Done::Failed,
-            };
-            self.inbox = Some(d);
+                FenceKind::Pat => self.last_pat_depth = self.fenced_expr_depth(),
+                _ => {}
+            }
+            self.report_depth(span);
+            self.skim_construct(kind);
+            let h = self.fence(before, mark);
+            self.inbox = Some(Done::Fenced(h));
             return;
         }
-        if child.nests() {
-            self.nest += 1;
-        }
-        if child.counts_full_expr() {
-            self.expr_depth += 1;
+        if child.counts_depth() {
+            self.depth += 1;
         }
         self.frames.push(child);
     }
 
-    pub(crate) fn expr_nesting(&self) -> u32 {
-        self.expr_depth
-    }
-    pub(crate) fn expr_nesting_diag(&mut self) {
-        if !self.expr_reported {
-            self.expr_reported = true;
-            self.err(self.span(), "nesting too deep");
-        }
-    }
-
-    fn skim_to_closer(&mut self) {
-        let mut depth = 0i32;
-        loop {
-            match self.tok() {
-                Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
-                Tok::RParen | Tok::RBracket | Tok::RBrace => {
-                    depth -= 1;
-                    if depth <= 0 {
-                        if depth == 0 {
-                            self.bump();
-                        }
-                        break;
-                    }
+    /// Skim the over-deep construct balanced so one budget hit consumes
+    /// its whole remainder and the parent resumes at a clean boundary.
+    fn skim_construct(&mut self, kind: FenceKind) {
+        match kind {
+            FenceKind::FStr => {}
+            FenceKind::Block => {
+                if matches!(self.tok(), Tok::LBrace) {
+                    self.skim_delimited();
+                } else if !matches!(self.tok(), Tok::Semi | Tok::RBrace | Tok::Eof) {
+                    self.bump();
                 }
-                Tok::Semi | Tok::Eof => break,
-                _ => {}
             }
-            self.bump();
+            FenceKind::Ty => self.skim_type_like(true),
+            FenceKind::Pat => self.skim_type_like(false),
+            FenceKind::If => self.skim_if_chain(),
+            FenceKind::When => {
+                if self.at_kw("when") {
+                    self.bump();
+                    if matches!(self.tok(), Tok::LParen) {
+                        self.skim_delimited();
+                    }
+                    if matches!(self.tok(), Tok::LBrace) {
+                        self.skim_delimited();
+                    }
+                } else {
+                    self.skim_expr_rest();
+                }
+            }
+            FenceKind::Expr | FenceKind::Stmt | FenceKind::Item => self.skim_expr_rest(),
         }
     }
 
-    fn skim_balanced(&mut self) {
+    /// Consume one balanced delimiter group starting at `(`, `[` or `{`.
+    pub(crate) fn skim_delimited(&mut self) {
         let mut depth = 0i32;
         loop {
             match self.tok() {
                 Tok::Eof => return,
-                Tok::LBrace => depth += 1,
-                Tok::RBrace => {
+                Tok::LParen | Tok::LBracket | Tok::LBrace => {
+                    depth += 1;
+                    self.bump();
+                }
+                Tok::RParen | Tok::RBracket | Tok::RBrace => {
                     if depth == 0 {
-                        self.bump();
                         return;
                     }
                     depth -= 1;
+                    self.bump();
+                    if depth == 0 {
+                        return;
+                    }
                 }
-                _ => {}
+                _ => {
+                    self.bump();
+                }
             }
-            self.bump();
+        }
+    }
+
+    fn skim_expr_rest(&mut self) {
+        let mut depth = 0i32;
+        loop {
+            match self.tok() {
+                Tok::Eof => return,
+                Tok::LParen | Tok::LBracket | Tok::LBrace => {
+                    depth += 1;
+                    self.bump();
+                }
+                Tok::RParen | Tok::RBracket | Tok::RBrace => {
+                    if depth == 0 {
+                        return;
+                    }
+                    depth -= 1;
+                    self.bump();
+                }
+                Tok::Semi | Tok::Comma if depth == 0 => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    fn skim_type_like(&mut self, is_type: bool) {
+        let mut depth = 0i32;
+        let mut angle = 0i32;
+        loop {
+            match self.tok() {
+                Tok::Eof => return,
+                Tok::LParen | Tok::LBracket => {
+                    depth += 1;
+                    self.bump();
+                }
+                Tok::LBrace => {
+                    if depth == 0 && angle == 0 {
+                        return;
+                    }
+                    depth += 1;
+                    self.bump();
+                }
+                Tok::RParen | Tok::RBracket | Tok::RBrace => {
+                    if depth == 0 {
+                        return;
+                    }
+                    depth -= 1;
+                    self.bump();
+                }
+                Tok::Lt if depth == 0 => {
+                    angle += 1;
+                    self.bump();
+                }
+                Tok::Shl if depth == 0 => {
+                    angle += 2;
+                    self.bump();
+                }
+                Tok::Gt if depth == 0 => {
+                    if angle == 0 {
+                        return;
+                    }
+                    angle -= 1;
+                    self.bump();
+                }
+                Tok::Shr if depth == 0 => {
+                    if angle == 0 {
+                        return;
+                    }
+                    angle = (angle - 2).max(0);
+                    self.bump();
+                }
+                Tok::Semi | Tok::Eq if depth == 0 && angle == 0 => return,
+                Tok::Comma if depth == 0 && angle == 0 => return,
+                Tok::Arrow | Tok::FatArrow if depth == 0 && angle == 0 => {
+                    if is_type && matches!(self.tok(), Tok::Arrow) {
+                        self.bump();
+                    } else {
+                        return;
+                    }
+                }
+                Tok::Colon if depth == 0 && angle == 0 => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    fn skim_if_chain(&mut self) {
+        loop {
+            if self.at_kw("if") {
+                self.bump();
+                if matches!(self.tok(), Tok::LParen) {
+                    self.skim_delimited();
+                }
+                if matches!(self.tok(), Tok::LBrace) {
+                    self.skim_delimited();
+                } else {
+                    self.skim_expr_rest();
+                    return;
+                }
+                if self.at_kw("else") {
+                    self.bump();
+                    if self.at_kw("if") {
+                        continue;
+                    }
+                    if matches!(self.tok(), Tok::LBrace) {
+                        self.skim_delimited();
+                    }
+                    return;
+                }
+                return;
+            }
+            self.skim_expr_rest();
+            return;
+        }
+    }
+
+    /// The postfix chain's over-depth skim: consume the current link token
+    /// and every following postfix link (`.member`, generic args
+    /// `<..>`, call/index argument groups, `!`) so the expression ends
+    /// at a clean operator boundary.
+    pub(crate) fn skim_postfix_chain(&mut self) {
+        loop {
+            match self.tok() {
+                Tok::Dot => {
+                    self.bump();
+                    if matches!(self.tok(), Tok::Ident(_) | Tok::Int(_, _)) {
+                        self.bump();
+                    }
+                    if matches!(self.tok(), Tok::Lt) && self.scan_is_generic_args() {
+                        self.skim_angle_group();
+                    }
+                }
+                Tok::LParen | Tok::LBracket => self.skim_delimited(),
+                Tok::Bang => {
+                    self.bump();
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// Consume one balanced `<...>` generic-argument group starting at
+    /// the current `<` (nested `<<`/`>>` tokens included, plus balanced
+    /// parenthesised/bracketed type arguments inside).
+    fn skim_angle_group(&mut self) {
+        let mut angle = 0i32;
+        loop {
+            match self.tok() {
+                Tok::Eof => return,
+                Tok::Lt => {
+                    angle += 1;
+                    self.bump();
+                }
+                Tok::Shl => {
+                    angle += 2;
+                    self.bump();
+                }
+                Tok::Gt => {
+                    angle -= 1;
+                    self.bump();
+                    if angle <= 0 {
+                        return;
+                    }
+                }
+                Tok::Shr => {
+                    angle -= 2;
+                    self.bump();
+                    if angle <= 0 {
+                        return;
+                    }
+                }
+                Tok::LParen | Tok::LBracket => self.skim_delimited(),
+                Tok::Semi | Tok::RBrace if angle <= 0 => return,
+                _ => {
+                    self.bump();
+                }
+            }
         }
     }
 
@@ -727,6 +1015,15 @@ pub const RESERVED_KW: &[&str] = &[
 
 pub fn is_reserved_kw(s: &str) -> bool {
     RESERVED_KW.contains(&s)
+}
+
+/// The name gate's verdict. Every `RESERVED_KW` word is refused as a
+/// name except the for-of header's contextual `of` — the loop grammar
+/// matches `of` by text after the binding, while the surface names
+/// constructors `of` (`Value::of`, `Rect::of`) and the standard
+/// packages/tests already carry it as an ordinary method/path name.
+fn is_name_reserved(s: &str) -> bool {
+    is_reserved_kw(s) && s != "of"
 }
 
 /// The four shapes an import specifier may spell (the specifier law).

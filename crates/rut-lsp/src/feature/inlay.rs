@@ -38,6 +38,7 @@ use ls_types::{
     InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, MarkupContent, MarkupKind, Position,
 };
 
+use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::{ElseBranch, ExprRef, ItemRef, StmtRef};
 
 use crate::resolve::ty_infer::QualHit;
@@ -158,7 +159,12 @@ fn type_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
 /// module-const initializers), a hint per arg where the callee's recorded
 /// params match the arity exactly.
 fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
-    let mut cx = CallCx { w, file, out };
+    let mut cx = CallCx {
+        w,
+        file,
+        out,
+        depth: 0,
+    };
     let ast = w.file(file).doc.ast();
     for item in ast.root().items(ast) {
         match item {
@@ -181,6 +187,7 @@ struct CallCx<'a> {
     w: &'a World,
     file: FileId,
     out: &'a mut Vec<InlayRow>,
+    depth: u32,
 }
 
 impl<'a> CallCx<'a> {
@@ -197,6 +204,10 @@ impl<'a> CallCx<'a> {
     }
 
     fn walk_block(&mut self, block: rut_ast::Handle<rut_ast::BlockNode>) {
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        self.depth += 1;
         let d = block.get(self.w.file(self.file).doc.ast());
         for s in d.stmts.iter().copied() {
             self.walk_stmt(s);
@@ -205,9 +216,14 @@ impl<'a> CallCx<'a> {
         if let Some(t) = d.tail {
             self.walk_expr(t);
         }
+        self.depth -= 1;
     }
 
     fn walk_stmt(&mut self, s: StmtRef) {
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        self.depth += 1;
         let ast = self.w.file(self.file).doc.ast();
         match s {
             StmtRef::Let(h) => self.walk_expr(h.get(ast).init),
@@ -253,9 +269,14 @@ impl<'a> CallCx<'a> {
             StmtRef::Expr(e) => self.walk_expr(e),
             StmtRef::Break(_) | StmtRef::Continue(_) | StmtRef::Error(_) => {}
         }
+        self.depth -= 1;
     }
 
     fn walk_expr(&mut self, e: ExprRef) {
+        if self.depth >= MAX_DEPTH {
+            return;
+        }
+        self.depth += 1;
         let ast = self.w.file(self.file).doc.ast();
         match e {
             ExprRef::Call(h) => {
@@ -290,6 +311,7 @@ impl<'a> CallCx<'a> {
                 }
             }
         }
+        self.depth -= 1;
     }
 
     /// `f(..)` — a free fn's params, asked through the SAME homes in

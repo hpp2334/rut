@@ -226,7 +226,7 @@ pub const VALUES: &[FnSig] = &[
     },
     FnSig {
         name: "rut_runtime_value_map_new",
-        sig: S_I32_I32,
+        sig: S_I32X2_I32,
     },
     FnSig {
         name: "rut_runtime_value_map_put",

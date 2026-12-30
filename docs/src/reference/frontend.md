@@ -10,8 +10,9 @@ The implementation is one crate, `rut-ast`, in three layers:
 splice base), `src/ast/` — the arena tree and its dumper — and the
 parser itself (the frame machine and its expression engine) under
 `src/parser/` (`rut_ast::parser`).
-Everything is `no_std`-clean and wasm-compatible, so the same code runs in
-the CLI, the LSP, the formatter, and the browser playground.
+The frontend is pure Rust with no OS or engine dependency and is
+wasm-compatible, so the same code runs in the CLI, the LSP, the
+formatter, and the browser playground.
 
 ## The contract
 
@@ -19,22 +20,29 @@ Four invariants hold for any input, hostile included:
 
 | | invariant | mechanism |
 |---|---|---|
-| C1 | **Flat AST** — nodes are records in one arena; children are `NodeId`s, never boxed pointers, built bottom-up. Drop/clone are flat `Vec` ops. | [AST](#the-ast) |
+| C1 | **Flat AST** — nodes are plain records in per-kind slot-map arenas; children are typed `Handle<T>`s, never boxed pointers, built bottom-up. | [AST](#the-ast) |
 | C2 | **No native recursion** — an explicit frame stack handles structure; expressions use an iterative operator/operand engine. Host stack use is constant regardless of input. | [parser](#the-parser) |
-| C3 | **Depth budget, not stack exhaustion** — nesting over the budget is a normal diagnostic, never a host crash. | [budgets](#nesting-budgets) |
+| C3 | **Depth budget, not stack exhaustion** — nesting over the budget is a normal diagnostic, never a host crash. | [depth budget](#depth-budget) |
 | C4 | **Lookahead discipline** — local decisions peek at most 4 tokens; the two decisions that need more use read-only balancing scans. The cursor is monotone non-decreasing for the whole parse, recovery included — there is no save-and-rewind. | [lookahead](#lookahead) |
 
-The lexer and parser are pure functions —
-`lex(src) -> (Vec<Token>, Vec<Diag>)` and `parse(src, mode) -> (Ast, Vec<Diag>)` —
-so they are fuzzable and reusable in an LSP or formatter with no compiler/engine present.
+The parse entry is one pair over the one grammar: `parse(src, names) ->
+Result<Doc, Diag>` (fail-fast; `Err` carries the first diag, `Ok` implies
+a clean tree) and `parse_with_recover(src, names) -> Doc` (always a tree;
+diagnostics ride `doc.ast().errors()`), both wrappers over `Doc::parse`.
+Source moves into the artifact and the unit's name table is passed by
+`&mut`. The frontend is pure Rust with no OS or compiler/engine state,
+so it is fuzzable and reusable in an LSP or formatter.
 
 ## The lexer
 
 - One flat `Tok` enum for literals, punctuation, and operators. Keywords are
   ordinary `Ident`s; the parser matches them by TOKEN text — one table
   (`rut_ast::parser::RESERVED_KW`) is the whole keyword set, shared with the
-  LSP classifier. There is NO reserved-word ban: a word the grammar does not
-  claim stays an identifier (`private`, `void`, `switch` —
+  LSP classifier. The lexer never hard-bans: the parser's one name gate
+  refuses any reserved word used as a name. `host` is reserved and accepted
+  only as the linkage head of `host function` / `host async function`
+  (`of` is the contextual word in the for-of header). A word the grammar
+  does not claim stays an identifier (`private`, `void`, `switch` —
   [keywords](lexical-structure.md)).
 - Maximal munch with an explicit longest-match table; `/` vs `//` vs `/*`
   resolves with one lookahead. Compound assignment operators are one token
@@ -61,9 +69,23 @@ enum FPart {
 The lexer enters hole mode after `{` (not `{{`), balances braces, and lexes
 normally until depth 0. Holes are re-lexed, not stored as text, so
 placeholder expressions carry real spans inside the literal's span. A hole
-may contain any expression — a string literal included: termination is
-brace-based, so the quote lexes as an ordinary string token. See
-[Templates](templates.md) for the surface semantics.
+holds **exactly one complete expression**: the hole parser consumes its
+whole token stream, and any leftover token is refused at its span with
+``unexpected token in format-string placeholder — the hole holds one expression``.
+Nested plain or raw string literals inside a hole are refused at the
+opening quote with
+``nested string literals are not allowed inside an f-string hole — bind it to a name first``
+— the lexer still consumes the full literal (escapes and hash level
+included) so brace balance and diagnostics stay bounded. Nested format
+literals (`f"{f"{...}"}"`) remain legal under `MAX_DEPTH`. A lone `}` in
+the format text is refused with
+``unmatched `}` in format string — write `}}` for a literal brace``;
+`{{` and `}}` are the literal-brace spellings. Only documented escapes
+(`\t \n \r \b \f \\ \" \u{...}`) are accepted; `\u{...}` requires 1–6
+hex digits and a valid Unicode scalar value, and any other escape
+(`\'`, `\0`, …) is an `unknown escape`. See
+[Templates](templates.md) and [literals and inference](literals-and-inference.md)
+for the surface semantics.
 
 Raw strings `r"..."` carry no escapes — the body is literal bytes up to
 the closing `"`: the FIRST `"` closes the string, `\` or not (to hold a
@@ -75,19 +97,37 @@ newline inside the body is an *unterminated* diagnostic), and at level
 the first `"` followed by `n` or more `#`s — any shorter-`#`-run `"` is
 content. Holes stay single-line at every level.
 
-### Nesting budgets
+### Depth budget
 
-Two budgets make C3 a law:
+One budget makes C3 a law — `MAX_DEPTH = 64` (`rut_ast::lexer::MAX_DEPTH`,
+defined in `rut-ast/src/lexer/span.rs`) — with no separate lexer or
+expression budget.
 
-- `NEST_MAX = 1024` — the lexer's bracket depth budget
-  (`rut-ast/src/lexer/span.rs`).
-  Exceeding it is one clean diagnostic at the offending opener.
-- `EXPR_MAX = 64` — the parser's expression-nesting budget. The frame
-  machine itself has no host-stack cost, but downstream recursive walks
-  (AST dump, typecheck) do; the cap keeps the trees they visit shallow.
+The metric is AST nesting depth, not the number of active grammar frames.
+Every construct that introduces a structural AST parent counts one level:
+nested `if`/loops/`when`/blocks, left-deep binary chains (Pratt operand
+depth), every field/index/method/assert postfix link, and type syntax
+(`?`, `[T]`, tuple, `fn`, union, generic argument). F-string frames and
+holes count too: `switch_to_hole` carries the current depth into the hole
+subparse. The lexer enforces the same constant with `fstr_depth` for
+f-string recursion and bracket depth for raw brace nesting: past the cap it
+emits one `nesting too deep` at the outer f-string opener and consumes the
+remainder iteratively as one opaque token/error fence, suppressing inner
+unterminated rows caused by the stop.
 
-Both produce the same diagnostic — *nesting too deep* — and neither can
-overflow the host stack.
+A depth hit emits exactly one `nesting too deep` diagnostic per file at the
+offending opener/operator/link, returns a shallow fenced node
+(`Done::Fenced`), and every enclosing frame absorbs it as a completed
+shallow child — no `expected an expression` cascade. The frame machine and
+operator engine themselves use constant host stack.
+
+Downstream recursive walks are defense-in-depth over the same constant: the
+compiler's `Flow::descend` (statements, blocks, `if`/`while`/`when`,
+patterns, types), the type resolver, wasm lowering/emission
+(`EmitError::new("nesting too deep")`), the AST printer (a truncated
+placeholder beyond the cap), the formatter printer (a clean refusal), and
+the LSP/bindings/names walkers. Over-depth answers the lane's ordinary
+error, never a panic or host stack overflow.
 
 ## The parser
 
@@ -96,9 +136,9 @@ One loop over the token slice drives two mechanisms:
 - A **frame stack** handles structure — one frame kind per grammar rule
   (`Module`, `Block`, `Pattern`, `When`, `Lambda`, …).
   A rule that needs a child pushes a frame; a completed frame pops and hands
-  its `NodeId` to the parent.
+  its handle to the parent.
 - An embedded **Pratt engine** handles expressions — an operator stack plus
-  an operand stack of `NodeId`s. Binary and assignment steps push an
+  an operand stack of handles. Binary and assignment steps push an
   operator; reductions pop operands and push one node, bottom-up.
 
 There is no grammar generator and no left-recursion handling. Binding
@@ -126,7 +166,7 @@ without special cases. The assert `!` rides the same loop — `f!.x()`,
 `f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `as` is the only
 cast; `__builtin_typeof` is the type vocabulary's raw-id word — a
 compiler internal, spellable only inside the engine package (`builtin`); user code
-asks the static question through `core::ty::is_same_type` (see
+asks the static question through `is_same_type<T, U>()` (see
 [Reified types and layout](reified-types.md)).
 
 ### Lookahead
@@ -138,7 +178,7 @@ stage — no lookahead).
 
 | decision | mechanism |
 |---|---|
-| item dispatch | peek 1 (`use` `const` `enum` `struct` `interface` `function`) |
+| item dispatch | peek 1 (`import` `export` `const` `enum` `struct` `interface` `function` `type`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
 | `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
 | instance vs struct method | peek 4: `function Ident ( <self? …>` |
@@ -169,21 +209,29 @@ invariant (debug-asserted) cannot be violated, even during error recovery.
 ### Recovery
 
 Within a file the parser resynchronizes at `;`, `}`, or the token after a
-balanced block and keeps parsing — a file yields many diagnostics, not one.
-Resync only ever skips forward.
+balanced block and keeps parsing — a file yields many diagnostics, not one
+(bounded by the panel budget). Resync only ever skips forward. Every
+consumed opener owns its closer: an unclosed `{` at end of file — or a
+module-item head at a statement boundary while a block/type body is open —
+is one opener-anchored diagnostic
+(``unclosed `{` — expected `}` before end of file``) attached to the
+opening brace; recovery keeps a shallow fenced node instead of silently
+closing it or cascading expression errors, and the module item parses at
+module level.
 
 ## One grammar
 
-There is one parse mode — every file parses the same grammar, and
-`host` is a legal modifier in all of them. A `host function` /
-`host async function` row is a bodiless function declaration the AST keeps as an
-ordinary function node whose linkage is `Host` (`SurfaceFn` in the node
-kind list below — the linkage-spelled function); the compiler lowers
-each row as an ordinary host demand/row and an `export` row joins
-the exports. `intrinsic
-primitive` rows are builtin's boot vocabulary, legal only in
-`builtin`'s source. The full surface and how providers bind at boot live
-in [Host functions](host-fns.md).
+There is one parse mode — every file parses the same grammar; there is no
+per-lane mode or recovery switch. `host` is a reserved word, accepted
+only as the linkage head of `host function` / `host async function`: a
+bodiless function declaration the AST keeps as an ordinary `FnNode` whose
+linkage is `Host` and which carries no body. The compiler lowers each row
+as an ordinary host demand/row regardless of visibility (`export` only
+adds the row to the package's rut-facing export surface; a package-private
+host row still lays its demand and needs no `public` on the provider
+side). `intrinsic primitive` rows are builtin's boot vocabulary, legal
+only in `builtin`'s source. The full surface and how providers bind at
+boot live in [Host functions](host-fns.md).
 
 Declarations-only module scope is enforced by the parser itself: a
 statement at module top level is a syntax error, not a semantic one. The
@@ -196,66 +244,64 @@ and [Modules and visibility](modules-and-visibility.md).
 
 ## The AST
 
-Nodes are plain records in one arena; children are `NodeId`s into it.
-Spans sit on every node; a tree name is `Name { ident, span }` — the
-id compares within the unit's table, and the span's own slice in the
-owning `Doc` renders (`Doc::text(name.span)`). The AST keeps no
-interner: a parse interns its names into the unit's table, passed by
-`&mut` — the formatter run's, the LSP world's; in the compiler, the
-package's own table (`Pkg.names`), and each compile copies it. An id
-names a row of ONE table, so ids compare inside that table and only
-there; `rut_ir::Name::in_names` is the one door between two tables (it
-interns the spelling the `Name` carries). The table is one-way: text
+The artifact is the `Doc`: one file's normalized source text, its token
+stream, and the capsule `Ast`, all for that file (`Doc::parse`).
+`Ast` stores pure structure — one private slot-map arena per node kind,
+the root handle, the ordered flat diagnostic panel, and a lazily derived
+tree index — with no source text, no tokens, and no interner. Nodes are
+plain records built whole with their spans and doc data; children are
+typed handles (`Handle<T>` / `Ref` slot enums whose error variants carry
+`Handle<ErrorNode>`). Handles are stable for the tree's lifetime; a
+removed slot is a hole, so a stale handle dies loudly on read rather than
+reading a different node. `Doc::edit` is the one mutator (token splice,
+dirty root-item reparse, tree-index invalidation); its read doors answer
+questions — `text(span)`, `line_of`, `line_span`, `tokens_in(span)`,
+`name_at(pos)`, `bindings()` — and no storage is handed out.
+
+The node vocabulary is flat-re-exported from the crate root: item nodes
+(`ImportNode` for both `import` and `export … from`, `ModuleConstNode`,
+`FnNode`, `StructNode`, `InterfaceNode`, `EnumNode`, `AliasNode`,
+`PrimitiveNode`), statement nodes (`LetStmtNode`, `IfNode`, `WhileNode`,
+`ForOfNode`, `ForCNode`, `ReturnNode`, `BreakNode`, `ContinueNode`,
+`WhenStmtNode`), expression nodes (`LitNode`, `PathNode`, `SelfNode`,
+`TupleNode`, `RecordLitNode`, `ArrayLitNode`, `ArrayRepeatNode`,
+`LambdaNode`, `WhenExprNode`, `IfExprNode`, `AwaitNode`,
+`AsyncBlockNode`, `TypeidNode`, `CastNode`, `CallNode`, `MethodNode`,
+`FieldNode`, `IndexNode`, `AssertNode`, `UnaryNode`, `BinaryNode`,
+`AssignNode`, `BlockNode`, `FStrNode`), pattern nodes, and type nodes
+(`TyPathNode`, `SelfTyNode`, `TyFnNode`, `TyOptNode`, `TyArrayNode`,
+`TyTupleNode`, `TyUnionNode`). A node that has a name carries
+`Name { ident, span }`: the id compares within the unit's own table and
+the span's slice in the owning `Doc` renders (`Doc::text(name.span)`).
+Visibility is derived from spanned modifier nodes on the declaration
+(`modifiers`), never stored as a duplicated flag.
+
+The AST keeps no interner: a parse interns its names into the unit's
+table, passed by `&mut` — the formatter run's, the LSP world's; in the
+compiler, the package's own table (`Pkg.names`), and each compile copies
+it. An id names a row of ONE table, so ids compare inside that table and
+only there; `rut_ir::Name::in_names` is the one door between two tables
+(it interns the spelling the `Name` carries). The table is one-way: text
 enters by `intern`, ids answer `lookup`, and no code reads a name's
-spelling back out of an id. A row that speaks carries
-`rut_ir::Name { id, text }` — the id compares, the text was rendered
-once, at mint, from a source span or from the row's own structure. The
-table pre-interns a fixed well-known table (`rut_ir::sym`: `self`,
-`Self`, `nil`, `main`, `iterate`, the primitive members, the
-primitives, …), so the well-known ids are the only ids that mean the
-same in every table, and special names compare as `IdentId` equality,
-never by text.
+spelling back out of an id. A row that speaks carries `rut_ir::Name { id,
+text }` — the id compares, the text was rendered once, at mint, from a
+source span or from the row's own structure. The table pre-interns a
+fixed well-known table (`rut_ir::sym`: `self`, `Self`, `nil`, `main`,
+`iterate`, the primitive members, the primitives, …), so the well-known
+ids are the only ids that mean the same in every table, and special names
+compare as `IdentId` equality, never by text.
 
-```rust
-struct Ast { nodes: Vec<Node>, root: NodeId }
-struct Node { span: Span, kind: NodeKind }
+The generic geometry doors live on `Ast`: `root()`, `errors()`,
+`is_clean()`, `node_at(pos)`, `parent(h)`, `span_of(h)`, `ancestors(h)`,
+and `is_incomplete(h)`. The tree is sealed — consumers read nodes through
+handles with the store as context (`h.get(ast)`) and cannot reach the
+arenas.
 
-enum NodeKind {
-    // items
-    Use { pkg: IdentId, names: Vec<IdentId> },
-    Let { modifiers, name: IdentId, ty: Option<NodeId>, init: NodeId },
-    Enum { modifiers, name, members: Vec<IdentId> },
-    Struct { modifiers, name, generics, requires, fields, methods },
-              // fields first, then methods
-    Interface { modifiers, name, generics, methods },           // signatures only
-    Primitive { modifiers, name, members },                      // builtin's boot vocabulary
-    Fn     { modifiers, name, generics, params, ret, body },
-    SurfaceFn,                                            // a bodiless fn — the host row
-    // statements
-    LetStmt, If, While, ForOf, ForC, Return, When, ExprStmt,
-    // expressions
-    Lit(Lit), Path(Vec<IdentId>),
-    Call { callee, generics, args },
-    Method { recv, name, generics, args },
-    Field { recv, name }, Index { recv, idx },
-    Unary, Binary { op, lhs, rhs }, Assign,
-    Block { stmts, tail },               // the block value; tail: Option
-    Lambda { params, ret, body }, When { scrut, arms },
-    If { cond, then, els },              // the if ATOM (statement-if above)
-    FStr { parts },               // holes are NodeIds
-    RecordLit { ty, fields }, Array { elems }, ArrayRepeat { value, count },
-    Cast { ty, expr },                   // `expr as ty` — the one cast
-}
-```
-
-Stable `NodeId`s are the rest of the pipeline's currency: the checker keys
-side tables by node id, diagnostics reach spans through them, and the LSP,
-formatter, and dumper hold copyable references with no reparenting.
-
-What the AST does **not** contain: no `new`, no `switch`/`case`, no `?.`
-or `??` — the grammar has no such forms (those words are ordinary
-identifiers, and a stray postfix `?` draws the ordinary error ladder).
-There are no paren nodes either: the parse's grouping *is* the tree.
+What the grammar does **not** contain: no `class` declaration (an
+ordinary identifier), no `new`, no `switch`/`case`, no `?.` or `??` —
+those words are ordinary identifiers, and a stray postfix `?` draws the
+ordinary error ladder. There are no paren nodes either: the parse's
+grouping *is* the tree.
 
 ## Diagnostics
 
@@ -264,20 +310,33 @@ struct Diag { span: Span, msg: String, file: Option<String> }
 ```
 
 One renderer serves every frontend stage: a primary `error:` line, the
-rustc-style `--> file:line:col` arrow (1-based line and char column; the
-label is the module name — a pkg spec, a `spec/path` child, a real path
-from `rut fmt`), and the caret line under the span, all over byte
-offsets (`rut_ast::lexer::diag::render_diags`).
-Rendering sorts by (file, span start) and groups by file, so multi-file
-output is stable; a diag with no file of its own spells the fallback
-`--> line L, column C`. Messages name their fixes: *expected `pkg` in
-export(..)* (or *expected `pkg` in public(..)* on a member) for an unknown visibility scope; *struct `Circle` is
-sealed here — field `_sealed` is not visible; a record literal needs every
-field visible (construct through `Circle`'s struct methods)* for a record
-literal whose site cannot see every field.
+rustc-style `--> file:line:col` arrow (1-based line and char column), and
+the caret line under the span, all over byte offsets
+(`rut_ast::lexer::diag::render_diags` / `render_diags_grouped`). The label
+is the package/session label (`pkg` while unique, else its package key)
+for `rut run`/driver diagnostics, `label/<module>` for a child module,
+or the real input path from `rut fmt` and `rut dump`. Rendering dedups
+exact `(file, span, msg)` rows, sorts by `(file, span start, span hi,
+msg)`, and groups by file, so multi-file output is stable. It is bounded:
+at most `DIAG_MAX = 32` rows plus the one summary row `error: too many
+errors — stopped after 32; further errors suppressed`, a 160-column
+snippet window around the span, messages truncated at 200 characters with
+`…`, 4-column tab stops in snippet and caret, escaped control characters
+and BOMs, BOM-free columns, and a 64 KiB total cap
+([Diagnostics](diagnostics.md)); a diag with no file of its own spells the
+fallback `--> line L, column C`, or the bare `error:` line when no source
+text is present either. Diagnostics name the user's construct in rut
+spelling and never render an internal id/handle: for example *expected
+`pkg` in export(..)* (or *expected `pkg` in public(..)* on a member) for
+an unknown visibility scope; *struct `Circle` is sealed here — field
+`_sealed` is not visible; a record literal needs every field visible
+(construct through `Circle`'s struct methods)* for a record literal whose
+site cannot see every field. Suggestions are verified against the same
+resolution/export/binding facts as the check ([Diagnostics and
+suggestions](diagnostics.md#messages-and-suggestions)).
 
-The compile stops before IR if any diagnostic exists — a module with
-diagnostics never produces emitted wasm. See
+The compile stops before emission if any diagnostic exists — a module
+with diagnostics never produces emitted wasm. See
 [Diagnostics, traces, and symbolication](diagnostics.md) for the runtime
 half of the story.
 
@@ -289,7 +348,12 @@ from the AST:
 - **Comment gap-scan** — comments live in the byte gaps between token
   spans, so the formatter recovers every `//` and block comment with zero
   lexer/parser changes: trailing runs go on their element's line, own-line
-  runs at the enclosing indent.
+  runs at the enclosing indent. Comments stay attached to the
+  syntactic element/container they occupy — trailing same-line comments on
+  the preceding token, own-line comments at their container position,
+  comments inside an empty block/arm inside that block/arm, comments
+  after an arm's comma at arm-list level before the next arm; none migrates
+  into an unrelated branch or expression.
 - **Literals print verbatim** — a paren is kept exactly where the bare
   spelling would not re-parse to the same node; literals (numbers, strings, raw
   strings, f-string template text) reprint VERBATIM from their source
@@ -300,10 +364,21 @@ from the AST:
   idempotent (`fmt(fmt(x)) == fmt(x)`); probe programs run through the full
   pipeline before and after formatting and log identical output.
 - **Refusal law** — a source with diagnostics is refused: rendered
-  diagnostics, exit 1, nothing rewritten. The formatter never guesses.
+  diagnostics, exit 1, nothing rewritten; the refusal reads
+  `fmt: <path> refuses — the source does not parse clean:` and never
+  guesses a missing brace. A directory run validates every file in memory
+  before any write; writes are temp-file-in-same-directory + rename, and
+  any refusal leaves all files untouched. Symbolic links are refused
+  (exact message in [the CLI](cli.md)).
 - **Style is the package's** — the nearest ancestor `rut.jsonc`'s
-  `style` block sets `indent_width` (1–8, default 4) and `max_width`
-  (≥ 20, default 100); no manifest means defaults. See
+  `style` block sets `indent_width` and `max_width` as **quoted decimal
+  strings** (`"indent_width": "2"`, `"max_width": "40"`): `indent_width`
+  is `1`–`8` and `max_width` is at least `20`; defaults are `"4"` and
+  `"100"`. Unknown style keys are ignored at the manifest layer. A known
+  key with a non-string value (such as an unquoted number) is a manifest
+  error naming the manifest and the key (exit 2, on every lane); a quoted
+  value that is malformed or out of range is a formatter error naming the
+  manifest and the key (exit 1); no manifest means defaults. See
   [Project structure and rut.jsonc](project-structure.md).
 
 ## Testing

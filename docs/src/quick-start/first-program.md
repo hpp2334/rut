@@ -84,8 +84,8 @@ Three things to notice:
   lives ([project structure](../reference/project-structure.md)).
 - **`Logger::new("hello")`** constructs the logger through the struct's
   `new` struct method ([structs](../reference/structs.md)).
-- **`f"hello, {name}!"`** is a format literal: `{expr}` interpolates any
-  expression, rendered through the value's display contract.
+- **`f"hello, {name}!"`** is a format literal: `{expr}` interpolates one
+  complete expression, rendered through the value's display contract.
 
 `offer function main()` is the offer function the CLI calls.
 
@@ -142,38 +142,51 @@ and the exact rules live in
 
 ## Format
 
-The formatter is the style — there is no configuration:
+The formatter is deterministic; its only knobs are the nearest ancestor
+`rut.jsonc`'s `style` block (quoted decimal strings such as
+`"indent_width": "2"`, `"max_width": "40"`), with house defaults when no
+manifest is present:
 
 ```sh
 rut fmt hello/src/index.rut         # rewrite in place
-rut fmt hello/src/index.rut --check # verify only (note: --check goes AFTER the path)
+rut fmt --check hello/src/index.rut # verify only (writes nothing)
 rut fmt .                     # walk a directory tree, every *.rut file
 ```
 
 `--check` prints `unformatted: <file>` and exits `1` when a file needs
-changes, which makes it a clean CI gate. A file that does not parse is
-refused loudly rather than half-formatted. Style comes from the nearest
-ancestor `rut.jsonc`'s `style` block when present; no manifest means
-the house defaults. Like every file in the tree, the provider-bearing
-packages format the same way.
+changes, which makes it a clean CI gate; when everything is already
+formatted it prints `fmt: N file(s) already formatted` and exits `0`. A
+file that does not parse is refused loudly with diagnostics and exit `1`
+(`fmt: <path> refuses — the source does not parse clean:`) rather than
+half-formatted, a directory run is atomic so any refusal leaves every file
+untouched, and symbolic links are refused.
+
+Like every file in the tree, the provider-bearing packages format the same
+way.
 
 ## Inspect
 
-`dump` compiles a single module and prints its structures — useful when
-a snippet behaves differently than you expect:
+`dump` compiles one module and prints its structures — useful when a
+snippet or package module behaves differently than you expect:
 
 ```sh
 rut dump hello/src/index.rut
 ```
 
-`dump` prints the `== AST ==` section followed by the `== WASM ==`
-section — a structured summary of the emitted guest core-wasm module
-(functions, imports, exports, offers, host demands, table and static
-sizes), never an instruction listing. `dump` runs the module through the
-frontend and the compiler without mounting packages, so it is the tool
-for surface questions rather than whole-program runs. The playground's
-**AST** and **WASM** views show the same two readbacks live — see
-[the playground](playground.md).
+When the file lies under a package root (nearest ancestor `rut.jsonc`),
+`dump` mounts that package through the same packer/Session world `run`
+uses — declared path deps resolve offline, url deps ride the install-first
+gate — and prints the target module's `== AST ==` section beside the
+package's compiled `== WASM ==` section (the working `hello` example
+above dumps with its `ink` path dep mounted). A loose file with no
+ancestor manifest keeps the single-file lane: it is parsed and compiled
+as the one module `main`, dependency-free files offline. `== WASM ==` is
+the structured summary of the emitted guest core-wasm module (functions,
+imports, exports, offers, host demands, table and static sizes), never an
+instruction listing. Diagnostics render with the input path and
+`line:col`; source diagnostics exit 1, read/gate errors exit 2. The
+playground's **AST** and **WASM** views show the same two readbacks live
+— see [the playground](playground.md).
 
 ## Budget it
 

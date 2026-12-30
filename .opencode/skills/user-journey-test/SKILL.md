@@ -67,7 +67,8 @@ reads it first. It must include:
 2. **What makes a valid test project**
    - Minimal project/manifest shape, root module location, how path deps to
      repo packages are written, where docs/examples live, and which helper
-     commands exist (`run`, `fmt`, `dump`, `pack`, `new`, `provider`, …).
+     commands exist (`run`, `fmt`, `dump`, `pack`, `new`, `install`,
+     `publish`, …).
 3. **How much to probe**
    - At least **8 distinct probes** per assignment unless the assignment says
      otherwise: **≥4 valid** programs/cases, **≥3 knowingly wrong/mistaken**
@@ -158,14 +159,16 @@ from the start once basics are covered. A recommended schedule:
 - **Round 6 — Host packages & provider implementations**
   TCP/WebSocket-style host APIs built with `host function` + `opaque` +
   provider manifests; custom provider crates in the repo's Rust/WASI 0.3/
-  web-wasm provider shapes where feasible; provider build/check, descriptor/
-  registration/boot errors, missing artifacts/grants/imports, async rows,
-  malformed packets.
+  web-wasm provider shapes where feasible; direct cargo provider rebuild
+  recipes/flags and committed-artifact validation (there is no CLI
+  provider-artifact build/check subcommand), descriptor/registration/boot
+  errors, missing artifacts/grants/imports, async rows, malformed packets.
 - **Round 7 — CLI & workflow**
   `new` scaffolding, `fmt` (valid/invalid/idempotence/`--check`), `pack`
-  determinism + run from zip, `install`/lock/offline failures, `dump`,
-  `provider build/--check`, `publish` argument/auth/offline refusal, path/
-  manifest/unknown-command errors.
+  determinism + run from zip, `install`/lock/offline failures, `dump`
+  (package-aware and loose-file), `publish` argument/auth/offline refusal,
+  path/manifest/unknown-command errors (including that no provider
+  artifact-build/check command exists).
 - **Round 8 — Adversarial & parser/type-system edges**
   deep nesting, huge/unicode literals, BOM/CRLF/malformed UTF-8, empty/
   imports-only files, duplicate declarations/shadowing, generic arity/

@@ -100,7 +100,7 @@ consumer to it. Specialization bodies are named `<decl><args>` (for
 example `first<i64, str>`).
 
 A shape nobody instantiates compiles nowhere. That laziness is what
-keeps a consumer's one-off `JsonArr<Todo>` out of every other consumer's
+keeps a consumer's one-off `ArrFlow<Todo>` out of every other consumer's
 program.
 
 ## The exports a consumer compiles against

@@ -66,6 +66,12 @@ where everything lives in the repo.
     ]
   }
 }
+
+// a formatter style block: values are quoted decimal strings
+{
+  "name": "styled",
+  "style": { "indent_width": "2", "max_width": "40" }
+}
 ```
 
 The keys, all of them:
@@ -77,7 +83,7 @@ The keys, all of them:
 | `registry` | one canonical `http(s)` registry origin (`scheme://host[:port]`, no path/query/fragment/trailing slash) that this manifest's registry dependency rows resolve against. Optional on its own; required when any `deps` row carries a `version` descriptor ([package registry and consumption](registry.md)) |
 | `deps` | the transitively mounted dependencies — and the declaration table: a pkg may import exactly the names its manifest declares (`deps` ∪ `builtin`, plus `dev-deps` at the program root). One source per descriptor: `{ path = "..." }` (relative to this manifest), `{ url = "https://…" }` (a direct remote source zip), or `{ version = "1.2" }` (a registry request requiring top-level `registry`) — never more than one, never none. Pins live in the walk root's `rut.lock` v2 ([dependency kinds](dependency-kinds.md), [registry](registry.md)) |
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only** ([dependency kinds](dependency-kinds.md)) |
-| `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100); nearest ancestor manifest of the formatted file |
+| `style` | formatter knobs, **quoted decimal strings**: `"indent_width"` (`"1"`–`"8"`, default `"4"`) and `"max_width"` (≥ `"20"`, default `"100"`), as in `"style": { "indent_width": "2", "max_width": "40" }`. Unquoted numbers refuse naming `rut.jsonc` and the key; nearest ancestor manifest of the formatted file (no manifest → defaults) |
 | `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` lets THIS pkg import the gated `reflect` namespace (`import { reflect } from "builtin"`) (default false; the declaration does not travel) |
 | `host` | `host.providers`: the package's provider declarations. The only allowed key inside `host` is `providers`; each external-artifact row is `{ kind: "wasi" \| "native" \| "web-wasm", target, artifact, abi: 1, imports?: [..] }` ([providers](providers.md)) — `wasi` target `wasm32-wasip3` (WASI 0.3 component, channel `host/wasi/wasm32-wasip3/…`), `web-wasm` target `wasm32-unknown-unknown`, `native` a canonical host triple; `imports` are catalog v2 names (wasi package groups / browser groups). The in-process Rust row is the exact closed shape `{ "kind": "rust", "abi": 1 }` with no `target`/`artifact`/`imports` ([host functions](host-fns.md)). `kind` is exactly those four; duplicate rust rows and rust + `wasi`/`native` coexistence refuse, while rust + `web-wasm` coexists (native Rust host + browser web-wasm host). A rust row adds no provider file to the tree or `Spec` (manifest bytes only) |
 
@@ -93,12 +99,19 @@ The **grammar is strict at the top level**: any other top-level key
 refuses naming the key (`manifest: unknown key 'whatever'`). There is no
 forward-compat lane. `entry.lib`/`entry.libs` refuse too.
 
-The manifest text is **JSONC** — `//` and `/* */` comments and trailing
-commas are legal — parsed with syntax-stripped positions so errors name
-the ORIGINAL line (`line N:`). Value errors are path-targeted
-(`deps::flow: unknown key 'feats'`). Descriptors are key/value objects;
-duplicate keys are last-wins. An `_`-key refuses loudly — comments are
-the prose.
+The manifest text is **JSONC**, parsed by the one located grammar:
+`//` line comments, `/* */` block comments (the first `*/` closes), and
+trailing commas after a member/value only are legal (`{"a":1,}` is legal;
+`{,}`, `[,]`, and `{"a":1,,}` refuse). Syntax and duplicate-key errors
+carry the file path, 1-based line, and 1-based column over the original
+text (`hello/rut.jsonc:10:2: EOF while parsing an object`). Duplicate
+object keys are refused everywhere in manifest and lock JSONC (top level,
+`deps`, `dev-deps`, descriptors, `host.providers`, style, lock rows) at
+the second key span (`duplicate key \`key\` in path`) — no last-wins or
+first-wins policy exists. Value errors are path-targeted and name the
+manifest path when read from a file (`deps.flow: unknown key 'feats'`).
+Descriptors are key/value objects; an `_`-key refuses loudly — comments
+are the prose now.
 
 ## Resolution laws
 
@@ -109,9 +122,17 @@ the prose.
   edge and the fix row ([dependency kinds](dependency-kinds.md)).
   Nothing is derived from directory listings: the module set is what the
   source's own import edges reach.
-- **The walk is recursive, with a cycle guard; first mount wins.** An
-  already-mounted name is never overwritten — the consumer's own path
-  for a package always beats a dep's transitive row.
+- **One package graph.** The walk is recursive with a normalized
+  lexical path identity and one cycle test before any claim skip: a
+  cyclic path dependency (self `path: "."`, absolute mutual, or relative
+  mutual) refuses with `path dependency cycle: \`a\` -> \`b\` -> \`a\``;
+  a plain path dep whose key/name is already claimed by a different
+  directory refuses with `package name conflict: \`name\` is claimed by
+  \`a\` (path ...) and \`b\` (path ...) — one program has one package per
+  name; use distinct dep keys or content-addressed identity dirs`.
+  Content-addressed identity dirs (`<name>@<fp16>`) and url/registry rows
+  coexist by identity; a bare import under several identities of one
+  name reports the compile-time ambiguity.
 - **Name mismatch is an error.** A dep whose manifest `name`
   disagrees with its key fails, naming both.
 - **The cross-table law.** A name in `deps` beside `dev-deps` is an
@@ -248,7 +269,7 @@ repo/
 │   │                     #   source-zip codec, manifest grammar, packer,
 │   │                     #   identity + provider records, builtin/ source
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs,
-│   │                     #   pack_dir, embed_zip, rut_home, provider build core
+│   │                     #   pack_dir, embed_zip, rut_home
 │   ├── rut-cli/          # the `rut` binary ([the rut CLI](cli.md))
 │   ├── rut-fmt/          # the formatter (oracle over the engine)
 │   ├── rut-wasm/         # the runtime/engine wasm-bindgen face (RutEngine)
@@ -295,14 +316,19 @@ function` rows and uses external artifacts declares them in
 `host.providers` (committed under `rut/host/<channel>/…`) and carries
 its provider source crate at `host/` (`rut-<name>`, built with
 `rut-provider`; any other package directory uses `<dir>/provider/`).
-`rut provider build` builds/copies/validates them;
-`rut provider build --check --workspace` is the CI gate. A package that
-declares `{ "kind": "rust", "abi": 1 }` is declaration-only: no artifact
-file or directory, no artifact bytes in `Spec`/zip, no provider crate
-shipped with it, and `rut provider build`/`--check` skips the rust row
-(clean no-op for a rust-only manifest; a mixed rust + `web-wasm` manifest
-builds/checks only the web-wasm row; `provider.lock.json` has no rust
-entries). The fixture
+External artifacts are rebuilt with plain cargo using the pinned
+`1.100.0` toolchain, committed `Cargo.lock`, and the target/flags/channel
+recipes in [building provider artifacts with
+cargo](providers.md#building-provider-artifacts-with-cargo); `rut` has no
+artifact-build/check command. Validation belongs to manifest row grammar,
+pack channel/regular-file gates, `rut-wasmcheck` at boot, and the
+exact-`Spec` boot row join. The root `provider.lock.json` is the
+committed ledger of those cargo-built artifacts (sha256/recipe/spec
+hash), maintained by the documented recipe and never rewritten by a
+CLI. A package that declares `{ "kind": "rust", "abi": 1 }` is
+declaration-only: no artifact file or directory, no artifact bytes in
+`Spec`/zip, no provider crate shipped with it, no `provider.lock.json`
+entry, and nothing to build or check. The fixture
 `crates/rut-testkit/tests/data/provider-fixtures/rust-host` and example
 `examples/rust-embed-host` show the layout: a source package declaring
 `{ "kind": "rust", "abi": 1 }` with the Rust provider code in a

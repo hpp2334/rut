@@ -12,13 +12,10 @@ impl Compile<'_> {
         let mut failed = false;
         for root in roots {
             let key = body_key_of(&root);
-            let ir = match self.build.body_ir(&key).cloned() {
+            let ir = match self.build.take_body_ir(&key) {
                 Some(ir) => ir,
                 None => match FnCompiler::compile(self, &root) {
-                    Ok(Some(ir)) => {
-                        self.build.put_body_ir(key.clone(), ir.clone());
-                        ir
-                    }
+                    Ok(Some(ir)) => ir,
                     Ok(None) => continue,
                     Err(()) => {
                         failed = true;

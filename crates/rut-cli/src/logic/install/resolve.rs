@@ -69,9 +69,9 @@ pub(crate) fn progress_loop(
     dir: &Path,
     remote: &rut_native::HttpRemote,
     locked: bool,
+    law: &BTreeMap<String, pins::Pin>,
     events: &mut dyn Sink,
 ) -> Result<Progress, String> {
-    let law: BTreeMap<String, pins::Pin> = pins::read(dir)?;
     let mut out = Progress {
         rows: Vec::new(),
         pins: BTreeMap::new(),
@@ -85,7 +85,7 @@ pub(crate) fn progress_loop(
     let mut resolve = Resolve {
         remote,
         locked,
-        law: &law,
+        law,
         depot: &mut depot,
         out: &mut out,
         events,
@@ -114,6 +114,14 @@ impl UrlRows for Resolve<'_, '_> {
     fn registry_row(&mut self, spec: &str, registry: &str, request: &str) -> Result<(), String> {
         if self.locked {
             let Some((url, pin)) = pins::find_registry(self.law, spec, registry, request) else {
+                if let Some((url, pin)) =
+                    pins::find_registry_pkg_mismatch(self.law, spec, registry, request)
+                {
+                    return Err(format!(
+                        "--locked found drift, rut.lock untouched:\n  ~ {url} (rut.lock: row for {url} names package `{}` but the manifest declares `{spec}`)",
+                        pin.pkg
+                    ));
+                }
                 return Err(format!(
                     "--locked found drift, rut.lock untouched:\n  + dep `{spec}` requests {registry} version `{request}` — rut.lock has no satisfying pinned row"
                 ));
@@ -210,12 +218,19 @@ impl Resolve<'_, '_> {
         version: Option<String>,
         expected_sha: Option<&str>,
     ) -> Result<(), String> {
-        // the url is the row identity: a duplicate resolved URL (two
-        // manifests/aliases resolving to one exact version, or a
-        // resolved direct-url row) merges into the first-spec row —
-        // never a second lock row. A registry duplicate still enforces
-        // metadata-digest agreement against the first row's pin.
+        // the url is the row identity: a duplicate resolved URL for the
+        // SAME dep key merges into the first row (registry aliases) —
+        // never a second lock row. Two different dep keys naming one
+        // url refuse (one url has one package name). A registry
+        // duplicate still enforces metadata-digest agreement against
+        // the first row's pin.
         if let Some(existing) = self.out.rows.iter().position(|row| row.url == url) {
+            let existing_spec = self.out.rows[existing].spec.clone();
+            if existing_spec != spec {
+                return Err(format!(
+                    "url `{url}` is named by two dep keys `{existing_spec}` and `{spec}` — one url has one package name"
+                ));
+            }
             if let Some(expected) = expected_sha {
                 let pin = self
                     .out
@@ -235,6 +250,39 @@ impl Resolve<'_, '_> {
                 }
             }
             return Ok(());
+        }
+        // the lock identity law: in --locked a missing pin is `+`
+        // drift and a pin whose `pkg` disagrees with the manifest key
+        // is `~` drift naming both names — both refuse before any
+        // depot/network access
+        if self.locked {
+            match self.law.get(url) {
+                None => {
+                    self.out
+                        .drift
+                        .push(format!("  + {url} (dep `{spec}` has no rut.lock row)"));
+                    self.out.rows.push(ResolvedRow {
+                        spec: spec.to_string(),
+                        url: url.to_string(),
+                        version,
+                    });
+                    return Ok(());
+                }
+                Some(pin) if pin.pkg != spec => {
+                    self.out.drift.push(format!(
+                        "  ~ {url} (rut.lock: row for {url} names package `{}` but the manifest declares `{spec}`)",
+                        pin.pkg
+                    ));
+                    self.out.pins.insert(url.to_string(), pin.sha256.clone());
+                    self.out.rows.push(ResolvedRow {
+                        spec: spec.to_string(),
+                        url: url.to_string(),
+                        version,
+                    });
+                    return Ok(());
+                }
+                Some(_) => {}
+            }
         }
         let law_pin = self.law.get(url).map(|pin| pin.sha256.as_str());
         // the depot hit: the entry present, the meta vouching the pin
@@ -309,13 +357,29 @@ impl Resolve<'_, '_> {
     }
 }
 
+/// One closure row as the `--locked` pre-check sees it.
+pub(crate) enum ClosureRow {
+    Url {
+        spec: String,
+        url: String,
+    },
+    Registry {
+        spec: String,
+        registry: String,
+        request: String,
+    },
+}
+
 /// The `--locked` pre-check's rows: a collecting visitor over the ONE
 /// closure walk (the same rows the resolve pass sees).
-pub(crate) fn collect_rows(dir: &Path) -> Result<Vec<(String, String)>, String> {
-    struct Collect(Vec<(String, String)>);
+pub(crate) fn collect_rows(dir: &Path) -> Result<Vec<ClosureRow>, String> {
+    struct Collect(Vec<ClosureRow>);
     impl UrlRows for Collect {
         fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String> {
-            self.0.push((spec.to_string(), url.to_string()));
+            self.0.push(ClosureRow::Url {
+                spec: spec.to_string(),
+                url: url.to_string(),
+            });
             Ok(())
         }
         fn registry_row(
@@ -324,8 +388,11 @@ pub(crate) fn collect_rows(dir: &Path) -> Result<Vec<(String, String)>, String> 
             registry: &str,
             request: &str,
         ) -> Result<(), String> {
-            self.0
-                .push((spec.to_string(), format!("{registry}@{request}")));
+            self.0.push(ClosureRow::Registry {
+                spec: spec.to_string(),
+                registry: registry.to_string(),
+                request: request.to_string(),
+            });
             Ok(())
         }
     }

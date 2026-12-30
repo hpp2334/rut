@@ -1,0 +1,948 @@
+//! The compiled-arm `when` law: patterns resolve before coverage using
+//! canonical keys, literal patterns use the one typed-literal door,
+//! duplicate/unreachable analysis runs on resolved keys, expression arms
+//! infer types from compiled arms, and a tail `when` is the body tail.
+
+mod common;
+use common as rut_vm;
+use rut_vm::interp::Vm;
+
+use rut_driver::Diag;
+
+fn compile(src: &str) -> common::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
+            program: None,
+        },
+    }
+}
+
+fn msgs(ds: &[Diag]) -> Vec<String> {
+    ds.iter().map(|d| d.msg.clone()).collect()
+}
+
+fn one_diag_full(src: &str) -> Diag {
+    let out = compile(src);
+    let ms = msgs(&out.diags);
+    assert_eq!(
+        out.diags.len(),
+        1,
+        "expected exactly one diagnostic, got {ms:?}"
+    );
+    out.diags.into_iter().next().expect("one diag")
+}
+
+fn one_diag(src: &str) -> String {
+    one_diag_full(src).msg
+}
+
+fn compile_ok(src: &str) -> rut_driver::Compiled {
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("app", src).build())
+        .build()
+        .compile()
+        .expect("compile");
+    let out = common::GraphOutput::from_compiled(compiled.clone());
+    assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
+    compiled
+}
+
+fn run_i32(src: &str) -> i32 {
+    let compiled = compile_ok(src);
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
+        .build()
+        .expect("vm");
+    vm.call::<_, i32>("main", ()).expect("run")
+}
+
+fn run_str(src: &str) -> String {
+    let compiled = compile_ok(src);
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
+        .build()
+        .expect("vm");
+    vm.call::<_, String>("main", ()).expect("run")
+}
+
+// ---- bool ----
+
+#[test]
+fn bool_true_false_without_else_runs() {
+    let v = run_i32(
+        r#"
+function label(flag: bool) -> str {
+    return when (flag) {
+        true -> "yes",
+        false -> "no",
+    };
+}
+
+offer function main() -> i32 {
+    if (label(true) == "yes" && label(false) == "no") { return 1; }
+    return 0;
+}
+"#,
+    );
+    assert_eq!(v, 1);
+}
+
+#[test]
+fn bool_missing_false_errors() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let flag = true;
+    return when (flag) {
+        true -> 1,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("`when` over `bool` must cover `true` and `false`"),
+        "got: {msg}"
+    );
+    assert!(msg.contains("`false`"), "got: {msg}");
+}
+
+#[test]
+fn bool_missing_true_errors() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let flag = true;
+    return when (flag) {
+        false -> 0,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("`when` over `bool` must cover `true` and `false`"),
+        "got: {msg}"
+    );
+    assert!(msg.contains("`true`"), "got: {msg}");
+}
+
+#[test]
+fn bool_true_with_else_runs() {
+    let v = run_i32(
+        r#"
+function code(flag: bool) -> i32 {
+    return when (flag) {
+        true -> 1,
+        else -> 2,
+    };
+}
+
+offer function main() -> i32 {
+    code(true) * 10 + code(false)
+}
+"#,
+    );
+    assert_eq!(v, 12);
+}
+
+#[test]
+fn bool_duplicate_true_errors_without_coverage_noise() {
+    let src = r#"
+offer function main() -> i32 {
+    let flag = true;
+    return when (flag) {
+        true -> 1,
+        true -> 2,
+    };
+}
+"#;
+    let d = one_diag_full(src);
+    assert!(d.msg.contains("duplicate pattern `true`"), "got: {}", d.msg);
+    assert!(
+        !d.msg.contains("must cover"),
+        "no coverage noise: {}",
+        d.msg
+    );
+    let at = src.find("true -> 2").unwrap() as u32;
+    assert_eq!((d.start, d.end), (at, at + 4), "offending pattern span");
+}
+
+#[test]
+fn bool_true_false_else_unreachable_else() {
+    let src = r#"
+offer function main() -> i32 {
+    let flag = true;
+    return when (flag) {
+        true -> 1,
+        false -> 2,
+        else -> 3,
+    };
+}
+"#;
+    let d = one_diag_full(src);
+    assert!(
+        d.msg
+            .contains("unreachable pattern `else` — an earlier pattern already matches it"),
+        "got: {}",
+        d.msg
+    );
+    let at = src.find("else -> 3").unwrap() as u32;
+    assert_eq!((d.start, d.end), (at, at + 4), "offending pattern span");
+}
+
+#[test]
+fn bool_true_true_false_duplicate() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let flag = true;
+    return when (flag) {
+        true -> 1,
+        true -> 2,
+        false -> 3,
+    };
+}
+"#,
+    );
+    assert!(msg.contains("duplicate pattern `true`"), "got: {msg}");
+    assert!(!msg.contains("unreachable"), "got: {msg}");
+}
+
+#[test]
+fn bool_else_first_then_lit_unreachable() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let flag = true;
+    return when (flag) {
+        else -> 0,
+        true -> 1,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("unreachable pattern `true` — an earlier pattern already matches it"),
+        "got: {msg}"
+    );
+}
+
+// ---- enum ----
+
+const VALUE_KIND: &str = "enum ValueKind { Str, Num, Bool }\n";
+
+#[test]
+fn enum_exhaustive_runs() {
+    let v = run_i32(&format!(
+        r#"
+{VALUE_KIND}
+function code(k: ValueKind) -> i32 {{
+    return when (k) {{
+        ValueKind::Str -> 1,
+        ValueKind::Num -> 2,
+        ValueKind::Bool -> 3,
+    }};
+}}
+
+offer function main() -> i32 {{
+    code(ValueKind::Num) * 10 + code(ValueKind::Bool)
+}}
+"#
+    ));
+    assert_eq!(v, 23);
+}
+
+#[test]
+fn enum_missing_member_message_names_missing() {
+    let msg = one_diag(&format!(
+        r#"
+{VALUE_KIND}
+offer function main() -> i32 {{
+    let k = ValueKind::Str;
+    return when (k) {{
+        ValueKind::Str -> 1,
+        ValueKind::Num -> 2,
+    }};
+}}
+"#
+    ));
+    assert!(
+        msg.contains("`when` over an enum must be exhaustive"),
+        "got: {msg}"
+    );
+    assert!(msg.contains("`Bool` is not covered"), "got: {msg}");
+    assert!(msg.contains("and there is no `else` arm"), "got: {msg}");
+}
+
+#[test]
+fn enum_multiple_missing_members_all_named() {
+    let msg = one_diag(&format!(
+        r#"
+{VALUE_KIND}
+offer function main() -> i32 {{
+    let k = ValueKind::Str;
+    return when (k) {{
+        ValueKind::Str -> 1,
+    }};
+}}
+"#
+    ));
+    assert!(
+        msg.contains("`when` over an enum must be exhaustive"),
+        "got: {msg}"
+    );
+    assert!(msg.contains("`Num`"), "got: {msg}");
+    assert!(msg.contains("`Bool`"), "got: {msg}");
+    assert!(msg.contains("not covered"), "got: {msg}");
+}
+
+#[test]
+fn enum_typo_reports_unknown_member_only() {
+    let out = compile(&format!(
+        r#"
+{VALUE_KIND}
+offer function main() -> i32 {{
+    let k = ValueKind::Str;
+    return when (k) {{
+        ValueKind::Text -> 1,
+        ValueKind::Num -> 2,
+    }};
+}}
+"#
+    ));
+    let ms = msgs(&out.diags);
+    assert_eq!(out.diags.len(), 1, "one diagnostic, got {ms:?}");
+    assert!(
+        ms[0].contains("`Text` is not a member of ValueKind"),
+        "got: {ms:?}"
+    );
+    assert!(
+        !ms[0].contains("is not covered"),
+        "coverage must not mask the typo: {ms:?}"
+    );
+    assert!(
+        !ms[0].contains("must be exhaustive"),
+        "no coverage noise: {ms:?}"
+    );
+}
+
+#[test]
+fn enum_full_arms_plus_bogus_member_reports_unknown_only() {
+    let out = compile(&format!(
+        r#"
+{VALUE_KIND}
+offer function main() -> i32 {{
+    let k = ValueKind::Str;
+    return when (k) {{
+        ValueKind::Str -> 1,
+        ValueKind::Num -> 2,
+        ValueKind::Bool -> 3,
+        ValueKind::Text -> 4,
+    }};
+}}
+"#
+    ));
+    let ms = msgs(&out.diags);
+    assert_eq!(out.diags.len(), 1, "one diagnostic, got {ms:?}");
+    assert!(
+        ms[0].contains("`Text` is not a member of ValueKind"),
+        "got: {ms:?}"
+    );
+    assert!(
+        !ms[0].contains("patterns in this build"),
+        "no generic secondary note: {ms:?}"
+    );
+}
+
+#[test]
+fn enum_wrong_type_pattern_mismatch() {
+    let msg = one_diag(
+        r#"
+enum Left { A, B }
+enum Right { C, D }
+
+offer function main() -> i32 {
+    let l = Left::A;
+    return when (l) {
+        Right::C -> 1,
+        else -> 0,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("`when` pattern `Right` does not match the scrutinee type `Left`"),
+        "got: {msg}"
+    );
+}
+
+// ---- literals ----
+
+#[test]
+fn negative_int_pattern_runs() {
+    let v = run_i32(
+        r#"
+function code(n: i32) -> i32 {
+    return when (n) {
+        -1 -> 10,
+        0 -> 20,
+        else -> 30,
+    };
+}
+
+offer function main() -> i32 {
+    code(-1) * 100 + code(0) * 10 + code(2)
+}
+"#,
+    );
+    assert_eq!(v, 1230);
+}
+
+#[test]
+fn negative_float_pattern_runs() {
+    let v = run_i32(
+        r#"
+function code(f: f64) -> i32 {
+    return when (f) {
+        -1.5 -> 10,
+        else -> 20,
+    };
+}
+
+offer function main() -> i32 {
+    code(-1.5) * 10 + code(1.5)
+}
+"#,
+    );
+    assert_eq!(v, 120);
+}
+
+#[test]
+fn literal_alternatives_run() {
+    let v = run_i32(
+        r#"
+function code(n: i32) -> i32 {
+    return when (n) {
+        1, 2, 3 -> 10,
+        else -> 0,
+    };
+}
+
+offer function main() -> i32 {
+    code(1) + code(2) + code(3) + code(4)
+}
+"#,
+    );
+    assert_eq!(v, 30);
+}
+
+#[test]
+fn string_literal_patterns_run() {
+    let v = run_i32(
+        r#"
+function code(s: str) -> i32 {
+    return when (s) {
+        "red" -> 1,
+        "green" -> 2,
+        else -> 3,
+    };
+}
+
+offer function main() -> i32 {
+    code("red") * 100 + code("green") * 10 + code("blue")
+}
+"#,
+    );
+    assert_eq!(v, 123);
+}
+
+#[test]
+fn negative_literal_on_unsigned_rejects_at_literal_range() {
+    let out = compile(
+        r#"
+offer function main() -> i32 {
+    let n: u8 = 1;
+    return when (n) {
+        -1 -> 1,
+        else -> 2,
+    };
+}
+"#,
+    );
+    let ms = msgs(&out.diags);
+    assert_eq!(out.diags.len(), 1, "one literal diagnostic: {ms:?}");
+    assert!(
+        ms[0].contains("integer literal -1 does not fit `u8`"),
+        "got: {ms:?}"
+    );
+    assert!(
+        !ms[0].contains("does not match"),
+        "no pattern mismatch: {ms:?}"
+    );
+}
+
+#[test]
+fn wrong_literal_type_emits_pattern_mismatch() {
+    let src = r#"
+offer function main() -> i32 {
+    let s = "red";
+    return when (s) {
+        "red" -> 1,
+        1 -> 2,
+        else -> 0,
+    };
+}
+"#;
+    let d = one_diag_full(src);
+    assert!(
+        d.msg
+            .contains("`when` pattern `1` does not match the scrutinee type `str`"),
+        "got: {}",
+        d.msg
+    );
+    let at = src.find("1 -> 2").unwrap() as u32;
+    assert_eq!((d.start, d.end), (at, at + 1), "offending pattern span");
+}
+
+#[test]
+fn float_pattern_on_i32_is_mismatch_not_emit_failure() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let n: i32 = 1;
+    return when (n) {
+        2.0 -> 1,
+        else -> 0,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("`when` pattern `2.0` does not match the scrutinee type `i32`"),
+        "got: {msg}"
+    );
+    assert!(!msg.contains("emit:"), "never wasm validation: {msg}");
+}
+
+#[test]
+fn unknown_single_segment_pattern_emits_one_diagnostic() {
+    let out = compile(
+        r#"
+offer function main() -> i32 {
+    let n = 1;
+    return when (n) {
+        Bogus -> 1,
+        else -> 0,
+    };
+}
+"#,
+    );
+    let ms = msgs(&out.diags);
+    assert_eq!(out.diags.len(), 1, "exactly one diag: {ms:?}");
+    assert_eq!(ms[0], "unknown pattern `Bogus`");
+}
+
+#[test]
+fn nil_pattern_on_optional_emits_exactly_one_diagnostic() {
+    let out = compile(
+        r#"
+offer function main() -> i32 {
+    let v: ?i32 = nil;
+    return when (v) {
+        nil -> 1,
+        else -> 0,
+    };
+}
+"#,
+    );
+    let ms = msgs(&out.diags);
+    assert_eq!(out.diags.len(), 1, "exactly one diag: {ms:?}");
+    assert_eq!(
+        ms[0],
+        "`nil` is not a pattern — match `when (v != nil)` / `when (v == nil)`"
+    );
+}
+
+// ---- duplicates / unreachable ----
+
+#[test]
+fn duplicate_literal_arms_error_at_offending_pattern() {
+    let src = r#"
+offer function main() -> i32 {
+    let n = 0;
+    return when (n) {
+        0 -> 1,
+        0 -> 2,
+        else -> 3,
+    };
+}
+"#;
+    let d = one_diag_full(src);
+    assert!(d.msg == "duplicate pattern `0`", "got: {}", d.msg);
+    assert!(
+        !d.msg.contains("exhaustive"),
+        "no coverage noise: {}",
+        d.msg
+    );
+    let at = src.find("0 -> 2").unwrap() as u32;
+    assert_eq!((d.start, d.end), (at, at + 1), "offending pattern span");
+}
+
+#[test]
+fn duplicate_literal_alternatives_error() {
+    let src = r#"
+offer function main() -> i32 {
+    let n = 1;
+    return when (n) {
+        1, 1 -> 10,
+        else -> 0,
+    };
+}
+"#;
+    let d = one_diag_full(src);
+    assert!(d.msg == "duplicate pattern `1`", "got: {}", d.msg);
+    let at = src.find("1, 1 -> 10").unwrap() as u32 + 3;
+    assert_eq!((d.start, d.end), (at, at + 1), "offending pattern span");
+}
+
+#[test]
+fn unreachable_arm_after_else_errors() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let n = 1;
+    return when (n) {
+        else -> 0,
+        1 -> 1,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("unreachable pattern `1` — an earlier pattern already matches it"),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn duplicate_enum_arm_errors() {
+    let msg = one_diag(&format!(
+        r#"
+{VALUE_KIND}
+offer function main() -> i32 {{
+    let k = ValueKind::Str;
+    return when (k) {{
+        ValueKind::Str -> 1,
+        ValueKind::Str -> 2,
+        ValueKind::Num -> 3,
+        ValueKind::Bool -> 4,
+    }};
+}}
+"#
+    ));
+    assert!(
+        msg.contains("duplicate pattern `ValueKind::Str`"),
+        "got: {msg}"
+    );
+    assert!(!msg.contains("exhaustive"), "no coverage noise: {msg}");
+}
+
+#[test]
+fn unreachable_else_after_exhaustive_enum_errors() {
+    let src = format!(
+        r#"
+{VALUE_KIND}
+offer function main() -> i32 {{
+    let k = ValueKind::Str;
+    return when (k) {{
+        ValueKind::Str -> 1,
+        ValueKind::Num -> 2,
+        ValueKind::Bool -> 3,
+        else -> 4,
+    }};
+}}
+"#
+    );
+    let d = one_diag_full(&src);
+    assert!(
+        d.msg
+            .contains("unreachable pattern `else` — an earlier pattern already matches it"),
+        "got: {}",
+        d.msg
+    );
+    let at = src.find("else -> 4").unwrap() as u32;
+    assert_eq!((d.start, d.end), (at, at + 4), "offending pattern span");
+}
+
+// ---- compiled-arm inference ----
+
+#[test]
+fn infers_enum_from_arms() {
+    let v = run_i32(
+        r#"
+enum Kind { A, B, C }
+
+offer function main() -> i32 {
+    let n = 1;
+    let kind = when (n) {
+        0 -> Kind::A,
+        1 -> Kind::B,
+        else -> Kind::C,
+    };
+    let same: Kind = kind;
+    return when (same) {
+        Kind::A -> 1,
+        Kind::B -> 2,
+        Kind::C -> 3,
+    };
+}
+"#,
+    );
+    assert_eq!(v, 2);
+}
+
+#[test]
+fn infers_bool_from_comparison_arms() {
+    let v = run_i32(
+        r#"
+enum K { A, B }
+
+offer function main() -> i32 {
+    let l = K::A;
+    let r = K::B;
+    let same = when (l) {
+        K::A -> r == K::A,
+        K::B -> r == K::B,
+    };
+    let b: bool = same;
+    if (b) { return 1; }
+    return 0;
+}
+"#,
+    );
+    assert_eq!(v, 0);
+}
+
+#[test]
+fn infers_arm_call_return_type() {
+    let v = run_i32(
+        r#"
+function f() -> i32 { return 7; }
+function g() -> i32 { return 9; }
+
+offer function main() -> i32 {
+    let n = 0;
+    let x = when (n) {
+        0 -> f(),
+        else -> g(),
+    };
+    let y: i32 = x;
+    return y;
+}
+"#,
+    );
+    assert_eq!(v, 7);
+}
+
+#[test]
+fn mixed_arm_types_error() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let n = 0;
+    let x = when (n) {
+        0 -> 1,
+        else -> "s",
+    };
+    return x;
+}
+"#,
+    );
+    assert!(msg.contains("`when` arms must agree"), "got: {msg}");
+    assert!(msg.contains("`i32` vs `str`"), "got: {msg}");
+}
+
+#[test]
+fn nil_first_arm_then_bool_errors_agreement() {
+    let msg = one_diag(
+        r#"
+offer function main() -> i32 {
+    let n = 0;
+    let x = when (n) {
+        0 -> nil,
+        else -> true,
+    };
+    return 0;
+}
+"#,
+    );
+    assert!(msg.contains("`when` arms must agree"), "got: {msg}");
+    assert!(msg.contains("`nil` vs `bool`"), "got: {msg}");
+}
+
+// ---- tail / definite return ----
+
+#[test]
+fn tail_when_function_body_runs() {
+    let v = run_str(
+        r#"
+function label(flag: bool) -> str {
+    when (flag) {
+        true -> "yes",
+        false -> "no",
+    }
+}
+
+offer function main() -> str {
+    label(true)
+}
+"#,
+    );
+    assert_eq!(v, "yes");
+}
+
+#[test]
+fn block_arm_tail_when_runs() {
+    let v = run_i32(
+        r#"
+function code(n: i32) -> i32 {
+    when (n) {
+        0 -> { let a = 10; a },
+        1 -> { let b = 20; b },
+        else -> { 30 },
+    }
+}
+
+offer function main() -> i32 {
+    code(0) * 100 + code(1) * 10 + code(2)
+}
+"#,
+    );
+    assert_eq!(v, 1230);
+}
+
+#[test]
+fn nested_if_when_tails_run() {
+    let v = run_i32(
+        r#"
+function code(flag: bool, n: i32) -> i32 {
+    if (flag) {
+        when (n) {
+            0 -> 1,
+            else -> 2,
+        }
+    } else {
+        when (n) {
+            0 -> 3,
+            else -> 4,
+        }
+    }
+}
+
+offer function main() -> i32 {
+    code(true, 0) * 1000 + code(true, 1) * 100 + code(false, 0) * 10 + code(false, 1)
+}
+"#,
+    );
+    assert_eq!(v, 1234);
+}
+
+#[test]
+fn when_statement_not_tail_still_missing_return() {
+    let msg = one_diag(
+        r#"
+function label(flag: bool) -> str {
+    when (flag) {
+        true -> "yes",
+        false -> "no",
+    }
+    let x = 1;
+}
+
+offer function main() -> i32 {
+    0
+}
+"#,
+    );
+    assert!(msg.contains("missing return"), "got: {msg}");
+}
+
+#[test]
+fn when_trailing_semicolon_still_missing_return() {
+    let msg = one_diag(
+        r#"
+function label(flag: bool) -> str {
+    when (flag) {
+        true -> "yes",
+        false -> "no",
+    };
+}
+
+offer function main() -> i32 {
+    0
+}
+"#,
+    );
+    assert!(msg.contains("missing return"), "got: {msg}");
+}
+
+#[test]
+fn return_when_still_works() {
+    let v = run_str(
+        r#"
+function label(flag: bool) -> str {
+    return when (flag) {
+        true -> "yes",
+        false -> "no",
+    };
+}
+
+offer function main() -> str {
+    label(false)
+}
+"#,
+    );
+    assert_eq!(v, "no");
+}
+
+// ---- generic placeholder ----
+
+#[test]
+fn generic_placeholder_scrutinee_defers_coverage() {
+    compile_ok(
+        r#"
+function pick<T>(x: T) -> i32 {
+    return when (x) {
+        true -> 1,
+        false -> 2,
+    };
+}
+
+offer function main() -> i32 { return 0; }
+"#,
+    );
+}
+
+#[test]
+fn generic_placeholder_when_instantiates() {
+    let v = run_i32(
+        r#"
+function pick<T>(x: T) -> i32 {
+    return when (x) {
+        1 -> 10,
+        else -> 20,
+    };
+}
+
+offer function main() -> i32 {
+    pick<i32>(0)
+}
+"#,
+    );
+    assert_eq!(v, 20);
+}

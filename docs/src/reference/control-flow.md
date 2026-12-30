@@ -42,6 +42,9 @@ The laws:
 
 - **Parens are required** — `if (cond)`, never `if cond`. Braces are
   required too, and `else if` chains link arm by arm.
+- **Conditions are exact `bool`** — every `if`, `while`, and C-style
+  `for` condition must have type `bool`; any other concrete type is one
+  compile error: ``condition must be `bool` — found `X`; there is no truthiness coercion``.
 - **Arms are blocks, and a block's tail is the arm's value** — the
   expression before the arm's `}`, written without `;`. A block with no
   tail produces `nil`.
@@ -66,6 +69,12 @@ by `;` is a statement (its value is discarded); an expression followed
 immediately by the block's `}` is the block's **tail** — the value the
 block produces. (`let` always demands its `;`.) The tail reads the
 block's own bindings, and its value moves out before the scope pops.
+Statement discard is quiet for ordinary values, with one exception: a
+`Future<T>` discarded by an expression statement, a statement-block
+tail, or a `when` statement arm is a compile diagnostic:
+``discarded `Future<T>` — a cold future runs nothing until it is awaited or launched; `await` it or `launch_future` it, or bind it with `let _ =` to discard it explicitly``.
+`let _ =` is the only silent escape (see
+[Discarded futures and value-position hints](async.md#discarded-futures-and-value-position-hints)).
 A function body's tail is an **implicit return**: the
 [definite-return law](functions-closures-generics.md#functions) counts
 it, so a function with a result arrow can answer without spelling
@@ -102,6 +111,32 @@ producing arms agree on `i32` and the merged value is the body's tail.
 Loop bodies produce values the same way, discarded; `when` arm blocks
 are value blocks too (see [the laws](#the-laws)).
 
+### Lexical scope
+
+Every brace-delimited block is one lexical scope: it owns the bindings
+declared inside it until its `}`, so statements and the tail read them
+and they vanish when the block closes. A `let` binds its names **after**
+its initializer is checked, and a repeated `let` in the same block may
+shadow an earlier local or a parameter — local shadowing is legal, not a
+duplicate declaration.
+
+Each `if` arm is its own block scope, a `while` body is its loop-body
+scope, and each `when` arm body is a scope of its own. Both `for` forms
+put the whole loop in one loop scope — initializer/iterable, condition,
+body, and the indexed form's update clause — and the `for-c` induction
+variable and the `for..of` loop binding end at the loop's closing `}`:
+neither is visible before the loop or after it. Nested loops that reuse a
+name shadow the outer binding for the inner loop and restore the outer
+binding once it closes:
+
+```rut
+for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 2; i += 1) { total += 1; }
+    total += i * 10;          // the outer `i` is visible again
+}
+// `i` is not visible here
+```
+
 ### `for` — two forms
 
 Iterating form — a **sequence** only: `[T]` (arrays and their slice
@@ -122,8 +157,8 @@ for (const x of expr) { .. }       // `const`: reassigning x is refused
 The primitive `map<K, V>` is a sequence too: the element is the entry
 pair,
 so `for (let p of m)` binds `p: (K, V)` and `for (const (k, v) of m)`
-destructures the same pair in the header — birth order, a snapshot at
-loop start (see
+destructures the same pair in the header — an unordered hash-table
+snapshot taken at loop start (see
 [Keyed tables](primitive-types.md#keyed-tables--mapk-v)).
 
 Indexed form — the C shape:
@@ -174,7 +209,7 @@ function describe(n: i32) -> str {
     return when (n) {
         0         -> "zero",
         1, 2, 3   -> "small",   // comma-separated alternatives
-        else      -> "big",     // non-enum scrutinee: else REQUIRED
+        else      -> "big",     // integers aren't enumerable: else REQUIRED
     };
 }
 
@@ -194,30 +229,58 @@ zero small big
 |---|---|
 | enum member (path) | `Light::Green` |
 | literal | `0`, `3.5`, `true`, `"text"` |
-| negative literal | `-1` |
+| negative literal | `-1`, `-1.5` |
 | alternatives (comma list) | `1, 2, 3` |
 | wildcard `else` / `_` | `else -> ..` |
 
 Ranges, destructuring, binding patterns, and guards (`x if cond`) do
 not exist; patterns are enum members, literals, alternatives, and the
-wildcards only.
+wildcards only. A literal pattern — including a negative literal — must
+have the scrutinee's type:
+`` `when` pattern `P` does not match the scrutinee type `T` `` on a
+mismatch. `nil` is not a pattern — it diagnoses
+`` `nil` is not a pattern — match `when (v != nil)` / `when (v == nil)` ``;
+write the guard instead. An unknown enum member diagnoses
+`` `Text` is not a member of ValueKind ``; an unknown single-segment
+pattern diagnoses ``unknown pattern `name` ``. Patterns are resolved
+before coverage is checked, so an enum member typo reports the unknown
+member rather than reporting the real member as uncovered.
 
 ### The laws
 
 - **Exhaustiveness is always enforced.** An enum-typed scrutinee must
   cover every member (then `else` is optional) or add `else` — a partial
-  `when` is a compile error. Any other scrutinee type (integers can't be
-  enumerated): `else` is **mandatory**.
-- **All arms must agree on one type** — that is the `when`'s type.
-  Block arms are value blocks: a block arm's tail is the arm's value,
-  and expression and block arms mix freely under the same law. Used as
-  a statement, the `when`'s value is discarded — the arms still agree
-  (the check is the same one), and block arms written for effect stay
-  tail-less.
-- Duplicate patterns, and arms made unreachable by earlier ones, are
-  compile errors.
+  `when` diagnoses `` `when` over an enum must be exhaustive — `Member` is not covered and there is no `else` arm ``,
+  naming every uncovered member. `bool` is the other enumerable
+  scrutinee: cover both `true` and `false` with no `else`, or add
+  `else`/`_`; a missing literal diagnoses
+  `` `when` over `bool` must cover `true` and `false` — `false` is not covered ``.
+  Any other scrutinee type (integers, strings, and so on can't be
+  enumerated): `else`/`_` is **mandatory**, and its absence diagnoses
+  `` `when` over `i32` needs an `else` arm — only enums and `bool` are enumerable ``.
+- **Expression `when` takes its type from its compiled arms.** With an
+  expected type from context (a function return type, an annotated
+  `let`, a call argument), every arm is checked against it. Without one,
+  the first arm fixes the type and every later arm must agree —
+  comparisons, calls, enum members, and blocks all work as arms, and a
+  disagreement is a compile error naming both types. Block arms are
+  value blocks: a block arm's tail is the arm's value, and expression and
+  block arms mix freely. A `when` in tail position is the block's tail —
+  the implicit return in a function body, just like `if`. Used as a
+  statement, the `when`'s value is discarded; block arms written for
+  effect stay statement blocks, and the arms need not agree — except
+  that a `Future<T>` discarded by a statement arm diagnoses (see
+  [Block tails](#block-tails)), with `let _ =` as the explicit escape.
+- **Duplicate and unreachable patterns are compile errors.** A repeated
+  pattern diagnoses ``duplicate pattern `P` ``. A pattern made
+  unreachable by an earlier one — after `else`/`_`, or after earlier
+  arms already cover every enum member or both `true` and `false` —
+  diagnoses ``unreachable pattern `P` — an earlier pattern already matches it``.
+  An exact repeat is reported as the duplicate, not as unreachable.
 - Arms use `->`. Expression arms are comma-separated; block arms may
   omit the trailing comma (the corpus writes it).
+- **Each arm body is its own scope.** An arm's bindings vanish at the
+  arm's end, and an arm-local `let` may shadow an outer name.
 - `when` literal patterns match compile-time values, never runtime `==`.
 
 ```rut
@@ -241,6 +304,32 @@ offer function main() {
 
 ```text
 brake
+```
+
+A `bool`-typed `when` covers both literals without an `else`, and a
+tail `when` is the function's implicit return; an unannotated `let`
+takes its type from the compiled arms:
+
+```rut
+import { Logger } from "ink";
+
+function label(flag: bool) -> str {
+    when (flag) {
+        true  -> "yes",
+        false -> "no",
+    }
+}
+
+offer function main() {
+    let log = Logger::new("t");
+    let n = 3;
+    let raw = when (n) { 0 -> n == 0, else -> n > 0 };
+    log.info(f"{label(true)} {label(false)} {raw}");
+}
+```
+
+```text
+yes no true
 ```
 
 A `when` is also the idiomatic nullable guard, together with `!= nil`:

@@ -1,8 +1,9 @@
 //! Launcher intrinsic table (the async vocabulary) pinned in ABI v1.
 //!
 //! All future arguments/results are runtime future handles (positive i32).
-//! `resolve` takes a moved value in `value_bits:i64` (full u64 value bits,
-//! including i64/u64/f64 payloads) plus the static descriptor id.
+//! `resolve` borrows `value_bits:i64` (full u64 value bits, including
+//! i64/u64/f64 payloads) plus the static descriptor id: on success it
+//! acquires its own answer reference, and on failure it consumes nothing.
 
 use super::{FnSig, S_EMPTY_I32, S_I32_I32};
 use crate::sig::{Sig, Val};

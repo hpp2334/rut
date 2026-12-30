@@ -256,14 +256,68 @@ fn const_is_a_reserved_head_not_an_identifier() {
 }
 
 #[test]
-fn fstring_holes_allow_string_arguments() {
-    // corpus-driven (closures-generics.rut L32): hole termination is
-    // brace-based, so string literals lex fine inside holes — the
-    // "bind it first" stays a style note, not a lex error
-    let src =
-        "function f() -> nil { let name = Option.some(\"x\"); print(f\"n={name.unwrap_or(\"?\")}\"); }";
+fn fstring_holes_are_one_complete_expression() {
+    const TRAILING: &str =
+        "unexpected token in format-string placeholder — the hole holds one expression";
+    for (src, tail) in [
+        ("function f() -> nil { let s = f\"a={1 2} b\"; }", "2}"),
+        (
+            "function f() -> nil { let s = f\"a={1 + 2 nosuchthing(} b\"; }",
+            "nosuchthing",
+        ),
+        (
+            "function f() -> nil { let s = f\"a={1; no_such_fn(); 2} b\"; }",
+            ";",
+        ),
+    ] {
+        let want = src.find(tail).expect("the trailing token is in the source") as u32;
+        let (_, diags) = parse(src);
+        assert!(
+            diags.iter().any(|d| d.msg == TRAILING && d.span.lo == want),
+            "{src}: expected the trailing-token row at byte {want}, got {diags:?}"
+        );
+    }
+    // the complete postfix expression inside the hole is kept
+    for src in [
+        "function f() -> nil { let n = f\"{Pt { x: 7, y: 2 }.x}\"; }",
+        "function f() -> nil { let n = f\"{[1, 2][0]}\"; }",
+        "function f() -> nil { let n = f\"{1}{2}\"; }",
+        "function f() -> nil { let n = f\"{f\"{1}\"}\"; }",
+    ] {
+        let (_, diags) = parse(src);
+        assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
+    }
+}
+
+#[test]
+fn fstring_holes_refuse_nested_string_literals() {
+    const NESTED: &str =
+        "nested string literals are not allowed inside an f-string hole — bind it to a name first";
+    for src in [
+        "function f() -> nil { let n = f\"{ \"x\" }\"; }",
+        "function f() -> nil { let n = f\"{r\"x\"}\"; }",
+    ] {
+        let quote = src.find("\"x\"").expect("the nested opening quote") as u32;
+        let (_, diags) = parse(src);
+        assert!(
+            diags.iter().any(|d| d.msg == NESTED && d.span.lo == quote),
+            "{src}: expected the nested-string row at the opening quote, got {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn fstring_unmatched_brace_is_refused() {
+    const UNMATCHED: &str = "unmatched `}` in format string — write `}}` for a literal brace";
+    let src = "function f() -> nil { let n = f\"a}b\"; }";
+    let at = (src.find("a}b").expect("the braced text") + 1) as u32;
     let (_, diags) = parse(src);
-    assert!(diags.is_empty(), "{diags:?}");
+    assert!(
+        diags.iter().any(|d| d.msg == UNMATCHED && d.span.lo == at),
+        "expected the lone-`}}` row at byte {at}, got {diags:?}"
+    );
+    let (_, diags) = parse("function f() -> nil { let n = f\"a}}b\"; }");
+    assert!(diags.is_empty(), "`}}}}` stays literal: {diags:?}");
 }
 
 #[test]
@@ -531,6 +585,10 @@ const EXPORT_SCOPE_MSG: &str =
 const PUBLIC_ITEM_MSG: &str =
     "`public` marks a struct member — a top-level declaration is exported with `export`";
 const PUBLIC_STMT_MSG: &str = "`public` marks a struct member — not a statement";
+
+/// The opener-owns-closer law's row for a consumed `{` whose closer never
+/// landed.
+const UNCLOSED_BRACE_MSG: &str = "unclosed `{` — expected `}` before end of file";
 
 #[test]
 fn import_edges_parse_their_clauses() {
@@ -1011,13 +1069,6 @@ fn an_import_at_a_statement_head_is_refused_once_and_the_body_survives() {
             PUBLIC_STMT_MSG,
             vec!["Error"],
         ),
-        // the unterminated line — the list never closes
-        (
-            "function f() { import {\n",
-            "import",
-            IMPORT_SCOPE_MSG,
-            vec!["Error"],
-        ),
     ] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
@@ -1274,8 +1325,6 @@ fn an_import_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
             IMPORT_SCOPE_MSG,
             "import",
         ),
-        // the unterminated line — the list never closes
-        ("struct S {\n    import {\n", IMPORT_SCOPE_MSG, "import"),
         ("struct S { import; }\n", IMPORT_SCOPE_MSG, "import"),
     ] {
         let (_, diags) = parse(src);
@@ -1287,6 +1336,15 @@ fn an_import_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
             "{src:?}: the diag sits at the head"
         );
     }
+    // the unterminated line — the import refusal plus the struct's own
+    // missing closer (the opener-owns-closer law)
+    let src = "struct S {\n    import {\n";
+    let (_, diags) = parse(src);
+    assert_eq!(diags.len(), 2, "two truthful rows: {diags:?}");
+    assert_eq!(diags[0].msg, IMPORT_SCOPE_MSG);
+    let brace = src.find('{').unwrap() as u32;
+    assert_eq!(diags[1].msg, UNCLOSED_BRACE_MSG, "{diags:?}");
+    assert_eq!((diags[1].span.lo, diags[1].span.hi), (brace, brace + 1));
     // two clauses, two refusals
     let (doc, diags) =
         parse("struct S {\n    import { A } from \"ink\";\n    import { B } from \"ink\";\n    a: i32,\n}\n");
@@ -1612,5 +1670,187 @@ fn nan_is_the_nan_float_literal() {
     match body.get(ast).stmts[0] {
         StmtRef::Let(h) => assert_eq!(doc.text(h.get(ast).name.span), "nan"),
         s => panic!("expected a let named `nan`, got {s:?}"),
+    }
+}
+
+// ---- EOF delimiter closure and module-item recovery ----
+
+#[test]
+fn eof_unclosed_braces_diagnose_every_affected_form() {
+    let cases: &[(&str, &str, usize)] = &[
+        (
+            "function body",
+            "offer function main() {\n    let x = 1;\n",
+            1,
+        ),
+        (
+            "method body",
+            "struct S {\n    function m(self) {\n        let x = 1;\n",
+            2,
+        ),
+        (
+            "if block",
+            "function f() {\n    if (true) {\n        let x = 1;\n",
+            2,
+        ),
+        (
+            "while block",
+            "function f() {\n    while (true) {\n        let x = 1;\n",
+            2,
+        ),
+        (
+            "for-c block",
+            "function f() {\n    for (let i = 0; i < 3; i += 1) {\n        let x = 1;\n",
+            2,
+        ),
+        (
+            "for-of block",
+            "function f(xs: [i32]) {\n    for (let x of xs) {\n        let y = x;\n",
+            2,
+        ),
+        (
+            "when arm block",
+            "function f(n: i32) -> i32 {\n    when (n) {\n        1 -> {\n            let x = 1;\n",
+            2,
+        ),
+        (
+            "expression if block",
+            "function f() -> i32 {\n    let x = if (true) {\n        1\n",
+            2,
+        ),
+        (
+            "async block",
+            "function f() -> nil {\n    let x = async {\n        let y = 1;\n",
+            2,
+        ),
+        (
+            "lambda block",
+            "function f() -> nil {\n    let g = function () {\n        let y = 1;\n",
+            2,
+        ),
+        ("struct body", "struct S {\n    x: i32;\n", 1),
+        (
+            "interface body",
+            "interface I {\n    function m(self);\n",
+            1,
+        ),
+        (
+            "intrinsic struct body",
+            "intrinsic struct S {\n    function m(self) -> i32;\n",
+            1,
+        ),
+        (
+            "intrinsic primitive body",
+            "intrinsic primitive map<K, V> {\n    function len(self) -> i32;\n",
+            1,
+        ),
+    ];
+    for (label, src, want) in cases {
+        let (_, diags) = parse(src);
+        assert!(!diags.is_empty(), "{label}: must diagnose");
+        let unclosed: Vec<_> = diags
+            .iter()
+            .filter(|d| d.msg == UNCLOSED_BRACE_MSG)
+            .collect();
+        assert_eq!(
+            unclosed.len(),
+            *want,
+            "{label}: one row per consumed opener: {diags:?}"
+        );
+        for d in unclosed {
+            let lo = d.span.lo as usize;
+            assert_eq!(
+                src.as_bytes().get(lo),
+                Some(&b'{'),
+                "{label}: anchored at the opener: {d:?}"
+            );
+            assert_eq!(d.span.hi, d.span.lo + 1, "{label}: the opener's span");
+        }
+    }
+}
+
+#[test]
+fn a_missing_opening_brace_does_not_add_a_closer_row() {
+    let src = "intrinsic primitive map<K, V>\n";
+    let (_, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one row, no second closer row: {diags:?}");
+    assert!(diags[0].msg.contains("expected `{`"), "{diags:?}");
+    assert!(
+        diags.iter().all(|d| d.msg != UNCLOSED_BRACE_MSG),
+        "no closer row for a missing opener: {diags:?}"
+    );
+}
+
+#[test]
+fn the_swallow_shape_diagnoses_line_one_and_parses_helper_cleanly() {
+    let src =
+        "offer function main() {\n    let x = 1;\n\noffer function helper() {\n    let y = 2;\n}\n";
+    let (doc, diags) = parse(src);
+    let ast = doc.ast();
+    assert_eq!(diags.len(), 1, "no line-4 cascade: {diags:?}");
+    assert_eq!(diags[0].msg, UNCLOSED_BRACE_MSG);
+    let opener = src.find('{').unwrap() as u32;
+    assert_eq!((diags[0].span.lo, diags[0].span.hi), (opener, opener + 1));
+    assert!(
+        !src[..opener as usize].contains('\n'),
+        "the row sits on line 1"
+    );
+    let helper = src.find("helper").unwrap() as u32;
+    assert!(
+        diags.iter().all(|d| d.span.lo != helper),
+        "no cascade at helper: {diags:?}"
+    );
+
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "{items:?}");
+    let ItemRef::Fn(main) = items[0] else {
+        panic!("main expected: {:?}", items[0]);
+    };
+    let main_body = main.get(ast).body.expect("main keeps its body");
+    assert!(!main_body.get(ast).closed, "main stays open");
+    assert!(ast.is_incomplete(main_body.any()));
+    let ItemRef::Fn(helper_fn) = items[1] else {
+        panic!("helper must parse as a normal item: {:?}", items[1]);
+    };
+    let h = helper_fn.get(ast);
+    assert_eq!(doc.text(h.name.span), "helper");
+    assert!(h.closed, "helper is a clean closed item");
+    assert!(!ast.is_incomplete(helper_fn.any()));
+}
+
+#[test]
+fn every_module_item_head_closes_an_open_block_and_parses_cleanly() {
+    let tails = [
+        "offer function helper() -> nil { return; }\n",
+        "function helper() -> nil { return; }\n",
+        "async function helper() -> nil { return; }\n",
+        "host function helper() -> i32;\n",
+        "host async function helper() -> i32;\n",
+        "intrinsic function helper() -> nil;\n",
+        "intrinsic struct S { }\n",
+        "intrinsic primitive p { function f(self) -> i32; }\n",
+        "struct S { x: i32 }\n",
+        "interface I { function m(self); }\n",
+        "enum E { A }\n",
+        "type T = i32;\n",
+        "import { A } from \"ink\";\n",
+        "export function helper() -> nil { return; }\n",
+    ];
+    for tail in tails {
+        let src = format!("offer function main() {{\n    let x = 1;\n{tail}");
+        let (doc, diags) = parse(&src);
+        let ast = doc.ast();
+        assert_eq!(diags.len(), 1, "{tail:?}: one opener row: {diags:?}");
+        assert_eq!(diags[0].msg, UNCLOSED_BRACE_MSG);
+        let opener = src.find('{').unwrap() as u32;
+        assert_eq!((diags[0].span.lo, diags[0].span.hi), (opener, opener + 1));
+        let items = ast.root().items(ast);
+        assert_eq!(items.len(), 2, "{tail:?}: main + the next item: {items:?}");
+        assert!(matches!(items[0], ItemRef::Fn(_)), "{tail:?}");
+        assert!(
+            !matches!(items[1], ItemRef::Error(_)),
+            "{tail:?}: the next declaration parses whole: {:?}",
+            items[1]
+        );
     }
 }

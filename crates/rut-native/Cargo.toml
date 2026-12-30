@@ -13,7 +13,6 @@ path = "src/lib.rs"
 rut-driver = { path = "../rut-driver" }
 rut-abi = { path = "../rut-abi" }
 rut-host = { path = "../rut-host" }
-rut-wasmcheck = { path = "../rut-wasmcheck" }
 serde_json = "1"
 # the url-dep lane's transport, behind the default-on `http` feature
 # (the wasm graphs opt out — same reqwest pin as rut-http's reqwest

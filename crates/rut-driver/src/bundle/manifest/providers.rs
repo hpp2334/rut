@@ -9,21 +9,22 @@ use rut_abi::capabilities::Capability;
 use rut_abi::provider::{
     ProviderKind, RUST_PROVIDER_ABI, RUST_PROVIDER_ROW_KEYS, WASI_TARGET, WEB_WASM_TARGET,
 };
-use serde_json::Value;
 
 use super::expect::expect_field_string;
+use super::jsonc::JNode;
 use super::walk::{expect_object, raw, underscore_refused};
 use super::{HostProviders, ManifestError, ProviderDecl};
 
 /// Walk the top-level `host` table: only `providers` is defined.
-pub(super) fn walk_host(value: &Value, out: &mut HostProviders) -> Result<(), ManifestError> {
+pub(super) fn walk_host(value: &JNode, out: &mut HostProviders) -> Result<(), ManifestError> {
     let table = expect_object("host", value)?;
-    for (key, v) in table {
+    for member in table {
+        let key = &member.key;
         if key.starts_with('_') {
             return Err(underscore_refused("host", key));
         }
         match key.as_str() {
-            "providers" => walk_providers(v, out)?,
+            "providers" => walk_providers(&member.value, out)?,
             other => {
                 return Err(ManifestError::new(format!("host: unknown key '{other}'")));
             }
@@ -32,7 +33,7 @@ pub(super) fn walk_host(value: &Value, out: &mut HostProviders) -> Result<(), Ma
     Ok(())
 }
 
-fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), ManifestError> {
+fn walk_providers(value: &JNode, out: &mut HostProviders) -> Result<(), ManifestError> {
     let rows = value.as_array().ok_or_else(|| {
         ManifestError::new(format!(
             "host.providers: expected an array, found {}",
@@ -43,11 +44,13 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
         let path = format!("host.providers[{idx}]");
         let obj = expect_object(&path, row)?;
         let mut kind: Option<ProviderKind> = None;
-        let mut target: Option<&Value> = None;
-        let mut artifact: Option<&Value> = None;
+        let mut target: Option<&JNode> = None;
+        let mut artifact: Option<&JNode> = None;
         let mut abi: Option<u32> = None;
-        let mut imports_value: Option<&Value> = None;
-        for (key, v) in obj {
+        let mut imports_value: Option<&JNode> = None;
+        for member in obj {
+            let key = &member.key;
+            let v = &member.value;
             if key.starts_with('_') {
                 return Err(underscore_refused(&path, key));
             }
@@ -89,8 +92,9 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
             // exact closed shape: { "kind": "rust", "abi": 1 } — any other
             // key is refused shape-blind, whatever its value
             if let Some(field) = obj
-                .keys()
-                .find(|field| !RUST_PROVIDER_ROW_KEYS.contains(&field.as_str()))
+                .iter()
+                .map(|m| m.key.as_str())
+                .find(|field| !RUST_PROVIDER_ROW_KEYS.contains(field))
             {
                 return Err(ManifestError::new(format!(
                     "{path}: a rust provider row has the exact shape {{\"kind\":\"rust\",\"abi\":1}} — '{field}' is not allowed"
@@ -172,7 +176,7 @@ fn walk_providers(value: &Value, out: &mut HostProviders) -> Result<(), Manifest
     Ok(())
 }
 
-fn parse_imports(path: &str, value: &Value) -> Result<Vec<String>, ManifestError> {
+fn parse_imports(path: &str, value: &JNode) -> Result<Vec<String>, ManifestError> {
     let Some(arr) = value.as_array() else {
         return Err(ManifestError::new(format!(
             "{path}: imports must be an array of capability names, found {}",

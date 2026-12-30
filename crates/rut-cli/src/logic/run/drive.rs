@@ -7,11 +7,9 @@ use rut_host::{DriveOutcome, HostEngine, Limits, ProviderPolicy, Wait};
 
 use super::RunError;
 
-fn trap_err(t: rut_host::Trap) -> RunError {
-    RunError::Trap {
-        name: format!("{:?}", t.kind),
-        msg: t.message,
-    }
+fn trap_err(reporter: &rut_driver::Compiled, t: rut_host::Trap) -> RunError {
+    let report = reporter.render_trap(&t);
+    RunError::Trap { trap: t, report }
 }
 
 /// Boot the native engine, call the offer, drive to idle, and forward the
@@ -41,6 +39,7 @@ pub fn run_offer(
             )));
         }
     }
+    let reporter = compiled.clone();
     let input = compiled
         .into_engine_input()
         .map_err(|e| RunError::Compile(e.msg))?;
@@ -57,34 +56,35 @@ pub fn run_offer(
     let call_res = engine
         .call_offer_value(offer, &[])
         .map(|_| ())
-        .map_err(trap_err);
+        .map_err(|t| trap_err(&reporter, t));
     for line in engine.take_output_lines() {
         log(&line);
     }
     call_res?;
     let mut turns = 0usize;
-    loop {
-        match engine.drive(Wait::Block).map_err(trap_err)? {
-            DriveOutcome::Idle => break,
-            DriveOutcome::Blocked { .. } => {
+    let drive_result: Result<(), RunError> = loop {
+        match engine.drive(Wait::Block) {
+            Ok(DriveOutcome::Idle) => break Ok(()),
+            Ok(DriveOutcome::Blocked { .. }) => {
                 turns += 1;
                 if turns > 1_000_000 {
-                    return Err(RunError::Trap {
-                        name: "Busy".into(),
-                        msg: "driver made no progress".into(),
-                    });
+                    let t =
+                        rut_host::Trap::new(rut_host::TrapKind::Busy, "driver made no progress");
+                    break Err(trap_err(&reporter, t));
                 }
             }
-            DriveOutcome::Unwakeable => {
-                return Err(RunError::Trap {
-                    name: "UnwakeablePending".into(),
-                    msg: "pending work has no wake source".into(),
-                });
+            Ok(DriveOutcome::Unwakeable) => {
+                let t = rut_host::Trap::new(
+                    rut_host::TrapKind::UnwakeablePending,
+                    "pending work has no wake source",
+                );
+                break Err(trap_err(&reporter, t));
             }
+            Err(t) => break Err(trap_err(&reporter, t)),
         }
-    }
+    };
     for line in engine.take_output_lines() {
         log(&line);
     }
-    Ok(())
+    drive_result
 }

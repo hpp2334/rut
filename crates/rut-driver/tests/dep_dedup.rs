@@ -135,8 +135,10 @@ fn same_name_two_identities_one_program() {
     write_util(&root, "util_9", 9, "the v2 build");
     let u1 = pack_zip(&root.join("util_7"), &empty()).expect("pack util v1");
     let u2 = pack_zip(&root.join("util_9"), &empty()).expect("pack util v2");
-    let url1 = "https://fixtures.test/util-v1.zip";
-    let url2 = "https://fixtures.test/util-v2.zip";
+    let url1 = "https://fixtures.test/v1/util.zip";
+    let url2 = "https://fixtures.test/v2/util.zip";
+    let app_url_a = "https://fixtures.test/a.zip";
+    let app_url_b = "https://fixtures.test/b.zip";
 
     write_consumer(
         &root,
@@ -163,7 +165,7 @@ fn same_name_two_identities_one_program() {
     std::fs::write(
         app.join("rut.jsonc"),
         format!(
-            r#"{{"name": "app", "deps": {{"a": {{"url": "{url1}"}}, "b": {{"url": "{url2}"}}}}}}"#
+            r#"{{"name": "app", "deps": {{"a": {{"url": "{app_url_a}"}}, "b": {{"url": "{app_url_b}"}}}}}}"#
         ),
     )
     .unwrap();
@@ -175,8 +177,8 @@ fn same_name_two_identities_one_program() {
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
-    map.insert(url1.to_string(), a);
-    map.insert(url2.to_string(), b);
+    map.insert(app_url_a.to_string(), a);
+    map.insert(app_url_b.to_string(), b);
     common::write_lock(&app, &map);
     // both identities of `util` ride the consumer's staged tree
     let packed = pack_zip_primed(&app, &map).expect("pack the diamond");
@@ -248,8 +250,10 @@ fn same_identity_via_two_routes_mounts_once() {
         u1, u1b,
         "same content ⇒ byte-identical source zip (the determinism law)"
     );
-    let url1 = "https://fixtures.test/util-v1.zip";
-    let url2 = "https://fixtures.test/util-v1-again.zip";
+    let url1 = "https://fixtures.test/v1/util.zip";
+    let url2 = "https://fixtures.test/v2/util.zip";
+    let app_url_a = "https://fixtures.test/a.zip";
+    let app_url_c = "https://fixtures.test/c.zip";
 
     write_consumer(
         &root,
@@ -276,7 +280,7 @@ fn same_identity_via_two_routes_mounts_once() {
     std::fs::write(
         app.join("rut.jsonc"),
         format!(
-            r#"{{"name": "app", "deps": {{"a": {{"url": "{url1}"}}, "c": {{"url": "{url2}"}}}}}}"#
+            r#"{{"name": "app", "deps": {{"a": {{"url": "{app_url_a}"}}, "c": {{"url": "{app_url_c}"}}}}}}"#
         ),
     )
     .unwrap();
@@ -288,8 +292,8 @@ fn same_identity_via_two_routes_mounts_once() {
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
-    map.insert(url1.to_string(), a);
-    map.insert(url2.to_string(), c);
+    map.insert(app_url_a.to_string(), a);
+    map.insert(app_url_c.to_string(), c);
     common::write_lock(&app, &map);
     // the same content lands at ONE identity, wherever it embeds
     let packed = pack_zip_primed(&app, &map).expect("pack the shared world");

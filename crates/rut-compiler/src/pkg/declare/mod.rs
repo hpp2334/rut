@@ -552,6 +552,9 @@ impl Compile<'_> {
     /// were laid at bind; an `import` is a root item — the first body starts
     /// after this).
     pub(crate) fn declare_all(&mut self) -> TcResult<()> {
+        if !self.check_declaration_uniqueness() {
+            return Err(());
+        }
         self.collect_decls();
         self.build_functions();
         self.check_offers();

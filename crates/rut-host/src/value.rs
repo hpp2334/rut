@@ -9,6 +9,8 @@ use rut_abi::shape::{
     TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
 };
 
+use rut_abi::packet::TrapPacket;
+
 use crate::opaque::OpaqueOwner;
 use crate::TrapKind;
 
@@ -164,14 +166,31 @@ impl fmt::Debug for HostOpaque {
     }
 }
 
+/// A trap's primary source site.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrapSite {
+    pub module: String,
+    pub span_start: u32,
+    pub span_end: u32,
+    pub line: u32,
+    pub col: u32,
+}
+
+/// One trap call-stack frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrapFrame {
+    pub module: String,
+    pub line: u32,
+    pub col: u32,
+}
+
 /// A host trap / fault record, filled from runtime trap packets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trap {
     pub kind: TrapKind,
     pub message: String,
-    pub span_start: u32,
-    pub span_end: u32,
-    pub trace: Vec<String>,
+    pub site: Option<TrapSite>,
+    pub frames: Vec<TrapFrame>,
     pub truncated: bool,
 }
 
@@ -180,10 +199,34 @@ impl Trap {
         Trap {
             kind,
             message: message.into(),
-            span_start: 0,
-            span_end: 0,
-            trace: Vec::new(),
+            site: None,
+            frames: Vec::new(),
             truncated: false,
+        }
+    }
+
+    pub fn from_packet(packet: &TrapPacket<'_>) -> Trap {
+        let site = packet.site().map(|s| TrapSite {
+            module: String::from_utf8_lossy(s.module).into_owned(),
+            span_start: s.span_start,
+            span_end: s.span_end,
+            line: s.line,
+            col: s.col,
+        });
+        let frames = packet
+            .frames()
+            .map(|f| TrapFrame {
+                module: String::from_utf8_lossy(f.module).into_owned(),
+                line: f.line,
+                col: f.col,
+            })
+            .collect();
+        Trap {
+            kind: packet.kind(),
+            message: String::from_utf8_lossy(packet.message()).into_owned(),
+            site,
+            frames,
+            truncated: packet.truncated(),
         }
     }
 }

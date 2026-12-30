@@ -372,6 +372,10 @@ pub const RUNTIME_EXPORTS: &[FnSig] = &[
         sig: S_VOID,
     },
     FnSig {
+        name: "rut_runtime_site_set",
+        sig: S_I32X3_VOID,
+    },
+    FnSig {
         name: "rut_runtime_opaque_retain",
         sig: S_I32_I32,
     },
@@ -468,6 +472,47 @@ pub const RUNTIME_EXPORTS: &[FnSig] = &[
     },
     FnSig {
         name: "rut_runtime_opaque_handle",
+        sig: S_I32_I32,
+    },
+    FnSig {
+        name: "rut_runtime_value_opaque_unbox",
+        sig: S_I32X2_I64,
+    },
+    FnSig {
+        name: "rut_runtime_check_length",
+        sig: S_I32X2_I32,
+    },
+    // reflect packet codec (one runtime packet grammar)
+    FnSig {
+        name: "rut_runtime_reflect_packet_new",
+        sig: S_EMPTY_I32,
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_push",
+        sig: Sig::new(&[Val::I32, Val::I32, Val::I64], None),
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_finish",
+        sig: S_I32_I32,
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_len",
+        sig: S_I32_I32,
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_decode_new",
+        sig: S_I32X2_I32,
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_take",
+        sig: S_I32X2_I64,
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_decode_end",
+        sig: S_I32_VOID,
+    },
+    FnSig {
+        name: "rut_runtime_reflect_packet_failed",
         sig: S_I32_I32,
     },
 ];

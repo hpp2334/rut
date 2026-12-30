@@ -40,7 +40,14 @@ fn offer_engine(src: &str) -> rut_wasmtime::Engine {
         "unexpected diags:\n{}",
         out.render_diags()
     );
-    common::build_engine(out, ProviderPolicy::new(), 1_000_000, Some(4 * 1024 * 1024))
+    let cache = common::test_module_cache();
+    common::build_engine(
+        &cache,
+        out,
+        ProviderPolicy::new(),
+        1_000_000,
+        Some(4 * 1024 * 1024),
+    )
 }
 
 const SRC: &str = r#"
@@ -115,7 +122,9 @@ offer function put(c: opaque) -> u32 {
     program = common::mount_bundle(program, &rut_testkit::fixture_package("boxes"));
     let program = program.root("m").build();
     let compiled = common::compile_clean(program);
+    let cache = common::test_module_cache();
     let mut engine = common::build_engine(
+        &cache,
         compiled,
         rut_testkit::fixture_policy("boxes"),
         1_000_000,
@@ -246,7 +255,9 @@ offer function get(o: opaque, k: str) -> i64 { return store_get(o, k); }
     program = common::mount_bundle(program, &rut_testkit::fixture_package("boxes"));
     let program = program.root("m").build();
     let compiled = common::compile_clean(program);
+    let cache = common::test_module_cache();
     let mut engine = common::build_engine(
+        &cache,
         compiled,
         rut_testkit::fixture_policy("boxes"),
         1_000_000,

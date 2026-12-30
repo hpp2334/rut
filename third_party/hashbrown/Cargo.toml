@@ -1,0 +1,35 @@
+[package]
+name = "rut-hashbrown"
+version = "0.15.5"
+edition = "2021"
+rust-version = "1.65.0"
+authors = ["Amanieu d'Antras <amanieu@gmail.com>"]
+description = "A Rust port of Google's SwissTable hash map (vendored no-alloc patch for rut-runtime)"
+readme = "README.md"
+keywords = ["hash", "no_std", "swisstable"]
+categories = ["data-structures", "no-std"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rust-lang/hashbrown"
+
+[lib]
+name = "hashbrown"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+default = []
+allocator-api2 = ["dep:allocator-api2"]
+inline-more = []
+raw-entry = []
+# Upstream feature names kept so inactive cfg attributes are recognized;
+# none of these are enabled by this vendored no-alloc build.
+default-hasher = []
+nightly = []
+rustc-dep-of-std = []
+rustc-internal-api = []
+equivalent = []
+serde = []
+rayon = []
+
+[dependencies]
+allocator-api2 = { version = "=0.2.22", default-features = false, optional = true }

@@ -300,7 +300,7 @@ pub mod fetch {
 
     fn trap_message(packet: &[u8]) -> Option<String> {
         let trap = rut_abi::packet::TrapPacket::decode(packet)?;
-        let msg = std::str::from_utf8(trap.message).ok()?;
+        let msg = std::str::from_utf8(trap.message()).ok()?;
         if msg.is_empty() {
             None
         } else {
@@ -375,7 +375,7 @@ pub mod fetch {
                     return FetchPoll::Cancelled;
                 }
                 if let Some(trap) = rut_abi::packet::TrapPacket::decode(packet) {
-                    if trap.kind == rut_abi::packet::TrapKind::Cancelled {
+                    if trap.kind() == rut_abi::packet::TrapKind::Cancelled {
                         return FetchPoll::Cancelled;
                     }
                 }

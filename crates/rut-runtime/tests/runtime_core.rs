@@ -1,6 +1,7 @@
 mod common;
 
 use common::{Harness, StaticBuilder};
+use rut_abi::hash::fnv1a64;
 use rut_abi::layout::*;
 use rut_abi::packet::*;
 use rut_abi::shape::*;
@@ -210,7 +211,7 @@ fn boot_init_heap_and_value_ops() {
 
     // maps str -> i32 (desc 31)
     let map = h
-        .call::<(i32,), i32>("rut_runtime_value_map_new", (31,))
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (31, 0))
         .unwrap();
     let k1 = h
         .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200000, 2))
@@ -419,8 +420,8 @@ fn weak_and_stacktrace_and_reflect_rows() {
     let opt_point = b.add_opt("OptPoint", point);
     let f0 = b.add_trace_fn("main", 10, 1);
     let f1 = b.add_trace_fn("tiny", 20, 5);
-    let site = b.add_trace_site(12, 7, f0 as u16, 3);
-    b.add_trace_site(22, 9, f1 as u16, 4);
+    let site = b.add_trace_site(12, 7, f0, 3);
+    b.add_trace_site(22, 9, f1, 4);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 
@@ -641,6 +642,58 @@ fn weak_and_stacktrace_and_reflect_rows() {
 }
 
 #[test]
+fn trace_site_ids_widen_to_full_u32() {
+    let mut b = StaticBuilder::new();
+    let f0 = b.add_trace_fn("main", 10, 1);
+    let f1 = b.add_trace_fn("tiny", 20, 5);
+    // Descriptor 0 carries a call-site id above u16::MAX; the fast-path
+    // 1-based index lookup does not apply, so resolution walks the table
+    // matching the full 32-bit fields.
+    let _wide = b.add_trace_site(44, 11, f0, 70_000);
+    let _second = b.add_trace_site(22, 9, f1, 4);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+
+    h.call::<(i32,), ()>("rut_runtime_trace_push", (f0 as i32,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_trace_site", (70_000,))
+        .unwrap();
+    let tr = h
+        .call::<(), i32>("rut_runtime_stack_trace_capture", ())
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i32>("rut_runtime_stack_trace_line", (tr, 0))
+            .unwrap(),
+        44
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i32>("rut_runtime_stack_trace_col", (tr, 0))
+            .unwrap(),
+        11
+    );
+    h.call::<(), ()>("rut_runtime_trace_pop", ()).unwrap();
+
+    // fault_new trace_meta 1 looks up descriptor 0 via trace_site_meta and
+    // resolves (fn_id, call_site_id) = (f0, 70000) to its site position.
+    let t = h
+        .call::<(i32, i32, i32, i32, i32, i32), i32>(
+            "rut_runtime_fault_new",
+            (TrapKind::Panic.as_u32() as i32, 0, 0, 1, 2, 1),
+        )
+        .unwrap();
+    let len = h.call::<(i32,), i32>("rut_runtime_trap_len", (t,)).unwrap();
+    let dst = h
+        .call::<(i32,), i32>("rut_runtime_temp_alloc", (1024,))
+        .unwrap();
+    h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (t, dst, 1024))
+        .unwrap();
+    let bytes = h.read_bytes(dst as u32, len as usize);
+    let tp = TrapPacket::decode(&bytes).unwrap();
+    let site = tp.site().expect("trace_meta site");
+    assert_eq!((site.line, site.col), (44, 11));
+}
+
+#[test]
 fn faults_and_terminal_trap_packets() {
     let sd = StaticBuilder::new().build();
     let mut h = Harness::new(&sd, None);
@@ -666,10 +719,12 @@ fn faults_and_terminal_trap_packets() {
     );
     let bytes = h.read_bytes(dst as u32, len as usize);
     let tp = TrapPacket::decode(&bytes).unwrap();
-    assert_eq!(tp.kind, TrapKind::Panic);
-    assert_eq!(tp.message, b"boom");
-    assert_eq!(tp.span_start, 10);
-    assert_eq!(tp.span_end, 20);
+    assert_eq!(tp.kind(), TrapKind::Panic);
+    assert_eq!(tp.message(), b"boom");
+    let site = tp.site().expect("primary site");
+    assert_eq!(site.module, b"");
+    assert_eq!(site.span_start, 10);
+    assert_eq!(site.span_end, 20);
     assert_eq!(
         h.call::<(i32,), i32>("rut_runtime_temp_free", (dst,))
             .unwrap(),
@@ -702,8 +757,8 @@ fn faults_and_terminal_trap_packets() {
     assert_eq!(scratch as u32, TRAP_SCRATCH_BASE);
     let tbytes = h.read_bytes(scratch as u32, tlen as usize);
     let decoded = TrapPacket::decode(&tbytes).unwrap();
-    assert_eq!(decoded.kind, TrapKind::Panic);
-    assert_eq!(decoded.message, b"boom");
+    assert_eq!(decoded.kind(), TrapKind::Panic);
+    assert_eq!(decoded.message(), b"boom");
     // invalid trap handle -> Invalid kind
     let r = h.call::<(i32,), ()>("rut_runtime_terminal_trap", (0,));
     assert!(r.is_err());
@@ -885,7 +940,7 @@ fn boot_export_call_families_are_present_and_callable() {
         .unwrap();
     let bytes = h2.read_bytes(d as u32, l as usize);
     assert_eq!(
-        TrapPacket::decode(&bytes).unwrap().kind,
+        TrapPacket::decode(&bytes).unwrap().kind(),
         TrapKind::EmptyRace
     );
 }
@@ -1061,6 +1116,9 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
     let pair_ty = b.add_record("Tuple", &[("0", value_ty), ("1", value_ty)]);
     let arr_value = b.add_array("ArrValue", value_ty);
     let arr_pair = b.add_array("ArrPair", pair_ty);
+    let map_str_ty = b.add_map("MapStrStr", TY_STR.0, TY_STR.0);
+    let map_point_ty = b.add_map("MapStrPoint", TY_STR.0, point);
+    let map_arr_ty = b.add_map("MapStrArrI32", TY_STR.0, arr_i32);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 
@@ -1307,6 +1365,298 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
             .unwrap(),
         1
     );
+    // Release the returned optional/array/box snapshot. The map's stored value
+    // must remain readable: the snapshot owns retained refs, never steals the
+    // map's refs.
+    h.call::<(i32,), ()>("rut_runtime_value_release", (entries_opt,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (entries_box,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_value_map_get",
+            (map, key_str as i64, 0x200208)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(h.read_i64(0x200208), 9);
+
+    // str-valued map snapshot: releasing the entries must leave the map's
+    // value cell alive (the old seal_take path stole and freed it).
+    h.write_bytes(0x200300, b"snapk");
+    h.write_bytes(0x200310, b"snapv");
+    h.write_bytes(0x200320, b"zzzzzzzz");
+    let snap_key = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200300, 5))
+        .unwrap();
+    let snap_val = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200310, 5))
+        .unwrap();
+    let snap_map = h
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_str_ty as i32, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i64), i32>(
+            "rut_runtime_value_map_put",
+            (snap_map, snap_key as i64, snap_val as i64)
+        )
+        .unwrap(),
+        1
+    );
+    let snap_map_box = h
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (snap_map as i64, map_str_ty as i32),
+        )
+        .unwrap();
+    let snap_entries_box = h
+        .call::<(i32,), i32>("rut_runtime_reflect_value_entries", (snap_map_box,))
+        .unwrap();
+    let snap_entries_opt = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_downcast",
+            (snap_entries_box, arr_pair as i32),
+        )
+        .unwrap();
+    let snap_entries = h
+        .call::<(i32,), i64>("rut_runtime_value_opt_inner", (snap_entries_opt,))
+        .unwrap() as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_array_len", (snap_entries,))
+            .unwrap(),
+        1
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (snap_entries_opt,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (snap_entries_box,))
+        .unwrap();
+    let mut churn = Vec::new();
+    for _ in 0..64 {
+        let c = h
+            .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200320, 8))
+            .unwrap();
+        churn.push(c);
+    }
+    let snap_lookup = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200300, 5))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_value_map_get",
+            (snap_map, snap_lookup as i64, 0x200210)
+        )
+        .unwrap(),
+        1
+    );
+    let snap_got = h.read_i64(0x200210) as i32;
+    assert!(snap_got > 0);
+    let snap_ptr = h
+        .call::<(i32,), i32>("rut_runtime_str_ptr", (snap_got,))
+        .unwrap();
+    let snap_len = h
+        .call::<(i32,), i32>("rut_runtime_str_byte_len", (snap_got,))
+        .unwrap();
+    assert_eq!(h.read_bytes(snap_ptr as u32, snap_len as usize), b"snapv");
+    h.call::<(i32,), ()>("rut_runtime_value_release", (snap_lookup,))
+        .unwrap();
+    for c in churn {
+        h.call::<(i32,), ()>("rut_runtime_value_release", (c,))
+            .unwrap();
+    }
+    h.call::<(i32,), ()>("rut_runtime_value_release", (snap_map_box,))
+        .unwrap();
+
+    // struct-valued map snapshot: post-release record churn must not corrupt
+    // the map's stored struct cell.
+    h.write_bytes(0x200330, b"ptkey");
+    let pt_key = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200330, 5))
+        .unwrap();
+    let pt_val = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (point as i32,))
+        .unwrap();
+    h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (pt_val, 0, 11, 0))
+        .unwrap();
+    h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (pt_val, 1, 22, 0))
+        .unwrap();
+    let pt_map = h
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_point_ty as i32, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i64), i32>(
+            "rut_runtime_value_map_put",
+            (pt_map, pt_key as i64, pt_val as i64)
+        )
+        .unwrap(),
+        1
+    );
+    let pt_map_box = h
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (pt_map as i64, map_point_ty as i32),
+        )
+        .unwrap();
+    let pt_entries_box = h
+        .call::<(i32,), i32>("rut_runtime_reflect_value_entries", (pt_map_box,))
+        .unwrap();
+    let pt_entries_opt = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_downcast",
+            (pt_entries_box, arr_pair as i32),
+        )
+        .unwrap();
+    let pt_entries = h
+        .call::<(i32,), i64>("rut_runtime_value_opt_inner", (pt_entries_opt,))
+        .unwrap() as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_array_len", (pt_entries,))
+            .unwrap(),
+        1
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (pt_entries_opt,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (pt_entries_box,))
+        .unwrap();
+    let mut churn_pts = Vec::new();
+    for _ in 0..64 {
+        let p = h
+            .call::<(i32,), i32>("rut_runtime_value_new", (point as i32,))
+            .unwrap();
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (p, 0, 999, 0))
+            .unwrap();
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (p, 1, 888, 0))
+            .unwrap();
+        churn_pts.push(p);
+    }
+    let pt_lookup = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200330, 5))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_value_map_get",
+            (pt_map, pt_lookup as i64, 0x200218)
+        )
+        .unwrap(),
+        1
+    );
+    let pt_got = h.read_i64(0x200218) as i32;
+    assert!(pt_got > 0);
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (pt_got, 0))
+            .unwrap(),
+        11
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (pt_got, 1))
+            .unwrap(),
+        22
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (pt_lookup,))
+        .unwrap();
+    for p in churn_pts {
+        h.call::<(i32,), ()>("rut_runtime_value_release", (p,))
+            .unwrap();
+    }
+    h.call::<(i32,), ()>("rut_runtime_value_release", (pt_map_box,))
+        .unwrap();
+
+    // array-valued map snapshot: releasing entries keeps the array value and
+    // its elements intact through post-free allocation churn.
+    h.write_bytes(0x200340, b"arrkey");
+    let arr_key = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200340, 6))
+        .unwrap();
+    let arr_val = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_i32 as i32, 0))
+        .unwrap();
+    h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (arr_val, 5))
+        .unwrap();
+    h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (arr_val, 7))
+        .unwrap();
+    let arr_map = h
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_arr_ty as i32, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i64), i32>(
+            "rut_runtime_value_map_put",
+            (arr_map, arr_key as i64, arr_val as i64)
+        )
+        .unwrap(),
+        1
+    );
+    let arr_map_box = h
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (arr_map as i64, map_arr_ty as i32),
+        )
+        .unwrap();
+    let arr_entries_box = h
+        .call::<(i32,), i32>("rut_runtime_reflect_value_entries", (arr_map_box,))
+        .unwrap();
+    let arr_entries_opt = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_downcast",
+            (arr_entries_box, arr_pair as i32),
+        )
+        .unwrap();
+    let arr_entries = h
+        .call::<(i32,), i64>("rut_runtime_value_opt_inner", (arr_entries_opt,))
+        .unwrap() as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_array_len", (arr_entries,))
+            .unwrap(),
+        1
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (arr_entries_opt,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (arr_entries_box,))
+        .unwrap();
+    let mut churn_arrs = Vec::new();
+    for _ in 0..64 {
+        let a = h
+            .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_i32 as i32, 0))
+            .unwrap();
+        h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (a, 111))
+            .unwrap();
+        churn_arrs.push(a);
+    }
+    let arr_lookup = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200340, 6))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_value_map_get",
+            (arr_map, arr_lookup as i64, 0x200220)
+        )
+        .unwrap(),
+        1
+    );
+    let arr_got = h.read_i64(0x200220) as i32;
+    assert!(arr_got > 0);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_array_len", (arr_got,))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_array_get", (arr_got, 0))
+            .unwrap(),
+        5
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_array_get", (arr_got, 1))
+            .unwrap(),
+        7
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (arr_lookup,))
+        .unwrap();
+    for a in churn_arrs {
+        h.call::<(i32,), ()>("rut_runtime_value_release", (a,))
+            .unwrap();
+    }
+    h.call::<(i32,), ()>("rut_runtime_value_release", (arr_map_box,))
+        .unwrap();
 
     // weak clear / downgrade
     let w = h
@@ -1357,8 +1707,10 @@ fn fault_new_trace_meta_root_frame_and_invalid_kind() {
         .unwrap();
     let bytes = h.read_bytes(d as u32, l2 as usize);
     let tp = TrapPacket::decode(&bytes).unwrap();
-    assert_eq!(tp.frame_count(), 1);
-    assert_eq!(tp.frame(0), Some((44, 11)));
+    let site = tp.site().expect("primary site from trace_meta");
+    assert_eq!((site.line, site.col), (44, 11));
+    assert_eq!((site.span_start, site.span_end), (1, 2));
+    assert_eq!(tp.frame_count(), 0);
     // invalid trace_meta index -> Invalid trap kind
     let bad_meta = h
         .call::<(i32, i32, i32, i32, i32, i32), i32>(
@@ -1372,7 +1724,10 @@ fn fault_new_trace_meta_root_frame_and_invalid_kind() {
     h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (bad_meta, d, 1024))
         .unwrap();
     let bytes = h.read_bytes(d as u32, l as usize);
-    assert_eq!(TrapPacket::decode(&bytes).unwrap().kind, TrapKind::Invalid);
+    assert_eq!(
+        TrapPacket::decode(&bytes).unwrap().kind(),
+        TrapKind::Invalid
+    );
     // unknown kind -> Invalid
     let bad_kind = h
         .call::<(i32, i32, i32, i32, i32, i32), i32>("rut_runtime_fault_new", (500, 0, 0, 0, 0, 0))
@@ -1383,7 +1738,58 @@ fn fault_new_trace_meta_root_frame_and_invalid_kind() {
     h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (bad_kind, d, 1024))
         .unwrap();
     let bytes = h.read_bytes(d as u32, l as usize);
-    assert_eq!(TrapPacket::decode(&bytes).unwrap().kind, TrapKind::Invalid);
+    assert_eq!(
+        TrapPacket::decode(&bytes).unwrap().kind(),
+        TrapKind::Invalid
+    );
+}
+
+#[test]
+fn site_set_and_raise_fault_carry_site_and_shadow_frames() {
+    let mut b = StaticBuilder::new();
+    let f0 = b.add_trace_fn("main", 10, 1);
+    let f1 = b.add_trace_fn("helper", 20, 5);
+    let _s0 = b.add_trace_site(12, 7, f0, 3);
+    let _s1 = b.add_trace_site(22, 9, f1, 4);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+    h.call::<(i32,), ()>("rut_runtime_trace_push", (f0 as i32,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_trace_site", (3,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_trace_push", (f1 as i32,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_trace_site", (4,))
+        .unwrap();
+    h.call::<(i32, i32, i32), ()>("rut_runtime_site_set", (100, 200, 1))
+        .unwrap();
+    h.call::<(i32, i32), i32>("rut_runtime_check_length", (1, -1))
+        .unwrap();
+    let trap = h.call::<(), i32>("rut_runtime_fault_take", ()).unwrap();
+    let len = h
+        .call::<(i32,), i32>("rut_runtime_trap_len", (trap,))
+        .unwrap();
+    let dst = h
+        .call::<(i32,), i32>("rut_runtime_temp_alloc", (1024,))
+        .unwrap();
+    h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (trap, dst, 1024))
+        .unwrap();
+    let bytes = h.read_bytes(dst as u32, len as usize);
+    let tp = TrapPacket::decode(&bytes).unwrap();
+    assert_eq!(tp.kind(), TrapKind::Invalid);
+    let site = tp.site().expect("site register became primary site");
+    assert_eq!(site.module, b"");
+    assert_eq!((site.span_start, site.span_end), (100, 200));
+    assert_eq!((site.line, site.col), (12, 7));
+    assert_eq!(tp.frame_count(), 2);
+    let f_inner = tp.frame(0).unwrap();
+    assert_eq!((f_inner.line, f_inner.col), (22, 9));
+    let f_outer = tp.frame(1).unwrap();
+    assert_eq!((f_outer.line, f_outer.col), (12, 7));
+    h.call::<(i32,), i32>("rut_runtime_temp_free", (dst,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_trap_free", (trap,))
+        .unwrap();
 }
 
 #[test]
@@ -1741,25 +2147,62 @@ fn field_zeroing_array_slice_and_map_remove_charge_fuel() {
     h.call::<(i32,), ()>("rut_runtime_value_release", (arr,))
         .unwrap();
 
-    // scalar-key map remove scans all entries with a per-entry checkpoint
+    // scalar-key map lookup/remove charge deterministic FNV hash/probe fuel,
+    // not a linear per-entry scan over a larger table.
     let map = h
-        .call::<(i32,), i32>("rut_runtime_value_map_new", (map_ty as i32,))
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_ty as i32, 0))
         .unwrap();
-    for i in 0..32i64 {
-        h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (map, i, i + 1))
-            .unwrap();
+    let n: i64 = 4096;
+    for i in 0..n {
+        assert_eq!(
+            h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (map, i, i + 1))
+                .unwrap(),
+            1
+        );
     }
+    // deterministic FNV-1a over the little-endian scalar bits
+    let probe = n + 12345;
+    assert_eq!(
+        h.call::<(i64, i32), i64>("rut_runtime_value_hash", (probe, TY_I64.0 as i32))
+            .unwrap(),
+        fnv1a64(&probe.to_le_bytes()) as i64
+    );
     let used4 = h.global_i64("__fuel_used");
     assert_eq!(
-        h.call::<(i32, i64), i32>("rut_runtime_value_map_remove", (map, 999))
+        h.call::<(i32, i64), i32>("rut_runtime_value_map_has", (map, probe))
             .unwrap(),
         0
     );
     let used5 = h.global_i64("__fuel_used");
+    let has_fuel = used5 - used4;
     assert!(
-        used5 >= used4 + 32,
-        "map remove scan charged {used4}->{used5}"
+        has_fuel > 0,
+        "absent map lookup must charge hash/probe fuel"
     );
+    assert!(
+        has_fuel < n,
+        "absent lookup on a {n}-entry map charged {has_fuel} fuel; \
+         expected O(1) hash/probe, not a linear scan"
+    );
+    let used6 = h.global_i64("__fuel_used");
+    assert_eq!(
+        h.call::<(i32, i64), i32>("rut_runtime_value_map_remove", (map, probe))
+            .unwrap(),
+        0
+    );
+    let used7 = h.global_i64("__fuel_used");
+    let remove_fuel = used7 - used6;
+    assert!(
+        remove_fuel > 0,
+        "absent map remove must charge hash/probe fuel"
+    );
+    assert!(
+        remove_fuel < n,
+        "absent remove on a {n}-entry map charged {remove_fuel} fuel; \
+         expected O(1) hash/probe, not a linear scan"
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (map,))
+        .unwrap();
 }
 
 #[test]
@@ -1865,5 +2308,1781 @@ fn resolve_carries_full_u64_value_bits() {
     );
     h.call::<(i32,), ()>("rut_runtime_future_release", (f2,))
         .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+}
+
+fn take_fault(h: &mut Harness) -> (TrapKind, String) {
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        1
+    );
+    let f = h.call::<(), i32>("rut_runtime_fault_take", ()).unwrap();
+    let len = h.call::<(i32,), i32>("rut_runtime_trap_len", (f,)).unwrap();
+    let dst = h
+        .call::<(i32,), i32>("rut_runtime_temp_alloc", (4096,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (f, dst, 4096))
+            .unwrap(),
+        0
+    );
+    let bytes = h.read_bytes(dst as u32, len as usize);
+    h.call::<(i32,), i32>("rut_runtime_temp_free", (dst,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_trap_free", (f,)).unwrap();
+    let tp = TrapPacket::decode(&bytes).unwrap();
+    (tp.kind(), String::from_utf8(tp.message().to_vec()).unwrap())
+}
+
+#[test]
+fn length_text_weak_and_unbox_laws() {
+    let sd = StaticBuilder::new().build();
+    let mut h = Harness::new(&sd, None);
+
+    // check_length: only ops 1 and 3, returns n on non-negative input.
+    assert_eq!(
+        h.call::<(i32, i32), i32>("rut_runtime_check_length", (1, 0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i32>("rut_runtime_check_length", (3, 7))
+            .unwrap(),
+        7
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i32>("rut_runtime_check_length", (1, -2))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::Invalid);
+    assert_eq!(msg, "array repeat: negative count (-2)");
+    assert_eq!(
+        h.call::<(i32, i32), i32>("rut_runtime_check_length", (3, -5))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::Invalid);
+    assert_eq!(msg, "bytes.zeroed: negative length (-5)");
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_bytes_zeroed", (-1,))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::Invalid);
+    assert_eq!(msg, "bytes.zeroed: negative length (-1)");
+
+    // str::from_code accepts scalar boundaries and faults on non-scalars.
+    for code in [0u32, 0xD7FF, 0xE000, 0x10FFFF] {
+        let s = h
+            .call::<(i32,), i32>("rut_runtime_value_str_from_code", (code as i32,))
+            .unwrap();
+        assert!(s > 0, "valid scalar {code:#x} must succeed");
+    }
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_str_from_code", (0xD800,))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::Invalid);
+    assert_eq!(msg, "str::from_code: not a Unicode scalar value: 0xd800");
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_str_from_code", (0x110000,))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::Invalid);
+    assert_eq!(msg, "str::from_code: not a Unicode scalar value: 0x110000");
+
+    // decode_utf8 exact message.
+    h.write_bytes(0x200000, &[104, 255, 108]);
+    let by = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_bytes", (0x200000, 3))
+        .unwrap();
+    let dec = h
+        .call::<(i32,), i64>("rut_runtime_codec_decode_utf8", (by,))
+        .unwrap();
+    let err = ((dec as u64 >> 32) & 0xffff_ffff) as i32;
+    assert!(err > 0);
+    let ep = h
+        .call::<(i32,), i32>("rut_runtime_str_ptr", (err,))
+        .unwrap();
+    let el = h
+        .call::<(i32,), i32>("rut_runtime_str_byte_len", (err,))
+        .unwrap();
+    assert_eq!(
+        h.read_bytes(ep as u32, el as usize),
+        b"invalid UTF-8 at octet 1"
+    );
+
+    // weak_new validates descriptor before handle.
+    for (value, desc, want) in [
+        (0, 0, "Weak::new: nil has no cell to watch"),
+        (5, 0, "Weak::new: invalid value handle"),
+        (
+            0,
+            TY_I32.0,
+            "Weak::new needs a reference type — `i32` is not one",
+        ),
+        (
+            5,
+            TY_I32.0,
+            "Weak::new needs a reference type — `i32` is not one",
+        ),
+        (0, TY_STR.0, "Weak::new: nil has no cell to watch"),
+        (0x200000, TY_STR.0, "Weak::new: invalid value handle"),
+    ] {
+        assert_eq!(
+            h.call::<(i32, i32), i32>("rut_runtime_weak_new", (value, desc as i32))
+                .unwrap(),
+            0
+        );
+        let (kind, msg) = take_fault(&mut h);
+        assert_eq!(kind, TrapKind::Invalid, "{value}/{desc}: {msg}");
+        assert_eq!(msg, want);
+    }
+
+    // opaque unbox: match returns retained payload bits; mismatch names both
+    // requested and actual types; provider-hosted boxes name that case.
+    h.write_bytes(0x200010, b"held");
+    let s = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200010, 4))
+        .unwrap();
+    let boxed = h
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (s as i64, TY_STR.0 as i32))
+        .unwrap();
+    let got = h
+        .call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (boxed, TY_STR.0 as i32))
+        .unwrap();
+    assert_eq!(got as i32, s);
+    // One retained ref from unbox + one from the box: dropping the source and
+    // box keeps the returned handle alive.
+    h.call::<(i32,), ()>("rut_runtime_value_release", (s,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (boxed,))
+        .unwrap();
+    let gp = h
+        .call::<(i32,), i32>("rut_runtime_str_ptr", (got as i32,))
+        .unwrap();
+    let gl = h
+        .call::<(i32,), i32>("rut_runtime_str_byte_len", (got as i32,))
+        .unwrap();
+    assert_eq!(h.read_bytes(gp as u32, gl as usize), b"held");
+    h.call::<(i32,), ()>("rut_runtime_value_release", (got as i32,))
+        .unwrap();
+
+    let ibox = h
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7, TY_I32.0 as i32))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (ibox, TY_F64.0 as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::BadUnbox);
+    assert_eq!(
+        msg,
+        "BadUnbox: cannot recover `f64` from erased box holding `i32`"
+    );
+    let prov = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_new_provider",
+            (55, TY_OPAQUE.0 as i32),
+        )
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (prov, TY_STR.0 as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, msg) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::BadUnbox);
+    assert_eq!(
+        msg,
+        "BadUnbox: cannot recover `str` from erased box holding `provider handle`"
+    );
+}
+
+fn rt_new_str(h: &mut Harness, bytes: &[u8]) -> i32 {
+    h.write_bytes(0x200000, bytes);
+    h.call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200000, bytes.len() as i32))
+        .unwrap()
+}
+
+fn rt_str_bytes(h: &mut Harness, handle: i32) -> Vec<u8> {
+    let p = h
+        .call::<(i32,), i32>("rut_runtime_value_str_ptr", (handle,))
+        .unwrap();
+    let l = h
+        .call::<(i32,), i32>("rut_runtime_value_str_byte_len", (handle,))
+        .unwrap();
+    h.read_bytes(p as u32, l as usize)
+}
+
+fn rt_packet_encode(h: &mut Harness, desc: u32, bits: i64) -> i32 {
+    let enc = h
+        .call::<(), i32>("rut_runtime_reflect_packet_new", ())
+        .unwrap();
+    assert!(enc > 0);
+    h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, desc as i32, bits))
+        .unwrap();
+    let pkt = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_finish", (enc,))
+        .unwrap();
+    assert!(pkt > 0);
+    pkt
+}
+
+fn rt_packet_free(h: &mut Harness, pkt: i32) {
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_packet_free", (pkt,))
+            .unwrap(),
+        0
+    );
+}
+
+fn rt_write_packet(h: &mut Harness, addr: u32, payload: &[u8], refs: &[u32]) -> i32 {
+    let hdr = PacketHeader::new(RutPacketStatus::Ok, payload.len() as u32, refs.len() as u32);
+    let mut bytes = vec![0u8; PACKET_HEADER_BYTES + refs.len() * 4 + payload.len()];
+    hdr.encode(&mut bytes).unwrap();
+    for (i, r) in refs.iter().enumerate() {
+        let at = PACKET_HEADER_BYTES + i * 4;
+        bytes[at..at + 4].copy_from_slice(&r.to_le_bytes());
+    }
+    let base = PACKET_HEADER_BYTES + refs.len() * 4;
+    bytes[base..].copy_from_slice(payload);
+    h.write_bytes(addr, &bytes);
+    bytes.len() as i32
+}
+
+fn rt_patch_type_kind(sd: &mut common::StaticData, ty: u32, kind: TypeKind) {
+    let at = STATIC_DATA_HEADER_BYTES + ty as usize * TYPE_DESC_BYTES + type_desc_offset::KIND;
+    let v = kind as u32;
+    sd.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn rt_host_decode_packet(h: &mut Harness, desc: u32, packet: &[u8]) {
+    {
+        let mut g = h.hooks();
+        g.host_future_status = 1; // HostFutureStatus::Done
+        g.host_future_len = packet.len() as i64;
+        g.host_future_packet = packet.to_vec();
+    }
+    let f = h
+        .call::<(i32, i32), i32>("rut_runtime_future_from_host", (31, desc as i32))
+        .unwrap();
+    assert_eq!(f, 0, "malformed host packet must not settle a future");
+    let (kind, _) = take_fault(h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+}
+
+#[test]
+fn reflect_packet_codec_round_trips_containers_and_dispatch() {
+    let mut b = StaticBuilder::new();
+    let color = b.add_enum("Color", &[("Red", 0), ("Green", 1), ("Blue", 2)]);
+    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
+    let map_ty = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
+    let opt_i32 = b.add_opt("OptI32", TY_I32.0);
+    let inner = b.add_record("Inner", &[("a", TY_I32.0), ("b", TY_STR.0)]);
+    let big = b.add_record(
+        "Big",
+        &[
+            ("arr", arr_i32),
+            ("map", map_ty),
+            ("col", color),
+            ("opt", opt_i32),
+            ("label", TY_STR.0),
+            ("inner", inner),
+        ],
+    );
+    let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
+    let arr_value = b.add_array("ArrValue", value_ty);
+    let vt = b.add_vtable(0, &[(2, big)]);
+    assert_eq!(vt, 0);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+    h.set_table_iface(2);
+
+    let build_big = |h: &mut Harness| -> i32 {
+        let arr = h
+            .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_i32 as i32, 0))
+            .unwrap();
+        for v in [3i64, 5] {
+            assert_eq!(
+                h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (arr, v))
+                    .unwrap(),
+                0
+            );
+        }
+        let map = h
+            .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_ty as i32, 2))
+            .unwrap();
+        let ka = rt_new_str(h, b"a");
+        let kb = rt_new_str(h, b"b");
+        assert_eq!(
+            h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (map, ka as i64, 10))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (map, kb as i64, 20))
+                .unwrap(),
+            1
+        );
+        let col = h
+            .call::<(i32, i32), i32>("rut_runtime_value_new_enum", (color as i32, 1))
+            .unwrap();
+        let opt = h
+            .call::<(i32, i64), i32>("rut_runtime_value_new_opt", (opt_i32 as i32, 42))
+            .unwrap();
+        let label = rt_new_str(h, b"hello");
+        let inrec = h
+            .call::<(i32,), i32>("rut_runtime_value_new", (inner as i32,))
+            .unwrap();
+        assert_eq!(
+            h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (inrec, 0, 7, 0))
+                .unwrap(),
+            1
+        );
+        let bstr = rt_new_str(h, b"nested");
+        assert_eq!(
+            h.call::<(i32, i32, i64, i32), i32>(
+                "rut_runtime_value_field_set",
+                (inrec, 1, bstr as i64, 0)
+            )
+            .unwrap(),
+            1
+        );
+        let rec = h
+            .call::<(i32,), i32>("rut_runtime_value_new", (big as i32,))
+            .unwrap();
+        for (i, bits) in [
+            arr as i64,
+            map as i64,
+            col as i64,
+            opt as i64,
+            label as i64,
+            inrec as i64,
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(
+                h.call::<(i32, i32, i64, i32), i32>(
+                    "rut_runtime_value_field_set",
+                    (rec, i as i32, *bits, 0)
+                )
+                .unwrap(),
+                1
+            );
+        }
+        rec
+    };
+
+    let check_big = |h: &mut Harness, rec: i32| {
+        let field = |h: &mut Harness, idx: i32| -> i32 {
+            h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (rec, idx))
+                .unwrap() as i32
+        };
+        let arr = field(h, 0);
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_value_array_len", (arr,))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            h.call::<(i32, i32), i64>("rut_runtime_value_array_get", (arr, 0))
+                .unwrap(),
+            3
+        );
+        assert_eq!(
+            h.call::<(i32, i32), i64>("rut_runtime_value_array_get", (arr, 1))
+                .unwrap(),
+            5
+        );
+        let map = field(h, 1);
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_value_map_len", (map,))
+                .unwrap(),
+            2
+        );
+        for (key, want) in [(b"a".as_slice(), 10i64), (b"b".as_slice(), 20i64)] {
+            let lookup = rt_new_str(h, key);
+            assert_eq!(
+                h.call::<(i32, i64), i32>("rut_runtime_value_map_has", (map, lookup as i64))
+                    .unwrap(),
+                1
+            );
+            assert_eq!(
+                h.call::<(i32, i64, i32), i32>(
+                    "rut_runtime_value_map_get",
+                    (map, lookup as i64, 0x200100)
+                )
+                .unwrap(),
+                1
+            );
+            assert_eq!(h.read_i64(0x200100), want);
+            h.call::<(i32,), ()>("rut_runtime_value_release", (lookup,))
+                .unwrap();
+        }
+        let col = field(h, 2);
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_value_enum_member", (col,))
+                .unwrap(),
+            1
+        );
+        let opt = field(h, 3);
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_value_opt_tag", (opt,))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (opt,))
+                .unwrap(),
+            42
+        );
+        let label = field(h, 4);
+        assert_eq!(rt_str_bytes(h, label), b"hello");
+        let inrec = field(h, 5);
+        assert_eq!(
+            h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (inrec, 0))
+                .unwrap(),
+            7
+        );
+        let b = h
+            .call::<(i32, i32), i64>("rut_runtime_value_field_get", (inrec, 1))
+            .unwrap() as i32;
+        assert_eq!(rt_str_bytes(h, b), b"nested");
+    };
+
+    let base_used = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    let original = build_big(&mut h);
+    let pkt = rt_packet_encode(&mut h, big, original as i64);
+    let total = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt,))
+        .unwrap();
+    let hdr = PacketHeader::decode(&h.read_bytes(pkt as u32, PACKET_HEADER_BYTES)).unwrap();
+    assert_eq!(hdr.total_len(), Some(total as usize));
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
+        .unwrap();
+    assert!(cur > 0);
+    let decoded = h
+        .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, big as i32))
+        .unwrap() as i32;
+    assert!(decoded > 0);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    rt_packet_free(&mut h, pkt);
+    check_big(&mut h, decoded);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (decoded,))
+        .unwrap();
+
+    // Reflect dispatch: stage the Big argument through the same codec, decode
+    // the staged packet adapter-side, and decode a packet-shaped return.
+    let arg_big = build_big(&mut h);
+    let vbox = h
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (arg_big as i64, big as i32))
+        .unwrap();
+    let vrec = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (value_ty as i32,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>(
+            "rut_runtime_value_field_set",
+            (vrec, 0, vbox as i64, 0)
+        )
+        .unwrap(),
+        1
+    );
+    let args_arr = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_value as i32, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (args_arr, vrec as i64))
+            .unwrap(),
+        0
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (vrec,))
+        .unwrap();
+    let args_box = h
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (args_arr as i64, arr_value as i32),
+        )
+        .unwrap();
+
+    let ret_big = build_big(&mut h);
+    let ret_pkt = rt_packet_encode(&mut h, big, ret_big as i64);
+    h.hooks().iface_ret = ret_pkt;
+    let out_box = h
+        .call::<(i32, i32, i32, i32), i32>("rut_runtime_reflect_dispatch", (0, 0, 0, args_box))
+        .unwrap();
+    assert!(out_box > 0);
+    let call_bytes = {
+        let g = h.hooks();
+        g.iface_calls
+            .first()
+            .cloned()
+            .expect("iface adapter invoked")
+            .1
+    };
+    h.write_bytes(0x210000, &call_bytes);
+    let cur2 = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_reflect_packet_decode_new",
+            (0x210000, call_bytes.len() as i32),
+        )
+        .unwrap();
+    assert!(cur2 > 0);
+    let staged = h
+        .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur2, big as i32))
+        .unwrap() as i32;
+    assert!(staged > 0);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur2,))
+        .unwrap();
+    check_big(&mut h, staged);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (staged,))
+        .unwrap();
+    let out_opt = h
+        .call::<(i32, i32), i32>("rut_runtime_value_opaque_downcast", (out_box, big as i32))
+        .unwrap();
+    assert!(out_opt > 0);
+    let out_rec = h
+        .call::<(i32,), i64>("rut_runtime_value_opt_inner", (out_opt,))
+        .unwrap() as i32;
+    check_big(&mut h, out_rec);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (out_opt,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (out_box,))
+        .unwrap();
+
+    for v in [original, args_box, ret_big] {
+        h.call::<(i32,), ()>("rut_runtime_value_release", (v,))
+            .unwrap();
+    }
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+        base_used,
+        "packet codec and dispatch round trip must return heap to baseline"
+    );
+}
+
+#[test]
+fn reflect_packet_codec_grammar_rows_and_cursor_round_trip() {
+    let mut b = StaticBuilder::new();
+    let color = b.add_enum("Color", &[("Red", 0), ("Green", 1), ("Blue", 2)]);
+    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
+    let opt_i32 = b.add_opt("OptI32", TY_I32.0);
+    let map_str_i32 = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
+    let map_str_nil = b.add_map("MapStrNil", TY_STR.0, TY_NIL.0);
+    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+
+    let s = rt_new_str(&mut h, b"hi");
+    h.write_bytes(0x200010, &[1, 2, 3]);
+    let bytes = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_bytes", (0x200010, 3))
+        .unwrap();
+    let opt_some = h
+        .call::<(i32, i64), i32>("rut_runtime_value_new_opt", (opt_i32 as i32, 42))
+        .unwrap();
+    let en = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_enum", (color as i32, 2))
+        .unwrap();
+    let arr = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_i32 as i32, 0))
+        .unwrap();
+    for v in [7i64, 8] {
+        assert_eq!(
+            h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (arr, v))
+                .unwrap(),
+            0
+        );
+    }
+    let map = h
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_str_i32 as i32, 0))
+        .unwrap();
+    let k1 = rt_new_str(&mut h, b"one");
+    let k2 = rt_new_str(&mut h, b"two");
+    assert_eq!(
+        h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (map, k1 as i64, 1))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (map, k2 as i64, 2))
+            .unwrap(),
+        1
+    );
+    let umap = h
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_str_nil as i32, 0))
+        .unwrap();
+    let uk = rt_new_str(&mut h, b"u");
+    assert_eq!(
+        h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (umap, uk as i64, 0))
+            .unwrap(),
+        1
+    );
+    let rec = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (point as i32,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (rec, 0, 3, 0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (rec, 1, 4, 0))
+            .unwrap(),
+        1
+    );
+
+    let f32_bits = 1.5f32.to_bits() as u64;
+    let f64_bits = (-2.25f64).to_bits();
+    let pushes: [(u32, i64); 21] = [
+        (TY_NIL.0, 0),
+        (TY_BOOL.0, 1),
+        (TY_I8.0, -5),
+        (TY_U8.0, 250),
+        (TY_I16.0, -1234),
+        (TY_U16.0, 60000),
+        (TY_I32.0, -99999),
+        (TY_U32.0, 4_000_000_000),
+        (TY_F32.0, f32_bits as i64),
+        (TY_I64.0, -1_234_567_890_123),
+        (TY_U64.0, 0xdead_beef_0123_4567u64 as i64),
+        (TY_F64.0, f64_bits as i64),
+        (TY_STR.0, s as i64),
+        (TY_BYTES.0, bytes as i64),
+        (opt_i32, 0),
+        (opt_i32, opt_some as i64),
+        (color, en as i64),
+        (arr_i32, arr as i64),
+        (map_str_i32, map as i64),
+        (map_str_nil, umap as i64),
+        (point, rec as i64),
+    ];
+    let enc = h
+        .call::<(), i32>("rut_runtime_reflect_packet_new", ())
+        .unwrap();
+    assert!(enc > 0);
+    for (desc, bits) in pushes {
+        h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, desc as i32, bits))
+            .unwrap();
+    }
+    let pkt = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_finish", (enc,))
+        .unwrap();
+    assert!(pkt > 0);
+    let total = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt,))
+        .unwrap();
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
+        .unwrap();
+    assert!(cur > 0);
+    let take = |h: &mut Harness, desc: u32| -> i64 {
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, desc as i32))
+            .unwrap()
+    };
+    assert_eq!(take(&mut h, TY_NIL.0), 0);
+    assert_eq!(take(&mut h, TY_BOOL.0), 1);
+    assert_eq!(take(&mut h, TY_I8.0), -5);
+    assert_eq!(take(&mut h, TY_U8.0), 250);
+    assert_eq!(take(&mut h, TY_I16.0), -1234);
+    assert_eq!(take(&mut h, TY_U16.0), 60000);
+    assert_eq!(take(&mut h, TY_I32.0), -99999);
+    assert_eq!(take(&mut h, TY_U32.0), 4_000_000_000);
+    assert_eq!(take(&mut h, TY_F32.0) as u64, f32_bits);
+    assert_eq!(take(&mut h, TY_I64.0), -1_234_567_890_123);
+    assert_eq!(take(&mut h, TY_U64.0) as u64, 0xdead_beef_0123_4567u64);
+    assert_eq!(take(&mut h, TY_F64.0) as u64, f64_bits);
+    let sd_str = take(&mut h, TY_STR.0) as i32;
+    assert_eq!(rt_str_bytes(&mut h, sd_str), b"hi");
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_str,))
+        .unwrap();
+    let sd_bytes = take(&mut h, TY_BYTES.0) as i32;
+    let bp = h
+        .call::<(i32,), i32>("rut_runtime_value_bytes_ptr", (sd_bytes,))
+        .unwrap();
+    let bl = h
+        .call::<(i32,), i32>("rut_runtime_value_bytes_len", (sd_bytes,))
+        .unwrap();
+    assert_eq!(h.read_bytes(bp as u32, bl as usize), vec![1, 2, 3]);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_bytes,))
+        .unwrap();
+    assert_eq!(take(&mut h, opt_i32), 0);
+    let sd_opt = take(&mut h, opt_i32) as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_opt_tag", (sd_opt,))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (sd_opt,))
+            .unwrap(),
+        42
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_opt,))
+        .unwrap();
+    let sd_en = take(&mut h, color) as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_enum_member", (sd_en,))
+            .unwrap(),
+        2
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_en,))
+        .unwrap();
+    let sd_arr = take(&mut h, arr_i32) as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_array_len", (sd_arr,))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_array_get", (sd_arr, 0))
+            .unwrap(),
+        7
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_array_get", (sd_arr, 1))
+            .unwrap(),
+        8
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_arr,))
+        .unwrap();
+    let sd_map = take(&mut h, map_str_i32) as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_map_len", (sd_map,))
+            .unwrap(),
+        2
+    );
+    for (key, want) in [(b"one".as_slice(), 1i64), (b"two".as_slice(), 2i64)] {
+        let lookup = rt_new_str(&mut h, key);
+        assert_eq!(
+            h.call::<(i32, i64, i32), i32>(
+                "rut_runtime_value_map_get",
+                (sd_map, lookup as i64, 0x200110)
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(h.read_i64(0x200110), want);
+        h.call::<(i32,), ()>("rut_runtime_value_release", (lookup,))
+            .unwrap();
+    }
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_map,))
+        .unwrap();
+    let sd_umap = take(&mut h, map_str_nil) as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_map_len", (sd_umap,))
+            .unwrap(),
+        1
+    );
+    let ulookup = rt_new_str(&mut h, b"u");
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_value_map_get",
+            (sd_umap, ulookup as i64, 0x200118)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(h.read_i64(0x200118), 0);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (ulookup,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_umap,))
+        .unwrap();
+    let sd_rec = take(&mut h, point) as i32;
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (sd_rec, 0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (sd_rec, 1))
+            .unwrap(),
+        4
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (sd_rec,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    rt_packet_free(&mut h, pkt);
+    for v in [s, bytes, opt_some, en, arr, rec, map, umap] {
+        h.call::<(i32,), ()>("rut_runtime_value_release", (v,))
+            .unwrap();
+    }
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+}
+
+#[test]
+fn reflect_packet_codec_opaque_ref_retain_transfer_and_failure_release() {
+    let mut b = StaticBuilder::new();
+    let bad = b.add_record("Bad", &[]);
+    let pair = b.add_record("OpaquePair", &[("o", TY_OPAQUE.0), ("n", TY_I32.0)]);
+    let bad_pair = b.add_record("BadPair", &[("o", TY_OPAQUE.0), ("bad", bad)]);
+    let mut sd = b.build();
+    rt_patch_type_kind(&mut sd, bad, TypeKind::Interface);
+    let mut h = Harness::new(&sd, None);
+
+    // Successful encode retains the provider handle; decoded cell owns the
+    // transferred pin; each owner drops exactly once.
+    let prov = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_new_provider",
+            (77, TY_OPAQUE.0 as i32),
+        )
+        .unwrap();
+    assert!(prov > 0);
+    let pkt = rt_packet_encode(&mut h, TY_OPAQUE.0, prov as i64);
+    assert_eq!(h.hooks().opaque_refs.get(&77), Some(&1));
+    let total = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt,))
+        .unwrap();
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
+        .unwrap();
+    let dec = h
+        .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, TY_OPAQUE.0 as i32))
+        .unwrap() as i32;
+    assert!(dec > 0);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_opaque_handle", (dec,))
+            .unwrap(),
+        77
+    );
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    rt_packet_free(&mut h, pkt);
+    assert!(h.hooks().opaque_drops.is_empty());
+    h.call::<(i32,), ()>("rut_runtime_value_release", (prov,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (dec,))
+        .unwrap();
+    assert_eq!(h.hooks().opaque_drops, vec![77, 77]);
+
+    // A failed push releases the pins it retained and leaves the encoder
+    // unchanged for the next value.
+    let prov2 = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_new_provider",
+            (88, TY_OPAQUE.0 as i32),
+        )
+        .unwrap();
+    let bp = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (bad_pair as i32,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>(
+            "rut_runtime_value_field_set",
+            (bp, 0, prov2 as i64, 0)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (bp, 1, 0, 0))
+            .unwrap(),
+        1
+    );
+    let enc = h
+        .call::<(), i32>("rut_runtime_reflect_packet_new", ())
+        .unwrap();
+    h.call::<(i32, i32, i64), ()>(
+        "rut_runtime_reflect_packet_push",
+        (enc, bad_pair as i32, bp as i64),
+    )
+    .unwrap();
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 88).count(),
+        1
+    );
+    h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, TY_I32.0 as i32, 9))
+        .unwrap();
+    let pkt2 = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_finish", (enc,))
+        .unwrap();
+    let total2 = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt2,))
+        .unwrap();
+    let cur2 = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt2, total2))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur2, TY_I32.0 as i32))
+            .unwrap(),
+        9
+    );
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur2,))
+        .unwrap();
+    rt_packet_free(&mut h, pkt2);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (bp,))
+        .unwrap();
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 88).count(),
+        2
+    );
+
+    // A failed decode releases the pins consumed by that take exactly once.
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&2u32.to_le_bytes());
+    let len = rt_write_packet(&mut h, 0x210000, &payload, &[99]);
+    let cur3 = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210000, len))
+        .unwrap();
+    assert!(cur3 > 0);
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur3, pair as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 99).count(),
+        1
+    );
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur3,))
+        .unwrap();
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 99).count(),
+        1
+    );
+
+    // decode_new rejects non-OK status and releases the readable refs.
+    let hdr = PacketHeader::new(RutPacketStatus::Failed, 0, 1);
+    let mut bytes = vec![0u8; PACKET_HEADER_BYTES + 4];
+    hdr.encode(&mut bytes).unwrap();
+    bytes[PACKET_HEADER_BYTES..PACKET_HEADER_BYTES + 4].copy_from_slice(&111u32.to_le_bytes());
+    h.write_bytes(0x210100, &bytes);
+    let cur4 = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_reflect_packet_decode_new",
+            (0x210100, bytes.len() as i32),
+        )
+        .unwrap();
+    assert_eq!(cur4, 0);
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 111).count(),
+        1
+    );
+
+    // decode_end rejects unconsumed refs and releases their pins.
+    let prov5 = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_new_provider",
+            (122, TY_OPAQUE.0 as i32),
+        )
+        .unwrap();
+    let pkt5 = rt_packet_encode(&mut h, TY_OPAQUE.0, prov5 as i64);
+    let total5 = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt5,))
+        .unwrap();
+    let cur5 = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt5, total5))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur5,))
+        .unwrap();
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 122).count(),
+        1
+    );
+    rt_packet_free(&mut h, pkt5);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (prov5,))
+        .unwrap();
+    assert_eq!(
+        h.hooks().opaque_drops.iter().filter(|&&x| x == 122).count(),
+        2
+    );
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+}
+
+#[test]
+fn reflect_packet_codec_rejects_malformed_and_unsupported() {
+    let mut b = StaticBuilder::new();
+    let color = b.add_enum("Color", &[("Red", 0), ("Green", 1)]);
+    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let map_ty = b.add_map("MapI32I32", TY_I32.0, TY_I32.0);
+    let iface_ty = b.add_record("Iface", &[]);
+    let fn_ty = b.add_record("FnTy", &[]);
+    let fut_ty = b.add_record("FutTy", &[]);
+    let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
+    let arr_value = b.add_array("ArrValue", value_ty);
+    let _vt = b.add_vtable(0, &[(2, TY_I32.0)]);
+    let mut sd = b.build();
+    rt_patch_type_kind(&mut sd, iface_ty, TypeKind::Interface);
+    rt_patch_type_kind(&mut sd, fn_ty, TypeKind::Fn);
+    rt_patch_type_kind(&mut sd, fut_ty, TypeKind::Future);
+    let mut h = Harness::new(&sd, None);
+    h.set_table_iface(2);
+
+    // Unsupported descriptors are refused by the encoder, never silent.
+    for bad_desc in [iface_ty, fn_ty, fut_ty] {
+        let enc = h
+            .call::<(), i32>("rut_runtime_reflect_packet_new", ())
+            .unwrap();
+        h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, bad_desc as i32, 0))
+            .unwrap();
+        let (kind, _) = take_fault(&mut h);
+        assert_eq!(kind, TrapKind::InvalidPacket);
+        h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, TY_I32.0 as i32, 5))
+            .unwrap();
+        let pkt = h
+            .call::<(i32,), i32>("rut_runtime_reflect_packet_finish", (enc,))
+            .unwrap();
+        let total = h
+            .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt,))
+            .unwrap();
+        let cur = h
+            .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
+            .unwrap();
+        assert_eq!(
+            h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, TY_I32.0 as i32))
+                .unwrap(),
+            5
+        );
+        h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+            .unwrap();
+        rt_packet_free(&mut h, pkt);
+    }
+
+    // Unsupported descriptors are refused by the decoder.
+    let len = rt_write_packet(&mut h, 0x210000, &[], &[]);
+    for bad_desc in [iface_ty, fn_ty, fut_ty] {
+        let cur = h
+            .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210000, len))
+            .unwrap();
+        assert_eq!(
+            h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, bad_desc as i32))
+                .unwrap(),
+            0
+        );
+        let (kind, _) = take_fault(&mut h);
+        assert_eq!(kind, TrapKind::InvalidPacket);
+        h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+            .unwrap();
+    }
+
+    // Enum member out of bounds is malformed on both the cursor and the full
+    // packet-validation path.
+    let bad_enum_payload = 9u32.to_le_bytes();
+    let len = rt_write_packet(&mut h, 0x210010, &bad_enum_payload, &[]);
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210010, len))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, color as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    let mut bad_enum_pkt = vec![0u8; PACKET_HEADER_BYTES + 4];
+    PacketHeader::new(RutPacketStatus::Ok, 4, 0)
+        .encode(&mut bad_enum_pkt)
+        .unwrap();
+    bad_enum_pkt[PACKET_HEADER_BYTES..].copy_from_slice(&bad_enum_payload);
+    rt_host_decode_packet(&mut h, color, &bad_enum_pkt);
+
+    // Struct field count mismatch.
+    let bad_struct_payload = 1u32.to_le_bytes();
+    let len = rt_write_packet(&mut h, 0x210020, &bad_struct_payload, &[]);
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210020, len))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, point as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    let mut bad_struct_pkt = vec![0u8; PACKET_HEADER_BYTES + 4];
+    PacketHeader::new(RutPacketStatus::Ok, 4, 0)
+        .encode(&mut bad_struct_pkt)
+        .unwrap();
+    bad_struct_pkt[PACKET_HEADER_BYTES..].copy_from_slice(&bad_struct_payload);
+    rt_host_decode_packet(&mut h, point, &bad_struct_pkt);
+
+    // Map count over the decode cap.
+    let cap_payload = 1_000_001u32.to_le_bytes();
+    let len = rt_write_packet(&mut h, 0x210030, &cap_payload, &[]);
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210030, len))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, map_ty as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    let mut cap_pkt = vec![0u8; PACKET_HEADER_BYTES + 4];
+    PacketHeader::new(RutPacketStatus::Ok, 4, 0)
+        .encode(&mut cap_pkt)
+        .unwrap();
+    cap_pkt[PACKET_HEADER_BYTES..].copy_from_slice(&cap_payload);
+    rt_host_decode_packet(&mut h, map_ty, &cap_pkt);
+
+    // Truncated map entries.
+    let mut trunc_payload = Vec::new();
+    trunc_payload.extend_from_slice(&2u32.to_le_bytes());
+    trunc_payload.extend_from_slice(&5u32.to_le_bytes());
+    let len = rt_write_packet(&mut h, 0x210040, &trunc_payload, &[]);
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210040, len))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, map_ty as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+
+    // reflect_dispatch with an unsupported argument shape raises
+    // InvalidPacket instead of returning 0 with no fault.
+    let vbox = h
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (0, iface_ty as i32))
+        .unwrap();
+    let vrec = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (value_ty as i32,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>(
+            "rut_runtime_value_field_set",
+            (vrec, 0, vbox as i64, 0)
+        )
+        .unwrap(),
+        1
+    );
+    let args_arr = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_value as i32, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (args_arr, vrec as i64))
+            .unwrap(),
+        0
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (vrec,))
+        .unwrap();
+    let args_box = h
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (args_arr as i64, arr_value as i32),
+        )
+        .unwrap();
+    let out = h
+        .call::<(i32, i32, i32, i32), i32>("rut_runtime_reflect_dispatch", (0, 0, 0, args_box))
+        .unwrap();
+    assert_eq!(out, 0);
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (args_box,))
+        .unwrap();
+
+    // packet_len rejects invalid pointers and malformed headers.
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_reflect_packet_len", (0,))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+}
+
+#[test]
+fn reflect_dispatch_aliases_top_level_struct_args() {
+    let mut b = StaticBuilder::new();
+    let counter = b.add_record("Counter", &[("n", TY_I32.0)]);
+    let other = b.add_record("Other", &[("n", TY_I32.0)]);
+    let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
+    let arr_value = b.add_array("ArrValue", value_ty);
+    let _vt = b.add_vtable(0, &[(2, counter)]);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+    h.set_table_iface(2);
+
+    let base = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    let rec = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (counter as i32,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (rec, 0, 7, 0))
+            .unwrap(),
+        1
+    );
+    let refs0 = h.read_u32(rec as u32 + 4);
+
+    let vbox = h
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (rec as i64, counter as i32))
+        .unwrap();
+    let vrec = h
+        .call::<(i32,), i32>("rut_runtime_value_new", (value_ty as i32,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>(
+            "rut_runtime_value_field_set",
+            (vrec, 0, vbox as i64, 0)
+        )
+        .unwrap(),
+        1
+    );
+    let args_arr = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_value as i32, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (args_arr, vrec as i64))
+            .unwrap(),
+        0
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (vrec,))
+        .unwrap();
+    let args_box = h
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (args_arr as i64, arr_value as i32),
+        )
+        .unwrap();
+
+    // Guest reflection dispatch flags the packet and aliases the top-level
+    // Struct argument to its original cell handle.
+    let out = h
+        .call::<(i32, i32, i32, i32), i32>("rut_runtime_reflect_dispatch", (0, 0, 0, args_box))
+        .unwrap();
+    assert_eq!(out, 0);
+    let bytes = {
+        let g = h.hooks();
+        g.iface_calls
+            .first()
+            .cloned()
+            .expect("iface adapter invoked")
+            .1
+    };
+    assert!(PacketHeader::decode(&bytes).is_none());
+    let hdr = PacketHeader::decode_dispatch(&bytes).unwrap();
+    assert_eq!(hdr.reserved, PACKET_RESERVED_DISPATCH_ALIASES);
+    assert_eq!(hdr.payload_len, 8);
+    assert_eq!(hdr.opaque_ref_count, 0);
+    let sentinel = u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]);
+    let handle = u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]);
+    assert_eq!(sentinel, PACKET_STRUCT_ALIAS_SENTINEL);
+    assert_eq!(handle, rec as u32);
+
+    // Host-result decoding stays strict: the dispatch-flag packet is refused.
+    rt_host_decode_packet(&mut h, counter, &bytes);
+
+    // The adapter-side cursor path accepts the alias, retains the cell, and
+    // mutations through the alias reach the caller's original record.
+    h.write_bytes(0x210000, &bytes);
+    let cur = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_reflect_packet_decode_new",
+            (0x210000, bytes.len() as i32),
+        )
+        .unwrap();
+    assert!(cur > 0);
+    let alias = h
+        .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, counter as i32))
+        .unwrap() as i32;
+    assert_eq!(alias, rec);
+    assert_eq!(h.read_u32(rec as u32 + 4), refs0 + 1);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (alias, 0, 42, 0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_value_field_get", (rec, 0))
+            .unwrap(),
+        42
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (alias,))
+        .unwrap();
+    assert_eq!(h.read_u32(rec as u32 + 4), refs0);
+
+    // A dispatch-flag alias marker carrying the wrong record descriptor is
+    // malformed and never retains or mutates the cell.
+    let mut wrong = vec![0u8; PACKET_HEADER_BYTES + 8];
+    let mut wh = PacketHeader::new(RutPacketStatus::Ok, 8, 0);
+    wh.reserved = PACKET_RESERVED_DISPATCH_ALIASES;
+    wh.encode(&mut wrong).unwrap();
+    wrong[24..28].copy_from_slice(&PACKET_STRUCT_ALIAS_SENTINEL.to_le_bytes());
+    wrong[28..32].copy_from_slice(&(rec as u32).to_le_bytes());
+    h.write_bytes(0x210010, &wrong);
+    let cur_bad = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_reflect_packet_decode_new",
+            (0x210010, wrong.len() as i32),
+        )
+        .unwrap();
+    assert!(cur_bad > 0);
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur_bad, other as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur_bad,))
+        .unwrap();
+    assert_eq!(h.read_u32(rec as u32 + 4), refs0);
+
+    // An alias marker in a non-flag (host/offer) packet is rejected too.
+    let mut unflagged = wrong.clone();
+    unflagged[20..24].copy_from_slice(&0u32.to_le_bytes());
+    h.write_bytes(0x210020, &unflagged);
+    let cur_sn = h
+        .call::<(i32, i32), i32>(
+            "rut_runtime_reflect_packet_decode_new",
+            (0x210020, unflagged.len() as i32),
+        )
+        .unwrap();
+    assert!(cur_sn > 0);
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur_sn, counter as i32))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur_sn,))
+        .unwrap();
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    assert_eq!(h.read_u32(rec as u32 + 4), refs0);
+
+    h.call::<(i32,), ()>("rut_runtime_value_release", (args_box,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+        base
+    );
+}
+
+#[test]
+fn reflect_packet_failed_export_builds_canonical_failed_packet() {
+    let sd = StaticBuilder::new().build();
+    let mut h = Harness::new(&sd, None);
+    let base = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    let msg = b"boom";
+    h.write_bytes(0x200000, msg);
+    let trap = h
+        .call::<(i32, i32, i32, i32, i32, i32), i32>(
+            "rut_runtime_fault_new",
+            (
+                TrapKind::Invalid.as_u32() as i32,
+                0x200000,
+                msg.len() as i32,
+                0,
+                0,
+                0,
+            ),
+        )
+        .unwrap();
+    assert!(trap > 0);
+    let tlen = h
+        .call::<(i32,), i32>("rut_runtime_trap_len", (trap,))
+        .unwrap();
+    let scratch = h
+        .call::<(i32,), i32>("rut_runtime_temp_alloc", (4096,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (trap, scratch, 4096))
+            .unwrap(),
+        0
+    );
+    let trap_bytes = h.read_bytes(scratch as u32, tlen as usize);
+    h.call::<(i32,), i32>("rut_runtime_temp_free", (scratch,))
+        .unwrap();
+
+    let pkt = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_failed", (trap,))
+        .unwrap();
+    assert!(pkt > 0);
+    let hdr_bytes = h.read_bytes(pkt as u32, PACKET_HEADER_BYTES);
+    let hdr = PacketHeader::decode(&hdr_bytes).unwrap();
+    assert_eq!(hdr.status, RutPacketStatus::Failed.as_u32());
+    assert_eq!(hdr.payload_len as i32, tlen);
+    assert_eq!(hdr.opaque_ref_count, 0);
+    assert_eq!(hdr.reserved, 0);
+    let payload = h.read_bytes(pkt as u32 + PACKET_HEADER_BYTES as u32, tlen as usize);
+    assert_eq!(payload, trap_bytes);
+    let tp = TrapPacket::decode(&payload).unwrap();
+    assert_eq!(tp.kind(), TrapKind::Invalid);
+    assert_eq!(tp.message(), msg.as_slice());
+    rt_packet_free(&mut h, pkt);
+    assert_eq!(
+        h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+        base,
+        "failed packet export consumes the trap and releases its packet on free"
+    );
+
+    // Invalid trap handles are refused explicitly.
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_reflect_packet_failed", (0,))
+            .unwrap(),
+        0
+    );
+    let (kind, _) = take_fault(&mut h);
+    assert_eq!(kind, TrapKind::InvalidPacket);
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+}
+
+#[test]
+fn reflect_packet_codec_duplicate_map_key_last_wins_and_unit_map_nil() {
+    let mut b = StaticBuilder::new();
+    let map_str_i32 = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
+    let map_str_nil = b.add_map("MapStrNil", TY_STR.0, TY_NIL.0);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+
+    // Decoded duplicate keys keep the later value (last-wins).
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&2u32.to_le_bytes());
+    for val in [1u32, 2u32] {
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.push(b'k');
+        payload.extend_from_slice(&val.to_le_bytes());
+    }
+    let len = rt_write_packet(&mut h, 0x210000, &payload, &[]);
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210000, len))
+        .unwrap();
+    let map = h
+        .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, map_str_i32 as i32))
+        .unwrap() as i32;
+    assert!(map > 0);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_map_len", (map,))
+            .unwrap(),
+        1
+    );
+    let lookup = rt_new_str(&mut h, b"k");
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>("rut_runtime_value_map_get", (map, lookup as i64, 0x200120))
+            .unwrap(),
+        1
+    );
+    assert_eq!(h.read_i64(0x200120), 2);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (lookup,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (map,))
+        .unwrap();
+
+    // Unit map values encode as zero bytes and decode back to nil bits.
+    let umap = h
+        .call::<(i32, i32), i32>("rut_runtime_value_map_new", (map_str_nil as i32, 0))
+        .unwrap();
+    for key in [b"a".as_slice(), b"b".as_slice()] {
+        let k = rt_new_str(&mut h, key);
+        assert_eq!(
+            h.call::<(i32, i64, i64), i32>("rut_runtime_value_map_put", (umap, k as i64, 999))
+                .unwrap(),
+            1
+        );
+    }
+    let pkt = rt_packet_encode(&mut h, map_str_nil, umap as i64);
+    let hdr = PacketHeader::decode(&h.read_bytes(pkt as u32, PACKET_HEADER_BYTES)).unwrap();
+    assert_eq!(hdr.payload_len, 4 + (4 + 1) * 2);
+    let total = h
+        .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt,))
+        .unwrap();
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
+        .unwrap();
+    let back = h
+        .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, map_str_nil as i32))
+        .unwrap() as i32;
+    assert!(back > 0);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    rt_packet_free(&mut h, pkt);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_map_len", (back,))
+            .unwrap(),
+        2
+    );
+    for key in [b"a".as_slice(), b"b".as_slice()] {
+        let lookup = rt_new_str(&mut h, key);
+        assert_eq!(
+            h.call::<(i32, i64), i32>("rut_runtime_value_map_has", (back, lookup as i64))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            h.call::<(i32, i64, i32), i32>(
+                "rut_runtime_value_map_get",
+                (back, lookup as i64, 0x200128)
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(h.read_i64(0x200128), 0);
+        h.call::<(i32,), ()>("rut_runtime_value_release", (lookup,))
+            .unwrap();
+    }
+    h.call::<(i32,), ()>("rut_runtime_value_release", (back,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (umap,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+}
+
+#[test]
+fn reflect_packet_codec_heap_accounting_and_terminal_oom() {
+    let mut b = StaticBuilder::new();
+    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+    let base = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    let arr = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_i32 as i32, 0))
+        .unwrap();
+    for i in 0..8i64 {
+        h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (arr, i))
+            .unwrap();
+    }
+    let base_with_arr = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    for _ in 0..32 {
+        let pkt = rt_packet_encode(&mut h, arr_i32, arr as i64);
+        let total = h
+            .call::<(i32,), i32>("rut_runtime_reflect_packet_len", (pkt,))
+            .unwrap();
+        let cur = h
+            .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
+            .unwrap();
+        let decoded = h
+            .call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, arr_i32 as i32))
+            .unwrap() as i32;
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_value_array_len", (decoded,))
+                .unwrap(),
+            8
+        );
+        h.call::<(i32,), ()>("rut_runtime_value_release", (decoded,))
+            .unwrap();
+        h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+            .unwrap();
+        rt_packet_free(&mut h, pkt);
+        assert_eq!(
+            h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+            base_with_arr,
+            "packet encode/decode churn must return heap to baseline"
+        );
+    }
+    h.call::<(i32,), ()>("rut_runtime_value_release", (arr,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+        base
+    );
+
+    // Growing an encoder payload past the heap limit is terminal OOM, never a
+    // null handle or fallible allocation return.
+    let mut h = Harness::new(&sd, Some(64 * 1024));
+    let enc = h
+        .call::<(), i32>("rut_runtime_reflect_packet_new", ())
+        .unwrap();
+    let mut hit_oom = false;
+    for _ in 0..40_000 {
+        if h.call::<(i32, i32, i64), ()>(
+            "rut_runtime_reflect_packet_push",
+            (enc, TY_I64.0 as i32, 7),
+        )
+        .is_err()
+        {
+            hit_oom = true;
+            break;
+        }
+    }
+    assert!(hit_oom, "encoder payload growth past heap limit must trap");
+    assert_eq!(
+        h.hooks().fatal_kinds.last().copied(),
+        Some(TrapKind::OutOfMemory.as_u32() as i32)
+    );
+}
+
+#[test]
+fn reflect_packet_codec_duplicate_map_key_drops_overwritten_opaque_pin() {
+    let mut b = StaticBuilder::new();
+    let map_str_opaque = b.add_map("MapStrOpaque", TY_STR.0, TY_OPAQUE.0);
+    let holder = b.add_record("OptHolder", &[("o", TY_OPAQUE.0)]);
+    let map_str_holder = b.add_map("MapStrHolder", TY_STR.0, holder);
+    let sd = b.build();
+    let mut h = Harness::new(&sd, None);
+
+    let drops = |h: &Harness, handle: i32| -> usize {
+        h.hooks()
+            .opaque_drops
+            .iter()
+            .filter(|&&x| x == handle)
+            .count()
+    };
+
+    // Direct Opaque value overwritten by a duplicate key.
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&2u32.to_le_bytes());
+    for _ in 0..2 {
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.push(b'k');
+    }
+    let len = rt_write_packet(&mut h, 0x210000, &payload, &[201, 202]);
+    let cur = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210000, len))
+        .unwrap();
+    let map = h
+        .call::<(i32, i32), i64>(
+            "rut_runtime_reflect_packet_take",
+            (cur, map_str_opaque as i32),
+        )
+        .unwrap() as i32;
+    assert!(map > 0);
+    assert_eq!(drops(&h, 201), 1, "overwritten opaque pin drops once");
+    assert_eq!(drops(&h, 202), 0, "surviving opaque pin stays owned");
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_map_len", (map,))
+            .unwrap(),
+        1
+    );
+    let lookup = rt_new_str(&mut h, b"k");
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>("rut_runtime_value_map_get", (map, lookup as i64, 0x200130))
+            .unwrap(),
+        1
+    );
+    let got = h.read_i64(0x200130) as i32;
+    assert!(got > 0);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_opaque_handle", (got,))
+            .unwrap(),
+        202
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (lookup,))
+        .unwrap();
+    assert_eq!(drops(&h, 202), 0);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (map,))
+        .unwrap();
+    assert_eq!(
+        drops(&h, 202),
+        1,
+        "released map drops surviving opaque pin once"
+    );
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur,))
+        .unwrap();
+    assert_eq!(drops(&h, 201), 1);
+    assert_eq!(drops(&h, 202), 1);
+
+    // Container-of-Opaque value overwritten by a duplicate key.
+    let mut payload2 = Vec::new();
+    payload2.extend_from_slice(&2u32.to_le_bytes());
+    for _ in 0..2 {
+        payload2.extend_from_slice(&1u32.to_le_bytes());
+        payload2.push(b'k');
+        payload2.extend_from_slice(&1u32.to_le_bytes());
+    }
+    let len2 = rt_write_packet(&mut h, 0x210100, &payload2, &[211, 212]);
+    let cur2 = h
+        .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (0x210100, len2))
+        .unwrap();
+    let map2 = h
+        .call::<(i32, i32), i64>(
+            "rut_runtime_reflect_packet_take",
+            (cur2, map_str_holder as i32),
+        )
+        .unwrap() as i32;
+    assert!(map2 > 0);
+    assert_eq!(drops(&h, 211), 1);
+    assert_eq!(drops(&h, 212), 0);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_value_map_len", (map2,))
+            .unwrap(),
+        1
+    );
+    let lookup2 = rt_new_str(&mut h, b"k");
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_value_map_get",
+            (map2, lookup2 as i64, 0x200138)
+        )
+        .unwrap(),
+        1
+    );
+    let holder_got = h.read_i64(0x200138) as i32;
+    assert!(holder_got > 0);
+    let opaque_got = h
+        .call::<(i32, i32), i64>("rut_runtime_value_field_get", (holder_got, 0))
+        .unwrap() as i32;
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_opaque_handle", (opaque_got,))
+            .unwrap(),
+        212
+    );
+    h.call::<(i32,), ()>("rut_runtime_value_release", (lookup2,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_value_release", (map2,))
+        .unwrap();
+    assert_eq!(drops(&h, 212), 1);
+    h.call::<(i32,), ()>("rut_runtime_reflect_packet_decode_end", (cur2,))
+        .unwrap();
+    assert_eq!(drops(&h, 211), 1);
+    assert_eq!(drops(&h, 212), 1);
+
+    // Full-packet decode path (host future settle) drops the overwritten pin
+    // once and keeps the surviving pin owned by the decoded answer.
+    let mut payload3 = Vec::new();
+    payload3.extend_from_slice(&2u32.to_le_bytes());
+    for _ in 0..2 {
+        payload3.extend_from_slice(&1u32.to_le_bytes());
+        payload3.push(b'k');
+    }
+    let len3 = rt_write_packet(&mut h, 0x210200, &payload3, &[221, 222]);
+    let pkt_bytes = h.read_bytes(0x210200, len3 as usize);
+    {
+        let mut g = h.hooks();
+        g.host_future_status = 1; // HostFutureStatus::Done
+        g.host_future_len = pkt_bytes.len() as i64;
+        g.host_future_packet = pkt_bytes;
+    }
+    let fut = h
+        .call::<(i32, i32), i32>("rut_runtime_future_from_host", (42, map_str_opaque as i32))
+        .unwrap();
+    assert!(fut > 0);
+    assert_eq!(drops(&h, 221), 1);
+    assert_eq!(drops(&h, 222), 0);
+    h.call::<(i32,), ()>("rut_runtime_future_release", (fut,))
+        .unwrap();
+    assert_eq!(drops(&h, 222), 1);
     h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }

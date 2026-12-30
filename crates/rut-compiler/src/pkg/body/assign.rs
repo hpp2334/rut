@@ -54,9 +54,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let TyKind::Struct { fields } = self.compile.types.table().kind(cur_ty).clone()
                     else {
                         if !self.compile.types.is_err(cur_ty) {
-                            self.compile
-                                .build
-                                .err(sp, "field assignment through a non-record");
+                            self.compile.build.err(
+                                sp,
+                                format!(
+                                    "field assignment needs a struct receiver — `{}` is not a record",
+                                    self.ty_name(cur_ty)
+                                ),
+                            );
                         }
                         return Err(());
                     };
@@ -91,9 +95,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let TyKind::Struct { fields } = self.compile.types.table().kind(cur_ty).clone()
                 else {
                     if !self.compile.types.is_err(cur_ty) {
-                        self.compile
-                            .build
-                            .err(sp, "field assignment through a non-record");
+                        self.compile.build.err(
+                            sp,
+                            format!(
+                                "field assignment needs a struct receiver — `{}` is not a record",
+                                self.ty_name(cur_ty)
+                            ),
+                        );
                     }
                     return Err(());
                 };
@@ -222,9 +230,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(());
         }
         let TyKind::Struct { fields } = self.compile.types.table().kind(rt).clone() else {
-            self.compile
-                .build
-                .err(sp, "field assignment needs a struct receiver");
+            self.compile.build.err(
+                sp,
+                format!(
+                    "field assignment needs a struct receiver — found `{}`",
+                    self.ty_name(rt)
+                ),
+            );
             return Err(());
         };
         let Some(fidx) = fields.iter().position(|f| f.name.id == name) else {
@@ -373,15 +385,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let elem = info.elem;
         let it = self.compile_expr(idx, Some(TY_I32))?;
         if it != TY_I32 && !self.verdict_deferred(it, TY_I32) {
-            self.compile.build.err(sp, "index must be i32");
+            self.compile.build.err(
+                sp,
+                format!("index must be `i32`, found `{}`", self.ty_name(it)),
+            );
         }
         match op {
             None => {
                 let t = self.compile_expr(value, Some(elem))?;
                 if t != elem && !self.verdict_deferred(t, elem) {
-                    self.compile
-                        .build
-                        .err(sp, "element assignment type mismatch");
+                    self.compile.build.err(
+                        sp,
+                        format!(
+                            "element assignment type mismatch: `{}` vs `{}`",
+                            self.ty_name(elem),
+                            self.ty_name(t)
+                        ),
+                    );
                 }
                 if matches!(info.source, SliceSource::Str | SliceSource::Bytes) {
                     self.compile.build.err(
@@ -396,9 +416,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let cty = elem;
                 let t = self.compile_expr(value, Some(cty))?;
                 if t != cty && !self.verdict_deferred(t, cty) {
-                    self.compile
-                        .build
-                        .err(sp, "element assignment type mismatch");
+                    self.compile.build.err(
+                        sp,
+                        format!(
+                            "element assignment type mismatch: `{}` vs `{}`",
+                            self.ty_name(cty),
+                            self.ty_name(t)
+                        ),
+                    );
                 }
                 self.check_compound(bin, cty, sp)?;
                 if matches!(info.source, SliceSource::Str | SliceSource::Bytes) {
@@ -427,7 +452,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None => {
                 let t = self.compile_expr(value, Some(fty))?;
                 if t != fty && !self.verdict_deferred(t, fty) {
-                    self.compile.build.err(sp, "field assignment type mismatch");
+                    self.compile.build.err(
+                        sp,
+                        format!(
+                            "field assignment type mismatch: `{}` vs `{}`",
+                            self.ty_name(fty),
+                            self.ty_name(t)
+                        ),
+                    );
                 }
             }
             Some(bin) => {
@@ -435,7 +467,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let cty = fty;
                 let t = self.compile_expr(value, Some(cty))?;
                 if t != cty && !self.verdict_deferred(t, cty) {
-                    self.compile.build.err(sp, "assignment type mismatch");
+                    self.compile.build.err(
+                        sp,
+                        format!(
+                            "field assignment type mismatch: `{}` vs `{}`",
+                            self.ty_name(cty),
+                            self.ty_name(t)
+                        ),
+                    );
                 }
                 self.check_compound(bin, cty, sp)?;
             }
@@ -456,12 +495,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None
         };
         match bin {
-            Add | Sub | Mul | Div | Mod => {
+            Add | Sub | Mul | Div => {
                 let Some(prim) = prim.filter(|p| p.is_int() || p.is_float()) else {
                     if !self.compile.types.is_err(ty) {
                         self.compile.build.err(
                             sp,
                             format!("arithmetic needs numbers — found `{}`", self.ty_name(ty)),
+                        );
+                    }
+                    return Err(());
+                };
+                Ok(prim)
+            }
+            Mod => {
+                let Some(prim) = prim.filter(|p| p.is_int()) else {
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
+                            sp,
+                            format!("`%` needs integers — found `{}`", self.ty_name(ty)),
                         );
                     }
                     return Err(());

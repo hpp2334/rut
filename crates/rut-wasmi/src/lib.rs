@@ -402,20 +402,7 @@ impl GuestRt {
                     .is_ok()
                 {
                     if let Some(tp) = TrapPacket::decode(&buf) {
-                        let mut trace = Vec::with_capacity(tp.frame_count());
-                        for i in 0..tp.frame_count() {
-                            if let Some((line, col)) = tp.frame(i) {
-                                trace.push(format!("{line}:{col}"));
-                            }
-                        }
-                        return Trap {
-                            kind: tp.kind,
-                            message: String::from_utf8_lossy(tp.message).into_owned(),
-                            span_start: tp.span_start,
-                            span_end: tp.span_end,
-                            trace,
-                            truncated: tp.truncated(),
-                        };
+                        return Trap::from_packet(&tp);
                     }
                 }
             }

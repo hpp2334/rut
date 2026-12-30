@@ -99,26 +99,50 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             TyRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => {
                 let seg = &ph.get(self.ast()).segs[0];
                 if seg.generics.is_empty() {
-                    let arity = self
+                    let name = seg.name.ident;
+                    let local = self
                         .compile
                         .build
-                        .find_data(&self.compile.scope, seg.name.ident)
-                        .map(|d| match &d.kind {
-                            crate::keyed::DeclSpec::Struct { generics, .. } => generics.len(),
-                            _ => 0,
-                        })
-                        .or_else(|| {
-                            self.compile
-                                .scope
-                                .foreign_generics_of()
-                                .get(&seg.name.ident)
-                                .map(|g| g.params.len())
+                        .data_in(&self.compile.scope, self.module(), name)
+                        .map(|d| {
+                            let arity = match &d.kind {
+                                DeclSpec::Struct { generics, .. } => generics.len(),
+                                _ => 0,
+                            };
+                            (arity, d.key.clone())
                         });
+                    let own = match self.compile.scope.own_binding(self.module(), name) {
+                        Some(crate::pkg::scope::OwnBinding::Decl { module, node }) => self
+                            .compile
+                            .build
+                            .decl_at(module, node)
+                            .and_then(|d| match &d.kind {
+                                DeclSpec::Struct { generics, .. } => {
+                                    Some((generics.len(), d.key.clone()))
+                                }
+                                _ => None,
+                            }),
+                        _ => None,
+                    };
+                    let foreign = self
+                        .compile
+                        .scope
+                        .foreign_generics_of()
+                        .get(&name)
+                        .map(|g| (g.params.len(), g.decl.clone()));
+                    let (arity, decl_key) = match local.or(own).or(foreign) {
+                        Some((arity, decl)) => (Some(arity), Some(decl)),
+                        None => (None, None),
+                    };
                     match (arity, expected) {
                         (Some(n), Some(e))
                             if n > 0
-                                && self.compile.types.inst_data().get(&e).map(|(d, _)| *d)
-                                    == Some(seg.name.ident) =>
+                                && decl_key.as_ref().is_some_and(|k| {
+                                    matches!(
+                                        self.compile.types.key_of(e),
+                                        TypeKey::Decl { decl, .. } if decl == *k
+                                    )
+                                }) =>
                         {
                             e
                         }
@@ -530,11 +554,19 @@ impl Compile<'_> {
         // generic one takes its arguments from the literal's expected
         // type, so the ordinary lane would diagnose its missing
         // arguments here
-        let own_import_data = self.scope.own_import_target(m, name).is_some_and(|tm| {
-            self.build.data_in(&self.scope, tm, name).is_some()
-                || self.build.enum_in(&self.scope, tm, name).is_some()
-                || self.build.iface_in(&self.scope, tm, name).is_some()
-        });
+        let own_import_data = matches!(
+            self.scope.own_binding(m, name),
+            Some(crate::pkg::scope::OwnBinding::Decl { module, node })
+                if self
+                    .build
+                    .decl_at(module, node)
+                    .is_some_and(|e| matches!(
+                        &e.kind,
+                        DeclSpec::Struct { .. }
+                            | DeclSpec::Enum { .. }
+                            | DeclSpec::Interface { .. }
+                    ))
+        );
         if segs.len() == 1
             && (self.build.data_in(&self.scope, m, name).is_some()
                 || self.build.enum_in(&self.scope, m, name).is_some()

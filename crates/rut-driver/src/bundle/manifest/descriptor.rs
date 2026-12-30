@@ -5,9 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::Value;
-
 use super::expect::expect_field_string;
+use super::jsonc::JNode;
 use super::walk::expect_object;
 use super::{valid_pkg_name, ManifestError};
 
@@ -34,12 +33,14 @@ pub(super) fn check_dep_key(table: &str, key: &str) -> Result<(), ManifestError>
 pub(super) fn parse_deps_descriptor(
     table: &str,
     spec: &str,
-    value: &Value,
+    value: &JNode,
 ) -> Result<BTreeMap<String, String>, ManifestError> {
     let path = format!("{table}.{spec}");
     let obj = expect_object(&path, value)?;
     let mut out = BTreeMap::new();
-    for (k, v) in obj {
+    for member in obj {
+        let k = &member.key;
+        let v = &member.value;
         if k.starts_with('_') {
             // the retired prose lane — loud, never a silent ignore
             return Err(super::walk::underscore_refused(&path, k));
@@ -126,12 +127,14 @@ pub(super) fn parse_deps_descriptor(
 pub(super) fn parse_dev_descriptor(
     table: &str,
     spec: &str,
-    value: &Value,
+    value: &JNode,
 ) -> Result<BTreeMap<String, String>, ManifestError> {
     let path = format!("{table}.{spec}");
     let obj = expect_object(&path, value)?;
     let mut out = BTreeMap::new();
-    for (k, v) in obj {
+    for member in obj {
+        let k = &member.key;
+        let v = &member.value;
         if k.starts_with('_') {
             // the retired prose lane — loud, never a silent ignore
             return Err(super::walk::underscore_refused(&path, k));

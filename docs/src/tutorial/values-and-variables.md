@@ -53,8 +53,12 @@ a `const p`) stay legal. Sharing is not gated at all — two bindings
 can name the same value, and either may write.
 
 The same `const` keyword also declares a **module constant** at module
-scope — `const NAME: T = value;`, with a load-time literal initializer
-(see [Modules and visibility](../reference/modules-and-visibility.md#module-level-const)).
+scope — `const NAME: T = value;`, with a load-time literal initializer:
+`Int`, `Float`, `Str` (plain or raw — a raw string is an ordinary `Str`
+literal), or `Bool`, with a leading `-` accepted on a float literal;
+operators (other than that float sign), calls, and collection literals
+are refused (see
+[Modules and visibility](../reference/modules-and-visibility.md#module-level-const)).
 `let` is a function-local binding; a module-scope `let` is a diagnostic
 naming the `const` fix.
 
@@ -90,8 +94,12 @@ offer function main() {
 a=10 d=1.5 d64=1.5 hex=255 big=18446744073709551615
 ```
 
-Conversions are explicit casts: `expr as T`. Casts truncate like C —
-they never trap.
+Conversions are explicit casts only: `expr as T`, with numeric
+primitives on both sides (there are no implicit numeric conversions and
+no casts to or from `bool`/`str`/`bytes`). Casts never trap — int→int
+keeps the low bits, int→float rounds to nearest even, float→int
+truncates toward zero and saturates — see the full cast matrix in the
+reference.
 
 ```rut
 import { Logger } from "ink";
@@ -107,15 +115,23 @@ offer function main() {
 cast=44
 ```
 
-Arithmetic has two sharp edges:
+Arithmetic has a few sharp edges:
 
-- **Mixed widths do not mix.** Both operands must have the same width —
-  convert one side first. `let total = 0.0;` makes an `f32`, and
-  adding an `f64` to it is a type error; annotate `let total: f64 = 0.0;`
-  when you mean double precision.
-- **Overflow, division by zero, and out-of-bounds indexing trap.** For
-  the explicit non-trapping ladder (`wrapping_add`, `saturating_mul`,
-  `checked_add`), see [the packages](packages.md).
+- **Mixed-width arithmetic does not mix.** Both arithmetic operands
+  must have the same width — convert one side with `as` first. `let
+  total = 0.0;` makes an `f32`, and adding an `f64` to it is a type
+  error; annotate `let total: f64 = 0.0;` when you mean double precision.
+  The equal-width wording is for arithmetic/bit operators only;
+  equality has its own comparison wording below.
+- **`%` and `%=` are integer-only.** Float operands are a type error,
+  not a runtime operator.
+- **Negative literals belong to signed types.** The sign is part of the
+  literal: signed MIN values like `-128i8` are legal, while a negative
+  literal into an unsigned type (`let x: u8 = -1;`) is a compile error
+  (``integer literal -1 does not fit `u8` ``), not a runtime trap.
+- **Overflow, division or remainder by zero, and out-of-bounds indexing
+  trap.** For the explicit non-trapping ladder (`wrapping_add`,
+  `saturating_mul`, `checked_add`), see [the packages](packages.md).
 
 ## Text: plain, raw, and format strings
 
@@ -139,10 +155,19 @@ offer function main() {
 hi	name | C:\temp\log.txt | hi rut!
 ```
 
-Plain and format strings share the same escapes (`\t \n \r \\ \"`
-and `\u{...}`). In an f-string, `{ expr }` splices any expression —
-identifiers, calls, arithmetic — except nested string literals
-(bind one to a variable first). `{{` and `}}` are literal braces:
+Plain and format strings share the same documented escapes —
+`\t \n \r \b \f \\ \"` and `\u{...}` (1–6 hex digits naming a valid
+Unicode scalar); any other escape (`\'`, `\0`, …) is an `unknown escape`
+diagnostic. Raw strings process no escapes.
+
+In an f-string, `{ expr }` splices **one complete expression** —
+identifiers, calls, arithmetic — and nested plain or raw string literals
+are refused (bind one to a variable first) with
+``nested string literals are not allowed inside an f-string hole — bind it to a name first``.
+A token left over after the expression is refused with
+``unexpected token in format-string placeholder — the hole holds one expression``.
+`{{` and `}}` are literal braces; a lone `}` is refused with
+``unmatched `}` in format string — write `}}` for a literal brace``.
 
 ```rut
 import { Logger } from "ink";
@@ -158,11 +183,14 @@ open{close} braces
 ```
 
 What an f-string can render: integers (decimal), floats (shortest
-round-trip decimal: `3.5`, `0.1`), `bool` (`true`/`false`), `str`
+round-trip decimal: plain `3.5`, `0.1`, `1e20` while the first
+significant digit's exponent is -6..=20, scientific `1e22`, `1e300`,
+`1e-300` outside it; `NaN`, `inf`, `-inf`, `-0` keep their spellings),
+`bool` (`true`/`false`), `str`
 (contents), and enum members (their name: `Color::Green` renders
-`Green`). Composite values — structs, arrays — are a
-compile error inside an f-string; write a `to_string()`-style method
-and call it, or use a debug dump for development.
+`Green`). Composite values — structs, arrays, tuples, `?T` boxes,
+`opaque` — are a compile error inside an f-string:
+`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first ``.
 
 ### Multi-line literals — `r#"..."#` and `f#"..."#`
 
@@ -194,10 +222,11 @@ query:
     quote=she said "never"
 ```
 
-`f#"..."#` is the format string with the same body law: escapes and
-`{{`/`}}` work as usual, chunks may span lines, and holes stay
-single-line. Raw and format still do not combine (`rf#"..."#` does not
-parse). The level rules live in
+`f#"..."#` is the format string with the same body law: documented
+escapes and `{{`/`}}` work as usual, lone `}` is refused, chunks may span
+lines, and holes stay single-line at every level (including one
+expression, no nested plain/raw string literals). Raw and format still do
+not combine (`rf#"..."#` does not parse). The level rules live in
 [the reference](../reference/literals-and-inference.md).
 
 ## Sequences and buffers
@@ -226,14 +255,18 @@ empty), and `len()` is the live count. Indexing and `for..of` use the
 same fused lowering; a `for` loop snapshots the length at entry, so
 pushes in the body do not extend the walk. `slice(from, to)` returns an
 ordinary `[T]` sharing the receiver's block — a copy paid on first
-write. There is no `use` to name `[T]` —
+write. A repeat count must be non-negative: a negative `[v; n]` count
+faults `Invalid` with `array repeat: negative count ({n})` (`0` is a
+legal empty array). There is no `import` to name `[T]` —
 it is grammar. See [the packages](packages.md) for the full
 surface.
 
 `bytes` is the binary primitive. `encode_utf8(s)` turns text into
 octets, `decode_utf8_lossy(b)` reads it back (invalid bytes yield
-U+FFFD) — gated builtin functions, imported with `import { .. } from "builtin"` — while
-`bytes::zeroed(n)` and `bytes::from(a)` build buffers directly:
+U+FFFD; it is the only U+FFFD substitution lane) — gated builtin functions, imported with `import { .. } from "builtin"` — while
+`bytes::zeroed(n)` and `bytes::from(a)` build buffers directly; a
+negative `bytes::zeroed(n)` length faults `Invalid` with
+`bytes.zeroed: negative length ({n})`:
 
 ```rut
 import { decode_utf8_lossy, encode_utf8 } from "builtin";
@@ -285,7 +318,14 @@ Equality follows the same split:
 | records, tuples, enums, opaque, arrays, maps, closures, interface objects | cell identity — the same cell |
 | `?T` | exactly `T \| nil`: `nil` equals only `nil`; two present values as their `T` |
 
-The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh
+Incompatible equality is a compile error:
+``cannot compare `A` with `B` — operands must have the same type``; a
+comparison with `nil` against a non-nullable says
+`` `nil` compares only with a nullable — `A` is not `?T` ``; a mixed
+`?T`/`T` compare says
+``mixed optional compare — spell `p! == t` or compare the optional with `nil` ``.
+
+The one materializer on `bytes` is `bytes::concat(a, b)` — a fresh
 buffer with the joined octets (there is no copy member: `bytes` is
 immutable). There is no generic
 copy for any other type; if you need a divergent value, build a new
@@ -368,7 +408,7 @@ function literals(name: str) {
     let grow = [1, 2, 3];              // array literal
     arr[0] = 7;                      // a write through the binding
     zero[0] = 9.0f32;
-    let bin = bytes(64);             // 64 zeroed octets
+    let bin = bytes::zeroed(64);     // 64 zeroed octets
     let p = Point { x: 1, y: 2 };    // record literal: no `new`
 
     log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");

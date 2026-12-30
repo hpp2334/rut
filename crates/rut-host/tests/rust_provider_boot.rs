@@ -118,6 +118,13 @@ fn assert_refused(trap: &Trap, needles: &[&str]) {
             trap.message
         );
     }
+    assert!(
+        !trap.message.contains("Shape {")
+            && !trap.message.contains("TypeId(")
+            && !trap.message.contains("nodes:"),
+        "provider diagnostic leaks raw Shape internals: {}",
+        trap.message
+    );
 }
 
 fn packet(status: RutPacketStatus, refs: &[u32], payload: &[u8]) -> Vec<u8> {
@@ -200,20 +207,7 @@ fn payload_i32(bytes: &[u8]) -> i32 {
 
 fn decode_trap(payload: &[u8]) -> Trap {
     let tp = TrapPacket::decode(payload).expect("trap packet");
-    let message = String::from_utf8(tp.message.to_vec()).expect("utf8 trap message");
-    let mut trace = Vec::new();
-    for i in 0..tp.frame_count() {
-        let (line, col) = tp.frame(i).unwrap();
-        trace.push(format!("{line}:{col}"));
-    }
-    Trap {
-        kind: tp.kind,
-        message,
-        span_start: tp.span_start,
-        span_end: tp.span_end,
-        trace,
-        truncated: tp.truncated(),
-    }
+    Trap::from_packet(&tp)
 }
 
 fn failed_trap(bytes: &[u8]) -> Trap {
@@ -331,15 +325,35 @@ impl Drop for Tracked {
     }
 }
 
+#[derive(Clone)]
+struct FakeWebRow {
+    row_hash: u64,
+    type_params: u32,
+    params: Vec<Shape>,
+    ret: Shape,
+    is_async: bool,
+}
+
+impl FakeWebRow {
+    fn from_row(row: &rut_host::rust::RustRow) -> FakeWebRow {
+        FakeWebRow {
+            row_hash: row.row_hash(),
+            type_params: row.type_params(),
+            params: row.params().to_vec(),
+            ret: row.ret(),
+            is_async: row.is_async(),
+        }
+    }
+}
+
 struct FakeWebInstance {
     package_name: String,
-    row_hash: u64,
-    ret: Shape,
+    rows: Vec<FakeWebRow>,
 }
 
 impl ProviderInstance for FakeWebInstance {
     fn call(&mut self, row_hash: u64, _args: &[u8]) -> Result<ProviderOutcome, Trap> {
-        if row_hash != self.row_hash {
+        if !self.rows.iter().any(|row| row.row_hash == row_hash) {
             return Err(Trap::new(TrapKind::ProviderProtocol, "unknown row hash"));
         }
         Ok(ProviderOutcome {
@@ -371,15 +385,19 @@ impl ProviderInstance for FakeWebInstance {
     }
 
     fn describe(&mut self) -> Result<Vec<u8>, Trap> {
-        let row = DescriptorRow {
-            row_hash: self.row_hash,
-            type_params: 0,
-            params: &[],
-            ret: self.ret,
-            is_async: false,
-        };
-        let mut buf = vec![0u8; 256];
-        let n = encode_descriptor(&self.package_name, &[row], &mut buf)
+        let rows: Vec<DescriptorRow<'_>> = self
+            .rows
+            .iter()
+            .map(|row| DescriptorRow {
+                row_hash: row.row_hash,
+                type_params: row.type_params,
+                params: &row.params,
+                ret: row.ret,
+                is_async: row.is_async,
+            })
+            .collect();
+        let mut buf = vec![0u8; 4096];
+        let n = encode_descriptor(&self.package_name, &rows, &mut buf)
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "descriptor encode"))?;
         buf.truncate(n);
         Ok(buf)
@@ -392,8 +410,16 @@ impl ProviderInstance for FakeWebInstance {
 
 struct FakeWebFactory {
     package_name: String,
-    row_hash: u64,
-    ret: Shape,
+    rows: Vec<FakeWebRow>,
+}
+
+impl FakeWebFactory {
+    fn one(package_name: &str, row: &rut_host::rust::RustRow) -> FakeWebFactory {
+        FakeWebFactory {
+            package_name: package_name.to_owned(),
+            rows: vec![FakeWebRow::from_row(row)],
+        }
+    }
 }
 
 impl ProviderFactory for FakeWebFactory {
@@ -406,8 +432,7 @@ impl ProviderFactory for FakeWebFactory {
         }
         Ok(Box::new(FakeWebInstance {
             package_name: self.package_name.clone(),
-            row_hash: self.row_hash,
-            ret: self.ret,
+            rows: self.rows.clone(),
         }))
     }
 }
@@ -463,21 +488,71 @@ fn native_boot_requires_registration_and_rejects_injection_duplicates_and_ambigu
     );
     assert_refused(&err, &["ext", "injection refused"]);
 
-    // Explicit registration hash that matches no declaration is refused.
+    // Explicit registration hash that matches no declaration is refused,
+    // naming the declared Spec(s) instead of calling a declared package an
+    // injection.
     let wrong_hash = RustProvider::new("p").build().unwrap();
     let err = load_native_err(
         &input,
         vec![RustProviderRegistration::for_hash(H2, wrong_hash)],
     );
-    assert_refused(&err, &["package `p`", "injection refused"]);
+    assert_refused(
+        &err,
+        &[
+            "package `p`",
+            &format!("{H2:016x}"),
+            "matches no declared Spec",
+            &spec,
+            "register with the declared Spec",
+        ],
+    );
+    assert!(
+        !err.message.contains("injection refused"),
+        "declared package wrong Spec must not read as injection: {}",
+        err.message
+    );
 
-    // Provider package name must equal the declared package name.
+    // Provider package name at another package's declared Spec names both
+    // packages and the declared Spec(s) of the named package.
     let wrong_name = RustProvider::new("other").build().unwrap();
     let err = load_native_err(
         &input,
         vec![RustProviderRegistration::for_hash(H1, wrong_name)],
     );
-    assert_refused(&err, &["other", "injection refused"]);
+    assert_refused(
+        &err,
+        &[
+            "other",
+            "that Spec belongs to package `p`",
+            "package `other` is declared at none",
+        ],
+    );
+    assert!(
+        !err.message.contains("injection refused"),
+        "swapped Spec must not read as injection: {}",
+        err.message
+    );
+
+    // Swapping Specs between two declared packages names the owning package
+    // and the registering package's own declared Spec.
+    let two_packages = make_input(Vec::new(), Vec::new(), vec![decl("p", H1), decl("q", H2)]);
+    let err = load_native_err(
+        &two_packages,
+        vec![RustProviderRegistration::for_hash(
+            H2,
+            RustProvider::new("p").build().unwrap(),
+        )],
+    );
+    assert_refused(
+        &err,
+        &[
+            "package `p`",
+            &format!("{H2:016x}"),
+            "that Spec belongs to package `q`",
+            &format!("package `p` is declared at {H1:016x}"),
+        ],
+    );
+    assert!(!err.message.contains("injection refused"));
 
     // Duplicate registration of the same exact Spec is refused.
     let provider_b = RustProvider::new("p").build().unwrap();
@@ -594,8 +669,19 @@ fn zero_demand_rust_declaration_requires_registration_and_accepts_empty_provider
         .sync_row::<(), (), _>("index.rut", "ping", |()| Ok(()))
         .build()
         .unwrap();
+    let extra_hash = format!("{:016x}", extra.rows()[0].row_hash());
     let err = load_native_err(&input, vec![RustProviderRegistration::bare(extra)]);
-    assert_refused(&err, &["extra row", "index.rut/ping", "package `empty`"]);
+    assert_refused(
+        &err,
+        &[
+            "extra row",
+            "index.rut/ping",
+            "package `empty`",
+            &extra_hash,
+            "type_params 0",
+            "is_async false",
+        ],
+    );
 }
 
 #[test]
@@ -628,6 +714,39 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
             &spec,
             "net/index.rut/sum",
             &format!("{:016x}", sum.row_hash()),
+            "type_params 0",
+            "is_async false",
+            "params [i32, i32], ret i32",
+        ],
+    );
+
+    // Missing and extra rows are collected in one row-set block: every
+    // missing demand and every extra provider row is listed with its locator
+    // and hash instead of a count-only failure.
+    let input_mixed = make_input(
+        vec![demand("p", H1, ping), demand("p", H1, sum)],
+        Vec::new(),
+        vec![decl("p", H1)],
+    );
+    let err = load_native_err(
+        &input_mixed,
+        vec![RustProviderRegistration::bare(
+            RustProvider::new("p")
+                .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
+                .sync_row::<(), (), _>("index.rut", "extra", |()| Ok(()))
+                .build()
+                .unwrap(),
+        )],
+    );
+    assert_refused(
+        &err,
+        &[
+            "missing/extra rows",
+            "missing row",
+            "net/index.rut/sum",
+            &format!("{:016x}", sum.row_hash()),
+            "extra row",
+            "index.rut/extra",
         ],
     );
 
@@ -651,6 +770,9 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
             &spec,
             "net/index.rut/sum",
             &format!("{:016x}", sum.row_hash()),
+            "type_params 0",
+            "is_async false",
+            "params [i32, i32], ret i32",
         ],
     );
 
@@ -671,6 +793,8 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
             "package `p`",
             &spec,
             &format!("{:016x}", ping.row_hash()),
+            "params [i32], ret str",
+            "params [i32], ret i32",
         ],
     );
 
@@ -725,9 +849,18 @@ fn sync_rows_normalize_ok_trap_and_panic_results() {
     let full_trap = Trap {
         kind: TrapKind::Overflow,
         message: "boom 8".into(),
-        span_start: 3,
-        span_end: 9,
-        trace: vec!["1:2".into()],
+        site: Some(rut_host::TrapSite {
+            module: String::new(),
+            span_start: 3,
+            span_end: 9,
+            line: 0,
+            col: 0,
+        }),
+        frames: vec![rut_host::TrapFrame {
+            module: String::new(),
+            line: 1,
+            col: 2,
+        }],
         truncated: true,
     };
     let fail_trap = full_trap.clone();
@@ -1118,7 +1251,6 @@ fn browser_ignores_rust_declarations_and_requires_web_wasi() {
         .unwrap();
     let row = &rust_provider.rows()[0];
     let row_hash = row.row_hash();
-    let ret = row.ret();
     let binding_id = host_binding_id(H1, row_hash);
 
     // Rust-only demanded package fails browser boot with missing web-wasm.
@@ -1158,24 +1290,172 @@ fn browser_ignores_rust_declarations_and_requires_web_wasi() {
         vec![web_record("mixed", H1)],
         vec![decl("mixed", H1)],
     );
+    let web_factory = FakeWebFactory::one("mixed", row);
     let mut native = load_native_ok(&mixed, vec![RustProviderRegistration::bare(rust_provider)]);
     let token = native.handle_host_row(binding_id, &args_unit()).unwrap();
     assert_eq!(payload_i32(&read_token(&mut native, token)), 7);
     native.host_result_release(token).unwrap();
 
-    let mut browser = ProviderDriver::load_browser(
-        &mixed,
-        ProviderPolicy::new(),
-        Arc::new(FakeWebFactory {
-            package_name: "mixed".into(),
-            row_hash,
-            ret,
-        }),
-    )
-    .expect("browser rust + web-wasm boot");
+    let mut browser =
+        ProviderDriver::load_browser(&mixed, ProviderPolicy::new(), Arc::new(web_factory))
+            .expect("browser rust + web-wasm boot");
     let token = browser.handle_host_row(binding_id, &args_unit()).unwrap();
     assert_eq!(payload_i32(&read_token(&mut browser, token)), 99);
     browser.host_result_release(token).unwrap();
+}
+
+#[test]
+fn external_provider_row_set_reports_every_missing_extra_and_mismatch_row() {
+    let provider = RustProvider::new("p")
+        .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
+        .sync_row::<(i32, i32), i32, _>("net/index.rut", "sum", |(a, b)| Ok(a + b))
+        .sync_row::<(), (), _>("index.rut", "extra", |()| Ok(()))
+        .build()
+        .unwrap();
+    let ping = &provider.rows()[0];
+    let sum = &provider.rows()[1];
+    let extra = &provider.rows()[2];
+    let header = format!("provider p spec {H1:016x} kind web-wasm target {WEB_WASM_TARGET}:");
+
+    // Missing and extra rows in one block, with the demand-side locator on
+    // the missing line and the descriptor-side hash on the extra line.
+    let input = make_input(
+        vec![demand("p", H1, ping), demand("p", H1, sum)],
+        vec![web_record("p", H1)],
+        Vec::new(),
+    );
+    let err = ProviderDriver::load_browser(
+        &input,
+        ProviderPolicy::new(),
+        Arc::new(FakeWebFactory {
+            package_name: "p".into(),
+            rows: vec![FakeWebRow::from_row(ping), FakeWebRow::from_row(extra)],
+        }),
+    )
+    .err()
+    .expect("row-set mismatch must fail");
+    assert_refused(
+        &err,
+        &[
+            &format!("{header} missing/extra rows:"),
+            &format!(
+                "missing row at net/index.rut/sum (row_hash {:016x}, type_params 0, is_async false, params [i32, i32], ret i32)",
+                sum.row_hash()
+            ),
+            &format!(
+                "extra row (row_hash {:016x}, type_params 0, is_async false, params [], ret nil)",
+                extra.row_hash()
+            ),
+        ],
+    );
+
+    // Missing-only.
+    let input = make_input(
+        vec![demand("p", H1, ping), demand("p", H1, sum)],
+        vec![web_record("p", H1)],
+        Vec::new(),
+    );
+    let err = ProviderDriver::load_browser(
+        &input,
+        ProviderPolicy::new(),
+        Arc::new(FakeWebFactory::one("p", ping)),
+    )
+    .err()
+    .expect("missing row must fail");
+    assert_refused(
+        &err,
+        &[
+            &format!("{header} missing rows:"),
+            &format!(
+                "missing row at net/index.rut/sum (row_hash {:016x}, type_params 0, is_async false, params [i32, i32], ret i32)",
+                sum.row_hash()
+            ),
+        ],
+    );
+
+    // Extra-only.
+    let input = make_input(
+        vec![demand("p", H1, ping)],
+        vec![web_record("p", H1)],
+        Vec::new(),
+    );
+    let err = ProviderDriver::load_browser(
+        &input,
+        ProviderPolicy::new(),
+        Arc::new(FakeWebFactory {
+            package_name: "p".into(),
+            rows: vec![FakeWebRow::from_row(ping), FakeWebRow::from_row(extra)],
+        }),
+    )
+    .err()
+    .expect("extra row must fail");
+    assert_refused(
+        &err,
+        &[
+            &format!("{header} extra rows:"),
+            &format!(
+                "extra row (row_hash {:016x}, type_params 0, is_async false, params [], ret nil)",
+                extra.row_hash()
+            ),
+        ],
+    );
+
+    // Shape/async mismatch names the locator, both row hashes and both flags.
+    let input = make_input(
+        vec![demand("p", H1, ping)],
+        vec![web_record("p", H1)],
+        Vec::new(),
+    );
+    let err = ProviderDriver::load_browser(
+        &input,
+        ProviderPolicy::new(),
+        Arc::new(FakeWebFactory {
+            package_name: "p".into(),
+            rows: vec![FakeWebRow {
+                row_hash: ping.row_hash(),
+                type_params: ping.type_params(),
+                params: ping.params().to_vec(),
+                ret: ping.ret(),
+                is_async: true,
+            }],
+        }),
+    )
+    .err()
+    .expect("shape/async mismatch must fail");
+    assert_refused(
+        &err,
+        &[
+            &format!("{header} shape/async mismatch at index.rut/ping"),
+            &format!(
+                "descriptor row_hash {:016x}, type_params 0, is_async true, params [i32], ret i32; demand row_hash {:016x}, type_params 0, is_async false, params [i32], ret i32",
+                ping.row_hash(),
+                ping.row_hash()
+            ),
+        ],
+    );
+
+    // Duplicate demand row hash is refused before row matching.
+    let mut dup = demand("p", H1, ping);
+    dup.binding_id = dup.binding_id.wrapping_add(1);
+    let input = make_input(
+        vec![demand("p", H1, ping), dup],
+        vec![web_record("p", H1)],
+        Vec::new(),
+    );
+    let err = ProviderDriver::load_browser(
+        &input,
+        ProviderPolicy::new(),
+        Arc::new(FakeWebFactory::one("p", ping)),
+    )
+    .err()
+    .expect("duplicate demand hash must fail");
+    assert_refused(
+        &err,
+        &[
+            &format!("duplicate demand row hash {:016x}", ping.row_hash()),
+            &format!("package `p` spec {H1:016x} at index.rut/ping"),
+        ],
+    );
 }
 
 #[test]

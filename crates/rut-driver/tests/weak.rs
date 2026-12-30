@@ -82,8 +82,8 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-/// Run `main`, answering the trap name (None = clean run).
-fn run_trap(src: &str) -> Option<String> {
+/// Run `main`, answering the trap (it must trap).
+fn run_trap(src: &str) -> rut_vm::Trap {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
@@ -99,10 +99,8 @@ fn run_trap(src: &str) -> Option<String> {
         .hosts(hosts)
         .build()
         .expect("vm");
-    match vm.call::<_, i32>("main", ()) {
-        Ok(_) => None,
-        Err(t) => Some(t.name()),
-    }
+    vm.call::<_, i32>("main", ())
+        .expect_err("the weak mint traps")
 }
 
 /// Compile only — the rendered diagnostics (negative pins).
@@ -438,7 +436,11 @@ offer function main() -> i32 {
     return 0;
 }
 "#;
-    assert_eq!(run_trap(src), Some("Invalid".into()));
+    let t = run_trap(src);
+    assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
+    assert_eq!(t.msg, "Weak::new needs a reference type — `i32` is not one");
+    assert!(t.msg.contains("needs a reference type"));
+    assert!(!t.msg.contains("nil"));
 }
 
 #[test]
@@ -452,7 +454,14 @@ offer function main() -> i32 {
     return 0;
 }
 "#;
-    assert_eq!(run_trap(src), Some("Invalid".into()));
+    let t = run_trap(src);
+    assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
+    assert_eq!(
+        t.msg,
+        "Weak::new needs a reference type — `function(i32) -> i32` is not one"
+    );
+    assert!(t.msg.contains("needs a reference type"));
+    assert!(!t.msg.contains("nil"));
 }
 
 #[test]
@@ -467,7 +476,10 @@ offer function main() -> i32 {{
 }}
 "#
     );
-    assert_eq!(run_trap(&src), Some("Invalid".into()));
+    let t = run_trap(&src);
+    assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
+    assert_eq!(t.msg, "Weak::new: nil has no cell to watch");
+    assert!(t.msg.contains("nil has no cell to watch"));
 }
 
 #[test]

@@ -1247,13 +1247,18 @@ export struct JsonReader {
         let v: u32 = 0;
         let j: i32 = 0;
         while (j < 4) {
-            let c = raw.code_at(i + j) as i32;
+            let idx = i + j;
+            if (idx >= raw.len()) {
+                self.fail(DecodeErrorKind::Unexpected, self.pos, "", "4 hex digits");
+                return (0, i);
+            }
+            let c = raw.code_at(idx) as i32;
             let d = hex_digit(c);
             if (d < 0) {
                 self.fail(
                     DecodeErrorKind::Unexpected,
                     self.pos,
-                    raw.slice(i + j, i + j + 1),
+                    raw.slice(idx, idx + 1),
                     "4 hex digits",
                 );
                 return (0, i);
@@ -2114,7 +2119,9 @@ function read_no_shape(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
 // v1 strict: unknown keys are WrongType, a required field missing is
 // an error (?T missing = nil; const fields are required the same way —
 // the initializer is a compile-time lane, the reflection side has no
-// value to take); a repeated key: the later one wins (put semantics)
+// value to take); duplicate keys are legal and last-wins in the
+// reflection walkers (`JsonReader::key()` streams every member in
+// source order; codec bodies own their loop)
 function read_struct(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
     let n = t.field_count();
     let i: i32 = 0;
@@ -2242,7 +2249,10 @@ function read_map(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
     if (r.error() != nil) {
         return nil;
     }
-    return reflect::Value::of_map(t, pairs); // a repeated key: the later wins (map construction's put)
+    // duplicate keys are legal and last-wins in the reflection walkers
+    // (`JsonReader::key()` streams every member in source order; codec
+    // bodies own their loop) — map construction's put keeps the later
+    return reflect::Value::of_map(t, pairs);
 }
 
 // the key parse: str verbatim; i64/u64/bool ride json's own key folds;

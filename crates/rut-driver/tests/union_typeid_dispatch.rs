@@ -62,11 +62,16 @@ fn prim_is_same_type_folds_both_ways() {
     let v = run_main(
         r#"import { is_same_type } from "builtin";
 
+function bit(b: bool) -> i32 {
+    if (b) { return 1; }
+    return 0;
+}
+
 offer function main() -> i32 {
-    ((is_same_type<f32, f32>()) as i32) * 1000
-        + ((is_same_type<f32, f64>()) as i32) * 100
-        + ((is_same_type<f64, f64>()) as i32) * 10
-        + ((is_same_type<f64, f32>()) as i32)
+    bit(is_same_type<f32, f32>()) * 1000
+        + bit(is_same_type<f32, f64>()) * 100
+        + bit(is_same_type<f64, f64>()) * 10
+        + bit(is_same_type<f64, f32>())
 }
 "#,
     );
@@ -78,8 +83,13 @@ fn prim_is_same_type_folds_in_a_generic_body() {
     let v = run_main(
         r#"import { is_same_type } from "builtin";
 
+function bit(b: bool) -> i32 {
+    if (b) { return 1; }
+    return 0;
+}
+
 function width<T requires f32 | f64>() -> i32 {
-    ((is_same_type<T, f32>()) as i32) * 10 + ((is_same_type<T, f64>()) as i32)
+    bit(is_same_type<T, f32>()) * 10 + bit(is_same_type<T, f64>())
 }
 
 offer function main() -> i32 {

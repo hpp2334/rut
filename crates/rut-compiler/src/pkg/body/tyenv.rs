@@ -50,6 +50,11 @@ pub(crate) struct TyEnv {
     /// locals bound from a union-bounded generic (param/let/field-copy
     /// provenance): local name → the bounded generic
     union_syms: HashMap<IdentId, IdentId>,
+    /// The expected type and root expression span of an equality operand
+    /// being compiled: the comparison site classifies mixed `?T`/`T`
+    /// explicitly, so the wrapper's peel diagnostic is suspended for
+    /// that root expression only, never its nested operands.
+    suspend_peel: Option<(TypeId, ModuleFileSpan)>,
 }
 
 impl TyEnv {
@@ -71,6 +76,7 @@ impl TyEnv {
             union_bounds: HashMap::new(),
             iface_bounds: HashMap::new(),
             union_syms: HashMap::new(),
+            suspend_peel: None,
         };
         let TyEnv {
             subst,
@@ -113,6 +119,7 @@ impl TyEnv {
             union_bounds: self.union_bounds.clone(),
             iface_bounds: self.iface_bounds.clone(),
             union_syms: HashMap::new(),
+            suspend_peel: None,
         }
     }
 
@@ -238,6 +245,32 @@ impl TyEnv {
         self.subst = subst;
     }
 
+    /// Suspend the wrapper's explicit-deref diagnostic for one expected
+    /// type at one root expression span while an equality operand
+    /// compiles; returns the prior state for
+    /// [`TyEnv::restore_suspend_peel`].
+    pub(crate) fn suspend_peel(
+        &mut self,
+        want: TypeId,
+        at: ModuleFileSpan,
+    ) -> Option<(TypeId, ModuleFileSpan)> {
+        self.suspend_peel.replace((want, at))
+    }
+
+    pub(crate) fn restore_suspend_peel(&mut self, saved: Option<(TypeId, ModuleFileSpan)>) {
+        self.suspend_peel = saved;
+    }
+
+    /// Consume the suspended peel when the demand is the equality
+    /// operand's own root peel (`at` and the peeled element match).
+    pub(crate) fn take_suspended_peel(&mut self, elem: TypeId, at: ModuleFileSpan) -> bool {
+        if self.suspend_peel == Some((elem, at)) {
+            self.suspend_peel = None;
+            return true;
+        }
+        false
+    }
+
     /// Borrow another decl's eyes while compiling expressions: the
     /// substitution and `Self` type swap in whole; [`TyEnv::unsee`]
     /// puts the caller's pair back.
@@ -268,7 +301,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// This is the only door a `?T → T` peel may demand through: the
     /// assert (`e!`) is the ONE spelling, `deref_one` its ONE emission.
     pub(crate) fn demand_assert(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
-        if let TyKind::Opt { .. } = self.compile.types.table().kind(ty) {
+        if let TyKind::Opt { elem } = self.compile.types.table().kind(ty).clone() {
+            if self.env.take_suspended_peel(elem, sp) {
+                return Ok(());
+            }
             self.compile.build.err(
                 sp,
                 format!(

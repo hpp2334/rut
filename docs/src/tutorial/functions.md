@@ -203,9 +203,11 @@ put methods on `T` itself. Union bounds admit any member:
 function kind<T requires Ridge | Trench>(x: T) -> str { .. }
 ```
 
-This is exactly how typed JSON offer functions are spelled —
-`decode_json<T requires JsonDeserialize>(s: str)` — see
-[errors and optionality](errors.md). Bounds and unions are covered fully in
+JSON's entries take the type directly with no bound — `encode_json<T>(v: T)`
+and `decode_json<T>(s: str)` — see
+[the packages](packages.md); a custom wire shape opts in by naming
+`OverriddenJsonCodec` on its type head, not by a bound. Bounds and
+unions are covered fully in
 [the reference on type aliases and union bounds](../reference/type-aliases.md).
 
 ## Free functions are the default idiom

@@ -43,10 +43,15 @@ The rules:
 - **The state record is the context.** An async body is transformed at
   the typed-IR level into a named heap state record (ordinary record
   layout/RC) plus a generated `release` thunk and a generated **poll
-  function**. The state record holds the continuation state, an
-  `init_bits` bitset sized to its droppable/ref slots, and every local /
-  temporary / capture live across an `await`. Nothing in the body names
-  or probes any of this.
+  function**. The state record holds only the values live across an
+  `await` — locals, temporaries, and capture cells needed past a
+  suspension — behind a state-word header and an `init_bits` header: a
+  bitset with one bit per reference field stored in the record, sized
+  to those fields with no fixed slot cap. The release thunk uses scratch
+  independent of state size, releases only initialized state refs once,
+  and clears their init bits; child-future ownership and cancellation
+  live in the runtime ownership graph, not in the state record or
+  release thunk. Nothing in the body names or probes any of this.
 - **Calling does not run.** `async function f(..) -> T` answers a
   `Future<T>`; it runs when awaited or launched. `async function` is sugar —
   `function f(..) -> Future<T> { return async { .. }; }` is the same program,
@@ -65,6 +70,13 @@ The rules:
   composed structurally like `map<K, V>` and closed to users: no
   source field, no source constructor — the engine mints the cell, so a
   user type cannot BE a future.
+- **No silent discard.** A `Future<T>` in a bare expression statement,
+  a statement-block tail, or a `when` statement arm is a compile
+  diagnostic: ``discarded `{ty}` — a cold future runs nothing until it is awaited or launched; `await` it or `launch_future` it, or bind it with `let _ =` to discard it explicitly``.
+  `let _ = f;` is the only silent escape; a Future in a value position
+  carries the await/launch advice instead of a generic mismatch.
+  `launch_future(receipt)` is an argument mismatch naming the receipt,
+  and `await` on a receipt diagnoses the same way.
 
 ## What the compiler emits
 
@@ -88,6 +100,20 @@ task (a scheduler handle, not a stack):
   generation  (unique per task instance; stale wakeups are ignored)
 ```
 
+`owner` is the scheduling classification (`OwnerKind`) only. The
+runtime ownership graph lives beside task scheduling in runtime state:
+a future minted while a task runs (async call/block, `sleep`, race,
+completer, host future) is owned by that task until `launch_future`
+detaches it or it becomes the task's settled answer, and an externally
+minted future awaited as a parameter is a join, not an owned child.
+Cancelling an owner recursively cancels its owned children even when
+another reference retains them; a child handed to `launch_future` is
+detached and survives the parent's cancel. A settled future owns
+exactly one reference to its answer; `Completer.resolve` borrows its
+argument and acquires its own owned copy of a reference-typed answer on
+success (a failed resolve changes nothing), each waiter's take clones
+it, and teardown releases it once.
+
 Poll statuses are fixed constants: `PENDING=0`, `DONE=1`, `FAILED=2`,
 `CANCELLED=3`. Each poll starts with the state dispatch and a cancel
 check (`rut_runtime_future_cancelled(fut)`). On success it moves the
@@ -104,22 +130,31 @@ When a poll hits an `await` on a pending child, `FutureAwait` registers
 the waiter once (keyed by the current polling task), saves the
 continuation state, and returns `PENDING`. Starting a cold child
 atomically transitions it `Cold→Running` and enqueues one task on the
-**priority deque** (inline children and woken waiters run ahead of
-unrelated launched/root tasks, preserving depth-first continuation and
-timer `(deadline, seq)` order). At most one task per future ever exists.
+**priority FIFO** as an inline child (inline cold children and woken
+waiters run ahead of unrelated launched/root tasks, which sit on the
+ordinary FIFO; `launch_future` enqueues its task on that ordinary FIFO),
+preserving depth-first continuation and timer `(deadline, seq)` order;
+`sleep(0)` is `sleep(1)`. At most one task per future ever exists.
 
 ## Cancellation is a flag plus a drain
 
-`abort()` cancels the future. A task is never interrupted mid-expression:
+`abort()` returns `true` only on the call that initiates cancellation
+of an unsettled future; every later call and an abort after settle
+return `false` immediately. A task is never interrupted mid-expression:
 a running task is flagged and checks cancellation at poll entry, each
 await, and its return boundary; a waiting task is detached from its
 wait list and marked ready so it reaches a cancel check; a cold task
-cancelled before its first drive never runs its body. Cancellation
-releases the state record's initialized slots through `release_fn`,
-`[disposal]` bodies run in the queued drain, and the future settles
-`Cancelled` — which cancels tasks waiting on it, so a chain of awaiters
-cancels too. A failed future does the same walk, and the trap re-raises
-in each waiter.
+cancelled before its first drive never runs its body, and a cold Guest
+child releases its state through `release_fn` once. Cancellation
+releases the state record's initialized refs through `release_fn`,
+recursively cancels the owner's owned child futures — flagging,
+detaching and requeueing a running child task on the priority FIFO even
+when another reference retains the child — runs `[disposal]` bodies in
+the queued drain, and settles the future `Cancelled` — which cancels
+tasks waiting on it, so a chain of awaiters cancels too; a retained
+alias observes `Cancelled` and a later joiner never receives a `Done`
+answer. A failed future does the same walk, and the trap re-raises in
+each waiter.
 
 A **catchable language fault** (overflow, nil deref, panic, …) is never
 a wasm trap: the runtime sets a fault slot, the generated cleanup takes
@@ -205,10 +240,12 @@ of a race are cancelled through the ordinary abort path, and a
 cancelled child never wins a race. Joining a launched future (`await f`) is live — the
 launch drives, the await joins. Structured scopes (a block that
 cancels its children on exit) remain specified, not built. What exists
-now is already enough to structure real programs — the launch/abort
-receipt gives you explicit ownership of background work, and
-flag-plus-drain cancellation gives it a clean off switch — but nothing in
-the model silently cancels siblings on your behalf. See the reference
+now is already enough to structure real programs — the runtime
+ownership graph cancels a task's own minted children when the task is
+cancelled (while `launch_future` detaches a future and an externally
+minted future awaited as a parameter is a join), and the launch/abort
+receipt gives you explicit control of background work with
+flag-plus-drain cancellation as its off switch. See the reference
 on [async and await](../reference/async.md), [launched
 futures](../reference/launched-futures.md), and the
 [host futures bridge](../reference/host-futures.md); the

@@ -32,6 +32,6 @@ pub(crate) fn pack(args: &PackArgs) {
                 report.bytes
             );
         }
-        Err(e) => super::fail_with_recovery(Path::new(&args.dir), e),
+        Err(e) => super::fail_with_recovery("pack", Path::new(&args.dir), e),
     }
 }

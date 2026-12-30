@@ -472,7 +472,7 @@ offer function main() -> i32 {
 }
 
 #[test]
-fn a_missing_body_is_one_l1_diagnostic() {
+fn a_missing_body_names_its_call_site_and_target() {
     let src = r#"
 import { StackTrace } from "builtin";
 offer function main() -> i32 {
@@ -481,13 +481,24 @@ offer function main() -> i32 {
 }
 "#;
     let g = compile(&[("app", src, &[])], "app");
-    let hits: Vec<String> = g
+    let hits: Vec<&rut_driver::Diag> = g
         .diags
         .iter()
-        .filter(|d| d.msg.contains("no compiled code (L1)"))
-        .map(|d| d.msg.clone())
+        .filter(|d| d.msg.contains("no compiled body"))
         .collect();
     assert_eq!(hits.len(), 1, "{:?}", diags(&g));
+    let d = hits[0];
+    assert_eq!(
+        d.file, "app",
+        "the refusal is filed under the call site: {d:?}"
+    );
+    assert!(d.start < d.end, "the refusal names the call site: {d:?}");
+    assert!(
+        d.msg.contains("builtin") && d.msg.contains("capture"),
+        "the refusal names the target package/declaration: {}",
+        d.msg
+    );
+    assert!(!d.msg.contains("(L1)"), "no internal tag: {}", d.msg);
     assert!(g.program.is_none(), "the missing body refuses the link");
 }
 

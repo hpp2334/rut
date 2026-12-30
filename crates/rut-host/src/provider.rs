@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use rut_abi::capabilities::Capability;
 use rut_abi::packet::{
-    encode_trap_packet, ProviderResultStatus, RutPacketStatus, TrapKind,
-    MAX_ENCODED_TRAP_PACKET_BYTES, TRAP_FLAG_TRUNCATED, TRAP_PACKET_HEADER_BYTES,
+    encode_trap_packet, ProviderResultStatus, RutPacketStatus, TrapFrameRef, TrapKind, TrapSiteRef,
+    MAX_ENCODED_TRAP_PACKET_BYTES,
 };
 use rut_abi::provider::{ProviderKind, ABI_VERSION};
 
@@ -20,7 +20,9 @@ use crate::codec::{
 };
 use crate::opaque::OpaqueTable;
 use crate::policy::ProviderPolicy;
-use crate::rust::{cancel_future, poll_future, RustFuture, RustPoll, RustProvider, RustWake};
+use crate::rust::{
+    cancel_future, poll_future, RustFuture, RustPoll, RustProvider, RustRow, RustWake,
+};
 use crate::sha256::sha256;
 use crate::value::{HostOpaque, HostValue};
 use crate::{DriveOutcome, EngineDemand, EngineInput, ProviderRecord, RustProviderDecl, Trap};
@@ -314,28 +316,33 @@ fn reset_required(msg: impl Into<String>) -> Trap {
 /// Encode a full [`Trap`] (kind, message, span and trace frames) as the one
 /// bounded trap-packet schema, preserving an explicit truncated flag.
 fn trap_packet_of(trap: &Trap) -> Vec<u8> {
-    let mut frames = Vec::with_capacity(trap.trace.len());
-    for frame in &trap.trace {
-        if let Some((line, col)) = frame.split_once(':') {
-            if let (Ok(line), Ok(col)) = (line.parse::<u32>(), col.parse::<u32>()) {
-                frames.push((line, col));
-            }
-        }
-    }
+    let site = trap.site.as_ref().map(|s| TrapSiteRef {
+        module: s.module.as_bytes(),
+        span_start: s.span_start,
+        span_end: s.span_end,
+        line: s.line,
+        col: s.col,
+    });
+    let frames: Vec<TrapFrameRef<'_>> = trap
+        .frames
+        .iter()
+        .map(|f| TrapFrameRef {
+            module: f.module.as_bytes(),
+            line: f.line,
+            col: f.col,
+        })
+        .collect();
     let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
-    let (n, truncated) = encode_trap_packet(
+    let (n, _) = encode_trap_packet(
         trap.kind.as_u32(),
-        trap.span_start,
-        trap.span_end,
+        site,
         trap.message.as_bytes(),
         &frames,
+        trap.truncated,
         &mut buf,
     )
     .unwrap_or((0, false));
     buf.truncate(n);
-    if trap.truncated && !truncated && n >= TRAP_PACKET_HEADER_BYTES {
-        buf[4..8].copy_from_slice(&TRAP_FLAG_TRUNCATED.to_le_bytes());
-    }
     buf
 }
 
@@ -366,6 +373,77 @@ fn encode_shape_list(shapes: &[rut_abi::shape::Shape]) -> Vec<u8> {
         out.extend_from_slice(&b[..n]);
     }
     out
+}
+
+fn format_shape_list(shapes: &[rut_abi::shape::Shape]) -> String {
+    let mut out = String::from("[");
+    for (i, shape) in shapes.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&shape.to_string());
+    }
+    out.push(']');
+    out
+}
+
+fn shape_bytes_end(bytes: &[u8], at: &mut usize, depth: usize) -> Option<()> {
+    if depth > rut_abi::shape::SHAPE_CAP {
+        return None;
+    }
+    let tag = *bytes.get(*at)?;
+    *at += 1;
+    match tag {
+        0 => {
+            let end = (*at).checked_add(4)?;
+            bytes.get(*at..end)?;
+            *at = end;
+            Some(())
+        }
+        1 | 2 => shape_bytes_end(bytes, at, depth + 1),
+        3 => {
+            let count = *bytes.get(*at)?;
+            *at += 1;
+            if count == 0 {
+                return None;
+            }
+            for _ in 0..count {
+                shape_bytes_end(bytes, at, depth + 1)?;
+            }
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+fn decode_shape(bytes: &[u8]) -> Option<rut_abi::shape::Shape> {
+    let mut at = 0usize;
+    shape_bytes_end(bytes, &mut at, 0)?;
+    if at != bytes.len() {
+        return None;
+    }
+    rut_abi::shape::Shape::from_bytes(bytes)
+}
+
+fn decode_shape_list(bytes: &[u8]) -> Option<Vec<rut_abi::shape::Shape>> {
+    let mut shapes = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let start = at;
+        shape_bytes_end(bytes, &mut at, 0)?;
+        shapes.push(rut_abi::shape::Shape::from_bytes(&bytes[start..at])?);
+    }
+    Some(shapes)
+}
+
+fn format_descriptor_params_ret(params_bytes: &[u8], ret_bytes: &[u8]) -> String {
+    let params = decode_shape_list(params_bytes)
+        .map(|shapes| format_shape_list(&shapes))
+        .unwrap_or_else(|| "[<bad shape>]".to_owned());
+    let ret = decode_shape(ret_bytes)
+        .map(|shape| shape.to_string())
+        .unwrap_or_else(|| "<bad shape>".to_owned());
+    format!("params {params}, ret {ret}")
 }
 
 fn parse_descriptor(payload: &[u8]) -> Result<(String, Vec<DescriptorRowOwned>), Trap> {
@@ -721,6 +799,25 @@ fn loaded_package_hashes(input: &EngineInput, package_name: &str) -> Vec<u64> {
     specs
 }
 
+fn declared_spec_list(decls: &[RustProviderDecl], package_name: &str) -> String {
+    let mut specs: Vec<u64> = decls
+        .iter()
+        .filter(|decl| decl.package_name == package_name)
+        .map(|decl| decl.package_hash)
+        .collect();
+    specs.sort_unstable();
+    specs.dedup();
+    if specs.is_empty() {
+        "none".to_owned()
+    } else {
+        specs
+            .iter()
+            .map(|hash| format!("{hash:016x}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 fn shape_bytes_equal(a: rut_abi::shape::Shape, b: rut_abi::shape::Shape) -> bool {
     let (abuf, an) = a.to_bytes();
     let (bbuf, bn) = b.to_bytes();
@@ -781,31 +878,69 @@ fn validate_rust_rows(
         seen_locators.push(locator);
     }
     let mut matched_rows = vec![false; rows.len()];
+    let mut missing: Vec<&EngineDemand> = Vec::new();
+    let mut demand_row: Vec<Option<usize>> = Vec::with_capacity(demands.len());
     for demand in demands {
-        let Some(row_idx) = rows
-            .iter()
-            .position(|row| row.module_path() == demand.module_path && row.leaf() == demand.leaf)
-        else {
-            return Err(protocol(format!(
-                "rust provider for package `{package}` spec {spec:016x} is missing row at {}/{} \
-                 (demand row_hash {:016x}, type_params {}, is_async {}, params {:?}, ret {:?})",
+        let found = (0..rows.len()).find(|&idx| {
+            !matched_rows[idx]
+                && rows[idx].module_path() == demand.module_path
+                && rows[idx].leaf() == demand.leaf
+        });
+        match found {
+            Some(row_idx) => {
+                matched_rows[row_idx] = true;
+                demand_row.push(Some(row_idx));
+            }
+            None => {
+                demand_row.push(None);
+                missing.push(demand);
+            }
+        }
+    }
+    let extra: Vec<&RustRow> = rows
+        .iter()
+        .enumerate()
+        .filter(|(row_idx, _)| !matched_rows[*row_idx])
+        .map(|(_, row)| row)
+        .collect();
+    if !missing.is_empty() || !extra.is_empty() {
+        let problem = match (missing.is_empty(), extra.is_empty()) {
+            (false, true) => "missing",
+            (true, false) => "extra",
+            _ => "missing/extra",
+        };
+        let mut message =
+            format!("rust provider for package `{package}` spec {spec:016x}: {problem} rows:");
+        for demand in &missing {
+            message.push_str(&format!(
+                "\nmissing row for package `{package}` spec {spec:016x} at {}/{} \
+                 (row_hash {:016x}, type_params {}, is_async {}, params {}, ret {})",
                 demand.module_path,
                 demand.leaf,
                 demand.row_hash,
                 demand.type_params,
                 demand.is_async,
-                demand.params,
+                format_shape_list(&demand.params),
                 demand.ret
-            )));
-        };
-        let row = &rows[row_idx];
-        if matched_rows[row_idx] {
-            return Err(protocol(format!(
-                "duplicate rust provider row at {}/{} for package `{package}` spec {spec:016x}",
-                demand.module_path, demand.leaf
-            )));
+            ));
         }
-        matched_rows[row_idx] = true;
+        for row in &extra {
+            message.push_str(&format!(
+                "\nextra row at {}/{} (row_hash {:016x}, type_params {}, is_async {}, params {}, ret {})",
+                row.module_path(),
+                row.leaf(),
+                row.row_hash(),
+                row.type_params(),
+                row.is_async(),
+                format_shape_list(row.params()),
+                row.ret()
+            ));
+        }
+        return Err(protocol(message));
+    }
+    for (pos, demand) in demands.iter().enumerate() {
+        let row_idx = demand_row[pos].expect("paired above");
+        let row = &rows[row_idx];
         let matches = row.row_hash() == demand.row_hash
             && row.type_params() == demand.type_params
             && row.is_async() == demand.is_async
@@ -815,42 +950,22 @@ fn validate_rust_rows(
             return Err(protocol(format!(
                 "rust provider row `{}/{}` for package `{package}` spec {spec:016x} mismatches \
                  compiled demand (row_hash/shape/async): provider row_hash {:016x}, type_params {}, \
-                 is_async {}, params {:?}, ret {:?}; demand row_hash {:016x}, type_params {}, \
-                 is_async {}, params {:?}, ret {:?}",
+                 is_async {}, params {}, ret {}; demand row_hash {:016x}, type_params {}, \
+                 is_async {}, params {}, ret {}",
                 demand.module_path,
                 demand.leaf,
                 row.row_hash(),
                 row.type_params(),
                 row.is_async(),
-                row.params(),
+                format_shape_list(row.params()),
                 row.ret(),
                 demand.row_hash,
                 demand.type_params,
                 demand.is_async,
-                demand.params,
+                format_shape_list(&demand.params),
                 demand.ret
             )));
         }
-    }
-    for (row_idx, row) in rows.iter().enumerate() {
-        if !matched_rows[row_idx] {
-            return Err(protocol(format!(
-                "rust provider for package `{package}` spec {spec:016x} has extra row at {}/{} \
-                 (row_hash {:016x}, type_params {}, is_async {})",
-                row.module_path(),
-                row.leaf(),
-                row.row_hash(),
-                row.type_params(),
-                row.is_async()
-            )));
-        }
-    }
-    if rows.len() != demands.len() {
-        return Err(protocol(format!(
-            "rust provider for package `{package}` spec {spec:016x} has {} row(s) but package has {} compiled host row demand(s)",
-            rows.len(),
-            demands.len()
-        )));
     }
     Ok(())
 }
@@ -868,15 +983,36 @@ fn build_rust_join(
         } = registration;
         let name = provider.package_name().to_owned();
         let decl_idx = match package_hash {
-            Some(hash) => decls
-                .iter()
-                .position(|decl| decl.package_name == name && decl.package_hash == hash)
-                .ok_or_else(|| {
-                    protocol(format!(
+            Some(hash) => {
+                if let Some(idx) = decls
+                    .iter()
+                    .position(|decl| decl.package_name == name && decl.package_hash == hash)
+                {
+                    idx
+                } else if let Some(other) = decls
+                    .iter()
+                    .find(|decl| decl.package_name != name && decl.package_hash == hash)
+                {
+                    let declared = declared_spec_list(decls, &name);
+                    return Err(protocol(format!(
+                        "rust provider registration for package `{name}` spec {hash:016x}: that \
+                         Spec belongs to package `{}`; package `{name}` is declared at {declared}",
+                        other.package_name
+                    )));
+                } else if decls.iter().any(|decl| decl.package_name == name) {
+                    let declared = declared_spec_list(decls, &name);
+                    return Err(protocol(format!(
+                        "rust provider registration for package `{name}` spec {hash:016x} matches \
+                         no declared Spec — declared `kind:\"rust\"` Spec(s) for `{name}`: \
+                         {declared}; register with the declared Spec"
+                    )));
+                } else {
+                    return Err(protocol(format!(
                         "rust provider registration for package `{name}` spec {hash:016x} matches \
                          no manifest `kind:\"rust\"` declaration (injection refused)"
-                    ))
-                })?,
+                    )));
+                }
+            }
             None => {
                 let specs = loaded_package_hashes(input, &name);
                 match specs.as_slice() {
@@ -1116,7 +1252,7 @@ impl ProviderDriver {
                     sel.info.record.package_name
                 )));
             }
-            let mut demands: Vec<&EngineDemand> = input
+            let demands: Vec<&EngineDemand> = input
                 .demands
                 .iter()
                 .filter(|d| {
@@ -1124,39 +1260,80 @@ impl ProviderDriver {
                         && d.package_hash == sel.info.record.package_hash
                 })
                 .collect();
-            if desc_rows.len() != demands.len() {
-                return Err(protocol(format!(
-                    "provider {} spec {:016x} descriptor rows {} != demands {}",
-                    sel.info.record.package_name,
-                    sel.info.record.package_hash,
-                    desc_rows.len(),
-                    demands.len()
-                )));
-            }
             let provider_idx = providers.len();
             let mut seen_rows = Vec::new();
-            for d in demands.drain(..) {
+            let mut matched_desc = vec![false; desc_rows.len()];
+            let mut missing: Vec<&EngineDemand> = Vec::new();
+            let mut demand_row: Vec<Option<usize>> = Vec::with_capacity(demands.len());
+            for d in &demands {
                 if seen_rows.contains(&d.row_hash) {
                     return Err(protocol(format!(
-                        "duplicate demand row hash {:016x} for {}/{}",
-                        d.row_hash, d.package_name, d.leaf
+                        "duplicate demand row hash {:016x} for package `{}` spec {:016x} at {}/{}",
+                        d.row_hash,
+                        sel.info.record.package_name,
+                        sel.info.record.package_hash,
+                        d.module_path,
+                        d.leaf
                     )));
                 }
                 seen_rows.push(d.row_hash);
-                let row = desc_rows
-                    .iter()
-                    .find(|r| r.row_hash == d.row_hash)
-                    .ok_or_else(|| {
-                        protocol(format!(
-                        "provider {} kind {} target {} missing descriptor row {:016x} for {}/{}",
-                        d.package_name,
-                        sel.info.record.kind.name(),
-                        sel.info.record.target,
+                let found = (0..desc_rows.len())
+                    .find(|&idx| !matched_desc[idx] && desc_rows[idx].row_hash == d.row_hash);
+                match found {
+                    Some(idx) => {
+                        matched_desc[idx] = true;
+                        demand_row.push(Some(idx));
+                    }
+                    None => {
+                        demand_row.push(None);
+                        missing.push(d);
+                    }
+                }
+            }
+            let extra: Vec<&DescriptorRowOwned> = desc_rows
+                .iter()
+                .enumerate()
+                .filter(|(idx, _)| !matched_desc[*idx])
+                .map(|(_, row)| row)
+                .collect();
+            if !missing.is_empty() || !extra.is_empty() {
+                let problem = match (missing.is_empty(), extra.is_empty()) {
+                    (false, true) => "missing",
+                    (true, false) => "extra",
+                    _ => "missing/extra",
+                };
+                let mut message = format!(
+                    "provider {} spec {:016x} kind {} target {}: {problem} rows:",
+                    sel.info.record.package_name,
+                    sel.info.record.package_hash,
+                    sel.info.record.kind.name(),
+                    sel.info.record.target,
+                );
+                for d in &missing {
+                    message.push_str(&format!(
+                        "\nmissing row at {}/{} (row_hash {:016x}, type_params {}, is_async {}, params {}, ret {})",
+                        d.module_path,
+                        d.leaf,
                         d.row_hash,
-                        d.package_name,
-                        d.leaf
-                    ))
-                    })?;
+                        d.type_params,
+                        d.is_async,
+                        format_shape_list(&d.params),
+                        d.ret
+                    ));
+                }
+                for r in &extra {
+                    message.push_str(&format!(
+                        "\nextra row (row_hash {:016x}, type_params {}, is_async {}, {})",
+                        r.row_hash,
+                        r.type_params,
+                        r.is_async,
+                        format_descriptor_params_ret(&r.params_bytes, &r.ret_bytes)
+                    ));
+                }
+                return Err(protocol(message));
+            }
+            for (pos, d) in demands.iter().enumerate() {
+                let row = &desc_rows[demand_row[pos].expect("paired above")];
                 let (rbuf, rn) = d.ret.to_bytes();
                 if row.type_params != d.type_params
                     || row.is_async != d.is_async
@@ -1164,30 +1341,33 @@ impl ProviderDriver {
                     || row.ret_bytes != rbuf[..rn]
                 {
                     return Err(protocol(format!(
-                        "provider {} kind {} target {} descriptor row {:08x} shape/async mismatch for {}",
-                        d.package_name,
+                        "provider {} spec {:016x} kind {} target {}: shape/async mismatch at {}/{} \
+                         (descriptor row_hash {:016x}, type_params {}, is_async {}, {}; demand \
+                         row_hash {:016x}, type_params {}, is_async {}, params {}, ret {})",
+                        sel.info.record.package_name,
+                        sel.info.record.package_hash,
                         sel.info.record.kind.name(),
                         sel.info.record.target,
+                        d.module_path,
+                        d.leaf,
+                        row.row_hash,
+                        row.type_params,
+                        row.is_async,
+                        format_descriptor_params_ret(&row.params_bytes, &row.ret_bytes),
                         d.row_hash,
-                        d.leaf
+                        d.type_params,
+                        d.is_async,
+                        format_shape_list(&d.params),
+                        d.ret
                     )));
                 }
                 bindings.insert(
                     d.binding_id,
                     Binding {
                         provider: provider_idx,
-                        demand: d.clone(),
+                        demand: (*d).clone(),
                     },
                 );
-            }
-            // descriptor must not carry extra rows
-            for r in &desc_rows {
-                if !seen_rows.contains(&r.row_hash) {
-                    return Err(protocol(format!(
-                        "provider {} descriptor has extra row {:016x}",
-                        sel.info.record.package_name, r.row_hash
-                    )));
-                }
             }
             providers.push(ProviderEntry {
                 backend: ProviderBackend::External {

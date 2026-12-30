@@ -14,7 +14,9 @@ use crate::bundle::ProviderKind;
 use crate::package::Package;
 use crate::program::Bundle;
 use crate::provider::{ProviderFileRecord, ProviderTarget, RustProviderTarget};
-use rut_compiler::{Compilation, Compiler, Emitted, Manifest, ProviderDecl, Spec, StagedPkg};
+use rut_compiler::{
+    Compilation, Compiler, Emitted, Manifest, ModuleEdges, ProviderDecl, Spec, StagedPkg,
+};
 use rut_host::{EngineDemand, EngineInput, EngineOffer, ProviderRecord, RustProviderDecl};
 
 // the mount act's staging half — source-zip bytes in, the engine's staged
@@ -86,6 +88,9 @@ pub struct Compiled {
     providers: Vec<CompiledProvider>,
     targets: Vec<ProviderTarget>,
     rust_targets: Vec<RustProviderTarget>,
+    /// Loaded source text keyed by the trace/diagnostic display file key
+    /// (`label` for a root module, `label/module-name` for a child).
+    sources: BTreeMap<String, String>,
 }
 
 impl std::fmt::Debug for Compiled {
@@ -111,10 +116,50 @@ impl Compiled {
         self.rendered_diags.clone()
     }
 
-    /// Root package flattened tagged AST JSON (`None` only when the root
-    /// package itself has more than one module or the compile refused).
+    /// Root package flattened tagged AST JSON (`None` when the root
+    /// package itself has more than one module or the compile broke).
     pub fn ast_json(&self) -> Option<&str> {
         self.ast_json.as_deref()
+    }
+
+    /// Render a trap block against the loaded sources: kind+message, the
+    /// primary site with its source line/caret when that module is loaded,
+    /// and one `at module:line:col` line per frame (unknown modules render
+    /// as `?`; site/frames are never dropped).
+    pub fn render_trap(&self, trap: &rut_host::Trap) -> String {
+        let mut out = format!("trap: {} — {}", trap.kind.name(), trap.message);
+        if let Some(site) = &trap.site {
+            let label = if self.sources.contains_key(&site.module) {
+                site.module.as_str()
+            } else {
+                "?"
+            };
+            out.push_str(&format!("\n  --> {label}:{}:{}", site.line, site.col));
+            if let Some(src) = self.sources.get(&site.module) {
+                if site.line > 0 {
+                    if let Some(line_text) = src.lines().nth((site.line - 1) as usize) {
+                        let width = site.line.to_string().len();
+                        let gutter = " ".repeat(width + 2);
+                        out.push_str(&format!("\n{gutter}|"));
+                        out.push_str(&format!(
+                            "\n {site_line} | {line_text}",
+                            site_line = site.line
+                        ));
+                        let col0 = site.col.max(1).saturating_sub(1) as usize;
+                        out.push_str(&format!("\n{gutter}| {}{}", " ".repeat(col0), "^"));
+                    }
+                }
+            }
+        }
+        for frame in &trap.frames {
+            let label = if self.sources.contains_key(&frame.module) {
+                frame.module.as_str()
+            } else {
+                "?"
+            };
+            out.push_str(&format!("\n  at {label}:{}:{}", frame.line, frame.col));
+        }
+        out
     }
 
     /// Structured wasm/text summary of the emitted artifact (functions/
@@ -287,6 +332,27 @@ impl RutRun {
                 offer_providers(&mut providers, &spec, files);
             }
         }
+        let mut name_counts: BTreeMap<String, usize> = BTreeMap::new();
+        for pkg in pkgs.values() {
+            *name_counts.entry(pkg.spec.pkg().to_string()).or_default() += 1;
+        }
+        let mut sources: BTreeMap<String, String> = BTreeMap::new();
+        for pkg in pkgs.values() {
+            let label = if name_counts.get(pkg.spec.pkg()).copied().unwrap_or(0) == 1 {
+                pkg.spec.pkg().to_string()
+            } else {
+                pkg.spec.to_string()
+            };
+            for file in &pkg.files {
+                let module_name = ModuleEdges::name_of(&file.module_path);
+                let key = if module_name.is_empty() {
+                    label.clone()
+                } else {
+                    format!("{label}/{module_name}")
+                };
+                sources.insert(key, file.text.clone());
+            }
+        }
         let mut compiler = Compiler::new();
         let mut loaded: Vec<(Spec, Manifest)> = Vec::with_capacity(pkgs.len());
         for (_name, mut pkg) in pkgs {
@@ -366,7 +432,6 @@ impl RutRun {
             })
             .collect();
         let mut rendered_diags = compilation.render_diags();
-        let ast_json = compilation.root_ast_json();
         let dump = compilation.wasm_dump();
         let emit_result = compilation.emit_wasm();
         let rust_targets: Vec<RustProviderTarget> = rust_specs
@@ -409,6 +474,12 @@ impl RutRun {
                 Err(RunError::law(msg))
             }
         };
+        // a broken compile emits no AST JSON: computed only when clean
+        let ast_json = if diags.is_empty() && emitted.is_ok() {
+            compilation.root_ast_json()
+        } else {
+            None
+        };
         Ok(Compiled {
             emitted,
             diags,
@@ -418,6 +489,7 @@ impl RutRun {
             providers: compiled_providers,
             targets,
             rust_targets,
+            sources,
         })
     }
 }

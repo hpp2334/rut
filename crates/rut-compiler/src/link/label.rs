@@ -1,56 +1,57 @@
 //! The Linker's label context: compiled data reads, never source.
 
+use std::collections::HashMap;
+
 use rut_ir::types::TypeId;
 use rut_ir::Name;
 
 use crate::graph::ProgramGraph;
-use crate::keyed::{label as type_label, IfaceKey, LabelNames, NodeKey, TypeKey};
+use crate::keyed::{IfaceKey, LabelMemo, LabelNames, NodeKey, TypeKey};
 
-/// The Linker-side label context: labels derive from the compiled graph.
+/// The Linker-side label context: labels derive from the compiled graph,
+/// through decl and stored-label maps built once per link run (never a
+/// per-call package/row scan).
 pub(crate) struct GraphLabels<'a> {
-    pub(crate) graph: &'a ProgramGraph<'a>,
+    decls: HashMap<&'a NodeKey, &'a Name>,
+    stored: HashMap<&'a TypeKey, Option<&'a Name>>,
+}
+
+impl<'a> GraphLabels<'a> {
+    pub(crate) fn new(graph: &'a ProgramGraph<'a>) -> GraphLabels<'a> {
+        let mut decls = HashMap::new();
+        let mut stored = HashMap::new();
+        for (_, data) in graph.compiled() {
+            for entry in &data.decls {
+                decls.entry(&entry.key).or_insert(&entry.name);
+            }
+            for entry in &data.types {
+                stored.entry(&entry.key).or_insert(entry.label.as_ref());
+            }
+        }
+        GraphLabels { decls, stored }
+    }
 }
 
 impl LabelNames for GraphLabels<'_> {
     fn decl_name(&self, key: &NodeKey) -> Name {
-        for (_, d) in self.graph.compiled() {
-            if let Some(entry) = d.decl(key) {
-                return entry.name.clone();
-            }
-        }
-        Name::new(rut_ir::sym::ERR, "?")
+        self.decls
+            .get(&key)
+            .map(|name| (*name).clone())
+            .unwrap_or_else(|| Name::new(rut_ir::sym::ERR, "?"))
     }
 
     fn boot_label(&self, id: TypeId) -> Name {
         rut_ir::types::TypeTable::boot().type_at(id).name.clone()
     }
 
-    fn iface_label(&self, key: &IfaceKey) -> Name {
-        let IfaceKey::Decl { decl, type_args } = key;
-        let base = self.decl_name(decl);
-        if type_args.is_empty() {
-            base
-        } else {
-            let args: Vec<String> = type_args
-                .iter()
-                .map(|a| {
-                    type_label(a, self.stored_label(a).as_ref(), self)
-                        .text
-                        .to_string()
-                })
-                .collect();
-            Name::new(base.id, format!("{}<{}>", base.text, args.join(", ")))
+    fn stored_label(&self, key: &TypeKey) -> Option<&Name> {
+        if !matches!(key, TypeKey::CaptureCell { .. } | TypeKey::Derived { .. }) {
+            return None;
         }
+        self.stored.get(&key).copied().flatten()
     }
 
-    fn stored_label(&self, key: &TypeKey) -> Option<Name> {
-        for (_, d) in self.graph.compiled() {
-            if let Some(entry) = d.type_entry(key) {
-                if let Some(label) = &entry.label {
-                    return Some(label.clone());
-                }
-            }
-        }
-        None
+    fn iface_label(&self, key: &IfaceKey, memo: &mut LabelMemo) -> Name {
+        crate::keyed::label::iface_label(key, self, memo)
     }
 }

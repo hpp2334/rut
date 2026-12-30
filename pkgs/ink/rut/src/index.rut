@@ -10,7 +10,7 @@
 export host function create_logger(name: str) -> opaque;
 
 /// `level` follows the host's `LogLevel` numeric layout: 0 trace,
-/// 1 debug, 2 info (the default), 3 warn, 4 error, 5 silent.
+/// 1 debug, 2 info, 3 warn, 4 error, 5 silent.
 export host function logger_log(log: opaque, level: i32, msg: str);
 
 export struct Logger {
@@ -21,18 +21,18 @@ export struct Logger {
     }
 
     public function debug(self, msg: str) -> nil {
-        logger_log(self.internal, 0, msg);
+        logger_log(self.internal, 1, msg);
     }
     public function info(self, msg: str) -> nil {
-        logger_log(self.internal, 1, msg);
-    }
-    public function warn(self, msg: str) -> nil {
         logger_log(self.internal, 2, msg);
     }
-    public function error(self, msg: str) -> nil {
+    public function warn(self, msg: str) -> nil {
         logger_log(self.internal, 3, msg);
     }
+    public function error(self, msg: str) -> nil {
+        logger_log(self.internal, 4, msg);
+    }
     public function log(self, msg: str) -> nil {
-        logger_log(self.internal, 1, msg);
+        logger_log(self.internal, 2, msg);
     }
 }

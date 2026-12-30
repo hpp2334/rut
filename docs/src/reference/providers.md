@@ -7,9 +7,10 @@ artifacts** declared in the package manifest — a **WASI 0.3 component**
 (`kind: "native"`), or the browser **core wasm** exception (`kind:
 "web-wasm"`) — or a declaration-only in-process row `{ "kind": "rust",
 "abi": 1 }` whose `rut_host::rust::RustProvider` the embedding binary
-registers on the native engine builder. Artifacts are built with
-`rut-provider`, committed under the package's `host/<channel>/`
-directories, and loaded by the host under policy. There is no static
+registers on the native engine builder. Provider source crates use the
+`rut-provider` SDK, and the committed artifacts under the package's
+`host/<channel>/` directories are built with plain cargo
+([building provider artifacts with cargo](#building-provider-artifacts-with-cargo)) and loaded by the host under policy. There is no static
 host-body injection API and no per-row `entry` symbol field.
 
 The provider boundary has exactly **two artifact shapes**: the core C
@@ -49,9 +50,9 @@ Rules:
   (`ProviderKind` in `rut-abi`).
 - Targets are exact and never conflated:
   - `wasi`: only `"wasm32-wasip3"` — a WASI 0.3 Component Model
-    component. Preview1 (`wasm32-wasip1`) and every other wasi target
-    are refused as unknown/absent inputs (there is no preview1 lane and
-    no compatibility path).
+    component. Preview1 and every other wasi target are refused as
+    unknown/absent inputs (there is no preview1 lane and no compatibility
+    path).
   - `web-wasm`: only `"wasm32-unknown-unknown"`.
   - `native`: a canonical rustc target-triple spelling (lowercase
     ascii/digits/underscore/hyphen, 2–4 segments, no `/`, `..`, or
@@ -84,6 +85,16 @@ Rules:
   naming the package `Spec` and import.
 - No `entry`, priority, preference, `glue`, or per-target-list fields.
 - Unknown keys inside `host`/a provider row are loud manifest errors.
+- In rut source, `host` is a true reserved keyword: it cannot name a
+  declaration, field, parameter, member, or label; only the `host
+  function` / `host async function` linkage heads use it. The manifest
+  key `host` above is JSON data, not a source identifier.
+- Manifest text uses the one located JSONC grammar: `//` and `/* */`
+  comments and trailing commas after a member/value are legal (`{,}` and
+  `[,]` refuse); duplicate object keys are refused everywhere at the
+  second key span with `path:line:col` (`duplicate key \`key\` in ...`) —
+  no last-wins or first-wins policy exists. Value errors are
+  path-targeted and carry the manifest path when read from a file.
 
 ### Capability catalog v2
 
@@ -186,6 +197,25 @@ appear as provider demands. Provider descriptor `package` name must
 equal the owning package name; a provider cannot be injected for a
 package that did not declare one.
 
+Boot row joins report the exact rows, never a count-only error:
+
+- An external provider missing/extra row reports
+  `provider {package} spec {spec:016x} kind {kind} target {target}: missing/extra rows:`
+  followed by one line per row: a missing demand
+  `missing row at {module_path}/{leaf} (row_hash {hash:016x}, type_params {n}, is_async {bool})`,
+  and an extra descriptor
+  `extra row (row_hash {hash:016x}, type_params {n}, is_async {bool})`
+  (descriptors carry no locator, so none is invented). A shape or
+  `is_async` mismatch names the locator and both row hashes.
+- Rust row joins report the same missing/extra block with locator and
+  hash. Explicit-Spec registration errors distinguish a wrong Spec from
+  injection: when the package declares `kind: "rust"` at another Spec,
+  the message names the declared Spec(s) and says the registration Spec
+  does not match (register with the declared Spec); `"injection
+  refused"` is reserved for names/Specs with no declaration; a provider
+  name registered at another package's Spec names both packages. A
+  missing registration names the package `Spec` and row count.
+
 ## Provider artifact shapes and contracts
 
 `rut-abi::provider` and `crates/rut-abi/wit/rut-provider.wit` are the
@@ -194,12 +224,13 @@ imports (no prelude) that re-exports the wire types and generates the
 fixed exports for whichever lane the crate target builds:
 
 ```rust
-use rut_provider::{provider, sync_row, async_row, opaque, Ret, RowOutcome};
+use rut_provider::{provider, sync_row, async_row, opaque, RowOutcome};
 
 provider!(package = "myhost", rows = [
     // module = module file path under src/ (root "index.rut")
     sync_row!(module = "index.rut", ping: (i32) -> i32),
     sync_row!(module = "index.rut", store_new: () -> opaque),
+    sync_row!(module = "index.rut", opt_name: (i32) -> ?str),
     async_row!(module = "net/index.rut", fetch: (str) -> str),
     // generic row: type_params n prepends n TY_U32 type-id leaves to
     // params/hash; handler takes concrete args only
@@ -228,6 +259,20 @@ Poll(continuation)`) and either resolves later with `resolve_async`
 using `current_fut_id()` or hands the SDK a re-poll continuation with
 `Poll`. `opaque()` mints provider-local handles (`Opaque(u32)`, 0 =
 null) dropped through `opaque_drop` (component `opaque-drop`).
+
+Row parameter and return types share one SDK grammar: the scalar
+primitives (`i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64`,
+`bool`), `str`, `bytes`, `opaque`, `()`, tuples of 1–8, and `?T`/`Option<T>`
+in either position (both normalize to Rust `Option<T>` and `Shape::opt`;
+nested options and unsupported types are clear `compile_error!`s at the
+macro site). `sync_row!` and `async_row!` accept exact handler arity 0–8
+on the core lanes and `wasm32-wasip3`; duplicate `(module_path, leaf)`
+row declarations refuse at build.
+
+`on_opaque_drop(fn(u32))` registers opaque-drop hooks beside
+`on_reset(fn())`: each hook fires exactly once when an opaque handle's
+last reference drops (unknown or 0 ids invoke nothing), and reset invokes
+the hooks for every still-live id before clearing the handle set.
 
 ### Core ABI v1 (`native` + `web-wasm`)
 
@@ -488,15 +533,23 @@ Core-lane export traps map as: sync `call` trap → synthesized FAILED
 result block; `call_async` trap → immediate terminal FAILED future;
 `poll_async` trap → terminal FAILED result; `init`/`describe`/`reset`/
 `opaque_drop`/`result_free`/`free` trap or nonzero free status → loud
-boot/reset failure. The SDK confines native panics with `catch_unwind`
-(native providers build `panic=unwind`; no unwinding across FFI) and
-returns statuses; a wasm trap has no unwinding panic. On the component
-lane, a `call`/`call-async` trap or panic maps to a FAILED `outcome`
-(the existing trap/result normalization); component compile,
-instantiation, import/export signature, or ungranted/unknown-import
-failures are loud boot failures naming the package `Spec`; worker/cancel/
-reset failures map to the existing reset-required rules, and reset
-recreates the component instance.
+boot/reset failure. A provider row panic is a **contained row failure**:
+native providers catch unwinding panics with `catch_unwind`
+(`panic=unwind`; no unwinding across FFI), and on wasm32 the SDK installs
+a silent recording panic hook once per provider instance so the default
+Rust panic text never reaches stderr. The row answers FAILED with
+`TrapKind::Panic`, with no default panic text or backtrace. On the
+component lane, a `call`/`call-async` trap or panic maps to a FAILED
+`outcome` (`TrapKind::Panic`) for that call; a trap in `cancel`/
+`opaque-drop` or a worker session error is contained to that command
+(reported failure, never killing the worker or poisoning reset). In every
+case the adapter marks the component Store poisoned, drops it, and
+creates a fresh session before the next command or reset, so reset
+succeeds even after a trapped row and no wasm backtrace is printed to
+host stderr. Component compile, instantiation, import/export signature,
+or ungranted/unknown-import failures remain loud boot failures naming the
+package `Spec`; a failure to create a fresh component session stays a
+reset failure.
 
 ## Loading, selection, and policy
 
@@ -537,12 +590,15 @@ policy.set_browser_grants(&[rut_abi::Capability::BrowserConsole])?;
     `.rust_provider_for(package_hash, provider)` joins the exact-`Spec`
     boot check (`Compiled::rust_provider_targets()` /
     `EngineInput.rust_declarations`, no bytes). Missing, duplicate,
-    ambiguous, injected, wrong-name, or missing-extra/mismatched rows
-    fail boot loudly naming the `Spec`, with no fallback to
-    `wasi`/`native`; no `ProviderPolicy` allowlist/sha gate applies to
-    trusted in-process rust code. `rut run` has no registration door and
-    fails boot on a rust-declared demand with the missing-registration
-    error naming package/`Spec`/row count.
+    ambiguous, wrong-name, wrong-Spec, or missing-extra/mismatched rows
+    fail boot loudly naming the `Spec` and exact rows, with no fallback
+    to `wasi`/`native`; a wrong-Spec registration for a package that
+    declares `kind: "rust"` names the declared Spec(s) and says the
+    registration Spec does not match (`"injection refused"` is reserved
+    for names/Specs with no declaration). No `ProviderPolicy`
+    allowlist/sha gate applies to trusted in-process rust code. `rut run`
+    has no registration door and fails boot on a rust-declared demand
+    with the missing-registration error naming package/`Spec`/row count.
   - `web-wasm` is never loaded natively.
 - **Browser engine (`rut-wasmi`/`rut-wasm`)**: validates every manifest
   row, selects/loads **only** `web-wasm` (never `wasi` components or
@@ -571,7 +627,9 @@ normalized outcome returns) and async `call-async` (returns immediately;
 completion records the outcome, marks `WakeSource::WasiComponent`, and
 wakes the engine); `cancel` invokes WIT `cancel(token)` and cancels/drops
 the component task; `opaque_drop`/`describe`/`reset` dispatch to the
-worker (reset cancels/drops tasks and recreates the Store/instance); the
+worker (reset cancels/drops tasks and recreates the Store/instance; a
+component Store poisoned by a trapped row is recreated before the next
+command or reset, so reset succeeds after a trap); the
 guest thread never blocks on WASI I/O. Un-wakeable async rows
 (`PendingUnwakeable`, or a running record with zero wake sources) are
 refused/boot-rejected: `drive` returns `Unwakeable`, and the top-level
@@ -593,7 +651,7 @@ atomics, shared memory, SIMD, or GC); wasi components stay within the
 component validator's feature set (component-model + async; GC/SIMD/
 threads/memory64 refused).
 
-## Build lane and source layout
+## Building provider artifacts with cargo
 
 Provider artifacts are committed build outputs under the package:
 
@@ -618,8 +676,8 @@ Conventions:
   fixtures; never `<package-dir>/host/`). `examples/06-github-viewer-cli/
   rgh_host` uses `rgh_host/provider/`.
 - Workspace members (root `Cargo.toml`): `crates/*`, `pkgs/*/host`,
-  `examples/*/*/provider` / fixture provider dirs added by the final
-  integration step; fixture provider crates live under
+  `examples/*/*/provider` / fixture provider dirs; fixture provider
+  crates live under
   `crates/rut-testkit/tests/data/provider-fixtures/<pkg>/provider/` with
   a shared helper crate `crates/rut-fixture-behavior`.
 - `web-wasm` core modules use MODULE flags (own exported `memory`, max
@@ -630,48 +688,131 @@ Conventions:
   --target wasm32-wasip3` with deterministic remap/strip flags; no core
   `--no-entry`/`--export-memory`/`target-cpu=mvp` core flags). Native
   providers ignore memory flags.
+- Provider crates build against the committed `Cargo.lock` — every
+  command passes `--locked`. A provider crate without a committed lock
+  must run `cargo generate-lockfile` once and commit the generated
+  `Cargo.lock` before building.
 
-The command is:
+The `rut` CLI never builds or checks provider artifacts: there is no
+artifact-build/check subcommand. Authors build the committed files with
+plain cargo, using the pinned stable `1.100.0` toolchain and the exact
+flags in `scripts/wasm-flags.env` (the WASI 0.3 component recipe uses
+`RUT_PROVIDER_WASIP3_RUSTFLAGS` — deterministic strip plus
+`--remap-path-prefix`; the `web-wasm` core module uses
+`RUT_PROVIDER_RUSTFLAGS` — the MODULE flags: own exported `memory`,
+32768-page max, `--no-entry`, portable feature allowlist, strip, remap):
 
 ```sh
-rut provider build [--check] [--workspace] [--root <dir>] [<package-dir>...]
+# from the repository root
+export RUT_ROOT="$PWD"
+source scripts/wasm-flags.env
+
+# wasi — WASI 0.3 component (target wasm32-wasip3), output under
+# host/wasi/wasm32-wasip3/<pkg>.wasi.wasm
+RUSTFLAGS="$RUT_PROVIDER_WASIP3_RUSTFLAGS" \
+  cargo +1.100.0 build --release --locked --target wasm32-wasip3 \
+    --manifest-path pkgs/ink/host/Cargo.toml
+cp target/wasm32-wasip3/release/rut_ink.wasm \
+  pkgs/ink/rut/host/wasi/wasm32-wasip3/ink.wasi.wasm
+
+# web-wasm — core module (target wasm32-unknown-unknown), output under
+# host/web-wasm/<pkg>.web.wasm
+RUSTFLAGS="$RUT_PROVIDER_RUSTFLAGS" \
+  cargo +1.100.0 build --release --locked --target wasm32-unknown-unknown \
+    --manifest-path pkgs/ink/host/Cargo.toml
+cp target/wasm32-unknown-unknown/release/rut_ink.wasm \
+  pkgs/ink/rut/host/web-wasm/ink.web.wasm
+
+# native — host-triple cdylib, output under host/native/<triple>/…
+HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+RUSTFLAGS="" \
+  cargo +1.100.0 build --release --locked --target "$HOST_TRIPLE" \
+    --manifest-path examples/06-github-viewer-cli/rgh_host/provider/Cargo.toml
+cp "target/$HOST_TRIPLE/release/librut_rgh_host_provider.so" \
+  "examples/06-github-viewer-cli/rgh_host/host/native/$HOST_TRIPLE/librgh_host_provider.so"
 ```
 
-It reads manifest rows, cargo-builds the source crate for each declared
-target (`wasm32-wasip3` component for `wasi`, `wasm32-unknown-unknown`
-core module for `web-wasm`, host triple cdylib for `native`), copies the
-artifacts to their declared channel paths, and validates them through
-`rut-wasmcheck`: `wasi` components through the component validator with
-the manifest's declared imports, `web-wasm` through the core-module
-validator (browser imports only), native artifacts unchanged. `rust` rows
-are skipped (a rust-only manifest is a clean no-op; mixed `rust` +
-`web-wasm` builds/checks only `web-wasm`; a rust lock entry refuses
-loudly). `--workspace` discovers package dirs carrying `host.providers`
-under `--root` (pruning `target/`, `.git`, `node_modules`, `.rut`,
-scratch/temp dirs, hidden dirs; never following symlinks; no production
-`pkgs/` literal in the scanner).
+The `.so` suffix is the Linux cdylib spelling (`.dylib` on macOS, `.dll`
+on Windows); the manifest row's `artifact` names the exact committed path.
+The fixture lane's direct-cargo check is
+`scripts/build-fixture-providers.sh --check` (it rebuilds and byte-compares
+the fixture artifacts and never calls `rut`).
 
-`--check` rebuilds and byte-compares wasm/component artifacts against the
-committed bytes, and validates native artifacts against the root
-`provider.lock.json`:
+The manifest `host.providers` rows have these exact shapes:
+
+- `wasi`: `{ "kind": "wasi", "target": "wasm32-wasip3", "artifact": "host/wasi/wasm32-wasip3/<pkg>.wasi.wasm", "abi": 1, "imports": [...] }`
+  — `imports` is optional and accepts catalog v2 WASI package groups only
+  (`wasi:cli`/`clocks`/`random`/`filesystem`/`sockets`/`http`), each of
+  which the component's actual WIT imports must fall under.
+- `web-wasm`: `{ "kind": "web-wasm", "target": "wasm32-unknown-unknown", "artifact": "host/web-wasm/<pkg>.web.wasm", "abi": 1, "imports": [...] }`
+  — `imports` is optional and accepts browser groups only
+  (`browser:console`/`browser:fetch`).
+- `native`: `{ "kind": "native", "target": "<rustc-host-triple>", "artifact": "host/native/<triple>/<file>", "abi": 1 }`
+  — no `imports` (native providers must not declare any).
+- `rust`: `{ "kind": "rust", "abi": 1 }` — declaration-only, no
+  `target`/`artifact`/`imports`, no file under `host/`, no
+  `provider.lock.json` entry, and nothing to build or check.
+
+`abi` is always `1`; every artifact is a regular package-relative file at
+its exact channel path, and no `entry`/priority/glue field exists.
+
+### The artifact ledger (`provider.lock.json`)
+
+The committed root `provider.lock.json` records the artifacts the pinned
+recipes produced:
 
 ```json
-{ "version": 1,
+{
+  "version": 1,
   "artifacts": [
-    { "package": "http", "spec_hash": 0, "kind": "wasi",
+    { "package": "http", "spec_hash": "acc832bd014d9951", "kind": "wasi",
       "target": "wasm32-wasip3",
       "artifact_path": "host/wasi/wasm32-wasip3/http.wasi.wasm",
-      "sha256": "<64 hex>", "recipe": "<pinned component recipe>" }
-  ] }
+      "sha256": "<64 lowercase hex>",
+      "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=..." }
+  ]
+}
 ```
 
+Each artifact row carries `package`, `spec_hash` (the 16-hex package
+`Spec` hash), `kind`, `target`, `artifact_path` (the package-relative
+channel path), `sha256` (the 64-lowercase-hex digest of the committed
+artifact bytes), and `recipe` (the pinned recipe string: toolchain,
+target, recipe revision, and flags — `rut-provider-build-v2` for
+`wasm32-wasip3` components with `RUT_PROVIDER_WASIP3_RUSTFLAGS`,
+`rut-provider-build-v1` for native host-triple cdylibs with
+`cargo-build --release --locked;panic=unwind`). The ledger has no `rust`
+entries. It is maintained by the documented cargo recipe — rebuild and
+copy the artifact, update its ledger row (`sha256`/`spec_hash`/`recipe`),
+and commit both; no `rut` CLI rewrites or validates the ledger. The
+release workflow asserts the committed artifacts and ledger unchanged
+with `git diff --exit-code -- "$pkg/host" provider.lock.json`.
+
+### Authoritative runtime, load, and pack validation
+
+Validation belongs to the runtime/load/pack paths and is authoritative:
+
+- manifest `host.providers` grammar (kind, exact target, channel path,
+  `abi: 1`, catalog v2 imports) is checked when a manifest is parsed and
+  packed;
+- `rut pack` refuses a missing declared artifact, an undeclared file
+  under a channel dir, a non-regular file, or a symlink traversal;
+- boot runs `rut-wasmcheck`: `wasi` components through the component
+  provider validator (features, exact `rut:provider/api` exports, only
+  declared and granted WASI imports) against the manifest rows;
+  `web-wasm` core modules through the core-module validator; and
+- the host boot join matches descriptor rows to compiled demands
+  one-for-one for the exact package `Spec`, reporting every missing and
+  extra row with locator/hash (`rut-host`).
+
 The pinned builder container digest lives in `scripts/provider-builder.env`.
-Local `--check` validates digest/recipe/ABI/flags without claiming byte
-reproducibility outside the container; the release workflow builds `rut`
-first, then runs `provider build --check` and a named pinned-container
-native verification step before publishing. The baseline committed
-native target is `x86_64-unknown-linux-gnu`; other host triples require a
-documented local `rut provider build <pkg>` for that triple.
+The release workflow builds `rut` first, rebuilds the package's declared
+external provider artifacts with the direct cargo commands above, copies
+them to their channel paths, verifies native artifacts in the pinned
+container, and asserts `git diff --exit-code -- "$pkg/host"
+provider.lock.json` before publishing. Other host triples use the same
+plain-cargo native recipe with that triple installed; the baseline
+committed native target is `x86_64-unknown-linux-gnu`.
 
 ## Pack, identity, and the source zip
 

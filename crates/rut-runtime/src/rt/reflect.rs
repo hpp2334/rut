@@ -1,36 +1,24 @@
 //! `builtin::reflect` runtime rows over static type descriptors and runtime
 //! cells.
 
-use alloc::string::String;
-use alloc::vec::Vec;
-
-use rut_abi::packet::{PacketHeader, RutPacketStatus};
+use rut_abi::packet::{
+    PacketHeader, RutPacketStatus, PACKET_HEADER_BYTES, PACKET_RESERVED_DISPATCH_ALIASES,
+    PACKET_STRUCT_ALIAS_SENTINEL,
+};
 use rut_abi::shape::{TY_I32, TY_NIL, TY_U32};
 use rut_abi::static_data::*;
 
 use super::cells::{self, CellBody, CellKind};
-use super::heap;
+use super::heap::{self, AllocKind};
 use super::hostfut::{self, PacketDecode};
 use super::state::state;
+use super::support::{RString, RVec};
 use super::sys;
 
 fn seal_bits(bits: u64, ty: u32, retain_payload: bool) -> i32 {
     if retain_payload && ty != 0 && cells::type_is_ref(ty) && bits != 0 {
         cells::retain(bits as u32 as i32);
     }
-    cells::new_cell(
-        0,
-        CellKind::Opaque,
-        CellBody::Opaque {
-            inner_bits: bits,
-            inner_ty: ty,
-            provider_handle: 0,
-        },
-    )
-}
-
-fn seal_take(bits: u64, ty: u32) -> i32 {
-    // payload ownership is transferred to the box (no extra retain)
     cells::new_cell(
         0,
         CellKind::Opaque,
@@ -248,7 +236,7 @@ pub fn value_enum_member(handle: i32) -> i32 {
         return 0;
     }
     match cells::desc_member_name(ty, m as u32) {
-        Some(name) => cells::str_cell(cells::copy_bytes_charged(name)),
+        Some(name) => cells::str_cell(cells::copy_bytes_charged(name, state().alloc)),
         None => 0,
     }
 }
@@ -297,29 +285,28 @@ pub fn value_entries(handle: i32) -> i32 {
     let Some(ptr) = cells::cell_ptr(map) else {
         return 0;
     };
-    let (entries, key_ty, val_ty) = match unsafe { &(*ptr).body } {
-        CellBody::Map {
-            entries,
-            key_ty,
-            val_ty,
-        } => (cells::clone_items_charged(entries), *key_ty, *val_ty),
+    let map_ref = match unsafe { &(*ptr).body } {
+        CellBody::Map { map } => map,
         _ => return 0,
     };
+    let key_ty = map_ref.key_ty();
+    let val_ty = map_ref.val_ty();
     let Some((value_ty, pair_ty, arr_ty)) = find_value_pair_array_ty() else {
         return 0;
     };
-    let mut pair_handles: Vec<u64> = Vec::with_capacity(entries.len());
-    for e in entries {
+    let alloc = state().alloc;
+    let mut pair_handles: RVec<u64> = RVec::with_capacity_in(map_ref.len(), alloc);
+    for e in map_ref.iter() {
         sys::fuel_check(1);
         let key_slot: (u64, u32) = match cells::type_kind(key_ty) {
             Some(TypeKind::Str) => {
                 let b = cells::str_bytes(e.key as u32 as i32).unwrap_or(&[]);
-                let h = cells::str_cell(cells::copy_bytes_charged(b));
+                let h = cells::str_cell(cells::copy_bytes_charged(b, alloc));
                 (h as u32 as u64, key_ty)
             }
             Some(TypeKind::Bytes) => {
                 let b = cells::bytes_data(e.key as u32 as i32).unwrap_or(&[]);
-                let h = cells::bytes_cell(cells::copy_bytes_charged(b));
+                let h = cells::bytes_cell(cells::copy_bytes_charged(b, alloc));
                 (h as u32 as u64, key_ty)
             }
             _ => (e.key, key_ty),
@@ -329,27 +316,30 @@ pub fn value_entries(handle: i32) -> i32 {
         } else {
             (e.val, val_ty)
         };
-        let kbox = seal_take(key_slot.0, key_slot.1);
-        let vbox = seal_take(val_bits, vty);
+        let kbox = seal_bits(key_slot.0, key_slot.1, false);
+        let vbox = seal_bits(val_bits, vty, true);
+        let mut ka_fields = RVec::with_capacity_in(1, alloc);
+        ka_fields.push(kbox as u32 as u64);
         let ka = cells::new_cell(
             value_ty,
             CellKind::Record,
-            CellBody::Record {
-                fields: alloc::vec![kbox as u32 as u64],
-            },
+            CellBody::Record { fields: ka_fields },
         );
+        let mut vb_fields = RVec::with_capacity_in(1, alloc);
+        vb_fields.push(vbox as u32 as u64);
         let vb = cells::new_cell(
             value_ty,
             CellKind::Record,
-            CellBody::Record {
-                fields: alloc::vec![vbox as u32 as u64],
-            },
+            CellBody::Record { fields: vb_fields },
         );
+        let mut pair_fields = RVec::with_capacity_in(2, alloc);
+        pair_fields.push(ka as u32 as u64);
+        pair_fields.push(vb as u32 as u64);
         let pair = cells::new_cell(
             pair_ty,
             CellKind::Record,
             CellBody::Record {
-                fields: alloc::vec![ka as u32 as u64, vb as u32 as u64],
+                fields: pair_fields,
             },
         );
         pair_handles.push(pair as u32 as u64);
@@ -362,7 +352,7 @@ pub fn value_entries(handle: i32) -> i32 {
             elem_ty: pair_ty,
         },
     );
-    seal_take(arr as u32 as u64, arr_ty)
+    seal_bits(arr as u32 as u64, arr_ty, false)
 }
 
 fn find_value_pair_array_ty() -> Option<(u32, u32, u32)> {
@@ -447,14 +437,15 @@ pub fn value_get(handle: i32, want: u32) -> i32 {
     seal_bits(bits, want, true)
 }
 
-fn value_array_views(handle: i32) -> Option<Vec<(u64, u32)>> {
+fn value_array_views(handle: i32) -> Option<RVec<(u64, u32)>> {
     let (bits, ty) = unbox(handle)?;
     if !matches!(cells::type_kind(ty), Some(TypeKind::Array)) {
         return None;
     }
     let arr = bits as u32 as i32;
     let items = cells::iter_array_elems(arr)?;
-    let mut out = Vec::with_capacity(items.len());
+    let alloc = state().alloc;
+    let mut out = RVec::with_capacity_in(items.len(), alloc);
     for it in items {
         sys::fuel_check(1);
         let rec = it as u32 as i32;
@@ -475,7 +466,7 @@ pub fn reflect_build(t: u32, fields_opaque: i32) -> i32 {
     if views.len() != count {
         return 0;
     }
-    let mut slots = Vec::with_capacity(count);
+    let mut slots = RVec::with_capacity_in(count, state().alloc);
     for (i, (bits, ty)) in views.into_iter().enumerate() {
         sys::fuel_check(1);
         let Some(f) = cells::desc_field(t, i as u32) else {
@@ -495,7 +486,7 @@ pub fn reflect_build(t: u32, fields_opaque: i32) -> i32 {
         slots.push(own);
     }
     let record = cells::new_cell(t, CellKind::Record, CellBody::Record { fields: slots });
-    seal_take(record as u32 as u64, t)
+    seal_bits(record as u32 as u64, t, false)
 }
 
 fn release_slots(slots: &[u64], ty: u32) {
@@ -516,7 +507,7 @@ pub fn reflect_array(t: u32, elems_opaque: i32) -> i32 {
     let Some(views) = value_array_views(elems_opaque) else {
         return 0;
     };
-    let mut slots = Vec::with_capacity(views.len());
+    let mut slots = RVec::with_capacity_in(views.len(), state().alloc);
     for (bits, ty) in views {
         sys::fuel_check(1);
         if ty != elem {
@@ -543,7 +534,7 @@ pub fn reflect_array(t: u32, elems_opaque: i32) -> i32 {
             elem_ty: elem,
         },
     );
-    seal_take(arr as u32 as u64, t)
+    seal_bits(arr as u32 as u64, t, false)
 }
 
 pub fn reflect_map(t: u32, pairs_opaque: i32) -> i32 {
@@ -562,13 +553,12 @@ pub fn reflect_map(t: u32, pairs_opaque: i32) -> i32 {
         Some(v) => v,
         None => return 0,
     };
+    let map_alloc = state().alloc;
     let map = cells::new_cell(
         t,
         CellKind::Map,
         CellBody::Map {
-            entries: Vec::new(),
-            key_ty,
-            val_ty,
+            map: super::map::RMap::with_capacity_in(items.len(), map_alloc, key_ty, val_ty),
         },
     );
     for item in items {
@@ -636,7 +626,7 @@ pub fn reflect_map(t: u32, pairs_opaque: i32) -> i32 {
         // takes ownership of kown/vown and releases displaced values.
         let _ = cells::value_map_put(map, kown, vown);
     }
-    seal_take(map as u32 as u64, t)
+    seal_bits(map as u32 as u64, t, false)
 }
 
 pub fn reflect_enum_member(t: u32, i: i32) -> i32 {
@@ -647,7 +637,7 @@ pub fn reflect_enum_member(t: u32, i: i32) -> i32 {
         return 0;
     }
     let e = cells::new_cell(t, CellKind::Enum, CellBody::Enum { member: i as u32 });
-    seal_take(e as u32 as u64, t)
+    seal_bits(e as u32 as u64, t, false)
 }
 
 pub fn reflect_opt(t: u32, has: i32, inner: i32) -> i32 {
@@ -678,7 +668,7 @@ pub fn reflect_opt(t: u32, has: i32, inner: i32) -> i32 {
             inner_ty: elem,
         },
     );
-    seal_take(opt as u32 as u64, t)
+    seal_bits(opt as u32 as u64, t, false)
 }
 
 pub fn reflect_type_kind(t: u32) -> i32 {
@@ -690,7 +680,7 @@ pub fn reflect_type_kind(t: u32) -> i32 {
 
 pub fn reflect_type_name(t: u32) -> i32 {
     let s = cells::type_name(t);
-    cells::str_from_text(&s)
+    cells::str_from_text(s.as_str())
 }
 
 pub fn reflect_type_field_count(t: u32) -> i32 {
@@ -713,14 +703,16 @@ pub fn reflect_type_field_name(t: u32, i: i32) -> i32 {
     if i < 0 || !matches!(cells::type_kind(t), Some(TypeKind::Struct)) {
         return cells::str_from_text("");
     }
-    let name = cells::desc_field(t, i as u32)
-        .map(|f| {
+    let alloc = state().alloc;
+    let name = match cells::desc_field(t, i as u32) {
+        Some(f) => {
             let st = state();
             let b = st.view.name_bytes(f.name_off, f.name_len);
-            String::from_utf8_lossy(b).into_owned()
-        })
-        .unwrap_or_default();
-    cells::str_from_text(&name)
+            RString::from_utf8_lossy_in(b, alloc)
+        }
+        None => RString::new_in(alloc),
+    };
+    cells::str_from_text(name.as_str())
 }
 
 pub fn reflect_type_field_type(t: u32, i: i32) -> i32 {
@@ -760,10 +752,12 @@ pub fn reflect_type_member_name(t: u32, i: i32) -> i32 {
     if i < 0 || !matches!(cells::type_kind(t), Some(TypeKind::Enum)) {
         return cells::str_from_text("");
     }
-    let name = cells::desc_member_name(t, i as u32)
-        .map(|b| String::from_utf8_lossy(b).into_owned())
-        .unwrap_or_default();
-    cells::str_from_text(&name)
+    let alloc = state().alloc;
+    let name = match cells::desc_member_name(t, i as u32) {
+        Some(b) => RString::from_utf8_lossy_in(b, alloc),
+        None => RString::new_in(alloc),
+    };
+    cells::str_from_text(name.as_str())
 }
 
 pub fn reflect_type_elem(t: u32) -> i32 {
@@ -788,8 +782,48 @@ pub fn reflect_type_val_type(t: u32) -> i32 {
     seal_bits(cells::desc_val_ty(t) as u64, TY_U32.0, false)
 }
 
-fn encode_arg(desc: u32, bits: u64, refs: &mut Vec<u32>, out: &mut Vec<u8>) -> Option<()> {
-    let kind = cells::type_kind(desc)?;
+fn release_packet_refs(refs: &[u32]) {
+    for &r in refs {
+        sys::fuel_check(1);
+        if r != 0 {
+            sys::opaque_drop_hook(r as i32);
+        }
+    }
+}
+
+/// Resolve an opaque value to its provider handle and retain that handle
+/// into the packet refs pin. A zero handle encodes as the null ref slot;
+/// an erasure box or non-opaque cell is refused.
+fn encode_opaque_ref(bits: u64) -> Result<u32, ()> {
+    let handle = bits as u32 as i32;
+    if handle == 0 {
+        return Ok(0);
+    }
+    let ptr = cells::cell_ptr(handle).ok_or(())?;
+    match unsafe { &(*ptr).body } {
+        CellBody::Opaque {
+            provider_handle,
+            inner_ty,
+            ..
+        } => {
+            if *provider_handle != 0 {
+                let prov = *provider_handle;
+                if sys::opaque_retain_hook(prov as i32) < 0 {
+                    return Err(());
+                }
+                Ok(prov)
+            } else if *inner_ty != 0 {
+                Err(())
+            } else {
+                Ok(0)
+            }
+        }
+        _ => Err(()),
+    }
+}
+
+fn encode_arg(desc: u32, bits: u64, refs: &mut RVec<u32>, out: &mut RVec<u8>) -> Result<(), ()> {
+    let kind = cells::type_kind(desc).ok_or(())?;
     match kind {
         TypeKind::Nil => {}
         TypeKind::Bool => out.push(if bits != 0 { 1 } else { 0 }),
@@ -800,43 +834,30 @@ fn encode_arg(desc: u32, bits: u64, refs: &mut Vec<u32>, out: &mut Vec<u8>) -> O
         }
         TypeKind::I64 | TypeKind::U64 | TypeKind::F64 => out.extend_from_slice(&bits.to_le_bytes()),
         TypeKind::Str => {
-            let b = cells::str_bytes(bits as u32 as i32)?;
+            let b = cells::str_bytes(bits as u32 as i32).ok_or(())?;
             out.extend_from_slice(&(b.len() as u32).to_le_bytes());
             cells::extend_bytes_charged(out, b);
         }
         TypeKind::Bytes => {
-            let b = cells::bytes_data(bits as u32 as i32)?;
+            let b = cells::bytes_data(bits as u32 as i32).ok_or(())?;
             out.extend_from_slice(&(b.len() as u32).to_le_bytes());
             cells::extend_bytes_charged(out, b);
         }
         TypeKind::Opaque => {
-            let handle = bits as u32 as i32;
-            let h = if handle > 0 && cells::kind_of(handle) == Some(CellKind::Opaque) {
-                match cells::cell_ptr(handle).and_then(|p| match unsafe { &(*p).body } {
-                    CellBody::Opaque {
-                        provider_handle, ..
-                    } => Some(*provider_handle),
-                    _ => None,
-                }) {
-                    Some(provider) if provider != 0 => provider,
-                    _ => bits as u32,
-                }
-            } else {
-                bits as u32
-            };
+            let h = encode_opaque_ref(bits)?;
             refs.push(h);
         }
         TypeKind::Optional => {
             if bits == 0 {
                 out.push(0);
             } else {
-                let ptr = cells::cell_ptr(bits as u32 as i32)?;
+                let ptr = cells::cell_ptr(bits as u32 as i32).ok_or(())?;
                 let (inner_bits, inner_ty) = match unsafe { &(*ptr).body } {
                     CellBody::Opt {
                         inner_bits,
                         inner_ty,
                     } => (*inner_bits, *inner_ty),
-                    _ => return None,
+                    _ => return Err(()),
                 };
                 let elem = if inner_ty != 0 {
                     inner_ty
@@ -848,59 +869,342 @@ fn encode_arg(desc: u32, bits: u64, refs: &mut Vec<u32>, out: &mut Vec<u8>) -> O
             }
         }
         TypeKind::Struct => {
-            let ptr = cells::cell_ptr(bits as u32 as i32)?;
+            let ptr = cells::cell_ptr(bits as u32 as i32).ok_or(())?;
             let fields = match unsafe { &(*ptr).body } {
-                CellBody::Record { fields } => cells::clone_items_charged(fields),
-                _ => return None,
+                CellBody::Record { fields } => cells::clone_items_charged(fields, state().alloc),
+                _ => return Err(()),
             };
             let count = cells::desc_field_count(desc);
             if fields.len() != count as usize {
-                return None;
+                return Err(());
             }
             out.extend_from_slice(&count.to_le_bytes());
             for (i, v) in fields.iter().enumerate() {
                 sys::fuel_check(1);
-                let f = cells::desc_field(desc, i as u32)?;
+                let f = cells::desc_field(desc, i as u32).ok_or(())?;
                 encode_arg(f.ty, *v, refs, out)?;
             }
         }
         TypeKind::Array => {
-            let items = cells::iter_array_elems(bits as u32 as i32)?;
+            let items = cells::iter_array_elems(bits as u32 as i32).ok_or(())?;
             let elem = cells::desc_elem_ty(desc);
-            out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+            let count = u32::try_from(items.len()).map_err(|_| ())?;
+            out.extend_from_slice(&count.to_le_bytes());
             for v in items {
                 sys::fuel_check(1);
                 encode_arg(elem, v, refs, out)?;
             }
         }
-        _ => return None,
+        TypeKind::Enum => {
+            let member = cells::value_enum_member(bits as u32 as i32);
+            if member < 0 || member as u32 >= cells::desc_member_count(desc) {
+                return Err(());
+            }
+            out.extend_from_slice(&(member as u32).to_le_bytes());
+        }
+        TypeKind::Map => {
+            let ptr = cells::cell_ptr(bits as u32 as i32).ok_or(())?;
+            let map = match unsafe { &(*ptr).body } {
+                CellBody::Map { map } => map,
+                _ => return Err(()),
+            };
+            let key_ty = cells::desc_key_ty(desc);
+            let val_ty = cells::desc_val_ty(desc);
+            if map.key_ty() != key_ty || map.val_ty() != val_ty {
+                return Err(());
+            }
+            let count = u32::try_from(map.len()).map_err(|_| ())?;
+            out.extend_from_slice(&count.to_le_bytes());
+            for e in map.iter() {
+                sys::fuel_check(1);
+                encode_arg(key_ty, e.key, refs, out)?;
+                encode_arg(val_ty, e.val, refs, out)?;
+            }
+        }
+        TypeKind::Interface | TypeKind::Fn | TypeKind::Future => return Err(()),
     }
-    Some(())
+    Ok(())
+}
+
+/// Top-level dispatch argument encoding: a `Struct` argument is sent as an
+/// alias marker (its original cell handle) so mutations in the interface
+/// body reach the caller's cell. Nested structs inside fields stay inline.
+fn encode_dispatch_arg(
+    desc: u32,
+    bits: u64,
+    refs: &mut RVec<u32>,
+    out: &mut RVec<u8>,
+) -> Result<bool, ()> {
+    if matches!(cells::type_kind(desc), Some(TypeKind::Struct)) {
+        let handle = bits as u32 as i32;
+        let ptr = cells::cell_ptr(handle).ok_or(())?;
+        let cell = unsafe { &*ptr };
+        if cell.hdr.ty != desc || !matches!(cell.body, CellBody::Record { .. }) {
+            return Err(());
+        }
+        out.extend_from_slice(&PACKET_STRUCT_ALIAS_SENTINEL.to_le_bytes());
+        out.extend_from_slice(&(handle as u32).to_le_bytes());
+        Ok(true)
+    } else {
+        encode_arg(desc, bits, refs, out)?;
+        Ok(false)
+    }
 }
 
 /// Stage the boxed `[Value]` arguments into one normalized packet
 /// (`PacketHeader` status OK + opaque_refs + shape payload encoded with the
 /// same value grammar as host-row packets).
-fn dispatch_args_packet(args: i32) -> Option<Vec<u8>> {
+fn dispatch_args_packet(args: i32) -> Option<RVec<u8>> {
     let views = value_array_views(args)?;
-    let mut refs = Vec::new();
-    let mut payload = Vec::new();
+    let alloc = state().alloc;
+    let mut refs = RVec::new_in(alloc);
+    let mut payload = RVec::new_in(alloc);
+    let mut has_alias = false;
     for (bits, ty) in views {
         sys::fuel_check(1);
-        encode_arg(ty, bits, &mut refs, &mut payload)?;
+        match encode_dispatch_arg(ty, bits, &mut refs, &mut payload) {
+            Ok(true) => has_alias = true,
+            Ok(false) => {}
+            Err(()) => {
+                release_packet_refs(refs.as_slice());
+                return None;
+            }
+        }
     }
-    let payload_len = u32::try_from(payload.len()).ok()?;
-    let ref_count = u32::try_from(refs.len()).ok()?;
-    let hdr = PacketHeader::new(RutPacketStatus::Ok, payload_len, ref_count);
-    let mut packet = alloc::vec![0u8; 24 + refs.len() * 4 + payload.len()];
-    hdr.encode(&mut packet)?;
+    let payload_len = match u32::try_from(payload.len()) {
+        Ok(v) => v,
+        Err(_) => {
+            release_packet_refs(refs.as_slice());
+            return None;
+        }
+    };
+    let ref_count = match u32::try_from(refs.len()) {
+        Ok(v) => v,
+        Err(_) => {
+            release_packet_refs(refs.as_slice());
+            return None;
+        }
+    };
+    let mut hdr = PacketHeader::new(RutPacketStatus::Ok, payload_len, ref_count);
+    if has_alias {
+        hdr.reserved = PACKET_RESERVED_DISPATCH_ALIASES;
+    }
+    let total = match PACKET_HEADER_BYTES
+        .checked_add(refs.len().checked_mul(4)?)
+        .and_then(|n| n.checked_add(payload.len()))
+    {
+        Some(total) => total,
+        None => {
+            release_packet_refs(refs.as_slice());
+            return None;
+        }
+    };
+    let mut packet = RVec::with_capacity_in(total, alloc);
+    packet.resize(total, 0u8);
+    if hdr.encode(packet.as_mut_slice()).is_none() {
+        release_packet_refs(refs.as_slice());
+        return None;
+    }
     for (i, r) in refs.iter().enumerate() {
         sys::fuel_check(1);
-        packet[24 + i * 4..24 + i * 4 + 4].copy_from_slice(&r.to_le_bytes());
+        let at = PACKET_HEADER_BYTES + i * 4;
+        packet[at..at + 4].copy_from_slice(&r.to_le_bytes());
     }
-    let base = 24 + refs.len() * 4;
+    let base = PACKET_HEADER_BYTES + refs.len() * 4;
     cells::copy_slice_charged(&mut packet[base..], &payload);
     Some(packet)
+}
+
+// ---- runtime packet codec exports: encoder + packet length ----
+
+const PACKET_ENCODER_MAGIC: u32 = 0x454e_4350; // "ENCP"
+
+#[repr(C)]
+struct PacketEncoder {
+    magic: u32,
+    refs: RVec<u32>,
+    payload: RVec<u8>,
+}
+
+fn encoder_ptr(handle: i32) -> Option<*mut PacketEncoder> {
+    if handle <= 0 {
+        return None;
+    }
+    let addr = handle as usize;
+    if !addr.is_multiple_of(core::mem::align_of::<PacketEncoder>()) {
+        return None;
+    }
+    sys::guest_slice(handle as u32, core::mem::size_of::<PacketEncoder>() as u32)?;
+    let ptr = handle as *mut PacketEncoder;
+    if unsafe { (*ptr).magic } != PACKET_ENCODER_MAGIC {
+        return None;
+    }
+    Some(ptr)
+}
+
+fn encoder_mut(handle: i32) -> Option<&'static mut PacketEncoder> {
+    let ptr = encoder_ptr(handle)?;
+    Some(unsafe { &mut *ptr })
+}
+
+pub fn packet_new() -> i32 {
+    let alloc = state().alloc;
+    let size = core::mem::size_of::<PacketEncoder>() as u32;
+    let handle = heap::alloc_raw(size, AllocKind::Temp);
+    if handle <= 0 {
+        heap::oom();
+    }
+    let enc = PacketEncoder {
+        magic: PACKET_ENCODER_MAGIC,
+        refs: RVec::new_in(alloc),
+        payload: RVec::new_in(alloc),
+    };
+    unsafe {
+        core::ptr::write(handle as *mut PacketEncoder, enc);
+    }
+    handle
+}
+
+pub fn packet_push(handle: i32, desc: i32, bits: i64) {
+    let Some(enc) = encoder_mut(handle) else {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet push: invalid encoder handle",
+        );
+        return;
+    };
+    sys::fuel_check(1);
+    let alloc = state().alloc;
+    let mut refs: RVec<u32> = RVec::new_in(alloc);
+    let mut payload: RVec<u8> = RVec::new_in(alloc);
+    if encode_arg(desc as u32, bits as u64, &mut refs, &mut payload).is_err() {
+        release_packet_refs(refs.as_slice());
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet push: unsupported or invalid value",
+        );
+        return;
+    }
+    for r in refs.iter() {
+        enc.refs.push(*r);
+    }
+    cells::extend_bytes_charged(&mut enc.payload, payload.as_slice());
+}
+
+pub fn packet_finish(handle: i32) -> i32 {
+    let Some(ptr) = encoder_ptr(handle) else {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet finish: invalid encoder handle",
+        );
+        return 0;
+    };
+    let enc = unsafe { core::ptr::read(ptr) };
+    let _ = heap::temp_free(handle);
+    let payload_len = match u32::try_from(enc.payload.len()) {
+        Ok(v) => v,
+        Err(_) => {
+            release_packet_refs(enc.refs.as_slice());
+            drop(enc);
+            cells::raise_fault(
+                rut_abi::packet::TrapKind::InvalidPacket,
+                "reflect packet finish: payload too large",
+            );
+            return 0;
+        }
+    };
+    let ref_count = match u32::try_from(enc.refs.len()) {
+        Ok(v) => v,
+        Err(_) => {
+            release_packet_refs(enc.refs.as_slice());
+            drop(enc);
+            cells::raise_fault(
+                rut_abi::packet::TrapKind::InvalidPacket,
+                "reflect packet finish: too many refs",
+            );
+            return 0;
+        }
+    };
+    let total = match PACKET_HEADER_BYTES
+        .checked_add(enc.refs.len().saturating_mul(4))
+        .and_then(|n| n.checked_add(enc.payload.len()))
+    {
+        Some(total) if total <= u32::MAX as usize && total <= i32::MAX as usize => total,
+        _ => {
+            release_packet_refs(enc.refs.as_slice());
+            drop(enc);
+            cells::raise_fault(
+                rut_abi::packet::TrapKind::InvalidPacket,
+                "reflect packet finish: packet too large",
+            );
+            return 0;
+        }
+    };
+    let hdr = PacketHeader::new(RutPacketStatus::Ok, payload_len, ref_count);
+    let mut hdr_bytes = [0u8; PACKET_HEADER_BYTES];
+    if hdr.encode(&mut hdr_bytes).is_none() {
+        release_packet_refs(enc.refs.as_slice());
+        drop(enc);
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet finish: header encode failed",
+        );
+        return 0;
+    }
+    let out = heap::alloc_raw(total as u32, AllocKind::Packet);
+    if out <= 0 {
+        heap::oom();
+    }
+    sys::write_bytes(out as u32, &hdr_bytes);
+    let refs_base = out as u32 + PACKET_HEADER_BYTES as u32;
+    for (i, r) in enc.refs.iter().enumerate() {
+        sys::write_u32(refs_base + (i as u32) * 4, *r);
+    }
+    let payload_base = refs_base + (enc.refs.len() as u32) * 4;
+    if !enc.payload.is_empty() {
+        sys::write_bytes(payload_base, enc.payload.as_slice());
+    }
+    drop(enc);
+    out
+}
+
+pub fn packet_len(ptr: i32) -> i32 {
+    if ptr <= 0 {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet len: invalid pointer",
+        );
+        return 0;
+    }
+    let Some(hdr_bytes) = sys::guest_slice(ptr as u32, PACKET_HEADER_BYTES as u32) else {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet len: invalid header bounds",
+        );
+        return 0;
+    };
+    let Some(hdr) = PacketHeader::decode(hdr_bytes) else {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet len: malformed header",
+        );
+        return 0;
+    };
+    let Some(total) = hdr.total_len() else {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet len: length overflow",
+        );
+        return 0;
+    };
+    if total > i32::MAX as usize || sys::guest_slice(ptr as u32, total as u32).is_none() {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect packet len: packet out of bounds",
+        );
+        return 0;
+    }
+    total as i32
 }
 
 pub fn reflect_dispatch(t: u32, iface: u32, m: i32, args: i32) -> i32 {
@@ -953,12 +1257,14 @@ pub fn reflect_dispatch(t: u32, iface: u32, m: i32, args: i32) -> i32 {
     }
     let ret_ty = sys::read_u32(ea + vtable_entry_offset::RET_TY as u32);
     let Some(packet) = dispatch_args_packet(args) else {
+        cells::raise_fault(
+            rut_abi::packet::TrapKind::InvalidPacket,
+            "reflect dispatch: unsupported or invalid argument packet",
+        );
         return 0;
     };
-    let Some(ptr) = heap::try_alloc(packet.len() as u32, heap::KIND_TEMP) else {
-        sys::terminal_fault_kind(rut_abi::packet::TrapKind::OutOfMemory);
-    };
-    sys::write_bytes(ptr as u32, &packet);
+    let ptr = heap::alloc_raw(packet.len() as u32, AllocKind::Temp);
+    sys::write_bytes(ptr as u32, packet.as_slice());
     let out = sys::call_iface(thunk as i32, ptr, packet.len() as i32);
     let _ = heap::temp_free(ptr);
     super::faults::escalate_if_fault();
@@ -968,7 +1274,7 @@ pub fn reflect_dispatch(t: u32, iface: u32, m: i32, args: i32) -> i32 {
     match hostfut::decode_owned_packet(out, ret_ty) {
         PacketDecode::Ok(d) => {
             let ty = if ret_ty != 0 { ret_ty } else { d.ty };
-            seal_take(d.bits, ty)
+            seal_bits(d.bits, ty, false)
         }
         PacketDecode::Failed(trap) => {
             super::faults::fault_raise(trap);
@@ -989,7 +1295,6 @@ pub fn reflect_dispatch(t: u32, iface: u32, m: i32, args: i32) -> i32 {
             );
             0
         }
-        PacketDecode::Oom => sys::terminal_fault_kind(rut_abi::packet::TrapKind::OutOfMemory),
     }
 }
 

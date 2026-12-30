@@ -5,8 +5,8 @@
       "kind": "native",
       "package": "async_fixture",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "2cbdb591ebe1e1934642ee08719f0e4e63b959838428e45df4974c2721002b67",
-      "spec_hash": "e5fe9bac21208397",
+      "sha256": "cbfc99f75f692ddc0e5f73a0a74532022140d6a7f40600ae713fe1a424039882",
+      "spec_hash": "fca57bbe0589b341",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -14,8 +14,8 @@
       "kind": "wasi",
       "package": "async_fixture",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "0d0683d1a6f72d4bd7a43b08500d0bc030a75164d530693668803b7e1010c53c",
-      "spec_hash": "e5fe9bac21208397",
+      "sha256": "791006939dfb89782164939b2abeed563009543bca3996762cb30c1f24fe417a",
+      "spec_hash": "fca57bbe0589b341",
       "target": "wasm32-wasip3"
     },
     {
@@ -23,8 +23,8 @@
       "kind": "native",
       "package": "boxes",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "1e8bbf843c0eafb10a14b312cd84e75dc99ff94be3e61907b0b7ed6ccb262489",
-      "spec_hash": "306a8191f2828fc0",
+      "sha256": "b26abd9b3b356817c3dfb595827b6753afeb85d8e2859c5a4fdce038e26b81dd",
+      "spec_hash": "6ede21f1b14a00f8",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -32,8 +32,8 @@
       "kind": "wasi",
       "package": "boxes",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "df1fc36ccd6e6a225dd4fe3a53bea06c847355356bea453f211f21527616d30f",
-      "spec_hash": "306a8191f2828fc0",
+      "sha256": "065e7571fd8b8ac7bbd01ef8d94b99a22aff208bdc2f625754adc9a909ebe38e",
+      "spec_hash": "6ede21f1b14a00f8",
       "target": "wasm32-wasip3"
     },
     {
@@ -41,8 +41,8 @@
       "kind": "native",
       "package": "console_fixture",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "13c1d49e7626dcde266041acde74ce17ed35e5c79683ad7dd04c46c4fc47c72a",
-      "spec_hash": "af476a9138dde409",
+      "sha256": "8d7948f4c938f2286cca1703fa471f0cd260e877f52524e5e9b639ebfaa63cb8",
+      "spec_hash": "55e15349e81d48dd",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -50,8 +50,8 @@
       "kind": "wasi",
       "package": "console_fixture",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "e7e9e054207bde994bd24a627528051bdaaa5e13628d1b7537e03da79e7f1f06",
-      "spec_hash": "af476a9138dde409",
+      "sha256": "65a8a9f6bf4aa2091140191954e484cea3b53b0c418e37f544a45bcbc62ec632",
+      "spec_hash": "55e15349e81d48dd",
       "target": "wasm32-wasip3"
     },
     {
@@ -59,8 +59,8 @@
       "kind": "native",
       "package": "fastlane",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "2d3f9ec67eccc546b3b2f37dcc2fe8bb58441acbb531a1cfa47a879af353a17d",
-      "spec_hash": "8118d3698157437f",
+      "sha256": "0dfdd8b237cced19c6d8d86783b16c8c2ee181457707639d3bcace5329b14ab1",
+      "spec_hash": "fabc8b13b677fc32",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -68,8 +68,8 @@
       "kind": "wasi",
       "package": "fastlane",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "5ecb1f63b08541297269fc249cb4363286103171337c0ae511e186d1dede04c2",
-      "spec_hash": "8118d3698157437f",
+      "sha256": "574a55c102a705759f0e5211fe73d2d4d09c56c455f9fa34605c16967a1cfc01",
+      "spec_hash": "fabc8b13b677fc32",
       "target": "wasm32-wasip3"
     },
     {
@@ -77,8 +77,8 @@
       "kind": "native",
       "package": "fixture",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "aa0d3e1c9b13d72ff0883e71fbeff86a49175bb2ae94aad4bed37c6976204583",
-      "spec_hash": "b7770e26128c23f7",
+      "sha256": "ae9aac12682a7019b75cc3c0647dc40a7582f4f0699f5437f6bf83994e8fdd8b",
+      "spec_hash": "aef4315835fd8c41",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -86,8 +86,8 @@
       "kind": "wasi",
       "package": "fixture",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "07153c1e6079c6b20532c8c699802991f5316550e8ab77b9060da6b9de111381",
-      "spec_hash": "b7770e26128c23f7",
+      "sha256": "fd2ac99e21a2eee0f49198da29bc9dc583b8d72d73274de3c882d09bb78c1ab2",
+      "spec_hash": "aef4315835fd8c41",
       "target": "wasm32-wasip3"
     },
     {
@@ -95,8 +95,8 @@
       "kind": "wasi",
       "package": "http",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "c7e6ddae16249b50447423dc2045afd600b085aa5e1d4d2cd97a62d67a5e3b16",
-      "spec_hash": "fccc44a8b0728fe6",
+      "sha256": "d135850de843e6209c6bb632add44fe47bef33f1694d67cf9ecc7be5d5fdfa8c",
+      "spec_hash": "acc832bd014d9951",
       "target": "wasm32-wasip3"
     },
     {
@@ -104,8 +104,8 @@
       "kind": "native",
       "package": "http_fixture",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "0c12efcaaf328e6ef1bb35403576bb295ac7427753299acd53fb34a2d54a549d",
-      "spec_hash": "e272ff8e8e021c58",
+      "sha256": "3a254bee2a0de460cd1e95a0c18e9170ddd2295ea27587df353d4d2683a7fee7",
+      "spec_hash": "886cfeefa6bf5a02",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -113,8 +113,8 @@
       "kind": "wasi",
       "package": "ink",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "0caa37617f770dbb368f12a8156eb0be49744adf674b300ae2770825500647fc",
-      "spec_hash": "84ef5c493ee4dc1a",
+      "sha256": "2508638523e31f577f17b84f2b8486d38742a94d79160338896a19746854e875",
+      "spec_hash": "cacf7fd450cb3c5a",
       "target": "wasm32-wasip3"
     },
     {
@@ -122,8 +122,8 @@
       "kind": "native",
       "package": "myhost",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "1ef75fba8f5468ed34a79becb15ca7bac9be52078eb105a04e4603c125898e95",
-      "spec_hash": "cff84aa0710992b7",
+      "sha256": "3c25c368522652008f664ce4493dccb2107afc81db7cb0a8021f6e257651293f",
+      "spec_hash": "8d152fdf30b5d4ed",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -131,8 +131,8 @@
       "kind": "wasi",
       "package": "myhost",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "5152ea78987fe35c14ecc52c26cc891afc6f51c7bf1fe2eba7091061297a0a99",
-      "spec_hash": "cff84aa0710992b7",
+      "sha256": "9d62eb7c571e4c272c5db4de4f5133cdf68d3d0564c03f5aa5a54715a093ab15",
+      "spec_hash": "8d152fdf30b5d4ed",
       "target": "wasm32-wasip3"
     },
     {
@@ -140,8 +140,8 @@
       "kind": "native",
       "package": "print",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "e492e771048a402d8d61f5e9adac02aaa8f3a6779b8aef859bfc3d4e93464839",
-      "spec_hash": "1d11c3b3a7542f1a",
+      "sha256": "1129d9ed2de08474133f50886a1a7b27d9122e28fd74308daa4636fa7d5e8d94",
+      "spec_hash": "3a6df7269a5e4a72",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -149,8 +149,8 @@
       "kind": "wasi",
       "package": "print",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "fa267391db180f4786da5aa958fe53292d33181f18dc90818fcf99eae67ca6d7",
-      "spec_hash": "1d11c3b3a7542f1a",
+      "sha256": "f766d2dc09964aa955ad49c39d9f8c16feec568135796ea0527b643d3bc95f37",
+      "spec_hash": "3a6df7269a5e4a72",
       "target": "wasm32-wasip3"
     },
     {
@@ -158,8 +158,8 @@
       "kind": "native",
       "package": "rets",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "c1ad859e28348606df119d627d499e82332f8177d2e106a5f0c47eacce5d7d8f",
-      "spec_hash": "6360e19ec169e039",
+      "sha256": "be985298c86b93c41ad9b22feae1c32eb2dac7150c2cc0571c538bf1b064f948",
+      "spec_hash": "cfc965bbc9800437",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -167,8 +167,8 @@
       "kind": "wasi",
       "package": "rets",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "ce32ab2efc6afd4f5cd7fd0a1ffb9b898ea555afa6f049848d131ba93b2e4171",
-      "spec_hash": "6360e19ec169e039",
+      "sha256": "648e6f224045a7ea460cc6a0e0e72dbc5aa3ac5ce3ad11e28f6bdddfbb2b1286",
+      "spec_hash": "cfc965bbc9800437",
       "target": "wasm32-wasip3"
     },
     {
@@ -176,8 +176,8 @@
       "kind": "native",
       "package": "rgh_host",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "3eb776113ff1caaffcf8027aa1005b80492e86ab708e1b45181a8cb73538be19",
-      "spec_hash": "a4728a3f2dab67cb",
+      "sha256": "4745c2dbce148e32e1421c37870fbb944cecfc6e6a09e3b611162c316dfbb485",
+      "spec_hash": "1d360813bd7f48d7",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -185,8 +185,8 @@
       "kind": "native",
       "package": "server",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "99ca6e3a0bd124c05057a87b620c2e8b2597488351f3030208df14a64bc20b43",
-      "spec_hash": "de5ffb7810f57834",
+      "sha256": "c81226b0012839a351804ac580e7c5c555372eb4f958ae2e2ec9fe75b19ce80e",
+      "spec_hash": "ce66fef0bc82fe00",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -194,8 +194,8 @@
       "kind": "wasi",
       "package": "server",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "81d2806cfe7641fd94efd162d218336f35ecf852e5a7c1be35cd5b28eceb6293",
-      "spec_hash": "de5ffb7810f57834",
+      "sha256": "c2029a5c7a49d17b5be78c506f3a0ba6c5e3749daf8bdf7460344385ef283bed",
+      "spec_hash": "ce66fef0bc82fe00",
       "target": "wasm32-wasip3"
     },
     {
@@ -203,8 +203,8 @@
       "kind": "native",
       "package": "sse_fixture",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "73d555fc28e0e7a73e5ed2c7803c5a52363cc82db9a8a0eb5cdefdd8de7242d2",
-      "spec_hash": "4fc91f381c77f58c",
+      "sha256": "0b5bcf80425c14bd57f1b16829c5e579310e6c53c2cd6faa6ed8bb68269ff16d",
+      "spec_hash": "12b4812123aad5e7",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -212,8 +212,8 @@
       "kind": "wasi",
       "package": "sse_fixture",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "129a72a68dffb02a0f18ed37b6da3e0a92f02d48b9c6aaea8c6451ab4e7dcea5",
-      "spec_hash": "4fc91f381c77f58c",
+      "sha256": "868eebf638967b2ee7a71b8681a5aa710f7a3da265028acea0d4e7888ca803f2",
+      "spec_hash": "12b4812123aad5e7",
       "target": "wasm32-wasip3"
     },
     {
@@ -221,8 +221,8 @@
       "kind": "native",
       "package": "weak_host",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
-      "sha256": "afa628cad3d02dcfc2cd6641fd56866145fb9d704f8bc0929177fcedcbbcac0a",
-      "spec_hash": "835218c85f587cd3",
+      "sha256": "02410fe5dd9a9f24a56a18de1fbd54a6cc0711e831c99c548a97122dfe76ff0f",
+      "spec_hash": "aaba9142bc66f898",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -230,8 +230,8 @@
       "kind": "wasi",
       "package": "weak_host",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
-      "sha256": "3be3a8b8b61c592754b4c11474731871282a7496ef54168dded51722f58d6fca",
-      "spec_hash": "835218c85f587cd3",
+      "sha256": "cbd98272c0079bb240f0dd733151a577fe41384e995bcad6875263b664fa4cd5",
+      "spec_hash": "aaba9142bc66f898",
       "target": "wasm32-wasip3"
     }
   ],

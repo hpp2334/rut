@@ -25,7 +25,7 @@ pub(crate) fn fmt(args: &FmtArgs) {
         Ok(report) => {
             if args.check {
                 if report.changed.is_empty() {
-                    println!("fmt: {} file(s) formatted", report.files);
+                    println!("fmt: {} file(s) already formatted", report.files);
                 } else {
                     for c in &report.changed {
                         println!("unformatted: {c}");

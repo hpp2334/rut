@@ -432,9 +432,18 @@ fn handler_trap_preserves_fields_and_sync_panic_is_confined() {
             Err(Trap {
                 kind: TrapKind::Overflow,
                 message: format!("boom {x}"),
-                span_start: 3,
-                span_end: 9,
-                trace: vec!["1:2".into()],
+                site: Some(rut_host::TrapSite {
+                    module: "mod".into(),
+                    span_start: 3,
+                    span_end: 9,
+                    line: 1,
+                    col: 2,
+                }),
+                frames: vec![rut_host::TrapFrame {
+                    module: "mod".into(),
+                    line: 3,
+                    col: 4,
+                }],
                 truncated: true,
             })
         })
@@ -447,9 +456,19 @@ fn handler_trap_preserves_fields_and_sync_panic_is_confined() {
         .unwrap_err();
     assert_eq!(trap.kind, TrapKind::Overflow);
     assert_eq!(trap.message, "boom 8");
-    assert_eq!(trap.span_start, 3);
-    assert_eq!(trap.span_end, 9);
-    assert_eq!(trap.trace, vec!["1:2".to_string()]);
+    let site = trap.site.expect("site");
+    assert_eq!(site.module, "mod");
+    assert_eq!(site.span_start, 3);
+    assert_eq!(site.span_end, 9);
+    assert_eq!((site.line, site.col), (1, 2));
+    assert_eq!(
+        trap.frames,
+        vec![rut_host::TrapFrame {
+            module: "mod".into(),
+            line: 3,
+            col: 4,
+        }]
+    );
     assert!(trap.truncated);
 
     let panic = row(&provider, "panic")

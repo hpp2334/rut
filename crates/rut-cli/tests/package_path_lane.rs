@@ -60,15 +60,6 @@ fn repo_pkg(pkg: &str) -> String {
 /// `rut install`ed into a scratch store, then `rut run` (the source
 /// closure packs with its deps embedded and drives).
 fn dep_lane_run(tag: &str, deps: &[&str], src: &str) -> (i32, String, String) {
-    dep_lane_run_allow(tag, deps, src, &[])
-}
-
-fn dep_lane_run_allow(
-    tag: &str,
-    deps: &[&str],
-    src: &str,
-    allow_native: &[&str],
-) -> (i32, String, String) {
     let root = scratch(tag);
     let dir = root.join("app");
     let rows: Vec<String> = deps
@@ -84,26 +75,13 @@ fn dep_lane_run_allow(
     let home = root.join("home");
     let (code, _out, err) = rut_run(&home, &["install", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "install: {err}");
-    let mut args = vec!["run".to_string(), dir.to_string_lossy().into_owned()];
-    for pkg in allow_native {
-        args.push("--allow-native-provider".to_string());
-        args.push((*pkg).to_string());
-    }
-    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    rut_run(&home, &arg_refs)
+    rut_run(&home, &["run", dir.to_str().unwrap()])
 }
 
 /// The consumer's stdout equals these lines, exit 0 — the logger
 /// prints each `info` raw, so the answer rides stdout verbatim.
 fn expect_lines(tag: &str, deps: &[&str], src: &str, want: &[&str]) {
     let (code, out, err) = dep_lane_run(tag, deps, src);
-    assert_eq!(code, 0, "run: {err}");
-    let got: Vec<&str> = out.lines().collect();
-    assert_eq!(got, want, "the consumer's answer rides stdout");
-}
-
-fn expect_lines_allow(tag: &str, deps: &[&str], src: &str, allow_native: &[&str], want: &[&str]) {
-    let (code, out, err) = dep_lane_run_allow(tag, deps, src, allow_native);
     assert_eq!(code, 0, "run: {err}");
     let got: Vec<&str> = out.lines().collect();
     assert_eq!(got, want, "the consumer's answer rides stdout");
@@ -279,11 +257,11 @@ fn an_async_consumer_runs_through_the_dependency_lane() {
 }
 
 // ---------------------------------------------------------------------
-// http — the http package's rut face. The package carries a native
-// provider (the real reqwest lane), so the consumer passes
-// `--allow-native-provider http`: a local TCP server in the test, the
-// client's async chain driven by the CLI's driving loop, `send`
-// resolving at headers, the drain taking the body.
+// http — the http package's rut face. The package carries its portable
+// WASI 0.3 component provider (default-granted wasi:http/cli/clocks/
+// random): a local TCP server in the test, the client's async chain
+// driven by the CLI's driving loop, `send` resolving at headers, the
+// drain taking the body.
 // ---------------------------------------------------------------------
 
 const HTTP_CONSUMER_TEMPLATE: &str = r#"
@@ -332,11 +310,10 @@ fn serve_one_hello() -> (u16, std::thread::JoinHandle<()>) {
 fn a_http_consumer_runs_through_the_dependency_lane() {
     let (port, server) = serve_one_hello();
     let src = HTTP_CONSUMER_TEMPLATE.replace("@PORT@", &port.to_string());
-    expect_lines_allow(
+    expect_lines(
         "http",
         &["http", "ink"],
         &src,
-        &["http"],
         &["status=200", "body=9", "text=hello rut"],
     );
     server.join().expect("the server thread");
@@ -437,6 +414,115 @@ fn a_json_consumer_runs_through_the_dependency_lane() {
     );
 }
 
+// The custom lane through the real CLI wasm engine: a consumer struct
+// implements `OverriddenJsonCodec` (the pair shape `[x, y]`), round-
+// trips through `encode_json`/`decode_json`, refuses a short pair with
+// its own `WrongType`, and a malformed short `\u` returns a
+// `DecodeJsonError` instead of trapping the wasm guest.
+const JSON_CUSTOM_CODEC_CONSUMER: &str = r#"
+import { encode_json, decode_json } from "json";
+import { DecodeErrorKind, DecodeJsonError } from "json";
+import { EncodeJsonError } from "json";
+import { JsonReader, JsonWriter, OverriddenJsonCodec } from "json";
+import { Logger } from "ink";
+
+function dk_name(k: DecodeErrorKind) -> str {
+    return
+        when (k) {
+            DecodeErrorKind::Unexpected -> "Unexpected",
+            DecodeErrorKind::Truncated -> "Truncated",
+            DecodeErrorKind::InvalidUtf8 -> "InvalidUtf8",
+            DecodeErrorKind::WrongType -> "WrongType",
+            DecodeErrorKind::Depth -> "Depth",
+            DecodeErrorKind::Trailing -> "Trailing",
+        };
+}
+
+struct Point2 implement OverriddenJsonCodec {
+    public x: i32;
+    public y: i32;
+
+    public function new(x: i32, y: i32) -> Point2 {
+        return Point2 { x: x, y: y };
+    }
+
+    public function to_json(self, w: JsonWriter) -> ?EncodeJsonError {
+        w.begin_array();
+        w.number(f"{self.x}");
+        w.number(f"{self.y}");
+        w.end_array();
+        return w.error();
+    }
+
+    public function of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
+        r.begin_array();
+        let more_x = r.more();
+        let x = if (more_x) { r.int() } else { 0i64 };
+        let more_y = r.more();
+        let y = if (more_y) { r.int() } else { 0i64 };
+        r.end_array();
+        if (r.error() != nil) {
+            return (nil, r.error()!);
+        }
+        if (!more_x || !more_y) {
+            return
+                (
+                    nil,
+                    DecodeJsonError {
+                        kind: DecodeErrorKind::WrongType,
+                        at: r.offset(),
+                        got: "",
+                        expected: "both coordinates",
+                    }
+                );
+        }
+        return (Point2::new(x as i32, y as i32), nil);
+    }
+}
+
+offer function main() {
+    let log = Logger::new("t");
+    let (enc, ee) = encode_json(Point2::new(3, 4));
+    if (ee == nil) {
+        let doc: str = enc!;
+        log.info(f"encoded={doc}");
+        let (dec, ed) = decode_json<Point2>(doc);
+        if (ed == nil) {
+            let p: Point2 = dec!;
+            log.info(f"decoded={p.x},{p.y}");
+        }
+    }
+    let (bp, eb) = decode_json<Point2>("[1]");
+    let _ = bp;
+    if (eb != nil) {
+        let err: DecodeJsonError = eb!;
+        log.info(f"bad=[1] err={dk_name(err.kind)}");
+    }
+    let (su, eu) = decode_json<str>("\"\\u12\"");
+    let _ = su;
+    if (eu != nil) {
+        log.info("short-u rejected");
+    } else {
+        log.info("short-u bad");
+    }
+}
+"#;
+
+#[test]
+fn a_json_custom_codec_consumer_runs_through_the_dependency_lane() {
+    expect_lines(
+        "json-codec",
+        &["json", "ink"],
+        JSON_CUSTOM_CODEC_CONSUMER,
+        &[
+            "encoded=[3,4]",
+            "decoded=3,4",
+            "bad=[1] err=WrongType",
+            "short-u rejected",
+        ],
+    );
+}
+
 // ---------------------------------------------------------------------
 // sequence — the builtin `[T]` surface through the lane (`docs/src/
 // reference/builtin-generic-types.md`): push/pop/index/for-of on
@@ -485,4 +571,42 @@ fn a_sequence_consumer_runs_through_the_dependency_lane() {
         SEQUENCE_CONSUMER,
         &["2 3 2", "sum=3", "aaac 4", "4 AAAB"],
     );
+}
+
+#[test]
+fn a_path_dep_cycle_refuses_with_the_shared_chain_message() {
+    let root = scratch("path-cycle");
+    let app = root.join("app");
+    let b = root.join("b");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"b": {"path": "../b"}}}"#,
+    );
+    write(
+        &app,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    write(
+        &b,
+        "rut.jsonc",
+        r#"{"name": "b", "deps": {"app": {"path": "../app"}}}"#,
+    );
+    write(
+        &b,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
+    let home = root.join("home");
+    for cmd in ["install", "run", "pack"] {
+        let (code, _out, err) = rut_run(&home, &[cmd, app.to_str().unwrap()]);
+        assert_eq!(code, 2, "{cmd}: {err}");
+        assert!(err.starts_with(&format!("{cmd}: ")), "{cmd}: {err}");
+        assert!(
+            err.contains("path dependency cycle: `app` -> `b` -> `app`"),
+            "{cmd}: {err}"
+        );
+        assert!(!err.contains(&format!("{cmd}: pack:")), "{cmd}: {err}");
+    }
 }

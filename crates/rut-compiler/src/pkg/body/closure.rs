@@ -75,6 +75,30 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ptys = param_tys;
         let ret_ty = ret.map(|r| self.resolve_type_now(r)).unwrap_or(eret);
         let lambda_sp = lambda_node.span(self.compile.scope.files());
+        let param_names: Vec<(rut_ast::Name, ModuleFileSpan)> = params
+            .iter()
+            .filter_map(|p| match *p {
+                ParamRef::Param(ph) => {
+                    let name = ph.get(self.ast()).name;
+                    Some((name, self.name_at(name)))
+                }
+                _ => None,
+            })
+            .collect();
+        let m = self.module();
+        let mut seen: Vec<rut_ir::IdentId> = Vec::new();
+        let mut duplicate = false;
+        for (name, sp) in param_names {
+            if self
+                .compile
+                .check_unique_names(m, "parameter", "lambda", &mut seen, name, sp)
+            {
+                duplicate = true;
+            }
+        }
+        if duplicate {
+            return Err(());
+        }
         let child_env = self.env.child(false, false);
         let save = self.enter_child(child_env, lambda_sp.range(0, 0), lambda_node.file);
         let outcome: TcResult<()> = (|| {

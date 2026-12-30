@@ -500,65 +500,94 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
 }
 
 #[test]
-fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
-    // the `src/` tree is the archive's code (every file, declared or
-    // the mount's probe), and a declared-but-missing child records the
-    // pack-time mid-edit row on the source lane's ledger. The pack
-    // itself SUCCEEDS: the unbound `use` is the compile's normal
-    // NoModule diagnostic (the bin door's extra refusal is gone).
-    let base = scratch("child-ledger");
+fn a_missing_own_module_refuses_as_a_source_diagnostic() {
+    // source diagnostics precede the tree gate: a missing own-package
+    // specifier refuses at its import span (exit 1 class, Source) long
+    // before the archive is emitted — the old child-miss ledger ride is
+    // superseded by the source check.
+    let base = scratch("child-diagnostic");
     let pkg = base.join("pkg");
     std::fs::create_dir_all(&pkg).unwrap();
     std::fs::write(pkg.join("rut.jsonc"), r#"{"name": "pkg"}"#).unwrap();
     std::fs::create_dir_all(pkg.join("src")).unwrap();
     std::fs::write(
         pkg.join("src/index.rut"),
-        "\nimport { f } from \"@/gone\";\nimport * as gone from \"@/gone\";\noffer function main() -> i64 { return f(); }\n",
+        "import { f } from \"@/gone\";\noffer function main() -> i64 { return f(); }\n",
     )
     .unwrap();
 
     let fs = rut_native::Disk::new();
-    let packed = rut_driver::Packer::builder(&fs, &empty())
+    let err = rut_driver::Packer::builder(&fs, &empty())
         .build()
         .pack(&pkg.to_string_lossy())
-        .expect("the source pack succeeds despite the child miss");
-    let names = names_of(packed.bytes());
-    assert_eq!(
-        names,
-        vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
-        "the source tree rides: {names:?}"
-    );
-    assert_eq!(packed.missing().len(), 1, "the child-miss ledger rides");
+        .map(|_| ())
+        .expect_err("the missing own module refuses at the pack source check");
     assert!(
-        matches!(
-            packed.missing()[0].why(),
-            rut_driver::MissWhy::MidEdit { .. }
-        ),
-        "{:?}",
-        packed.missing()[0].why()
+        matches!(err, rut_driver::PackError::Source(_)),
+        "source diagnostics are the Source class: {err:?}"
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains("no `gone.rut` or `gone/index.rut` resolves `@/gone`"),
+        "{text}"
+    );
+    assert!(
+        text.contains("src/index.rut:1:") && text.contains("error:"),
+        "the rendered diagnostic names the file and line:col: {text}"
+    );
+}
+
+#[test]
+fn manifest_syntax_errors_carry_the_path_and_line_col() {
+    // the root manifest's located error keeps its path and line:col
+    let root = scratch("manifest-root-path");
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        "{\n  \"name\": \"app\",\n  \"deps\": {\n",
+    );
+    write(
+        &app,
+        "src/index.rut",
+        "offer function main() -> i64 { return 0; }\n",
+    );
+    let err = pack_zip(&app, &empty())
+        .map(|_| ())
+        .expect_err("the root manifest refuses");
+    let text = err.to_string();
+    assert!(
+        text.contains("app/rut.jsonc:") && !text.contains("line "),
+        "the root manifest error carries path:line:col, never a bare line: {text}"
     );
 
-    // the program loads and the missing child surfaces at the compile
-    // door as the ordinary unbound-module diagnostic
-    let program = rut_driver::Bundle::parse(packed.bytes()).expect("the zip mounts");
-    let out = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("the chain answers the diagnostic");
+    // a dep manifest's syntax error names the dep manifest's own path
+    let dep_world = scratch("manifest-dep-path");
+    let app = dep_world.join("app");
+    let dep = dep_world.join("dep");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"dep": {"path": "../dep"}}}"#,
+    );
+    write(
+        &app,
+        "src/index.rut",
+        "offer function main() -> i64 { return 0; }\n",
+    );
+    write(&dep, "rut.jsonc", "{\n  \"name\": \"dep\",\n");
+    write(
+        &dep,
+        "src/index.rut",
+        "export function f() -> i64 { return 1; }\n",
+    );
+    let err = pack_zip(&app, &empty())
+        .map(|_| ())
+        .expect_err("the dep manifest refuses");
+    let text = err.to_string();
     assert!(
-        common::GraphOutput::from_compiled(out.clone())
-            .diags
-            .iter()
-            .any(|d| d.msg.contains("@/gone")
-                || d.msg.contains("gone.rut")
-                || d.msg.contains("NoModule")),
-        "{:?}",
-        common::GraphOutput::from_compiled(out.clone())
-            .diags
-            .iter()
-            .map(|d| &d.msg)
-            .collect::<Vec<_>>()
+        text.contains("dep/rut.jsonc:") && !text.contains("line "),
+        "the dep manifest error carries its own path:line:col: {text}"
     );
 }
 

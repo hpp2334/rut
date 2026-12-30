@@ -35,6 +35,13 @@ area=12
 `Self` names the struct inside its body, in signatures (`-> Self`) and in
 the record literal (`Self { .. }`) alike.
 
+Names are unique within the declaration: a field declared twice in the
+same struct is an error at the second entry — `` duplicate field `a` on
+`S` `` — in addition to the literal's own duplicate rule below. Struct
+method names, struct generic parameters, and each method's parameters
+follow the same declaration-uniqueness law (see
+[The name laws](modules-and-visibility.md#the-name-laws)).
+
 ## Field visibility is the seal
 
 Fields carry the ordinary visibility dial (see
@@ -70,8 +77,10 @@ offers both the literal and any construction methods it declares.
   initializer (`tag: str = "..."`). Omitting a field that has no
   initializer is a compile error — ``missing field `b` in the `P`
   literal (the every-field-covered law)``. There is no silent zero-fill.
-- A field spelled twice is a compile error — ``duplicate field `a` in
-  the `P` literal`` — there is no last-wins.
+- A field declared twice in the struct body is an error — `` duplicate
+  field `a` on `S` `` — and a field spelled twice in a literal is a
+  compile error — ``duplicate field `a` in the `P` literal`` — there is
+  no last-wins at either site.
 - An omitted field with an initializer takes it; `{}` with
   all-initialized fields is legal.
 - **Field-init shorthand**: a bare field name takes its value from the
@@ -224,7 +233,7 @@ visibility, so a foreign package's direct write refuses with the same
 message:
 
 ```rut
-// package A: public struct Config { public const retries: i32 = 3; }
+// package A: export struct Config { public const retries: i32 = 3; }
 // package B: cfg.retries = 5;   // REFUSED — the carried row answers, same message
 ```
 
@@ -248,8 +257,9 @@ message:
 - A member is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-Methods take real visibility — `public function` exports with the type, plain `function`
-is module-private:
+Methods take the member dial — `public function` crosses with the type,
+`public(pkg) function` is visible in every file of this package, and plain
+`function` is file-private:
 
 ```rut
 import { Logger } from "ink";
@@ -381,16 +391,26 @@ Self`) when construction is the published API — one shape grammar, one
 construction path:
 
 ```rut
-struct JsonI64 {
+import { Logger } from "ink";
+
+struct Meters {
     inner: i64;
 
     public function new(v: i64) -> Self { return Self { inner: v }; }
-    public function encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
+    public function label(self) -> str { return f"{self.inner}m"; }
 }
-struct JsonI32 { inner: i32; }    // where only the module builds it,
+struct RawId { inner: i32; }      // where only the module builds it,
                                   // no constructor method is needed
 
-dump(JsonI64::new(64));           // construct at the boundary
+offer function main() {
+    let log = Logger::new("wrap");
+    let m = Meters::new(64);      // construct at the boundary
+    log.info(m.label());
+}
+```
+
+```text
+64m
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,
@@ -400,24 +420,24 @@ dump(JsonI64::new(64));           // construct at the boundary
   how a primitive or a third-party type gains a capability satisfaction
   can't reach: declare the wrapper, spell the methods in its body,
   hand the wrapper across the boundary.
-- **No auto-insertion, ever.** `dump(64)` is an error forever; the
-  capability exists exactly where the constructor method is spelled.
+- **No auto-insertion, ever.** `Meters(64)` is a call-form error forever;
+  the capability exists exactly where the constructor method is spelled.
   And no implicit forwarding: the wrapper exposes exactly its own
   members — `inner` (the ordinary field, ordinary visibility) and the
   methods its body declares.
-- **The naming law**: wrappers are named for what they wrap (`JsonI64`,
-  never `JsonExt`). Per-type wrappers with type-specific bodies when
+- **The naming law**: wrappers are named for what they wrap (`Meters`,
+  never `MetersExt`). Per-type wrappers with type-specific bodies when
   the bodies differ; a generic wrapper covers the uniform cases:
   `struct DebugWrap<T> { inner: T; }`.
 - **The generic instantiation law**: a constructor method's binders
   come from explicit type arguments or the expected type — never from
-  the argument's shape (`JsonArr<JsonI64>::new(a)` — spell ALL binders
+  the argument's shape (`DebugWrap<Point>::new(p)` — spell ALL binders
   or none; `let w: DebugWrap<i32> = DebugWrap::new(9)` takes them from
   the annotation). An undetermined binder refuses with the
   annotate-the-binding diagnostic, exactly like a generic function call.
 - **The third-party adapter** (the orphan case, dissolved):
-  `struct TheirJson { inner: TheirType; }` plus a body `encode` hands
-  THEIR type the capability — consumers manufacture `TheirJson::new(x)`
+  `struct TheirWrap { inner: TheirType; }` plus a body method hands
+  THEIR type the capability — consumers manufacture `TheirWrap::new(x)`
   from other files; the `public` method crosses on the struct's
   export row like the struct itself does.
 
@@ -460,75 +480,15 @@ mutable like any `let`: `function nudge(pt: Point)` may write the caller's
 point; `function length(pt: Point) -> f64` promises not to, and returns a
 fresh record instead.
 
-`==` on two record values is a **compile error** — a record has no
-equality contract. Field-wise comparison is a function you write, or an
-interface-shaped contract of your own (see
+`==` on two record values compares by **cell identity** — two bindings
+are equal exactly when they name the same cell; two records built from
+equal fields are not equal. Field-wise comparison is a function you
+write, or an interface-shaped contract of your own (see
+[By-reference and nullable](by-reference-and-nullable.md#--identity-for-cells-content-for-text) and
 [Interfaces and dispatch](interfaces.md)).
 
 Recursive shapes (`next: ?Node`, trees, lists) are legal: composite
 fields and elements are pointer-sized handle slots.
-
-## No inheritance
-
-- Fields may be given in any order, by name.
-- **The every-field-covered law**: a literal must cover **every** field
-  — spelled in the literal, or covered by the field's declared
-  initializer (`tag: str = "..."`). Omitting a field that has no
-  initializer is a compile error — ``missing field `b` in the `P`
-  literal (the every-field-covered law)`` — the silent zero-fill
-  default is gone.
-- A field spelled twice is a compile error — ``duplicate field `a` in
-  the `P` literal`` — there is no last-wins.
-- An omitted field with an initializer takes it; `{}` with
-  all-initialized fields is legal.
-- **Field-init shorthand**: a bare field name takes its value from the
-  like-named binding in scope — `Name { x, y }` is exactly
-  `Name { x: x, y: y }`.
-
-```rut
-import { Logger } from "ink";
-
-struct Point { x: i32; y: i32; }
-struct Style { color: u32 = 0xff00ff; width: f32 = 1; }
-struct Rect { min: Point; max: Point; }
-
-offer function main() {
-    let log = Logger::new("t");
-    let q = Point { x: 9, y: 9 };
-    let s = Style {};                     // the declared initializers fill the fields
-    let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares q's cell
-    log.info(f"{s.color} {r.max.x}");
-}
-```
-
-```text
-16711935 9
-```
-
-```rut
-import { Logger } from "ink";
-
-struct Task { id: i32; title: str; done: bool }
-
-offer function main() {
-    let log = Logger::new("sh");
-    let id = 7;
-    let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
-    log.info(f"{t.id} {t.title} {t.done}");
-}
-```
-
-```text
-7 Eat an apple false
-```
-
-## All fields public, always
-
-A struct is an open data record: field visibility in a struct body is
-a compile error (privacy needs construction control, which is the
-struct's job — [construction through struct
-methods](#construction-through-struct-methods)). Structs
-also have no `static` members.
 
 ## Methods live in the type body
 
@@ -554,8 +514,9 @@ struct Point implement Hashable {
 }
 ```
 
-Methods carry real visibility — the struct rule: `public function` exports
-with the type, plain `function` stays private to the file. `Self` spells the struct,
+Methods carry the member dial: `public function` crosses with the type,
+`public(pkg) function` is visible in every file of this package, and plain
+`function` stays private to the file. `Self` spells the struct,
 in signatures (`-> Self`) and the literal (`Self { x: 1, y: 2 }`)
 alike:
 
@@ -586,14 +547,15 @@ tight helpers and for the members other code observes.
 
 Limits, exhaustively:
 
-- **fields are always public** — no field-visibility dial (privacy
-  needs construction control, which is the struct's job — see
-  [construction through struct methods](#construction-through-struct-methods));
-- **construction is the literal** — `Point { x: 1, y: 2 }` everywhere
-  (open literal vs struct-method-gated *is* the struct/struct
-  distinction).
-- A member is also a value at `Type::member`; see
-  [Functions, closures, and generics](functions-closures-generics.md#member-values).
+- **fields and methods take the member dial** — `public` crosses with
+  the type, `public(pkg)` is visible in every file of this package, and
+  unannotated is file-private (see
+  [Field visibility is the seal](#field-visibility-is-the-seal));
+- **construction is the literal where every field is visible, or a
+  struct method when the record is sealed** — a literal is legal iff
+  every field is visible at the site; a struct with any field invisible
+  there constructs through its own struct methods (`Point { x: 1, y: 2 }`
+  for an open record, `Rect::new(3, 4)` for a sealed one).
 
 Everything else struct-shaped is allowed — `Self`, body methods, and
 `[disposal]`. And the old "no destructor" limit is gone: a shared value

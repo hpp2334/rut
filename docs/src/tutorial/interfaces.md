@@ -64,10 +64,9 @@ circle=3.14159
 Rules worth knowing:
 
 - **The clause is the declaration** — after the head's generics and
-  `requires` bounds: `struct Circle implement Shape`, `struct Row implement
-  JsonSerialize`, `struct JsonI64 implement JsonSerialize`, `struct Flow<E>
+  `requires` bounds: `struct Circle implement Shape`, `struct Flow<E>
   implement IntoFlow<E>`. Each entry is a type path; a foreign interface
-  must be `use`d in the type's own module.
+  must be imported in the type's own module.
 - **Signatures must match** — receiver presence (spelled or not),
   parameter types, return type, and `async` spelling, exactly.
   A member that is almost right is not right: the diagnostic names the
@@ -293,9 +292,10 @@ offer function main() {
 `print_it(64)` — ✗ forever: no auto-insertion exists. Wrappers
 compose — a generic wrapper `struct Box<T requires Show> { v: T; }`
 checks its bound at instantiation, and its own clause lets `Box`
-implement in turn. The repo's json and flow packages are
-built exactly this way (see
-[the packages](packages.md)).
+implement in turn. The `flow` package's `ArrFlow<T>` sink is this
+shape; `json` does not use wrappers — bare values ride its reflection
+walker and a custom wire shape names `OverriddenJsonCodec` on its head
+(see [the packages](packages.md)).
 
 ## Asking types questions
 

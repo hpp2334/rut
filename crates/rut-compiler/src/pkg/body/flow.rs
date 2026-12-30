@@ -1,17 +1,16 @@
 //! The walk's flow capsule: the module the walk reads (the one
 //! current file, and it never outlives the walk), the span the walk
-//! arms its diagnostics with, and the expression nesting depth
+//! arms its diagnostics with, and the nesting depth
 //! (`descend`/`ascend`) — one sealed file (BC2).
 
 use super::*;
-
-const NEST_MAX: u32 = 1024;
+use rut_ast::lexer::span::MAX_DEPTH;
 
 /// The walk's flow state: `module` is the module the walk's bare
 /// handles, names and positions file under (the body's one current
 /// file — the scope's doors take it as an argument), `span` the
 /// current statement/expression's position (each dispatch arm sets it
-/// before typechecking), and `depth` the expression nesting
+/// before typechecking), and `depth` the AST nesting
 /// (`descend`/`ascend`).
 pub(crate) struct Flow {
     module: ModuleId,
@@ -46,18 +45,18 @@ impl Flow {
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
-    /// The expression nesting depth's gate: `descend` before each
-    /// nested expression's compile, `ascend` after — past the cap the
-    /// walk diagnoses and refuses.
+    /// The nesting depth's gate: `descend` before each nested
+    /// statement/expression/block compile, `ascend` after — past the
+    /// shared `MAX_DEPTH` the walk diagnoses (`nesting too deep`,
+    /// once per package compile) and refuses.
     pub(crate) fn descend(&mut self) -> bool {
         self.flow.depth += 1;
-        if self.flow.depth > NEST_MAX {
-            self.compile.build.err(
-                self.flow
-                    .span
-                    .range(self.flow.span.value.lo, self.flow.span.value.lo + 1),
-                "expression nesting too deep",
-            );
+        if self.flow.depth > MAX_DEPTH {
+            let at = self
+                .flow
+                .span
+                .range(self.flow.span.value.lo, self.flow.span.value.lo + 1);
+            self.compile.report_nesting_too_deep(at);
             return false;
         }
         true

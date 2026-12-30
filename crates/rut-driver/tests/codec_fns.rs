@@ -124,7 +124,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
          }\n",
     );
     assert_eq!(
-        v, "invalid utf-8 at byte 1",
+        v, "invalid UTF-8 at octet 1",
         "the error leg names the first offending octet"
     );
 
@@ -137,7 +137,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
          }\n",
     );
     assert_eq!(
-        v, "invalid utf-8 at byte 0",
+        v, "invalid UTF-8 at octet 0",
         "a bad LEAD octet names its own index"
     );
 }

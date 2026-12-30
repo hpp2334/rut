@@ -1260,3 +1260,111 @@ fn the_computed_pins_validate_through_the_served_lock() {
         missing[0].why()
     );
 }
+
+// ------------------------------------------------------------------
+// the lock read / lock identity laws
+
+fn lock_world(tag: &str) -> (rut_testkit::Scratch, std::path::PathBuf) {
+    let root = leaf_world(tag, "util", UTIL_BODY);
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        &manifest(
+            "app",
+            "index.rut",
+            r#", "deps": {"util": {"url": "https://fixtures.test/util.zip"}}"#,
+        ),
+    );
+    write(
+        &app,
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
+    );
+    (root, app)
+}
+
+#[test]
+fn a_directory_lock_refuses_loudly() {
+    let (_root, app) = lock_world("lockdir");
+    std::fs::create_dir(app.join("rut.lock")).unwrap();
+    let err = load(&app, &empty())
+        .map(|_| ())
+        .expect_err("a directory lock is not absent");
+    let text = err.to_string();
+    assert!(
+        text.contains("cannot read") && text.contains("rut.lock"),
+        "the directory lock names the lock path: {text}"
+    );
+    assert!(
+        text.contains("Is a directory") || text.contains("directory"),
+        "the IO error survives: {text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_lock_refuses_loudly() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_root, app) = lock_world("lockperm");
+    let lock = app.join("rut.lock");
+    std::fs::write(&lock, "").unwrap();
+    std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let loaded = load(&app, &empty());
+    let restored = std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o644));
+    restored.expect("restore lock permissions for cleanup");
+    let err = loaded.map(|_| ()).expect_err("an unreadable lock is loud");
+    let text = err.to_string();
+    assert!(
+        text.contains("cannot read") && text.contains("rut.lock"),
+        "the unreadable lock names the lock path: {text}"
+    );
+    assert!(
+        text.contains("Permission denied"),
+        "the permission IO error survives: {text}"
+    );
+}
+
+#[test]
+fn a_lock_row_package_mismatch_refuses_naming_both_names() {
+    let root = leaf_world("lockpkgmismatch", "util", UTIL_BODY);
+    let bytes = pack_zip(&root.join("util"), &empty()).expect("pack util");
+    let url = "https://fixtures.test/util.zip";
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        &manifest(
+            "app",
+            "index.rut",
+            &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
+        ),
+    );
+    write(
+        &app,
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
+    );
+    std::fs::write(
+        app.join("rut.lock"),
+        rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
+            rut_driver::LockRow {
+                pkg: "evil".into(),
+                version: None,
+                url: url.to_string(),
+                sha256: rut_driver::EntryMeta::sha256_of(&bytes),
+            },
+        ])),
+    )
+    .unwrap();
+    let mut table = BTreeMap::new();
+    table.insert(url.to_string(), bytes);
+    let err = load(&app, &Table::from(table).depot())
+        .map(|_| ())
+        .expect_err("a mismatched lock pkg refuses before the depot lookup");
+    let text = err.to_string();
+    assert!(
+        text.contains("rut.lock: row for https://fixtures.test/util.zip names package `evil` but the manifest declares `util`"),
+        "{text}"
+    );
+}

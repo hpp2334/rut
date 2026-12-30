@@ -12,10 +12,10 @@ use crate::run::RunError;
 #[derive(Debug, Error)]
 pub enum PackError {
     /// a filesystem read failed — the path names the file. The pack
-    /// lane's name rides the Display: every PackError text carries
-    /// exactly one `pack: ` prefix (the message owns the lane name —
-    /// one prefix per message), so this variant's Display is the one
-    /// home for every Io construction.
+    /// lane's name rides the Display: every input/refusal PackError text
+    /// carries exactly one `pack: ` prefix (the message owns the lane
+    /// name — one prefix per message), so this variant's Display is the
+    /// one home for every Io construction.
     #[error("pack: cannot read {path}: {source}")]
     Io {
         path: String,
@@ -29,6 +29,10 @@ pub enum PackError {
     /// ManifestError construction.
     #[error("pack: {0}")]
     Manifest(#[from] ManifestError),
+    /// source diagnostics rendered through the shared Doc renderer
+    /// (exit 1: source diagnostics, never a tree/input refusal)
+    #[error("{0}")]
+    Source(String),
     /// the long tail: today's refusal text, verbatim
     #[error("{0}")]
     Law(String),
@@ -38,6 +42,11 @@ impl PackError {
     /// A long-tail refusal — the message IS the error's text.
     pub fn law(msg: impl Into<String>) -> Self {
         PackError::Law(msg.into())
+    }
+
+    /// Source diagnostics (rendered through the shared Doc renderer).
+    pub fn source(rendered: impl Into<String>) -> Self {
+        PackError::Source(rendered.into())
     }
 
     /// A filesystem read failure at `path`.

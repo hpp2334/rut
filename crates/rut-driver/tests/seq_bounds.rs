@@ -155,7 +155,11 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.get: index -3 out of bounds (len 3)",
+        "{}",
+        t.msg
+    );
 }
 
 /// …and set side.
@@ -171,7 +175,11 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.set: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.set: index -3 out of bounds (len 3)",
+        "{}",
+        t.msg
+    );
 }
 
 /// `i == len` traps on both sides, and an i64-huge index (which would
@@ -186,7 +194,11 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(get);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.get: index 3 out of bounds (len 3)",
+        "{}",
+        t.msg
+    );
 
     let set = "\
 offer function main() -> i32 {
@@ -197,7 +209,11 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(set);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.set: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.set: index 3 out of bounds (len 3)",
+        "{}",
+        t.msg
+    );
 
     let huge = "\
 offer function main() -> i32 {
@@ -208,7 +224,11 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(huge);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.get: index 2147483647 out of bounds (len 3)",
+        "{}",
+        t.msg
+    );
 }
 
 // ---- slices: ordinary arrays sharing blocks ----
@@ -243,12 +263,20 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.get: index 5 out of bounds (len 2)",
+        "{}",
+        t.msg
+    );
 
     let neg = src.replace("w[5]", "w[0 - 1]");
     let t = run_main_trap(&neg);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
+    assert_eq!(
+        t.msg, "array.get: index -1 out of bounds (len 2)",
+        "{}",
+        t.msg
+    );
 }
 
 // ---- the fused field paths and parity ----

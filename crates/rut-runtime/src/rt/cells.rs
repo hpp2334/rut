@@ -5,9 +5,9 @@
 //! static_end)` and share the same 32-byte `CellHeader` layout with inline
 //! bytes at `handle + CELL_HEADER_BYTES`.
 
-use alloc::boxed::Box;
-use alloc::string::String;
-use alloc::vec::Vec;
+use ca::Layout;
+use core::alloc as ca;
+use core::ptr;
 
 use rut_abi::layout::STATIC_BASE;
 use rut_abi::packet::TrapKind;
@@ -15,8 +15,10 @@ use rut_abi::shape::{TY_BYTES, TY_NIL, TY_STR};
 pub use rut_abi::static_data::*;
 
 use super::futures::{self, FutureInner};
-use super::heap;
+use super::heap::{self, AllocKind, HeapAlloc};
+use super::map::RMap;
 use super::state::{self, state};
+use super::support::{RBox, RString, RVec};
 use super::sys;
 
 /// Fuel chunking for runtime byte copies, scans, equality, and hashing: one
@@ -38,8 +40,8 @@ pub(crate) fn charge_items(count: usize) {
     }
 }
 
-pub(crate) fn clone_items_charged<T: Clone>(items: &[T]) -> Vec<T> {
-    let mut out = Vec::with_capacity(items.len());
+pub(crate) fn clone_items_charged<T: Clone>(items: &[T], alloc: HeapAlloc) -> RVec<T> {
+    let mut out = RVec::with_capacity_in(items.len(), alloc);
     for item in items {
         sys::fuel_check(1);
         out.push(item.clone());
@@ -47,7 +49,7 @@ pub(crate) fn clone_items_charged<T: Clone>(items: &[T]) -> Vec<T> {
     out
 }
 
-pub(crate) fn extend_bytes_charged(out: &mut Vec<u8>, src: &[u8]) {
+pub(crate) fn extend_bytes_charged(out: &mut RVec<u8>, src: &[u8]) {
     let mut off = 0usize;
     while off < src.len() {
         let end = core::cmp::min(off.saturating_add(FUEL_CHUNK_BYTES), src.len());
@@ -57,23 +59,10 @@ pub(crate) fn extend_bytes_charged(out: &mut Vec<u8>, src: &[u8]) {
     }
 }
 
-pub(crate) fn copy_bytes_charged(src: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(src.len());
+pub(crate) fn copy_bytes_charged(src: &[u8], alloc: HeapAlloc) -> RVec<u8> {
+    let mut out = RVec::with_capacity_in(src.len(), alloc);
     extend_bytes_charged(&mut out, src);
     out
-}
-
-pub(crate) fn try_copy_bytes_charged(src: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    out.try_reserve_exact(src.len()).ok()?;
-    let mut off = 0usize;
-    while off < src.len() {
-        let end = core::cmp::min(off.saturating_add(FUEL_CHUNK_BYTES), src.len());
-        sys::fuel_check(1);
-        out.extend_from_slice(&src[off..end]);
-        off = end;
-    }
-    Some(out)
 }
 
 pub(crate) fn copy_slice_charged(dst: &mut [u8], src: &[u8]) {
@@ -131,7 +120,7 @@ pub struct CellHeader {
 
 pub struct TrapInner {
     pub kind: u32,
-    pub packet: Vec<u8>,
+    pub packet: RVec<u8>,
 }
 
 #[derive(Clone, Copy)]
@@ -144,48 +133,39 @@ pub struct WeakInner {
     pub referent: i32,
 }
 
-#[derive(Clone)]
-pub struct MapEntry {
-    pub key: u64,
-    pub val: u64,
-}
-
 pub enum CellBody {
-    Str(Vec<u8>),
-    Bytes(Vec<u8>),
+    Str(RVec<u8>),
+    Bytes(RVec<u8>),
     Array {
-        items: Vec<u64>,
+        items: RVec<u64>,
         elem_ty: u32,
     },
     Map {
-        entries: Vec<MapEntry>,
-        key_ty: u32,
-        val_ty: u32,
+        map: RMap,
     },
     Record {
-        fields: Vec<u64>,
+        fields: RVec<u64>,
     },
     Enum {
         member: u32,
     },
     Closure {
         func: u32,
-        captures: Vec<u64>,
+        captures: RVec<u64>,
     },
-    Future(Box<FutureInner>),
+    Future(RBox<FutureInner>),
     Opaque {
         inner_bits: u64,
         inner_ty: u32,
         provider_handle: u32,
     },
-    Trap(Box<TrapInner>),
-    Trace(Vec<TraceFrame>),
-    Weak(Box<WeakInner>),
+    Trap(RBox<TrapInner>),
+    Trace(RVec<TraceFrame>),
+    Weak(RBox<WeakInner>),
     Opt {
         inner_bits: u64,
         inner_ty: u32,
     },
-    State,
 }
 
 #[repr(C)]
@@ -379,21 +359,22 @@ pub fn type_is_ref(ty: u32) -> bool {
     true
 }
 
-pub fn type_name(ty: u32) -> String {
-    let st = state();
+pub fn type_name(ty: u32) -> RString {
+    let alloc = state().alloc;
     if ty < 30 {
         let l = rut_abi::shape::LeafId::from_id(rut_abi::shape::TypeId::from_bits(ty));
         if let Some(l) = l {
-            return String::from(l.name());
+            return RString::from_str_in(l.name(), alloc);
         }
     }
+    let st = state();
     if let Some(a) = st.view.type_addr(ty) {
         let off = sys::read_u32(a + type_desc_offset::NAME_OFF as u32);
         let len = sys::read_u32(a + type_desc_offset::NAME_LEN as u32);
         let b = st.view.name_bytes(off, len);
-        return String::from_utf8_lossy(b).into_owned();
+        return RString::from_utf8_lossy_in(b, alloc);
     }
-    String::new()
+    RString::new_in(alloc)
 }
 
 pub fn type_kind(ty: u32) -> Option<TypeKind> {
@@ -428,7 +409,11 @@ pub fn type_kind(ty: u32) -> Option<TypeKind> {
     })
 }
 
-pub fn try_new_cell(ty: u32, kind: CellKind, flags: u32, body: CellBody) -> Option<i32> {
+pub fn new_cell(ty: u32, kind: CellKind, body: CellBody) -> i32 {
+    new_cell_flags(ty, kind, 0, body)
+}
+
+pub fn new_cell_flags(ty: u32, kind: CellKind, flags: u32, body: CellBody) -> i32 {
     let header = CellHeader {
         magic: CELL_MAGIC,
         refs: 1,
@@ -439,37 +424,27 @@ pub fn try_new_cell(ty: u32, kind: CellKind, flags: u32, body: CellBody) -> Opti
         cap: 0,
         reserved: 0,
     };
-    let size = core::mem::size_of::<Cell>() as u32;
-    let p = heap::try_alloc(size, heap::KIND_GENERIC)?;
+    let layout = unsafe {
+        Layout::from_size_align_unchecked(
+            core::mem::size_of::<Cell>(),
+            core::mem::align_of::<Cell>(),
+        )
+    };
+    let p = state().heap.alloc(layout, AllocKind::Generic);
+    let addr = p.as_ptr() as usize;
+    if addr == 0 || addr > rut_abi::layout::MAX_POINTER as usize {
+        heap::oom();
+    }
     unsafe {
-        core::ptr::write(p as u32 as *mut Cell, Cell { hdr: header, body });
+        ptr::write(addr as *mut Cell, Cell { hdr: header, body });
     }
-    if p as u32 > rut_abi::layout::MAX_POINTER {
-        sys::terminal_fault_kind(TrapKind::OutOfMemory);
-    }
-    Some(p)
-}
-
-pub fn new_cell(ty: u32, kind: CellKind, body: CellBody) -> i32 {
-    match try_new_cell(ty, kind, 0, body) {
-        Some(p) => p,
-        None => sys::terminal_fault_kind(TrapKind::OutOfMemory),
-    }
-}
-
-pub fn new_cell_flags(ty: u32, kind: CellKind, flags: u32, body: CellBody) -> i32 {
-    match try_new_cell(ty, kind, flags, body) {
-        Some(p) => p,
-        None => sys::terminal_fault_kind(TrapKind::OutOfMemory),
-    }
+    addr as i32
 }
 
 pub fn alloc_state_cell(desc: u32) -> i32 {
     let fields = desc_field_count(desc);
     let size = desc_layout_size(desc, fields);
-    let Some((cell, data)) = heap::alloc_state(size) else {
-        return 0;
-    };
+    let (cell, data) = heap::alloc_state(size);
     let _ = desc_flag_manual(desc);
     sys::write_u32(cell + cell_header_offset::MAGIC as u32, CELL_MAGIC);
     sys::write_u32(cell + cell_header_offset::REFS as u32, 1);
@@ -574,106 +549,145 @@ pub fn release_armed_after_disposal(handle: i32) {
 }
 
 pub fn teardown(handle: i32) {
-    let Some(h) = header(handle) else {
-        return;
-    };
-    if h.kind == kind_code(CellKind::State) {
-        heap::free_state(handle as u32);
-        return;
-    }
-    if is_static(handle) {
-        return;
-    }
-    let Some(ptr) = cell_ptr(handle) else {
-        return;
-    };
-    if h.kind == kind_code(CellKind::Weak) {
-        state::remove_weak_ref(state(), handle);
-    }
-    let mut boxed = unsafe { Box::from_raw(ptr) };
-    let body = core::mem::replace(&mut boxed.body, CellBody::State);
-    drop(boxed);
-    match body {
-        CellBody::Str(_) | CellBody::Bytes(_) | CellBody::Enum { .. } => {}
-        CellBody::Array { items, elem_ty } => {
-            if type_is_ref(elem_ty) {
-                for bits in items {
+    let alloc = state().alloc;
+    let mut work: RVec<i32, HeapAlloc> = RVec::new_in(alloc);
+    work.push(handle);
+    while let Some(h_handle) = work.pop() {
+        let Some(h) = header(h_handle) else {
+            continue;
+        };
+        if h.kind == kind_code(CellKind::State) {
+            heap::free_state(h_handle as u32);
+            continue;
+        }
+        if is_static(h_handle) {
+            continue;
+        }
+        if h.refs == CELL_REFCOUNT_IMMORTAL {
+            continue;
+        }
+        if h.refs > 1 {
+            if let Some(ptr) = cell_ptr(h_handle) {
+                unsafe {
+                    (*ptr).hdr.refs = h.refs - 1;
+                }
+            }
+            continue;
+        }
+        // refs == 1 -> death (null weaks before any user code)
+        state::null_weaks(state(), h_handle);
+        let disposal_idx = desc_disposal_idx(h.ty);
+        if disposal_idx != 0 && h.flags & cell_flag::DISPOSAL_ARMED == 0 {
+            if let Some(ptr) = cell_ptr(h_handle) {
+                unsafe {
+                    (*ptr).hdr.flags |= cell_flag::DISPOSAL_ARMED;
+                    (*ptr).hdr.refs = 1;
+                }
+            }
+            state().disposal_queue.push(h_handle);
+            continue;
+        }
+        let Some(ptr) = cell_ptr(h_handle) else {
+            continue;
+        };
+        if h.kind == kind_code(CellKind::Weak) {
+            state::remove_weak_ref(state(), h_handle);
+        }
+        let body = unsafe { ptr::read(&(*ptr).body) };
+        let layout = unsafe {
+            Layout::from_size_align_unchecked(
+                core::mem::size_of::<Cell>(),
+                core::mem::align_of::<Cell>(),
+            )
+        };
+        state().heap.dealloc(
+            unsafe { core::ptr::NonNull::new_unchecked(ptr as *mut u8) },
+            layout,
+        );
+        let mark = work.len();
+        match body {
+            CellBody::Str(_) | CellBody::Bytes(_) | CellBody::Enum { .. } => {}
+            CellBody::Array { items, elem_ty } => {
+                if type_is_ref(elem_ty) {
+                    for bits in items {
+                        sys::fuel_check(1);
+                        work.push(bits as u32 as i32);
+                    }
+                }
+            }
+            CellBody::Map { map } => {
+                let key_ty = map.key_ty();
+                let val_ty = map.val_ty();
+                for e in map.iter() {
                     sys::fuel_check(1);
-                    release(bits as u32 as i32);
+                    if type_is_ref(key_ty) {
+                        work.push(e.key as u32 as i32);
+                    }
+                    if val_ty != TY_NIL.0 && type_is_ref(val_ty) {
+                        work.push(e.val as u32 as i32);
+                    }
+                }
+            }
+            CellBody::Record { fields } => {
+                let count = fields.len() as u32;
+                for i in 0..count {
+                    sys::fuel_check(1);
+                    let fty = desc_field(h.ty, i).map(|f| f.ty).unwrap_or(0);
+                    if type_is_ref(fty) {
+                        work.push(fields[i as usize] as u32 as i32);
+                    }
+                }
+            }
+            CellBody::Closure { captures, .. } => {
+                let count = captures.len() as u32;
+                for i in 0..count {
+                    sys::fuel_check(1);
+                    let fty = desc_field(h.ty, i).map(|f| f.ty).unwrap_or(0);
+                    if type_is_ref(fty) {
+                        work.push(captures[i as usize] as u32 as i32);
+                    }
+                }
+            }
+            CellBody::Future(inner) => {
+                futures::teardown_future(h_handle, inner.into_inner());
+            }
+            CellBody::Opaque {
+                inner_bits,
+                inner_ty,
+                provider_handle,
+            } => {
+                if provider_handle != 0 {
+                    if h.flags & cell_flag::OWNS_OPAQUE_HANDLE != 0 {
+                        sys::opaque_drop_hook(provider_handle as i32);
+                    }
+                } else if inner_ty != 0 && type_is_ref(inner_ty) {
+                    work.push(inner_bits as u32 as i32);
+                }
+            }
+            CellBody::Trap(_) | CellBody::Trace(_) | CellBody::Weak(_) => {}
+            CellBody::Opt {
+                inner_bits,
+                inner_ty,
+            } => {
+                if inner_ty != 0 && type_is_ref(inner_ty) {
+                    work.push(inner_bits as u32 as i32);
                 }
             }
         }
-        CellBody::Map {
-            entries,
-            key_ty,
-            val_ty,
-        } => {
-            for e in entries {
-                sys::fuel_check(1);
-                if type_is_ref(key_ty) {
-                    release(e.key as u32 as i32);
-                }
-                if val_ty != TY_NIL.0 && type_is_ref(val_ty) {
-                    release(e.val as u32 as i32);
-                }
-            }
-        }
-        CellBody::Record { fields } => {
-            let count = fields.len() as u32;
-            for i in 0..count {
-                sys::fuel_check(1);
-                let fty = desc_field(h.ty, i).map(|f| f.ty).unwrap_or(0);
-                if type_is_ref(fty) {
-                    release(fields[i as usize] as u32 as i32);
-                }
-            }
-        }
-        CellBody::Closure { captures, .. } => {
-            let count = captures.len() as u32;
-            for i in 0..count {
-                sys::fuel_check(1);
-                let fty = desc_field(h.ty, i).map(|f| f.ty).unwrap_or(0);
-                if type_is_ref(fty) {
-                    release(captures[i as usize] as u32 as i32);
-                }
-            }
-        }
-        CellBody::Future(inner) => {
-            futures::teardown_future(handle, *inner);
-        }
-        CellBody::Opaque {
-            inner_bits,
-            inner_ty,
-            provider_handle,
-        } => {
-            if provider_handle != 0 {
-                if h.flags & cell_flag::OWNS_OPAQUE_HANDLE != 0 {
-                    sys::opaque_drop_hook(provider_handle as i32);
-                }
-            } else if inner_ty != 0 && type_is_ref(inner_ty) {
-                release(inner_bits as u32 as i32);
-            }
-        }
-        CellBody::Trap(_) | CellBody::Trace(_) | CellBody::Weak(_) => {}
-        CellBody::Opt {
-            inner_bits,
-            inner_ty,
-        } => {
-            if inner_ty != 0 && type_is_ref(inner_ty) {
-                release(inner_bits as u32 as i32);
-            }
-        }
-        CellBody::State => {}
+        // LIFO worklist + reversed child push preserves recursive release
+        // order (field/array/map forward order, depth-first).
+        work.as_mut_slice()[mark..].reverse();
     }
 }
 
 // ---- trap cells ----
 
-pub fn new_trap(kind: u32, packet: Vec<u8>) -> i32 {
+pub fn new_trap(kind: u32, packet: RVec<u8>) -> i32 {
+    let alloc = state().alloc;
     new_cell(
         0,
         CellKind::Trap,
-        CellBody::Trap(Box::new(TrapInner { kind, packet })),
+        CellBody::Trap(RBox::new_in(TrapInner { kind, packet }, alloc)),
     )
 }
 
@@ -692,9 +706,7 @@ pub fn trap_packet_bytes(handle: i32) -> Option<&'static [u8]> {
         return None;
     }
     match body_of(handle)? {
-        CellBody::Trap(t) => {
-            Some(unsafe { core::slice::from_raw_parts(t.packet.as_ptr(), t.packet.len()) })
-        }
+        CellBody::Trap(t) => Some(t.packet.as_slice()),
         _ => None,
     }
 }
@@ -738,28 +750,22 @@ pub fn bytes_data(handle: i32) -> Option<&'static [u8]> {
     }
 }
 
-pub fn str_cell(v: Vec<u8>) -> i32 {
+pub fn str_cell(v: RVec<u8>) -> i32 {
     new_cell(TY_STR.0, CellKind::Str, CellBody::Str(v))
 }
 
-pub fn bytes_cell(v: Vec<u8>) -> i32 {
+pub fn bytes_cell(v: RVec<u8>) -> i32 {
     new_cell(TY_BYTES.0, CellKind::Bytes, CellBody::Bytes(v))
 }
 
 pub fn str_from_text(s: &str) -> i32 {
-    str_cell(copy_bytes_charged(s.as_bytes()))
+    str_cell(copy_bytes_charged(s.as_bytes(), state().alloc))
 }
 
 // ---- faults ----
 
 pub fn raise_fault(kind: TrapKind, msg: &str) -> i32 {
-    let mut pkt = [0u8; 256];
-    let (n, _) =
-        rut_abi::packet::encode_trap_packet(kind.as_u32(), 0, 0, msg.as_bytes(), &[], &mut pkt)
-            .unwrap_or((0, false));
-    let h = new_trap(kind.as_u32(), pkt[..n].to_vec());
-    state().fault = h;
-    h
+    super::faults::raise_fault(kind, msg)
 }
 
 // ---- value operations ----
@@ -785,13 +791,13 @@ pub fn clone_bits(bits: u64, ty: u32) -> u64 {
     match kind {
         CellKind::Str => {
             if let Some(b) = str_bytes(h) {
-                return str_cell(copy_bytes_charged(b)) as u32 as u64;
+                return str_cell(copy_bytes_charged(b, state().alloc)) as u32 as u64;
             }
             bits
         }
         CellKind::Bytes => {
             if let Some(b) = bytes_data(h) {
-                return bytes_cell(copy_bytes_charged(b)) as u32 as u64;
+                return bytes_cell(copy_bytes_charged(b, state().alloc)) as u32 as u64;
             }
             bits
         }
@@ -851,11 +857,12 @@ pub fn clone_bits(bits: u64, ty: u32) -> u64 {
             ) as u32 as u64
         }
         CellKind::Array => {
+            let alloc = state().alloc;
             let (items, elem_ty) = match unsafe { &(*ptr).body } {
-                CellBody::Array { items, elem_ty } => (clone_items_charged(items), *elem_ty),
+                CellBody::Array { items, elem_ty } => (clone_items_charged(items, alloc), *elem_ty),
                 _ => return bits,
             };
-            let mut out = Vec::with_capacity(items.len());
+            let mut out = RVec::with_capacity_in(items.len(), alloc);
             for v in items {
                 sys::fuel_check(1);
                 let c = clone_bits(v, elem_ty);
@@ -871,44 +878,42 @@ pub fn clone_bits(bits: u64, ty: u32) -> u64 {
             ) as u32 as u64
         }
         CellKind::Map => {
-            let (entries, key_ty, val_ty) = match unsafe { &(*ptr).body } {
-                CellBody::Map {
-                    entries,
-                    key_ty,
-                    val_ty,
-                } => (entries, *key_ty, *val_ty),
+            let alloc = state().alloc;
+            let (snapshot, key_ty, val_ty, len) = match unsafe { &(*ptr).body } {
+                CellBody::Map { map } => {
+                    let key_ty = map.key_ty();
+                    let val_ty = map.val_ty();
+                    let mut snapshot = RVec::with_capacity_in(map.len(), alloc);
+                    for slot in map.iter() {
+                        sys::fuel_check(1);
+                        snapshot.push(*slot);
+                    }
+                    (snapshot, key_ty, val_ty, map.len())
+                }
                 _ => return bits,
             };
-            let mut out = Vec::with_capacity(entries.len());
-            for e in entries {
+            let mut out = RMap::with_capacity_in(len, alloc, key_ty, val_ty);
+            for e in snapshot {
                 sys::fuel_check(1);
-                out.push(MapEntry {
-                    key: clone_bits(e.key, key_ty),
-                    val: if val_ty != TY_NIL.0 {
-                        clone_bits(e.val, val_ty)
-                    } else {
-                        0
-                    },
-                });
+                let key = clone_bits(e.key, key_ty);
+                let val = if val_ty != TY_NIL.0 {
+                    clone_bits(e.val, val_ty)
+                } else {
+                    0
+                };
+                out.put(key, val);
             }
-            new_cell(
-                h_ty(h),
-                CellKind::Map,
-                CellBody::Map {
-                    entries: out,
-                    key_ty,
-                    val_ty,
-                },
-            ) as u32 as u64
+            new_cell(h_ty(h), CellKind::Map, CellBody::Map { map: out }) as u32 as u64
         }
         CellKind::Record | CellKind::Closure => {
             let ty = h_ty(h);
+            let alloc = state().alloc;
             let fields_src = match unsafe { &(*ptr).body } {
-                CellBody::Record { fields } => clone_items_charged(fields),
-                CellBody::Closure { captures, .. } => clone_items_charged(captures),
+                CellBody::Record { fields } => clone_items_charged(fields, alloc),
+                CellBody::Closure { captures, .. } => clone_items_charged(captures, alloc),
                 _ => return bits,
             };
-            let mut out = Vec::with_capacity(fields_src.len());
+            let mut out = RVec::with_capacity_in(fields_src.len(), alloc);
             for (i, v) in fields_src.iter().enumerate() {
                 sys::fuel_check(1);
                 let fty = desc_field(ty, i as u32).map(|f| f.ty).unwrap_or(0);
@@ -1039,14 +1044,20 @@ pub fn opaque_handle(handle: i32) -> i32 {
 pub fn value_new(desc: u32) -> i32 {
     let n = desc_field_count(desc);
     charge_items(n as usize);
-    let fields = alloc::vec![0u64; n as usize];
+    let mut fields = RVec::with_capacity_in(n as usize, state().alloc);
+    for _ in 0..n {
+        fields.push(0);
+    }
     new_cell(desc, CellKind::Record, CellBody::Record { fields })
 }
 
 pub fn value_new_tuple(desc: u32, count: i32) -> i32 {
     let n = if count < 0 { 0 } else { count as u32 };
     charge_items(n as usize);
-    let fields = alloc::vec![0u64; n as usize];
+    let mut fields = RVec::with_capacity_in(n as usize, state().alloc);
+    for _ in 0..n {
+        fields.push(0);
+    }
     new_cell(desc, CellKind::Record, CellBody::Record { fields })
 }
 
@@ -1141,7 +1152,7 @@ pub fn value_new_str(ptr: u32, len: i32) -> i32 {
         raise_fault(TrapKind::Invalid, "str: invalid utf-8");
         return 0;
     }
-    str_cell(copy_bytes_charged(bytes))
+    str_cell(copy_bytes_charged(bytes, state().alloc))
 }
 
 pub fn value_str_len(handle: i32) -> i32 {
@@ -1168,16 +1179,19 @@ pub fn value_str_code_at(handle: i32, idx: i32) -> i32 {
         return 0;
     };
     if idx < 0 {
-        raise_fault(TrapKind::IndexOutOfBounds, "str.code_at: negative index");
+        let mut msg = RString::new_in(state().alloc);
+        msg.push_str("str.code_at: index ");
+        push_i64(&mut msg, idx as i64);
+        msg.push_str(" is negative");
+        raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
         return 0;
     }
     match s.chars().nth(idx as usize) {
         Some(c) => c as i32,
         None => {
-            raise_fault(
-                TrapKind::IndexOutOfBounds,
-                "str.code_at: index out of bounds",
-            );
+            let n = s.chars().count() as i32;
+            let msg = oob_index_msg("str.code_at", idx, n);
+            raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
             0
         }
     }
@@ -1196,7 +1210,8 @@ pub fn value_str_slice(handle: i32, from: i32, to: i32) -> i32 {
     charge_bytes_scan(bytes.len());
     let n = s.chars().count() as i32;
     if from < 0 || to < from || to > n {
-        raise_fault(TrapKind::IndexOutOfBounds, "str.slice: out of bounds");
+        let msg = oob_range_msg("str.slice", from, to, n, "codepoints");
+        raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
         return 0;
     }
     let bfrom = s
@@ -1209,7 +1224,7 @@ pub fn value_str_slice(handle: i32, from: i32, to: i32) -> i32 {
         .nth(to as usize)
         .map(|(i, _)| i)
         .unwrap_or(s.len());
-    str_cell(copy_bytes_charged(&s.as_bytes()[bfrom..bto]))
+    str_cell(copy_bytes_charged(&s.as_bytes()[bfrom..bto], state().alloc))
 }
 
 pub fn value_str_starts_with(s: i32, head: i32) -> i32 {
@@ -1220,10 +1235,17 @@ pub fn value_str_starts_with(s: i32, head: i32) -> i32 {
 }
 
 pub fn value_str_from_code(code: i32) -> i32 {
-    let c = char::from_u32(code as u32).unwrap_or('\u{FFFD}');
+    let code = code as u32;
+    let Some(c) = char::from_u32(code) else {
+        let mut msg = RString::new_in(state().alloc);
+        msg.push_str("str::from_code: not a Unicode scalar value: 0x");
+        push_hex_u32(&mut msg, code);
+        raise_fault(TrapKind::Invalid, msg.as_str());
+        return 0;
+    };
     let mut buf = [0u8; 4];
     let s = c.encode_utf8(&mut buf);
-    str_cell(copy_bytes_charged(s.as_bytes()))
+    str_cell(copy_bytes_charged(s.as_bytes(), state().alloc))
 }
 
 pub fn value_str_join(arr: i32) -> i32 {
@@ -1231,14 +1253,15 @@ pub fn value_str_join(arr: i32) -> i32 {
         raise_fault(TrapKind::Invalid, "str.join: not an array");
         return 0;
     };
-    let items: Vec<u64> = match unsafe { &(*ptr).body } {
-        CellBody::Array { items, .. } => clone_items_charged(items),
+    let alloc = state().alloc;
+    let items: RVec<u64> = match unsafe { &(*ptr).body } {
+        CellBody::Array { items, .. } => clone_items_charged(items, alloc),
         _ => {
             raise_fault(TrapKind::Invalid, "str.join: not an array");
             return 0;
         }
     };
-    let mut out = Vec::new();
+    let mut out = RVec::new_in(alloc);
     for v in items {
         sys::fuel_check(1);
         let h = v as u32 as i32;
@@ -1287,8 +1310,8 @@ pub fn value_str_concat(dst_hint: i32, parts_ptr: u32, parts_len: i32) -> i32 {
                     raise_fault(TrapKind::Invalid, "str.concat: invalid target");
                     return 0;
                 };
-                let dst: *mut Vec<u8> = match unsafe { &mut (*ptr).body } {
-                    CellBody::Str(v) => v as *mut Vec<u8>,
+                let dst: *mut RVec<u8> = match unsafe { &mut (*ptr).body } {
+                    CellBody::Str(v) => v as *mut RVec<u8>,
                     _ => return str_cell(copy_parts(parts_ptr, parts_len)),
                 };
                 for i in 1..parts_len as usize {
@@ -1309,8 +1332,8 @@ pub fn value_str_concat(dst_hint: i32, parts_ptr: u32, parts_len: i32) -> i32 {
     str_cell(copy_parts(parts_ptr, parts_len))
 }
 
-fn copy_parts(parts_ptr: u32, parts_len: i32) -> Vec<u8> {
-    let mut out = Vec::new();
+fn copy_parts(parts_ptr: u32, parts_len: i32) -> RVec<u8> {
+    let mut out = RVec::new_in(state().alloc);
     for i in 0..parts_len as usize {
         sys::fuel_check(1);
         let h = sys::read_u32(parts_ptr + (i as u32) * 4) as i32;
@@ -1323,7 +1346,8 @@ fn copy_parts(parts_ptr: u32, parts_len: i32) -> Vec<u8> {
 
 pub fn value_to_str(bits: u64, desc: u32) -> i32 {
     let kind = type_kind(desc);
-    let mut text = String::new();
+    let alloc = state().alloc;
+    let mut text = RString::new_in(alloc);
     match kind {
         Some(TypeKind::Bool) => text.push_str(if bits != 0 { "true" } else { "false" }),
         Some(TypeKind::I8) => push_i64(&mut text, bits as i32 as i8 as i64),
@@ -1340,7 +1364,7 @@ pub fn value_to_str(bits: u64, desc: u32) -> i32 {
             let h = bits as u32 as i32;
             if let Some(b) = str_bytes(h) {
                 charge_bytes_scan(b.len());
-                text = String::from_utf8_lossy(b).into_owned();
+                text = RString::from_utf8_lossy_in(b, alloc);
             }
         }
         Some(TypeKind::Enum) => {
@@ -1349,16 +1373,16 @@ pub fn value_to_str(bits: u64, desc: u32) -> i32 {
             if m >= 0 {
                 if let Some(n) = desc_member_name(desc, m as u32) {
                     charge_bytes_scan(n.len());
-                    text = String::from_utf8_lossy(n).into_owned();
+                    text = RString::from_utf8_lossy_in(n, alloc);
                 }
             }
         }
         _ => {}
     }
-    str_from_text(&text)
+    str_from_text(text.as_str())
 }
 
-pub fn push_u64(out: &mut String, mut v: u64) {
+pub fn push_u64(out: &mut RString, mut v: u64) {
     if v == 0 {
         out.push('0');
         return;
@@ -1375,13 +1399,60 @@ pub fn push_u64(out: &mut String, mut v: u64) {
     }
 }
 
-pub fn push_i64(out: &mut String, v: i64) {
+pub fn push_i64(out: &mut RString, v: i64) {
     if v < 0 {
         out.push('-');
         push_u64(out, v.unsigned_abs());
     } else {
         push_u64(out, v as u64);
     }
+}
+
+pub fn push_hex_u32(out: &mut RString, v: u32) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    if v == 0 {
+        out.push('0');
+        return;
+    }
+    let mut buf = [0u8; 8];
+    let mut i = buf.len();
+    let mut n = v;
+    while n > 0 {
+        i -= 1;
+        buf[i] = HEX[(n & 0xf) as usize];
+        n >>= 4;
+    }
+    for &b in &buf[i..] {
+        out.push(b as char);
+    }
+}
+
+fn oob_index_msg(op: &str, idx: i32, len: i32) -> RString {
+    let mut msg = RString::new_in(state().alloc);
+    msg.push_str(op);
+    msg.push_str(": index ");
+    push_i64(&mut msg, idx as i64);
+    msg.push_str(" out of bounds (len ");
+    push_u64(&mut msg, len as u64);
+    msg.push(')');
+    msg
+}
+
+fn oob_range_msg(op: &str, from: i32, to: i32, len: i32, unit: &str) -> RString {
+    let mut msg = RString::new_in(state().alloc);
+    msg.push_str(op);
+    msg.push_str(": range ");
+    push_i64(&mut msg, from as i64);
+    msg.push_str("..");
+    push_i64(&mut msg, to as i64);
+    msg.push_str(" out of bounds (len ");
+    push_u64(&mut msg, len as u64);
+    if !unit.is_empty() {
+        msg.push(' ');
+        msg.push_str(unit);
+    }
+    msg.push(')');
+    msg
 }
 
 pub fn value_new_bytes(ptr: u32, len: i32) -> i32 {
@@ -1393,16 +1464,17 @@ pub fn value_new_bytes(ptr: u32, len: i32) -> i32 {
         raise_fault(TrapKind::Invalid, "bytes: out-of-bounds source");
         return 0;
     };
-    bytes_cell(copy_bytes_charged(b))
+    bytes_cell(copy_bytes_charged(b, state().alloc))
 }
 
 pub fn value_bytes_zeroed(n: i32) -> i32 {
     if n < 0 {
-        raise_fault(TrapKind::Invalid, "bytes.zeroed: negative length");
-        return 0;
+        return super::size::check_length(3, n);
     }
     charge_bytes_scan(n as usize);
-    bytes_cell(alloc::vec![0u8; n as usize])
+    let mut out = RVec::with_capacity_in(n as usize, state().alloc);
+    out.resize(n as usize, 0u8);
+    bytes_cell(out)
 }
 
 pub fn value_bytes_slice(handle: i32, from: i32, to: i32) -> i32 {
@@ -1411,10 +1483,14 @@ pub fn value_bytes_slice(handle: i32, from: i32, to: i32) -> i32 {
         return 0;
     };
     if from < 0 || to < from || to as usize > b.len() {
-        raise_fault(TrapKind::IndexOutOfBounds, "bytes.slice: out of bounds");
+        let msg = oob_range_msg("bytes.slice", from, to, b.len() as i32, "");
+        raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
         return 0;
     }
-    bytes_cell(copy_bytes_charged(&b[from as usize..to as usize]))
+    bytes_cell(copy_bytes_charged(
+        &b[from as usize..to as usize],
+        state().alloc,
+    ))
 }
 
 pub fn value_bytes_concat(a: i32, b: i32) -> i32 {
@@ -1422,7 +1498,7 @@ pub fn value_bytes_concat(a: i32, b: i32) -> i32 {
         raise_fault(TrapKind::Invalid, "bytes.concat: not bytes");
         return 0;
     };
-    let mut out = Vec::with_capacity(x.len() + y.len());
+    let mut out = RVec::with_capacity_in(x.len() + y.len(), state().alloc);
     extend_bytes_charged(&mut out, x);
     extend_bytes_charged(&mut out, y);
     bytes_cell(out)
@@ -1434,15 +1510,15 @@ pub fn value_bytes_decode_utf8_lossy(handle: i32) -> i32 {
         return 0;
     };
     charge_bytes_scan(b.len());
-    let s = String::from_utf8_lossy(b).into_owned();
-    str_from_text(&s)
+    let s = RString::from_utf8_lossy_in(b, state().alloc);
+    str_from_text(s.as_str())
 }
 
 pub fn value_new_array(desc: u32, cap: i32) -> i32 {
     let elem_ty = desc_elem_ty(desc);
     let cap = (cap.max(0) as usize).min(1 << 20);
     charge_items(cap);
-    let items = Vec::with_capacity(cap);
+    let items = RVec::with_capacity_in(cap, state().alloc);
     new_cell(desc, CellKind::Array, CellBody::Array { items, elem_ty })
 }
 
@@ -1493,7 +1569,7 @@ pub fn value_array_pop(handle: i32) -> u64 {
         CellBody::Array { items, .. } => match items.pop() {
             Some(v) => v,
             None => {
-                raise_fault(TrapKind::IndexOutOfBounds, "pop on an empty array");
+                raise_fault(TrapKind::IndexOutOfBounds, "array.pop: empty array (len 0)");
                 0
             }
         },
@@ -1511,8 +1587,10 @@ pub fn value_array_get(handle: i32, idx: i32) -> u64 {
     };
     match unsafe { &(*ptr).body } {
         CellBody::Array { items, .. } => {
+            let len = items.len() as i32;
             if idx < 0 || idx as usize >= items.len() {
-                raise_fault(TrapKind::IndexOutOfBounds, "array.get: out of bounds");
+                let msg = oob_index_msg("array.get", idx, len);
+                raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
                 return 0;
             }
             items[idx as usize]
@@ -1531,8 +1609,10 @@ pub fn value_array_set(handle: i32, idx: i32, bits: u64) {
     };
     let elem_ty = match unsafe { &mut (*ptr).body } {
         CellBody::Array { items, elem_ty } => {
+            let len = items.len() as i32;
             if idx < 0 || idx as usize >= items.len() {
-                raise_fault(TrapKind::IndexOutOfBounds, "array.set: out of bounds");
+                let msg = oob_index_msg("array.set", idx, len);
+                raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
                 return;
             }
             let old = items[idx as usize];
@@ -1564,7 +1644,7 @@ pub fn value_array_slice(handle: i32, from: i32, to: i32) -> i32 {
                 raise_fault(TrapKind::IndexOutOfBounds, "array.slice: out of bounds");
                 return 0;
             }
-            let mut out = Vec::with_capacity((to - from) as usize);
+            let mut out = RVec::with_capacity_in((to - from) as usize, state().alloc);
             for v in &items[from as usize..to as usize] {
                 sys::fuel_check(1);
                 if type_is_ref(elem_ty) {
@@ -1589,38 +1669,16 @@ pub fn value_array_slice(handle: i32, from: i32, to: i32) -> i32 {
     )
 }
 
-pub fn value_map_new(desc: u32) -> i32 {
+pub fn value_map_new(desc: u32, cap: i32) -> i32 {
+    if cap < 0 {
+        raise_fault(TrapKind::Invalid, "map::with_capacity: negative capacity");
+        return 0;
+    }
     let key_ty = desc_key_ty(desc);
     let val_ty = desc_val_ty(desc);
-    new_cell(
-        desc,
-        CellKind::Map,
-        CellBody::Map {
-            entries: Vec::new(),
-            key_ty,
-            val_ty,
-        },
-    )
-}
-
-fn key_equal(key_ty: u32, a: u64, b: u64) -> bool {
-    match type_kind(key_ty) {
-        Some(TypeKind::Str) => {
-            let (Some(x), Some(y)) = (str_bytes(a as u32 as i32), str_bytes(b as u32 as i32))
-            else {
-                return a == b;
-            };
-            bytes_equal_charged(x, y)
-        }
-        Some(TypeKind::Bytes) => {
-            let (Some(x), Some(y)) = (bytes_data(a as u32 as i32), bytes_data(b as u32 as i32))
-            else {
-                return a == b;
-            };
-            bytes_equal_charged(x, y)
-        }
-        _ => a == b,
-    }
+    let alloc = state().alloc;
+    let map = RMap::with_capacity_in(cap as usize, alloc, key_ty, val_ty);
+    new_cell(desc, CellKind::Map, CellBody::Map { map })
 }
 
 pub fn value_map_put(handle: i32, key_bits: u64, val_bits: u64) -> i32 {
@@ -1629,41 +1687,21 @@ pub fn value_map_put(handle: i32, key_bits: u64, val_bits: u64) -> i32 {
         return 0;
     };
     match unsafe { &mut (*ptr).body } {
-        CellBody::Map {
-            key_ty,
-            val_ty,
-            entries,
-        } => {
-            let kty = *key_ty;
-            let vty = *val_ty;
-            let mut found = None;
-            for (i, e) in entries.iter().enumerate() {
-                sys::fuel_check(1);
-                if key_equal(kty, e.key, key_bits) {
-                    found = Some(i);
-                    break;
-                }
-            }
+        CellBody::Map { map } => {
+            let kty = map.key_ty();
+            let vty = map.val_ty();
             let stored_val = if vty == TY_NIL.0 { 0 } else { val_bits };
-            match found {
-                Some(i) => {
-                    let old = entries[i].val;
+            match map.put(key_bits, stored_val) {
+                Some(old) => {
                     if vty != TY_NIL.0 && type_is_ref(vty) && old != 0 {
                         release(old as u32 as i32);
                     }
-                    entries[i].val = stored_val;
                     if type_is_ref(kty) {
                         release(key_bits as u32 as i32);
                     }
                     0
                 }
-                None => {
-                    entries.push(MapEntry {
-                        key: key_bits,
-                        val: stored_val,
-                    });
-                    1
-                }
+                None => 1,
             }
         }
         _ => {
@@ -1677,22 +1715,19 @@ pub fn value_map_get(handle: i32, key_bits: u64, out_ptr: u32) -> i32 {
     let Some(ptr) = cell_ptr(handle) else {
         return 0;
     };
-    let (entries, key_ty) = match unsafe { &(*ptr).body } {
-        CellBody::Map {
-            entries, key_ty, ..
-        } => (entries, *key_ty),
+    let map = match unsafe { &(*ptr).body } {
+        CellBody::Map { map } => map,
         _ => return 0,
     };
-    for e in entries {
-        sys::fuel_check(1);
-        if key_equal(key_ty, e.key, key_bits) {
+    match map.get(key_bits) {
+        Some(slot) => {
             if out_ptr != 0 && out_ptr <= sys::memory_bytes().saturating_sub(8) {
-                unsafe { core::ptr::write_unaligned(out_ptr as *mut u64, e.val) };
+                unsafe { ptr::write_unaligned(out_ptr as *mut u64, slot.val) };
             }
-            return 1;
+            1
         }
+        None => 0,
     }
-    0
 }
 
 pub fn value_map_has(handle: i32, key_bits: u64) -> i32 {
@@ -1704,28 +1739,15 @@ pub fn value_map_remove(handle: i32, key_bits: u64) -> i32 {
         return 0;
     };
     match unsafe { &mut (*ptr).body } {
-        CellBody::Map {
-            entries,
-            key_ty,
-            val_ty,
-        } => {
-            let kty = *key_ty;
-            let vty = *val_ty;
-            let mut found = None;
-            for (i, e) in entries.iter().enumerate() {
-                sys::fuel_check(1);
-                if key_equal(kty, e.key, key_bits) {
-                    found = Some(i);
-                    break;
-                }
-            }
-            if let Some(i) = found {
-                let e = entries.remove(i);
+        CellBody::Map { map } => {
+            let kty = map.key_ty();
+            let vty = map.val_ty();
+            if let Some(slot) = map.remove(key_bits) {
                 if type_is_ref(kty) {
-                    release(e.key as u32 as i32);
+                    release(slot.key as u32 as i32);
                 }
                 if vty != TY_NIL.0 && type_is_ref(vty) {
-                    release(e.val as u32 as i32);
+                    release(slot.val as u32 as i32);
                 }
                 1
             } else {
@@ -1738,8 +1760,8 @@ pub fn value_map_remove(handle: i32, key_bits: u64) -> i32 {
 
 pub fn value_map_len(handle: i32) -> i32 {
     if let Some(ptr) = cell_ptr(handle) {
-        if let CellBody::Map { entries, .. } = unsafe { &(*ptr).body } {
-            return entries.len() as i32;
+        if let CellBody::Map { map } = unsafe { &(*ptr).body } {
+            return map.len() as i32;
         }
     }
     0
@@ -1755,6 +1777,58 @@ pub fn value_opaque_box(bits: u64, desc: u32) -> i32 {
             provider_handle: 0,
         },
     )
+}
+
+pub fn value_opaque_unbox(handle: i32, desc: u32) -> u64 {
+    let mut actual = None;
+    if handle > 0 {
+        if let Some(ptr) = cell_ptr(handle) {
+            if let CellBody::Opaque {
+                inner_bits,
+                inner_ty,
+                provider_handle,
+            } = unsafe { &(*ptr).body }
+            {
+                let (inner_bits, inner_ty, provider_handle) =
+                    (*inner_bits, *inner_ty, *provider_handle);
+                if provider_handle == 0 && inner_ty == desc {
+                    if type_is_ref(desc) && inner_bits != 0 {
+                        retain(inner_bits as u32 as i32);
+                    }
+                    return inner_bits;
+                }
+                let alloc = state().alloc;
+                actual = Some(if provider_handle != 0 {
+                    RString::from_str_in("provider handle", alloc)
+                } else {
+                    type_name(inner_ty)
+                });
+            }
+        }
+    }
+    let alloc = state().alloc;
+    let want = type_name(desc);
+    let actual = match actual {
+        Some(a) => a,
+        None => {
+            if handle > 0 {
+                match header(handle) {
+                    Some(h) => type_name(h.ty),
+                    None => RString::from_str_in("invalid handle", alloc),
+                }
+            } else {
+                RString::from_str_in("nil", alloc)
+            }
+        }
+    };
+    let mut msg = RString::new_in(alloc);
+    msg.push_str("BadUnbox: cannot recover `");
+    msg.push_str(want.as_str());
+    msg.push_str("` from erased box holding `");
+    msg.push_str(actual.as_str());
+    msg.push('`');
+    raise_fault(TrapKind::BadUnbox, msg.as_str());
+    0
 }
 
 pub fn value_opaque_downcast(handle: i32, desc: u32) -> i32 {
@@ -1813,6 +1887,7 @@ pub fn value_opaque_new_provider(handle: i32, ty: u32) -> i32 {
 }
 
 pub fn value_equal(a: u64, b: u64, desc: u32) -> i32 {
+    sys::fuel_check(1);
     match type_kind(desc) {
         Some(TypeKind::Str) => {
             let (Some(x), Some(y)) = (str_bytes(a as u32 as i32), str_bytes(b as u32 as i32))
@@ -1828,6 +1903,36 @@ pub fn value_equal(a: u64, b: u64, desc: u32) -> i32 {
             };
             bytes_equal_charged(x, y) as i32
         }
+        Some(TypeKind::Optional) => {
+            if a == 0 && b == 0 {
+                return 1;
+            }
+            if a == 0 || b == 0 {
+                return 0;
+            }
+            let read_inner = |bits: u64| -> Option<(u64, u32)> {
+                let ptr = cell_ptr(bits as u32 as i32)?;
+                match unsafe { &(*ptr).body } {
+                    CellBody::Opt {
+                        inner_bits,
+                        inner_ty,
+                    } => Some((*inner_bits, *inner_ty)),
+                    _ => None,
+                }
+            };
+            let (Some((ai, aity)), Some((bi, bity))) = (read_inner(a), read_inner(b)) else {
+                return 0;
+            };
+            let elem = desc_elem_ty(desc);
+            let elem_ty = if elem != 0 {
+                elem
+            } else if aity != 0 {
+                aity
+            } else {
+                bity
+            };
+            value_equal(ai, bi, elem_ty)
+        }
         _ => {
             if a == b {
                 1
@@ -1839,18 +1944,7 @@ pub fn value_equal(a: u64, b: u64, desc: u32) -> i32 {
 }
 
 pub fn value_hash(bits: u64, desc: u32) -> u64 {
-    use rut_abi::hash::{fnv1a64_extend, FNV_OFFSET_BASIS};
-    match type_kind(desc) {
-        Some(TypeKind::Str) => {
-            let b = str_bytes(bits as u32 as i32).unwrap_or(&[]);
-            hash_bytes_charged(b)
-        }
-        Some(TypeKind::Bytes) => {
-            let b = bytes_data(bits as u32 as i32).unwrap_or(&[]);
-            hash_bytes_charged(b)
-        }
-        _ => fnv1a64_extend(FNV_OFFSET_BASIS, &bits.to_le_bytes()),
-    }
+    super::map::hash_key(desc, bits)
 }
 
 pub fn value_move(src_ptr: u32, dst_ptr: u32, _desc: u32) {
@@ -1868,15 +1962,16 @@ pub fn value_move(src_ptr: u32, dst_ptr: u32, _desc: u32) {
     }
 }
 
-pub fn trace_cell(frames: Vec<TraceFrame>) -> i32 {
+pub fn trace_cell(frames: RVec<TraceFrame>) -> i32 {
     new_cell(0, CellKind::Trace, CellBody::Trace(frames))
 }
 
 pub fn weak_cell(referent: i32) -> i32 {
+    let alloc = state().alloc;
     new_cell(
         0,
         CellKind::Weak,
-        CellBody::Weak(Box::new(WeakInner { referent })),
+        CellBody::Weak(RBox::new_in(WeakInner { referent }, alloc)),
     )
 }
 
@@ -1896,10 +1991,10 @@ pub fn weak_clear_referent(handle: i32) {
     }
 }
 
-pub fn iter_array_elems(handle: i32) -> Option<Vec<u64>> {
+pub fn iter_array_elems(handle: i32) -> Option<RVec<u64>> {
     let ptr = cell_ptr(handle)?;
     match unsafe { &(*ptr).body } {
-        CellBody::Array { items, .. } => Some(clone_items_charged(items)),
+        CellBody::Array { items, .. } => Some(clone_items_charged(items, state().alloc)),
         _ => None,
     }
 }

@@ -58,6 +58,9 @@
 //! token (`prev_end`), no next-token tail — so `span.hi` IS the
 //! element's content end (`content_end`).
 
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::token::Token;
+use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::*;
 
 use crate::comments::CommentRun;
@@ -238,6 +241,9 @@ pub(super) struct P<'a> {
     /// the pipeline owner — `line_of` reads its own line geometry
     /// (the lex rode the same byte scan; no second table here)
     doc: &'a rut_ast::Doc,
+    /// the normalized token stream — comment gaps and operator token
+    /// positions are read off it, never re-lexed
+    toks: &'a [Token],
     runs: Vec<CommentRun>,
     /// index of the next unconsumed run
     ri: usize,
@@ -265,6 +271,11 @@ pub(super) struct P<'a> {
     /// `f#"..."#`) — the flat-attempt probe discounts them: a multi-line
     /// literal is an atom that fits, not a child break
     lit_nl: usize,
+    /// the printer's own recursive depth (defense-in-depth: the parse
+    /// gate already refuses trees deeper than `MAX_DEPTH`)
+    depth: u32,
+    /// the first span that tripped the depth guard
+    too_deep: Option<Span>,
 }
 
 impl<'a> P<'a> {
@@ -274,12 +285,14 @@ impl<'a> P<'a> {
         style: &'a Style,
         runs: Vec<CommentRun>,
         doc: &'a rut_ast::Doc,
+        toks: &'a [Token],
     ) -> P<'a> {
         P {
             a,
             style,
             src,
             doc,
+            toks,
             runs,
             ri: 0,
             passed: 0,
@@ -290,7 +303,24 @@ impl<'a> P<'a> {
             in_flat: 0,
             hole_depth: 0,
             lit_nl: 0,
+            depth: 0,
+            too_deep: None,
         }
+    }
+
+    /// One recursive entry: false once the tree crosses `MAX_DEPTH` —
+    /// the caller stops recursing and the guard's first span is reported.
+    fn enter(&mut self, span: Span) -> bool {
+        if self.depth >= MAX_DEPTH {
+            self.too_deep.get_or_insert(span);
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+
+    fn leave(&mut self) {
+        self.depth -= 1;
     }
 }
 
@@ -445,6 +475,86 @@ impl<'a> P<'a> {
         self.src[r.lo as usize..r.hi as usize].to_string()
     }
 
+    /// the pending queue's head lies inside the enclosing node (the
+    /// container owns it — a flat attempt must not skip it)
+    fn has_pending_before(&self, hi: u32) -> bool {
+        self.runs.get(self.ri).is_some_and(|r| r.lo < hi)
+    }
+
+    /// the token stream's first token starting at/after `lo` (used for
+    /// the operator token between two expression children)
+    fn token_between(&self, lo: u32, hi: u32, spelling: &str) -> Option<Span> {
+        let start = self.toks.partition_point(|t| t.span.hi <= lo);
+        self.toks[start..]
+            .iter()
+            .take_while(|t| t.span.hi <= hi)
+            .find(|t| &self.src[t.span.lo as usize..t.span.hi as usize] == spelling)
+            .map(|t| t.span)
+    }
+
+    /// next token end after a child/last item (the closer's end)
+    fn next_token_hi(&self, after: u32) -> Option<u32> {
+        let start = self.toks.partition_point(|t| t.span.hi <= after);
+        self.toks.get(start).map(|t| t.span.hi)
+    }
+
+    /// the next token spanning `spelling` at/after `after` (a closer)
+    fn next_token_matching_hi(&self, after: u32, spelling: &str) -> Option<u32> {
+        let start = self.toks.partition_point(|t| t.span.hi <= after);
+        self.toks[start..]
+            .iter()
+            .find(|t| &self.src[t.span.lo as usize..t.span.hi as usize] == spelling)
+            .map(|t| t.span.hi)
+    }
+
+    /// the closer's end for a parenthesized parameter list
+    fn params_close_hi(&self, params: &[ParamRef], after: Option<u32>, fallback: u32) -> u32 {
+        if let Some(last) = params.last() {
+            if let Some(hi) = self.next_token_hi(last.span(self.a).hi) {
+                return hi;
+            }
+        }
+        after
+            .and_then(|lo| self.next_token_matching_hi(lo, ")"))
+            .unwrap_or(fallback)
+    }
+
+    /// drain trailing same-line comments after `content_hi` but before
+    /// `bound` — inline on the open line, even inside a flat attempt
+    /// (a block comment fits flat; a line comment reports true so the
+    /// caller can force a break). Never emits a newline itself.
+    fn drain_inline_trailing(&mut self, content_hi: u32, bound: u32) -> bool {
+        let end_line = self.line_of(content_hi);
+        let bound = bound.min(self.drain_hi);
+        let mut line_comment = false;
+        while let Some(r) = self.runs.get(self.ri).cloned() {
+            if r.lo >= bound || r.lo < content_hi || !r.trailing {
+                break;
+            }
+            if self.line_of(r.lo) != end_line {
+                break;
+            }
+            self.sp();
+            let t = self.run_text(&r);
+            if t.starts_with("//") {
+                line_comment = true;
+            }
+            self.text(t.trim_start());
+            self.ri += 1;
+            self.passed = self.passed.max(r.hi);
+        }
+        line_comment
+    }
+
+    /// a trailing comment on the `{` line stays on that token before the
+    /// body's newline
+    fn drain_open_brace(&mut self, brace_end: u32) {
+        if self.flat() {
+            return;
+        }
+        self.drain_trailing_bare(brace_end);
+    }
+
     /// BEGIN: drain own-line comments pending before the element, then
     /// — at statement/item/field/arm separators (`sep`) — the blank
     /// rule (source gap ≥ 2 lines between the cursor and the element =
@@ -517,14 +627,18 @@ impl<'a> P<'a> {
         let end_line = self.line_of(content_hi);
         let mut consumed = false;
         while let Some(r) = self.runs.get(self.ri).cloned() {
-            if r.lo >= self.drain_hi || !r.trailing || self.line_of(r.lo) != end_line {
+            if r.lo >= self.drain_hi
+                || r.lo < content_hi
+                || !r.trailing
+                || self.line_of(r.lo) != end_line
+            {
                 break;
             }
             self.sp();
             let t = self.run_text(&r);
             self.text(t.trim_start());
             self.ri += 1;
-            self.passed = r.hi;
+            self.passed = self.passed.max(r.hi);
             consumed = true;
         }
         consumed
@@ -579,17 +693,25 @@ impl<'a> P<'a> {
     /// those are always one-per-line.
     ///
     /// `spans` is the ELEMENT spans parallel to `items` (the drain and
-    /// trailing anchors); `whole` is the enclosing node's span (the
-    /// close-bracket drain's cursor bound).
+    /// trailing anchors); `close_hi` bounds the closer token's end (the
+    /// shared close-drain cursor — comments before `)`/`]` never leak).
     fn break_list<T>(
         &mut self,
         items: &[T],
         spans: &[Span],
         trailing_comma: bool,
+        close_hi: u32,
         mut one: impl FnMut(&mut Self, &T),
     ) {
         debug_assert_eq!(items.len(), spans.len());
         if items.is_empty() {
+            if self.has_pending_before(close_hi) {
+                if self.hole_depth == 0 && self.flat() {
+                    self.nl(); // force the enclosing flat attempt to roll back
+                } else if self.hole_depth == 0 {
+                    self.drain_close(close_hi);
+                }
+            }
             return;
         }
         let m = self.stamp();
@@ -609,14 +731,20 @@ impl<'a> P<'a> {
             // runs on its own line only — a one-line source makes every
             // token same-line, and an uncapped drain would steal the
             // enclosing decl's trailing comment onto the first member);
-            // the last element's ceiling is its own end (a comment
-            // after its separator belongs to the closer / the decl).
+            // the last element's ceiling is the closer (a comment after
+            // its separator belongs to the list, not the enclosing decl).
             let saved_drain = self.drain_hi;
-            self.drain_hi = spans.get(i + 1).map(|next| next.lo).unwrap_or(sp.hi);
+            self.drain_hi = spans
+                .get(i + 1)
+                .map_or(close_hi, |next| next.lo.min(close_hi));
             commented |= self.drain_trailing_bare(self.content_end(*sp));
             self.drain_hi = saved_drain;
         }
+        let pending_close = self.has_pending_before(close_hi);
         if self.flat() {
+            if pending_close && self.hole_depth == 0 {
+                self.nl(); // force the enclosing flat attempt to roll back
+            }
             return; // inline-flat context: no two-mode decision, no break
         }
         if std::env::var_os("FMT_DEBUG").is_some() {
@@ -628,9 +756,9 @@ impl<'a> P<'a> {
                 self.out[m.len..].chars().take(46).collect::<String>()
             );
         }
-        if commented || self.over_on_flat(m) {
+        if commented || pending_close || self.over_on_flat(m) {
             self.rollback(m);
-            self.nested_break(items, spans, trailing_comma, one);
+            self.nested_break(items, spans, trailing_comma, close_hi, one);
         }
     }
 
@@ -642,6 +770,7 @@ impl<'a> P<'a> {
         items: &[T],
         spans: &[Span],
         trailing_comma: bool,
+        close_hi: u32,
         mut one: impl FnMut(&mut Self, &T),
     ) {
         // `trailing_comma`: calls/arrays/record-literals take one (the
@@ -663,12 +792,15 @@ impl<'a> P<'a> {
             }
             // the same ceiling as the flat probe: the element owns only
             // the runs on its own line up to the next element; the last
-            // element never steals the enclosing decl's trailing comment
+            // element owns the runs before the closer
             let saved_drain = self.drain_hi;
-            self.drain_hi = spans.get(i + 1).map(|next| next.lo).unwrap_or(sp.hi);
+            self.drain_hi = spans
+                .get(i + 1)
+                .map_or(close_hi, |next| next.lo.min(close_hi));
             self.drain_trailing_bare(self.content_end(*sp));
             self.drain_hi = saved_drain;
         }
+        self.drain_close(close_hi);
         self.level -= 1;
         self.nl();
     }
@@ -692,13 +824,17 @@ impl<'a> P<'a> {
 // ---- the module, items, members ----
 
 impl<'a> P<'a> {
-    pub(super) fn print_module(mut self) -> String {
+    pub(super) fn print_module(mut self) -> Result<String, Vec<Diag>> {
         let items: Vec<ItemRef> = self.a.root().items(self.a).to_vec();
         for it in items {
             self.item(it);
         }
         self.drain_tail();
-        self.out
+        if let Some(span) = self.too_deep {
+            Err(vec![Diag::new(span, "nesting too deep")])
+        } else {
+            Ok(self.out)
+        }
     }
 
     /// one item: BEGIN drain (+ separator blank rules), the tokens, END
@@ -850,7 +986,7 @@ impl<'a> P<'a> {
                     self.text(&gnames);
                     self.text(">");
                 }
-                self.iface_body(&d.methods, span);
+                self.iface_body(&d.methods, span, d.body_span.lo);
             }
             ItemRef::Fn(h) => {
                 let f = h.get(self.a);
@@ -879,7 +1015,7 @@ impl<'a> P<'a> {
                     }
                     self.text(">");
                 }
-                self.iface_body(&d.members, span);
+                self.iface_body(&d.members, span, d.body_span.lo);
             }
             // the refusal gate (`is_clean`) means no Error slot can
             // reach the printer; the arm is the exhaustiveness law
@@ -986,6 +1122,7 @@ impl<'a> P<'a> {
             // enclosing item, not to the last field/method
             self.drain_hi = e.hi;
         }
+        self.drain_open_brace(body_lo + 1);
         self.level += 1;
         self.nl();
         for f in fields {
@@ -1003,12 +1140,13 @@ impl<'a> P<'a> {
         self.text("}");
     }
 
-    fn iface_body(&mut self, methods: &[MethodRef], enclosing: Span) {
+    fn iface_body(&mut self, methods: &[MethodRef], enclosing: Span, body_lo: u32) {
         self.sp();
         self.text("{");
         self.passed = self.passed.max(enclosing.lo);
         let saved_drain = self.drain_hi;
         self.drain_hi = enclosing.hi;
+        self.drain_open_brace(body_lo + 1);
         self.level += 1;
         self.nl();
         for m in methods {
@@ -1072,6 +1210,9 @@ impl<'a> P<'a> {
     /// one type, flat (types never wrap — a type spelling is a naming
     /// position, never a value flow)
     fn ty(&mut self, t: TyRef) {
+        if !self.enter(t.span(self.a)) {
+            return;
+        }
         match t {
             TyRef::Path(h) => {
                 let d = h.get(self.a);
@@ -1145,6 +1286,7 @@ impl<'a> P<'a> {
             }
             TyRef::Error(_) => {}
         }
+        self.leave();
     }
 
     /// one parameter: `self` / `x: T` / `x` — params are mutable by
@@ -1211,7 +1353,8 @@ impl<'a> P<'a> {
         self.gen_bounds(&f.generics, &f.bounds);
         self.text("(");
         let spans: Vec<Span> = f.params.iter().map(|&p| p.span(self.a)).collect();
-        self.break_list(&f.params, &spans, true, |p, it| p.param(*it));
+        let close = self.params_close_hi(&f.params, Some(f.name.span.hi), f.span.hi);
+        self.break_list(&f.params, &spans, true, close, |p, it| p.param(*it));
         self.text(")");
         if let Some(r) = f.ret {
             self.text(" -> ");
@@ -1240,7 +1383,8 @@ impl<'a> P<'a> {
         self.gen_bounds(&d.generics, &d.bounds);
         self.text("(");
         let spans: Vec<Span> = d.params.iter().map(|&p| p.span(self.a)).collect();
-        self.break_list(&d.params, &spans, true, |p, it| p.param(*it));
+        let close = self.params_close_hi(&d.params, Some(d.name.span.hi), d.span.hi);
+        self.break_list(&d.params, &spans, true, close, |p, it| p.param(*it));
         self.text(")");
         if let Some(r) = d.ret {
             self.text(" -> ");
@@ -1486,10 +1630,19 @@ impl<'a> P<'a> {
     /// pending between the last element and the bracket.
     fn block(&mut self, h: Handle<BlockNode>) {
         let b = h.get(self.a);
+        let span = h.span(self.a);
+        if !self.enter(span) {
+            return;
+        }
         let stmts: Vec<StmtRef> = b.stmts.to_vec();
         let tail = b.tail;
         if self.flat() {
-            // the inline-flat shape (arm/lambda bodies inside flat contexts)
+            // the inline-flat shape (arm/lambda bodies inside flat
+            // contexts); a comment inside the block forces the enclosing
+            // flat attempt to roll back (a hole is single-line by law)
+            if self.hole_depth == 0 && self.has_pending_before(span.hi) {
+                self.nl();
+            }
             self.text("{");
             for s in &stmts {
                 self.sp();
@@ -1500,10 +1653,14 @@ impl<'a> P<'a> {
                 self.expr_tokens(t);
             }
             self.text(" }");
+            self.leave();
             return;
         }
         self.text("{");
-        self.passed = self.passed.max(h.span(self.a).lo);
+        self.passed = self.passed.max(span.lo);
+        let saved_drain = self.drain_hi;
+        self.drain_hi = span.hi;
+        self.drain_open_brace(span.lo + 1);
         self.level += 1;
         self.nl();
         for s in &stmts {
@@ -1512,15 +1669,17 @@ impl<'a> P<'a> {
         if let Some(t) = tail {
             // the block's value: printed like a statement (the comment
             // drains ride it) but without the `;`
-            let span = t.span(self.a);
-            self.begin_el(span, Begin::Stmt);
+            let tspan = t.span(self.a);
+            self.begin_el(tspan, Begin::Stmt);
             self.expr_tokens(t);
-            self.end_el(span);
+            self.end_el(tspan);
         }
-        self.drain_close(h.span(self.a).hi);
+        self.drain_close(span.hi);
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");
+        self.leave();
     }
 
     /// the arm list — ALWAYS one per line (the shape): pattern
@@ -1553,6 +1712,8 @@ impl<'a> P<'a> {
             return;
         }
         self.text("{");
+        let saved_drain = self.drain_hi;
+        self.drain_hi = self.content_end(node);
         self.level += 1;
         self.nl();
         for a in arms {
@@ -1576,6 +1737,7 @@ impl<'a> P<'a> {
             self.nl();
         }
         self.drain_close(self.content_end(node));
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");
@@ -1593,7 +1755,10 @@ impl<'a> P<'a> {
         let blk = b.get(self.a);
         let stmts: Vec<StmtRef> = blk.stmts.to_vec();
         let tail = blk.tail;
-        let flat_ok = self.flat_safe(&stmts) && tail.is_none_or(|t| self.expr_flat(t));
+        let b_span = b.span(self.a);
+        let flat_ok = self.flat_safe(&stmts)
+            && tail.is_none_or(|t| self.expr_flat(t))
+            && !self.has_pending_before(b_span.hi);
         if flat_ok {
             let m = self.stamp();
             self.in_flat += 1;
@@ -1609,13 +1774,13 @@ impl<'a> P<'a> {
             self.text(" }");
             self.in_flat -= 1;
             if !self.over_on_flat(m) {
-                self.passed = self.passed.max(b.span(self.a).hi);
+                self.passed = self.passed.max(b_span.hi);
                 return;
             }
             self.rollback(m);
         }
         self.block(b);
-        self.passed = self.passed.max(b.span(self.a).hi);
+        self.passed = self.passed.max(b_span.hi);
     }
 
     /// inline-flat eligibility: only terminal statements whose
@@ -1642,6 +1807,9 @@ impl<'a> P<'a> {
     // ---- patterns ----
 
     fn pat(&mut self, p: PatRef) {
+        if !self.enter(p.span(self.a)) {
+            return;
+        }
         match p {
             PatRef::Lit(h) => {
                 self.expr(h.get(self.a).expr);
@@ -1657,6 +1825,7 @@ impl<'a> P<'a> {
             }
             PatRef::Error(_) => {}
         }
+        self.leave();
     }
 
     fn path(&mut self, segs: &[PathSeg]) {
@@ -1683,9 +1852,14 @@ impl<'a> P<'a> {
 
 impl<'a> P<'a> {
     fn expr(&mut self, h: ExprRef) {
-        self.begin_el(h.span(self.a), Begin::Expr);
+        let span = h.span(self.a);
+        if !self.enter(span) {
+            return;
+        }
+        self.begin_el(span, Begin::Expr);
         self.expr_tokens(h);
-        self.passed = self.passed.max(self.content_end(h.span(self.a)));
+        self.passed = self.passed.max(self.content_end(span));
+        self.leave();
     }
 
     /// one record-literal entry: `key: value`, or the written key alone
@@ -1913,9 +2087,13 @@ impl<'a> P<'a> {
                 // grouped block; multiline always at statement level.
                 // The tail prints without the `;` (the block's value).
                 let blk = b.get(self.a);
+                let b_span = b.span(self.a);
                 let stmts: Vec<StmtRef> = blk.stmts.to_vec();
                 let tail = blk.tail;
                 if self.flat() {
+                    if self.hole_depth == 0 && self.has_pending_before(b_span.hi) {
+                        self.nl();
+                    }
                     self.text("{");
                     for s in &stmts {
                         self.sp();
@@ -1930,6 +2108,10 @@ impl<'a> P<'a> {
                 }
                 self.sp();
                 self.text("{");
+                self.passed = self.passed.max(b_span.lo);
+                let saved_drain = self.drain_hi;
+                self.drain_hi = b_span.hi;
+                self.drain_open_brace(b_span.lo + 1);
                 self.level += 1;
                 self.nl();
                 for s in &stmts {
@@ -1941,7 +2123,8 @@ impl<'a> P<'a> {
                     self.expr_tokens(t);
                     self.end_el(span);
                 }
-                self.drain_close(b.span(self.a).hi);
+                self.drain_close(b_span.hi);
+                self.drain_hi = saved_drain;
                 self.level -= 1;
                 self.nl();
                 self.text("}");
@@ -1975,9 +2158,13 @@ impl<'a> P<'a> {
                     self.text(" }");
                     return;
                 }
+                let body_span = d.body.span(self.a);
                 self.text("async ");
                 self.text("{");
-                self.passed = self.passed.max(d.body.span(self.a).lo);
+                self.passed = self.passed.max(body_span.lo);
+                let saved_drain = self.drain_hi;
+                self.drain_hi = body_span.hi;
+                self.drain_open_brace(body_span.lo + 1);
                 self.level += 1;
                 self.nl();
                 for s in stmts {
@@ -1989,7 +2176,8 @@ impl<'a> P<'a> {
                     self.expr_tokens(t);
                     self.end_el(span);
                 }
-                self.drain_close(d.body.span(self.a).hi);
+                self.drain_close(body_span.hi);
+                self.drain_hi = saved_drain;
                 self.level -= 1;
                 self.nl();
                 self.text("}");
@@ -2006,7 +2194,8 @@ impl<'a> P<'a> {
                 self.operand(d.callee, Role::Callee);
                 self.text("(");
                 let spans: Vec<Span> = d.args.iter().map(|&e| e.span(self.a)).collect();
-                self.break_list(&d.args, &spans, true, |p, e| p.expr(*e));
+                let close = d.rparen.map_or(h.span(self.a).hi, |s| s.hi);
+                self.break_list(&d.args, &spans, true, close, |p, e| p.expr(*e));
                 self.drain_close(h.span(self.a).hi);
                 self.text(")");
             }
@@ -2029,7 +2218,8 @@ impl<'a> P<'a> {
                 }
                 self.text("(");
                 let spans: Vec<Span> = d.args.iter().map(|&e| e.span(self.a)).collect();
-                self.break_list(&d.args, &spans, true, |p, e| p.expr(*e));
+                let close = d.rparen.map_or(h.span(self.a).hi, |s| s.hi);
+                self.break_list(&d.args, &spans, true, close, |p, e| p.expr(*e));
                 self.drain_close(h.span(self.a).hi);
                 self.text(")");
             }
@@ -2055,6 +2245,10 @@ impl<'a> P<'a> {
             ExprRef::Binary(h) => {
                 let d = h.get(self.a);
                 let op = d.op;
+                let op_text = binop_str(op);
+                let lhs_span = d.lhs.span(self.a);
+                let rhs_span = d.rhs.span(self.a);
+                let op_span = self.token_between(lhs_span.hi, rhs_span.lo, op_text);
                 // flat try with the children's own breaks suppressed
                 let m = self.stamp();
                 self.in_flat += 1;
@@ -2065,8 +2259,20 @@ impl<'a> P<'a> {
                         side: Side::Lhs,
                     },
                 );
+                if let Some(osp) = op_span {
+                    let line = self.drain_inline_trailing(lhs_span.hi, osp.lo);
+                    if line && self.hole_depth == 0 {
+                        self.nl();
+                    }
+                }
                 self.sp();
-                self.text(binop_str(op));
+                self.text(op_text);
+                if let Some(osp) = op_span {
+                    let line = self.drain_inline_trailing(osp.hi, rhs_span.lo);
+                    if line && self.hole_depth == 0 {
+                        self.nl();
+                    }
+                }
                 self.sp();
                 self.operand(
                     d.rhs,
@@ -2085,8 +2291,17 @@ impl<'a> P<'a> {
                             side: Side::Lhs,
                         },
                     );
+                    if let Some(osp) = op_span {
+                        let line = self.drain_inline_trailing(lhs_span.hi, osp.lo);
+                        if line && self.hole_depth == 0 {
+                            self.nl();
+                        }
+                    }
                     self.sp();
-                    self.text(binop_str(op));
+                    self.text(op_text);
+                    if let Some(osp) = op_span {
+                        self.drain_inline_trailing(osp.hi, rhs_span.lo);
+                    }
                     self.nl_band();
                     self.operand(
                         d.rhs,
@@ -2100,18 +2315,43 @@ impl<'a> P<'a> {
             }
             ExprRef::Assign(h) => {
                 let d = h.get(self.a);
+                let op_text = assign_str(d.op);
+                let target_span = d.target.span(self.a);
+                let value_span = d.value.span(self.a);
+                let op_span = self.token_between(target_span.hi, value_span.lo, op_text);
                 self.operand(d.target, Role::AssignTarget);
                 let m = self.stamp();
                 self.in_flat += 1;
+                if let Some(osp) = op_span {
+                    let line = self.drain_inline_trailing(target_span.hi, osp.lo);
+                    if line && self.hole_depth == 0 {
+                        self.nl();
+                    }
+                }
                 self.sp();
-                self.text(assign_str(d.op));
+                self.text(op_text);
+                if let Some(osp) = op_span {
+                    let line = self.drain_inline_trailing(osp.hi, value_span.lo);
+                    if line && self.hole_depth == 0 {
+                        self.nl();
+                    }
+                }
                 self.sp();
                 self.operand(d.value, Role::AssignValue);
                 self.in_flat -= 1;
                 if self.over_on_flat(m) {
                     self.rollback(m);
+                    if let Some(osp) = op_span {
+                        let line = self.drain_inline_trailing(target_span.hi, osp.lo);
+                        if line && self.hole_depth == 0 {
+                            self.nl();
+                        }
+                    }
                     self.sp();
-                    self.text(assign_str(d.op));
+                    self.text(op_text);
+                    if let Some(osp) = op_span {
+                        self.drain_inline_trailing(osp.hi, value_span.lo);
+                    }
                     self.nl_band();
                     self.operand(d.value, Role::AssignValue);
                     self.level -= 1;
@@ -2119,7 +2359,7 @@ impl<'a> P<'a> {
             }
             ExprRef::Lambda(h) => {
                 let d = h.get(self.a);
-                self.lambda(&d.params, d.ret, d.body);
+                self.lambda(&d.params, d.ret, d.body, d.span);
             }
             ExprRef::FStr(h) => {
                 let d = h.get(self.a);
@@ -2235,7 +2475,9 @@ impl<'a> P<'a> {
                 let d = h.get(self.a);
                 self.text("(");
                 let spans: Vec<Span> = d.elems.iter().map(|&e| e.span(self.a)).collect();
-                self.break_list(&d.elems, &spans, false, |p, e| p.expr(*e));
+                self.break_list(&d.elems, &spans, false, h.span(self.a).hi, |p, e| {
+                    p.expr(*e)
+                });
                 self.drain_close(h.span(self.a).hi);
                 self.text(")");
             }
@@ -2243,7 +2485,7 @@ impl<'a> P<'a> {
                 let d = h.get(self.a);
                 self.text("[");
                 let spans: Vec<Span> = d.elems.iter().map(|&e| e.span(self.a)).collect();
-                self.break_list(&d.elems, &spans, true, |p, e| p.expr(*e));
+                self.break_list(&d.elems, &spans, true, h.span(self.a).hi, |p, e| p.expr(*e));
                 self.drain_close(h.span(self.a).hi);
                 self.text("]");
             }
@@ -2304,7 +2546,13 @@ impl<'a> P<'a> {
     ///   anon form, block-bodied by grammar);
     /// - an expr body otherwise → `(params) (-> ret)? => body` (the
     ///   paren form, `=>`-connected by grammar).
-    fn lambda(&mut self, params: &[ParamRef], ret: Option<TyRef>, body: ExprRef) {
+    fn lambda(
+        &mut self,
+        params: &[ParamRef],
+        ret: Option<TyRef>,
+        body: ExprRef,
+        lambda_span: Span,
+    ) {
         if params.len() == 1 && ret.is_none() {
             if let ParamRef::Param(ph) = params[0] {
                 let d = ph.get(self.a);
@@ -2324,7 +2572,8 @@ impl<'a> P<'a> {
         }
         self.text("(");
         let spans: Vec<Span> = params.iter().map(|&p| p.span(self.a)).collect();
-        self.break_list(params, &spans, true, |p, it| p.param(*it));
+        let close = self.params_close_hi(params, Some(lambda_span.lo), lambda_span.hi);
+        self.break_list(params, &spans, true, close, |p, it| p.param(*it));
         self.text(")");
         if !block_body {
             self.sp();
@@ -2352,7 +2601,10 @@ impl<'a> P<'a> {
         let blk = b.get(self.a);
         let stmts: Vec<StmtRef> = blk.stmts.to_vec();
         let tail = blk.tail;
-        let flat_ok = self.flat_safe(&stmts) && tail.is_none_or(|t| self.expr_flat(t));
+        let b_span = b.span(self.a);
+        let flat_ok = self.flat_safe(&stmts)
+            && tail.is_none_or(|t| self.expr_flat(t))
+            && !self.has_pending_before(b_span.hi);
         if flat_ok {
             let m = self.stamp();
             self.in_flat += 1;

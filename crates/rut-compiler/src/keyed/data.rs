@@ -1,5 +1,8 @@
 //! The compiled data: one package's tables, keyed rows and local ids.
 
+use std::collections::HashMap;
+
+use rut_ast::lexer::span::Span;
 use rut_ast::Vis;
 use rut_ir::types::{FieldInfo, FieldVis, TyKind};
 use rut_ir::{Interner, Name};
@@ -219,10 +222,22 @@ pub(crate) enum BodyCode {
     Host(HostBodyCode),
 }
 
+/// Where a code-less body slot was referenced from: the consumer module
+/// and the source span of the call/value site. The Linker reports an
+/// unresolved body at this site instead of a position-less internal error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BodySite {
+    pub(crate) module: ModuleId,
+    pub(crate) span: Span,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct BodyEntry {
     pub(crate) key: BodyKey,
     pub(crate) code: Option<BodyCode>,
+    /// the originating call/value site; `None` for a compiler-synthesized
+    /// body
+    pub(crate) site: Option<BodySite>,
 }
 
 impl BodyEntry {
@@ -271,8 +286,10 @@ pub(crate) struct HostRowRecord {
     pub(crate) leaf: Box<str>,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct PkgCompiledData {
+/// The rows a package compile hands to `PkgCompiledData::assemble`:
+/// every keyed family arrives as its ordered vector and the one door
+/// builds the private position indices beside them.
+pub(crate) struct PkgCompiledDataParts {
     pub(crate) spec: Spec,
     pub(crate) engine_builtin: bool,
     pub(crate) modules: Vec<ModuleRow>,
@@ -288,25 +305,136 @@ pub(crate) struct PkgCompiledData {
     pub(crate) host_rows: Vec<HostRowRecord>,
 }
 
-impl PkgCompiledData {
-    pub(crate) fn decl(&self, key: &NodeKey) -> Option<&DeclEntry> {
-        self.decls.iter().find(|d| &d.key == key)
+#[derive(Clone, Debug)]
+pub(crate) struct PkgCompiledData {
+    pub(crate) spec: Spec,
+    pub(crate) engine_builtin: bool,
+    pub(crate) modules: Vec<ModuleRow>,
+    pub(crate) surfaces: Vec<ModuleSurface>,
+    pub(crate) decls: Vec<DeclEntry>,
+    pub(crate) types: Vec<TypeEntry>,
+    pub(crate) ifaces: Vec<IfaceEntry>,
+    pub(crate) bodies: Vec<BodyEntry>,
+    pub(crate) specializations: Vec<Specialization>,
+    pub(crate) templates: Vec<Template>,
+    pub(crate) offers: Vec<(Name, LocalBody)>,
+    pub(crate) dispatch: DispatchRows,
+    pub(crate) host_rows: Vec<HostRowRecord>,
+    decl_index: HashMap<NodeKey, usize>,
+    template_index: HashMap<NodeKey, usize>,
+    type_index: HashMap<TypeKey, usize>,
+    iface_index: HashMap<IfaceKey, usize>,
+    body_index: HashMap<BodyKey, usize>,
+}
+
+/// One package's compiled-data rows indexed by key: the Linker's
+/// constant-time lookups (no linear scan over the row vectors).
+pub(crate) struct PkgIndex<'a> {
+    data: &'a PkgCompiledData,
+}
+
+impl<'a> PkgIndex<'a> {
+    pub(crate) fn new(data: &'a PkgCompiledData) -> PkgIndex<'a> {
+        PkgIndex { data }
     }
-    pub(crate) fn type_entry(&self, key: &TypeKey) -> Option<&TypeEntry> {
-        self.types.iter().find(|t| &t.key == key)
+
+    pub(crate) fn data(&self) -> &'a PkgCompiledData {
+        self.data
     }
-    pub(crate) fn iface(&self, key: &IfaceKey) -> Option<&IfaceEntry> {
-        self.ifaces.iter().find(|i| &i.key == key)
+
+    pub(crate) fn decl(&self, key: &NodeKey) -> Option<&'a DeclEntry> {
+        self.data.decl(key)
     }
-    pub(crate) fn template(&self, decl: &NodeKey) -> Option<&Template> {
-        self.templates.iter().find(|t| &t.decl == decl)
+
+    pub(crate) fn type_entry(&self, key: &TypeKey) -> Option<&'a TypeEntry> {
+        self.data.type_entry(key)
     }
+
+    pub(crate) fn iface(&self, key: &IfaceKey) -> Option<&'a IfaceEntry> {
+        self.data.iface(key)
+    }
+
     pub(crate) fn body(&self, key: &BodyKey) -> Option<LocalBody> {
-        self.bodies
-            .iter()
-            .position(|b| &b.key == key)
-            .map(|i| LocalBody(i as u32))
+        self.data.body(key)
     }
+}
+
+impl PkgCompiledData {
+    /// The one construction door: takes the ordered row vectors and
+    /// builds each keyed family's position index in the same pass.
+    pub(crate) fn assemble(parts: PkgCompiledDataParts) -> PkgCompiledData {
+        let PkgCompiledDataParts {
+            spec,
+            engine_builtin,
+            modules,
+            surfaces,
+            decls,
+            types,
+            ifaces,
+            bodies,
+            specializations,
+            templates,
+            offers,
+            dispatch,
+            host_rows,
+        } = parts;
+        let decl_index = unique_index(decls.len(), |i| decls[i].key.clone());
+        let template_index = unique_index(templates.len(), |i| templates[i].decl.clone());
+        let type_index = unique_index(types.len(), |i| types[i].key.clone());
+        let iface_index = unique_index(ifaces.len(), |i| ifaces[i].key.clone());
+        let body_index = unique_index(bodies.len(), |i| bodies[i].key.clone());
+        PkgCompiledData {
+            spec,
+            engine_builtin,
+            modules,
+            surfaces,
+            decls,
+            types,
+            ifaces,
+            bodies,
+            specializations,
+            templates,
+            offers,
+            dispatch,
+            host_rows,
+            decl_index,
+            template_index,
+            type_index,
+            iface_index,
+            body_index,
+        }
+    }
+
+    /// The keyed view of this package's rows.
+    pub(crate) fn index(&self) -> PkgIndex<'_> {
+        PkgIndex::new(self)
+    }
+
+    pub(crate) fn decl(&self, key: &NodeKey) -> Option<&DeclEntry> {
+        let &i = self.decl_index.get(key)?;
+        self.decls.get(i)
+    }
+
+    pub(crate) fn type_entry(&self, key: &TypeKey) -> Option<&TypeEntry> {
+        let &i = self.type_index.get(key)?;
+        self.types.get(i)
+    }
+
+    pub(crate) fn iface(&self, key: &IfaceKey) -> Option<&IfaceEntry> {
+        let &i = self.iface_index.get(key)?;
+        self.ifaces.get(i)
+    }
+
+    pub(crate) fn template(&self, decl: &NodeKey) -> Option<&Template> {
+        let &i = self.template_index.get(decl)?;
+        self.templates.get(i)
+    }
+
+    pub(crate) fn body(&self, key: &BodyKey) -> Option<LocalBody> {
+        let &i = self.body_index.get(key)?;
+        Some(LocalBody(i as u32))
+    }
+
     pub(crate) fn surface(&self, module: ModuleId) -> &[ExportRow] {
         self.surfaces
             .get(module.0 as usize)
@@ -323,7 +451,7 @@ impl PkgCompiledData {
     /// Re-mint every `Name` this package's compiled data carries into
     /// `names` — the crossing walker: one deep copy.
     pub(crate) fn in_names(&self, names: &mut Interner) -> PkgCompiledData {
-        PkgCompiledData {
+        PkgCompiledData::assemble(PkgCompiledDataParts {
             spec: self.spec.clone(),
             engine_builtin: self.engine_builtin,
             modules: self.modules.clone(),
@@ -392,6 +520,7 @@ impl PkgCompiledData {
                 .iter()
                 .map(|b| BodyEntry {
                     key: b.key.in_names(names),
+                    site: b.site,
                     code: b.code.as_ref().map(|code| match code {
                         BodyCode::Rut(rb) => BodyCode::Rut(RutBody {
                             name: rb.name.clone(),
@@ -450,8 +579,23 @@ impl PkgCompiledData {
                     leaf: h.leaf.clone(),
                 })
                 .collect(),
-        }
+        })
     }
+}
+
+/// Build one keyed family's position index; duplicate keys are a
+/// construction bug, never a user diagnostic.
+fn unique_index<K: Eq + std::hash::Hash>(
+    len: usize,
+    mut key: impl FnMut(usize) -> K,
+) -> HashMap<K, usize> {
+    let mut index = HashMap::with_capacity(len);
+    for i in 0..len {
+        let k = key(i);
+        let prev = index.insert(k, i);
+        debug_assert!(prev.is_none(), "duplicate keyed row in PkgCompiledData");
+    }
+    index
 }
 
 fn iface_base_in_names(base: &IfaceBase, names: &mut Interner) -> IfaceBase {

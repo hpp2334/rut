@@ -92,48 +92,76 @@ fn trap_kinds_have_exact_discriminants() {
 
 #[test]
 fn trap_packet_layout_and_bounds() {
-    assert_eq!(TRAP_PACKET_HEADER_BYTES, 24);
+    assert_eq!(TRAP_PACKET_HEADER_BYTES, 48);
     assert_eq!(MAX_TRAP_MESSAGE_BYTES, 16384);
     assert_eq!(MAX_TRAP_FRAMES, 64);
-    assert_eq!(MAX_ENCODED_TRAP_PACKET_BYTES, 16920);
+    assert_eq!(MAX_TRAP_MODULE_BYTES, 512);
+    assert_eq!(MAX_TRAP_MODULES, 65);
+    assert_eq!(MAX_ENCODED_TRAP_PACKET_BYTES, 51000);
     const { assert!(MAX_ENCODED_TRAP_PACKET_BYTES < MAX_TRAP_PACKET_BYTES) };
 
     let mut out = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
     let msg = "héllo";
-    let frames: Vec<(u32, u32)> = (0..80).map(|i| (i, i + 1)).collect();
+    let site = Some(TrapSiteRef {
+        module: b"app",
+        span_start: 10,
+        span_end: 20,
+        line: 3,
+        col: 5,
+    });
+    let frames: Vec<TrapFrameRef<'_>> = (0..80)
+        .map(|i| TrapFrameRef {
+            module: b"app",
+            line: i,
+            col: i + 1,
+        })
+        .collect();
     let (n, trunc) = encode_trap_packet(
         TrapKind::Invalid as u32,
-        10,
-        20,
+        site,
         msg.as_bytes(),
         &frames,
+        false,
         &mut out,
     )
     .unwrap();
     assert!(trunc);
-    assert_eq!(n, 24 + msg.len() + 64 * 8);
+    assert_eq!(n, 48 + 8 + 3 + msg.len() + 64 * 12);
     let decoded = TrapPacket::decode(&out[..n]).unwrap();
-    assert_eq!(decoded.kind, TrapKind::Invalid);
+    assert_eq!(decoded.kind(), TrapKind::Invalid);
     assert!(decoded.truncated());
-    assert_eq!(decoded.span_start, 10);
-    assert_eq!(decoded.message, msg.as_bytes());
+    let decoded_site = decoded.site().unwrap();
+    assert_eq!(decoded_site.module, b"app");
+    assert_eq!(decoded_site.span_start, 10);
+    assert_eq!(decoded_site.span_end, 20);
+    assert_eq!(decoded_site.line, 3);
+    assert_eq!(decoded_site.col, 5);
+    assert_eq!(decoded.message(), msg.as_bytes());
     assert_eq!(decoded.frame_count(), 64);
-    assert_eq!(decoded.frame(0), Some((0, 1)));
+    let f0 = decoded.frame(0).unwrap();
+    assert_eq!((f0.module, f0.line, f0.col), (&b"app"[..], 0, 1));
 
     // Long UTF-8 message truncates on a codepoint boundary.
     let long = "😀".repeat(5000);
-    let (n, trunc) =
-        encode_trap_packet(TrapKind::Panic as u32, 0, 0, long.as_bytes(), &[], &mut out).unwrap();
+    let (n, trunc) = encode_trap_packet(
+        TrapKind::Panic as u32,
+        None,
+        long.as_bytes(),
+        &[],
+        false,
+        &mut out,
+    )
+    .unwrap();
     assert!(trunc);
     let decoded = TrapPacket::decode(&out[..n]).unwrap();
-    assert!(decoded.message.len() <= 16384);
-    assert!(std::str::from_utf8(decoded.message).is_ok());
+    assert!(decoded.message().len() <= 16384);
+    assert!(std::str::from_utf8(decoded.message()).is_ok());
     // unknown kind decodes as Invalid (layout preserves raw)
-    let mut raw = [0u8; 24];
+    let mut raw = [0u8; 48];
     raw[0..4].copy_from_slice(&99u32.to_le_bytes());
     let d2 = TrapPacket::decode(&raw[..]).unwrap();
-    assert_eq!(d2.kind_raw, 99);
-    assert_eq!(d2.kind, TrapKind::Invalid);
+    assert_eq!(d2.kind_raw(), 99);
+    assert_eq!(d2.kind(), TrapKind::Invalid);
 }
 
 #[test]
@@ -510,8 +538,14 @@ fn static_data_header_and_cell_constants() {
     assert_eq!(VTABLE_ENTRY_BYTES, 16);
     assert_eq!(header_offset::VTABLE_ENTRY_COUNT, 84);
     assert_eq!(header_offset::VTABLE_ENTRIES_OFF, 88);
-    assert_eq!(TRACE_FN_DESC_BYTES, 16);
+    assert_eq!(TRACE_FN_DESC_BYTES, 24);
+    assert_eq!(trace_fn_offset::MODULE_OFF, 16);
+    assert_eq!(trace_fn_offset::MODULE_LEN, 20);
     assert_eq!(TRACE_SITE_DESC_BYTES, 16);
+    assert_eq!(trace_site_offset::LINE, 0);
+    assert_eq!(trace_site_offset::COL, 4);
+    assert_eq!(trace_site_offset::FN_ID, 8);
+    assert_eq!(trace_site_offset::CALL_SITE, 12);
     assert_eq!(CellKind::from_u32(8), Some(CellKind::Future));
     assert_eq!(TypeKind::from_u32(18), Some(TypeKind::Struct));
     assert!(TypeKind::Str.is_ref());
@@ -686,4 +720,33 @@ fn portable_wasm_features_refuse_threads_and_atomics_and_mirror_flag_env() {
         value, WASM_TARGET_FEATURES,
         "scripts/wasm-flags.env must mirror WASM_TARGET_FEATURES"
     );
+}
+
+#[test]
+fn static_data_trace_site_validation_reads_full_u32_fn_id() {
+    let fn_off = STATIC_BASE + STATIC_DATA_HEADER_BYTES as u32;
+    let site_off = fn_off + TRACE_FN_DESC_BYTES as u32;
+    let end = site_off + TRACE_SITE_DESC_BYTES as u32;
+    let mut buf = vec![0u8; (end - STATIC_BASE) as usize];
+    buf[0..4].copy_from_slice(&STATIC_DATA_MAGIC.to_le_bytes());
+    buf[4..8].copy_from_slice(&STATIC_DATA_VERSION.to_le_bytes());
+    let put = |buf: &mut Vec<u8>, at: usize, v: u32| {
+        buf[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    };
+    put(&mut buf, header_offset::TRACE_FN_COUNT, 1);
+    put(&mut buf, header_offset::TRACE_FNS_OFF, fn_off);
+    put(&mut buf, header_offset::TRACE_SITE_COUNT, 1);
+    put(&mut buf, header_offset::TRACE_SITES_OFF, site_off);
+    let site_at = (site_off - STATIC_BASE) as usize;
+    // fn_id 0 is valid, and a call_site id above u16::MAX is a full field.
+    put(&mut buf, site_at + trace_site_offset::LINE, 7);
+    put(&mut buf, site_at + trace_site_offset::COL, 9);
+    put(&mut buf, site_at + trace_site_offset::FN_ID, 0);
+    put(&mut buf, site_at + trace_site_offset::CALL_SITE, 70_000);
+    assert_eq!(validate_static_data(&buf, end), Ok(()));
+    // fn_id is read full-width: 0x10000 must not alias 0 via 16-bit masking.
+    put(&mut buf, site_at + trace_site_offset::FN_ID, 0x1_0000);
+    assert!(validate_static_data(&buf, end).is_err());
+    put(&mut buf, site_at + trace_site_offset::FN_ID, 1);
+    assert!(validate_static_data(&buf, end).is_err());
 }

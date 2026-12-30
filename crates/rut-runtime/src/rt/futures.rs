@@ -1,14 +1,13 @@
 //! Stackless futures, tasks, the two-level ready queue, timers, races and
 //! future-cell lifetime.
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
-
 use rut_abi::packet::TrapKind;
 use rut_abi::runtime::{FutureAwaitStatus, PollStatus};
 
 use super::cells::{self, CellBody, CellKind};
-use super::state::{self, enqueue_task, new_task, state, OwnerKind, WaitReason};
+use super::heap::HeapAlloc;
+use super::state::{self, enqueue_task, new_task, state, OwnerKind, TaskOwner, WaitReason};
+use super::support::{RBox, RVec};
 use super::sys;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,10 +33,15 @@ pub struct GuestSource {
 
 pub enum Source {
     Guest(GuestSource),
-    Host { host_handle: u32 },
+    Host {
+        host_handle: u32,
+    },
     Timer,
     Manual,
-    Race { children: Vec<i32>, started: bool },
+    Race {
+        children: RVec<i32, HeapAlloc>,
+        started: bool,
+    },
 }
 
 pub struct Waiter {
@@ -53,13 +57,20 @@ pub struct FutureInner {
     pub answer_bits: u64,
     pub answer_ty: u32,
     pub trap: i32,
-    pub waiters: Vec<Waiter>,
-    pub race_watchers: Vec<i32>,
+    pub waiters: RVec<Waiter, HeapAlloc>,
+    pub race_watchers: RVec<i32, HeapAlloc>,
     pub cancel_requested: bool,
+    /// Owning task (id + generation) when minted while a task executed.
+    pub owner: Option<TaskOwner>,
 }
 
 impl FutureInner {
-    pub fn new(state: FutState, source: Option<Source>, elem_ty: u32) -> FutureInner {
+    pub fn new(
+        state: FutState,
+        source: Option<Source>,
+        elem_ty: u32,
+        alloc: HeapAlloc,
+    ) -> FutureInner {
         FutureInner {
             state,
             source,
@@ -67,9 +78,10 @@ impl FutureInner {
             answer_bits: 0,
             answer_ty: 0,
             trap: 0,
-            waiters: Vec::new(),
-            race_watchers: Vec::new(),
+            waiters: RVec::new_in(alloc),
+            race_watchers: RVec::new_in(alloc),
             cancel_requested: false,
+            owner: None,
         }
     }
 }
@@ -86,9 +98,53 @@ pub fn future_mut(handle: i32) -> Option<&'static mut FutureInner> {
     }
 }
 
-pub fn new_future(state: FutState, source: Option<Source>, elem_ty: u32) -> i32 {
-    let inner = FutureInner::new(state, source, elem_ty);
-    cells::new_cell(0, CellKind::Future, CellBody::Future(Box::new(inner)))
+pub fn new_future(fut_state: FutState, source: Option<Source>, elem_ty: u32) -> i32 {
+    let alloc = state().alloc;
+    let inner = FutureInner::new(fut_state, source, elem_ty, alloc);
+    let handle = cells::new_cell(
+        0,
+        CellKind::Future,
+        CellBody::Future(RBox::new_in(inner, alloc)),
+    );
+    attach_owner(handle);
+    handle
+}
+
+fn attach_owner(fut_handle: i32) {
+    let st = state();
+    let current = st.current_task;
+    if current == 0 {
+        return;
+    }
+    let Some(task) = st.tasks.get_mut(&current) else {
+        return;
+    };
+    let generation = task.generation;
+    let Some(inner) = future_mut(fut_handle) else {
+        return;
+    };
+    inner.owner = Some(TaskOwner {
+        task: current,
+        generation,
+    });
+    if !task.owned_futures.contains(&fut_handle) {
+        task.owned_futures.push(fut_handle);
+    }
+}
+
+fn detach_owner(fut_handle: i32) {
+    let Some(inner) = future_mut(fut_handle) else {
+        return;
+    };
+    let Some(owner) = inner.owner.take() else {
+        return;
+    };
+    let st = state();
+    if let Some(task) = st.tasks.get_mut(&owner.task) {
+        if task.generation == owner.generation {
+            task.owned_futures.retain(|&h| h != fut_handle);
+        }
+    }
 }
 
 pub fn future_state(handle: i32) -> Option<Settled> {
@@ -143,10 +199,12 @@ pub fn register_waiter(fut_handle: i32, task: u32, task_gen: u32, owner_fut: i32
 }
 
 fn wake_waiters(fut_handle: i32) {
+    let alloc = state().alloc;
     let Some(inner) = future_mut(fut_handle) else {
         return;
     };
-    let waiters = core::mem::take(&mut inner.waiters);
+    let mut waiters = RVec::new_in(alloc);
+    core::mem::swap(&mut inner.waiters, &mut waiters);
     let st = state();
     for w in waiters {
         sys::fuel_check(1);
@@ -167,10 +225,12 @@ fn wake_waiters(fut_handle: i32) {
 }
 
 fn notify_race_watchers(child: i32) {
+    let alloc = state().alloc;
     let Some(inner) = future_mut(child) else {
         return;
     };
-    let watchers = core::mem::take(&mut inner.race_watchers);
+    let mut watchers = RVec::new_in(alloc);
+    core::mem::swap(&mut inner.race_watchers, &mut watchers);
     for r in watchers {
         sys::fuel_check(1);
         if is_future(r) {
@@ -259,7 +319,7 @@ fn settle_terminal(fut_handle: i32, settled: Settled, bits: u64, ty: u32, trap: 
                 let unsettled =
                     future_mut(c).is_some_and(|ci| !matches!(ci.state, FutState::Settled(_)));
                 if unsettled {
-                    let _ = abort(c);
+                    let _ = cancel_future_recursive(c);
                 }
                 cells::release(c);
             }
@@ -273,11 +333,7 @@ fn settle_terminal(fut_handle: i32, settled: Settled, bits: u64, ty: u32, trap: 
 // ---- intrinsics ----
 
 pub fn state_alloc(desc: u32) -> i32 {
-    let p = cells::alloc_state_cell(desc);
-    if p <= 0 {
-        sys::terminal_fault_kind(TrapKind::OutOfMemory);
-    }
-    p
+    cells::alloc_state_cell(desc)
 }
 
 pub fn future_mint(poll_fn: i32, release_fn: i32, state_ptr: i32) -> i32 {
@@ -345,7 +401,7 @@ pub fn future_await(child: i32) -> i32 {
         }
     };
     if future_cancelled(child) == 1 {
-        cancel_future_state(child);
+        let _ = cancel_future_recursive(child);
         return FutureAwaitStatus::Cancelled as i32;
     }
     let state_kind = {
@@ -409,48 +465,246 @@ pub fn future_await(child: i32) -> i32 {
     FutureAwaitStatus::Pending as i32
 }
 
-fn cancel_future_state(fut_handle: i32) {
+fn detach_owned_list(task_id: u32, generation: u32, owned: RVec<i32, HeapAlloc>) {
+    for child in owned {
+        sys::fuel_check(1);
+        if let Some(inner) = future_mut(child) {
+            if inner.owner
+                == Some(TaskOwner {
+                    task: task_id,
+                    generation,
+                })
+            {
+                inner.owner = None;
+            }
+        }
+    }
+}
+
+fn settle_cancelled_in_place(fut_handle: i32) {
     let Some(inner) = future_mut(fut_handle) else {
         return;
     };
-    inner.cancel_requested = true;
     if matches!(inner.state, FutState::Settled(_)) {
-        wake_waiters(fut_handle);
-        notify_race_watchers(fut_handle);
         return;
     }
+    inner.cancel_requested = true;
     inner.state = FutState::Settled(Settled::Cancelled);
-    let taken = inner.source.take();
-    match taken {
-        Some(Source::Guest(mut g)) => {
-            if g.task.is_none() {
-                guest_cleanup_state_no_release(&mut g);
-            } else {
-                // Poll/runtime cleanup frees the state cell once the task
-                // terminalizes; keep the source until complete_poll/teardown.
-                inner.source = Some(Source::Guest(g));
-            }
-        }
-        Some(Source::Timer) => {
-            state::detach_timer(state(), fut_handle);
-        }
-        Some(Source::Host { host_handle }) => {
-            let _ = sys::host_future_cancel_hook(host_handle as i32);
-            sys::host_future_release_hook(host_handle as i32);
-            detach_host_future(host_handle, fut_handle);
-        }
-        Some(Source::Race { children, .. }) => {
-            for c in children {
-                sys::fuel_check(1);
-                remove_race_watcher(c, fut_handle);
-                let _ = abort(c);
-                cells::release(c);
-            }
-        }
-        Some(Source::Manual) | None => {}
-    }
+}
+
+fn wake_cancelled(fut_handle: i32) {
     wake_waiters(fut_handle);
     notify_race_watchers(fut_handle);
+}
+
+fn cancel_task_owned(task_id: u32, generation: u32) {
+    let alloc = state().alloc;
+    let owned = {
+        let st = state();
+        let Some(t) = st.tasks.get_mut(&task_id) else {
+            return;
+        };
+        if t.generation != generation {
+            return;
+        }
+        let mut snap = RVec::new_in(alloc);
+        core::mem::swap(&mut t.owned_futures, &mut snap);
+        snap
+    };
+    for child in owned {
+        sys::fuel_check(1);
+        if let Some(inner) = future_mut(child) {
+            if inner.owner
+                == Some(TaskOwner {
+                    task: task_id,
+                    generation,
+                })
+            {
+                inner.owner = None;
+            }
+        }
+        if !is_future(child) {
+            continue;
+        }
+        let settled = future_mut(child).is_some_and(|i| matches!(i.state, FutState::Settled(_)));
+        if !settled {
+            let _ = cancel_future_recursive(child);
+        }
+    }
+}
+
+fn cancel_task_inner(task_id: u32) -> bool {
+    let st = state();
+    let (generation, fut_handle, started, running, current, wait_kind, owner_kind) = {
+        let Some(t) = st.tasks.get_mut(&task_id) else {
+            return false;
+        };
+        if t.cancel_requested {
+            return false;
+        }
+        t.cancel_requested = true;
+        (
+            t.generation,
+            t.fut,
+            t.started,
+            t.running,
+            st.current_task == task_id,
+            t.wait,
+            t.owner,
+        )
+    };
+    if is_future(fut_handle) {
+        if let Some(inner) = future_mut(fut_handle) {
+            if !matches!(inner.state, FutState::Settled(_)) {
+                inner.cancel_requested = true;
+            }
+        }
+    }
+    cancel_task_owned(task_id, generation);
+    if !started {
+        let removed = st.tasks.remove(&task_id);
+        if let Some(task) = removed {
+            detach_owned_list(task_id, generation, task.owned_futures);
+        }
+        st.ready_priority.retain(|t| *t != task_id);
+        st.ready_fifo.retain(|t| *t != task_id);
+        if st.current_task == task_id {
+            st.current_task = 0;
+        }
+        if is_future(fut_handle) {
+            let taken = future_mut(fut_handle).and_then(|i| i.source.take());
+            if let Some(Source::Guest(mut g)) = taken {
+                guest_release_state_with_thunk(&mut g);
+            }
+            settle_cancelled_in_place(fut_handle);
+            wake_cancelled(fut_handle);
+            if matches!(owner_kind, OwnerKind::Launched | OwnerKind::Root) {
+                cells::release(fut_handle);
+            }
+        }
+        return true;
+    }
+    if !matches!(wait_kind, WaitReason::None) {
+        if let Some(t) = st.tasks.get_mut(&task_id) {
+            t.wait = WaitReason::None;
+        }
+        detach_task_wait(task_id, wait_kind);
+    }
+    if running || current {
+        if let Some(t) = st.tasks.get_mut(&task_id) {
+            t.pending_ready = true;
+            t.wake_priority = true;
+        }
+    } else {
+        enqueue_task(st, task_id, true);
+    }
+    if is_future(fut_handle) {
+        settle_cancelled_in_place(fut_handle);
+        wake_cancelled(fut_handle);
+    }
+    true
+}
+
+#[derive(Clone, Copy)]
+enum CancelSrc {
+    Guest(Option<u32>),
+    Host,
+    Timer,
+    Manual,
+    Race,
+    None,
+}
+
+fn do_cancel_future(fut_handle: i32) {
+    if !is_future(fut_handle) {
+        return;
+    }
+    let src = match future_mut(fut_handle) {
+        Some(inner) => {
+            if matches!(inner.state, FutState::Settled(_)) {
+                return;
+            }
+            match inner.source.as_ref() {
+                Some(Source::Guest(g)) => CancelSrc::Guest(g.task),
+                Some(Source::Host { .. }) => CancelSrc::Host,
+                Some(Source::Timer) => CancelSrc::Timer,
+                Some(Source::Manual) => CancelSrc::Manual,
+                Some(Source::Race { .. }) => CancelSrc::Race,
+                None => CancelSrc::None,
+            }
+        }
+        None => return,
+    };
+    match src {
+        CancelSrc::Guest(Some(task_id)) if state().tasks.contains_key(&task_id) => {
+            let _ = cancel_task_inner(task_id);
+            settle_cancelled_in_place(fut_handle);
+            wake_cancelled(fut_handle);
+        }
+        CancelSrc::Guest(_) => {
+            let taken = future_mut(fut_handle).and_then(|i| i.source.take());
+            if let Some(Source::Guest(mut g)) = taken {
+                guest_release_state_with_thunk(&mut g);
+            }
+            settle_cancelled_in_place(fut_handle);
+            wake_cancelled(fut_handle);
+        }
+        CancelSrc::Timer => {
+            settle_cancelled_in_place(fut_handle);
+            let _ = future_mut(fut_handle).and_then(|i| i.source.take());
+            state::detach_timer(state(), fut_handle);
+            wake_cancelled(fut_handle);
+        }
+        CancelSrc::Host => {
+            settle_cancelled_in_place(fut_handle);
+            let taken = future_mut(fut_handle).and_then(|i| i.source.take());
+            if let Some(Source::Host { host_handle }) = taken {
+                let _ = sys::host_future_cancel_hook(host_handle as i32);
+                sys::host_future_release_hook(host_handle as i32);
+                detach_host_future(host_handle, fut_handle);
+            }
+            wake_cancelled(fut_handle);
+        }
+        CancelSrc::Race => {
+            settle_cancelled_in_place(fut_handle);
+            let taken = future_mut(fut_handle).and_then(|i| i.source.take());
+            if let Some(Source::Race { children, .. }) = taken {
+                for c in children {
+                    sys::fuel_check(1);
+                    remove_race_watcher(c, fut_handle);
+                    let _ = cancel_future_recursive(c);
+                    cells::release(c);
+                }
+            }
+            wake_cancelled(fut_handle);
+        }
+        CancelSrc::Manual | CancelSrc::None => {
+            settle_cancelled_in_place(fut_handle);
+            let _ = future_mut(fut_handle).and_then(|i| i.source.take());
+            wake_cancelled(fut_handle);
+        }
+    }
+}
+
+fn cancel_future_recursive(fut_handle: i32) -> bool {
+    if !is_future(fut_handle) {
+        return false;
+    }
+    let (settled, already) = match future_mut(fut_handle) {
+        Some(inner) => (
+            matches!(inner.state, FutState::Settled(_)),
+            inner.cancel_requested,
+        ),
+        None => return false,
+    };
+    if settled || already {
+        return false;
+    }
+    if let Some(inner) = future_mut(fut_handle) {
+        inner.cancel_requested = true;
+    }
+    do_cancel_future(fut_handle);
+    true
 }
 
 pub fn future_cancelled(fut_handle: i32) -> i32 {
@@ -465,12 +719,38 @@ pub fn future_cancelled(fut_handle: i32) -> i32 {
     }
 }
 
+fn task_answering(fut_handle: i32) -> bool {
+    let st = state();
+    if let Some(inner) = future_mut(fut_handle) {
+        if let Some(Source::Guest(g)) = inner.source.as_ref() {
+            if let Some(id) = g.task {
+                if st.tasks.get(&id).is_some_and(|t| t.fut == fut_handle) {
+                    return true;
+                }
+            }
+        }
+    }
+    let current = st.current_task;
+    current != 0 && st.tasks.get(&current).is_some_and(|t| t.fut == fut_handle)
+}
+
 pub fn future_resolve(fut_handle: i32, bits: u64, ty: u32) {
     if !is_future(fut_handle) {
         if ty != 0 && cells::type_is_ref(ty) && bits != 0 {
             cells::release(bits as u32 as i32);
         }
         return;
+    }
+    let will_settle = future_mut(fut_handle)
+        .is_some_and(|i| matches!(i.state, FutState::Running | FutState::Cold));
+    let answer_fut = bits as u32 as i32;
+    if will_settle
+        && cells::kind_of(answer_fut) == Some(CellKind::Future)
+        && task_answering(fut_handle)
+    {
+        // The task's settled answer transfers ownership to the answer
+        // consumer: not an owned child of the task.
+        detach_owner(answer_fut);
     }
     settle_terminal(fut_handle, Settled::Done, bits, ty, 0);
 }
@@ -486,10 +766,7 @@ pub fn future_reject(fut_handle: i32, trap: i32, _ty: u32) {
 }
 
 pub fn future_cancel(fut_handle: i32) {
-    if !is_future(fut_handle) {
-        return;
-    }
-    cancel_future_state(fut_handle);
+    let _ = cancel_future_recursive(fut_handle);
 }
 
 pub fn future_take(fut_handle: i32, desc: u32) -> u64 {
@@ -559,6 +836,7 @@ pub fn launch(fut_handle: i32) -> i32 {
         }
         _ => {}
     }
+    detach_owner(fut_handle);
     let (is_race, is_guest) = {
         let inner = future_mut(fut_handle).expect("validated");
         (
@@ -577,145 +855,11 @@ pub fn launch(fut_handle: i32) -> i32 {
 }
 
 pub fn abort(fut_handle: i32) -> i32 {
-    if !is_future(fut_handle) {
-        return 0;
+    if cancel_future_recursive(fut_handle) {
+        1
+    } else {
+        0
     }
-    let (state_kind, source_kind) = {
-        let inner = future_mut(fut_handle).expect("validated");
-        let s = match inner.state {
-            FutState::Cold => 0,
-            FutState::Running => 1,
-            FutState::Settled(_) => 2,
-        };
-        let src = match inner.source.as_ref() {
-            Some(Source::Guest(_)) => 0,
-            Some(Source::Host { .. }) => 1,
-            Some(Source::Timer) => 2,
-            Some(Source::Manual) => 3,
-            Some(Source::Race { .. }) => 4,
-            None => 5,
-        };
-        (s, src)
-    };
-    if state_kind == 2 {
-        return 0;
-    }
-    if state_kind == 0 {
-        let inner = future_mut(fut_handle).expect("validated");
-        inner.cancel_requested = true;
-        let taken = inner.source.take();
-        match taken {
-            Some(Source::Guest(mut g)) => {
-                guest_cleanup_state_no_release(&mut g);
-                inner.state = FutState::Settled(Settled::Cancelled);
-            }
-            Some(Source::Race { children, .. }) => {
-                inner.state = FutState::Settled(Settled::Cancelled);
-                for c in children {
-                    sys::fuel_check(1);
-                    remove_race_watcher(c, fut_handle);
-                    let _ = abort(c);
-                    cells::release(c);
-                }
-            }
-            Some(Source::Host { host_handle }) => {
-                let _ = sys::host_future_cancel_hook(host_handle as i32);
-                sys::host_future_release_hook(host_handle as i32);
-                detach_host_future(host_handle, fut_handle);
-                inner.state = FutState::Settled(Settled::Cancelled);
-            }
-            Some(Source::Timer) => {
-                state::detach_timer(state(), fut_handle);
-                inner.state = FutState::Settled(Settled::Cancelled);
-            }
-            Some(Source::Manual) | None => {
-                inner.state = FutState::Settled(Settled::Cancelled);
-            }
-        }
-        wake_waiters(fut_handle);
-        notify_race_watchers(fut_handle);
-        return 1;
-    }
-    if source_kind == 0 {
-        let task_id = {
-            let inner = future_mut(fut_handle).expect("validated");
-            inner.cancel_requested = true;
-            match inner.source.as_ref() {
-                Some(Source::Guest(g)) => g.task,
-                _ => None,
-            }
-        };
-        if let Some(id) = task_id {
-            let st = state();
-            let (started, owner) = st
-                .tasks
-                .get(&id)
-                .map(|t| (t.started, t.owner))
-                .unwrap_or((false, OwnerKind::InlineChild));
-            if !started {
-                st.tasks.remove(&id);
-                if let Some(inner) = future_mut(fut_handle) {
-                    if let Some(Source::Guest(g)) = inner.source.as_mut() {
-                        guest_cleanup_state_no_release(g);
-                    }
-                    inner.state = FutState::Settled(Settled::Cancelled);
-                    inner.source = None;
-                }
-                wake_waiters(fut_handle);
-                notify_race_watchers(fut_handle);
-                if matches!(owner, OwnerKind::Launched | OwnerKind::Root) {
-                    cells::release(fut_handle);
-                }
-                return 1;
-            }
-            let mut requeue = false;
-            let mut wait_to_detach = None;
-            if let Some(t) = st.tasks.get_mut(&id) {
-                t.cancel_requested = true;
-                if t.running || st.current_task == id {
-                    t.pending_ready = true;
-                    t.wake_priority = true;
-                } else {
-                    wait_to_detach = Some(t.wait);
-                    t.wait = WaitReason::None;
-                    requeue = true;
-                }
-            }
-            if let Some(wait) = wait_to_detach {
-                detach_task_wait(id, wait);
-            }
-            if requeue {
-                enqueue_task(st, id, true);
-            }
-        }
-        return 1;
-    }
-    let inner = future_mut(fut_handle).expect("validated");
-    inner.cancel_requested = true;
-    let taken = inner.source.take();
-    match taken {
-        Some(Source::Host { host_handle }) => {
-            let _ = sys::host_future_cancel_hook(host_handle as i32);
-            sys::host_future_release_hook(host_handle as i32);
-            detach_host_future(host_handle, fut_handle);
-        }
-        Some(Source::Timer) => {
-            state::detach_timer(state(), fut_handle);
-        }
-        Some(Source::Race { children, .. }) => {
-            for c in children {
-                sys::fuel_check(1);
-                remove_race_watcher(c, fut_handle);
-                let _ = abort(c);
-                cells::release(c);
-            }
-        }
-        _ => {}
-    }
-    inner.state = FutState::Settled(Settled::Cancelled);
-    wake_waiters(fut_handle);
-    notify_race_watchers(fut_handle);
-    1
 }
 
 pub fn sleep(ms: i64) -> i32 {
@@ -731,7 +875,10 @@ pub fn sleep(ms: i64) -> i32 {
 }
 
 pub fn race2(a: i32, b: i32) -> i32 {
-    mint_race(alloc::vec![a, b])
+    let mut children = RVec::with_capacity_in(2, state().alloc);
+    children.push(a);
+    children.push(b);
+    mint_race(children)
 }
 
 pub fn race_all(futs_ref: i32) -> i32 {
@@ -739,8 +886,15 @@ pub fn race_all(futs_ref: i32) -> i32 {
         cells::raise_fault(TrapKind::Invalid, "race_all: invalid array handle");
         return 0;
     };
-    let children: Vec<i32> = match unsafe { &(*ptr).body } {
-        CellBody::Array { items, .. } => items.iter().map(|&v| v as u32 as i32).collect(),
+    let alloc = state().alloc;
+    let children: RVec<i32> = match unsafe { &(*ptr).body } {
+        CellBody::Array { items, .. } => {
+            let mut out = RVec::with_capacity_in(items.len(), alloc);
+            for &v in items {
+                out.push(v as u32 as i32);
+            }
+            out
+        }
         _ => {
             cells::raise_fault(TrapKind::Invalid, "race_all: not an array");
             return 0;
@@ -753,8 +907,9 @@ pub fn race_all(futs_ref: i32) -> i32 {
     mint_race(children)
 }
 
-fn mint_race(children: Vec<i32>) -> i32 {
-    let mut kept = Vec::with_capacity(children.len());
+fn mint_race(children: RVec<i32>) -> i32 {
+    let alloc = state().alloc;
+    let mut kept = RVec::with_capacity_in(children.len(), alloc);
     for c in children {
         sys::fuel_check(1);
         if !is_future(c) {
@@ -781,7 +936,7 @@ pub fn start_race(race: i32) {
     if !is_future(race) {
         return;
     }
-    let children: Vec<i32> = {
+    let children: RVec<i32> = {
         let Some(inner) = future_mut(race) else {
             return;
         };
@@ -895,7 +1050,12 @@ pub fn resolve(fut_handle: i32, bits: u64, ty: u32) -> i32 {
     if !ok {
         return 0;
     }
-    settle_terminal(fut_handle, Settled::Done, bits, ty, 0);
+    let owned = if ty != 0 && cells::type_is_ref(ty) && bits != 0 {
+        cells::clone_bits(bits, ty)
+    } else {
+        bits
+    };
+    settle_terminal(fut_handle, Settled::Done, owned, ty, 0);
     1
 }
 
@@ -930,9 +1090,12 @@ pub fn advance(now_ms: i64) -> i32 {
     if now > st.now_ms {
         st.now_ms = now;
     }
-    let mut expired = Vec::new();
-    let mut keep = Vec::new();
-    for t in core::mem::take(&mut st.timers) {
+    let alloc = st.alloc;
+    let mut expired = RVec::new_in(alloc);
+    let mut keep = RVec::new_in(alloc);
+    let mut old = RVec::new_in(alloc);
+    core::mem::swap(&mut st.timers, &mut old);
+    for t in old {
         sys::fuel_check(1);
         if t.deadline <= st.now_ms {
             expired.push(t);
@@ -998,7 +1161,8 @@ pub fn complete_poll(task: i32, status: i32) {
     if st.current_task == id {
         st.current_task = 0;
     }
-    let (fut_handle, owner) = match st.tasks.get_mut(&id) {
+    let alloc = st.alloc;
+    let (fut_handle, owner, generation, owned) = match st.tasks.get_mut(&id) {
         Some(t) => {
             t.running = false;
             if status == PollStatus::Pending as i32 {
@@ -1011,11 +1175,14 @@ pub fn complete_poll(task: i32, status: i32) {
                 }
                 return;
             }
-            (t.fut, t.owner)
+            let mut drained = RVec::new_in(alloc);
+            core::mem::swap(&mut t.owned_futures, &mut drained);
+            (t.fut, t.owner, t.generation, drained)
         }
         None => return,
     };
     st.tasks.remove(&id);
+    detach_owned_list(id, generation, owned);
     if is_future(fut_handle) {
         let settled_kind = future_state(fut_handle);
         if settled_kind.is_none() {
@@ -1064,57 +1231,20 @@ pub fn complete_poll(task: i32, status: i32) {
 }
 
 pub fn cancel_task(task: i32) -> i32 {
-    let st = state();
-    let id = task as u32;
-    let Some(t) = st.tasks.get_mut(&id) else {
-        return 0;
-    };
-    if t.cancel_requested {
-        return 0;
+    if cancel_task_inner(task as u32) {
+        1
+    } else {
+        0
     }
-    t.cancel_requested = true;
-    if t.running || st.current_task == id {
-        t.pending_ready = true;
-        t.wake_priority = true;
-        return 1;
-    }
-    if !t.started {
-        let fut_handle = t.fut;
-        let owner = t.owner;
-        st.tasks.remove(&id);
-        if is_future(fut_handle) {
-            if let Some(inner) = future_mut(fut_handle) {
-                if let Some(Source::Guest(g)) = inner.source.as_mut() {
-                    guest_cleanup_state_no_release(g);
-                }
-                inner.source = None;
-                inner.cancel_requested = true;
-                inner.state = FutState::Settled(Settled::Cancelled);
-            }
-            wake_waiters(fut_handle);
-            notify_race_watchers(fut_handle);
-            if matches!(owner, OwnerKind::Launched | OwnerKind::Root) {
-                cells::release(fut_handle);
-            }
-        }
-        return 1;
-    }
-    let fut_handle = t.fut;
-    let wait = t.wait;
-    t.wait = WaitReason::None;
-    detach_task_wait(id, wait);
-    if is_future(fut_handle) {
-        if let Some(inner) = future_mut(fut_handle) {
-            inner.cancel_requested = true;
-        }
-    }
-    enqueue_task(st, id, true);
-    1
 }
 
 pub fn cancel_all() -> i32 {
     let st = state();
-    let ids: Vec<u32> = st.tasks.keys().copied().collect();
+    let alloc = st.alloc;
+    let mut ids: RVec<u32> = RVec::with_capacity_in(st.tasks.len(), alloc);
+    for id in st.tasks.keys() {
+        ids.push(*id);
+    }
     let mut count = 0i32;
     for id in ids {
         sys::fuel_check(1);
@@ -1138,10 +1268,18 @@ pub fn teardown_future(handle: i32, inner: FutureInner) {
         waiters,
         race_watchers,
         cancel_requested: _,
+        owner,
     } = inner;
     let st = state();
+    if let Some(owner) = owner {
+        if let Some(t) = st.tasks.get_mut(&owner.task) {
+            if t.generation == owner.generation {
+                t.owned_futures.retain(|&h| h != handle);
+            }
+        }
+    }
     // cancel/detach waiters' tasks
-    let mut waiter_tasks: Vec<u32> = Vec::with_capacity(waiters.len());
+    let mut waiter_tasks: RVec<u32> = RVec::with_capacity_in(waiters.len(), st.alloc);
     for w in &waiters {
         sys::fuel_check(1);
         waiter_tasks.push(w.task);
@@ -1172,7 +1310,9 @@ pub fn teardown_future(handle: i32, inner: FutureInner) {
                 if let Some(wait) = wait {
                     detach_task_wait(task_id, wait);
                 }
-                st.tasks.remove(&task_id);
+                if let Some(task) = st.tasks.remove(&task_id) {
+                    detach_owned_list(task_id, task.generation, task.owned_futures);
+                }
                 st.ready_priority.retain(|t| {
                     sys::fuel_check(1);
                     *t != task_id
@@ -1191,9 +1331,9 @@ pub fn teardown_future(handle: i32, inner: FutureInner) {
             let _ = sys::host_future_cancel_hook(host_handle as i32);
             sys::host_future_release_hook(host_handle as i32);
             let st = state();
-            st.host_futures.retain(|&h, &mut f| {
+            st.host_futures.retain(|h, f| {
                 sys::fuel_check(1);
-                h != host_handle && f != handle
+                *h != host_handle && *f != handle
             });
         }
         Some(Source::Timer) => {
@@ -1203,7 +1343,7 @@ pub fn teardown_future(handle: i32, inner: FutureInner) {
             for c in children {
                 sys::fuel_check(1);
                 remove_race_watcher(c, handle);
-                let _ = abort(c);
+                let _ = cancel_future_recursive(c);
                 cells::release(c);
             }
         }

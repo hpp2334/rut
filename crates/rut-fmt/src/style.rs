@@ -28,10 +28,11 @@ impl Default for Style {
     }
 }
 
-/// Parse the `style` manifest object. Unknown keys are IGNORED (the
-/// forward-compatibility rule the top-level manifest keys already
-/// hold); known keys with malformed values are a formatter error
-/// naming the key — never a loader error.
+/// Parse the `style` manifest object. Rows are quoted decimal strings
+/// (`"indent_width": "2"`, `"max_width": "40"`). Unknown keys are
+/// IGNORED (the forward-compatibility rule the top-level manifest keys
+/// already hold); known keys with malformed values are a formatter
+/// error naming the key — never a loader error.
 pub fn from_manifest(map: &BTreeMap<String, String>) -> Result<Style, String> {
     let mut s = Style::default();
     for (k, v) in map {

@@ -183,11 +183,22 @@ fn non_canonical_escapes_stay_as_written() {
         fmt("function f() {\n    let s = \"\\u{41}\";\n}"),
         "function f() {\n    let s = \"\\u{41}\";\n}\n"
     );
-    // the escaped-apostrophe spelling survives (the value needs no
+    // a legal non-canonical hex spelling survives too (`a` needs no
     // escape inside a double-quoted string)
     assert_eq!(
-        fmt("function f() {\n    let s = \"it\\'s\";\n}"),
-        "function f() {\n    let s = \"it\\'s\";\n}\n"
+        fmt("function f() {\n    let s = \"\\u{0061}\";\n}"),
+        "function f() {\n    let s = \"\\u{0061}\";\n}\n"
+    );
+    // the strict lexeme law refuses the undocumented apostrophe escape
+    let err = format(
+        "function f() {\n    let s = \"it\\'s\";\n}",
+        &Style::default(),
+    )
+    .expect_err("\\' is an unknown escape");
+    assert!(
+        err.iter()
+            .any(|d| d.msg.contains("unknown escape") && d.msg.contains("\\'")),
+        "{err:?}"
     );
 }
 
@@ -547,9 +558,16 @@ fn style_manifest_parses_and_validates() {
     assert_eq!(s.max_width, 60);
 
     m.insert("indent_width".to_string(), "9".to_string());
-    assert!(rut_fmt::style::from_manifest(&m).is_err());
+    let err = rut_fmt::style::from_manifest(&m).expect_err("out of range refused");
+    assert!(err.contains("indent_width"), "{err}");
     m.insert("indent_width".to_string(), "wide".to_string());
-    assert!(rut_fmt::style::from_manifest(&m).is_err());
+    let err = rut_fmt::style::from_manifest(&m).expect_err("non-decimal refused");
+    assert!(err.contains("indent_width"), "{err}");
+    m.insert("indent_width".to_string(), "2.0".to_string());
+    assert!(
+        rut_fmt::style::from_manifest(&m).is_err(),
+        "decimal strings only — `2.0` is refused"
+    );
 }
 
 #[test]
@@ -876,7 +894,20 @@ fn plain_headers_print_exactly_as_before() {
 #[test]
 fn a_source_with_diags_is_refused_never_guessed() {
     let ds = format("function f( {", &Style::default());
-    assert!(ds.is_err());
+    let err = ds.expect_err("a non-clean tree is refused");
+    assert!(!err.is_empty(), "the refusal carries diagnostics");
+    assert!(
+        err.iter()
+            .any(|d| d.msg.contains("unclosed") || d.msg.contains("expected")),
+        "the refusal names the parse fault: {err:?}"
+    );
+    // the unclosed-brace input keeps its bytes: fmt never guesses a closer
+    let src = "offer function main() {\n    let x = 1;\n";
+    let err = format(src, &Style::default()).expect_err("unclosed brace refused");
+    assert!(
+        err.iter().any(|d| d.msg.contains("unclosed `{`")),
+        "the refusal names the missing `}}`: {err:?}"
+    );
 }
 
 // ---- the postfix assert `e!` ----

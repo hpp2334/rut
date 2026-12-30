@@ -13,6 +13,12 @@
 //!
 //! Runs arrive in source order; the printer consumes them strictly
 //! positionally (`passed` cursor), so comment ORDER is never reordered.
+//! Ownership follows the smallest syntactic container: trailing runs
+//! stay on their preceding token, own-line runs in a gap stay at the
+//! enclosing list/block/arm level before the next sibling, and a
+//! container drains everything inside its span before its closer — no
+//! following sibling's `begin_el` can steal a previous container's
+//! comments.
 
 use rut_ast::lexer::token::{Comment, Token};
 

@@ -1,19 +1,17 @@
-# Structs, enums, and structs
+# Structs, enums, and records
 
-rut has three user-defined type forms, each with one job:
+rut has two user-defined type forms, each with one job:
 
 - **`enum`** — a small set of named constants.
-- **`struct`** — an open data record: every field public, literal
-  construction everywhere.
-- **`struct`** — a sealed record: private fields, construction through
-  struct methods only.
+- **`struct`** — a record: fields and methods in one body, shared by
+  reference, with the member visibility dial on every field and method.
 
-A `struct` or `struct` declares its fields **and** its methods in one
-body — fields first, then methods. An enum declares variants only;
-its helpers are free functions. The reference pages are
+A `struct` or `enum` declares its members in one body — a struct lists
+fields first, then methods. An enum declares variants only; its helpers
+are free functions. The reference pages are
 [structs](../reference/structs.md),
 [enums](../reference/enums.md), and
-[structs and constructors](../reference/structs.md).
+[construction through struct methods](../reference/structs.md#construction-through-struct-methods).
 
 ## Enums
 
@@ -48,28 +46,31 @@ their member name in format strings. An enum is variants only — a
 helper such as `default_color()` is an ordinary free function, not a
 member (see [enums](../reference/enums.md)).
 
-## Structs — open records
+## Structs — records
 
-Declare with `struct`, construct with a literal — anywhere in a
-function body, nested inside other literals. Construction is the
-literal; there is no constructor gate:
+Declare with `struct`, construct with a literal when every field is
+visible at the site — anywhere in a function body, nested inside other
+literals. Fields and methods take the member dial: unannotated is
+file-private, `public` crosses with the type, `public(pkg)` is
+package-wide. Construction is the literal where every field is visible;
+there is no constructor gate:
 
 ```rut
 import { Logger } from "ink";
 
 struct Point {
-    x: f32;
-    y: f32;
+    public x: f32;
+    public y: f32;
 }
 
 struct Rect {
-    min: Point;
-    max: Point;
+    public min: Point;
+    public max: Point;
 }
 
 struct Style {
-    color: u32 = 0xff00ff;      // field initializer: literals may omit it
-    width: f32 = 1;
+    public color: u32 = 0xff00ff;   // field initializer: literals may omit it
+    public width: f32 = 1;
 }
 
 offer function main() {
@@ -90,10 +91,14 @@ covered by the field's declared initializer. Omitting a field with no
 initializer is a compile error, and so is spelling a field twice (see
 [structs](../reference/structs.md) for the exact diagnostics).
 
-All fields are public, always — field visibility in a struct is a
-compile error. Privacy is what structs are for. Body methods take real
-visibility — `public function` exports with the type, plain `function` stays
-module-private (see [structs](../reference/structs.md)).
+Field visibility is the seal on the literal: an unannotated field is
+file-private, `public` is visible wherever the struct is, and
+`public(pkg)` is visible in every file of the package. A record literal
+is legal iff every field is visible at the site; a record with any
+field invisible there is sealed and constructs through its own struct
+methods. Body methods take the same member dial — `public function`
+crosses with the type, `public(pkg) function` is package-wide, plain
+`function` stays file-private (see [structs](../reference/structs.md)).
 
 **Structs share.** A struct value is a handle to a heap cell:
 assignment, arguments, and returns all pass the handle, and a write
@@ -120,8 +125,11 @@ offer function main() {
 q.x=4
 ```
 
-`==` on struct values is a **compile error** — a record has no
-equality contract. To compare field by field, write a function
+`==` on struct values compares by **cell identity** — two bindings are
+equal exactly when they name the same cell; two records built from equal
+fields are not equal (see
+[by-reference and nullable](../reference/by-reference-and-nullable.md#--identity-for-cells-content-for-text)).
+To compare field by field, write a function
 (`function same(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y; }`).
 
 Recursive shapes are legal — a record may name itself through a
@@ -161,24 +169,24 @@ count=2
 The guard decides absence; the `!` reads the field — the nullable's
 only peel is the assert, and inside a true guard it cannot trap.
 
-## Classes — sealed records
+## Sealed records — construction through struct methods
 
-A struct adds two things to a struct: module-private fields and
-construction gated through struct methods. There is no outside literal —
-the only way to build a struct value from outside is to call a struct
-method that chooses to. (Cleanup hooks are not a struct privilege:
-mark a `[disposal]` member on either shape, and the engine calls it
-when the value's cell refcount reaches zero — see
+A struct is sealed at a site when not every field is visible there: an
+unannotated field is file-private (and `public(pkg)` is package-only),
+so outside code cannot spell the literal — the only way to build the
+value is to call a struct method that chooses to. (Cleanup hooks are
+not a struct privilege: mark a `[disposal]` member on any struct, and
+the engine calls it when the value's cell refcount reaches zero — see
 [Rc, dispose, and identity](../reference/rc-dispose-identity.md).)
 
 ```rut
 import { Logger } from "ink";
 
 struct Counter {
-    n: i32 = 0;             // module-private — the struct's business
+    n: i32 = 0;             // file-private — the struct's business
 
     public function new() -> Self {                 // the construction surface
-        return Self { };                   // the struct-private literal
+        return Self { };                   // legal here: every field is visible
     }
 
     public function press(self) {
@@ -206,8 +214,10 @@ The pieces:
 - **A struct method is just a function without `self`.** `Rect::new(w, h)`,
   `Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method
   returning `Self` is a constructor. `new` is a convention, not syntax.
-- **The `Self { .. }` literal is struct-private** — legal anywhere in
-  the struct's own body, never outside. This is the seal.
+- **The `Self { .. }` literal follows the same visibility law** — legal
+  anywhere every field is visible, including anywhere in the struct's
+  own body; when a field is not visible outside, the literal is sealed
+  there.
 - **Instance methods spell `self` explicitly** as the first parameter;
   every method may write (mutability is the default). A computed
   property is a method (`c.count()`).
@@ -298,19 +308,21 @@ interface on its head, the next chapter.
 
 ## Visibility recap
 
-- Struct fields: public, always.
-- Class members: unannotated is file-private; `public` crosses with the
-  type (also `public(pkg)` for package-wide).
-- The types themselves follow the item dial: `export struct Box<T>` is
-  importable, a bare `struct Helper` stays in its file. See
-  [modules and packages](modules.md).
+- Struct fields and methods share the member dial: unannotated is
+  file-private; `public` crosses with the type; `public(pkg)` is
+  package-wide.
+- A record literal is legal iff every field is visible at the site;
+  otherwise construct through a struct method.
+- The types themselves follow the item dial: `export struct Box<T>` /
+  `export(pkg) struct Box<T>` is importable, a bare `struct Helper`
+  stays in its file. See [modules and packages](modules.md).
 
-## Struct or struct?
+## Open or sealed?
 
-Default to a struct: data in, data out, shared like every other value.
-Reach for a struct when the type has rules that construction must
-enforce, holds private state that outsiders must not read, or owns a
-resource that needs explicit cleanup.
+Default to a struct with visible fields: data in, data out, shared like
+every other value. Reach for a sealed record when the type has rules
+construction must enforce, holds private state that outsiders must not
+read, or owns a resource that needs explicit cleanup.
 
 ## Put it together
 

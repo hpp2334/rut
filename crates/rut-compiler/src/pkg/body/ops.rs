@@ -63,35 +63,148 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (Eq | Ne, TyKind::Opt { .. }) => rhs_is_nil.then_some(lt),
             _ => Some(lt),
         };
-        let rt_ = self.compile_expr(rhs, rhs_hint)?;
-        if matches!(op, Eq | Ne) && rt_ != lt {
-            if let TyKind::Opt { elem } = self.compile.types.table().kind(lt).clone() {
-                if rt_ == elem {
-                    self.demand_assert(lt, sp)?;
-                }
-            }
+        let rhs_sp = self.at_any(rhs.any());
+        let saved_peel = if matches!(op, Eq | Ne) {
+            rhs_hint.map(|want| self.env.suspend_peel(want, rhs_sp))
+        } else {
+            None
+        };
+        let compiled_rhs = self.compile_expr(rhs, rhs_hint);
+        if let Some(saved) = saved_peel {
+            self.env.restore_suspend_peel(saved);
         }
+        let rt_ = compiled_rhs?;
         if lt != rt_ && !self.verdict_deferred(lt, rt_) {
-            self.compile.build.err(
-                sp,
-                format!(
-                    "operands must have equal width: `{}` vs `{}` — convert first",
-                    self.ty_name(lt),
-                    self.ty_name(rt_)
-                ),
+            let future = self
+                .compile
+                .types
+                .future_elem(lt)
+                .map(|e| (lt, e))
+                .or_else(|| self.compile.types.future_elem(rt_).map(|e| (rt_, e)));
+            if let Some((fty, elem)) = future {
+                self.compile.build.err(
+                    sp,
+                    format!(
+                        "operands cannot mix `{}` and `{}` — `{}` is a cold future; `await` it to get `{}`, or `launch_future` it",
+                        self.ty_name(lt),
+                        self.ty_name(rt_),
+                        self.ty_name(fty),
+                        self.ty_name(elem)
+                    ),
+                );
+                return Err(());
+            }
+            let lprim = self.prim_kind(lt);
+            let rprim = self.prim_kind(rt_);
+            let l_is_number = lprim.is_some_and(|p| p.is_int() || p.is_float());
+            let r_is_number = rprim.is_some_and(|p| p.is_int() || p.is_float());
+            let l_is_int = lprim.is_some_and(|p| p.is_int());
+            let r_is_int = rprim.is_some_and(|p| p.is_int());
+            let lname = self.ty_name(lt);
+            let rname = self.ty_name(rt_);
+            let l_kind = self.compile.types.table().kind(lt).clone();
+            let r_kind = self.compile.types.table().kind(rt_).clone();
+            let l_is_nil = matches!(l_kind, TyKind::Nil);
+            let r_is_nil = matches!(r_kind, TyKind::Nil);
+            let l_is_opt = matches!(l_kind, TyKind::Opt { .. });
+            let r_is_opt = matches!(r_kind, TyKind::Opt { .. });
+            // `nil` compares with any nullable — accept `nil == ?T` and its mirror.
+            if matches!(op, Eq | Ne) && ((l_is_nil && r_is_opt) || (r_is_nil && l_is_opt)) {
+                return Ok(TY_BOOL);
+            }
+            let compare_mismatch = format!(
+                "cannot compare `{lname}` with `{rname}` — operands must have the same type"
             );
+            let msg = match op {
+                Eq | Ne => {
+                    let lt_opt = match &l_kind {
+                        TyKind::Opt { elem } => Some(*elem),
+                        _ => None,
+                    };
+                    let rt_opt = match &r_kind {
+                        TyKind::Opt { elem } => Some(*elem),
+                        _ => None,
+                    };
+                    if l_is_nil || r_is_nil {
+                        let (other_opt, othername) = if l_is_nil {
+                            (r_is_opt, rname.as_str())
+                        } else {
+                            (l_is_opt, lname.as_str())
+                        };
+                        if other_opt {
+                            compare_mismatch
+                        } else {
+                            format!(
+                                "`nil` compares only with a nullable — `{othername}` is not `?T`"
+                            )
+                        }
+                    } else if lt_opt == Some(rt_) || rt_opt == Some(lt) {
+                        "mixed optional compare — spell `p! == t` or compare the optional with `nil`"
+                            .to_string()
+                    } else {
+                        compare_mismatch
+                    }
+                }
+                Lt | Gt | Le | Ge => {
+                    if l_is_nil || r_is_nil {
+                        let (other_opt, othername) = if l_is_nil {
+                            (r_is_opt, rname.as_str())
+                        } else {
+                            (l_is_opt, lname.as_str())
+                        };
+                        if other_opt {
+                            compare_mismatch
+                        } else {
+                            format!(
+                                "`nil` compares only with a nullable — `{othername}` is not `?T`"
+                            )
+                        }
+                    } else {
+                        compare_mismatch
+                    }
+                }
+                Mod => {
+                    if l_is_int && r_is_int {
+                        format!(
+                            "operands must have equal width: `{lname}` vs `{rname}` — convert first"
+                        )
+                    } else {
+                        format!("`%` needs integers — found `{lname}` and `{rname}`")
+                    }
+                }
+                Add | Sub | Mul | Div => {
+                    if l_is_number && r_is_number {
+                        format!(
+                            "operands must have equal width: `{lname}` vs `{rname}` — convert first"
+                        )
+                    } else {
+                        let offending = if !l_is_number { &lname } else { &rname };
+                        format!("arithmetic needs numbers — found `{offending}`")
+                    }
+                }
+                BitAnd | BitOr | BitXor | Shl | Shr => {
+                    if l_is_int && r_is_int {
+                        format!(
+                            "operands must have equal width: `{lname}` vs `{rname}` — convert first"
+                        )
+                    } else {
+                        format!(
+                            "`{}` needs integers — found `{lname}` and `{rname}`",
+                            op_spelling(op)
+                        )
+                    }
+                }
+                And | Or => unreachable!(),
+            };
+            self.compile.build.err(sp, msg);
             return Err(());
         }
         let ty = lt;
         match op {
             Eq | Ne => Ok(TY_BOOL),
             Lt | Gt | Le | Ge => {
-                let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
-                    Some(*p)
-                } else {
-                    None
-                };
-                let Some(_prim) = prim else {
+                let prim = self.prim_kind(ty);
+                let Some(_prim) = prim.filter(|p| p.is_int() || p.is_float()) else {
                     if self.placeholder_head(ty) {
                         return Ok(TY_BOOL);
                     }
@@ -108,12 +221,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 Ok(TY_BOOL)
             }
-            Add | Sub | Mul | Div | Mod => {
-                let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
-                    Some(*p)
-                } else {
-                    None
-                };
+            Add | Sub | Mul | Div => {
+                let prim = self.prim_kind(ty);
                 let Some(_prim) = prim.filter(|p| p.is_int() || p.is_float()) else {
                     if self.placeholder_head(ty) {
                         return Ok(ty);
@@ -122,6 +231,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile.build.err(
                             sp,
                             format!("arithmetic needs numbers — found `{}`", self.ty_name(ty)),
+                        );
+                    }
+                    return Err(());
+                };
+                Ok(ty)
+            }
+            Mod => {
+                let prim = self.prim_kind(ty);
+                let Some(_prim) = prim.filter(|p| p.is_int()) else {
+                    if self.placeholder_head(ty) {
+                        return Ok(ty);
+                    }
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
+                            sp,
+                            format!("`%` needs integers — found `{}`", self.ty_name(ty)),
                         );
                     }
                     return Err(());
@@ -155,6 +280,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
+    fn prim_kind(&self, ty: TypeId) -> Option<PrimTy> {
+        if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
+            Some(*p)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn compile_shortcircuit(
         &mut self,
         op: rut_ast::BinOp,
@@ -184,6 +317,30 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let _ = op;
         Ok(TY_BOOL)
+    }
+}
+
+fn op_spelling(op: rut_ast::BinOp) -> &'static str {
+    use rut_ast::BinOp::*;
+    match op {
+        Add => "+",
+        Sub => "-",
+        Mul => "*",
+        Div => "/",
+        Mod => "%",
+        Eq => "==",
+        Ne => "!=",
+        Lt => "<",
+        Gt => ">",
+        Le => "<=",
+        Ge => ">=",
+        And => "&&",
+        Or => "||",
+        BitAnd => "&",
+        BitOr => "|",
+        BitXor => "^",
+        Shl => "<<",
+        Shr => ">>",
     }
 }
 

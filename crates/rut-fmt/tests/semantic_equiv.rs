@@ -223,6 +223,16 @@ fn comments_around_everything_survive_formatting() {
 // leading file comment
 import { print } from "print";
 
+function zero_or_other(x: i32) -> i32 {
+    when (x) {
+        0 -> { // [zero open]
+            // [zero body]
+        }, // [zero close]
+        else -> { let z = 1; },
+    }
+    return 0;
+}
+
 // a function with comments EVERYWHERE
 offer function main() {
     // before a statement
@@ -230,8 +240,9 @@ offer function main() {
        spanning lines */
     let x = 1 + // inside an expression
         2;
+    let y = zero_or_other(1);
     // before the log
-    print(f"{x}"); // the tail
+    print(f"{x} {y}"); // the tail
 }
 // the file tail
 "#,

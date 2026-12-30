@@ -230,6 +230,8 @@ function identity_kinds() -> i64 {
     let r: i64 = 0;
     r = r.wrapping_add(bit(p == q));
     r = r.wrapping_add(bit(p == r2).wrapping_mul(2));
+    // each enum literal mints its own cell, so two unit-enum literals are
+    // different cells under identity (not deep-equal by variant)
     r = r.wrapping_add(bit(g == h).wrapping_mul(4));
     r = r.wrapping_add(bit(g == y).wrapping_mul(8));
     // opaque is by reference, under an optional too: the same box, never
@@ -303,6 +305,74 @@ function orec() -> i64 {
     out = out.wrapping_add(bit(p != nil).wrapping_mul(8));
     return out;
 }
+
+function nested_layers() -> i64 {
+    let i1: ?i32 = 5;
+    let i2: ?i32 = 5;
+    let i3: ?i32 = 6;
+    let wa: ??i32 = i1;
+    let wb: ??i32 = i2;
+    let wc: ??i32 = i3;
+    let z1: ??i32 = nil;
+    let z2: ??i32 = nil;
+    let n0: ?i32 = nil;
+    let n1: ?i32 = nil;
+    let wz1: ??i32 = n0;
+    let wz2: ??i32 = n1;
+    let t1: ???i32 = wa;
+    let t2: ???i32 = wb;
+    let t3: ???i32 = wc;
+    let tz1: ???i32 = nil;
+    let tz2: ???i32 = nil;
+    let tn1: ???i32 = wz1;
+    let tn2: ???i32 = wz2;
+    let s1: ?str = "x";
+    let s2: ?str = "x";
+    let s3: ?str = "y";
+    let ws1: ??str = s1;
+    let ws2: ??str = s2;
+    let ws3: ??str = s3;
+    let wsn1: ??str = nil;
+    let wsn2: ??str = nil;
+    let arr: [i64] = [1];
+    let aar: ?[i64] = arr;
+    let bar: ?[i64] = arr;
+    let other_arr: [i64] = [1];
+    let car: ?[i64] = other_arr;
+    let m: map<str, i32> = map<str, i32>{ "a": 1 };
+    let am: ?map<str, i32> = m;
+    let bm: ?map<str, i32> = m;
+    let other_m: map<str, i32> = map<str, i32>{ "a": 1 };
+    let cm: ?map<str, i32> = other_m;
+    let rec: Foo = Foo { x: 1 };
+    let ar: ?Foo = rec;
+    let br: ?Foo = rec;
+    let other_rec: Foo = Foo { x: 1 };
+    let cr: ?Foo = other_rec;
+    let r: i64 = 0;
+    r = r.wrapping_add(bit(wa == wb));
+    r = r.wrapping_add(bit(wa == wc).wrapping_mul(2));
+    r = r.wrapping_add(bit(t1 == t2).wrapping_mul(4));
+    r = r.wrapping_add(bit(t1 == t3).wrapping_mul(8));
+    r = r.wrapping_add(bit(wz1 == wz2).wrapping_mul(16));
+    r = r.wrapping_add(bit(tn1 == tn2).wrapping_mul(32));
+    r = r.wrapping_add(bit(z1 == z2).wrapping_mul(64));
+    r = r.wrapping_add(bit(wa == z1).wrapping_mul(128));
+    r = r.wrapping_add(bit(t1 == tz1).wrapping_mul(256));
+    r = r.wrapping_add(bit(tz1 == tz2).wrapping_mul(512));
+    r = r.wrapping_add(bit(tn1 == t3).wrapping_mul(1024));
+    r = r.wrapping_add(bit(ws1 == ws2).wrapping_mul(2048));
+    r = r.wrapping_add(bit(ws1 == ws3).wrapping_mul(4096));
+    r = r.wrapping_add(bit(ws1 == wsn1).wrapping_mul(8192));
+    r = r.wrapping_add(bit(wsn1 == wsn2).wrapping_mul(16384));
+    r = r.wrapping_add(bit(aar == bar).wrapping_mul(32768));
+    r = r.wrapping_add(bit(aar == car).wrapping_mul(65536));
+    r = r.wrapping_add(bit(am == bm).wrapping_mul(131072));
+    r = r.wrapping_add(bit(am == cm).wrapping_mul(262144));
+    r = r.wrapping_add(bit(ar == br).wrapping_mul(524288));
+    r = r.wrapping_add(bit(ar == cr).wrapping_mul(1048576));
+    return r;
+}
 "#;
 
 #[test]
@@ -330,13 +400,21 @@ fn optional_str_and_bytes_compare_by_content() {
 #[test]
 fn optional_identity_kinds_compare_the_payload_cell() {
     let body = "\noffer function main() -> i64 { return identity_kinds(); }\n";
-    assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 21);
+    // arrays alias the same cell (1), opaques alias the same box (16); the
+    // two separately minted enum literals are distinct cells (not 4)
+    assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 17);
 }
 
 #[test]
 fn a_chained_optional_compares_layer_by_layer() {
     let body = "\noffer function main() -> i64 { return chained(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 13);
+}
+
+#[test]
+fn nested_optionals_compare_layer_by_layer() {
+    let body = "\noffer function main() -> i64 { return nested_layers(); }\n";
+    assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 707189);
 }
 
 #[test]

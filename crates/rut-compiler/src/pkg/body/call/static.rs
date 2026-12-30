@@ -1,7 +1,7 @@
 //! The static-call lane: resolve the head (`resolve_static_head`), then one match over the head's kind.
 
 use crate::pkg::body::*;
-use crate::pkg::scope::ForeignGeneric;
+use crate::pkg::scope::{ForeignGeneric, OwnBinding};
 use crate::pkg::state::{TcResult, TypeComposing};
 use rut_ir::sym;
 
@@ -29,9 +29,78 @@ pub(crate) enum ResolvedHead {
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// The namespace-walked static call (`a::Acc::make`): the qualified call
+    /// lane already resolved and visibility-checked the declaration in the
+    /// walked module; the head falls back to the package-unique type home.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_static_call(
         &mut self,
+        base: IdentId,
+        base_name: rut_ast::Name,
+        base_generics: Vec<TyRef>,
+        member: IdentId,
+        member_name: rut_ast::Name,
+        member_generics: Vec<TyRef>,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+        head_span: ModuleFileSpan,
+        member_span: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        self.compile_static_call_with(
+            true,
+            base,
+            base_name,
+            base_generics,
+            member,
+            member_name,
+            member_generics,
+            args,
+            expected,
+            sp,
+            head_span,
+            member_span,
+        )
+    }
+
+    /// The bare `Type::member` static call: the head resolves only in the
+    /// current module, the file's typed own-import binding, or its dep
+    /// bindings — never another module's unimported declaration.
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    pub(crate) fn compile_static_call_here(
+        &mut self,
+        base: IdentId,
+        base_name: rut_ast::Name,
+        base_generics: Vec<TyRef>,
+        member: IdentId,
+        member_name: rut_ast::Name,
+        member_generics: Vec<TyRef>,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+        head_span: ModuleFileSpan,
+        member_span: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        self.compile_static_call_with(
+            false,
+            base,
+            base_name,
+            base_generics,
+            member,
+            member_name,
+            member_generics,
+            args,
+            expected,
+            sp,
+            head_span,
+            member_span,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    fn compile_static_call_with(
+        &mut self,
+        walked: bool,
         base: IdentId,
         base_name: rut_ast::Name,
         base_generics: Vec<TyRef>,
@@ -51,16 +120,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // everywhere else they stay unsupported rather than silently ignored.
         // An imported struct (own or linked) takes
         // them the same way.
+        let m = self.module();
+        let own_data = matches!(
+            self.compile.scope.own_binding(m, base),
+            Some(OwnBinding::Decl { module, node })
+                if self
+                    .compile
+                    .build
+                    .decl_at(module, node)
+                    .is_some_and(|e| matches!(&e.kind, crate::keyed::DeclSpec::Struct { .. }))
+        );
+        let walked_data = walked
+            && self.compile.scope.type_home(base).is_some_and(|home| {
+                self.compile
+                    .build
+                    .data_in(&self.compile.scope, home, base)
+                    .is_some()
+            });
         let is_data = self
             .compile
             .build
-            .find_data(&self.compile.scope, base)
+            .data_in(&self.compile.scope, m, base)
             .is_some()
-            || self
-                .compile
-                .scope
-                .find_foreign_type(self.module(), base)
-                .is_some()
+            || own_data
+            || walked_data
+            || self.compile.scope.find_foreign_type(m, base).is_some()
             || self.compile.scope.foreign_generics_of().contains_key(&base);
         // the boot map head takes its two type arguments (`map<K, V>::new`),
         // exactly like a generic struct takes the struct's.
@@ -79,7 +163,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // namespace mechanism — the dep-namespace lane owns qualified
         // member calls now (`math::sqrt(x)`)
         // STAGE 1 — the head: the ONE resolution, today's arm order.
-        let head = self.resolve_static_head(base);
+        let head = if walked {
+            self.resolve_static_head_walked(base)
+        } else {
+            self.resolve_static_head(base)
+        };
         // STAGE 2 — the member: the exhaustive match over the resolved
         // head. Each arm is today's logic verbatim, plus its own miss —
         // the kind the arm holds, at the member segment.
@@ -161,7 +249,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // run it for type names, and the head matches the
             // annotation slot exactly.
             ResolvedHead::Nothing => {
-                let msg = self
+                let unbound = self
+                    .compile
+                    .scope
+                    .own_binding(self.module(), base)
+                    .is_none();
+                let mut msg = self
                     .compile
                     .scope
                     .not_in_prelude_scope(self.module(), base_name)
@@ -169,9 +262,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile
                             .scope
                             .use_elsewhere_hint(self.module(), base_name)
-                    })
-                    .or_else(|| self.compile.scope.elsewhere_hint(self.module(), base_name))
-                    .unwrap_or_else(|| format!("unknown type `{}`", btext));
+                    });
+                if msg.is_none() && unbound {
+                    msg = self.compile.scope.elsewhere_hint(self.module(), base_name);
+                }
+                let msg = msg.unwrap_or_else(|| format!("unknown type `{}`", btext));
                 self.compile.build.err(head_span, msg);
                 Err(())
             }
@@ -469,7 +564,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let mvis = fmnode.get(self.compile.scope.files()).vis();
             if let Some(msg) = self.compile.scope.member_vis_err(
                 self.module(),
-                &self.type_label_text(dname),
+                btext,
                 fmnode.span(self.compile.scope.files()),
                 mtext,
                 mvis,
@@ -535,7 +630,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                     format!(
                         "`{}`<..> takes {} type argument(s), {} given",
-                        self.type_label_text(dname),
+                        btext,
                         generics.len(),
                         struct_args.len()
                     ),
@@ -548,6 +643,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.instantiate(dname, struct_args.clone(), sp)
             };
             return self.compile_direct_method(
+                btext,
                 dname,
                 struct_args,
                 self_ty,
@@ -635,10 +731,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .iter()
                         .map(|gn| self.resolve_type_now(*gn))
                         .collect()
-                } else if let Some((ed, eargs)) =
-                    expected.and_then(|e| self.compile.types.inst_data().get(&e).cloned())
-                {
-                    if ed == base {
+                } else if let Some((eargs, matches_decl)) = expected.and_then(|e| {
+                    let matches = matches!(
+                        self.compile.types.key_of(e),
+                        crate::keyed::TypeKey::Decl { decl, .. } if decl == g.decl
+                    );
+                    self.compile
+                        .types
+                        .inst_data()
+                        .get(&e)
+                        .map(|(_, args)| (args.clone(), matches))
+                }) {
+                    if matches_decl {
                         eargs
                     } else {
                         self.compile.build.err(sp, format!(
@@ -784,45 +888,69 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The static head's resolution — stage 1 (`Type::member`'s
-    /// `Type`). The head sources try in today's arm order — the
-    /// prelude's natives, own data, foreign generics (a generic struct
-    /// rides `foreign_types` too: the template row answers first),
-    /// plain foreign types, enums — first hit wins; order preservation
-    /// is behavior preservation.
+    /// `Type`). The head sources try in the law's order — boot natives,
+    /// the current module's declarations, the file's typed own-import
+    /// binding, then the dep-imported generics/types/enums; first hit wins.
+    /// An unimported other-module type is `Nothing` (a true miss).
     pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
         // the boot keyed-table head — the language's vocabulary, like
         // `str`/`bytes` (never shadowable).
         if base == sym::MAP {
             return ResolvedHead::Native;
         }
+        let m = self.module();
+        let own = self.compile.scope.own_binding(m, base);
         // the boot primitives' heads: the ambient constructor and
-        // member spellings (`bytes`/`str`/`opaque`). An imported struct that
-        // shadows the name resolves through the foreign lanes below.
+        // member spellings (`bytes`/`str`/`opaque`). An imported or local
+        // struct that shadows the name resolves through the lanes below.
         if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
+            && self.compile.scope.find_foreign_type(m, base).is_none()
+            && !self.compile.scope.foreign_generics_of().contains_key(&base)
+            && own.is_none()
             && self
                 .compile
-                .scope
-                .find_foreign_type(self.module(), base)
+                .build
+                .data_in(&self.compile.scope, m, base)
                 .is_none()
-            && !self.compile.scope.foreign_generics_of().contains_key(&base)
         {
             return ResolvedHead::Native;
         }
+        // the current module's own declarations
         if let Some(d) = self
             .compile
             .build
-            .find_data(&self.compile.scope, base)
+            .data_in(&self.compile.scope, m, base)
             .cloned()
         {
-            return ResolvedHead::Data(base, d);
+            return ResolvedHead::Data(d.name.id, d);
+        }
+        if let Some(e) = self
+            .compile
+            .build
+            .enum_in(&self.compile.scope, m, base)
+            .cloned()
+        {
+            return ResolvedHead::Enum(e);
+        }
+        // the file's typed own-import binding — the resolved declaration
+        // target, never a lookup of the local spelling in the target module
+        if let Some(OwnBinding::Decl { module, node }) = own {
+            if let Some(entry) = self.compile.build.decl_at(module, node).cloned() {
+                if matches!(&entry.kind, crate::keyed::DeclSpec::Struct { .. }) {
+                    return ResolvedHead::Data(entry.name.id, entry);
+                }
+                if matches!(&entry.kind, crate::keyed::DeclSpec::Enum { .. }) {
+                    return ResolvedHead::Enum(entry);
+                }
+            }
         }
         // a linked generic: the IMPORT-BOUND spelling (the gated-name
         // law — the map carries every crossed template row, the import
         // binding is what arms the name). A file whose own bound foreign
         // type carries the name outranks an unimported closure generic.
-        let foreign_ty = self.compile.scope.find_foreign_type(self.module(), base);
+        let foreign_ty = self.compile.scope.find_foreign_type(m, base);
         if let Some(g) = self.compile.scope.foreign_generics_of().get(&base).cloned() {
-            if self.compile.scope.import_bound_in_file(self.module(), base)
+            if self.compile.scope.import_bound_in_file(m, base)
                 && foreign_ty.is_none_or(|t| t == g.template)
             {
                 return ResolvedHead::ForeignGeneric(g);
@@ -831,10 +959,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some(t) = foreign_ty {
             return ResolvedHead::ForeignData(t);
         }
+        if let Some((t, _)) = self.compile.scope.find_foreign_enum(m, base) {
+            return ResolvedHead::ForeignData(t);
+        }
+        ResolvedHead::Nothing
+    }
+
+    /// The namespace-walked head's resolution: the strict current-file
+    /// order first, then the declaration's package-unique type home — the
+    /// qualified call lane already resolved and visibility-checked it there.
+    fn resolve_static_head_walked(&self, base: IdentId) -> ResolvedHead {
+        let head = self.resolve_static_head(base);
+        if !matches!(head, ResolvedHead::Nothing) {
+            return head;
+        }
+        let Some(home) = self.compile.scope.type_home(base) else {
+            return ResolvedHead::Nothing;
+        };
+        if let Some(d) = self
+            .compile
+            .build
+            .data_in(&self.compile.scope, home, base)
+            .cloned()
+        {
+            return ResolvedHead::Data(d.name.id, d);
+        }
         if let Some(e) = self
             .compile
             .build
-            .find_enum(&self.compile.scope, base)
+            .enum_in(&self.compile.scope, home, base)
             .cloned()
         {
             return ResolvedHead::Enum(e);

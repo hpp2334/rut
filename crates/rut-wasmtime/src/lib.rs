@@ -2,6 +2,8 @@
 //! runtime/guest core wasm and wasi/native providers.
 
 mod component;
+mod module_cache;
+pub mod module_cache_api;
 mod native;
 mod provider;
 
@@ -16,12 +18,15 @@ use rut_host::{
     ProviderDriver, ProviderPolicy, RustProviderRegistration, Trap, TrapSignals, Wait,
 };
 use wasmtime::{
-    Caller, Config, Engine as WtEngine, Extern, Instance, Linker, Memory, MemoryType, Module, Ref,
-    RefType, Store, Table, TableType, Val, WasmFeatures,
+    Caller, Config, Extern, Instance, Linker, Memory, MemoryType, OptLevel, Ref, RefType, Store,
+    Table, TableType, Val, WasmFeatures,
 };
 
+use module_cache::{resolve_guest_module, resolve_runtime_module};
+use module_cache_api::WasmModule;
 use provider::WasmtimeProviderFactory;
 
+pub use module_cache::{MemoryModuleCache, ModuleCache};
 pub use rut_abi::shape::Shape;
 
 struct GuestRt {
@@ -36,42 +41,57 @@ fn trap(msg: impl Into<String>) -> Trap {
     Trap::new(TrapKind::Invalid, msg)
 }
 
+/// The one ordered feature table `wt_config` and the module-cache config
+/// fingerprint both consume. Every feature setting lives here; any explicit
+/// `Config` setting outside this table (`concurrency_support(false)`) must be
+/// mirrored in `module_cache_api::module_cache_config_fingerprint` in the
+/// same change.
+const CORE_FEATURE_FLAGS: &[(&str, WasmFeatures, bool)] = &[
+    ("reference_types", WasmFeatures::REFERENCE_TYPES, false),
+    (
+        "function_references",
+        WasmFeatures::FUNCTION_REFERENCES,
+        false,
+    ),
+    ("tail_call", WasmFeatures::TAIL_CALL, false),
+    ("extended_const", WasmFeatures::EXTENDED_CONST, false),
+    ("memory64", WasmFeatures::MEMORY64, false),
+    ("multi_memory", WasmFeatures::MULTI_MEMORY, false),
+    ("simd", WasmFeatures::SIMD, false),
+    ("relaxed_simd", WasmFeatures::RELAXED_SIMD, false),
+    ("threads", WasmFeatures::THREADS, false),
+    ("gc", WasmFeatures::GC, false),
+    ("gc_types", WasmFeatures::GC_TYPES, false),
+    ("custom_page_sizes", WasmFeatures::CUSTOM_PAGE_SIZES, false),
+    ("component_model", WasmFeatures::COMPONENT_MODEL, false),
+    ("stack_switching", WasmFeatures::STACK_SWITCHING, false),
+    ("wide_arithmetic", WasmFeatures::WIDE_ARITHMETIC, false),
+    ("exceptions", WasmFeatures::EXCEPTIONS, false),
+    ("legacy_exceptions", WasmFeatures::LEGACY_EXCEPTIONS, false),
+    (
+        "saturating_float_to_int",
+        WasmFeatures::SATURATING_FLOAT_TO_INT,
+        false,
+    ),
+    ("mutable_global", WasmFeatures::MUTABLE_GLOBAL, true),
+    ("sign_extension", WasmFeatures::SIGN_EXTENSION, true),
+    ("bulk_memory", WasmFeatures::BULK_MEMORY, true),
+    ("multi_value", WasmFeatures::MULTI_VALUE, true),
+    ("floats", WasmFeatures::FLOATS, true),
+];
+
 fn wt_config() -> Result<Config, Trap> {
     let mut cfg = Config::new();
+    // Fast one-shot compilation: no optimization pass, functions compiled in
+    // parallel on the host (the guest language stays single-threaded).
+    cfg.cranelift_opt_level(OptLevel::None);
+    cfg.parallel_compilation(true);
     // The WASI 0.3 component lane compiles wasmtime with its
     // component-model-async support; the core guest engine stays
     // single-threaded component-free (no concurrency support, CM_ASYNC off).
     cfg.concurrency_support(false);
-    for f in [
-        WasmFeatures::REFERENCE_TYPES,
-        WasmFeatures::FUNCTION_REFERENCES,
-        WasmFeatures::TAIL_CALL,
-        WasmFeatures::EXTENDED_CONST,
-        WasmFeatures::MEMORY64,
-        WasmFeatures::MULTI_MEMORY,
-        WasmFeatures::SIMD,
-        WasmFeatures::RELAXED_SIMD,
-        WasmFeatures::THREADS,
-        WasmFeatures::GC,
-        WasmFeatures::GC_TYPES,
-        WasmFeatures::CUSTOM_PAGE_SIZES,
-        WasmFeatures::COMPONENT_MODEL,
-        WasmFeatures::STACK_SWITCHING,
-        WasmFeatures::WIDE_ARITHMETIC,
-        WasmFeatures::EXCEPTIONS,
-        WasmFeatures::LEGACY_EXCEPTIONS,
-        WasmFeatures::SATURATING_FLOAT_TO_INT,
-    ] {
-        cfg.wasm_features(f, false);
-    }
-    for f in [
-        WasmFeatures::MUTABLE_GLOBAL,
-        WasmFeatures::SIGN_EXTENSION,
-        WasmFeatures::BULK_MEMORY,
-        WasmFeatures::MULTI_VALUE,
-        WasmFeatures::FLOATS,
-    ] {
-        cfg.wasm_features(f, true);
+    for &(_, feature, enabled) in CORE_FEATURE_FLAGS {
+        cfg.wasm_features(feature, enabled);
     }
     Ok(cfg)
 }
@@ -233,16 +253,15 @@ fn add_engine_hooks(
 }
 
 fn create_guest(
-    engine: &WtEngine,
+    cache: &dyn ModuleCache,
+    runtime_module: &WasmModule,
+    guest_module: &WasmModule,
     input: &EngineInput,
     limits: Limits,
     driver: Arc<Mutex<ProviderDriver>>,
     signals: Arc<Mutex<TrapSignals>>,
 ) -> Result<GuestRt, Trap> {
-    let runtime_module = Module::new(engine, rut_runtime::RUNTIME_WASM)
-        .map_err(|e| trap(format!("runtime module compile failed: {e}")))?;
-    let guest_module = Module::new(engine, &input.module)
-        .map_err(|e| trap(format!("guest module compile failed: {e}")))?;
+    let engine = cache.engine();
     let mut store = Store::new(engine, ());
     let initial = initial_pages(input.static_end);
     let max = max_pages(input.static_end, limits.heap_limit_bytes);
@@ -270,7 +289,7 @@ fn create_guest(
         memory,
     )?;
     let runtime = runtime_linker
-        .instantiate(&mut store, &runtime_module)
+        .instantiate(&mut store, runtime_module)
         .map_err(|e| trap(format!("runtime instantiation failed: {e}")))?;
 
     let mut guest_linker: Linker<()> = Linker::new(engine);
@@ -324,7 +343,7 @@ fn create_guest(
             .map_err(|e| trap(format!("host row linker {field}: {e}")))?;
     }
     let guest = guest_linker
-        .instantiate(&mut store, &guest_module)
+        .instantiate(&mut store, guest_module)
         .map_err(|e| trap(format!("guest instantiation failed: {e}")))?;
     Ok(GuestRt {
         store,
@@ -393,20 +412,7 @@ impl GuestRt {
                     .is_ok()
                 {
                     if let Some(tp) = TrapPacket::decode(&buf) {
-                        let mut trace = Vec::with_capacity(tp.frame_count());
-                        for i in 0..tp.frame_count() {
-                            if let Some((line, col)) = tp.frame(i) {
-                                trace.push(format!("{line}:{col}"));
-                            }
-                        }
-                        return Trap {
-                            kind: tp.kind,
-                            message: String::from_utf8_lossy(tp.message).into_owned(),
-                            span_start: tp.span_start,
-                            span_end: tp.span_end,
-                            trace,
-                            truncated: tp.truncated(),
-                        };
+                        return Trap::from_packet(&tp);
                     }
                 }
             }
@@ -573,11 +579,14 @@ pub struct Builder {
     limits: Limits,
     capability_host: Arc<dyn CapabilityHost>,
     rust_registrations: Vec<RustProviderRegistration>,
+    cache: Option<Arc<dyn ModuleCache>>,
 }
 
 /// The wasmtime JIT engine implementing `HostEngine`.
 pub struct Engine {
-    wt_engine: WtEngine,
+    cache: Arc<dyn ModuleCache>,
+    runtime_module: WasmModule,
+    guest_module: WasmModule,
     core: HostCore,
     rt: Option<GuestRt>,
     driver: Arc<Mutex<ProviderDriver>>,
@@ -597,6 +606,7 @@ impl Engine {
             limits: Limits::default(),
             capability_host: Arc::new(DenyAllCapabilityHost),
             rust_registrations: Vec::new(),
+            cache: None,
         }
     }
 
@@ -616,7 +626,9 @@ impl Engine {
 
     fn recreate_guest(&mut self) -> Result<(), Trap> {
         let mut rt = create_guest(
-            &self.wt_engine,
+            &*self.cache,
+            &self.runtime_module,
+            &self.guest_module,
             &self.input,
             self.limits,
             self.driver.clone(),
@@ -667,6 +679,15 @@ impl Builder {
         self
     }
 
+    /// Install a shared compiled-module cache for this engine. The engine
+    /// retains the runtime and guest modules it resolves and never
+    /// recompiles on reset. Without a cache, the builder creates a one-shot
+    /// `MemoryModuleCache`.
+    pub fn module_cache(mut self, cache: Arc<dyn ModuleCache>) -> Builder {
+        self.cache = Some(cache);
+        self
+    }
+
     /// Register a Rust host provider by package name. A bare registration is
     /// ambiguous (and refused at `build`) when multiple loaded package specs
     /// share that name; use [`Builder::rust_provider_for`] then.
@@ -694,19 +715,17 @@ impl Builder {
             limits,
             capability_host,
             rust_registrations,
+            cache,
         } = self;
         if limits.heap_limit_bytes == Some(0) {
             return Err(trap("Limits.heap_limit_bytes Some(0) is refused loud"));
         }
-        rut_wasmcheck::validate_runtime(rut_runtime::RUNTIME_WASM)
-            .map_err(|e| trap(format!("runtime artifact validation failed: {e}")))?;
-        rut_wasmcheck::validate_guest(
-            &input.module,
-            rut_wasmcheck::GuestExpectations::new(input.static_end, input.table_size),
-        )
-        .map_err(|e| trap(format!("guest module validation failed: {e}")))?;
-        let cfg = wt_config()?;
-        let wt_engine = WtEngine::new(&cfg).map_err(|e| trap(format!("engine config: {e}")))?;
+        let cache: Arc<dyn ModuleCache> = match cache {
+            Some(cache) => cache,
+            None => Arc::new(MemoryModuleCache::new()?),
+        };
+        let runtime_module = resolve_runtime_module(&*cache)?;
+        let guest_module = resolve_guest_module(&*cache, &input)?;
         let output = Arc::new(OutputCapture::new());
         let factory: Arc<dyn rut_host::ProviderFactory> =
             Arc::new(WasmtimeProviderFactory::new(policy.clone(), output.clone()));
@@ -715,10 +734,20 @@ impl Builder {
         let driver = Arc::new(Mutex::new(driver));
         let signals = Arc::new(Mutex::new(TrapSignals::default()));
         let mut core = HostCore::new(&input, limits, driver.clone(), output)?;
-        let mut rt = create_guest(&wt_engine, &input, limits, driver.clone(), signals.clone())?;
+        let mut rt = create_guest(
+            &*cache,
+            &runtime_module,
+            &guest_module,
+            &input,
+            limits,
+            driver.clone(),
+            signals.clone(),
+        )?;
         core.boot(&mut rt)?;
         let mut engine = Engine {
-            wt_engine,
+            cache,
+            runtime_module,
+            guest_module,
             core,
             rt: Some(rt),
             driver,

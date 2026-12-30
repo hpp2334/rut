@@ -45,6 +45,17 @@ fn rut_cmd(home: &Path, args: &[&str]) -> Output {
         .expect("run the rut binary")
 }
 
+/// `rut <args>` in a chosen working directory (for `.`/`..` targets).
+fn rut_cmd_in(home: &Path, cwd: &Path, args: &[&str]) -> Output {
+    Command::new(rut())
+        .current_dir(cwd)
+        .env("RUT_HOME", home)
+        .env_remove("XDG_CACHE_HOME")
+        .args(args)
+        .output()
+        .expect("run the rut binary")
+}
+
 /// Scaffold `<root>/<name>` and assert the creation succeeded; the
 /// rut home rides under the scratch root.
 fn scaffold(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
@@ -206,6 +217,215 @@ fn scaffold_refuses_an_illegal_name() {
     assert!(stderr.contains("not a legal package name"), "{stderr}");
     assert!(stderr.contains("[a-zA-Z0-9_]+"), "{stderr}");
     assert!(!dir.exists(), "nothing is created on the refusal");
+}
+
+#[test]
+fn scaffold_refuses_the_reserved_name_builtin() {
+    let root = scratch("reserved");
+    let dir = root.join("builtin");
+    let out = rut_cmd(&root.join("home"), &["new", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stderr.trim_end(),
+        "new: `builtin` is reserved — it names the language's engine package; choose another package name"
+    );
+    assert!(
+        !dir.exists(),
+        "nothing is created on the reserved-name refusal"
+    );
+}
+
+#[test]
+fn scaffold_dot_uses_the_current_directory_basename() {
+    let root = scratch("dot");
+    let home = root.join("home");
+    let dir = root.join("hello");
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = rut_cmd_in(&home, &dir, &["new", "."]);
+    assert!(
+        out.status.success(),
+        "new . must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
+    let m = rut_driver::parse_manifest(&manifest).unwrap();
+    assert_eq!(m.name.as_deref(), Some("hello"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("rut.lock")).unwrap(),
+        LOCK_TEMPLATE
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/index.rut")).unwrap(),
+        INDEX_RUT
+    );
+}
+
+#[test]
+fn scaffold_dotdot_uses_the_parent_directory_basename() {
+    let root = scratch("dotdot");
+    let home = root.join("home");
+    let parent = root.join("parentpkg");
+    let child = parent.join("child");
+    std::fs::create_dir_all(&child).unwrap();
+    let out = rut_cmd_in(&home, &child, &["new", ".."]);
+    assert!(
+        out.status.success(),
+        "new .. must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(parent.join("rut.jsonc")).unwrap();
+    let m = rut_driver::parse_manifest(&manifest).unwrap();
+    assert_eq!(m.name.as_deref(), Some("parentpkg"));
+    assert!(parent.join("rut.lock").is_file());
+    assert!(parent.join("src/index.rut").is_file());
+    assert!(
+        child.is_dir() && std::fs::read_dir(&child).unwrap().next().is_none(),
+        "the child directory is left untouched"
+    );
+}
+
+#[test]
+fn scaffold_refuses_root_without_empty_backticks() {
+    let root = scratch("root-target");
+    let out = rut_cmd(&root.join("home"), &["new", "/"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stderr.trim_end(),
+        "new: cannot derive a package name from `/` — pass a directory path with a final name"
+    );
+    assert!(
+        !stderr.contains("``"),
+        "never render empty backticks: {stderr}"
+    );
+}
+
+#[test]
+fn scaffold_strips_a_trailing_slash() {
+    let root = scratch("trailing-slash");
+    let dir = root.join("trailpkg");
+    let spelled = format!("{}/", dir.display());
+    let out = rut_cmd(&root.join("home"), &["new", &spelled]);
+    assert!(
+        out.status.success(),
+        "new with a trailing slash must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
+    let m = rut_driver::parse_manifest(&manifest).unwrap();
+    assert_eq!(m.name.as_deref(), Some("trailpkg"));
+}
+
+#[test]
+fn scaffold_src_file_failure_is_transactional_and_retry_succeeds() {
+    let root = scratch("src-file");
+    let home = root.join("home");
+    let dir = root.join("srcfile");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("src"), "blocker\n").unwrap();
+    std::fs::write(dir.join("README.md"), "keep\n").unwrap();
+
+    let out = rut_cmd(&home, &["new", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.starts_with("new: cannot create "), "{stderr}");
+    assert!(stderr.contains("File exists (os error 17)"), "{stderr}");
+    assert!(!dir.join("rut.jsonc").exists(), "no manifest left behind");
+    assert!(!dir.join("rut.lock").exists(), "no lock left behind");
+    assert!(!dir.join("src/index.rut").exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src")).unwrap(),
+        "blocker\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("README.md")).unwrap(),
+        "keep\n"
+    );
+    let mut entries: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    assert_eq!(
+        entries,
+        vec!["README.md".to_string(), "src".to_string()],
+        "only the pre-existing entries remain"
+    );
+
+    std::fs::remove_file(dir.join("src")).unwrap();
+    let out = rut_cmd(&home, &["new", dir.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "retry after removing the blocker must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
+    let m = rut_driver::parse_manifest(&manifest).unwrap();
+    assert_eq!(m.name.as_deref(), Some("srcfile"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("rut.lock")).unwrap(),
+        LOCK_TEMPLATE
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/index.rut")).unwrap(),
+        INDEX_RUT
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("README.md")).unwrap(),
+        "keep\n"
+    );
+}
+
+#[test]
+fn scaffold_uses_an_existing_empty_or_nonempty_directory() {
+    let root = scratch("existing");
+    let home = root.join("home");
+
+    let empty = root.join("emptypkg");
+    std::fs::create_dir_all(&empty).unwrap();
+    let out = rut_cmd(&home, &["new", empty.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "new in an existing empty dir must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(empty.join("rut.jsonc")).unwrap();
+    assert_eq!(
+        rut_driver::parse_manifest(&manifest)
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("emptypkg")
+    );
+
+    let nonempty = root.join("nonemptypkg");
+    std::fs::create_dir_all(nonempty.join("src")).unwrap();
+    std::fs::write(nonempty.join("README.md"), "keep\n").unwrap();
+    std::fs::write(nonempty.join("src/keep.txt"), "keep\n").unwrap();
+    let out = rut_cmd(&home, &["new", nonempty.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "new in an existing nonempty dir must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = std::fs::read_to_string(nonempty.join("rut.jsonc")).unwrap();
+    assert_eq!(
+        rut_driver::parse_manifest(&manifest)
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("nonemptypkg")
+    );
+    assert_eq!(
+        std::fs::read_to_string(nonempty.join("README.md")).unwrap(),
+        "keep\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(nonempty.join("src/keep.txt")).unwrap(),
+        "keep\n"
+    );
 }
 
 #[test]
@@ -430,8 +650,7 @@ fn scaffolded_project_runs_against_a_local_registry() {
     // no pin needed), and `PI` is builtin's own math module const
     // (import-gated `import { math } from "builtin"`); the probe prints
     // both
-    let probe =
-        "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\n\noffer function main() {\n    let log = \
+    let probe = "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\n\noffer function main() {\n    let log = \
                  Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
                  pi={math::PI}\");\n}\n";
     std::fs::write(dir.join("src/index.rut"), probe).unwrap();

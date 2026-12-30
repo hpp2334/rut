@@ -67,7 +67,192 @@ fn const_lit_value(ast: &rut_ast::Ast, e: ExprRef) -> crate::keyed::ConstValue {
     }
 }
 
+/// One declaration's name list, collected before any diagnostic is
+/// emitted (the AST borrow ends before the gate mutates `Build`).
+struct DeclNames {
+    m: ModuleId,
+    kind: &'static str,
+    owner: String,
+    names: Vec<rut_ast::Name>,
+}
+
+fn param_names(ast: &rut_ast::Ast, params: &[ParamRef]) -> Vec<rut_ast::Name> {
+    params
+        .iter()
+        .filter_map(|p| match *p {
+            ParamRef::Param(ph) => Some(ph.get(ast).name),
+            _ => None,
+        })
+        .collect()
+}
+
+fn push_method_groups(
+    groups: &mut Vec<DeclNames>,
+    scope: &PkgScope<'_>,
+    m: ModuleId,
+    ast: &rut_ast::Ast,
+    owner: &str,
+    methods: &[MethodRef],
+) {
+    let mut names = Vec::new();
+    let mut decls: Vec<(String, Vec<rut_ast::Name>, Vec<rut_ast::Name>)> = Vec::new();
+    for method in methods {
+        let MethodRef::Method(mh) = *method else {
+            continue;
+        };
+        let md = mh.get(ast);
+        names.push(md.name);
+        decls.push((
+            format!("{owner}.{}", scope.spelling(m, md.name)),
+            md.generics.clone(),
+            param_names(ast, &md.params),
+        ));
+    }
+    groups.push(DeclNames {
+        m,
+        kind: "method",
+        owner: owner.to_string(),
+        names,
+    });
+    for (method_owner, generics, params) in decls {
+        groups.push(DeclNames {
+            m,
+            kind: "generic parameter",
+            owner: method_owner.clone(),
+            names: generics,
+        });
+        groups.push(DeclNames {
+            m,
+            kind: "parameter",
+            owner: method_owner,
+            names: params,
+        });
+    }
+}
+
 impl Compile<'_> {
+    /// Claim one name in a declaration's own namespace: `true` = the
+    /// name was already present and a duplicate diagnostic was emitted.
+    pub(crate) fn check_unique_names(
+        &mut self,
+        m: ModuleId,
+        kind: &str,
+        owner: &str,
+        seen: &mut Vec<rut_ir::IdentId>,
+        name: rut_ast::Name,
+        sp: crate::session::files::ModuleFileSpan,
+    ) -> bool {
+        if seen.contains(&name.ident) {
+            let msg = format!(
+                "duplicate {kind} `{}` on `{owner}`",
+                self.scope.spelling(m, name)
+            );
+            self.build.err(sp, msg);
+            return true;
+        }
+        seen.push(name.ident);
+        false
+    }
+
+    /// The declaration-uniqueness gate: every declaration's own name
+    /// list holds each identifier at most once. Runs before any
+    /// declaration table is built; `true` = clean.
+    pub(crate) fn check_declaration_uniqueness(&mut self) -> bool {
+        let mut groups: Vec<DeclNames> = Vec::new();
+        for m in self.scope.files().modules() {
+            let ast = self.scope.ast(m);
+            for &it in self.scope.files().items(m) {
+                match it {
+                    ItemRef::Fn(h) => {
+                        let fd = h.get(ast);
+                        let owner = self.scope.spelling(m, fd.name).to_string();
+                        groups.push(DeclNames {
+                            m,
+                            kind: "generic parameter",
+                            owner: owner.clone(),
+                            names: fd.generics.clone(),
+                        });
+                        groups.push(DeclNames {
+                            m,
+                            kind: "parameter",
+                            owner,
+                            names: param_names(ast, &fd.params),
+                        });
+                    }
+                    ItemRef::Struct(h) => {
+                        let sd = h.get(ast);
+                        let owner = self.scope.spelling(m, sd.name).to_string();
+                        groups.push(DeclNames {
+                            m,
+                            kind: "generic parameter",
+                            owner: owner.clone(),
+                            names: sd.generics.clone(),
+                        });
+                        groups.push(DeclNames {
+                            m,
+                            kind: "field",
+                            owner: owner.clone(),
+                            names: sd
+                                .fields
+                                .iter()
+                                .filter_map(|f| match *f {
+                                    FieldRef::Field(fh) => Some(fh.get(ast).name),
+                                    FieldRef::Error(_) => None,
+                                })
+                                .collect(),
+                        });
+                        push_method_groups(&mut groups, &self.scope, m, ast, &owner, &sd.methods);
+                    }
+                    ItemRef::Interface(h) => {
+                        let id = h.get(ast);
+                        let owner = self.scope.spelling(m, id.name).to_string();
+                        groups.push(DeclNames {
+                            m,
+                            kind: "generic parameter",
+                            owner: owner.clone(),
+                            names: id.generics.clone(),
+                        });
+                        push_method_groups(&mut groups, &self.scope, m, ast, &owner, &id.methods);
+                    }
+                    ItemRef::Enum(h) => {
+                        let ed = h.get(ast);
+                        let owner = self.scope.spelling(m, ed.name).to_string();
+                        groups.push(DeclNames {
+                            m,
+                            kind: "enum variant",
+                            owner,
+                            names: ed
+                                .members
+                                .iter()
+                                .filter_map(|member| match *member {
+                                    MemberRef::Member(mh) => Some(mh.get(ast).name),
+                                    MemberRef::Error(_) => None,
+                                })
+                                .collect(),
+                        });
+                    }
+                    ItemRef::Primitive(h) => {
+                        let pd = h.get(ast);
+                        let owner = self.scope.spelling(m, pd.name).to_string();
+                        push_method_groups(&mut groups, &self.scope, m, ast, &owner, &pd.members);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut clean = true;
+        for group in groups {
+            let mut seen: Vec<rut_ir::IdentId> = Vec::new();
+            for name in group.names {
+                let sp = self.scope.name_at(group.m, name);
+                if self.check_unique_names(group.m, group.kind, &group.owner, &mut seen, name, sp) {
+                    clean = false;
+                }
+            }
+        }
+        clean
+    }
+
     pub(crate) fn compile_module_consts(
         &mut self,
     ) -> Vec<(crate::keyed::NodeKey, TypeId, crate::keyed::ConstValue)> {
@@ -95,7 +280,7 @@ impl Compile<'_> {
             let lit_is_load_time = match d.init {
                 ExprRef::Lit(lh) => matches!(
                     lh.get(decl_ast).lit,
-                    Lit::Int(..) | Lit::Float(..) | Lit::Str(_) | Lit::Bool(_)
+                    Lit::Int(..) | Lit::Float(..) | Lit::Str(_) | Lit::RawStr(_) | Lit::Bool(_)
                 ),
                 ExprRef::Unary(h) => {
                     let n = h.get(decl_ast);
@@ -118,14 +303,21 @@ impl Compile<'_> {
                 Some(t) => self.resolve_type(item.file, t, &[], None),
                 None => const_lit_default_ty(decl_ast, d.init),
             };
-            let mut value = const_lit_value(decl_ast, d.init);
-            if ty_id == TY_F32 {
-                if let crate::keyed::ConstValue::Float(bits) = value {
-                    value = crate::keyed::ConstValue::Float(
-                        (f64::from_bits(bits) as f32 as f64).to_bits(),
-                    );
+            let value = match (const_lit_value(decl_ast, d.init), ty_id) {
+                (crate::keyed::ConstValue::Float(bits), TY_F32) => {
+                    crate::keyed::ConstValue::Float((f64::from_bits(bits) as f32).to_bits() as u64)
                 }
-            }
+                (crate::keyed::ConstValue::Float(bits), TY_F64) => {
+                    crate::keyed::ConstValue::Float(bits)
+                }
+                (crate::keyed::ConstValue::Int(v), TY_F32) => {
+                    crate::keyed::ConstValue::Float((v as f64 as f32).to_bits() as u64)
+                }
+                (crate::keyed::ConstValue::Int(v), TY_F64) => {
+                    crate::keyed::ConstValue::Float((v as f64).to_bits())
+                }
+                (other, _) => other,
+            };
             let _ = name;
             out.push((key, ty_id, value));
         }

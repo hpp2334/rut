@@ -33,7 +33,8 @@ pub use provider::{
 pub use rut_abi::packet::TrapKind;
 pub use rut_abi::shape::Shape;
 pub use value::{
-    FuelError, HostArgs, HostOpaque, HostRet, HostShape, HostValue, PolicyError, Trap,
+    FuelError, HostArgs, HostOpaque, HostRet, HostShape, HostValue, PolicyError, Trap, TrapFrame,
+    TrapSite,
 };
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {

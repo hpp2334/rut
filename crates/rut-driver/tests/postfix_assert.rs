@@ -226,9 +226,10 @@ offer function main() -> i32 {{\n\
     assert_eq!(run_main(&src), 42);
 }
 
-/// THE MIXED-COMPARE PIN: `f == t` (?Foo vs Foo) is the demand error
-/// at the lhs — the author spells `f! == t`. The `== nil` null-slot
-/// compare stays green beside it (the guard pin above).
+/// THE MIXED-COMPARE PIN: `f == t` (?Foo vs Foo) is the mixed-optional
+/// diagnostic — the author spells `f! == t` or compares the optional
+/// with `nil`. The `== nil` null-slot compare stays green beside it (the
+/// guard pin above).
 #[test]
 fn the_mixed_compare_demands_the_assert() {
     let src = format!(
@@ -242,9 +243,9 @@ offer function main() -> i32 {{\n\
     );
     let diags = compile_diags(&src);
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("`?Foo` derefs only through `!`")),
+        diags.iter().any(|d| d.contains(
+            "mixed optional compare — spell `p! == t` or compare the optional with `nil`"
+        )),
         "{diags:?}"
     );
 }

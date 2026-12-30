@@ -220,10 +220,14 @@ at the package line, and a plain `import` re-exports nothing
   generic function, type (struct), enum, interface, or const
   re-export binds through it like any of the exporter's own exported
   names, and a chain of re-exports collapses to the original
-  declaration. A module constant rides the same edge — the row lands
-  on the re-exporting file's exports (builtin's `export { NAN } from
+  declaration. A module constant rides the same edge only when its
+  type is `f64` and its value is a float — the row lands on the
+  re-exporting file's exports (builtin's `export { NAN } from
   "@/codec"` is the shape; `import { NAN } from "builtin"` resolves
-  through it).
+  through it). Every other module const is package-local: re-exporting
+  one across packages is refused at the re-export edge with the one
+  const-crossing diagnostic —
+  `` `MAX` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function ``.
 - **A namespace may ride the edge.** `export * as ns from "./ns"`
   publishes the namespace itself (see [Namespaces](#namespaces)); a
   cross-package re-export of a dep's namespace carries its origin with
@@ -294,7 +298,7 @@ declaration of the target file, **exported** (`export` or
 import is no visibility bypass, and the miss names the file's privacy —
 
 ```text
-`helper` is private to `imp/index.rut` — visible only inside it; declare it `public` (or `public(pkg)`) to widen
+`helper` is not exported by `imp/index.rut` — mark it `export(pkg)` there
 ```
 
 (behind the edge that names it; the exporter-side spelling of the same
@@ -328,8 +332,11 @@ is the rule, never the package, the kind, or the list.
 **The layer model.** A name resolves through three lexical layers,
 inner wins:
 
-1. **local** — the function body (its params and locals); shadowing is
-   legal inside a body and is nobody else's business;
+1. **local** — the function body (its params and locals), scoped in
+   lexical blocks: a same-block `let` may shadow an earlier local, a
+   local may shadow a parameter, and an `if`/`when` arm or a loop header
+   may shadow an outer name. Local shadowing is legal inside a body and
+   is nobody else's business;
 2. **file scope** — the file's own module-scope declarations plus the
    bindings its import edges wrote. This is the layer the one-name law
    governs: uniqueness exactly where names meet;
@@ -338,6 +345,20 @@ inner wins:
    fallback layer: shadowable, never colliding — `function panic() { .. }`
    in your file is legal, and a call spells yours (the gated builtin
    `panic` never competes: it rides the import edge or it is a miss).
+
+**Declaration names are a separate namespace.** The one-name law above is
+file-scope. Inside one declaration, the declaration's own name list is a
+namespace where each identifier appears at most once: generic parameters,
+parameters, struct fields, enum variants, and struct/interface methods. A
+repeated name is rejected at the declaration, at the second occurrence,
+before any member table is built, with the
+`` duplicate <kind> `<name>` on `<owner>` `` message family —
+`` duplicate field `a` on `S` ``,
+`` duplicate method `f` on `I` ``, `` duplicate parameter `a` on `f` ``,
+`` duplicate generic parameter `T` on `f` ``,
+`` duplicate enum variant `A` on `E` `` (a method's owner is
+`<Type>.<method>`; a lambda's is `lambda`). Local shadowing inside a body
+is not a declaration duplicate: the local layer above stays unconstrained.
 
 **Files never meet — across kinds.** The law is per FILE: a function in
 one file beside a struct in another, two module `const`s of one name in
@@ -372,7 +393,7 @@ The engine's own names split by the ambient-vocabulary law. The
 `intrinsic primitive str`/`bytes`/`opaque` and the integer and float
 widths, with their member sets (`str::join`/`str::from_code`, the
 numeric `wrapping_*`/`saturating_*`/`checked_*` rows included): no
-import is needed for them. `typeid T` and `str(x)` are compiler syntax
+import is needed for them. `__builtin_typeof T` and `str(x)` are compiler syntax
 folded before name resolution — not prelude names. Everything a
 program *calls* is `builtin`'s exported surface and resolves only
 through an edge from `"builtin"`: the gated names — `panic`, the codec
@@ -430,9 +451,11 @@ package ([Namespaces](#namespaces)).
 A module constant is declared with `const`; `let` is a function-local
 binding, so a module-scope `let` is a diagnostic naming the `const`
 fix. Initializers must be **load-time literals** — this build accepts an
-`Int`, `Float`, `Str`, or `Bool` literal and nothing else. An operator,
-an enum member, a record literal, `[nil; n]`, `typeid T`, or any
-call is refused:
+`Int`, `Float`, `Str` (plain or raw; a raw string is an ordinary `Str`
+literal), or `Bool` literal and nothing else; a `-`-signed `Float`
+literal (`-1.5`, `-inf`, `-0.0`) is accepted as its exact bit-level
+negation. Any other operator, an enum member, a record or array
+literal, `[nil; n]`, `__builtin_typeof T`, or any call is refused:
 
 ```text
 error: module `const` initializers must be load-time expressions — literals only in this build
@@ -441,6 +464,7 @@ error: module `const` initializers must be load-time expressions — literals on
 ```rut
 const KIND_ADD: i64 = 1;                 // fine: an Int literal
 const NAME: str = "app";                 // fine: a Str literal
+const BANNER: str = r"a\b";              // fine: a raw string is a Str literal
 ```
 
 There is no mutable module state: program state is constructed in
@@ -496,12 +520,16 @@ declaration head, and `let` is not a module-scope item.
 > **Two meanings of "const".** This page's `const` is the *binding
 > head*: inside a body, `const x = e;` is the shallow reassignment
 > opt-out; at module scope, the same keyword declares the load-time
-> constant. A dependency's module consts are ordinary load-time
-> constants: an import names them (builtin's `import { NAN } from
-> "builtin"`), and a re-export of one is an export row on the
-> exporter's exports — there is no separate const spelling on a host
-> row: constants live beside the rows as ordinary module consts, and a
-> host row is a function row ([Host
+> constant. A dependency's module consts cross packages only when the
+> type is `f64` and the value is a float: an import names one
+> (builtin's `import { NAN } from "builtin"`), and a re-export of one is
+> an export row on the exporter's exports. Every other module const is
+> package-local — bind it inside its own package or expose it through a
+> function, or the import/re-export edge refuses it with
+> `` `MAX` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function ``.
+> There is no separate const spelling on a host row:
+> constants live beside the rows as ordinary module consts, and a host
+> row is a function row ([Host
 > functions](host-fns.md#the-surface-grammar)).
 
 ## Visibility
@@ -530,8 +558,7 @@ spell `export`; struct members keep their own dial, spelled `public`:
   at a module-item head or a statement head it is refused, naming
   `export` — `` `public` marks a struct member — a top-level
   declaration is exported with `export` `` — and `export` at a member
-  position is refused the same way, naming `public`. On a `struct`
-  declaration it means the *type name* is visible.
+  position is refused the same way, naming `public`.
 - **Struct fields and methods take the member dial**: an unannotated
   field or method is private to the file; `public` (optionally
   `public(pkg)`) exposes it. Field visibility is the seal on the

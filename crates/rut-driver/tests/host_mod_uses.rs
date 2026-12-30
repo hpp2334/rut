@@ -290,6 +290,57 @@ fn a_qualified_host_call_runs_the_registered_body() {
 }
 
 #[test]
+fn the_fixture_generic_host_row_binds_named_and_namespace() {
+    let src = "import { pick, net } from \"fixture\";\n\noffer function main() -> i32 {\n    return pick<i32>(7) + net::pick<i32>(9);\n}\n";
+    let build = || {
+        let mut b = rut_driver::Bundle::builder().root("app");
+        for p in common::fixture_pkgs("fixture") {
+            b = b.pkg(p.clone());
+        }
+        b.pkg(
+            rut_driver::Pkg::builder("app", src)
+                .manifest(rut_driver::Manifest::lib("app", &["fixture"]))
+                .build(),
+        )
+        .build()
+    };
+    let compiled = rut_driver::Session::builder()
+        .bundle(build())
+        .build()
+        .compile()
+        .expect("composes");
+    assert!(
+        compiled.diags().is_empty(),
+        "diags: {}",
+        compiled.render_diags()
+    );
+    assert!(
+        !compiled.render_diags().contains("(L1)"),
+        "no internal (L1) tag:\n{}",
+        compiled.render_diags()
+    );
+    let demands: Vec<_> = compiled
+        .emitted()
+        .expect("emitted")
+        .host_demands
+        .iter()
+        .filter(|d| d.package_name == "fixture" && d.leaf == "pick")
+        .collect();
+    assert_eq!(demands.len(), 1, "one pick demand: {demands:?}");
+    assert_eq!(demands[0].type_params, 1);
+    assert_eq!(
+        demands[0].params,
+        vec![
+            rut_abi::shape::Shape::elem(rut_abi::shape::TY_U32),
+            rut_abi::shape::Shape::elem(rut_abi::shape::TY_I32)
+        ]
+    );
+    let mut vm = common::boot_program(build(), rut_vm::interp::Limits::default(), None);
+    let n: i32 = vm.call("main", ()).expect("runs");
+    assert_eq!(n, 16, "named and namespace generic host calls both ran");
+}
+
+#[test]
 fn an_async_mod_row_binds_through_the_qualified_spelling() {
     // `host async fn` under a mod: the row family registers on the
     // path-qualified name and the qualified use binds the leaf (the

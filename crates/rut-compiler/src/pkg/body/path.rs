@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::pkg::body::call::ResolvedHead;
-use crate::pkg::scope::Binding;
+use crate::pkg::scope::{Binding, OwnBinding};
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_path(
@@ -205,23 +205,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let from = self.module();
                     let vis = node.get(self.compile.scope.files()).vis();
                     if !self.compile.scope.vis_crosses(from, node.file, vis) {
+                        let shown = self.spelling(src_name).to_string();
                         self.compile.build.err(
                             sp,
                             format!(
                                 "`{}::{}` — {}",
                                 self.compile.scope.modules().name(node.file),
-                                self.compile.scope.fn_text(&self.compile.build, name),
-                                self.compile.scope.vis_hint(
-                                    &self.compile.scope.fn_text(&self.compile.build, name),
-                                    from,
-                                    node.file,
-                                    vis
-                                )
+                                shown,
+                                self.compile.scope.vis_hint(&shown, from, node.file, vis)
                             ),
                         );
                         return Err(());
                     }
-                    return Ok(Some(self.fn_value_of_node(name, node, sp)?));
+                    let decl_nid = node.get(self.compile.scope.files()).name.ident;
+                    return Ok(Some(self.fn_value_of_node(decl_nid, node, sp)?));
                 }
                 Some(Binding::ForeignFn(ef)) => {
                     return Ok(Some(self.foreign_fn_value(&ef, sp)?));
@@ -373,46 +370,46 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     _ => Vec::new(),
                 };
                 Some((ety, members))
-            } else if let Some(target) = self.compile.scope.own_import_target(self.module(), base) {
-                match self
-                    .compile
-                    .build
-                    .enum_in(&self.compile.scope, target, base)
-                {
-                    Some(e) => {
-                        let from = self.module();
-                        if !self.compile.scope.vis_crosses(from, target, e.vis) {
-                            self.compile.build.err(
-                                sp,
-                                format!(
-                                    "`{}::{}` — {}",
-                                    self.compile.scope.modules().name(target),
-                                    self.spelling(segs[0].name),
-                                    self.compile.scope.vis_hint(
-                                        self.spelling(segs[0].name),
-                                        from,
-                                        target,
-                                        e.vis
-                                    )
-                                ),
-                            );
-                            return Err(());
-                        }
-                        let ety = self.compile.types.decl_ty(e);
-                        let members = match &e.kind {
-                            crate::keyed::DeclSpec::Enum { members, .. } => {
-                                members.iter().map(|(m, _)| (m.id, 0)).collect()
-                            }
-                            _ => Vec::new(),
-                        };
-                        Some((ety, members))
-                    }
-                    None => None,
-                }
             } else {
-                // the per-file key IS the gate: only the files
-                // whose `use` bound the enum name resolve it
-                self.compile.scope.find_foreign_enum(self.module(), base)
+                match self.compile.scope.own_binding(self.module(), base) {
+                    Some(OwnBinding::Decl { module, node }) => {
+                        match self.compile.build.decl_at(module, node).cloned() {
+                            Some(e) if matches!(&e.kind, crate::keyed::DeclSpec::Enum { .. }) => {
+                                let from = self.module();
+                                if !self.compile.scope.vis_crosses(from, module, e.vis) {
+                                    self.compile.build.err(
+                                        sp,
+                                        format!(
+                                            "`{}::{}` — {}",
+                                            self.compile.scope.modules().name(module),
+                                            self.spelling(segs[0].name),
+                                            self.compile.scope.vis_hint(
+                                                self.spelling(segs[0].name),
+                                                from,
+                                                module,
+                                                e.vis
+                                            )
+                                        ),
+                                    );
+                                    return Err(());
+                                }
+                                let ety = self.compile.types.decl_ty(&e);
+                                let members = match &e.kind {
+                                    crate::keyed::DeclSpec::Enum { members, .. } => {
+                                        members.iter().map(|(m, _)| (m.id, 0)).collect()
+                                    }
+                                    _ => Vec::new(),
+                                };
+                                Some((ety, members))
+                            }
+                            _ => None,
+                        }
+                    }
+                    Some(OwnBinding::Module(_)) => None,
+                    // the per-file key IS the gate: only the files
+                    // whose `use` bound the enum name resolve it
+                    None => self.compile.scope.find_foreign_enum(self.module(), base),
+                }
             };
             if let Some((ty, members)) = enum_hit {
                 if let Some(i) = members.iter().position(|(m, _)| *m == member) {
@@ -446,30 +443,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<Option<TypeId>> {
         if segs.len() == 2 {
             let (head, member) = (&segs[0], &segs[1]);
-            // law 4 — the head is available exactly where the call
-            // lane's is: a bare type name resolves in the CURRENT
-            // module, another module's type names its qualified spelling.
-            if let Some(home) = self.compile.scope.type_home(head.name.ident) {
-                if home != self.module() {
-                    let home_key = self.compile.scope.modules().name(home);
-                    let spec = if home_key.is_empty() {
-                        "@".to_string()
-                    } else {
-                        format!("@/{home_key}")
-                    };
-                    self.compile.build.err(
-                        sp,
-                        format!(
-                            "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
-                            self.spelling(head.name),
-                            self.compile.scope.modules().module_path(home),
-                            home_key,
-                            self.spelling(head.name),
-                        ),
-                    );
-                    return Err(());
-                }
-            }
             if self
                 .compile
                 .build
@@ -489,18 +462,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the lane answers the heads the one door resolves: local
             // data, local enum, builtin, and the imported structs (a plain
             // struct binds the exporter's fn, a generic one mirrors).
-            if matches!(
-                self.resolve_static_head(head.name.ident),
+            match self.resolve_static_head(head.name.ident) {
                 ResolvedHead::Data(..)
-                    | ResolvedHead::Enum(..)
-                    | ResolvedHead::Native
-                    | ResolvedHead::ForeignData(_)
-                    | ResolvedHead::ForeignGeneric(_)
-            ) {
-                let home = self.module();
-                let proj = self.project_path(head, member, home, expected, sp)?;
-                let key = proj.mint();
-                return self.make_fn_value(key, proj.ptys, proj.ret, sp).map(Some);
+                | ResolvedHead::Enum(..)
+                | ResolvedHead::Native
+                | ResolvedHead::ForeignData(_)
+                | ResolvedHead::ForeignGeneric(_) => {
+                    let home = self.module();
+                    let proj = self.project_path(head, member, home, expected, sp)?;
+                    let key = proj.mint();
+                    return self.make_fn_value(key, proj.ptys, proj.ret, sp).map(Some);
+                }
+                ResolvedHead::Nothing => {
+                    if self
+                        .compile
+                        .scope
+                        .own_binding(self.module(), head.name.ident)
+                        .is_none()
+                    {
+                        let msg = self
+                            .compile
+                            .scope
+                            .not_in_prelude_scope(self.module(), head.name)
+                            .or_else(|| {
+                                self.compile
+                                    .scope
+                                    .use_elsewhere_hint(self.module(), head.name)
+                            })
+                            .or_else(|| {
+                                self.compile.scope.elsewhere_hint(self.module(), head.name)
+                            });
+                        if let Some(msg) = msg {
+                            self.compile.build.err(sp, msg);
+                            return Err(());
+                        }
+                    }
+                }
             }
         }
         Ok(None)

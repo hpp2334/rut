@@ -484,3 +484,77 @@ impl Shape {
         matches!(self.nodes().first(), Some(Node::Future))
     }
 }
+
+fn shape_node_valid(nodes: &[Node], at: &mut usize, depth: usize) -> bool {
+    if depth > SHAPE_CAP {
+        return false;
+    }
+    let Some(&node) = nodes.get(*at) else {
+        return false;
+    };
+    *at += 1;
+    match node {
+        Node::Elem(ty) => LeafId::from_id(ty).is_some(),
+        Node::Opt | Node::Future => shape_node_valid(nodes, at, depth + 1),
+        Node::Tuple(count) => {
+            if count == 0 {
+                return false;
+            }
+            for _ in 0..count {
+                if !shape_node_valid(nodes, at, depth + 1) {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
+fn fmt_shape_node(
+    nodes: &[Node],
+    at: &mut usize,
+    f: &mut core::fmt::Formatter<'_>,
+) -> core::fmt::Result {
+    let node = nodes[*at];
+    *at += 1;
+    match node {
+        Node::Elem(ty) => {
+            let leaf = LeafId::from_id(ty).expect("validated shape leaf");
+            f.write_str(leaf.name())
+        }
+        Node::Opt => {
+            f.write_str("?")?;
+            fmt_shape_node(nodes, at, f)
+        }
+        Node::Future => {
+            f.write_str("Future<")?;
+            fmt_shape_node(nodes, at, f)?;
+            f.write_str(">")
+        }
+        Node::Tuple(count) => {
+            f.write_str("(")?;
+            for i in 0..count {
+                if i > 0 {
+                    f.write_str(", ")?;
+                }
+                fmt_shape_node(nodes, at, f)?;
+            }
+            f.write_str(")")
+        }
+    }
+}
+
+impl core::fmt::Display for Shape {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let nodes = self.nodes();
+        if nodes.is_empty() {
+            return f.write_str("<bad shape>");
+        }
+        let mut at = 0usize;
+        if !shape_node_valid(nodes, &mut at, 0) || at != nodes.len() {
+            return f.write_str("<bad shape>");
+        }
+        at = 0;
+        fmt_shape_node(nodes, &mut at, f)
+    }
+}

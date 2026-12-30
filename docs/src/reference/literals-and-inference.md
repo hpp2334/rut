@@ -8,7 +8,10 @@ string literal forms, and the format-string desugaring.
 Inference is bidirectional (literal ↔ expected type). A literal without
 context defaults to `i32` (integers) / `f32` (floats) — and **the
 default is also a ceiling**: an unsuffixed literal adapts to the
-expected type only while it fits that default.
+expected type only while it fits that default. For signed values that
+means unsuffixed negative literals that fit `i32`, including
+`i32::MIN` (`-2147483648`), are accepted; past the default ceiling the
+literal must carry a suffix.
 
 ```rut
 import { Logger } from "ink";
@@ -32,6 +35,57 @@ Past the ceiling the literal must declare itself with a suffix, so a
 dropped or doubled digit cannot silently re-base a constant. Floats:
 magnitude is the trigger, precision is not — `0.1` is fine anywhere;
 `1.0e300` needs `f64` even in an `f64` position.
+
+The sign is part of the literal, not a runtime negation: a signed MIN
+spelling such as `-128i8`, `-32768i16`, `-2147483648i32`, or
+`-9223372036854775808i64` is one legal literal. A negative literal
+aimed at an unsigned type (for example `let x: u8 = -1`) is a **compile
+error** — ``integer literal -1 does not fit `u8` `` — never a runtime trap.
+
+```rut
+import { Logger } from "ink";
+
+offer function main() {
+    let log = Logger::new("signed");
+    let min_i8 = -128i8;
+    let min_i32: i32 = -2147483648;
+    let low = -5;
+    // let bad: u8 = -1;   // ERROR — does not fit `u8`, rejected at compile time
+    log.info(f"{min_i8} {min_i32} {low}");
+}
+```
+
+```text
+-128 -2147483648 -5
+```
+
+A module constant stores its value in its declared type's
+representation: an annotated `f32` constant is an `f32` value (and a
+literal initializer converts into it), and `f64` constants are `f64` —
+an unannotated float constant defaults to `f64`. Its initializer is a
+load-time literal — `Int`, `Float`, `Str` (plain or raw; a raw string
+is an ordinary `Str` literal), or `Bool`, with a leading `-` on a float
+literal accepted as that literal's exact bit-level negation; any other
+operator, call, or collection literal is refused. Constants
+live with their package; only an `f64` float module constant crosses
+package boundaries (see
+[Modules and visibility](modules-and-visibility.md#module-level-const)).
+
+```rut
+import { Logger } from "ink";
+
+const PI: f32 = 3.14159f32;
+const SCALE: f32 = 1;
+
+offer function main() {
+    let log = Logger::new("consts");
+    log.info(f"{PI} {SCALE} {PI > 3.14}");
+}
+```
+
+```text
+3.14159 1 true
+```
 
 Numeric literals: decimal and `0x` / `0b` / `0o`, `_` separators,
 suffixes `u8..u64 i8..i64 f32 f64` (`3.14159f32`, `0xFF_u32`). The
@@ -59,19 +113,29 @@ true true true
 
 ## The cast — `expr as T`
 
-Conversions are casts, truncating like C/Rust:
+`as` is the **only** numeric conversion. Both the operand and the
+right-hand side must be numeric primitives (`u8..u64`, `i8..i64`,
+`f32`, `f64`); `bool`, `str`, `bytes`, records, enums, and `?T` are not
+castable in either direction — a non-numeric source or target is a
+compile error. There are no implicit numeric conversions at all.
 
-- int→int keeps the target's low bits (signed targets sign-extend);
-- float→int truncates toward zero and saturates at the target bounds
-  (`NaN` → `0`);
-- a conversion never traps (arithmetic still does).
+The full cast matrix:
+
+| From → to | Rule |
+|---|---|
+| int → int | keeps the target's low bits; signed targets sign-extend |
+| int → float | converts directly to the target float width, rounding to nearest even |
+| float → int | truncates toward zero and saturates at the target bounds (`NaN` → `0`) |
+| float → float | converts to the target width (`f32` → `f64` exact, `f64` → `f32` demotes) |
+
+A conversion never traps (arithmetic still does).
 
 ```rut
 import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let cast = 300 as u8;      // 44
+    let cast = 300 as u8;      // 44 — keeps the low 8 bits
     let x = 3;
     let y = 4;
     log.info(f"{cast} {((x * x + y * y) as f64).sqrt()}");
@@ -82,17 +146,34 @@ offer function main() {
 44 5
 ```
 
+```rut
+import { Logger } from "ink";
+
+offer function main() {
+    let log = Logger::new("casts");
+    let exact = 3 as f32;          // 3.0
+    let rounded = 16777217 as f32; // 16777216.0 — nearest-even at f32 precision
+    let f = -1.9;
+    let truncated = f as i32;      // -1 — toward zero
+    log.info(f"{exact} {rounded} {truncated}");
+}
+```
+
+```text
+3 16777216 -1
+```
+
 `as` binds tighter than `*`, is left-associative (`x as u32 as u64`
-chains), and its right-hand side is a naming position restricted to the
-numeric primitives. There are no implicit numeric conversions at all.
+chains), and its right-hand side is a type-naming position: the parser
+accepts any type there, and the typechecker rejects non-numeric types.
 
 ## Arrays and repeats
 
 - `[e1, .., en]` has type `[T]` — pure data whose literal allocates the
   array cell; binding the value shares the cell. It infers `T`
-  bidirectionally like any literal; at module scope it is a load-time
-  expression when every element is (see
-  [Modules and visibility](modules-and-visibility.md)).
+  bidirectionally like any literal. Arrays are function-body values: a
+  module `const` initializer accepts only the literal forms listed in
+  [Modules and visibility](modules-and-visibility.md#module-level-const).
 - `[v; n]` is the repeat: `n` slots of the **value** `v` — see
   [Built-in generic types](builtin-generic-types.md).
 
@@ -134,6 +215,11 @@ ever happens implicitly):
 | raw | `r"C:\temp\log.txt"` | **no** escape processing; every byte is literal |
 | format | `f"hi {name}, n={n}"` | Rust-style placeholders, evaluated at runtime |
 | multi-line | `r#"..."#`, `f#"..."#` | the `#` count sets the level: newlines are content, `"` needs no escape |
+
+Only the documented escapes are accepted: `\t \n \r \b \f \\ \" \u{...}`.
+`\u{...}` is 1–6 hex digits naming a valid Unicode scalar; any other escape
+— `\'` and `\0` included — is an `unknown escape` diagnostic. Raw strings
+process no escapes at all.
 
 All three level-0 forms are single-line: the body closes at the first
 `"`, and a newline inside it is an *unterminated string* diagnostic —
@@ -179,21 +265,30 @@ query:
   closing line.
 - **Values are LF-only**: the source's CRLF is normalized before
   lexing, so a multi-line value never contains `\r`.
-- **`f#"..."#` is the format string under the same body law**: escapes
-  and `{{`/`}}` work exactly as at level 0, literal chunks may span
-  lines, and holes stay single-line (a hole spilling past its line is
-  a diagnostic — bind the expression to a name first).
+- **`f#"..."#` is the format string under the same body law**: documented
+  escapes and `{{`/`}}` work exactly as at level 0, literal chunks may
+  span lines, and holes stay single-line (a hole spilling past its line
+  is a diagnostic — bind the expression to a name first).
 - The formatter reprints the literal VERBATIM — the author's hash
   level is spelling, and spelling survives: `r#""#` stays `r#""#` even
   when `r""` would fit. Formatting never re-indents literal content.
 
 ## Format literals — `f"..."`
 
-- `{ expr }` splices an expression's value: identifiers, paths, calls,
-  arithmetic — any expression *except* nested string literals (bind one
-  to a name first). The lexer balances braces to find the closing `}`.
-- `{{` and `}}` are literal braces. Escapes work exactly like plain
-  strings.
+- `{ expr }` splices **exactly one complete expression**'s value over the
+  hole's whole token stream: identifiers, paths, calls, arithmetic,
+  record/array/index/postfix forms — nested format literals included
+  under `MAX_DEPTH`. Nested plain or raw string literals are refused at
+  the opening quote with
+  ``nested string literals are not allowed inside an f-string hole — bind it to a name first``
+  (bind one to a name first); any token left after the expression is
+  refused at its span with
+  ``unexpected token in format-string placeholder — the hole holds one expression``.
+  The lexer balances braces to find the closing `}`.
+- `{{` and `}}` are literal braces; a lone `}` is refused with
+  ``unmatched `}` in format string — write `}}` for a literal brace``.
+  Escapes work exactly like plain strings — documented escapes only,
+  unknown escapes refused. Holes stay single-line at every hash level.
 - The literal desugars at compile time to a concatenation of the literal
   chunks and one `str(x)` conversion per placeholder — an engine
   per-type formatting call, no runtime parsing:
@@ -207,16 +302,16 @@ Formattable types and their rendering:
 | Type | Rendering |
 |---|---|
 | ints | decimal, `-` for negatives |
-| `f32`/`f64` | shortest round-trip decimal (`3.5`, `0.1`, `1e300`) |
+| `f32`/`f64` | shortest round-trip decimal: plain decimal while the first significant digit's exponent is -6..=20 (`3.5`, `0.1`, `1e20` as full digits), scientific `d[.ddd]e[e]` outside it (`1e22`, `1e300`, `1e-300`; trimmed fractional zeros, no `+` or leading exponent zero); `NaN`, `inf`, `-inf`, `-0` keep their spellings |
 | `bool` | `true` / `false` |
 | `str` | contents, verbatim |
 | enum | member name (`Color::Red` → `"Red"`) |
 
 Everything else — struct values, arrays, `?T`
 boxes, `opaque`, tuples — is a **compile error** inside `f"..."`
-(preventing accidental implementation-detail printing). Write a
-`to_string() -> str` method on your type and call it explicitly, and
-route developer output through your host logger (for example the `ink`
+(preventing accidental implementation-detail printing):
+`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first ``.
+Route developer output through your host logger (for example the `ink`
 package's `Logger::debug(f"...")`).
 
 The accumulator idiom `out = f"{out}{chunk}"` is recognized by the

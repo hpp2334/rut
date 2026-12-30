@@ -296,10 +296,11 @@ impl FnCompiler<'_, '_> {
         );
         let mut c = FnCompiler::new(compile, env, field_sp.range(0, 0), field_file);
         let (fields, _, _, _, _) = c.record_field_list(sty, field_sp)?;
-        let fty = fields
+        let (fname, fty) = fields
             .iter()
-            .find(|(_, _, _, node)| *node == Some(init_node))
-            .map(|(_, ty, _, _)| *ty)
+            .find_map(|(name, ty, _, node)| {
+                (*node == Some(init_node)).then(|| (name.text.to_string(), *ty))
+            })
             .ok_or(())?;
         c.env.set_ret(fty);
         let t = c.compile_expr(init_expr, Some(fty))?;
@@ -309,9 +310,14 @@ impl FnCompiler<'_, '_> {
             && !c.placeholder_mentions(t)
             && !c.placeholder_mentions(fty)
         {
-            c.compile
-                .build
-                .err(c.at_any(init_expr.any()), "field initializer type mismatch");
+            c.compile.build.err(
+                c.at_any(init_expr.any()),
+                format!(
+                    "field `{fname}` initializer is `{}`, `{}` expected",
+                    c.ty_name(t),
+                    c.ty_name(fty)
+                ),
+            );
         }
         c.into_ir(fty).ok_or(())
     }

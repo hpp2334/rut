@@ -1,12 +1,30 @@
 # Lexical structure
 
 The character-level rules of rut source: files, comments, identifiers, the
-keyword set, and the enforced naming conventions.
+keyword set, and the naming conventions.
 
 ## Source model
 
-- Files are UTF-8, extension `.rut`. Both LF and CRLF line endings are
-  accepted (CRLF is normalized); a leading BOM is skipped.
+- Files are UTF-8, extension `.rut`. Source is **canonicalized before
+  lexing**: every `\r\n` pair and every lone `\r` normalizes to LF, so the
+  canonical text is LF-only, and exactly one leading U+FEFF BOM is
+  stripped. Spans index the canonical text. A second leading BOM or a
+  mid-file BOM is content — never an identifier or whitespace — and is
+  rejected as an `unexpected character` diagnostic at its span.
+- Whitespace is exactly ASCII space, tab, and LF (CR is normalized to LF).
+  Any other Unicode space or punctuation scalar — NBSP, ideographic
+  space, smart quotes — is an `unexpected character` diagnostic, not
+  layout.
+- String literals accept only the documented escapes:
+  `\t` `\n` `\r` `\b` `\f` `\\` `\"` and `\u{...}` (1–6 hex digits naming
+  a valid Unicode scalar). Any other escape — including `\'` and `\0` —
+  is an `unknown escape` diagnostic. Raw strings process no escapes; see
+  [Literals and inference](literals-and-inference.md).
+- Diagnostics render control characters and U+FEFF escaped (`\n`, `\t`,
+  `\u{7}`, `\u{feff}`, …), never raw: every diagnostic message stays
+  single-line. The renderer escapes controls in snippets, expands tabs
+  to 4-column stops, and reports BOM-free columns — see
+  [Diagnostics](diagnostics.md).
 - Comments:
   - `// line comment`
   - `/* block comment */` — block comments do **not** nest
@@ -18,8 +36,16 @@ keyword set, and the enforced naming conventions.
 ## Identifiers and `$`
 
 ```text
-ident := (letter | "_" | "$") (letter | digit | "_" | "$")*
+ident := ident_start ident_continue*
+ident_start := XID_Start | "_" | "$"
+ident_continue := XID_Continue | "_" | "$"
 ```
+
+The first character is Unicode `XID_Start` plus `_` and `$`; later
+characters are Unicode `XID_Continue` plus `_` and `$` (implemented
+through Unicode's XID tables). That admits `café`, `变量`, `λ`, `$`, and
+`on_click$`; emoji, `©`, `±`, NBSP, smart quotes, ideographic space, and
+a mid-file BOM are `unexpected character` diagnostics at their span.
 
 `$` is an ordinary identifier character, valid anywhere in a name:
 `on_mount$`, `viewport_size$`, `$temp`, `$x1`, even `$` alone. There is no
@@ -48,6 +74,11 @@ The keyword set is exactly:
 | `host` | `__builtin_typeof` | `true` | `false` |
 | `nil` | | | |
 
+`host` is reserved and cannot name any identifier, member, field, parameter,
+or label — it is owned only by the `host function` / `host async function`
+linkage heads; the lexer still scans every word as an identifier token and
+the parser's reserved table is the one gate.
+
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
 load-time constant (see
@@ -66,10 +97,9 @@ Contextual words — ordinary identifiers elsewhere:
 | `self` | the explicit receiver, first parameter of an instance method |
 | `Self` | names the enclosing type inside its body; the literal `Self { .. }` constructs it |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
-| `as` | the numeric cast (`x as u32`) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
+| `as` | the numeric cast (`x as u32`) — numeric primitives on both sides, with the right-hand side a type-naming position (the typechecker rejects non-numeric types) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
 | `from` | the edge's specifier word (`import { A } from "x"`) — an ordinary identifier everywhere else (spell `let from = …` freely) |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
-| `host` | the embedder's linkage — `host function` / `host async function`, a bodiless signature row legal in any file of any package (see [Host functions](host-fns.md)) |
 | `intrinsic` | the engine's linkage — `intrinsic function` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host functions](host-fns.md)) |
 | `implement` | the head's interface clause — `struct C implement I, J { .. }` / `struct S implement I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host functions](host-fns.md)) |
@@ -142,10 +172,15 @@ code) and whose type is `Future<T>`
 ([async and await](async.md)). `async` before `function` is the declaration
 sugar over it.
 
-## Naming conventions (enforced)
+## Naming conventions (style, not enforced)
+
+These casing and marker conventions are advisory style, not compiler laws:
+the compiler accepts arbitrary identifier casing and attaches no semantics to
+PascalCase or lower_snake_case — `function Upper`, `struct lower`, and
+`type BadAlias` all parse and run as legal programs.
 
 - **Types are PascalCase** — user types and parameterized types:
-  `JsonArr<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
+  `ArrFlow<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
   `Point`, `Drawable`.
   Scalars and simple buffers stay lowercase: `i32`, `u8`, `f32`, `bool`,
   `str`, `bytes`.
@@ -165,5 +200,5 @@ sugar over it.
   `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the repeat
   `[v; n]` (see
   [Built-in generic types](builtin-generic-types.md)).
-- The trailing-`$` marker is kept meaningful by this style rule alone;
-  the compiler attaches no semantics to it.
+- The trailing-`$` marker is likewise style-only; the compiler attaches no
+  semantics to it.

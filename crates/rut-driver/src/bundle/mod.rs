@@ -28,8 +28,8 @@ pub use identity::{
     Spec, DEPS_DIR,
 };
 pub use manifest::{
-    parse_manifest, parse_manifest_engine, render_manifest, url_origin, valid_pkg_name,
-    valid_registry_origin, valid_version, valid_version_request, version_satisfies, Builtin,
-    HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
+    check_pkg_name, parse_manifest, parse_manifest_engine, parse_manifest_named, render_manifest,
+    url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
+    version_satisfies, Builtin, HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
 };
 pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

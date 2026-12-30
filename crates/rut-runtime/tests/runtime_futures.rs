@@ -274,8 +274,27 @@ fn ok_packet_i32(v: i32) -> Vec<u8> {
 
 fn failed_packet() -> Vec<u8> {
     let mut tbuf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
-    let (n, _) =
-        encode_trap_packet(TrapKind::Invalid as u32, 1, 2, b"bad", &[(3, 4)], &mut tbuf).unwrap();
+    let site = Some(TrapSiteRef {
+        module: b"",
+        span_start: 1,
+        span_end: 2,
+        line: 0,
+        col: 0,
+    });
+    let frames = [TrapFrameRef {
+        module: b"",
+        line: 3,
+        col: 4,
+    }];
+    let (n, _) = encode_trap_packet(
+        TrapKind::Invalid as u32,
+        site,
+        b"bad",
+        &frames,
+        false,
+        &mut tbuf,
+    )
+    .unwrap();
     let tbuf = &tbuf[..n];
     let hdr = PacketHeader::new(RutPacketStatus::Failed, tbuf.len() as u32, 0);
     let mut b = vec![0u8; PACKET_HEADER_BYTES + tbuf.len()];
@@ -339,8 +358,8 @@ fn host_future_immediate_and_running_settle() {
     );
     let bytes = h.read_bytes(d as u32, l as usize);
     let tp = TrapPacket::decode(&bytes).unwrap();
-    assert_eq!(tp.kind, TrapKind::Invalid);
-    assert_eq!(tp.message, b"bad");
+    assert_eq!(tp.kind(), TrapKind::Invalid);
+    assert_eq!(tp.message(), b"bad");
     h.call::<(i32,), ()>("rut_runtime_trap_free", (tr,))
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
@@ -477,7 +496,10 @@ fn host_result_adoption_and_fault_propagation() {
     h.call::<(i32, i32, i32), i32>("rut_runtime_trap_read", (tr, d, 1024))
         .unwrap();
     let bytes = h.read_bytes(d as u32, l as usize);
-    assert_eq!(TrapPacket::decode(&bytes).unwrap().kind, TrapKind::Invalid);
+    assert_eq!(
+        TrapPacket::decode(&bytes).unwrap().kind(),
+        TrapKind::Invalid
+    );
     h.call::<(i32,), ()>("rut_runtime_trap_free", (tr,))
         .unwrap();
 
@@ -634,6 +656,32 @@ fn resolve_first_wins_on_settled_and_ownership() {
 fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
     let sd = descs().build();
     let mut h = Harness::new(&sd, None);
+    // Warm the persistent runtime containers (task table, ready queues) so
+    // the end-of-test heap baseline is exact.
+    {
+        let (pfut, _) = new_guest_future(&mut h, 5, 0, 30);
+        h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+            .unwrap();
+        let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+        let (cfut, _) = new_guest_future(&mut h, 6, 0, 30);
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_future_await", (cfut,))
+                .unwrap(),
+            4
+        );
+        assert_eq!(
+            h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+            1
+        );
+        h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 3))
+            .unwrap();
+        h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
+            .unwrap();
+        h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
+            .unwrap();
+        h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    }
+    let baseline = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     let child = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
     let (p1, _) = new_guest_future(&mut h, 5, 0, 30);
     let (p2, _) = new_guest_future(&mut h, 6, 0, 30);
@@ -675,6 +723,9 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
             .unwrap(),
         1
     );
+    // resolve borrows the caller's value: release our own reference now.
+    h.call::<(i32,), ()>("rut_runtime_value_release", (s,))
+        .unwrap();
     // woken waiters are queued to the priority deque in registration order
     let w1 = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
     assert_eq!(w1, t1);
@@ -711,7 +762,6 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
         .unwrap();
     h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (w2, 1))
         .unwrap();
-    let used_before_drop = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (child,))
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (p1,))
@@ -719,7 +769,11 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
     h.call::<(i32,), ()>("rut_runtime_future_release", (p2,))
         .unwrap();
     h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
-    assert!(h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap() < used_before_drop);
+    assert_eq!(
+        h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+        baseline,
+        "releasing s, the taken clones, the future and its answer returns to baseline heap"
+    );
 }
 
 #[test]
@@ -728,11 +782,13 @@ fn cancel_task_detaches_waits_and_requeues_cancelled_task() {
     let mut h = Harness::new(&sd, None);
     // timer wait: cancel removes only the waiter registration; the child
     // timer future's entry stays armed for any other waiter.
+    // The timer is minted outside any task (a join), so cancelling the
+    // waiter leaves the child armed for any other waiter.
+    let timer = h.call::<(i64,), i32>("rut_runtime_sleep", (10,)).unwrap();
     let (pfut, _) = new_guest_future(&mut h, 5, 0, 30);
     h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
         .unwrap();
     let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
-    let timer = h.call::<(i64,), i32>("rut_runtime_sleep", (10,)).unwrap();
     assert_eq!(
         h.call::<(i32,), i32>("rut_runtime_future_await", (timer,))
             .unwrap(),
@@ -823,13 +879,15 @@ fn cancel_all_detaches_waiting_tasks_and_clears_timers() {
     let mut tasks = Vec::new();
     let mut futs = Vec::new();
     for i in 0..2 {
+        // Mint each timer outside any task (a join): cancel_all cancels the
+        // waiting tasks and leaves the external timer futures armed.
+        let timer = h
+            .call::<(i64,), i32>("rut_runtime_sleep", (10 + i as i64,))
+            .unwrap();
         let (pfut, _) = new_guest_future(&mut h, 5 + i, 0, 30);
         h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
             .unwrap();
         let task = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
-        let timer = h
-            .call::<(i64,), i32>("rut_runtime_sleep", (10 + i as i64,))
-            .unwrap();
         assert_eq!(
             h.call::<(i32,), i32>("rut_runtime_future_await", (timer,))
                 .unwrap(),
@@ -1306,6 +1364,444 @@ fn cancel_future_tears_down_timer_host_and_race_sources() {
     h.call::<(i32,), ()>("rut_runtime_future_release", (race,))
         .unwrap();
     h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn parent_cancel_recursively_cancels_retained_cold_child() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    let calls = Arc::new(Mutex::new(Vec::<i32>::new()));
+    let calls2 = calls.clone();
+    h.set_table_fn1(1, move |arg| calls2.lock().unwrap().push(arg));
+
+    let (pfut, _pstate) = new_guest_future(&mut h, 5, 0, 30);
+    h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+        .unwrap();
+    let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    // Parent is running: the minted child is owned by the parent task.
+    let (cfut, cstate) = new_guest_future(&mut h, 6, 1, 30);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_await", (cfut,))
+            .unwrap(),
+        4
+    );
+    // An extra retained reference must still observe Cancelled.
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_retain", (cfut,))
+            .unwrap(),
+        cfut
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (cfut,))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![cstate],
+        "the cold child's release thunk runs exactly once"
+    );
+    // The unstarted child task was removed from the ready queue.
+    assert_eq!(h.call::<(), i32>("rut_runtime_ready", ()).unwrap(), 0);
+    assert_eq!(h.call::<(), i32>("rut_runtime_pending", ()).unwrap(), 1);
+    h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (cfut,))
+            .unwrap(),
+        1
+    );
+    h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
+        .unwrap();
+    assert_eq!(*calls.lock().unwrap(), vec![cstate]);
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 3))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn parent_cancel_recursively_cancels_grandchild() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    let calls = Arc::new(Mutex::new(Vec::<i32>::new()));
+    let calls2 = calls.clone();
+    h.set_table_fn1(1, move |arg| calls2.lock().unwrap().push(arg));
+
+    let (pfut, _) = new_guest_future(&mut h, 5, 0, 30);
+    h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+        .unwrap();
+    let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    let (cfut, cstate) = new_guest_future(&mut h, 6, 1, 30);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_await", (cfut,))
+            .unwrap(),
+        4
+    );
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 0))
+        .unwrap();
+    // Drive the child: it mints and awaits a grandchild of its own.
+    let ctask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_task_fut", (ctask,))
+            .unwrap(),
+        cfut
+    );
+    let (gfut, gstate) = new_guest_future(&mut h, 7, 1, 30);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_await", (gfut,))
+            .unwrap(),
+        4
+    );
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ctask, 0))
+        .unwrap();
+    assert_eq!(h.call::<(), i32>("rut_runtime_pending", ()).unwrap(), 3);
+
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (cfut,))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (gfut,))
+            .unwrap(),
+        1
+    );
+    // The cold grandchild task released its state through the thunk once.
+    assert_eq!(*calls.lock().unwrap(), vec![gstate]);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_cancel_task", (ctask,))
+            .unwrap(),
+        0
+    );
+    // The cancelled child task was requeued on the priority deque; since it
+    // is mid-await, completing Pending requeues it again after the priority
+    // wake.
+    let next = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(next, ctask);
+    h.call::<(i32, i32), ()>("rut_runtime_release_state", (1, cstate))
+        .unwrap();
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ctask, 3))
+        .unwrap();
+    assert_eq!(*calls.lock().unwrap(), vec![gstate, cstate]);
+    let pnext = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(pnext, ptask);
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 3))
+        .unwrap();
+    for f in [pfut, cfut, gfut] {
+        h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
+            .unwrap();
+    }
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn launched_child_is_detached_and_survives_parent_cancel() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    let calls = Arc::new(Mutex::new(Vec::<i32>::new()));
+    let calls2 = calls.clone();
+    h.set_table_fn1(1, move |arg| calls2.lock().unwrap().push(arg));
+
+    let (pfut, _) = new_guest_future(&mut h, 5, 0, 30);
+    h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+        .unwrap();
+    let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    let (cfut, cstate) = new_guest_future(&mut h, 6, 1, 30);
+    // launch_future detaches the child from its owning parent task.
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_launch", (cfut,))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (cfut,))
+            .unwrap(),
+        0
+    );
+    assert!(calls.lock().unwrap().is_empty());
+    assert_eq!(h.call::<(), i32>("rut_runtime_pending", ()).unwrap(), 2);
+
+    let ctask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_task_fut", (ctask,))
+            .unwrap(),
+        cfut
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_cancel_task", (ctask,))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (cfut,))
+            .unwrap(),
+        1
+    );
+    h.call::<(i32, i32), ()>("rut_runtime_release_state", (1, cstate))
+        .unwrap();
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ctask, 3))
+        .unwrap();
+    assert_eq!(*calls.lock().unwrap(), vec![cstate]);
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 3))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn externally_minted_child_is_a_join_and_stays_resolvable() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    // Minted with no current task: unowned, so awaiting it is a join.
+    let child = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
+    let (pfut, _) = new_guest_future(&mut h, 5, 0, 30);
+    h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+        .unwrap();
+    let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_await", (child,))
+            .unwrap(),
+        1
+    );
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 0))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (child,))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, 123, TY_I32.0 as i32))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_I32.0 as i32))
+            .unwrap(),
+        123
+    );
+    let pnext = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(pnext, ptask);
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 3))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_future_release", (child,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn task_answer_future_transfers_ownership_and_is_not_cancelled() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    let (pfut, _) = new_guest_future(&mut h, 5, 0, 30);
+    h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+        .unwrap();
+    let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    let child = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
+    // The parent task settles its own answer with the child future.
+    h.call::<(i32, i64, i32), ()>(
+        "rut_runtime_future_resolve",
+        (pfut, child as i64, TY_STR.0 as i32),
+    )
+    .unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        0
+    );
+    // Cancelling the parent task must not cancel the transferred answer.
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_cancel_task", (ptask,))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_future_cancelled", (child,))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, 9, TY_I32.0 as i32))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_I32.0 as i32))
+            .unwrap(),
+        9
+    );
+    // pfut owns the moved answer reference; releasing it frees the answer.
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 1))
+        .unwrap();
+    h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn abort_is_one_shot_on_repeat_and_after_settle() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    let calls = Arc::new(Mutex::new(Vec::<i32>::new()));
+    let calls2 = calls.clone();
+    h.set_table_fn1(1, move |arg| calls2.lock().unwrap().push(arg));
+
+    // Cold guest future: first abort initiates, repeat is false, state is
+    // released through the thunk exactly once.
+    let (cfut, cstate) = new_guest_future(&mut h, 6, 1, 30);
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (cfut,)).unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (cfut,)).unwrap(),
+        0
+    );
+    assert_eq!(*calls.lock().unwrap(), vec![cstate]);
+    h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
+        .unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (cfut,)).unwrap(),
+        0
+    );
+
+    // Settled future: abort is false and leaves the answer intact.
+    let f = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_I32.0 as i32))
+            .unwrap(),
+        1
+    );
+    assert_eq!(h.call::<(i32,), i32>("rut_runtime_abort", (f,)).unwrap(), 0);
+    assert_eq!(
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_I32.0 as i32))
+            .unwrap(),
+        42
+    );
+    h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
+        .unwrap();
+
+    // Running guest task: immediate repeat abort is false with no duplicate
+    // side effects; the poll cancel check releases the state once.
+    let (pfut, pstate) = new_guest_future(&mut h, 5, 1, 30);
+    h.call::<(i32,), i32>("rut_runtime_launch", (pfut,))
+        .unwrap();
+    let ptask = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        1
+    );
+    assert_eq!(
+        h.call::<(i32,), i32>("rut_runtime_abort", (pfut,)).unwrap(),
+        0
+    );
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 0))
+        .unwrap();
+    let pnext = h.call::<(), i32>("rut_runtime_ready", ()).unwrap();
+    assert_eq!(pnext, ptask);
+    h.call::<(i32, i32), ()>("rut_runtime_release_state", (1, pstate))
+        .unwrap();
+    h.call::<(i32, i32), ()>("rut_runtime_complete_poll", (ptask, 3))
+        .unwrap();
+    assert_eq!(*calls.lock().unwrap(), vec![cstate, pstate]);
+    h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn resolve_borrows_caller_value_and_owns_answer_copy() {
+    let sd = descs().build();
+    let mut h = Harness::new(&sd, None);
+    let baseline = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    h.write_bytes(0x200000, b"owned-answer");
+    let s = h
+        .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200000, 12))
+        .unwrap();
+    let f = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
+    assert_eq!(
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, s as i64, TY_STR.0 as i32))
+            .unwrap(),
+        1
+    );
+    // The borrow door acquired its own answer copy; releasing the caller's
+    // handle leaves the answer alive inside the future.
+    h.call::<(i32,), ()>("rut_runtime_value_release", (s,))
+        .unwrap();
+    let c1 = h
+        .call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_STR.0 as i32))
+        .unwrap() as i32;
+    let c2 = h
+        .call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_STR.0 as i32))
+        .unwrap() as i32;
+    assert!(c1 > 0 && c2 > 0 && c1 != c2);
+    for c in [c1, c2] {
+        let len = h
+            .call::<(i32,), i32>("rut_runtime_str_byte_len", (c,))
+            .unwrap();
+        let ptr = h.call::<(i32,), i32>("rut_runtime_str_ptr", (c,)).unwrap();
+        assert_eq!(h.read_bytes(ptr as u32, len as usize), b"owned-answer");
+        h.call::<(i32,), ()>("rut_runtime_value_release", (c,))
+            .unwrap();
+    }
+    h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
+        .unwrap();
+    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
+    assert_eq!(
+        h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
+        baseline,
+        "releasing the taken handles, the future and its answer returns to baseline heap"
+    );
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0

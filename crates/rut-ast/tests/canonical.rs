@@ -1,12 +1,13 @@
 //! The canonical-door law — `lex_canonical` / `canonical`.
 //!
-//! `lex_canonical` takes the source BY VALUE: a clean (LF-only) input
-//! MOVES through unchanged (zero copies — pinned by pointer identity),
-//! a dirty one rides the normalize pass and the NORMALIZED text is what
+//! `lex_canonical` takes the source BY VALUE: a canonical (LF-only,
+//! BOM-free) input MOVES through unchanged (zero copies — pinned by
+//! pointer identity), a dirty one rides the normalize pass (one leading
+//! U+FEFF stripped, CRLF/CR to LF) and the NORMALIZED text is what
 //! comes back. Either way the tokens' spans index exactly the returned
 //! text: the caller cannot obtain spans over a text it does not hold.
 //! `canonical` is the borrow twin — no tokens, `Cow::Borrowed` when
-//! clean, one owned pass when dirty.
+//! canonical, one owned pass when dirty.
 
 use rut_ast::lexer::lexer::{canonical, lex_canonical, lex_normalized};
 use rut_ast::lexer::token::Tok;
@@ -79,6 +80,35 @@ fn canonical_borrows_when_clean_and_owns_when_dirty() {
         panic!("a dirty input must come back owned");
     };
     assert_eq!(owned, "let x = 1;\n");
+
+    // one leading BOM is dirty too: borrowed only on BOM-free clean text
+    let bom = "\u{feff}let x = 1;\n";
+    let Cow::Owned(owned) = canonical(bom) else {
+        panic!("a BOM-led input must come back owned");
+    };
+    assert_eq!(owned, "let x = 1;\n");
+}
+
+#[test]
+fn bom_led_input_returns_owned_canonical_text_and_spans_index_it() {
+    // exactly one leading U+FEFF is stripped; spans start at byte 0 of
+    // the returned canonical text and never see the BOM
+    let src = "\u{feff}let x = 1;\nlet y = x;\n".to_string();
+    let canon = canonical(&src).into_owned();
+    let (text, toks, diags, _, _) = lex_canonical(src, true);
+    assert_eq!(text, "let x = 1;\nlet y = x;\n");
+    assert_eq!(text, canon);
+    assert!(diags.is_empty(), "{diags:?}");
+    assert_eq!(toks[0].span.lo, 0, "the first token starts at byte 0");
+    assert_eq!(
+        &text[toks[0].span.lo as usize..toks[0].span.hi as usize],
+        "let"
+    );
+    for t in &toks {
+        assert!(t.span.hi as usize <= text.len());
+        assert!(text.is_char_boundary(t.span.lo as usize));
+        assert!(text.is_char_boundary(t.span.hi as usize));
+    }
 }
 
 #[test]

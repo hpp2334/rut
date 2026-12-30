@@ -18,7 +18,7 @@ rut-wasmcheck = { path = "../rut-wasmcheck" }
 # JIT default (Cranelift); the `wat` text parser feature is disabled because
 # the workspace pins wat =1.240.0 for the runtime artifact lane and wasmtime
 # would otherwise pull a semver-compatible 1.263+ duplicate.
-wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "backtrace", "demangle"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "parallel-compilation", "runtime", "std", "backtrace", "demangle"] }
 # WASI 0.3 (`p3`) component host: cli/clocks/filesystem/random/sockets plus
 # the component-model async feature. Preview1 is gone (no `p1` feature).
 wasmtime-wasi = { version = "51", default-features = false, features = ["p3"] }

@@ -4,9 +4,10 @@
 #
 # Fixture provider crates are workspace members (root member glob added by
 # the final Phase 2 integration): clippy runs through the workspace
-# (`cargo clippy -p <crate> --all-targets --locked`) and the artifacts are
-# built/checked by `rut provider build` (pinned stable 1.100.0 + provider
-# flags; wasm rebuilds byte-check, native pins live in provider.lock.json).
+# (`cargo clippy -p <crate> --all-targets --locked`), and each declared
+# artifact is built with plain cargo (pinned stable 1.100.0 + the recipes in
+# scripts/wasm-flags.env) and copied to its manifest channel path; --check
+# byte-compares the rebuild against the committed artifact.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -68,13 +69,72 @@ package_name() {
     ' "$1"
 }
 
+lib_name() {
+    awk '
+        /^\[lib\]$/ { in_lib=1; next }
+        /^\[/ { in_lib=0 }
+        in_lib && /^name *=/ {
+            gsub(/name *= *"/, ""); gsub(/"/, ""); gsub(/[ \t]/, "");
+            print; exit
+        }
+    ' "$1"
+}
+
+# Emit one tab-separated `kind<TAB>target<TAB>artifact` row per external
+# provider declaration (rust rows have no artifact).
+manifest_rows() {
+    python3 - "$1" <<'PY'
+import json, re, sys
+
+def strip_jsonc(text):
+    out = []
+    i = 0
+    in_str = False
+    esc = False
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if esc:
+                esc = False
+            elif c == '\\':
+                esc = True
+            elif c == '"':
+                in_str = False
+            i += 1
+        elif c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+        elif c == '/' and i + 1 < len(text) and text[i + 1] == '/':
+            while i < len(text) and text[i] != '\n':
+                i += 1
+        elif c == '/' and i + 1 < len(text) and text[i + 1] == '*':
+            i += 2
+            while i + 1 < len(text) and not (text[i] == '*' and text[i + 1] == '/'):
+                i += 1
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return re.sub(r',(\s*[}\]])', r'\1', ''.join(out))
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    doc = json.loads(strip_jsonc(fh.read()))
+for row in doc.get("host", {}).get("providers", []):
+    if row.get("kind") == "rust":
+        continue
+    print(f'{row["kind"]}\t{row["target"]}\t{row["artifact"]}')
+PY
+}
+
 fixture_dirs=()
 for dir in "$FIXTURES_DIR"/*; do
     [[ -d "$dir" ]] || continue
-    manifest="$dir/provider/Cargo.toml"
-    [[ -f "$manifest" ]] || continue
-    name="$(package_name "$manifest")"
-    [[ -n "$name" ]] || { echo "build-fixture-providers: no package name in $manifest" >&2; exit 1; }
+    provider_manifest="$dir/provider/Cargo.toml"
+    [[ -f "$provider_manifest" ]] || continue
+    name="$(package_name "$provider_manifest")"
+    [[ -n "$name" ]] || { echo "build-fixture-providers: no package name in $provider_manifest" >&2; exit 1; }
     scan_fixture_src "$dir/provider"
     cargo "+${RUT_STABLE_TOOLCHAIN}" clippy -p "$name" --all-targets --locked -- -D warnings
     fixture_dirs+=("$dir")
@@ -85,11 +145,64 @@ if [[ "${#fixture_dirs[@]}" -eq 0 ]]; then
     exit 1
 fi
 
-# Build/check the artifacts through the one provider build lane.
-cargo "+${RUT_STABLE_TOOLCHAIN}" build -p rut-cli --bin rut --locked
-RUT_BIN="$ROOT/target/debug/rut"
-args=(provider build --root "$ROOT")
-[[ "$CHECK" -eq 1 ]] && args+=(--check)
-args+=("${fixture_dirs[@]}")
-"$RUT_BIN" "${args[@]}"
+for dir in "${fixture_dirs[@]}"; do
+    provider_manifest="$dir/provider/Cargo.toml"
+    lib="$(lib_name "$provider_manifest")"
+    [[ -n "$lib" ]] || { echo "build-fixture-providers: no lib name in $provider_manifest" >&2; exit 1; }
+    rows="$(manifest_rows "$dir/rut.jsonc")"
+    while IFS=$'\t' read -r kind target artifact; do
+        [[ -n "$kind" ]] || continue
+        case "$kind" in
+            wasi)
+                RUSTFLAGS="$RUT_PROVIDER_WASIP3_RUSTFLAGS" \
+                    cargo "+${RUT_STABLE_TOOLCHAIN}" build --release --locked \
+                        --target "$RUT_WASM_TARGET_WASIP3" \
+                        --target-dir "$ROOT/target" \
+                        --manifest-path "$provider_manifest"
+                built="$ROOT/target/$RUT_WASM_TARGET_WASIP3/release/${lib}.wasm"
+                ;;
+            web-wasm)
+                RUSTFLAGS="$RUT_PROVIDER_RUSTFLAGS" \
+                    cargo "+${RUT_STABLE_TOOLCHAIN}" build --release --locked \
+                        --target "$RUT_WASM_TARGET_UNKNOWN" \
+                        --target-dir "$ROOT/target" \
+                        --manifest-path "$provider_manifest"
+                built="$ROOT/target/$RUT_WASM_TARGET_UNKNOWN/release/${lib}.wasm"
+                ;;
+            native)
+                RUSTFLAGS="" \
+                    cargo "+${RUT_STABLE_TOOLCHAIN}" build --release --locked \
+                        --target "$target" \
+                        --target-dir "$ROOT/target" \
+                        --manifest-path "$provider_manifest"
+                built=""
+                for name in "lib${lib}.so" "lib${lib}.dylib" "${lib}.dll"; do
+                    if [[ -f "$ROOT/target/$target/release/$name" ]]; then
+                        built="$ROOT/target/$target/release/$name"
+                        break
+                    fi
+                done
+                [[ -n "$built" ]] || { echo "build-fixture-providers: native artifact for $dir ($target) not found" >&2; exit 1; }
+                ;;
+            *)
+                echo "build-fixture-providers: unsupported provider kind '$kind' in $dir/rut.jsonc" >&2
+                exit 1
+                ;;
+        esac
+        [[ -f "$built" ]] || { echo "build-fixture-providers: expected built artifact missing: $built" >&2; exit 1; }
+        dst="$dir/$artifact"
+        if [[ "$CHECK" -eq 1 ]]; then
+            [[ -f "$dst" ]] || { echo "build-fixture-providers: committed artifact missing: $dst" >&2; exit 1; }
+            if ! cmp -s "$built" "$dst"; then
+                echo "build-fixture-providers: $dst drifted from the pinned rebuild ($built)" >&2
+                exit 1
+            fi
+        else
+            mkdir -p "$(dirname "$dst")"
+            cp "$built" "$dst"
+        fi
+        echo "build-fixture-providers: $kind $target -> $artifact"
+    done <<< "$rows"
+done
+
 echo "build-fixture-providers: ${#fixture_dirs[@]} fixture package(s) ok (check=$CHECK)"

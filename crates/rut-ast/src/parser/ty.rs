@@ -19,6 +19,11 @@ pub(crate) struct TypeFrame {
     /// bounds); elsewhere `|` stays the binary operator
     allow_union: bool,
     stage: TyStage,
+    /// the deepest child type / generic argument depth seen while
+    /// building this type node
+    children: u32,
+    /// the current path carried at least one `<..>` generic argument
+    has_generics: bool,
 }
 
 enum TyStage {
@@ -61,6 +66,8 @@ impl TypeFrame {
             lo: p.span(),
             allow_union: false,
             stage: TyStage::Init,
+            children: 0,
+            has_generics: false,
         }
     }
 
@@ -71,7 +78,13 @@ impl TypeFrame {
             lo: p.span(),
             allow_union: true,
             stage: TyStage::Init,
+            children: 0,
+            has_generics: false,
         }
+    }
+
+    pub(crate) fn opener(&self) -> Span {
+        self.lo
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
@@ -107,6 +120,25 @@ impl TypeFrame {
                     p.bump();
                     return Step::Pop(Done::Failed);
                 }
+                // `nil` — the empty type's keyword spelling. It is a
+                // reserved word (never a name), so the type grammar
+                // owns it here instead of reading it as a path head.
+                if p.at_kw("nil") {
+                    let sp = p.span();
+                    p.bump();
+                    let t = TyPathNode {
+                        span: sp,
+                        segs: vec![PathSeg {
+                            name: Name {
+                                ident: p.names.intern("nil"),
+                                span: sp,
+                            },
+                            generics: Vec::new(),
+                        }],
+                    }
+                    .allocate(&mut p.ast);
+                    return self.pop_or_union(p, t, 0);
+                }
                 // a trait name in type position is the object type
                 self.stage = TyStage::Path { segs: Vec::new() };
                 self.path_run(p)
@@ -135,7 +167,12 @@ impl TypeFrame {
                     segs,
                 }
                 .allocate(&mut p.ast);
-                return self.pop_or_union(p, t);
+                let depth = if self.has_generics {
+                    1 + self.children
+                } else {
+                    0
+                };
+                return self.pop_or_union(p, t, depth);
             };
             // `Self` — the enclosing type's own name: a SINGLE-seg
             // spelling is the tree's own kind (`Self::A` stays a path)
@@ -147,7 +184,7 @@ impl TypeFrame {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
                 }
                 .allocate(&mut p.ast);
-                return self.pop_or_union(p, t);
+                return self.pop_or_union(p, t, 0);
             }
             if matches!(p.tok(), Tok::Lt) {
                 // type position: `<` is always generic args
@@ -193,21 +230,29 @@ impl TypeFrame {
             segs,
         }
         .allocate(&mut p.ast);
-        self.pop_or_union(p, t)
+        let depth = if self.has_generics {
+            1 + self.children
+        } else {
+            0
+        };
+        self.pop_or_union(p, t, depth)
     }
 
     /// A completed type either pops — or a `|` follows and it continues
     /// as a union bound.
-    fn pop_or_union(&mut self, p: &mut Parser, t: TyRef) -> Step {
+    fn pop_or_union(&mut self, p: &mut Parser, t: TyRef, depth: u32) -> Step {
         if self.allow_union && p.eat_punct(Tok::Pipe) {
+            self.children = depth;
             self.stage = TyStage::Union { elems: vec![t] };
             return Step::Push(Frame::Type(TypeFrame::new(p)));
         }
+        p.last_ty_depth = depth;
         Step::Pop(Done::Ty(t))
     }
 
     /// a union member completed: continue on `|`, else build the node
-    fn union_absorb(&mut self, p: &mut Parser, t: TyRef) -> Step {
+    fn union_absorb(&mut self, p: &mut Parser, t: TyRef, child_depth: u32) -> Step {
+        self.children = self.children.max(child_depth);
         let elems = match &mut self.stage {
             TyStage::Union { elems } => elems,
             _ => unreachable!("union absorb at the wrong stage"),
@@ -222,7 +267,8 @@ impl TypeFrame {
             elems,
         }
         .allocate(&mut p.ast);
-        Step::Pop(Done::Ty(node))
+        let depth = 1 + self.children;
+        self.pop_or_union(p, node, depth)
     }
 
     fn genargs_top(&mut self, p: &mut Parser) -> Step {
@@ -233,6 +279,7 @@ impl TypeFrame {
     }
 
     fn genargs_done(&mut self, p: &mut Parser) -> Step {
+        self.has_generics = true;
         let (segs, seg_name, args) = match &mut self.stage {
             TyStage::GenArgs {
                 segs,
@@ -280,7 +327,8 @@ impl TypeFrame {
                 ret: None,
             }
             .allocate(&mut p.ast);
-            return self.pop_or_union(p, t);
+            let depth = 1 + self.children;
+            return self.pop_or_union(p, t, depth);
         }
         self.stage = TyStage::FnRet { params };
         Step::Push(Frame::Type(TypeFrame::new(p)))
@@ -288,80 +336,151 @@ impl TypeFrame {
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
-            Done::Ty(t) => match &mut self.stage {
-                TyStage::Union { .. } => self.union_absorb(p, t),
-                TyStage::Opt => {
-                    let node = TyOptNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                        inner: t,
+            Done::Ty(t) => {
+                let cd = p.last_ty_depth;
+                match &mut self.stage {
+                    TyStage::Union { .. } => self.union_absorb(p, t, cd),
+                    TyStage::Opt => {
+                        let node = TyOptNode {
+                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                            inner: t,
+                        }
+                        .allocate(&mut p.ast);
+                        let depth = 1 + cd;
+                        self.pop_or_union(p, node, depth)
                     }
-                    .allocate(&mut p.ast);
-                    self.pop_or_union(p, node)
-                }
-                TyStage::Bracket => {
-                    p.expect(Tok::RBracket);
-                    let node = TyArrayNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                        elem: t,
+                    TyStage::Bracket => {
+                        p.expect(Tok::RBracket);
+                        let node = TyArrayNode {
+                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                            elem: t,
+                        }
+                        .allocate(&mut p.ast);
+                        let depth = 1 + cd;
+                        self.pop_or_union(p, node, depth)
                     }
-                    .allocate(&mut p.ast);
-                    self.pop_or_union(p, node)
-                }
-                TyStage::Tuple { elems } => {
-                    elems.push(t);
-                    if p.eat_punct(Tok::Comma) {
-                        return self.tuple_top(p);
-                    }
-                    p.expect(Tok::RParen);
-                    let elems = std::mem::take(elems);
-                    if elems.len() == 1 {
-                        // `(T)` is a grouping — the type itself
-                        let t = elems.into_iter().next().unwrap();
-                        return self.pop_or_union(p, t);
-                    }
-                    let node = TyTupleNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                        elems,
-                    }
-                    .allocate(&mut p.ast);
-                    self.pop_or_union(p, node)
-                }
-                TyStage::FnParams { params } => {
-                    params.push(t);
-                    if p.eat_punct(Tok::Comma) {
-                        self.fnparams_top(p)
-                    } else {
+                    TyStage::Tuple { elems } => {
+                        self.children = self.children.max(cd);
+                        elems.push(t);
+                        if p.eat_punct(Tok::Comma) {
+                            return self.tuple_top(p);
+                        }
                         p.expect(Tok::RParen);
-                        self.step_fn_ret(p)
+                        let elems = std::mem::take(elems);
+                        if elems.len() == 1 {
+                            // `(T)` is a grouping — the type itself
+                            let t = elems.into_iter().next().unwrap();
+                            return self.pop_or_union(p, t, self.children);
+                        }
+                        let node = TyTupleNode {
+                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                            elems,
+                        }
+                        .allocate(&mut p.ast);
+                        let depth = 1 + self.children;
+                        self.pop_or_union(p, node, depth)
                     }
-                }
-                TyStage::FnRet { params } => {
-                    let params = std::mem::take(params);
-                    let node = TyFnNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                        params,
-                        ret: Some(t),
+                    TyStage::FnParams { params } => {
+                        self.children = self.children.max(cd);
+                        params.push(t);
+                        if p.eat_punct(Tok::Comma) {
+                            self.fnparams_top(p)
+                        } else {
+                            p.expect(Tok::RParen);
+                            self.step_fn_ret(p)
+                        }
                     }
-                    .allocate(&mut p.ast);
-                    self.pop_or_union(p, node)
-                }
-                TyStage::GenArgs { args, .. } => {
-                    args.push(t);
-                    if p.eat_punct(Tok::Comma) {
-                        self.genargs_top(p)
-                    } else {
-                        p.expect_gt();
-                        self.genargs_done(p)
+                    TyStage::FnRet { params } => {
+                        let params = std::mem::take(params);
+                        let node = TyFnNode {
+                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                            params,
+                            ret: Some(t),
+                        }
+                        .allocate(&mut p.ast);
+                        let depth = 1 + self.children.max(cd);
+                        self.pop_or_union(p, node, depth)
                     }
+                    TyStage::GenArgs { args, .. } => {
+                        self.children = self.children.max(cd);
+                        args.push(t);
+                        if p.eat_punct(Tok::Comma) {
+                            self.genargs_top(p)
+                        } else {
+                            p.expect_gt();
+                            self.genargs_done(p)
+                        }
+                    }
+                    _ => unreachable!("type frame received a type at the wrong stage"),
                 }
-                _ => unreachable!("type frame received a type at the wrong stage"),
-            },
-            Done::Failed => match self.stage {
-                // v1: a failed parameter type breaks to the arrow
-                TyStage::FnParams { .. } => self.step_fn_ret(p),
-                _ => Step::Pop(Done::Failed),
-            },
+            }
+            Done::Fenced(h) => {
+                p.last_ty_depth = p.fenced_expr_depth();
+                self.absorb(p, Done::Ty(TyRef::Error(h)))
+            }
+            Done::Failed => {
+                p.last_ty_depth = 0;
+                match self.stage {
+                    // v1: a failed parameter type breaks to the arrow
+                    TyStage::FnParams { .. } => self.step_fn_ret(p),
+                    _ => Step::Pop(Done::Failed),
+                }
+            }
             _ => unreachable!("type frame receives types"),
+        }
+    }
+}
+
+/// The AST depth of a concrete type node (leaf paths 0, every `?`,
+/// `[T]`, tuple, fn, union, or generic-argument wrapper +1). Used by
+/// expression/statement frames that consume a type child (lambda
+/// params, pattern generic arms) after the TypeFrame popped.
+pub(crate) fn ty_ref_depth(ast: &crate::Ast, ty: TyRef) -> u32 {
+    match ty {
+        TyRef::Self_(_) | TyRef::Error(_) => 0,
+        TyRef::Path(h) => {
+            let mut max = 0u32;
+            let mut any = false;
+            for seg in &h.get(ast).segs {
+                for g in &seg.generics {
+                    any = true;
+                    max = max.max(ty_ref_depth(ast, *g));
+                }
+            }
+            if any {
+                1 + max
+            } else {
+                0
+            }
+        }
+        TyRef::Opt(h) => 1 + ty_ref_depth(ast, h.get(ast).inner),
+        TyRef::Array(h) => 1 + ty_ref_depth(ast, h.get(ast).elem),
+        TyRef::Tuple(h) => {
+            let n = h.get(ast);
+            let max = n
+                .elems
+                .iter()
+                .fold(0u32, |m, t| m.max(ty_ref_depth(ast, *t)));
+            1 + max
+        }
+        TyRef::Union(h) => {
+            let n = h.get(ast);
+            let max = n
+                .elems
+                .iter()
+                .fold(0u32, |m, t| m.max(ty_ref_depth(ast, *t)));
+            1 + max
+        }
+        TyRef::Fn(h) => {
+            let n = h.get(ast);
+            let mut max = n
+                .params
+                .iter()
+                .fold(0u32, |m, t| m.max(ty_ref_depth(ast, *t)));
+            if let Some(r) = n.ret {
+                max = max.max(ty_ref_depth(ast, r));
+            }
+            1 + max
         }
     }
 }

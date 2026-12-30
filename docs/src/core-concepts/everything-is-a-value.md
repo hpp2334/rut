@@ -5,7 +5,7 @@ are exactly two ways a value can exist. Primitives and `function` values are
 *immediate* — moved by copying their bits. Every other type is a
 *cell* — a heap object whose **handle** is what gets copied. That single
 split explains assignment, parameter passing, equality, and why
-`bytes` builds a divergent copy only through `bytes.concat(a, b)`.
+`bytes` builds a divergent copy only through `bytes::concat(a, b)`.
 
 ## The two regimes
 
@@ -56,7 +56,7 @@ loans.
 
 If you want a value that aliases nothing, you build one: a literal, a
 constructor, a copy of the fields you need. The one materializing op is
-`bytes.concat(a, b)` — the fresh owned join, both operands' octets
+`bytes::concat(a, b)` — the fresh owned join, both operands' octets
 copying out (`bytes::from(a)` copies its array too). There is no generic
 `clone`: a divergent
 value of any other type is unreachable by construction, which is what

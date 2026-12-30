@@ -383,34 +383,21 @@ impl Compile<'_> {
         }
         placed?;
         let label = self.ty_name_key(key);
-        self.types.row_mut(reserved).name = label;
+        self.types.set_row_name(reserved, label);
         Ok(reserved)
     }
     pub(crate) fn ty_name(&self, ty: TypeId) -> Name {
         let key = self.types.key_of(ty);
-        let stored = self.types.stored_labels();
-        let stored_label = self.types.stored_label(ty).cloned();
-        crate::keyed::label::label(
-            &key,
-            stored_label.as_ref(),
-            &CompileLabels {
-                scope: &self.scope,
-                inputs: &self.inputs,
-                stored: &stored,
-            },
-        )
+        self.ty_name_key(&key)
     }
     pub(crate) fn ty_name_key(&self, key: &TypeKey) -> Name {
-        let stored = self.types.stored_labels();
-        crate::keyed::label::label(
-            key,
-            stored.iter().find(|(k, _)| k == key).map(|(_, n)| n),
-            &CompileLabels {
-                scope: &self.scope,
-                inputs: &self.inputs,
-                stored: &stored,
-            },
-        )
+        let labels = CompileLabels {
+            scope: &self.scope,
+            inputs: &self.inputs,
+            stored: self.types.stored_labels(),
+        };
+        let mut memo = self.types.label_memo();
+        crate::keyed::label::label(key, &labels, &mut memo)
     }
     pub(crate) fn err(&mut self, at: ModuleFileSpan, msg: impl Into<String>) {
         let d = self.diag(at, msg);

@@ -29,7 +29,9 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
     let (root, _) = modules.last().expect("root");
     program = program.root(root);
     let compiled = common::compile_clean(program.build());
+    let cache = common::test_module_cache();
     let mut engine = common::build_engine(
+        &cache,
         compiled,
         rut_host::ProviderPolicy::new(),
         1_000_000,

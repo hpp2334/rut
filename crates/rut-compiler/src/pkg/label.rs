@@ -1,17 +1,20 @@
 //! The compile-side label context.
 
-use crate::keyed::{label as type_label, IfaceKey, LabelNames, NodeKey, TypeKey};
+use std::collections::HashMap;
+
+use crate::keyed::{label as type_label, IfaceKey, LabelMemo, LabelNames, NodeKey, TypeKey};
 use crate::pkg::scope::PkgScope;
 use crate::pkg::Compile;
 use crate::pkg::CompileInputs;
 use rut_ir::types::TypeId;
 use rut_ir::Name;
 
-/// The compile-side labels: own scope plus the inputs' transitive data.
+/// The compile-side labels: own scope plus the inputs' transitive data,
+/// with the compile's stored-label map (cell/derived rows only).
 pub(crate) struct CompileLabels<'s, 'g> {
     pub(crate) scope: &'g PkgScope<'s>,
     pub(crate) inputs: &'g CompileInputs,
-    pub(crate) stored: &'g [(TypeKey, Name)],
+    pub(crate) stored: &'g HashMap<TypeKey, Name>,
 }
 
 impl LabelNames for CompileLabels<'_, '_> {
@@ -31,29 +34,15 @@ impl LabelNames for CompileLabels<'_, '_> {
         rut_ir::types::TypeTable::boot().type_at(id).name.clone()
     }
 
-    fn iface_label(&self, key: &IfaceKey) -> Name {
-        let IfaceKey::Decl { decl, type_args } = key;
-        let base = self.decl_name(decl);
-        if type_args.is_empty() {
-            base
-        } else {
-            let args: Vec<String> = type_args
-                .iter()
-                .map(|a| {
-                    type_label(a, self.stored_label(a).as_ref(), self)
-                        .text
-                        .to_string()
-                })
-                .collect();
-            Name::new(base.id, format!("{}<{}>", base.text, args.join(", ")))
+    fn stored_label(&self, key: &TypeKey) -> Option<&Name> {
+        if !matches!(key, TypeKey::CaptureCell { .. } | TypeKey::Derived { .. }) {
+            return None;
         }
+        self.stored.get(key)
     }
 
-    fn stored_label(&self, key: &TypeKey) -> Option<Name> {
-        self.stored
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, n)| n.clone())
+    fn iface_label(&self, key: &IfaceKey, memo: &mut LabelMemo) -> Name {
+        crate::keyed::label::iface_label(key, self, memo)
     }
 }
 
@@ -78,19 +67,12 @@ impl Compile<'_> {
         if let Some(ty) = self.types.lookup_key(&key) {
             return Some(self.ty_name(ty).text.to_string());
         }
-        let stored = self.types.stored_labels();
-        Some(
-            type_label(
-                &key,
-                None,
-                &CompileLabels {
-                    scope: &self.scope,
-                    inputs: &self.inputs,
-                    stored: &stored,
-                },
-            )
-            .text
-            .to_string(),
-        )
+        let labels = CompileLabels {
+            scope: &self.scope,
+            inputs: &self.inputs,
+            stored: self.types.stored_labels(),
+        };
+        let mut memo = self.types.label_memo();
+        Some(type_label(&key, &labels, &mut memo).text.to_string())
     }
 }

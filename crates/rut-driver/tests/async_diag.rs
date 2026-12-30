@@ -112,7 +112,7 @@ async function work() -> nil {
 }
 
 offer function main() -> nil {
-    work();
+    let _ = work();
 }
 "#,
     );
@@ -139,7 +139,7 @@ async function work(f: NotWoven) -> nil {
 }
 
 offer function main() -> nil {
-    work(NotWoven { });
+    let _ = work(NotWoven { });
 }
 "#,
     );
@@ -162,7 +162,7 @@ async function awaiter(h: LaunchedFutureHandle<nil>) -> nil {
 }
 
 offer function main() -> nil {
-    awaiter(launch_future(work()));
+    let _ = awaiter(launch_future(work()));
 }
 "#,
     );
@@ -189,9 +189,237 @@ offer function main() -> nil {
 "#,
     );
     assert!(
-        msg.contains("cannot infer type parameter `T` of `launch_future`"),
+        msg.contains("argument 1 is `LaunchedFutureHandle<nil>`")
+            && msg.contains("`Future<nil>` expected")
+            && msg.contains("not a Future")
+            && msg.contains("cannot be re-launched")
+            && !msg.contains("cannot infer"),
         "got: {msg}"
     );
+}
+
+#[test]
+fn discarded_async_call_statement_diagnoses() {
+    let msg = one_diag(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    work();
+}
+"#,
+    );
+    assert!(msg.contains("discarded"), "got: {msg}");
+    assert!(msg.contains("Future<nil>"), "got: {msg}");
+    assert!(msg.contains("await"), "got: {msg}");
+    assert!(msg.contains("launch_future"), "got: {msg}");
+    assert!(msg.contains("let _ ="), "got: {msg}");
+}
+
+#[test]
+fn discarded_fn_value_statement_diagnoses() {
+    let msg = one_diag(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    let f = work;
+    f();
+}
+"#,
+    );
+    assert!(
+        msg.contains("discarded") && msg.contains("Future<nil>"),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn discarded_sleep_and_async_block_statements_diagnose() {
+    for src in [
+        r#"
+import { sleep } from "builtin";
+
+offer function main() -> nil {
+    sleep(5);
+}
+"#,
+        r#"
+offer function main() -> nil {
+    async { };
+}
+"#,
+    ] {
+        let msg = one_diag(src);
+        assert!(
+            msg.contains("discarded") && msg.contains("await") && msg.contains("launch_future"),
+            "got: {msg}"
+        );
+    }
+}
+
+#[test]
+fn discarded_future_in_statement_block_tail_diagnoses() {
+    let msg = one_diag(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    if (true) {
+        work()
+    }
+}
+"#,
+    );
+    assert!(
+        msg.contains("discarded") && msg.contains("Future<nil>"),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn discarded_future_in_when_statement_arm_diagnoses() {
+    let msg = one_diag(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    when (true) {
+        true -> work(),
+        else -> nil,
+    }
+    let x = 0;
+}
+"#,
+    );
+    assert!(
+        msg.contains("discarded") && msg.contains("Future<nil>"),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn future_discard_controls_are_silent() {
+    let srcs = [
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    let _ = work();
+}
+"#,
+        r#"
+import { launch_future } from "builtin";
+
+async function work() -> nil { }
+
+offer function main() -> nil {
+    let f = work();
+    launch_future(f);
+}
+"#,
+        r#"
+import { launch_future } from "builtin";
+
+async function work() -> nil { }
+
+async function run() -> nil {
+    await work();
+}
+
+offer function main() -> nil {
+    launch_future(run());
+}
+"#,
+        r#"
+import { sleep, select2 } from "builtin";
+
+async function work() -> nil { }
+
+offer function main() -> nil {
+    let _ = select2(work(), sleep(1));
+}
+"#,
+    ];
+    for src in srcs {
+        let ds = graph_diags(src);
+        assert!(ds.is_empty(), "expected zero diagnostics, got {ds:?}");
+    }
+}
+
+#[test]
+fn returning_a_future_diagnoses_with_the_hint() {
+    let msg = one_diag(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    return work();
+}
+"#,
+    );
+    assert!(!msg.contains("TypeId("), "got: {msg}");
+    assert!(msg.contains("return type mismatch"), "got: {msg}");
+    assert!(
+        msg.contains(
+            "`Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it"
+        ),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn future_let_initializer_diagnoses_with_the_hint() {
+    let msg = one_diag(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    let x: nil = work();
+}
+"#,
+    );
+    assert!(
+        msg.contains(
+            "let `x` is `nil` but the initializer is `Future<nil>` — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it"
+        ),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn mixing_a_future_in_arithmetic_diagnoses_with_the_hint() {
+    let msg = one_diag(
+        r#"
+async function work() -> i32 { return 1; }
+
+offer function main() -> nil {
+    let x = 1 + work();
+}
+"#,
+    );
+    assert!(msg.contains("operands cannot mix"), "got: {msg}");
+    assert!(!msg.contains("equal width"), "got: {msg}");
+    assert!(
+        msg.contains("await") && msg.contains("launch_future"),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn launch_future_of_a_non_future_is_an_argument_mismatch() {
+    let msg = one_diag(
+        r#"
+import { launch_future } from "builtin";
+
+offer function main() -> nil {
+    launch_future(42);
+}
+"#,
+    );
+    assert!(msg.contains("argument 1 is `i32`"), "got: {msg}");
+    assert!(msg.contains("`Future<..>` expected"), "got: {msg}");
+    assert!(!msg.contains("cannot infer"), "got: {msg}");
 }
 
 #[test]
@@ -202,7 +430,7 @@ fn an_async_fn_parameter_named_cx_is_an_ordinary_value() {
 async function work(cx: i32) -> i32 { return cx + 1; }
 
 offer function main() -> nil {
-    work(7);
+    let _ = work(7);
 }
 "#;
     let ds = graph_diags(src);
@@ -224,7 +452,7 @@ async function work() -> nil {
 }
 
 offer function main() -> nil {
-    work();
+    let _ = work();
 }
 "#,
     );
@@ -235,7 +463,7 @@ async function work() -> nil {
 }
 
 offer function main() -> nil {
-    work();
+    let _ = work();
 }
 "#,
     );

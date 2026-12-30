@@ -130,7 +130,6 @@ fn internal_files() -> Vec<PathBuf> {
         "pkg/mono.rs",
         "host.rs",
         "session/error.rs",
-        "wasm/captures.rs",
         "wasm/ctx.rs",
         "wasm/emit.rs",
         "wasm/lower.rs",

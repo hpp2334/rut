@@ -7,7 +7,7 @@ nullable `?T`, `Weak<T>`, and the keyed collections.
 
 `[T]` is the spelling of the heap array: **runtime length, growable in
 place**. It is the one sequence type. The type is grammar, resolved
-directly — no `use` names it.
+directly — no `import` names it.
 
 ```rut
 import { Logger } from "ink";
@@ -31,18 +31,21 @@ offer function main() {
   `let xs: [T] = [];` followed by `push`. A scalar/`nil` fill is the
   memset-class op; a ref fill retains the cell handle `n` times — every
   slot aliases the one cell (the sharing law: the repeat never copies).
+  The repeat count must be non-negative: a negative count faults
+  `Invalid` with `array repeat: negative count ({n})`; `0` is a legal
+  empty array.
 - `[T]` is a cell handle — shared like every non-primitive: assignment
   aliases, mutation is visible through every handle, and growth keeps
   those aliases valid.
-- `a[i]`, `a[i] = x`, `.len()`, and `for (x of a)` are
+- `a[i]`, `a[i] = x`, `.len()`, and `for (let x of a)` are
   compiler-lowered to the fused array ops — never a per-element call.
   Out-of-bounds traps. Element reads and writes are plain `T`: there is
   no nullable backing, so no `!` is needed (`[?T]` remains the
   nullable-element array).
-- `for (x of a)` reads the length **once at loop entry** (the snapshot
-  law). Pushes in the body do not extend the walk; shrinking below the
-  walk traps on the out-of-bounds read. The same loop law governs `str`
-  and `bytes`.
+- `for (let x of a)` reads the length **once at loop entry** (the
+  snapshot law). Pushes in the body do not extend the walk; shrinking
+  below the walk traps on the out-of-bounds read. The same loop law
+  governs `str` and `bytes`.
 
 | Member | Meaning |
 |---|---|
@@ -50,14 +53,14 @@ offer function main() {
 | `pop() -> T` | remove and return the last element; **traps on empty** |
 | `a[i]`, `a[i] = x` | element access; out-of-bounds traps |
 | `len() -> i32` | the live element count |
-| `for (x of a)` | snapshot iteration; `x` is the shared element |
+| `for (let x of a)` | snapshot iteration; `x` is the shared element |
 | `slice(from, to) -> [T]` | a copy paid on first write; see [String slicing and views](string-views.md) |
 
 - A slice is another value of its type: it shares the block and copies on
   first write. See [String slicing and views](string-views.md).
 - `[T]` has **no declared members**, so it can never satisfy an
-  interface. Membership is the wrapper's job: `ArrFlow<T>` and
-  `JsonArr<T>` wrap `[T]` directly and carry the flow/json members (see
+  interface. Membership is the sink adapter's job: `ArrFlow<T>` (in
+  the `flow` package) is the array sink adapter (see
   [the packages](packages.md)). `bytes::from(a: [u8])` is the
   binary freeze.
 
@@ -84,7 +87,7 @@ type term that follows:
   fail; **`?T → T` happens ONLY through the postfix assert `e!`** (a
   field-0 read plus nil check) — one `?` layer per `!`, and a `nil`
   operand traps `NilDeref` at the `!`'s own site.
-- Uses demand the assert: `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`,
+- Uses demand the assert: `p!.x`, `p!.m(..)`, `p![i]`, `for (let x of p!)`,
   arithmetic on the payload.
 - `p == nil` / `p != nil` compare against the null slot; `?T == ?T`
   compares as `T | nil` — `nil` equals only `nil`, two present values
@@ -92,9 +95,12 @@ type term that follows:
 - A `?T` binding IS the cell reference — writes through it hit the
   shared cell (gated only by the `const` opt-out, see
   [Modules and visibility](modules-and-visibility.md)).
-- When the cell's refcount reaches zero, the engine runs the type's
+- When the cell's refcount reaches zero, the engine queues the type's
   `[disposal]` member (`<free>(self, cx)`) — the cell-death hook, not a
-  per-value attach ([the Rc heap](rc-heap.md)).
+  per-value attach ([the Rc heap](rc-heap.md)). The hook is engine-only:
+  a source method call to it is refused at compile time with
+  `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``;
+  `DisposalContext` is engine-minted, so no user call target exists.
 - Across the host boundary `?T` crosses nil-flattened when its element
   crosses.
 
@@ -126,12 +132,18 @@ offer function main() {
 7
 ```
 
-- `Weak::new(v)` traps on a `nil` `v`. There is no type bound: `T` may
-  be any type, so `Weak<i32>` compiles and `Weak::new(3)` traps at
-  runtime (*"weak needs a reference type"*). `Weak<?U>` is
-  legal and `upgrade()` answers `??U`.
+- There is no type bound: `T` may be any type, so `Weak<i32>` compiles.
+  Construction validates the descriptor before the handle: a
+  non-reference descriptor (a primitive, a `function` value, a non-cell
+  type — even for value `0`) traps `Invalid` with
+  ``Weak::new needs a reference type — `T` is not one`` (naming the
+  type); a nil value traps `Weak::new: nil has no cell to watch`; a
+  bogus positive handle traps `Weak::new: invalid value handle`.
+  `Weak<?U>` is legal and `upgrade()` answers `??U`.
 - The referent's death nulls every weak box before any user code runs;
-  `upgrade()` answers `nil` deterministically from then on.
+  a temporary's reference is released at the end of its evaluation
+  region, and `upgrade()` answers `nil` deterministically once the last
+  strong reference is released.
 - A weak edge closes no cycle: strong cycles still leak — see
   [Rc, dispose, and identity](rc-dispose-identity.md).
 
@@ -141,7 +153,8 @@ offer function main() {
 not a package struct — its literal/index/compound/pair forms, the closed
 key set, the `?V` aliasing law, and the unit map ("a set is
 `map<K, nil>`") live on
-[Primitive types](primitive-types.md#keyed-tables--mapk-v).
+[Primitive types](primitive-types.md#keyed-tables--mapk-v). Iteration
+order is unordered (hash/table order).
 
 ```rut
 import { Logger } from "ink";
@@ -174,7 +187,10 @@ ada=37 total=82 count=2
   [Primitive types](primitive-types.md).
 - **Type-erased recovery** is `opaque::downcast<T>(o) -> ?T` — the
   checked lane, `nil` on a miss; `unopaque<T>(o) -> T` is the inverse,
-  the bad-cast lane — see [opaque — erasure and downcast](opaque.md).
+  the `BadUnbox` lane naming both the requested and the erased actual
+  type — see [opaque — erasure and downcast](opaque.md).
 
-A nullable/enum value is not compared structurally with `==` — test it
-with `when`, a `nil`/`!= nil` guard, or the payload.
+`?T == ?T` compares as `T | nil` — `nil` equals only `nil`, two present
+values by `T`'s own `==`; enum members compare by identity. Test absence
+with a `nil`/`!= nil` guard or the payload, and enum values with `when`
+(see [Rc, dispose, and identity](rc-dispose-identity.md)).

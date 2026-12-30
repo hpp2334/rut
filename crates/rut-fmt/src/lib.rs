@@ -57,27 +57,6 @@ pub fn format(src: &str, style: &Style) -> Result<String, Vec<Diag>> {
     // over that text
     let (toks, _, comments, _) = rut_ast::lexer::lexer::lex_normalized(text, true);
     let runs = comments::runs_from_comments(&comments, &toks, text);
-    let printer = printer::P::new(ast, text, style, runs, &doc);
-    Ok(printer.print_module())
-}
-
-/// Format a source, preserving the caller's trailing newline convention:
-/// the printer always ends the output with exactly one `\n` unless the
-/// input was wholly empty.
-pub fn format_or_passthrough(src: &str, style: &Style) -> String {
-    if src.trim().is_empty() {
-        return src.to_string();
-    }
-    format(src, style).unwrap_or_else(|ds| {
-        // the refusal path — the formatted text is the ORIGINAL (the
-        // caller decides what to do with the diags); where the CLI
-        // still needs a String this keeps the file untouched
-        panic!(
-            "rut-fmt: refused to format: {}",
-            ds.iter()
-                .map(|d| d.msg.as_str())
-                .collect::<Vec<_>>()
-                .join(" | ")
-        )
-    })
+    let printer = printer::P::new(ast, text, style, runs, &doc, &toks);
+    printer.print_module()
 }

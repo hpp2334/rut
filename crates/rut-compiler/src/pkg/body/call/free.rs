@@ -20,10 +20,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .err(sp, format!("unknown function `{}`", self.spelling(name)));
             return Err(());
         };
+        self.compile_resolved_fn_call(fnode, name, generics, args, expected, sp)
+    }
+
+    /// A free-function call whose declaration node is already resolved (the
+    /// own-import binding's typed target): identity rides the decl node, the
+    /// call-site `name` supplies labels.
+    pub(crate) fn compile_resolved_fn_call(
+        &mut self,
+        fnode: InFile<Handle<FnNode>>,
+        name: rut_ast::Name,
+        generics: Vec<TyRef>,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
         let fd = fnode.get(self.compile.scope.files()).clone();
+        let decl_nid = fd.name.ident;
         let callee_is_async = fd.is_async();
         if fd.linkage() == rut_ast::Linkage::Intrinsic {
-            if let Some(r) = self.lower_intrinsic_free(fd.name.ident, &generics, &args, sp) {
+            if let Some(r) = self.lower_intrinsic_free(decl_nid, &generics, &args, sp) {
                 return r;
             }
             self.compile.build.err(
@@ -40,8 +56,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // The route rides BEFORE the async landing — a host async row
         // is ordinary here (its ret IS `Future<T>`).
         if fd.linkage() == rut_ast::Linkage::Host {
-            let ef = self.local_host_as_foreign(nid, fnode, sp)?;
-            return self.compile_foreign_call(nid, &ef, generics, args, expected, sp);
+            let ef = self.local_host_as_foreign(decl_nid, fnode, sp)?;
+            return self.compile_foreign_call(decl_nid, &ef, generics, args, expected, sp);
         }
         // the checker's env keys by id; the tree's spans die at this
         // boundary (Phase 7 carries the Name through)
@@ -164,6 +180,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Ok(())
         })?;
+        // the concrete parameter heads: a `Future<T>` head refuses a
+        // non-Future argument as an argument mismatch (the receipt law),
+        // never as a generic cannot-infer
+        let mut head_mismatch = false;
+        for (i, _) in args.iter().enumerate() {
+            let head = param_nodes[i].map(|tn| {
+                let free =
+                    self.free_generics_in(callee_ast, callee_file, tn, &decl_generics, &subst);
+                self.in_module(callee_file, |this| {
+                    if free.is_empty() {
+                        this.compile.resolve_type(callee_file, tn, &subst, None)
+                    } else {
+                        this.hint_with_placeholders(
+                            fnode.map(|h| h.any()),
+                            tn,
+                            &decl_generics,
+                            &subst,
+                        )
+                    }
+                })
+            });
+            if let Some(param) = head {
+                let sp = InFile::new(caller_file, args[i].span(outer_ast));
+                if self.reject_non_future_arg(i, param, arg_tys[i], sp) {
+                    head_mismatch = true;
+                }
+            }
+        }
+        if head_mismatch {
+            return Err(());
+        }
         for g in &decl_generics {
             if !subst.iter().any(|(n, _)| n == g) {
                 self.compile.build.err(
@@ -198,15 +245,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // tree, filed under the caller's file, even inside this
             // callee's window: law 5)
             if !self.widens_val_origins(arg_tys[i], ptys[i], arg_origins[i].clone()) {
-                self.compile.build.err(
-                    InFile::new(caller_file, a.span(outer_ast)),
-                    format!(
-                        "argument {} is `{}`, `{}` expected",
-                        i + 1,
-                        self.ty_name(arg_tys[i]),
-                        self.ty_name(ptys[i])
-                    ),
+                let base = format!(
+                    "argument {} is `{}`, `{}` expected",
+                    i + 1,
+                    self.ty_name(arg_tys[i]),
+                    self.ty_name(ptys[i])
                 );
+                let msg = match self.future_value_hint(arg_tys[i], ptys[i]) {
+                    Some(hint) => format!("{base} — {hint}"),
+                    None => base,
+                };
+                self.compile
+                    .build
+                    .err(InFile::new(caller_file, a.span(outer_ast)), msg);
             }
         }
         let ret_ty = ret
@@ -231,6 +282,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_direct_method(
         &mut self,
+        dtext: &str,
         dname: IdentId,
         struct_args: Vec<TypeId>,
         self_ty: TypeId,
@@ -254,6 +306,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 None => vec![],
             };
         let proj = self.project_member(
+            dtext,
             dname,
             &struct_subst,
             self_ty,

@@ -30,8 +30,8 @@
 //! `src()`/`toks()`/`line_starts()` — the pipeline's own lanes read the
 //! `Source` directly, nothing above this crate touches the storage.
 
-use crate::lexer::diag::Diag;
-use crate::lexer::lexer::{lex_canonical, lex_normalized};
+use crate::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
+use crate::lexer::lexer::{lex_canonical_overflow, lex_normalized_overflow};
 use crate::lexer::source::{Edit, Source};
 use crate::lexer::span::Span;
 use crate::lexer::splice::{splice_tokens, TokenChange};
@@ -43,10 +43,52 @@ use crate::bindings::{self, Binding};
 use crate::parser::{graft_table, parse_item_window};
 use crate::{children_of, remove_any, Ast, ErrorNode, ItemRef, ModuleNode};
 
-/// The parser's once-only nesting verdict — both budgets (NEST_MAX and
-/// EXPR_MAX) emit exactly this message, once per parse. The edit lane
-/// greps the surviving rows with it to keep the flat panel ≡ cold.
+/// The one depth budget's once-only verdict — lexer and parser emit
+/// exactly this message once per file. The cold and edit lanes scan the
+/// lex panel and surviving rows with it to keep the flat panel ≡ cold.
 const DEEP_MSG: &str = "nesting too deep";
+
+/// Exact-row identity for the panel dedup: `(file, span, msg)`.
+fn same_diag(a: &Diag, b: &Diag) -> bool {
+    a.file == b.file && a.span.lo == b.span.lo && a.span.hi == b.span.hi && a.msg == b.msg
+}
+
+/// The one canonical panel: drop exact duplicate rows, keep the first
+/// `nesting too deep` row even past the budget, cap at `DIAG_MAX`, and
+/// append exactly one summary row when rows were dropped (or a producer
+/// already marked overflow with `DIAG_SUMMARY`). `from_parse` tags each
+/// row so the edit lane can split its lex and parse tiers afterwards.
+fn canonical_entries(entries: Vec<(bool, Diag)>) -> (Vec<Diag>, usize) {
+    let mut dropped = false;
+    let mut unique: Vec<(bool, Diag)> = Vec::new();
+    for (from_parse, diag) in entries {
+        if diag.msg == DIAG_SUMMARY {
+            dropped = true;
+            continue;
+        }
+        if unique.iter().any(|(_, d)| same_diag(d, &diag)) {
+            continue;
+        }
+        unique.push((from_parse, diag));
+    }
+    if unique.len() > DIAG_MAX {
+        dropped = true;
+        match unique.iter().position(|(_, d)| d.msg == DEEP_MSG) {
+            Some(idx) if idx >= DIAG_MAX => {
+                let keeper = unique[idx].clone();
+                unique.truncate(DIAG_MAX - 1);
+                unique.push(keeper);
+            }
+            _ => unique.truncate(DIAG_MAX),
+        }
+    }
+    let lex_kept = unique.iter().take_while(|(p, _)| !*p).count();
+    let mut out: Vec<Diag> = unique.into_iter().map(|(_, d)| d).collect();
+    if dropped {
+        out.push(Diag::new(Span::new(0, 0), DIAG_SUMMARY));
+    }
+    (out, lex_kept)
+}
 
 /// The document: the pipeline's owner and the only mutable artifact
 /// above the lexer. Constructed by [`Doc::parse`], repaired by
@@ -65,12 +107,24 @@ pub struct Doc {
     /// where the flat error panel's PARSE tier begins (the lex tier is
     /// everything before it — rebuilt wholesale on every edit)
     parse_from: usize,
+    /// the parser's own recorded rows (before the panel's combined cap),
+    /// so an edit window continues the same producer budget as cold
+    parse_raw: Vec<Diag>,
+    /// where the parser first crossed its budget (kept across edits)
+    parse_overflow_at: Option<u32>,
     /// the locals pass — lazy, per version (dropped by `edit`; the
     /// next read recomputes over the edited tree)
     bindings: OnceCell<Vec<Binding>>,
 }
 
 impl Doc {
+    /// Canonicalize a diagnostic panel: exact `(file, span, msg)` dedup,
+    /// the first `nesting too deep` row retained, cap at `DIAG_MAX`, and
+    /// one trailing summary row when rows were dropped.
+    pub fn canonical_panel(diags: Vec<Diag>) -> Vec<Diag> {
+        canonical_entries(diags.into_iter().map(|d| (false, d)).collect()).0
+    }
+
     /// The cold open: one lex (`lex_canonical` — line starts ride the
     /// same byte scan), then the window-reparse engine over the full
     /// range. Lex rows with no grammar home pre-seed as root-level
@@ -80,12 +134,14 @@ impl Doc {
     /// the parse interns into the session's table — the store keeps
     /// structure only).
     pub fn parse(src: String, names: &mut Interner) -> Doc {
-        let (normalized, mut toks, lex_diags, comments, line_starts) = lex_canonical(src, true);
+        let (normalized, mut toks, lex_diags, comments, line_starts, lex_overflow) =
+            lex_canonical_overflow(src, true);
         let source = Source::new(normalized, line_starts);
         let mut ast = Ast::new();
-        let n_lex_items = lex_diags.len();
+        let lex_fences: Vec<&Diag> = lex_diags.iter().filter(|d| d.msg != DIAG_SUMMARY).collect();
+        let n_lex_items = lex_fences.len();
         let mut pre_items = Vec::with_capacity(n_lex_items);
-        for d in &lex_diags {
+        for d in lex_fences {
             let h = ErrorNode {
                 span: d.span,
                 diags: vec![d.clone()],
@@ -94,7 +150,8 @@ impl Doc {
             pre_items.push(ItemRef::Error(h));
         }
         let grafts = graft_table(source.text(), comments);
-        let (items, parse_diags) = parse_item_window(
+        let deep_already = lex_diags.iter().any(|d| d.msg == DEEP_MSG);
+        let (items, parse_diags, overflow_at) = parse_item_window(
             &mut toks,
             source.line_starts(),
             &mut ast,
@@ -102,8 +159,15 @@ impl Doc {
             grafts,
             pre_items,
             0,
+            deep_already,
+            0,
             false,
         );
+        let parse_raw: Vec<Diag> = parse_diags
+            .iter()
+            .filter(|d| d.msg != DIAG_SUMMARY)
+            .cloned()
+            .collect();
         let eof_hi = toks.last().map(|t| t.span.hi).unwrap_or(0);
         let root = ModuleNode {
             span: Span::new(0, eof_hi),
@@ -111,9 +175,14 @@ impl Doc {
         }
         .alloc_plain(&mut ast);
         ast.set_root(root);
-        let parse_from = lex_diags.len();
-        let mut all = lex_diags;
-        all.extend(parse_diags);
+        let mut entries: Vec<(bool, Diag)> =
+            Vec::with_capacity(lex_diags.len() + parse_diags.len() + 1);
+        entries.extend(lex_diags.into_iter().map(|d| (false, d)));
+        if lex_overflow {
+            entries.push((false, Diag::new(Span::new(0, 0), DIAG_SUMMARY)));
+        }
+        entries.extend(parse_diags.into_iter().map(|d| (true, d)));
+        let (all, parse_from) = canonical_entries(entries);
         ast.set_errors(all);
         Doc {
             src: source,
@@ -121,6 +190,8 @@ impl Doc {
             ast,
             n_lex_items,
             parse_from,
+            parse_raw,
+            parse_overflow_at: overflow_at,
             bindings: OnceCell::new(),
         }
     }
@@ -172,7 +243,8 @@ impl Doc {
         //    ride the append branch below)
         let change = splice_tokens(&mut self.toks, &self.src, &e);
         // 3. the lex tier + the doc-graft table, re-derived
-        let (_, lex_diags, comments, _) = lex_normalized(self.src.text(), true);
+        let (_, lex_diags, comments, _, lex_overflow) =
+            lex_normalized_overflow(self.src.text(), true);
         let grafts = graft_table(self.src.text(), comments);
         // 4. the lex-fence prefix: yesterday's fences die, fresh ones
         //    pre-seed in the same order a cold parse seeds them
@@ -181,8 +253,9 @@ impl Doc {
         for f in &old_items[..n_old_fences] {
             remove_subtree(&mut self.ast, f.any());
         }
-        let mut fences = Vec::with_capacity(lex_diags.len());
-        for d in &lex_diags {
+        let lex_fences: Vec<&Diag> = lex_diags.iter().filter(|d| d.msg != DIAG_SUMMARY).collect();
+        let mut fences = Vec::with_capacity(lex_fences.len());
+        for d in lex_fences {
             let h = ErrorNode {
                 span: d.span,
                 diags: vec![d.clone()],
@@ -201,12 +274,22 @@ impl Doc {
         // partition's clause and `dirty_unit`'s rows rule settled the
         // boundary BELOW every survivor-held row, so this filter keeps
         // every survivor's rows and drops only the dropped region's
-        let survivors: Vec<Diag> = self.ast.errors()[self.parse_from..]
+        let survivors: Vec<Diag> = self
+            .parse_rows()
             .iter()
             .filter(|d| d.span.lo < bnd)
             .cloned()
             .collect();
-        let deep_already = survivors.iter().any(|d| d.msg == DEEP_MSG);
+        let deep_already = lex_diags.iter().any(|d| d.msg == DEEP_MSG)
+            || survivors.iter().any(|d| d.msg == DEEP_MSG);
+        let raw_prefix: Vec<Diag> = self
+            .parse_raw
+            .iter()
+            .filter(|d| d.span.lo < bnd)
+            .cloned()
+            .collect();
+        let prefix_overflow_at = self.parse_overflow_at.filter(|&at| at < bnd);
+        let diag_recorded = raw_prefix.len().min(DIAG_MAX);
         // 6. the window reparse into fresh slots — BEFORE the drop, so
         //    every fresh node lands ABOVE the lex-fence prefix (the
         //    arenas fill the oldest hole first; holes punched here
@@ -215,7 +298,7 @@ impl Doc {
         //    tier — the index ≡ cold law)
         let mut window: Vec<Token> = self.toks[window_from..].to_vec();
         let prev_end = window.first().map(|t| t.span.lo).unwrap_or(0);
-        let (fresh, parse_diags) = parse_item_window(
+        let (fresh, parse_diags, overflow_at) = parse_item_window(
             &mut window,
             self.src.line_starts(),
             &mut self.ast,
@@ -224,7 +307,18 @@ impl Doc {
             Vec::new(),
             prev_end,
             deep_already,
+            diag_recorded,
+            prefix_overflow_at.is_some(),
         );
+        let fresh_raw: Vec<Diag> = parse_diags
+            .iter()
+            .filter(|d| d.msg != DIAG_SUMMARY)
+            .cloned()
+            .collect();
+        let mut parse_raw = raw_prefix;
+        parse_raw.extend(fresh_raw);
+        self.parse_raw = parse_raw;
+        self.parse_overflow_at = prefix_overflow_at.or(overflow_at);
         // 7. the dropped subtrees die loudly
         let parsed_old = &old_items[n_old_fences..];
         for it in &parsed_old[drop_from..] {
@@ -236,10 +330,16 @@ impl Doc {
         items.extend(fresh);
         let eof_hi = self.toks.last().map(|t| t.span.hi).unwrap_or(0);
         self.ast.reseal_root(items, eof_hi);
-        let mut all = lex_diags;
-        self.parse_from = all.len();
-        all.extend(survivors);
-        all.extend(parse_diags);
+        let mut entries: Vec<(bool, Diag)> =
+            Vec::with_capacity(lex_diags.len() + survivors.len() + parse_diags.len() + 1);
+        entries.extend(lex_diags.into_iter().map(|d| (false, d)));
+        if lex_overflow {
+            entries.push((false, Diag::new(Span::new(0, 0), DIAG_SUMMARY)));
+        }
+        entries.extend(survivors.into_iter().map(|d| (true, d)));
+        entries.extend(parse_diags.into_iter().map(|d| (true, d)));
+        let (all, lex_kept) = canonical_entries(entries);
+        self.parse_from = lex_kept;
         self.ast.set_errors(all);
         // 9. the tree index — invalidated; the next read rebuilds
         self.ast.index_invalidate();
@@ -346,6 +446,17 @@ impl Doc {
 
     // ---- the edit lane's privates ----
 
+    /// The surviving PARSE-tier rows of the canonical panel (the managed
+    /// lex prefix precedes them; a trailing summary row is not a row of
+    /// the parse tier).
+    fn parse_rows(&self) -> &[Diag] {
+        let tail = &self.ast.errors()[self.parse_from..];
+        match tail.last() {
+            Some(d) if d.msg == DIAG_SUMMARY => &tail[..tail.len() - 1],
+            _ => tail,
+        }
+    }
+
     /// The dirty reuse unit from `TokenChange` — v1 granularity: the
     /// ROOT ITEM. Returns `(drop_from, window_from, bnd)`:
     ///
@@ -403,7 +514,7 @@ impl Doc {
         // survivors the same way). A row attributes to the LAST item
         // starting at or before it; rows before the first item hold to
         // no item.
-        let rows = &self.ast.errors()[self.parse_from..];
+        let rows = self.parse_rows();
         let window = change.window_lo;
         let holds_cut_row = |items: &[ItemRef], i: usize| -> bool {
             let lo = items[i].span(&self.ast).lo;
@@ -471,7 +582,8 @@ impl Doc {
                 break;
             }
             let bnd = parsed[drop_from].span(&self.ast).lo;
-            let holder = self.ast.errors()[self.parse_from..]
+            let holder = self
+                .parse_rows()
                 .iter()
                 .filter(|d| d.span.lo >= bnd)
                 .filter_map(|d| {

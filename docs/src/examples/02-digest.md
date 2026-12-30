@@ -12,7 +12,7 @@ a byte-level library written in pure rut:
 - **hashmap hash keys** — CRC-32, FNV-1a 32/64, djb2, sdbm
 - **JSON** — decode to an `opaque` tree, encode back, round-trip,
   with numbers stored as verbatim lexemes so round-trips are exact;
-  the encode half rides the pure-rut `json` package's writer
+  the encode half drives the pure-rut `json` package's `JsonWriter`
 
 Nothing in the rut file trusts itself: the Rust host cross-checks
 every algorithm against independent crates (the RustCrypto hash
@@ -125,17 +125,30 @@ Storing numbers as their **verbatim lexemes** is what makes
 round-trips exact: `-3e2` decodes and re-encodes as `-3e2`, with no
 float formatting anywhere in the file.
 
-### The encode half rides the `json` package
+### The encode half rides the `json` package's writer
 
-The encode side is not private code: it is a member in `Json`'s own
-body, and `Json`'s head names the `json` package's serialization
-interface — declared conformance is the whole admission; the package's
-writer does the byte work
-([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
+The encode side is not private code: `Json`'s inherent `encode` method
+drives the `json` package's `JsonWriter` — the writer owns the grammar,
+escaping, and depth cap, and the member owns this tree's shape
+([builtin and the packages](../reference/packages.md)). The tree is a
+tagged union with no public fields, so it drives `JsonWriter` directly
+rather than the reflection walker (which serializes `public` fields and
+offers `OverriddenJsonCodec` for a custom shape):
 
 ```rut
-struct Json implement JsonSerialize {
-    // fields …
+import { JsonWriter } from "json";
+import { Logger } from "ink";
+
+enum JTag { Null, False, True, Num, Str, Arr, Obj }
+
+struct Json {
+    tag: JTag;
+    num: str;
+    str: str;
+    arr: [opaque];
+    keys: [str];
+    vals: [opaque];
+
     public function encode(self, w: JsonWriter) -> nil {
         when (self.tag) {
             JTag::Null -> { w.null(); },
@@ -146,7 +159,7 @@ struct Json implement JsonSerialize {
             JTag::Arr -> {
                 w.begin_array();
                 for (let i = 0; i < self.arr.len(); i += 1) {
-                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
+                    let ae: Json = opaque::downcast<Json>(self.arr[i])!;
                     ae.encode(w);
                 }
                 w.end_array();
@@ -154,8 +167,8 @@ struct Json implement JsonSerialize {
             JTag::Obj -> {
                 w.begin_object();
                 for (let i = 0; i < self.keys.len(); i += 1) {
-                    w.key(self.keys[i]!);
-                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
+                    w.key(self.keys[i]);
+                    let ve: Json = opaque::downcast<Json>(self.vals[i])!;
                     ve.encode(w);
                 }
                 w.end_object();
@@ -163,13 +176,36 @@ struct Json implement JsonSerialize {
         }
     }
 }
+
+offer function main() {
+    let log = Logger::new("digest");
+    let w = JsonWriter::new();
+    let doc = Json {
+        tag: JTag::Num,
+        num: "-3e2",
+        str: "",
+        arr: [],
+        keys: [],
+        vals: [],
+    };
+    doc.encode(w);
+    let (text, err) = w.finish();
+    if (err == nil) {
+        log.info(text!);
+    }
+}
 ```
 
-The offer surface then hands the tree to the writer and flattens
-the `(str, err)` pair it answers. The decode half stays a private
-cursor parser (strings iterate as codepoints, so the source is split
-once into single-char strings and walked by index) — and every decode
-error is an honest string value, never a trap:
+```text
+-3e2
+```
+
+The `json_roundtrip` offer then mints `JsonWriter::new()`, calls
+`encode(w)` on the tree, and flattens `w.finish()`'s `(text, err)` pair
+into its answer. The decode half stays a private cursor parser (strings
+iterate as codepoints, so the source is split once into single-char
+strings and walked by index) — and every decode error is an honest
+string value, never a trap:
 
 ```text
 hex_dec("zz")   = "hex: invalid character at index 0"
@@ -209,9 +245,10 @@ carries no provider artifacts because it has no host rows.
 - `bytes` crosses the boundary directly; `opaque` is this example's
   chosen erasure for the JSON tree's child slots — checked at the
   downcast, not a recursion requirement.
-- The `json` package is usable from day one: spell its serialize
-  interface's member on your own type and its writer does the byte work
-  ([builtin and the packages](../reference/packages.md)).
+- The `json` package is usable from day one: drive its `JsonWriter`
+  from your own type's member, or use the reflection walker with
+  `OverriddenJsonCodec` for a custom shape ([builtin and the
+  packages](../reference/packages.md)).
 - Errors are values, and the host-as-oracle pattern is the strongest
   test shape in this chapter.
 

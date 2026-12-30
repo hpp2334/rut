@@ -2,6 +2,10 @@
 //! handles inline as little-endian u32 local handles (the provider result-block
 //! grammar). The host's normalized packets use the same field order but list
 //! opaque handles in `opaque_refs` and omit payload bytes for them.
+//!
+//! Supported row-wire shapes are scalars, `str`, `bytes`, `opaque`, `()`,
+//! `Option<T>` (from `?T` / `Option<T>` in the SDK grammar) and tuples of
+//! 1-8 elements; `Wire for Option<T>` maps to `Shape::opt`.
 
 use rut_abi::shape::{
     Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,

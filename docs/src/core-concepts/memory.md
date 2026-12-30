@@ -3,10 +3,15 @@
 rut's memory management is **reference counting with deterministic
 destructors and no collector**. An object is destroyed the moment its
 last strong reference goes away — at a knowable statement, not "at some
-future GC". The cost is honesty about cycles: a strong cycle never
-reaches zero, so it lives until the engine session is torn down. rut
-makes that a stated rule and ships `Weak<T>` as the first-struct answer,
-instead of hiding it behind a collector.
+future GC". An owned non-persistent reference temporary is released at
+the end of the evaluation region that consumed it (a statement,
+condition/header, scrutinee, block tail, or return expression; early
+branches drop active regions first), while persistent bindings,
+parameters, captures and async state slots live on their own terms. The
+cost is honesty about cycles: a strong cycle never reaches zero, so it
+lives until the engine session is torn down. rut makes that a stated
+rule and ships `Weak<T>` as the first-struct answer, instead of hiding
+it behind a collector.
 
 ## Everything is a cell
 
@@ -55,10 +60,17 @@ When a count reaches zero, destruction runs in a fixed order:
    is queued. The runtime drains the disposal queue at call and drive
    boundaries (`rut_runtime_drain`), LIFO, looping until it is empty; the
    dispose body runs with the pinned cell, then fields release in
-   declaration / sum / array / opaque / closure order.
-2. **Fields release**, recursively — a dying record's strings, arrays,
+   declaration / sum / array / opaque / closure order. The hook is
+   engine-only — source method calls to a `[disposal]` member are refused
+   at compile time naming the cell-death hook.
+2. **Fields release**, through an explicit iterative runtime worklist
+   (`RVec<i32, HeapAlloc>` over `state().alloc`), never recursive
+   `release` calls on the wasm stack — a dying record's strings, arrays,
    and boxes release their own references, so nothing is pinned until
-   session teardown just because its owner died.
+   session teardown just because its owner died, and a deep linked list
+   completes without a raw wasm `Invalid`/backtrace. Worklist allocation
+   failure is a direct terminal `OutOfMemory`; a genuine resource limit
+   is a clean terminal trap with source metadata.
 3. **Provider opaque handles are host-table handles.** A provider
    handle's translation/refcount table lives in `rut-host`
    (`OpaqueTable`); the last guest drop decrements the global refcount,
@@ -118,10 +130,14 @@ Two edge rules worth knowing:
 `Weak::new(v)` mints a `Weak<T>` over `v`'s cell that **never keeps
 anything alive**; `w.upgrade()` answers `?T` — the retained referent, or
 `nil` once it died. Construction is the struct-method form, with no type
-bound — `Weak<i32>` compiles and `Weak::new(3)` traps at runtime
-(*"weak needs a reference type"*) — and
-`Weak::new(nil)` traps. The name is **import-gated** — spell
-`import { Weak } from "builtin";`, or the bare `Weak` diagnoses
+bound — `Weak<i32>` compiles — and validates the descriptor before the
+handle: a non-reference descriptor (including a primitive or `function`
+value, even for value `0`) traps `Invalid` with
+``Weak::new needs a reference type — `i32` is not one`` (naming the
+type); a nil value traps `Weak::new: nil has no cell to watch`; a bogus
+positive handle traps `Weak::new: invalid value handle`. The name is
+**import-gated** — spell `import { Weak } from "builtin";`, or the bare
+`Weak` diagnoses
 `` `Weak` is not in scope — `import { Weak } from "builtin"` ``.
 
 ```rut
@@ -171,9 +187,15 @@ Guidance is lint-level, not runtime:
 
 ## The self-managed heap
 
-Every byte backing a rut value is allocated through the `rut-runtime`
-heap allocator inside the guest's shared linear memory. The discipline
-is the point, not the allocator:
+Every byte backing a rut value is allocated through the runtime's one
+explicit pinned heap inside the guest's shared linear memory. The
+runtime state owns a single pinned `Heap` and passes its `HeapAlloc`
+handle explicitly to every runtime container (vectors, strings, maps,
+queues, boxes, state tables) — there is no ambient/global allocator.
+The heap owns the region starting at `align_up(static_end, 16)`; its
+backend may grow the region only through engine-checked linear-memory
+growth, and every allocation checks the recorded byte limit before any
+write. The discipline is the point, not the allocator:
 
 - **Cell allocation** draws from the runtime heap and clears new state
   records; freed slots are reused.
@@ -184,10 +206,13 @@ is the point, not the allocator:
 - **Static data** lives between `STATIC_BASE` and `static_end` in the
   linear memory and is immutable/immortal as above.
 - **The heap limit** is a recorded byte cap (`rut_runtime_init`), not
-  the OS: allocations check it before any write, and exceeding it takes a
-  terminal `OutOfMemory` trap → ordered hard reset. `sizeof` is not a
-  C-ABI surface; the runtime's live/peak counters (`heap_used`/
-  `heap_peak`) report exact accounted bytes.
+  the OS: allocations check it before any write, and exceeding it (or
+  the engine's memory maximum) is a direct terminal `OutOfMemory` trap
+  → ordered hard reset. There is no `Option`/null result, partial
+  allocation, cleanup, or rollback path — any allocation failure is
+  terminal `OutOfMemory`. `sizeof` is not a C-ABI surface; the
+  runtime's live/peak counters (`heap_used`/`heap_peak`) report exact
+  accounted bytes.
 
 Why self-manage instead of using the host's allocator?
 

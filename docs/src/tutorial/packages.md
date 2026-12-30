@@ -5,7 +5,7 @@ engine surface — one package of `intrinsic` declarations that the
 compiler implements, auto-mounted into every package compile and
 reserved against user packages. Its *ambient* half is the name prelude
 — exactly the primitive items: the primitives and their members, in
-scope in every package compile, no `use` needed. Everything a program
+scope in every package compile, no `import` needed. Everything a program
 *calls* — `panic`, the `str`↔`bytes` codec functions, `StackTrace::capture`
 — plus every opt-in struct is builtin's exported surface,
 **import-gated**: it resolves only through `import { .. } from "builtin"`.
@@ -13,7 +13,7 @@ Everything else is one of the repo's **packages** — one directory in
 `pkgs/` whose `rut/` is the rut source (an ordinary package directory;
 a package with host rows declares its package-local provider artifacts
 in `host.providers`, with the provider source crate beside the package)
-— and a program that wants one says so: a `use` line in the
+— and a program that wants one says so: an `import` line in the
 source and the package's `deps` row in its `rut.jsonc` ([project
 structure](../reference/project-structure.md), [providers](../reference/providers.md)). Any of them can be replaced wholesale; the
 engine knows none of their names.
@@ -98,7 +98,10 @@ from_code=H
 `s.slice` deserves a second look: no octets move; the view records a
 window over the parent, prints, compares by content, iterates, and can
 re-slice. Codepoint access is spelled with integers — `str::from_code(n)`
-builds the 1-codepoint `str` for a `u32`. Tokenizing is ordinary rut:
+builds the 1-codepoint `str` for a Unicode scalar value `u32`
+(`0..=D7FF`, `E000..=10FFFF`); any other value faults `Invalid` with
+`str::from_code: not a Unicode scalar value: 0x{hex}` (lowercase hex),
+never a U+FFFD substitute. Tokenizing is ordinary rut:
 a `code_at` walk over a caller-owned `[u8]` struct table (exactly the
 shape the `json` package's reader runs). See
 [string slicing and views](../reference/string-views.md).
@@ -134,19 +137,25 @@ zeroed=4 from=3
 ```
 
 `decode_utf8` is the strict decode: success `(str, nil)`, failure
-`(nil, "invalid UTF-8 at octet {i}")` — exactly one leg is non-nil.
-`decode_utf8_lossy` substitutes U+FFFD for invalid bytes. Bindings
+`(nil, "invalid UTF-8 at octet {i}")` where `i` is the 0-based first
+offending octet — exactly one leg is non-nil. `decode_utf8_lossy`
+substitutes U+FFFD for invalid bytes and is the only U+FFFD substitution
+lane. `bytes::zeroed(n)` requires a non-negative length: a negative `n`
+faults `Invalid` with `bytes.zeroed: negative length ({n})`. Bindings
 share the buffer like every cell — `bytes` is immutable and has no
 copy member (`bytes::concat(a, b)` is the one materializer).
 
 ### Erasure and cleanup
 
-`opaque(v)` seals any value for recovery with
-`opaque::downcast<T>(o) -> ?T` — see [errors and
-optionality](errors.md). Marking a `[disposal]` member on a type gives it
-cleanup code that runs when its cell's refcount reaches zero, and
-`Weak::new(v)` holds a non-keeping reference (`upgrade() -> ?T`, `nil`
-once the referent died) — the memory stories live in
+`opaque(v)` seals any value (interface objects included) for recovery
+with `opaque::downcast<T>(o) -> ?T` / `unopaque<T>(o) -> T` under its
+exact static spelling — see [errors and optionality](errors.md). Marking
+a `[disposal]` member on a type gives it a cleanup hook that is
+engine-only: it runs when its cell's refcount reaches zero (drained at a
+call/drive boundary), and source method calls to it are refused at
+compile time naming the cell-death hook. `Weak::new(v)` holds a
+non-keeping reference (`upgrade() -> ?T`, `nil` once the referent died) —
+the memory stories live in
 [the Rc heap and destructors](../reference/rc-heap.md) and
 [weak references](../reference/weak-refs.md).
 
@@ -192,7 +201,7 @@ reference](../reference/packages.md#string-accumulation)).
 `NAN` is builtin's one root constant, deliberately name-explicit:
 `import { NAN } from "builtin";`. The rest of the float family lives one namespace
 down, in builtin's `math` — `import { math } from "builtin"` and qualified
-`builtin::math::PI`.
+`math::PI`.
 
 ## `[T]` — the builtin sequence
 
@@ -223,11 +232,13 @@ x=10 last=42 len-after-pop=0 filled=1024 total=6
 
 `[T]` is the one sequence: `push` appends, `pop` removes and returns the
 last element (trapping on empty), `len()` is the live count, and a
-`for..of` loop snapshots the length at entry. A `[u8]` is the mutable
-byte builder; `bytes::from(a)` shares its live window as the immutable
-`bytes` (the array's first write copies). A `slice(from, to)` is
-compiler-lowered — an O(1) `[T]` share of the receiver's block, with a
-copy paid on first write.
+`for..of` loop snapshots the length at entry. A repeat `[v; n]` requires
+a non-negative count: a negative count faults `Invalid` with
+`array repeat: negative count ({n})`; `0` is a legal empty array. A `[u8]`
+is the mutable byte builder; `bytes::from(a)` shares its live window as
+the immutable `bytes` (the array's first write copies). A `slice(from,
+to)` is compiler-lowered — an O(1) `[T]` share of the receiver's block,
+with a copy paid on first write.
 
 ## Keyed collections — `map<K, V>`
 
@@ -249,37 +260,43 @@ offer function main() {
     let seen: map<str, nil> = map<str, nil>{ "x": nil };  // a set is the unit map
     let first = seen.put("y", nil);            // true — newly added
     let again = seen.put("x", nil);            // false — already there
+    let unit_hit = seen["x"];                  // nil on a hit too (unit map)
+    let present = seen.has("x");               // true — has discriminates
     log.info(f"fresh={fresh} n={n} has={there} removed={gone} len={size}");
     log.info(f"first={first} again={again} setlen={seen.len()}");
+    log.info(f"unit_hit_nil={unit_hit == nil} present={present}");
 }
 ```
 
 ```text
 fresh=true n=2 has=true removed=false len=1
 first=true again=false setlen=2
+unit_hit_nil=true present=true
 ```
 
 Keys come from a fixed set — integers, `bool`, `str`, `bytes` (no
 floats: they have no stable equality contract); a user-defined key
 escapes by encoding canonically to `bytes`. A read answers `?V` and a
-hit returns the stored cell, not a copy. Iteration yields the entry
-pair in birth order: `for (const (k, v) of counts)`. A set is the unit
-map `map<K, nil>` — keys only, membership via `has`/index writes; there
-is no set type and no set-literal shorthand. Construction spells
-`map<K, V>{}` or `map<K, V>::new()`; `with_capacity(n)` stays named.
+hit returns the stored cell, not a copy; duplicate literal or runtime
+keys behave as successive puts, so the last value wins. Iteration is
+unordered (a hash-table snapshot at loop start) and yields each entry
+pair once: `for (const (k, v) of counts)`. A set is the unit map
+`map<K, nil>` — keys only, a lookup answers `nil` on both a hit and a
+miss (`has` discriminates, `!` traps `NilDeref`); there is no set type
+and no set-literal shorthand. Construction spells `map<K, V>{}` or
+`map<K, V>::new()`; `with_capacity(n)` reserves up front and a negative
+capacity is an `Invalid` fault.
 
 ## `flow` — the push pipeline
 
 `Flow<E>` chains the push contract: a drive is an `iterate`-shaped
 member (`public function iterate(self, emit: function(E) -> bool)` — `emit`
 returning `false` stops), and a Flow wraps one drive in adapter
-stages: a closure per stage, never per element. Entry is
-`into_flow()` — a
-member your value carries directly (`Flow` itself) or gets through a
-declared adapter row (`ArrFlow`/`StrFlow`/`BytesFlow` — flow mints them
-itself; external code enters through `into_flow()` or the `Flow::new`
-push function)
-— and everything after is chaining:
+stages: a closure per stage, never per element. Entry is `Flow::new`
+(wrap a push function) or a user type's own
+`into_flow(self) -> Flow<E>` member; the only sink adapter is
+`ArrFlow<T>::from_flow(pipe).collected()`, which materializes the
+`[T]` — and everything after is chaining:
 
 ```rut
 import { Flow, IntoFlow, FromFlow, ArrFlow } from "flow";
@@ -318,16 +335,17 @@ total=24 n=4 first=2 last=5
 
 Three laws to know:
 
-- **The entries and sinks are interfaces, implemented by declaration** —
+- **The entries and sink are interfaces, implemented by declaration** —
   `IntoFlow<E>` is `function into_flow(self) -> Flow<E>`: `Flow` itself
-  carries the identity member (a chain re-enters as a source), and the
-  built-in sequences — which can never carry an `implement` clause — enter
-  through the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`),
-  each naming `IntoFlow` on its head. The sink (`FromFlow<E>`, the
-  no-self member `function from_flow(it: Flow<E>) -> Self`) is carried by
+  carries the identity member (a chain re-enters as a source), and a
+  user type enters by carrying `into_flow` in its own body (naming
+  `IntoFlow<E>` on its head when generic bound code accepts it). The
+  `Flow::new` push function is the raw entry; arrays, `str`, `bytes`,
+  and maps have no entry adapter. The sink (`FromFlow<E>`, the no-self
+  member `function from_flow(it: Flow<E>) -> Self`) is carried by
   `ArrFlow<T>` (`collected()` unwraps the `[T]`; a set is
-  `map<T, nil>`, so there is no set wrapper). Wrappers are explicit
-  manufacture at the call site, never auto-inserted.
+  `map<T, nil>`, so there is no set or map sink). The sink adapter is
+  spelled at the call site, never auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
   the type argument (`.map<i32>(..)`), or pass a function path — a lambda
   that spells nothing diagnoses with the fix.
@@ -394,7 +412,7 @@ sqrt=1.4142135623730951 sqrt_f=1.4142135 pi=3.141592653589793
 abs=2 min=3 max=7 signum=-1
 ```
 
-There is no package and no `use` here either: float math is the float
+There is no package and no `import` here either: float math is the float
 primitives' own ambient member surface — `x.sqrt()` reads like
 `s.len()`, the width is the receiver's (`2.0f64.sqrt()` is the f64
 row, `2.0.sqrt()` the f32 row — unsuffixed literals default f32), and
@@ -470,10 +488,14 @@ started with 3 items
 `Logger` is a plain rut struct over a host-provided handle; the
 `ink` package's declared provider artifacts implement the logger rows
 (a portable WASI 0.3 component using `wasi:cli` stdout in the `rut` CLI /
-native host, `web-wasm` console in the browser). The same pattern —
-declare host rows in a package's source, declare its provider artifacts,
-wrap the `opaque` handle in a rut struct — is how *any* embedder package
-reaches rut code; see [providers](../reference/providers.md) and
+native host, `web-wasm` console in the browser). `Logger` sends the
+`LogLevel` numeric layout — `debug` 1, `info`/`log` 2, `warn` 3,
+`error` 4 (levels `0` trace through `5` silent) — and the bundled
+provider logs every line with no threshold or logger state. The same
+pattern — declare host rows in a package's source, declare its provider
+artifacts, wrap the `opaque` handle in a rut struct — is how *any*
+embedder package reaches rut code; see
+[providers](../reference/providers.md) and
 [embedding and native modules](../reference/embedding.md).
 
 ## `http`

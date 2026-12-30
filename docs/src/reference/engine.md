@@ -87,8 +87,8 @@ The static pool holds only **immutable language data and metadata**:
 - `str` literal cells and their UTF-8 buffers;
 - descriptors (type layout, ref-field masks, disposal/release table
   indices, weak flags), vtables / member-slot tables, trace metadata
-  (function names/spans and call-site tables), release/disposal indices,
-  const string pool entries.
+  (function names, module paths, spans and call-site tables),
+  release/disposal indices, const string pool entries.
 
 Static addresses carry the rc sentinel: clone/drop are no-ops, a `Weak`
 watching static yields `nil`, and static data is never written or freed.
@@ -141,6 +141,7 @@ The runtime exports:
   tuple/array/str/bytes/map operations, string/bytes helpers, format —
   the `rut-abi::runtime::values` table;
 - trace/opaque wrappers: `rut_runtime_trace_push/trace_site/trace_pop`,
+  `rut_runtime_site_set(span_start, span_end, trace_meta)`,
   `rut_runtime_opaque_retain/opaque_drop`;
 - faults: `fault_pending`, `fault_take`, `fault_raise`, `trap_len`,
   `trap_read`, `trap_free`, `terminal_trap(handle)`,
@@ -195,7 +196,15 @@ handle and call `terminal_trap(handle)` (the full trap is preserved).
 Division/remainder by zero, signed overflow, bad shift, float-to-int
 truncation, index bounds, option unwrap/nil deref, invalid cast/unbox,
 panics/asserts, and missing map keys all produce explicit fault handles
-with kind/message/span/trace — never reliance on raw wasm traps.
+with a primary site `(module, span, line, col)` and call frames — never
+reliance on raw wasm traps. Every guest body (including async poll and
+release frames) pushes a trace frame carrying its module path; the
+compiler installs the site with `rut_runtime_site_set(span_start,
+span_end, trace_meta)` at expression guard sites (deduped while
+unchanged), and runtime helper faults read the state's one trap-site
+register `(module_path, span_start, span_end, line, col)`. Bounds faults
+carry the failing index/range and length; length faults carry the
+operation and the negative value.
 
 A **terminal trap** (`OutOfFuel`, `OutOfMemory`, shadow overflow,
 malformed provider protocol, host wasm trap) encodes a bounded
@@ -204,21 +213,29 @@ in the fixed slot; the engine reads `terminal_trap_take()` +
 `terminal_trap_len()` **before** reset directly via `GuestMemory` (no
 guest allocation, no checkpoint, no heap access — so OutOfFuel/OutOfMemory
 cannot re-trap during readback), then performs the ordered hard reset.
-Guest `[disposal]` does not run on reset; provider finalizers/reset
-still run in teardown.
+The packet carries the last known site/frames. Guest `[disposal]` does
+not run on reset; provider finalizers/reset still run in teardown.
 
-`TrapPacket` layout (little-endian):
+`TrapPacket` v2 layout (little-endian):
 
 ```text
 { kind: u32, flags: u32 (bit0 = TRUNCATED),
-  span_start: u32, span_end: u32,
-  message_len: u32, trace_count: u32 }        // 24-byte fixed header
-message_utf8: [u8; message_len]               // <= 16 KiB, UTF-8-boundary
-frames: [(line: u32, col: u32); trace_count]  // <= 64, keep first
+  site_present: u32, site_module: u32,
+  site_span_start: u32, site_span_end: u32,
+  site_line: u32, site_col: u32,
+  message_len: u32, module_count: u32,
+  module_bytes_len: u32, frame_count: u32 }    // 48-byte fixed header
+module_table: [(off: u32, len: u32); module_count]
+module_bytes: [u8; module_bytes_len]           // UTF-8 paths, <= 512 B each
+message_utf8: [u8; message_len]                // <= 16 KiB, UTF-8-boundary
+frames: [(module_idx: u32, line: u32, col: u32); frame_count] // <= 64, keep first
 ```
 
-Maximum encoded size is 24 + 16384 + 512 = 16920 bytes (< 64 KiB). No
-source text or name pool rides in the packet.
+Maximum encoded size is 48 + 65*8 + 65*512 + 16384 + 64*12 = 51 000
+bytes (< 64 KiB). Truncation (message or path on a UTF-8 boundary, more
+than 64 frames, or the 64 KiB total cap) sets `TRUNCATED` and drops
+trailing frames. No source text or function-name pool rides in the
+packet; only module paths, the message, and frame positions.
 
 ## Queued disposal
 
@@ -231,11 +248,19 @@ Refcount-to-zero destroys a cell through the **queued disposal law**:
    is called at call/drive boundaries (after each offer/poll turn, before
    returning);
 4. a dispose body runs with the pinned cell; after the body, fields
-   release in declaration/sum/array/opaque/closure order;
+   release in declaration/sum/array/opaque/closure order through an
+   explicit iterative runtime worklist (`RVec<i32, HeapAlloc>` over
+   `state().alloc`), never recursive `release` calls on the wasm stack;
+   worklist allocation failure is terminal `OutOfMemory`, and a deep
+   linked list completes without a raw wasm trap;
 5. cancellation drops locals at suspension points through the same
    queue/drain; static/immortal cells skip disposal;
 6. a catchable fault inside a dispose body escalates to a terminal reset
    preserving the full trap handle.
+
+A `[disposal]` hook is engine-only: every source method call to it is
+refused at compile time naming the cell-death hook, and `DisposalContext`
+is engine-minted.
 
 The host's opaque last-drop release queue is flushed at the same
 boundaries, so provider drops are deterministic without running inline
@@ -288,6 +313,6 @@ toolchain and the fixed flags in `scripts/wasm-flags.env`:
 
 `--check` reproduces and validates imports/exports/globals/limits/
 features/thunks byte-for-byte. `rut-wasmcheck` is the one validator used
-by the runtime lane, compiler, provider build, and engines — core module
+by the runtime lane, compiler, pack/load, and engines — core module
 validation for runtime/guest/`web-wasm` and component validation for
 WASI 0.3 providers.

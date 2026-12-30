@@ -1,14 +1,20 @@
 //! The ONE `rut.lock` reader: one parse into `url → Pin { pkg, sha256,
 //! version }`.
 //!
-//! A missing lock is `Ok(empty)` — a project with no url deps needs no
-//! lock. A malformed lock or an older format version is the
-//! path-targeted refusal. Callers keep their own policy over the answer:
-//! `UrlDepClosure` captures the error, install propagates it, and nothing
-//! else parses `rut.lock` for pins.
+//! A missing lock (`ErrorKind::NotFound`, with no dangling entry at the
+//! path) is `Ok(None)`/`Ok(empty)` — a project with no url deps needs no
+//! lock. Every other read failure (permission, a directory, a dangling
+//! symlink, non-UTF-8) is a loud `cannot read <lock-path>: <io>`; a
+//! malformed lock or an older format version is the path-targeted
+//! refusal through `parse_lock_named`. Callers keep their own policy
+//! over the answer: `UrlDepClosure` captures the error, install
+//! propagates it, and nothing else parses `rut.lock` for pins.
 
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::Path;
+
+use rut_driver::LockFile;
 
 /// One lock row's pin: the store address's two halves (the `pkg` column
 /// and the sha256 the bytes must hash to), plus the exact registry
@@ -20,18 +26,42 @@ pub(crate) struct Pin {
     pub(crate) version: Option<String>,
 }
 
-/// Read a project's `rut.lock` — missing ⇒ empty, malformed ⇒ the
-/// lock path's own refusal. Rows map `url → Pin`.
-pub(crate) fn read(dir: &Path) -> Result<BTreeMap<String, Pin>, String> {
+/// The lock file as read: its parsed rows plus the exact bytes on disk
+/// (the unchanged check compares rendered bytes against these).
+pub(crate) struct LoadedLock {
+    pub(crate) lock: LockFile,
+    pub(crate) bytes: Vec<u8>,
+}
+
+/// Read a project's `rut.lock` once: `Ok(None)` only when the path is
+/// genuinely absent; every present-but-unreadable/dir/dangling/non-UTF-8
+/// case and every parse refusal is `Err` with the lock path.
+pub(crate) fn read_file(dir: &Path) -> Result<Option<LoadedLock>, String> {
     let lock_path = dir.join("rut.lock");
-    let text = match std::fs::read_to_string(&lock_path) {
-        Ok(t) => t,
-        Err(_) => return Ok(BTreeMap::new()),
+    let shown = lock_path.display().to_string();
+    let bytes = match std::fs::read(&lock_path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            // `read` follows symlinks: a dangling lock symlink answers
+            // NotFound even though the path is present. Only a path with
+            // no entry at all is absent.
+            return match std::fs::symlink_metadata(&lock_path) {
+                Ok(_) => Err(format!("cannot read {shown}: {e}")),
+                Err(me) if me.kind() == ErrorKind::NotFound => Ok(None),
+                Err(me) => Err(format!("cannot read {shown}: {me}")),
+            };
+        }
+        Err(e) => return Err(format!("cannot read {shown}: {e}")),
     };
-    let lock =
-        rut_driver::parse_lock(&text).map_err(|e| format!("{}: {e}", lock_path.display()))?;
-    Ok(lock
-        .deps()
+    let text = String::from_utf8(bytes.clone())
+        .map_err(|_| format!("cannot read {shown}: stream did not contain valid UTF-8"))?;
+    let lock = rut_driver::parse_lock_named(&shown, &text).map_err(|e| e.to_string())?;
+    Ok(Some(LoadedLock { lock, bytes }))
+}
+
+/// The `url → Pin` map of a parsed lock.
+pub(crate) fn map_of(lock: &LockFile) -> BTreeMap<String, Pin> {
+    lock.deps()
         .iter()
         .map(|r| {
             (
@@ -43,7 +73,16 @@ pub(crate) fn read(dir: &Path) -> Result<BTreeMap<String, Pin>, String> {
                 },
             )
         })
-        .collect())
+        .collect()
+}
+
+/// Read a project's `rut.lock` — missing ⇒ empty, malformed/loud read
+/// failure ⇒ the lock path's own refusal. Rows map `url → Pin`.
+pub(crate) fn read(dir: &Path) -> Result<BTreeMap<String, Pin>, String> {
+    Ok(match read_file(dir)? {
+        Some(loaded) => map_of(&loaded.lock),
+        None => BTreeMap::new(),
+    })
 }
 
 /// The highest satisfying locked registry row for a manifest registry
@@ -59,6 +98,27 @@ pub(crate) fn find_registry(
     law.iter()
         .filter(|(url, pin)| {
             pin.pkg == spec
+                && pin.version.as_deref().is_some_and(|version| {
+                    rut_driver::bundle::version_satisfies(request, version)
+                        && rut_driver::bundle::url_origin(url) == Some(registry)
+                })
+        })
+        .max_by_key(|(_, pin)| pin.version.as_deref().map(version_key).unwrap_or((0, 0, 0)))
+        .map(|(url, pin)| (url.clone(), pin.clone()))
+}
+
+/// A locked registry row matching the requested origin/version but
+/// naming a DIFFERENT package key: the identity mismatch the locked
+/// lane reports naming both names instead of a bare missing pin.
+pub(crate) fn find_registry_pkg_mismatch(
+    law: &BTreeMap<String, Pin>,
+    spec: &str,
+    registry: &str,
+    request: &str,
+) -> Option<(String, Pin)> {
+    law.iter()
+        .filter(|(url, pin)| {
+            pin.pkg != spec
                 && pin.version.as_deref().is_some_and(|version| {
                     rut_driver::bundle::version_satisfies(request, version)
                         && rut_driver::bundle::url_origin(url) == Some(registry)

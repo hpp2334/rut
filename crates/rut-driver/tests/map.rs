@@ -255,18 +255,24 @@ fn a_map_literal_rejects_the_shorthand_entry() {
 // ---- construction ----
 
 #[test]
-fn a_duplicate_key_keeps_its_first_birth_position() {
+fn a_duplicate_key_keeps_the_last_value() {
     let n = run_i32(
         "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
-         \x20   let order = \"\";\n\
          \x20   let av = 0;\n\
+         \x20   let bv = 0;\n\
+         \x20   let seen = 0;\n\
          \x20   for (const (k, v) of m) {\n\
-         \x20       order = f\"{order}{k}\";\n\
+         \x20       seen += 1;\n\
          \x20       if (k == \"a\") { av = v; }\n\
+         \x20       if (k == \"b\") { bv = v; }\n\
          \x20   }\n\
-         \x20   if (av != 3) { return -1; }\n\
-         \x20   if (order != \"ab\") { return -2; }\n\
+         \x20   if (seen != 2) { return -1; }\n\
+         \x20   if (av != 3) { return -2; }\n\
+         \x20   if (bv != 2) { return -3; }\n\
+         \x20   if (m.len() != 2) { return -4; }\n\
+         \x20   if (m[\"a\"]! != 3) { return -5; }\n\
+         \x20   if (m[\"b\"]! != 2) { return -6; }\n\
          \x20   return m.len();\n\
          }\n",
     );
@@ -533,10 +539,32 @@ fn the_unit_map_stores_keys_only() {
          \x20   if (!seen.has(\"c\")) { return -2; }\n\
          \x20   if (seen.has(\"z\")) { return -3; }\n\
          \x20   if (!seen.put(\"d\", nil)) { return -4; }\n\
+         \x20   if (seen[\"a\"] != nil) { return -5; }\n\
+         \x20   if (seen.get(\"a\") != nil) { return -6; }\n\
+         \x20   if (seen[\"z\"] != nil) { return -7; }\n\
+         \x20   if (seen.get(\"z\") != nil) { return -8; }\n\
+         \x20   let count = 0;\n\
+         \x20   for (const (k, v) of seen) {\n\
+         \x20       count += 1;\n\
+         \x20       if (v != nil) { return -9; }\n\
+         \x20   }\n\
+         \x20   if (count != 4) { return -10; }\n\
          \x20   return seen.len();\n\
          }\n",
     );
     assert_eq!(n, 4);
+}
+
+#[test]
+fn a_unit_map_deref_of_a_hit_traps_nil_deref() {
+    let t = run_trap(
+        "offer function main() -> i32 {\n\
+         \x20   let seen = map<str, nil>{ \"a\": nil };\n\
+         \x20   let _ = seen[\"a\"]!;\n\
+         \x20   return 0;\n\
+         }\n",
+    );
+    assert_eq!(t.kind, rut_vm::TrapKind::NilDeref, "{}", t.msg);
 }
 
 // ---- keys and values ----
@@ -654,21 +682,134 @@ fn primitive_values_round_trip_through_the_raw_store() {
 // ---- iteration ----
 
 #[test]
-fn iteration_yields_the_pair_in_birth_order() {
+fn iteration_visits_every_pair_once_without_order() {
     let n = run_i32(
         "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"b\": 1, \"a\": 2, \"c\": 3 };\n\
-         \x20   let order = \"\";\n\
+         \x20   let na = 0;\n\
+         \x20   let nb = 0;\n\
+         \x20   let nc = 0;\n\
+         \x20   let count = 0;\n\
          \x20   let total = 0;\n\
          \x20   for (const (k, v) of m) {\n\
-         \x20       order = f\"{order}{k}\";\n\
+         \x20       count += 1;\n\
          \x20       total += v;\n\
+         \x20       if (k == \"a\") { na += 1; }\n\
+         \x20       if (k == \"b\") { nb += 1; }\n\
+         \x20       if (k == \"c\") { nc += 1; }\n\
          \x20   }\n\
-         \x20   if (order != \"bac\") { return -1; }\n\
+         \x20   if (count != 3) { return -1; }\n\
+         \x20   if (total != 6) { return -2; }\n\
+         \x20   if (na != 1 || nb != 1 || nc != 1) { return -3; }\n\
          \x20   return total;\n\
          }\n",
     );
     assert_eq!(n, 6);
+}
+
+#[test]
+fn with_capacity_reserves_and_rejects_negative() {
+    let n = run_i32(
+        "offer function main() -> i32 {\n\
+         \x20   let a = map<str, i32>::with_capacity(4);\n\
+         \x20   a[\"x\"] = 1;\n\
+         \x20   a[\"y\"] = 2;\n\
+         \x20   let b = map<str, i32>::with_capacity(0);\n\
+         \x20   if (b.len() != 0) { return -1; }\n\
+         \x20   if (b.has(\"x\")) { return -2; }\n\
+         \x20   if (a.len() != 2) { return -3; }\n\
+         \x20   return a[\"x\"]! + a[\"y\"]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 3);
+
+    let t = run_trap(
+        "offer function main() -> i32 {\n\
+         \x20   let n = 0 - 1;\n\
+         \x20   let m = map<str, i32>::with_capacity(n);\n\
+         \x20   return m.len();\n\
+         }\n",
+    );
+    assert_eq!(t.kind, rut_vm::TrapKind::Invalid, "{}", t.msg);
+}
+
+#[test]
+fn map_iteration_does_not_steal_values() {
+    let n = run_i32(
+        "struct Box { n: i32; }\n\
+         offer function main() -> i32 {\n\
+         \x20   let sm = map<str, str>{};\n\
+         \x20   let i = 0;\n\
+         \x20   while (i < 4) {\n\
+         \x20       let k = f\"k{i}\";\n\
+         \x20       sm[k] = f\"value-{i}\";\n\
+         \x20       i += 1;\n\
+         \x20   }\n\
+         \x20   let str_total = 0;\n\
+         \x20   for (const (k, v) of sm) {\n\
+         \x20       str_total += k.len() + v.len();\n\
+         \x20   }\n\
+         \x20   if (str_total != 36) { return -1; }\n\
+         \x20   let junk: [str] = [];\n\
+         \x20   let j = 0;\n\
+         \x20   while (j < 64) {\n\
+         \x20       junk.push(f\"junk-{j}\");\n\
+         \x20       j += 1;\n\
+         \x20   }\n\
+         \x20   if (sm[\"k0\"]! != \"value-0\") { return -2; }\n\
+         \x20   if (sm[\"k1\"]! != \"value-1\") { return -3; }\n\
+         \x20   if (sm[\"k2\"]! != \"value-2\") { return -4; }\n\
+         \x20   if (sm[\"k3\"]! != \"value-3\") { return -5; }\n\
+         \x20   let bm = map<str, Box>{ \"a\": Box { n: 11 }, \"b\": Box { n: 22 } };\n\
+         \x20   let box_total = 0;\n\
+         \x20   for (const (k, v) of bm) { box_total += v.n; }\n\
+         \x20   if (box_total != 33) { return -6; }\n\
+         \x20   let bjunk = 0;\n\
+         \x20   while (bjunk < 32) {\n\
+         \x20       let _ = Box { n: bjunk };\n\
+         \x20       bjunk += 1;\n\
+         \x20   }\n\
+         \x20   if (bm[\"a\"]!.n != 11) { return -7; }\n\
+         \x20   if (bm[\"b\"]!.n != 22) { return -8; }\n\
+         \x20   let am = map<str, [i32]>{ \"x\": [1, 2, 3], \"y\": [4, 5] };\n\
+         \x20   let elem_total = 0;\n\
+         \x20   for (const (k, v) of am) { elem_total += v.len(); }\n\
+         \x20   if (elem_total != 5) { return -9; }\n\
+         \x20   if (am[\"x\"]!.len() != 3) { return -10; }\n\
+         \x20   if (am[\"y\"]!.len() != 2) { return -11; }\n\
+         \x20   if (am[\"x\"]![1] != 2) { return -12; }\n\
+         \x20   if (am[\"y\"]![1] != 5) { return -13; }\n\
+         \x20   return str_total;\n\
+         }\n",
+    );
+    assert_eq!(n, 36);
+}
+
+#[test]
+fn ten_thousand_inserts_and_lookups_stay_within_budget() {
+    let n = run_i32(
+        "offer function main() -> i32 {\n\
+         \x20   let m: map<i32, i32> = map<i32, i32>::new();\n\
+         \x20   let i = 0;\n\
+         \x20   while (i < 10000) {\n\
+         \x20       m[i] = i;\n\
+         \x20       i += 1;\n\
+         \x20   }\n\
+         \x20   if (m.len() != 10000) { return -1; }\n\
+         \x20   let sum = 0;\n\
+         \x20   let j = 0;\n\
+         \x20   while (j < 10000) {\n\
+         \x20       sum += m[j]!;\n\
+         \x20       j += 1;\n\
+         \x20   }\n\
+         \x20   if (sum != 49995000) { return -2; }\n\
+         \x20   let count = 0;\n\
+         \x20   for (const (k, v) of m) { count += 1; }\n\
+         \x20   if (count != 10000) { return -3; }\n\
+         \x20   return 7;\n\
+         }\n",
+    );
+    assert_eq!(n, 7);
 }
 
 #[test]

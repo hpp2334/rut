@@ -372,6 +372,73 @@ pub fn host_demands(bundle: &rut_driver::Bundle) -> Vec<rut_driver::HostDemandRo
 use rut_host::{HostArgs, HostEngine, HostRet, ProviderPolicy};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
+
+static TEST_MODULE_CACHE: OnceLock<Arc<dyn rut_wasmtime::ModuleCache>> = OnceLock::new();
+
+/// Test-harness-only compiled-module cache shared by the driver's test
+/// binaries through the workspace-local `.rut-wt-cache` default
+/// (`RUT_TEST_CACHE_DIR` overrides it). This is test state, never a
+/// production hook; a test needing isolation builds its own
+/// `rut_testkit::DiskModuleCache::with_root`.
+pub fn test_module_cache() -> Arc<dyn rut_wasmtime::ModuleCache> {
+    TEST_MODULE_CACHE
+        .get_or_init(|| Arc::new(rut_testkit::DiskModuleCache::new().expect("disk cache")))
+        .clone()
+}
+
+/// Build a VM over an empty-depot repo fixture with the injected module
+/// cache. Compilation failures become rendered-diagnostic traps.
+pub fn fixture_vm(
+    dir: &Path,
+    limits: Limits,
+    cache: &Arc<dyn rut_wasmtime::ModuleCache>,
+) -> Result<TestVm, TestTrap> {
+    let loaded = load(dir, &empty()).map_err(|e| TestTrap {
+        kind: rut_host::TrapKind::Invalid,
+        msg: e.msg,
+        site: None,
+        frames: Vec::new(),
+        truncated: false,
+    })?;
+    let program = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(
+            rut_driver::Bundle::builder()
+                .root(loaded.root_spec().expect("a parsed archive names its root")),
+            |b, p| b.pkg(p),
+        )
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .map_err(|e| TestTrap {
+            kind: rut_host::TrapKind::Invalid,
+            msg: e.msg,
+            site: None,
+            frames: Vec::new(),
+            truncated: false,
+        })?;
+    let output = GraphOutput::from_compiled(compiled.clone());
+    if !output.diags.is_empty() {
+        return Err(TestTrap {
+            kind: rut_host::TrapKind::Invalid,
+            msg: compiled.render_diags(),
+            site: None,
+            frames: Vec::new(),
+            truncated: false,
+        });
+    }
+    let program = output.program.expect("linked program");
+    TestVm::builder()
+        .program(program)
+        .limits(limits)
+        .cache(cache.clone())
+        .build()
+}
 
 /// Test-facing limits shape used by the migrated behavior tests.
 #[derive(Clone, Debug, Default)]
@@ -395,6 +462,9 @@ impl Limits {
 pub struct TestTrap {
     pub kind: rut_host::TrapKind,
     pub msg: String,
+    pub site: Option<rut_host::TrapSite>,
+    pub frames: Vec<rut_host::TrapFrame>,
+    pub truncated: bool,
 }
 
 impl TestTrap {
@@ -413,6 +483,9 @@ fn map_trap(t: rut_host::Trap) -> TestTrap {
     TestTrap {
         kind: t.kind,
         msg: t.message,
+        site: t.site,
+        frames: t.frames,
+        truncated: t.truncated,
     }
 }
 
@@ -519,6 +592,7 @@ pub struct VmBuilder {
     limits: Limits,
     policy: Option<ProviderPolicy>,
     sink: Option<Rc<RefCell<Vec<String>>>>,
+    cache: Option<Arc<dyn rut_wasmtime::ModuleCache>>,
     init_err: Option<TestTrap>,
 }
 
@@ -535,6 +609,7 @@ impl TestVm {
             limits: Limits::default(),
             policy: None,
             sink: None,
+            cache: None,
             init_err: None,
         }
     }
@@ -546,8 +621,16 @@ impl TestVm {
             limits: Limits::default(),
             policy: None,
             sink: None,
+            cache: None,
             init_err: None,
         })
+    }
+
+    pub fn reset(&mut self) -> Result<(), TestTrap> {
+        let result = HostEngine::reset(&mut self.engine).map_err(map_trap);
+        let _ = self.engine.take_output_lines();
+        self.lines.borrow_mut().clear();
+        result
     }
 
     fn drain_lines(&mut self) {
@@ -601,6 +684,9 @@ impl TestVm {
             rut_host::DriveOutcome::Unwakeable => Err(TestTrap {
                 kind: rut_host::TrapKind::UnwakeablePending,
                 msg: "unwakeable pending".into(),
+                site: None,
+                frames: Vec::new(),
+                truncated: false,
             }),
         }
     }
@@ -661,6 +747,11 @@ impl VmBuilder {
         self
     }
 
+    pub fn cache(mut self, cache: Arc<dyn rut_wasmtime::ModuleCache>) -> VmBuilder {
+        self.cache = Some(cache);
+        self
+    }
+
     pub fn build(mut self) -> Result<TestVm, TestTrap> {
         if let Some(e) = self.init_err.take() {
             return Err(e);
@@ -673,21 +764,32 @@ impl VmBuilder {
             return Err(TestTrap {
                 kind: rut_host::TrapKind::Invalid,
                 msg: "no program".into(),
+                site: None,
+                frames: Vec::new(),
+                truncated: false,
             });
         };
         if !compiled.diags().is_empty() {
             return Err(TestTrap {
                 kind: rut_host::TrapKind::Invalid,
                 msg: compiled.render_diags(),
+                site: None,
+                frames: Vec::new(),
+                truncated: false,
             });
         }
         let input = compiled.into_engine_input().map_err(|e| TestTrap {
             kind: rut_host::TrapKind::Invalid,
             msg: e.msg,
+            site: None,
+            frames: Vec::new(),
+            truncated: false,
         })?;
+        let cache = self.cache.unwrap_or_else(test_module_cache);
         let mut engine = rut_wasmtime::Engine::builder(input)
             .provider_policy(self.policy.unwrap_or_default())
             .limits(self.limits.to_new())
+            .module_cache(cache)
             .build()
             .map_err(map_trap)?;
         engine.clock_mode(rut_host::ClockMode::Virtual);

@@ -50,7 +50,10 @@ mod lock;
 /// mirror directory. The compiler mounts it, `rut install` mirrors it,
 /// the editor mounts the same bytes.
 pub use builtin::{BUILTIN_FILES, BUILTIN_MIRROR, BUILTIN_PKG};
-pub use bundle::{parse_manifest, Builtin, HostProviders, Manifest, ProviderDecl, ProviderKind};
+pub use bundle::{
+    check_pkg_name, parse_manifest, parse_manifest_named, Builtin, HostProviders, Manifest,
+    ProviderDecl, ProviderKind,
+};
 /// The dep depot contract — where deps are put and read back with
 /// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
 /// one home, keys private), [`EntryMeta`] (the vouching record), and
@@ -59,7 +62,7 @@ pub use depot::{DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
-pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};
+pub use lock::{parse_lock, parse_lock_named, render_lock, LockError, LockFile, LockRow};
 /// The pack lane's error currency — everything else in `pack` is the
 /// packer's sealed assembly ([`Packer`] is the door).
 pub use pack::PackError;

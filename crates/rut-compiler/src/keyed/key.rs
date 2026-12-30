@@ -264,7 +264,8 @@ impl BodyKey {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ConstValue {
     Int(i64),
-    /// f64 bits
+    /// float bits in the constant's declared type width: f32 in the low 32
+    /// bits, f64 in the full 64
     Float(u64),
     Bool(bool),
     Str(Box<str>),

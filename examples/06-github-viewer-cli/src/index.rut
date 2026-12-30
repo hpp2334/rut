@@ -370,10 +370,10 @@ function emit_dir(prefix: str, fs: [Entry]) {
 // response ever exists), so what lands here is a live response's
 // status. 404 names the host the caller actually checked; 403 is the
 // CDN's rate-limit shape; any other non-2xx is the bare status.
-function map_response(resp: Response, notfound: str, host: str) -> ?str {
+function map_response(resp: Response, notfound: str, host_name: str) -> ?str {
     let s = resp.status();
     if (s == 404) {
-        return f"rgh: {notfound} (checked the CDN: {host})";
+        return f"rgh: {notfound} (checked the CDN: {host_name})";
     }
     if (s == 403) {
         return "rgh: rate limited by the CDN (HTTP 403) — wait and retry";
