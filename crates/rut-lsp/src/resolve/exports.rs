@@ -129,7 +129,7 @@ pub(crate) fn members_for<'a>(
     }
     for m in ty.methods() {
         if ty.form() == TyForm::Primitive && !m.takes_self() && ty.generics().is_empty() {
-            // a MONOMORPHIC primitive's type-method (`str::join`) rides
+            // a MONOMORPHIC primitive's type-method (`string::join`) rides
             // the `T::` tier, never a receiver. The generic table's
             // surface IS its whole seven-member contract (`map.new` /
             // `with_capacity` construct the same receiver), so it rides

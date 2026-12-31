@@ -5,12 +5,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use rut_abi::shape::{
-    Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
-    TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+    Shape, TY_BOOLEAN, TY_BYTES, TY_FLOAT32, TY_FLOAT64, TY_INT16, TY_INT32, TY_INT64, TY_INT8,
+    TY_NIL, TY_OPAQUE, TY_STRING, TY_UINT16, TY_UINT32, TY_UINT64, TY_UINT8,
 };
 
 use rut_abi::packet::TrapPacket;
-use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle};
+use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStringHandle};
 
 use crate::opaque::OpaqueOwner;
 use crate::TrapKind;
@@ -19,18 +19,18 @@ use crate::TrapKind;
 #[derive(Clone)]
 pub enum HostValue {
     Nil,
-    Bool(bool),
-    I8(i8),
-    I16(i16),
-    I32(i32),
-    I64(i64),
-    U8(u8),
-    U16(u16),
-    U32(u32),
-    U64(u64),
-    F32(f32),
-    F64(f64),
-    Str(RutStrHandle),
+    Boolean(bool),
+    Int8(i8),
+    Int16(i16),
+    Int32(i32),
+    Int64(i64),
+    Uint8(u8),
+    Uint16(u16),
+    Uint32(u32),
+    Uint64(u64),
+    Float32(f32),
+    Float64(f64),
+    String(RutStringHandle),
     Bytes(RutBytesHandle),
     Array(RutArrayHandle<HostValue>),
     Tuple(Vec<HostValue>),
@@ -43,18 +43,18 @@ impl fmt::Debug for HostValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             HostValue::Nil => f.write_str("Nil"),
-            HostValue::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
-            HostValue::I8(x) => f.debug_tuple("I8").field(x).finish(),
-            HostValue::I16(x) => f.debug_tuple("I16").field(x).finish(),
-            HostValue::I32(x) => f.debug_tuple("I32").field(x).finish(),
-            HostValue::I64(x) => f.debug_tuple("I64").field(x).finish(),
-            HostValue::U8(x) => f.debug_tuple("U8").field(x).finish(),
-            HostValue::U16(x) => f.debug_tuple("U16").field(x).finish(),
-            HostValue::U32(x) => f.debug_tuple("U32").field(x).finish(),
-            HostValue::U64(x) => f.debug_tuple("U64").field(x).finish(),
-            HostValue::F32(x) => f.debug_tuple("F32").field(x).finish(),
-            HostValue::F64(x) => f.debug_tuple("F64").field(x).finish(),
-            HostValue::Str(s) => f.debug_tuple("Str").field(&s.as_str()).finish(),
+            HostValue::Boolean(b) => f.debug_tuple("Boolean").field(b).finish(),
+            HostValue::Int8(x) => f.debug_tuple("Int8").field(x).finish(),
+            HostValue::Int16(x) => f.debug_tuple("Int16").field(x).finish(),
+            HostValue::Int32(x) => f.debug_tuple("Int32").field(x).finish(),
+            HostValue::Int64(x) => f.debug_tuple("Int64").field(x).finish(),
+            HostValue::Uint8(x) => f.debug_tuple("Uint8").field(x).finish(),
+            HostValue::Uint16(x) => f.debug_tuple("Uint16").field(x).finish(),
+            HostValue::Uint32(x) => f.debug_tuple("Uint32").field(x).finish(),
+            HostValue::Uint64(x) => f.debug_tuple("Uint64").field(x).finish(),
+            HostValue::Float32(x) => f.debug_tuple("Float32").field(x).finish(),
+            HostValue::Float64(x) => f.debug_tuple("Float64").field(x).finish(),
+            HostValue::String(s) => f.debug_tuple("String").field(&s.as_str()).finish(),
             HostValue::Bytes(b) => f.debug_tuple("Bytes").field(&b.as_slice()).finish(),
             HostValue::Array(items) => {
                 let items: Vec<HostValue> = items.iter().collect();
@@ -75,18 +75,18 @@ impl PartialEq for HostValue {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (HostValue::Nil, HostValue::Nil) => true,
-            (HostValue::Bool(a), HostValue::Bool(b)) => a == b,
-            (HostValue::I8(a), HostValue::I8(b)) => a == b,
-            (HostValue::I16(a), HostValue::I16(b)) => a == b,
-            (HostValue::I32(a), HostValue::I32(b)) => a == b,
-            (HostValue::I64(a), HostValue::I64(b)) => a == b,
-            (HostValue::U8(a), HostValue::U8(b)) => a == b,
-            (HostValue::U16(a), HostValue::U16(b)) => a == b,
-            (HostValue::U32(a), HostValue::U32(b)) => a == b,
-            (HostValue::U64(a), HostValue::U64(b)) => a == b,
-            (HostValue::F32(a), HostValue::F32(b)) => a == b,
-            (HostValue::F64(a), HostValue::F64(b)) => a == b,
-            (HostValue::Str(a), HostValue::Str(b)) => a == b,
+            (HostValue::Boolean(a), HostValue::Boolean(b)) => a == b,
+            (HostValue::Int8(a), HostValue::Int8(b)) => a == b,
+            (HostValue::Int16(a), HostValue::Int16(b)) => a == b,
+            (HostValue::Int32(a), HostValue::Int32(b)) => a == b,
+            (HostValue::Int64(a), HostValue::Int64(b)) => a == b,
+            (HostValue::Uint8(a), HostValue::Uint8(b)) => a == b,
+            (HostValue::Uint16(a), HostValue::Uint16(b)) => a == b,
+            (HostValue::Uint32(a), HostValue::Uint32(b)) => a == b,
+            (HostValue::Uint64(a), HostValue::Uint64(b)) => a == b,
+            (HostValue::Float32(a), HostValue::Float32(b)) => a == b,
+            (HostValue::Float64(a), HostValue::Float64(b)) => a == b,
+            (HostValue::String(a), HostValue::String(b)) => a == b,
             (HostValue::Bytes(a), HostValue::Bytes(b)) => a == b,
             (HostValue::Array(a), HostValue::Array(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
@@ -239,7 +239,7 @@ pub struct TrapSite {
     pub span_start: u32,
     pub span_end: u32,
     pub line: u32,
-    pub col: u32,
+    pub column: u32,
 }
 
 /// One trap call-stack frame.
@@ -247,7 +247,7 @@ pub struct TrapSite {
 pub struct TrapFrame {
     pub module: String,
     pub line: u32,
-    pub col: u32,
+    pub column: u32,
 }
 
 /// A host trap / fault record, filled from runtime trap packets.
@@ -277,14 +277,14 @@ impl Trap {
             span_start: s.span_start,
             span_end: s.span_end,
             line: s.line,
-            col: s.col,
+            column: s.column,
         });
         let frames = packet
             .frames()
             .map(|f| TrapFrame {
                 module: String::from_utf8_lossy(f.module).into_owned(),
                 line: f.line,
-                col: f.col,
+                column: f.column,
             })
             .collect();
         Trap {
@@ -366,7 +366,7 @@ pub trait HostShape {
 #[doc(hidden)]
 pub trait HostOptInner: HostShape {}
 
-fn bad_value(msg: &str) -> Trap {
+fn bad_value(msg: impl Into<String>) -> Trap {
     Trap::new(TrapKind::Invalid, msg)
 }
 
@@ -392,18 +392,18 @@ macro_rules! host_shape_elem {
     };
 }
 
-host_shape_elem!(bool, TY_BOOL);
-host_shape_elem!(i8, TY_I8);
-host_shape_elem!(i16, TY_I16);
-host_shape_elem!(i32, TY_I32);
-host_shape_elem!(i64, TY_I64);
-host_shape_elem!(u8, TY_U8);
-host_shape_elem!(u16, TY_U16);
-host_shape_elem!(u32, TY_U32);
-host_shape_elem!(u64, TY_U64);
-host_shape_elem!(f32, TY_F32);
-host_shape_elem!(f64, TY_F64);
-host_shape_elem!(RutStrHandle, TY_STR);
+host_shape_elem!(bool, TY_BOOLEAN);
+host_shape_elem!(i8, TY_INT8);
+host_shape_elem!(i16, TY_INT16);
+host_shape_elem!(i32, TY_INT32);
+host_shape_elem!(i64, TY_INT64);
+host_shape_elem!(u8, TY_UINT8);
+host_shape_elem!(u16, TY_UINT16);
+host_shape_elem!(u32, TY_UINT32);
+host_shape_elem!(u64, TY_UINT64);
+host_shape_elem!(f32, TY_FLOAT32);
+host_shape_elem!(f64, TY_FLOAT64);
+host_shape_elem!(RutStringHandle, TY_STRING);
 host_shape_elem!(RutBytesHandle, TY_BYTES);
 host_shape_elem!(HostOpaque, TY_OPAQUE);
 
@@ -481,18 +481,18 @@ macro_rules! host_args_scalar {
     };
 }
 
-host_args_scalar!(bool, Bool);
-host_args_scalar!(i8, I8);
-host_args_scalar!(i16, I16);
-host_args_scalar!(i32, I32);
-host_args_scalar!(i64, I64);
-host_args_scalar!(u8, U8);
-host_args_scalar!(u16, U16);
-host_args_scalar!(u32, U32);
-host_args_scalar!(u64, U64);
-host_args_scalar!(f32, F32);
-host_args_scalar!(f64, F64);
-host_args_scalar!(RutStrHandle, Str);
+host_args_scalar!(bool, Boolean);
+host_args_scalar!(i8, Int8);
+host_args_scalar!(i16, Int16);
+host_args_scalar!(i32, Int32);
+host_args_scalar!(i64, Int64);
+host_args_scalar!(u8, Uint8);
+host_args_scalar!(u16, Uint16);
+host_args_scalar!(u32, Uint32);
+host_args_scalar!(u64, Uint64);
+host_args_scalar!(f32, Float32);
+host_args_scalar!(f64, Float64);
+host_args_scalar!(RutStringHandle, String);
 host_args_scalar!(RutBytesHandle, Bytes);
 host_args_scalar!(HostOpaque, Opaque);
 
@@ -723,37 +723,37 @@ impl HostRet for () {
 impl HostRet for bool {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
-            HostValue::Bool(b) => Ok(b),
-            _ => Err(bad_value("expected bool result")),
+            HostValue::Boolean(b) => Ok(b),
+            _ => Err(bad_value("expected boolean result")),
         }
     }
 
     fn into_host_value(self) -> Result<HostValue, Trap> {
-        Ok(HostValue::Bool(self))
+        Ok(HostValue::Boolean(self))
     }
 }
 
-fn ret_int(v: HostValue) -> Result<i128, Trap> {
+fn ret_int(v: HostValue, expected: &str) -> Result<i128, Trap> {
     match v {
-        HostValue::I8(x) => Ok(x as i128),
-        HostValue::I16(x) => Ok(x as i128),
-        HostValue::I32(x) => Ok(x as i128),
-        HostValue::I64(x) => Ok(x as i128),
-        HostValue::U8(x) => Ok(x as i128),
-        HostValue::U16(x) => Ok(x as i128),
-        HostValue::U32(x) => Ok(x as i128),
-        HostValue::U64(x) => Ok(x as i128),
-        _ => Err(bad_value("expected integer result")),
+        HostValue::Int8(x) => Ok(x as i128),
+        HostValue::Int16(x) => Ok(x as i128),
+        HostValue::Int32(x) => Ok(x as i128),
+        HostValue::Int64(x) => Ok(x as i128),
+        HostValue::Uint8(x) => Ok(x as i128),
+        HostValue::Uint16(x) => Ok(x as i128),
+        HostValue::Uint32(x) => Ok(x as i128),
+        HostValue::Uint64(x) => Ok(x as i128),
+        _ => Err(bad_value(format!("expected {expected} result"))),
     }
 }
 
 macro_rules! host_ret_signed {
-    ($t:ty, $variant:ident, $lo:expr, $hi:expr) => {
+    ($t:ty, $variant:ident, $expected:literal, $lo:expr, $hi:expr) => {
         impl HostRet for $t {
             fn from_host_value(v: HostValue) -> Result<Self, Trap> {
-                let x = ret_int(v)?;
+                let x = ret_int(v, $expected)?;
                 if x < $lo || x > $hi {
-                    return Err(bad_value("integer result out of range"));
+                    return Err(bad_value(format!("{} result out of range", $expected)));
                 }
                 Ok(x as $t)
             }
@@ -766,12 +766,12 @@ macro_rules! host_ret_signed {
 }
 
 macro_rules! host_ret_unsigned {
-    ($t:ty, $variant:ident, $hi:expr) => {
+    ($t:ty, $variant:ident, $expected:literal, $hi:expr) => {
         impl HostRet for $t {
             fn from_host_value(v: HostValue) -> Result<Self, Trap> {
-                let x = ret_int(v)?;
+                let x = ret_int(v, $expected)?;
                 if x < 0 || x > $hi {
-                    return Err(bad_value("unsigned result out of range"));
+                    return Err(bad_value(format!("{} result out of range", $expected)));
                 }
                 Ok(x as $t)
             }
@@ -783,53 +783,53 @@ macro_rules! host_ret_unsigned {
     };
 }
 
-host_ret_signed!(i8, I8, i8::MIN as i128, i8::MAX as i128);
-host_ret_signed!(i16, I16, i16::MIN as i128, i16::MAX as i128);
-host_ret_signed!(i32, I32, i32::MIN as i128, i32::MAX as i128);
-host_ret_signed!(i64, I64, i64::MIN as i128, i64::MAX as i128);
-host_ret_unsigned!(u8, U8, u8::MAX as i128);
-host_ret_unsigned!(u16, U16, u16::MAX as i128);
-host_ret_unsigned!(u32, U32, u32::MAX as i128);
-host_ret_unsigned!(u64, U64, u64::MAX as i128);
+host_ret_signed!(i8, Int8, "int8", i8::MIN as i128, i8::MAX as i128);
+host_ret_signed!(i16, Int16, "int16", i16::MIN as i128, i16::MAX as i128);
+host_ret_signed!(i32, Int32, "int32", i32::MIN as i128, i32::MAX as i128);
+host_ret_signed!(i64, Int64, "int64", i64::MIN as i128, i64::MAX as i128);
+host_ret_unsigned!(u8, Uint8, "uint8", u8::MAX as i128);
+host_ret_unsigned!(u16, Uint16, "uint16", u16::MAX as i128);
+host_ret_unsigned!(u32, Uint32, "uint32", u32::MAX as i128);
+host_ret_unsigned!(u64, Uint64, "uint64", u64::MAX as i128);
 
 impl HostRet for f32 {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
-            HostValue::F32(x) => Ok(x),
-            HostValue::F64(x) => Ok(x as f32),
-            _ => Err(bad_value("expected float result")),
+            HostValue::Float32(x) => Ok(x),
+            HostValue::Float64(x) => Ok(x as f32),
+            _ => Err(bad_value("expected float32 result")),
         }
     }
 
     fn into_host_value(self) -> Result<HostValue, Trap> {
-        Ok(HostValue::F32(self))
+        Ok(HostValue::Float32(self))
     }
 }
 
 impl HostRet for f64 {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
-            HostValue::F64(x) => Ok(x),
-            HostValue::F32(x) => Ok(x as f64),
-            _ => Err(bad_value("expected float result")),
+            HostValue::Float64(x) => Ok(x),
+            HostValue::Float32(x) => Ok(x as f64),
+            _ => Err(bad_value("expected float64 result")),
         }
     }
 
     fn into_host_value(self) -> Result<HostValue, Trap> {
-        Ok(HostValue::F64(self))
+        Ok(HostValue::Float64(self))
     }
 }
 
-impl HostRet for RutStrHandle {
+impl HostRet for RutStringHandle {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
-            HostValue::Str(s) => Ok(s),
-            _ => Err(bad_value("expected str result")),
+            HostValue::String(s) => Ok(s),
+            _ => Err(bad_value("expected string result")),
         }
     }
 
     fn into_host_value(self) -> Result<HostValue, Trap> {
-        Ok(HostValue::Str(self))
+        Ok(HostValue::String(self))
     }
 }
 

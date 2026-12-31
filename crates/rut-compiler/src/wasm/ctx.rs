@@ -520,7 +520,7 @@ impl<'a> Ctx<'a> {
                     PrimTy::Bool => 11,
                 })))
             }
-            Some(TyKind::Str) => out.push(shape::Node::Elem(shape::TY_STR)),
+            Some(TyKind::Str) => out.push(shape::Node::Elem(shape::TY_STRING)),
             Some(TyKind::Bytes) => out.push(shape::Node::Elem(shape::TY_BYTES)),
             Some(TyKind::Opaque) => out.push(shape::Node::Elem(shape::TY_OPAQUE)),
             Some(TyKind::Opt { elem }) => {
@@ -1058,7 +1058,7 @@ pub(crate) fn build_static(
             cell + 4,
             rut_abi::static_data::CELL_REFCOUNT_IMMORTAL,
         );
-        put32(&mut img, cell + 8, shape::TY_STR.as_bits()); // 12
+        put32(&mut img, cell + 8, shape::TY_STRING.as_bits()); // 12
         put32(&mut img, cell + 12, 1); // CellKind::Str
         put32(&mut img, cell + 16, 0);
         put32(&mut img, cell + 20, s.len() as u32);

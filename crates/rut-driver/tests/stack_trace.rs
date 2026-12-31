@@ -8,7 +8,7 @@
 //!   column — the compiler bakes pc → (line, col) while the module
 //!   source is in hand);
 //! - `render()` vs the symbolication shape
-//!   (`at name (module:line:col)`, degrading to `at name (module #f @
+//!   (`at name (module:line:column)`, degrading to `at name (module #f @
 //!   pc p)` when stripped);
 //! - out-of-range index = the LOUD trap (the index is a bug, not data);
 //! - the prim/ref value paths (`len`/`line`/`col` are prims, `name`/
@@ -22,7 +22,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 
 fn engine_hosts() -> rut_vm::interp::HostRegistry {
     common::HostRegistry::new()
@@ -42,7 +42,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -95,20 +95,20 @@ fn pad(n: usize) -> String {
 /// Line numbers are load-bearing (pinned below).
 fn chain_src() -> String {
     let mut s = String::from("import { StackTrace } from \"builtin\";\n"); // line 1
-    s.push_str("function c_big() -> str {\n"); // line 2
+    s.push_str("function c_big() -> string {\n"); // line 2
     s.push_str(&pad(25)); // lines 3..27
     s.push_str("    let t = StackTrace::capture();\n"); // line 28, col 13
     s.push_str("    return t.render();\n");
     s.push_str("}\n"); // line 30
-    s.push_str("function b_big() -> str {\n"); // line 31
+    s.push_str("function b_big() -> string {\n"); // line 31
     s.push_str(&pad(25));
     s.push_str("    return c_big();\n"); // line 57, col 12
     s.push_str("}\n");
-    s.push_str("function a_big() -> str {\n");
+    s.push_str("function a_big() -> string {\n");
     s.push_str(&pad(25));
     s.push_str("    return b_big();\n"); // line 85, col 12
     s.push_str("}\n");
-    s.push_str("offer function main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
+    s.push_str("offer function main() -> string {\n    return a_big();\n}\n"); // call at line 88, col 12
     s
 }
 
@@ -118,25 +118,25 @@ fn frame_names_order_and_depth_are_exact() {
     // names EXACT, depth exact — innermost first
     let full = {
         let mut s2 =
-            String::from("import { StackTrace } from \"builtin\";\nfunction c_big() -> i32 {\n");
+            String::from("import { StackTrace } from \"builtin\";\nfunction c_big() -> int32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    let t = StackTrace::capture();\n");
-        s2.push_str("    if (t.len() != 4) { return 10; }\n"); // c,b,a,main
+        s2.push_str("    if (t.length() != 4) { return 10; }\n"); // c,b,a,main
         s2.push_str("    if (t.name(0) != \"c_big\") { return 11; }\n");
         s2.push_str("    if (t.name(1) != \"b_big\") { return 12; }\n");
         s2.push_str("    if (t.name(2) != \"a_big\") { return 13; }\n");
         s2.push_str("    if (t.name(3) != \"main\") { return 14; }\n");
         s2.push_str("    return 7;\n");
         s2.push_str("}\n");
-        s2.push_str("function b_big() -> i32 {\n");
+        s2.push_str("function b_big() -> int32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    return c_big();\n");
         s2.push_str("}\n");
-        s2.push_str("function a_big() -> i32 {\n");
+        s2.push_str("function a_big() -> int32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    return b_big();\n");
         s2.push_str("}\n");
-        s2.push_str("offer function main() -> i32 {\n");
+        s2.push_str("offer function main() -> int32 {\n");
         s2.push_str("    return a_big();\n");
         s2.push_str("}\n");
         s2
@@ -154,7 +154,7 @@ fn call_site_lines_and_cols_are_exact() {
     let src = chain_src();
     let (_flat, mut vm) = compile_vm(&src);
     let r: String = vm
-        .call::<_, RutStrHandle>("main", ())
+        .call::<_, RutStringHandle>("main", ())
         .expect("run")
         .to_string();
     let lines: Vec<&str> = r.lines().collect();
@@ -177,18 +177,18 @@ fn members_report_positions_individually() {
     // positions: frame 0 = the capture site, frame 1 = the call in main
     let main_call_line = 36; // counted: 1 use + 2 sig + 26 pad + 28 capture + 4 ifs + 33 ret + 34 brace + 35 sig + 36 call
     let mut sum = String::from("import { StackTrace } from \"builtin\";\n"); // line 1
-    sum.push_str("function c_big() -> i32 {\n"); // line 2
+    sum.push_str("function c_big() -> int32 {\n"); // line 2
     sum.push_str(&pad(25)); // lines 3..27
     sum.push_str("    let t = StackTrace::capture();\n"); // line 28, col 13
     sum.push_str("    if (t.line(0) != 28) { return 1; }\n");
-    sum.push_str("    if (t.col(0) != 13) { return 2; }\n");
+    sum.push_str("    if (t.column(0) != 13) { return 2; }\n");
     sum.push_str(&format!(
         "    if (t.line(1) != {main_call_line}) {{ return 3; }}\n"
     ));
-    sum.push_str("    if (t.col(1) != 12) { return 4; }\n");
+    sum.push_str("    if (t.column(1) != 12) { return 4; }\n");
     sum.push_str("    return 9;\n");
     sum.push_str("}\n"); // line 30
-    sum.push_str("offer function main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
+    sum.push_str("offer function main() -> int32 {\n    return c_big();\n}\n"); // call at line 31, col 12
     assert_eq!(run_main(&sum), 9);
 }
 
@@ -196,22 +196,22 @@ fn members_report_positions_individually() {
 fn out_of_range_index_traps_loud() {
     // `grab` is its own frame (every call is a frame) — the LOUD part is
     // what's pinned:
-    let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\noffer function main() -> i32 {\n    return grab();\n}\n";
+    let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> int32 {\n    let t = StackTrace::capture();\n    return t.name(5).length();\n}\noffer function main() -> int32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert!(
-        err.msg.contains("StackTrace index"),
+        err.message.contains("StackTrace index"),
         "the loud message names the stack-trace index: {}",
-        err.msg
+        err.message
     );
 
     // a negative index is out of range too — the index is a bug, not data
-    let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\noffer function main() -> i32 {\n    return grab();\n}\n";
+    let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> int32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\noffer function main() -> int32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert!(err.msg.contains("StackTrace index"), "{}", err.msg);
+    assert!(err.message.contains("StackTrace index"), "{}", err.message);
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn prim_and_ref_member_paths_flow() {
     // compares), the trace itself is a shared cell (passes through a
     // call argument by reference and stays readable on both sides)
     let src = r#"import { StackTrace } from "builtin";
-function read(t: StackTrace, side: i32) -> i32 {
+function read(t: StackTrace, side: int32) -> int32 {
     let p0 = 0;
     let p1 = 1;
     let p2 = 2;
@@ -246,11 +246,11 @@ function read(t: StackTrace, side: i32) -> i32 {
     let p22 = 22;
     let p23 = 23;
     let p24 = 24;
-    if (side == 0) { return t.len(); }
+    if (side == 0) { return t.length(); }
     if (t.name(0) != "grab") { return 50; }
-    return t.col(0) + 100;
+    return t.column(0) + 100;
 }
-function grab() -> i32 {
+function grab() -> int32 {
     let p0 = 0;
     let p1 = 1;
     let p2 = 2;
@@ -281,7 +281,7 @@ function grab() -> i32 {
     let b = read(t, 1);
     return a * 1000 + b;
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     return grab();
 }
 "#;
@@ -294,7 +294,7 @@ fn capture_names_every_call() {
     // every call is a frame: the small callee `tiny` is its own FuncCode
     // and the capture reports [tiny, main] with the capture site's line
     // and col in `tiny`.
-    let src = "import { StackTrace } from \"builtin\";\nfunction tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 2) { return 1; }\n    if (t.name(0) != \"tiny\") { return 2; }\n    if (t.name(1) != \"main\") { return 3; }\n    if (t.line(0) != 3) { return 4; }\n    if (t.col(0) != 13) { return 5; }\n    return 6;\n}\noffer function main() -> i32 {\n    return tiny();\n}\n";
+    let src = "import { StackTrace } from \"builtin\";\nfunction tiny() -> int32 {\n    let t = StackTrace::capture();\n    if (t.length() != 2) { return 1; }\n    if (t.name(0) != \"tiny\") { return 2; }\n    if (t.name(1) != \"main\") { return 3; }\n    if (t.line(0) != 3) { return 4; }\n    if (t.column(0) != 13) { return 5; }\n    return 6;\n}\noffer function main() -> int32 {\n    return tiny();\n}\n";
     assert_eq!(run_main(src), 6);
 }
 
@@ -302,13 +302,14 @@ fn capture_names_every_call() {
 fn recursion_pads_every_frame() {
     // each recursive activation is a real frame; the padding keeps the
     // fixture's source shape
-    let mut src =
-        String::from("import { StackTrace } from \"builtin\";\nfunction down(n: i32) -> i32 {\n");
+    let mut src = String::from(
+        "import { StackTrace } from \"builtin\";\nfunction down(n: int32) -> int32 {\n",
+    );
     src.push_str(&pad(25));
-    src.push_str("    if (n == 0) {\n        let t = StackTrace::capture();\n        return t.len() * 100 + t.name(0).len();\n    }\n");
+    src.push_str("    if (n == 0) {\n        let t = StackTrace::capture();\n        return t.length() * 100 + t.name(0).length();\n    }\n");
     src.push_str("    return down(n - 1);\n");
     src.push_str("}\n");
-    src.push_str("offer function main() -> i32 {\n    return down(2);\n}\n");
+    src.push_str("offer function main() -> int32 {\n    return down(2);\n}\n");
     // frames: down, down, down, main → len 4; name(0) is "down" (4 chars)
     assert_eq!(run_main(&src), 404);
 }
@@ -318,11 +319,11 @@ fn discarded_capture_releases_cleanly() {
     // `StackTrace::capture();` as a statement: the minted cell releases
     // (no leak), the run stays green under a tight heap budget
     let mut src =
-        String::from("import { StackTrace } from \"builtin\";\nfunction noiser() -> i32 {\n");
+        String::from("import { StackTrace } from \"builtin\";\nfunction noiser() -> int32 {\n");
     src.push_str(&pad(25));
     src.push_str("    StackTrace::capture();\n");
     src.push_str("    return 3;\n");
     src.push_str("}\n");
-    src.push_str("offer function main() -> i32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
+    src.push_str("offer function main() -> int32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
     assert_eq!(run_main(&src), 3);
 }

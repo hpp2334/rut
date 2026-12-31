@@ -28,10 +28,10 @@ typed IR and emits **structured core wasm** — real `if`/`when`/`loop`/
 `for`, direct calls, `call_indirect` through one shared funcref table,
 and runtime imports. There is no interpreter loop and no threaded op
 stream. Generics monomorphize and primitive buffers stay flat: an array
-of `f32` is a packed `f32` buffer, not an array of boxed numbers.
+of `float32` is a packed `float32` buffer, not an array of boxed numbers.
 
 **Everything is a value — with two honest regimes.** Primitives move by
-value; every composite (`str`, `bytes`, records, arrays, interface objects,
+value; every composite (`string`, `bytes`, records, arrays, interface objects,
 erasure boxes) is a reference-counted cell whose handle copies in O(1).
 Sharing is the default and visible; there is no hidden copying. See
 [everything is a value](everything-is-a-value.md).
@@ -106,7 +106,7 @@ implementation — is fourfold, and each item has a structural answer:
    pointers, boxed array elements, collector overhead. rut's answer is
    layout: untagged 8-byte slots, record payloads as slot arrays, flat
    primitive buffers, and reference counting with no collector pass on
-   the hot path. Only immutable `str` literals and metadata live in the
+   the hot path. Only immutable `string` literals and metadata live in the
    static data pool; composite literals allocate fresh cells.
 
 ## What "no dynamic typing" leaves you

@@ -13,15 +13,15 @@ fn fmt(src: &str) -> String {
 fn class_struct_impl_list_round_trips() {
     for (src, head) in [
         (
-            "struct P implement Shape, Serializable {\n    x: f64;\n}\n",
+            "struct P implement Shape, Serializable {\n    x: float64;\n}\n",
             "struct P implement Shape, Serializable {",
         ),
         (
-            "struct S implement Marker {\n    x: i32;\n}\n",
+            "struct S implement Marker {\n    x: int32;\n}\n",
             "struct S implement Marker {",
         ),
         (
-            "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+            "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: int32;\n}\n",
             "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {",
         ),
     ] {
@@ -34,13 +34,13 @@ fn class_struct_impl_list_round_trips() {
 
 #[test]
 fn one_field_impl_list_round_trips() {
-    let out = fmt("struct J implement Encode, Decode { inner: i64; }\n");
+    let out = fmt("struct J implement Encode, Decode { inner: int64; }\n");
     assert!(
         out.contains("struct J implement Encode, Decode {"),
         "the clause follows the head: {out:?}"
     );
 
-    let out = fmt("struct W implement Enc { inner: str; public function e(self) -> nil { } }\n");
+    let out = fmt("struct W implement Enc { inner: string; public function e(self) -> nil { } }\n");
     assert!(
         out.contains("struct W implement Enc {"),
         "the body follows the clause: {out:?}"
@@ -51,7 +51,8 @@ fn one_field_impl_list_round_trips() {
 
 #[test]
 fn impl_list_comments_survive() {
-    let src = "struct P implement // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n";
+    let src =
+        "struct P implement // the contract\n    Shape /* marker */, Enc {\n    x: int32;\n}\n";
     let out = fmt(src);
     assert!(
         out.contains("the contract"),
@@ -77,9 +78,9 @@ fn impl_clause_trailing_line_comments_reparse() {
     // the body — must print text that parses clean
     // and is a fixed point
     for src in [
-        "struct P implement A, // c\n    B { x: i32; }\n",
-        "struct P implement A // c\n    , B { x: i32; }\n",
-        "struct P implement X // c\n{ x: i32; }\n",
+        "struct P implement A, // c\n    B { x: int32; }\n",
+        "struct P implement A // c\n    , B { x: int32; }\n",
+        "struct P implement X // c\n{ x: int32; }\n",
     ] {
         let out = fmt(src);
         rut_ast::parser::parse(out.clone(), &mut Interner::new()).unwrap_or_else(|d| {
@@ -101,17 +102,17 @@ fn impl_clause_comments_keep_their_source_position() {
     // where it was written instead of jumping before an earlier token
     for (src, after, before) in [
         (
-            "struct P implement X, Y { x: i32; } // after\n",
+            "struct P implement X, Y { x: int32; } // after\n",
             "} // after",
             "X, // after",
         ),
         (
-            "struct P implement X, Y // c\n{ x: i32; }\n",
+            "struct P implement X, Y // c\n{ x: int32; }\n",
             "Y // c",
             "X, // c",
         ),
         (
-            "struct P implement X { x: i32; } /* after */\n",
+            "struct P implement X { x: int32; } /* after */\n",
             "} /* after */",
             "{ /* after */",
         ),
@@ -138,7 +139,7 @@ fn impl_clause_comments_keep_their_source_position() {
 
 #[test]
 fn comments_inside_the_impl_body_do_not_escape_the_clause_drain() {
-    let src = "struct P implement Shape { // [body open]\n    // [body note]\n    x: i32;\n} // [decl tail]\nfunction g() { }\n";
+    let src = "struct P implement Shape { // [body open]\n    // [body note]\n    x: int32;\n} // [decl tail]\nfunction g() { }\n";
     let out = fmt(src);
     let body_open = out.find("[body open]").expect("body open marker");
     let body_note = out.find("[body note]").expect("body note marker");
@@ -157,11 +158,11 @@ fn comments_inside_the_impl_body_do_not_escape_the_clause_drain() {
 #[test]
 fn impl_list_is_idempotent() {
     for src in [
-        "struct A implement X, Y, Z { }\nstruct B implement Q { n: i32; }\n",
+        "struct A implement X, Y, Z { }\nstruct B implement Q { n: int32; }\n",
         "struct C implement pulse::Flow<E> { e: E; }\n",
-        "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
-        "struct P implement // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
-        "struct J implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree { inner: i64; }\n",
+        "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: int32;\n}\n",
+        "struct P implement // the contract\n    Shape /* marker */, Enc {\n    x: int32;\n}\n",
+        "struct J implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree { inner: int64; }\n",
     ] {
         let once = fmt(src);
         let twice = fmt(&once);

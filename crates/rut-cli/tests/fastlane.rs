@@ -8,7 +8,7 @@
 mod common;
 
 use rut_host::{
-    HostEngine as _, HostOpaque, ProviderPolicy, RutBytesHandle, RutStrHandle, TrapKind,
+    HostEngine as _, HostOpaque, ProviderPolicy, RutBytesHandle, RutStringHandle, TrapKind,
 };
 
 const SRC: &str = r#"
@@ -17,17 +17,17 @@ import { id_i8, id_i64, id_u64, id_f64, id_bool, len_str,
 
 // every offer is one rut body around one host crossing — the fast lane
 // is the middle of each round-trip
-offer function rt_i8(x: i8) -> i8 { return id_i8(x); }
-offer function rt_i64(x: i64) -> i64 { return id_i64(x); }
-offer function rt_u64(x: u64) -> u64 { return id_u64(x); }
-offer function rt_u64_shr(x: u64) -> u64 { return id_u64(x >> 63); }
-offer function rt_f64(x: f64) -> f64 { return id_f64(x); }
-offer function rt_bool(b: bool) -> bool { return id_bool(b); }
-offer function rt_ref_back(x: i64) -> opaque { return make_ref(); }
-offer function rt_str_len(s: str) -> i64 { return len_str(s); }
-offer function rt_bytes_sum(b: bytes) -> i64 { return sum_bytes(b); }
-offer function rt_str_keep(s: str) -> i64 { return keep_str(s); }
-offer function rt_bytes_keep(b: bytes) -> i64 { return keep_bytes(b); }
+offer function rt_i8(x: int8) -> int8 { return id_i8(x); }
+offer function rt_i64(x: int64) -> int64 { return id_i64(x); }
+offer function rt_u64(x: uint64) -> uint64 { return id_u64(x); }
+offer function rt_u64_shr(x: uint64) -> uint64 { return id_u64(x >> 63); }
+offer function rt_f64(x: float64) -> float64 { return id_f64(x); }
+offer function rt_bool(b: boolean) -> boolean { return id_bool(b); }
+offer function rt_ref_back(x: int64) -> opaque { return make_ref(); }
+offer function rt_str_len(s: string) -> int64 { return len_str(s); }
+offer function rt_bytes_sum(b: bytes) -> int64 { return sum_bytes(b); }
+offer function rt_str_keep(s: string) -> int64 { return keep_str(s); }
+offer function rt_bytes_keep(b: bytes) -> int64 { return keep_bytes(b); }
 "#;
 
 /// Compile the app over the committed `fastlane` fixture provider and
@@ -117,22 +117,22 @@ fn borrow_params_read_their_cells_zero_copy() {
     let mut engine = engine();
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_len", (RutStrHandle::from("hello"),))
+            .call_offer::<_, i64>("rt_str_len", (RutStringHandle::from("hello"),))
             .unwrap(),
         5
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_len", (RutStrHandle::from(""),))
+            .call_offer::<_, i64>("rt_str_len", (RutStringHandle::from(""),))
             .unwrap(),
         0
     );
-    // byte length, not char count — the octets are what crossed
+    // codepoint length — matches rut `string.length`
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_len", (RutStrHandle::from("héllo"),))
+            .call_offer::<_, i64>("rt_str_len", (RutStringHandle::from("héllo"),))
             .unwrap(),
-        6
+        5
     );
     assert_eq!(
         engine
@@ -156,7 +156,7 @@ fn owned_params_arrive_as_copies_the_host_keeps() {
     let mut engine = engine();
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_keep", (RutStrHandle::from("ada"),))
+            .call_offer::<_, i64>("rt_str_keep", (RutStringHandle::from("ada"),))
             .unwrap(),
         3
     );
@@ -184,7 +184,7 @@ fn embedder_wrong_shape_traps_unchanged() {
         .call_offer::<_, i64>("rt_ref_back", (5i64,))
         .unwrap_err();
     assert_eq!(err.kind, TrapKind::Invalid, "{}", err.message);
-    assert!(err.message.contains("integer result"), "{}", err.message);
+    assert!(err.message.contains("int64 result"), "{}", err.message);
     // the right shape still crosses: the box arrives as a live token
     let back: HostOpaque = engine
         .call_offer("rt_ref_back", (5i64,))

@@ -89,7 +89,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The one exact-bool condition door: every `if`, `while`, and C-style
     /// `for` condition flows through here. The condition must be the exact
-    /// type `bool`; poison (`types.is_err`) and generic placeholder rows
+    /// type `boolean`; poison (`types.is_err`) and generic placeholder rows
     /// defer silently, and any other concrete type is one spanned diagnostic.
     pub(crate) fn compile_condition(
         &mut self,
@@ -107,7 +107,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.compile.build.err(
             sp,
             format!(
-                "condition must be `bool` — found `{}`; there is no truthiness coercion",
+                "condition must be `boolean` — found `{}`; there is no truthiness coercion",
                 self.ty_name(t)
             ),
         );
@@ -314,7 +314,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         //
         // The expected type flows in FIELD-BY-FIELD (err-channel
         // phase 3): a tuple literal in a typed position (`return
-        // (nil, "")` under `-> (?T, str)`) hints each element with
+        // (nil, "")` under `-> (?T, string)`) hints each element with
         // its field's type, so the per-element coercion funnel
         // boxes `T → ?T` and types `nil` AS the nullable (the
         // null slot) — the same field-by-field shape the crossing
@@ -405,7 +405,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // a map receiver is the keyed table: the index is `K`
         // and the read answers the stored `?V` box (nil =
-        // absent). The sequence/i32 lanes never answer for a map.
+        // absent). The sequence/int32 lanes never answer for a map.
         if let TyKind::Map { key, val } = *self.compile.types.table().kind(rt) {
             let it = self.compile_expr(idx, Some(key))?;
             if it != key
@@ -431,7 +431,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if it != TY_I32 && !self.compile.types.is_err(it) && !self.placeholder_mentions(it) {
             self.compile.build.err(
                 sp,
-                format!("index must be `i32`, found `{}`", self.ty_name(it)),
+                format!("index must be `int32`, found `{}`", self.ty_name(it)),
             );
         }
         if let Some(info) = self.slice_info(rt) {
@@ -440,7 +440,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.compile.build.err(
             sp,
             format!(
-                "indexing needs a sequence ([T], str, or bytes) — found `{}`",
+                "indexing needs a sequence ([T], string, or bytes) — found `{}`",
                 self.ty_name(rt)
             ),
         );
@@ -567,7 +567,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // reads the payload, `T → ?T` boxes).
             Not => self.compile_expr(expr, Some(TY_BOOL))?,
             // `-lit` in a typed position still adapts the literal
-            // (`-2.0` passed to an `f64` param), so forward
+            // (`-2.0` passed to a `float64` param), so forward
             // `expected` — but see through one nullable layer
             //: negation computes at the payload type,
             // the funnel re-boxes the result
@@ -584,7 +584,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(out);
         }
         // the quiet-audit law: a poison operand already
-        // diagnosed at its own failure — the prim/bool verdicts
+        // diagnosed at its own failure — the prim/boolean verdicts
         // stay silent
         let poison = self.compile.types.is_err(t);
         match op {
@@ -605,7 +605,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Not => {
                 if t != TY_BOOL && !poison {
-                    self.compile.build.err(sp, "`!` needs a bool");
+                    self.compile.build.err(sp, "`!` needs a boolean");
                 }
                 Ok(TY_BOOL)
             }
@@ -643,8 +643,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // C/Rust semantics, one conversion op. The RHS is a naming
         // position restricted to the numeric primitives.
         let from = self.compile_expr(expr, None)?;
-        // the law: the cast operand never peels — `m as i64`
-        // on `m: ?i32` demands the assert (`m! as i64`)
+        // the law: the cast operand never peels — `m as int64`
+        // on `m: ?int32` demands the assert (`m! as int64`)
         self.demand_assert(from, sp)?;
         let want = self.resolve_type_now(ty);
         // the quiet-audit law: a poison cast side already

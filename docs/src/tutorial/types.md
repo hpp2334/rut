@@ -59,8 +59,8 @@ there is no constructor gate:
 import { Logger } from "ink";
 
 struct Point {
-    public x: f32;
-    public y: f32;
+    public x: float32;
+    public y: float32;
 }
 
 struct Rect {
@@ -69,8 +69,8 @@ struct Rect {
 }
 
 struct Style {
-    public color: u32 = 0xff00ff;   // field initializer: literals may omit it
-    public width: f32 = 1;
+    public color: uint32 = 0xff00ff;   // field initializer: literals may omit it
+    public width: float32 = 1;
 }
 
 offer function main() {
@@ -110,7 +110,7 @@ see [structs](../reference/structs.md#const-fields--the-write-gate)):
 ```rut
 import { Logger } from "ink";
 
-struct Point { x: f32; y: f32 }
+struct Point { x: float32; y: float32 }
 
 offer function main() {
     let log = Logger::new("sharing");
@@ -130,7 +130,7 @@ equal exactly when they name the same cell; two records built from equal
 fields are not equal (see
 [by-reference and nullable](../reference/by-reference-and-nullable.md#--identity-for-cells-content-for-text)).
 To compare field by field, write a function
-(`function same(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y; }`).
+(`function same(a: Point, b: Point) -> boolean { return a.x == b.x && a.y == b.y; }`).
 
 Recursive shapes are legal — a record may name itself through a
 nullable field, because `?Node` is one word:
@@ -139,12 +139,12 @@ nullable field, because `?Node` is one word:
 import { Logger } from "ink";
 
 struct Node {
-    value: i32;
+    value: int32;
     left: ?Node;
     right: ?Node;
 }
 
-function count(n: ?Node) -> i32 {
+function count(n: ?Node) -> int32 {
     let c = 1;
     if (n!.left != nil) { c += count(n!.left); }
     if (n!.right != nil) { c += count(n!.right); }
@@ -184,7 +184,7 @@ release, with no user death hook; see
 import { Logger } from "ink";
 
 struct Counter {
-    n: i32 = 0;             // file-private — the struct's business
+    n: int32 = 0;             // file-private — the struct's business
 
     public function new() -> Self {                 // the construction surface
         return Self { };                   // legal here: every field is visible
@@ -194,7 +194,7 @@ struct Counter {
         self.n = self.n.wrapping_add(1);
     }
 
-    public function count(self) -> i32 { return self.n; }
+    public function count(self) -> int32 { return self.n; }
 }
 
 offer function main() {
@@ -230,22 +230,22 @@ import { panic } from "builtin";
 import { Logger } from "ink";
 
 struct Rect {
-    w: f32;
-    h: f32;
+    w: float32;
+    h: float32;
 
 
-    public function new(w: f32, h: f32) -> Self {
+    public function new(w: float32, h: float32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
         }
         return Self { w: w, h: h };
     }
 
-    public function from_square(s: f32) -> Self {
+    public function from_square(s: float32) -> Self {
         return Rect::new(s, s);
     }
 
-    public function area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> float32 { return self.w * self.h; }
 }
 
 
@@ -271,10 +271,10 @@ member home, so there is no other surface to declare them on. The same
 import { Logger } from "ink";
 
 struct Counter {
-    n: i32;
+    n: int32;
     public function new() -> Counter { return Counter { n: 0 }; }
-    function bump(self) -> i32 { self.n += 1; return self.n; }
-    public function label(self) -> str { let n2 = self.n; return f"n={n2}"; }
+    function bump(self) -> int32 { self.n += 1; return self.n; }
+    public function label(self) -> string { let n2 = self.n; return f"n={n2}"; }
 }
 
 offer function main() {
@@ -295,7 +295,7 @@ validation, not a crash:
 
 ```rut
 struct Version {
-    public function parse(s: str) -> ?Version {
+    public function parse(s: string) -> ?Version {
         // ... split "1.2" — on failure:
         return nil;
     }
@@ -332,7 +332,7 @@ import { panic } from "builtin";
 import { Logger } from "ink";
 
 struct Counter {
-    n: i32 = 0;
+    n: int32 = 0;
 
 
     public function new() -> Self {
@@ -343,27 +343,27 @@ struct Counter {
         self.n = self.n.wrapping_add(1);
     }
 
-    public function count(self) -> i32 { return self.n; }
+    public function count(self) -> int32 { return self.n; }
 }
 
 
 struct Rect {
-    w: f32;
-    h: f32;
+    w: float32;
+    h: float32;
 
 
-    public function new(w: f32, h: f32) -> Self {
+    public function new(w: float32, h: float32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
         }
         return Self { w: w, h: h };
     }
 
-    public function from_square(s: f32) -> Self {
+    public function from_square(s: float32) -> Self {
         return Rect::new(s, s);
     }
 
-    public function area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> float32 { return self.w * self.h; }
 }
 
 
@@ -373,7 +373,7 @@ offer function main() {
     c.press();
     c.press();
     let r = Rect::new(3, 4);
-    let sq = Rect::from_square(2.0f32);
+    let sq = Rect::from_square(2.0float32);
     let v = c.count(); let v2 = r.area(); let v3 = sq.area(); log.info(f"count={v} area={v2} square={v3}");
 }
 ```

@@ -1,1 +1,1 @@
-export host function print(line: str) -> nil;
+export host function print(line: string) -> nil;

@@ -23,7 +23,7 @@ fn emit(out: &Compilation, what: &str) -> Emitted {
     assert!(
         out.diags().is_empty(),
         "{what} diagnostics: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out.emit_wasm()
         .unwrap_or_else(|e| panic!("{what} emits: {e}"))
@@ -98,14 +98,14 @@ fn site_count(emitted: &Emitted) -> usize {
 /// dedup collapses the run to one site per distinct position.
 fn same_position_source(n: usize) -> String {
     let sum = std::iter::repeat_n("1", n).collect::<Vec<_>>().join(" + ");
-    format!("offer function main() -> i32 {{\n    return {sum};\n}}\n")
+    format!("offer function main() -> int32 {{\n    return {sum};\n}}\n")
 }
 
 /// `n` call statements, each on its own source line (distinct positions).
 fn calls_source(n: usize) -> String {
     let mut src = String::from(
-        "function touch() -> i32 {\n    let a = 1;\n    let b = 2;\n    return a + b;\n}\n\
-         offer function main() -> i32 {\n",
+        "function touch() -> int32 {\n    let a = 1;\n    let b = 2;\n    return a + b;\n}\n\
+         offer function main() -> int32 {\n",
     );
     for _ in 0..n {
         src.push_str("    touch();\n");
@@ -118,9 +118,9 @@ fn calls_source(n: usize) -> String {
 /// functions so each body stays far below wasm's per-function local cap
 /// while the whole package still produces >u16::MAX distinct trace sites.
 fn many_body_calls_source(bodies: usize, per_body: usize) -> String {
-    let mut src = String::from("function touch() -> i32 {\n    return 1;\n}\n");
+    let mut src = String::from("function touch() -> int32 {\n    return 1;\n}\n");
     for b in 0..bodies {
-        src.push_str(&format!("export function w{b}() -> i32 {{\n"));
+        src.push_str(&format!("export function w{b}() -> int32 {{\n"));
         for _ in 0..per_body {
             src.push_str("touch();\n");
         }
@@ -149,7 +149,7 @@ fn repeated_same_position_nodes_do_not_add_sites() {
     assert_eq!(
         unique.len(),
         large_sites.len(),
-        "trace sites are unique by (fn_id, line, col)"
+        "trace sites are unique by (fn_id, line, column)"
     );
     for (i, s) in large_sites.iter().enumerate() {
         assert_eq!(
@@ -163,7 +163,7 @@ fn repeated_same_position_nodes_do_not_add_sites() {
 #[test]
 fn trace_site_growth_is_linear() {
     let empty = emit(
-        &compile("offer function main() -> i32 { return 0; }\n"),
+        &compile("offer function main() -> int32 { return 0; }\n"),
         "empty",
     );
     let hundred = emit(&compile(&calls_source(100)), "100 calls");
@@ -199,7 +199,7 @@ fn trace_site_growth_is_linear() {
 fn trace_site_ids_survive_past_u16_max() {
     let emitted = emit(
         &compile(&many_body_calls_source(128, 515)),
-        ">u16 trace sites",
+        ">uint16 trace sites",
     );
     let sites = trace_sites(&static_image(&emitted.module));
     assert!(
@@ -218,7 +218,7 @@ fn trace_site_ids_survive_past_u16_max() {
     let wide = sites
         .iter()
         .find(|s| s.call_site > u16::MAX as u32)
-        .expect("a descriptor past the u16 range");
+        .expect("a descriptor past the uint16 range");
     assert_eq!(wide.call_site, wide_index(&sites, wide) + 1);
     let unique: HashSet<(u32, u32, u32)> = sites.iter().map(|s| (s.fn_id, s.line, s.col)).collect();
     assert_eq!(unique.len(), sites.len());

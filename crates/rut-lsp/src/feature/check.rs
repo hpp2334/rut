@@ -271,7 +271,7 @@ fn compile_world(world: Vec<Pkg>, doc_pkg: &str) -> Option<Vec<Diag>> {
         .iter()
         .map(|d| Diag {
             span: rut_ast::lexer::span::Span::new(d.start, d.end),
-            msg: d.msg.clone(),
+            message: d.message.clone(),
             file: (!d.file.is_empty()).then(|| d.file.clone()),
         })
         .collect();
@@ -279,7 +279,10 @@ fn compile_world(world: Vec<Pkg>, doc_pkg: &str) -> Option<Vec<Diag>> {
     // checked (the compiler's ImportResolver is the first act). Treat it
     // as the assembly refusal the degraded retry exists for: the doc's
     // own body errors must still surface.
-    if diags.iter().any(|d| d.msg.starts_with("cannot resolve ")) {
+    if diags
+        .iter()
+        .any(|d| d.message.starts_with("cannot resolve "))
+    {
         return None;
     }
     Some(diags)

@@ -47,12 +47,15 @@ fn deep_invalid_openers_are_bounded_on_a_small_stack() {
         let src = "f\"{".repeat(5000);
         let (_, diags) = lex(&src);
         assert_eq!(
-            diags.iter().filter(|d| d.msg == "nesting too deep").count(),
+            diags
+                .iter()
+                .filter(|d| d.message == "nesting too deep")
+                .count(),
             1,
             "one root-cause row: {diags:?}"
         );
         assert!(
-            diags.iter().all(|d| !d.msg.contains("unterminated")),
+            diags.iter().all(|d| !d.message.contains("unterminated")),
             "one depth row suppresses per-literal unterminated rows: {diags:?}"
         );
         assert!(diags.len() <= 2, "bounded rows: {diags:?}");
@@ -108,7 +111,7 @@ fn deep_nested_strings_inside_interpolation_stay_ordinary_tokens() {
             doc.ast().errors()
         );
         assert_eq!(
-            doc.ast().errors()[0].msg,
+            doc.ast().errors()[0].message,
             "an interpolation holds one reference — write {name}"
         );
     });
@@ -136,7 +139,9 @@ fn level_transitions_loop_bounded() {
     let (_, diags) = lex(&bad);
     assert!(!diags.is_empty());
     assert!(
-        diags.iter().all(|d| d.msg == "unterminated format string"),
+        diags
+            .iter()
+            .all(|d| d.message == "unterminated format string"),
         "every row is the owning literal's unterminated row: {diags:?}"
     );
     assert!(
@@ -154,7 +159,7 @@ fn nested_frames_unwind_to_normal_after_a_level0_newline() {
     let src = "f\"a {x /* c\ny}";
     let (toks, diags) = lex(src);
     assert_eq!(diags.len(), 1, "one row: {diags:?}");
-    assert_eq!(diags[0].msg, "unterminated format string");
+    assert_eq!(diags[0].message, "unterminated format string");
     assert_eq!(diags[0].span.lo, 0);
     let after: Vec<_> = toks
         .iter()
@@ -177,7 +182,7 @@ fn unterminated_interpolation_at_eof_closes_for_the_parser() {
     // a lexer row; the parser owns the `expected '}'` row
     let (f, diags) = one_fstr("f#\"a {x /* c\nd */");
     assert_eq!(diags.len(), 1, "one unterminated literal row: {diags:?}");
-    assert_eq!(diags[0].msg, "unterminated format string");
+    assert_eq!(diags[0].message, "unterminated format string");
     assert_eq!(diags[0].span.lo, 0);
     let interp = f
         .parts

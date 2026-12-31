@@ -141,8 +141,8 @@ Diagnostics are two lanes merged, one engine
   document — a syntax error squiggles the moment it is written.
 - **Check lane** (when a package graph assembles): the compiler's own
   checker runs over the document's package and its dep closure, so
-  type errors surface in the editor — `checked = true;` (bool into a
-  `str` binding), a record literal missing a field, an arity mistake —
+  type errors surface in the editor — `checked = true;` (boolean into a
+  `string` binding), a record literal missing a field, an arity mistake —
   at the same site `rut run` reports them. The document's package is
   known from its stamps: a file the workspace scan stamped into its
   owning project (the barrel or any file an import named) or a dep
@@ -311,10 +311,10 @@ before packing.
 
 ## How highlighting splits
 
-| Layer           | What                                                                                                                                                                                                                                                                                                                             | Where                          |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| TextMate        | comments, strings (incl. `r"…"`, `f"…"`, and the hash-leveled multi-line forms `r#"…"#` / `f#"…"#` — the `#` run sets the level via a begin/end backreference), numbers + suffixes, keywords (incl. contextual `type`/`offer`/`primitive`), primitives (`str`/`bytes`), `opaque`, nullable `?`, operators — instant, no analysis | `syntaxes/rut.tmLanguage.json` |
-| Semantic tokens | identifier structs: functions, methods, types, primitives, params, fields, enum members — exact, incl. f-string holes                                                                                                                                                                                                            | `crates/rut-lsp` (`doc/`)      |
+| Layer           | What                                                                                                                                                                                                                                                                                                                                | Where                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| TextMate        | comments, strings (incl. `r"…"`, `f"…"`, and the hash-leveled multi-line forms `r#"…"#` / `f#"…"#` — the `#` run sets the level via a begin/end backreference), numbers + suffixes, keywords (incl. contextual `type`/`offer`/`primitive`), primitives (`string`/`bytes`), `opaque`, nullable `?`, operators — instant, no analysis | `syntaxes/rut.tmLanguage.json` |
+| Semantic tokens | identifier structs: functions, methods, types, primitives, params, fields, enum members — exact, incl. f-string holes                                                                                                                                                                                                               | `crates/rut-lsp` (`doc/`)      |
 
 VS Code merges both: semantic tokens override the grammar inside their
 ranges. The `semanticTokenScopes` contribution maps the legend onto theme
@@ -374,7 +374,7 @@ npm run test:host      # the Extension Host run (needs `code` on PATH and
 [struct](../../docs/src/reference/structs.md), a [type
 alias](../../docs/src/reference/type-aliases.md) + `requires` bound,
 a [nullable](../../docs/src/reference/by-reference-and-nullable.md) `?T`,
-primitive `str`/`bytes`, an
+primitive `string`/`bytes`, an
 [opaque](../../docs/src/reference/opaque.md)): the e2e gate analyzes it
 through the shipped wasm and hovers its alias; the host suite reads the
 same symbols and semantic tokens on machines with `code`.

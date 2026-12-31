@@ -25,11 +25,11 @@ fn an_unreached_hand_built_child_is_inert() {
     // under the file-is-the-module law there is no `mod` declaration to
     // disagree with — the root's own row compiles and the unreached
     // child simply never joins the graph
-    let host = Pkg::builder("myhost", "export host function ping() -> bool;\n")
+    let host = Pkg::builder("myhost", "export host function ping() -> boolean;\n")
         .children(BTreeMap::from([(
             "net/index.rut".to_string(),
             ModuleText {
-                text: "export host function connect(url: str) -> opaque;\n".to_string(),
+                text: "export host function connect(url: string) -> opaque;\n".to_string(),
                 module_path: "net/index.rut".to_string(),
             },
         )]))
@@ -37,7 +37,7 @@ fn an_unreached_hand_built_child_is_inert() {
         .build();
     let app = Pkg::builder(
         "app",
-        "import { ping } from \"myhost\";\n\noffer function main() -> bool {\n    return ping();\n}\n",
+        "import { ping } from \"myhost\";\n\noffer function main() -> boolean {\n    return ping();\n}\n",
     )
     .manifest(Manifest::lib("app", &["myhost"]))
     .build();

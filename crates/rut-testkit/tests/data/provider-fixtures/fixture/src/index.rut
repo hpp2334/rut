@@ -1,14 +1,14 @@
 export * as net from "./net";
 export { net_ping, pick } from "@/net";
 
-export host function ping(x: i32) -> i32;
-export host function echo_str(s: str) -> str;
+export host function ping(x: int32) -> int32;
+export host function echo_str(s: string) -> string;
 export host function echo_bytes(b: bytes) -> bytes;
 export host function opaque_new() -> opaque;
 export host function opaque_echo(o: opaque) -> opaque;
-export host function boom(x: i32) -> i32;
-export host function cancelled() -> i32;
-export host async function async_ready(x: i32) -> i32;
-export host async function async_pending(x: i32) -> i32;
-export host async function async_cancel(x: i32) -> i32;
-export host async function async_fetch(x: i32) -> i32;
+export host function boom(x: int32) -> int32;
+export host function cancelled() -> int32;
+export host async function async_ready(x: int32) -> int32;
+export host async function async_pending(x: int32) -> int32;
+export host async function async_cancel(x: int32) -> int32;
+export host async function async_fetch(x: int32) -> int32;

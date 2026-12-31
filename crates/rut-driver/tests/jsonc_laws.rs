@@ -1,7 +1,7 @@
 //! The one located JSONC grammar's laws: `{,}`/`[,]` and trailing-comma
 //! legality, duplicate-key refusal at every object position, comment and
 //! trailing-comma preservation through the publication rewrite, named
-//! manifest/lock diagnostics (`path:line:col: msg`), and the shared
+//! manifest/lock diagnostics (`path:line:column: message`), and the shared
 //! package-name law.
 
 use std::collections::BTreeMap;
@@ -111,7 +111,7 @@ fn duplicate_lock_keys_refuse_at_root_and_row() {
 
 #[test]
 fn named_manifest_diagnostics_carry_path_location_or_prefix() {
-    // syntax: path:line:col: message, unnamed: line:col: message
+    // syntax: path:line:column: message, unnamed: line:column: message
     let text = "{\n  \"name\": \"x\",\n  \"style\": {\"indent\": six},\n}";
     let err = parse_manifest_named("app/rut.jsonc", text).unwrap_err();
     assert_eq!(err.to_string(), "app/rut.jsonc:3:23: expected value");

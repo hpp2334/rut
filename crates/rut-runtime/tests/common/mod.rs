@@ -50,13 +50,13 @@ struct MemberRow {
 struct TraceFnRow {
     name: String,
     line: u32,
-    col: u32,
+    column: u32,
 }
 
 #[derive(Clone)]
 struct TraceSiteRow {
     line: u32,
-    col: u32,
+    column: u32,
     fn_id: u32,
     call_site: u32,
 }
@@ -307,21 +307,21 @@ impl StaticBuilder {
         id
     }
 
-    pub fn add_trace_fn(&mut self, name: &str, line: u32, col: u32) -> u32 {
+    pub fn add_trace_fn(&mut self, name: &str, line: u32, column: u32) -> u32 {
         let id = self.trace_fns.len() as u32;
         self.trace_fns.push(TraceFnRow {
             name: name.into(),
             line,
-            col,
+            column,
         });
         id
     }
 
-    pub fn add_trace_site(&mut self, line: u32, col: u32, fn_id: u32, call_site: u32) -> u32 {
+    pub fn add_trace_site(&mut self, line: u32, column: u32, fn_id: u32, call_site: u32) -> u32 {
         let id = self.trace_sites.len() as u32;
         self.trace_sites.push(TraceSiteRow {
             line,
-            col,
+            column,
             fn_id,
             call_site,
         });
@@ -523,12 +523,12 @@ impl StaticBuilder {
             put_u32(&mut bytes, a, trace_fn_names[i].0);
             put_u32(&mut bytes, a + 4, trace_fn_names[i].1);
             put_u32(&mut bytes, a + 8, t.line);
-            put_u32(&mut bytes, a + 12, t.col);
+            put_u32(&mut bytes, a + 12, t.column);
         }
         for (i, s) in self.trace_sites.iter().enumerate() {
             let a = trace_sites_off + i as u32 * TRACE_SITE_DESC_BYTES as u32;
             put_u32(&mut bytes, a + trace_site_offset::LINE as u32, s.line);
-            put_u32(&mut bytes, a + trace_site_offset::COL as u32, s.col);
+            put_u32(&mut bytes, a + trace_site_offset::COL as u32, s.column);
             put_u32(&mut bytes, a + trace_site_offset::FN_ID as u32, s.fn_id);
             put_u32(
                 &mut bytes,

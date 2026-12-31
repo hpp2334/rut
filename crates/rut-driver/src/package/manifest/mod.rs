@@ -54,8 +54,8 @@
 //! The manifest text is **JSONC** — `//` line comments, `/* */` block
 //! comments, and trailing commas are all legal — parsed by the one
 //! located parser (`jsonc`): syntax and duplicate-key errors carry the
-//! file path, 1-based line and 1-based column (`path:line:col: msg`)
-//! for the named door and `line:col: msg` for the unnamed in-memory
+//! file path, 1-based line and 1-based column (`path:line:column: message`)
+//! for the named door and `line:column: message` for the unnamed in-memory
 //! door. Duplicate object keys are refused everywhere at the second key
 //! span (`duplicate key \`key\` in path`); no last-wins or first-wins
 //! policy exists. Everything above the syntax is PATH-TARGETED — a
@@ -98,9 +98,9 @@ pub(crate) use providers::{validate_decl_imports, validate_provider_artifact_pat
 /// A malformed manifest — a load error, never a runtime trap. It carries
 /// one diagnostic: an optional file `path`, optional 1-based `line` and
 /// `column` (present for syntax and duplicate-key refusals), and the
-/// message. The display has one shape: `path:line:col: msg` for a named
-/// located error, `line:col: msg` for an unnamed located error,
-/// `path: msg` for a named path-targeted value law, and `msg` otherwise.
+/// message. The display has one shape: `path:line:column: message` for a named
+/// located error, `line:column: message` for an unnamed located error,
+/// `path: message` for a named path-targeted value law, and `message` otherwise.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestError {
     pub path: Option<String>,
@@ -171,14 +171,14 @@ pub fn check_pkg_name(name: &str) -> Result<(), ManifestError> {
 
 /// Parse an in-memory manifest: **JSONC** syntax through the located
 /// parser, then this format's value laws. Syntax errors render
-/// `line:col: msg`; value laws are path-targeted.
+/// `line:column: message`; value laws are path-targeted.
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     parse_manifest_lane(text, false, None)
 }
 
 /// Parse a manifest read from `path`: identical to [`parse_manifest`]
 /// except every diagnostic prefixes `path:`, and located syntax errors
-/// carry the file's 1-based line and column (`path:line:col: msg`).
+/// carry the file's 1-based line and column (`path:line:column: message`).
 pub fn parse_manifest_named(path: &str, text: &str) -> Result<Manifest, ManifestError> {
     parse_manifest_lane(text, false, Some(path))
 }

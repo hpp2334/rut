@@ -45,7 +45,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> GraphOu
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -87,14 +87,14 @@ fn run_offer<R: rut_vm::interp::Ret>(prog: common::TestProgram, offer: &str) -> 
 }
 
 fn msgs(g: &common::GraphOutput) -> Vec<String> {
-    g.diags.iter().map(|d| d.msg.clone()).collect()
+    g.diags.iter().map(|d| d.message.clone()).collect()
 }
 
 #[test]
 fn own_namespace_import_binds_and_walks_the_module_surface() {
     let g = compile_app(
-        "import * as lib from \"@/lib\";\noffer function main() -> i32 { return lib::value(); }\n",
-        &[("lib.rut", "export function value() -> i32 { return 5; }\n")],
+        "import * as lib from \"@/lib\";\noffer function main() -> int32 { return lib::value(); }\n",
+        &[("lib.rut", "export function value() -> int32 { return 5; }\n")],
         &[],
     );
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
@@ -104,8 +104,8 @@ fn own_namespace_import_binds_and_walks_the_module_surface() {
 #[test]
 fn a_namespace_alias_is_the_local_name() {
     let g = compile_app(
-        "import * as toolkit from \"@/lib\";\noffer function main() -> i32 { return toolkit::value(); }\n",
-        &[("lib.rut", "export function value() -> i32 { return 6; }\n")],
+        "import * as toolkit from \"@/lib\";\noffer function main() -> int32 { return toolkit::value(); }\n",
+        &[("lib.rut", "export function value() -> int32 { return 6; }\n")],
         &[],
     );
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
@@ -116,13 +116,13 @@ fn a_namespace_alias_is_the_local_name() {
 fn a_surface_nests_only_through_namespace_reexports() {
     // the positive control: an explicit `export * as inner` walks
     let g = compile_app(
-        "import * as lib from \"@/lib\";\noffer function main() -> i32 { return lib::inner::value(); }\n",
+        "import * as lib from \"@/lib\";\noffer function main() -> int32 { return lib::inner::value(); }\n",
         &[
             (
                 "lib.rut",
-                "export * as inner from \"./inner\";\nexport struct Holder { public n: i32; }\n",
+                "export * as inner from \"./inner\";\nexport struct Holder { public n: int32; }\n",
             ),
-            ("inner.rut", "export function value() -> i32 { return 9; }\n"),
+            ("inner.rut", "export function value() -> int32 { return 9; }\n"),
         ],
         &[],
     );
@@ -131,13 +131,13 @@ fn a_surface_nests_only_through_namespace_reexports() {
 
     // a sibling file is no namespace child without the `export * as` row
     let g = compile_app(
-        "import * as lib from \"@/lib\";\noffer function main() -> i32 { return lib::inner::value(); }\n",
+        "import * as lib from \"@/lib\";\noffer function main() -> int32 { return lib::inner::value(); }\n",
         &[
             (
                 "lib.rut",
-                "export function name() -> i32 { return 1; }\n",
+                "export function name() -> int32 { return 1; }\n",
             ),
-            ("inner.rut", "export function value() -> i32 { return 9; }\n"),
+            ("inner.rut", "export function value() -> int32 { return 9; }\n"),
         ],
         &[],
     );
@@ -152,10 +152,10 @@ fn a_surface_nests_only_through_namespace_reexports() {
     // a member spelled into the namespace (`lib::Holder::field::mk`)
     // never extends the walk: only namespace re-exports extend it
     let g = compile_app(
-        "import * as lib from \"@/lib\";\noffer function main() -> i32 {\n    return lib::Holder::field::mk();\n}\n",
+        "import * as lib from \"@/lib\";\noffer function main() -> int32 {\n    return lib::Holder::field::mk();\n}\n",
         &[(
             "lib.rut",
-            "export struct Holder { public n: i32; }\nexport function name() -> i32 { return 1; }\n",
+            "export struct Holder { public n: int32; }\nexport function name() -> int32 { return 1; }\n",
         )],
         &[],
     );
@@ -170,10 +170,10 @@ fn a_surface_nests_only_through_namespace_reexports() {
 #[test]
 fn a_namespace_is_not_a_value() {
     let g = compile_app(
-        "import * as lib from \"@/lib\";\noffer function main() -> i32 {\n    let n = lib::inner;\n    return 0;\n}\n",
+        "import * as lib from \"@/lib\";\noffer function main() -> int32 {\n    let n = lib::inner;\n    return 0;\n}\n",
         &[
             ("lib.rut", "export * as inner from \"./inner\";\n"),
-            ("inner.rut", "export function value() -> i32 { return 1; }\n"),
+            ("inner.rut", "export function value() -> int32 { return 1; }\n"),
         ],
         &[],
     );
@@ -195,14 +195,14 @@ fn a_private_member_through_a_namespace_refuses_with_s9() {
                 "export * as x from \"./x\";\n",
                 &[(
                     "x.rut",
-                    "export function shown() -> i32 { return 1; }\nfunction secret() -> i32 { return 2; }\n",
+                    "export function shown() -> int32 { return 1; }\nfunction secret() -> int32 { return 2; }\n",
                 )],
                 &[],
                 false,
             ),
             pkg(
                 "app",
-                "import * as dep from \"dep\";\noffer function main() -> i32 { return dep::x::secret(); }\n",
+                "import * as dep from \"dep\";\noffer function main() -> int32 { return dep::x::secret(); }\n",
                 &[],
                 &["dep"],
                 false,
@@ -224,7 +224,7 @@ fn a_dependency_namespace_imports_and_reaches_the_barrel_surface() {
         pkg(
             "dep",
             "export * as x from \"./x\";\n",
-            &[("x.rut", "export function name() -> i32 { return 5; }\n")],
+            &[("x.rut", "export function name() -> int32 { return 5; }\n")],
             &[],
             false,
         )
@@ -234,7 +234,7 @@ fn a_dependency_namespace_imports_and_reaches_the_barrel_surface() {
             dep(),
             pkg(
                 "app",
-                "import * as dep from \"dep\";\noffer function main() -> i32 { return dep::x::name(); }\n",
+                "import * as dep from \"dep\";\noffer function main() -> int32 { return dep::x::name(); }\n",
                 &[],
                 &["dep"],
                 false,
@@ -251,7 +251,7 @@ fn a_dependency_namespace_imports_and_reaches_the_barrel_surface() {
             dep(),
             pkg(
                 "app",
-                "import { x } from \"dep\";\noffer function main() -> i32 { return x::name(); }\n",
+                "import { x } from \"dep\";\noffer function main() -> int32 { return x::name(); }\n",
                 &[],
                 &["dep"],
                 false,
@@ -269,7 +269,7 @@ fn a_leaf_reexport_chain_of_three_collapses() {
         vec![
             pkg(
                 "base",
-                "export function value() -> i32 { return 7; }\n",
+                "export function value() -> int32 { return 7; }\n",
                 &[],
                 &[],
                 false,
@@ -297,7 +297,7 @@ fn a_leaf_reexport_chain_of_three_collapses() {
             ),
             pkg(
                 "app",
-                "import { value } from \"top\";\noffer function main() -> i32 { return value(); }\n",
+                "import { value } from \"top\";\noffer function main() -> int32 { return value(); }\n",
                 &[],
                 &["top"],
                 false,
@@ -320,7 +320,7 @@ fn a_cross_package_namespace_reexport_keeps_its_origin() {
             pkg(
                 "base",
                 "export * as inner from \"./inner\";\n",
-                &[("inner.rut", "export function name() -> i32 { return 11; }\n")],
+                &[("inner.rut", "export function name() -> int32 { return 11; }\n")],
                 &[],
                 false,
             ),
@@ -333,7 +333,7 @@ fn a_cross_package_namespace_reexport_keeps_its_origin() {
             ),
             pkg(
                 "app",
-                "import { inner } from \"mid\";\noffer function main() -> i32 { return inner::name(); }\n",
+                "import { inner } from \"mid\";\noffer function main() -> int32 { return inner::name(); }\n",
                 &[],
                 &["mid"],
                 false,
@@ -347,7 +347,7 @@ fn a_cross_package_namespace_reexport_keeps_its_origin() {
 
 #[test]
 fn builtin_reflect_is_reached_through_its_namespace_row_only() {
-    let src = "import { reflect } from \"builtin\";\noffer function main() -> i32 {\n    let v = reflect::Value::of::<i32>(5);\n    if (v.get::<i32>()! != 5) { return 1; }\n    if (reflect::type_of::<i32>().name() != \"i32\") { return 2; }\n    return 0;\n}\n";
+    let src = "import { reflect } from \"builtin\";\noffer function main() -> int32 {\n    let v = reflect::Value::of::<int32>(5);\n    if (v.get::<int32>()! != 5) { return 1; }\n    if (reflect::type_of::<int32>().name() != \"int32\") { return 2; }\n    return 0;\n}\n";
     let g = compile(vec![pkg("app", src, &[], &[], true)], "app");
     assert!(
         g.diags.is_empty(),
@@ -357,7 +357,7 @@ fn builtin_reflect_is_reached_through_its_namespace_row_only() {
     assert_eq!(run_offer::<i32>(g.program.expect("linked"), "main"), 0);
 
     // the flat root re-export is gone — even with the capability declared
-    let flat = "import { Value } from \"builtin\";\noffer function main() -> i32 { return 0; }\n";
+    let flat = "import { Value } from \"builtin\";\noffer function main() -> int32 { return 0; }\n";
     let g = compile(vec![pkg("app", flat, &[], &[], true)], "app");
     assert!(
         msgs(&g)

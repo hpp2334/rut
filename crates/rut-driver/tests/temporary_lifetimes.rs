@@ -23,7 +23,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -37,7 +37,7 @@ fn run_main(src: &str) -> i32 {
         "{}",
         out.diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -58,8 +58,8 @@ fn run_main(src: &str) -> i32 {
 
 const TILE: &str = r#"
 struct Tile {
-    public n: i32;
-    function new(n: i32) -> Self { return Self { n: n }; }
+    public n: int32;
+    function new(n: int32) -> Self { return Self { n: n }; }
 }
 "#;
 
@@ -70,7 +70,7 @@ fn optional_ne_nil_and_eq_nil_release_operands() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w = Weak::new(t);
     let o: ?Tile = t;
@@ -103,7 +103,7 @@ fn optional_eq_optional_releases_both_operands() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let a = Tile::new(1);
     let wa = Weak::new(a);
     let b = Tile::new(2);
@@ -140,7 +140,7 @@ fn if_guard_releases_operand_before_body() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w = Weak::new(t);
     let o: ?Tile = t;
@@ -165,7 +165,7 @@ fn assert_and_field_receivers_release_referents() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     // o! operand temp dies at the statement end
     let r = Tile::new(11);
     let w = Weak::new(r);
@@ -213,7 +213,7 @@ function stash(arr: [Tile]) -> Weak<Tile> {{
     arr.push(r);
     return Weak::new(r);
 }}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let arr: [Tile] = [];
     let w = stash(arr);
     arr.pop();
@@ -230,7 +230,7 @@ fn array_push_and_literal_release_operand_temps() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let arr: [Tile] = [];
     let r = Tile::new(1);
     let w = Weak::new(r);
@@ -257,7 +257,7 @@ fn loop_iterations_release_their_temps() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let i = 0;
     while (i < 3) {{
         let t = Tile::new(i + 10);
@@ -284,16 +284,16 @@ fn control_flow_conditions_and_returns_release_temps() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-function has_it(o: ?Tile) -> bool {{
+function has_it(o: ?Tile) -> boolean {{
     return (o != nil);
 }}
-function pick(flag: bool, o: ?Tile) -> Tile {{
+function pick(flag: boolean, o: ?Tile) -> Tile {{
     if (flag) {{
         return o!;
     }}
     return Tile::new(99);
 }}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w = Weak::new(t);
     let o: ?Tile = t;
@@ -344,17 +344,17 @@ fn for_header_expressions_release_internal_temps() {
     let src = r#"
 import { Weak } from "builtin";
 struct Tile {
-    public n: i32;
-    function new(n: i32) -> Self { return Self { n: n }; }
+    public n: int32;
+    function new(n: int32) -> Self { return Self { n: n }; }
 }
 struct Holder {
-    public arr: [i32];
-    public m: map<str, i32>;
+    public arr: [int32];
+    public m: map<string, int32>;
     function new() -> Self {
-        return Self { arr: [1, 2, 3], m: map::<str, i32>{ "a": 1, "b": 2 } };
+        return Self { arr: [1, 2, 3], m: map::<string, int32>{ "a": 1, "b": 2 } };
     }
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     // for-c init: internal temps die before the first iteration
     let t = Tile::new(1);
     let wt = Weak::new(t);
@@ -408,7 +408,7 @@ fn break_and_continue_drop_temps_and_preserve_loop_values() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let arr: [Tile] = [Tile::new(1), Tile::new(2), Tile::new(3), Tile::new(4)];
     let sum = 0;
     for (let x of arr) {{
@@ -446,7 +446,7 @@ fn when_scrutinee_releases_its_temps_before_the_arms() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w = Weak::new(t);
     let o: ?Tile = t;

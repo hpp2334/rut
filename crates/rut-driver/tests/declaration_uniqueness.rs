@@ -22,7 +22,7 @@ fn compile(src: &str) -> Outcome {
         Ok(c) => {
             let rendered = c.render_diags();
             let diags = c.diags().to_vec();
-            let msgs = diags.iter().map(|d| d.msg.clone()).collect();
+            let msgs = diags.iter().map(|d| d.message.clone()).collect();
             let program = if diags.is_empty() {
                 common::TestProgram::from_compiled(c)
             } else {
@@ -36,9 +36,9 @@ fn compile(src: &str) -> Outcome {
             }
         }
         Err(e) => Outcome {
-            msgs: vec![e.msg.clone()],
+            msgs: vec![e.message.clone()],
             rendered: String::new(),
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -82,19 +82,19 @@ fn assert_duplicate_field(src: &str, field: &str, owner: &str) {
 fn duplicate_struct_fields_diagnose_before_tables_are_built() {
     // initializer on the second field + an empty literal
     assert_duplicate_field(
-        "struct S {\n    public a: i32;\n    public a: i32 = 7;\n}\noffer function main() {\n    let s = S {};\n}\n",
+        "struct S {\n    public a: int32;\n    public a: int32 = 7;\n}\noffer function main() {\n    let s = S {};\n}\n",
         "a",
         "S",
     );
     // a literal naming the duplicated field
     assert_duplicate_field(
-        "struct S {\n    public a: i32;\n    public a: i32;\n}\noffer function main() {\n    let s = S { a: 1 };\n}\n",
+        "struct S {\n    public a: int32;\n    public a: int32;\n}\noffer function main() {\n    let s = S { a: 1 };\n}\n",
         "a",
         "S",
     );
     // unused struct
     assert_duplicate_field(
-        "struct S {\n    public a: i32;\n    public a: i32;\n}\noffer function main() { }\n",
+        "struct S {\n    public a: int32;\n    public a: int32;\n}\noffer function main() { }\n",
         "a",
         "S",
     );
@@ -108,7 +108,7 @@ fn duplicate_struct_fields_diagnose_before_tables_are_built() {
 
 #[test]
 fn duplicate_function_parameter_diagnoses_at_the_second_occurrence() {
-    let src = "function f(\n    a: i32,\n    a: i32\n) -> i32 { return a; }\noffer function main() -> i32 { return f(1, 2); }\n";
+    let src = "function f(\n    a: int32,\n    a: int32\n) -> int32 { return a; }\noffer function main() -> int32 { return f(1, 2); }\n";
     let out = compile(src);
     assert_eq!(
         out.msgs,
@@ -116,7 +116,7 @@ fn duplicate_function_parameter_diagnoses_at_the_second_occurrence() {
         "{:?}",
         out.msgs
     );
-    let second = src.match_indices("a: i32").nth(1).expect("second a").0 as u32;
+    let second = src.match_indices("a: int32").nth(1).expect("second a").0 as u32;
     assert_eq!(
         (out.diags[0].start, out.diags[0].end),
         (second, second + 1),
@@ -133,7 +133,7 @@ fn duplicate_function_parameter_diagnoses_at_the_second_occurrence() {
 #[test]
 fn duplicate_method_interface_and_lambda_parameters_diagnose() {
     let method = compile(
-        "struct S {\n    public function m(self, a: i32, a: i32) { }\n}\noffer function main() { }\n",
+        "struct S {\n    public function m(self, a: int32, a: int32) { }\n}\noffer function main() { }\n",
     );
     assert_eq!(
         method.msgs,
@@ -142,7 +142,7 @@ fn duplicate_method_interface_and_lambda_parameters_diagnose() {
         method.msgs
     );
     let iface = compile(
-        "interface I {\n    function m(self, a: i32, a: i32) -> nil;\n}\noffer function main() { }\n",
+        "interface I {\n    function m(self, a: int32, a: int32) -> nil;\n}\noffer function main() { }\n",
     );
     assert_eq!(
         iface.msgs,
@@ -151,7 +151,7 @@ fn duplicate_method_interface_and_lambda_parameters_diagnose() {
         iface.msgs
     );
     let lambda = compile(
-        "offer function main() -> nil {\n    let f = function (a: i32, a: i32) -> i32 { return a; };\n    return;\n}\n",
+        "offer function main() -> nil {\n    let f = function (a: int32, a: int32) -> int32 { return a; };\n    return;\n}\n",
     );
     assert_eq!(
         lambda.msgs,
@@ -164,7 +164,7 @@ fn duplicate_method_interface_and_lambda_parameters_diagnose() {
 #[test]
 fn every_duplicate_occurrence_is_reported() {
     let out = compile(
-        "function g(a: i32, a: i32, a: i32) -> i32 { return a; }\noffer function main() { }\n",
+        "function g(a: int32, a: int32, a: int32) -> int32 { return a; }\noffer function main() { }\n",
     );
     assert_eq!(
         out.msgs,
@@ -232,8 +232,8 @@ fn duplicate_interface_methods_diagnose_identical_and_conflicting() {
     );
 
     let conflicting = compile(
-        "interface J {\n    function g(self) -> i32;\n    function g(self, x: i32) -> i32;\n}\n\
-         struct S implement J {\n    v: i32;\n    public function g(self) -> i32 { return self.v; }\n}\n\
+        "interface J {\n    function g(self) -> int32;\n    function g(self, x: int32) -> int32;\n}\n\
+         struct S implement J {\n    v: int32;\n    public function g(self) -> int32 { return self.v; }\n}\n\
          offer function main() { }\n",
     );
     assert!(
@@ -269,7 +269,7 @@ fn duplicate_interface_methods_diagnose_identical_and_conflicting() {
 
 #[test]
 fn duplicate_struct_methods_diagnose_via_the_gate() {
-    let src = "struct S { public x: i32 ;\n public function m(self) -> i32 { return 1; } \n public function m(self) -> i32 { return 2; } }\n                           offer function main() -> i32 { return 0; }\n";
+    let src = "struct S { public x: int32 ;\n public function m(self) -> int32 { return 1; } \n public function m(self) -> int32 { return 2; } }\n                           offer function main() -> int32 { return 0; }\n";
     let out = compile(src);
     assert_eq!(
         out.msgs,
@@ -281,12 +281,12 @@ fn duplicate_struct_methods_diagnose_via_the_gate() {
 
 #[test]
 fn local_shadowing_is_not_a_declaration_duplicate() {
-    let src = "function shadow(p: i32) -> i32 {\n\
+    let src = "function shadow(p: int32) -> int32 {\n\
                \x20   let x = 1;\n\
                \x20   let x = x + 1;\n\
                \x20   let p = p + 10;\n\
                \x20   return p + x;\n\
                }\n\
-               offer function main() -> i32 { return shadow(3); }\n";
+               offer function main() -> int32 { return shadow(3); }\n";
     assert_eq!(run_main(src), 15);
 }

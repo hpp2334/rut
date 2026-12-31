@@ -9,7 +9,7 @@
   // container dependency: `map` and `[T]` are boot primitives.
   //
   // Publishes SOURCE (the source zip is the only package artifact —
-  // there is no compiled wire): a consumer's `Flow<i32>` compiles
+  // there is no compiled wire): a consumer's `Flow<int32>` compiles
   // inside the consumer's own closure — consumer-spelled shapes
   // monomorphize at the consumer's own compile.
   "name": "flow",

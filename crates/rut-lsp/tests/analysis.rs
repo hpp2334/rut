@@ -50,7 +50,7 @@ fn the_delta_stream_decodes_onto_real_text() {
     // every token's absolute (line, char, len) must land on the exact
     // text it classified — the decode half of the wire contract
     let mut s = S::boot();
-    let src = "enum Color { Red }\nfunction f(x: i32) -> nil {}\n";
+    let src = "enum Color { Red }\nfunction f(x: int32) -> nil {}\n";
     let uri = "file:///t/delta.rut";
     let a = s.analyze(uri, src);
     let toks = decode_tokens(src, &a);
@@ -101,7 +101,7 @@ fn one_grammar_every_uri() {
         "the uri spelling decides nothing: {b}"
     );
     // a struct with bodies is ordinary source everywhere
-    let impl_class = "struct Box {\n    function make() -> i32 { return 0; }\n}\n";
+    let impl_class = "struct Box {\n    function make() -> int32 { return 0; }\n}\n";
     let c = s.analyze("file:///t/index.rut", impl_class);
     assert!(
         c["diags"].as_array().unwrap().is_empty(),
@@ -141,7 +141,7 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     // the statement's terminator), and the missing-field flag sits at
     // the literal's line
     let mut s = S::boot();
-    let dep = "export struct Task {\n    public id: u32;\n}\n";
+    let dep = "export struct Task {\n    public id: uint32;\n}\n";
     s.index_file_at(
         "file:///ws/rng/kit/index.rut",
         dep,
@@ -150,7 +150,7 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     );
     let uri = "file:///ws/rng/app/index.rut";
     let doc =
-        "import { Task } from \"kit\";\nfunction main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+        "import { Task } from \"kit\";\nfunction main() -> nil {\n    let checked: string = \" \";\n    checked = true;\n}\n";
     s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     let diags = a["diags"].as_array().unwrap();
@@ -175,7 +175,7 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     );
 
     // half two: the missing record field flags at the literal
-    let dep = "export struct Task {\n    public id: u32;\n    public title: str;\n}\n";
+    let dep = "export struct Task {\n    public id: uint32;\n    public title: string;\n}\n";
     s.index_file_at(
         "file:///ws/rng/taskkit/index.rut",
         dep,
@@ -211,13 +211,13 @@ fn unattributable_spans_skip() {
     let mut s = S::boot();
     s.index_file_at(
         "file:///ws/cyc/app/src/a.rut",
-        "import { B } from \"@/b\";\nexport struct A {\n    public x: i32;\n    public b: ?B;\n}\n",
+        "import { B } from \"@/b\";\nexport struct A {\n    public x: int32;\n    public b: ?B;\n}\n",
         Some("app"),
         "a.rut",
     );
     s.index_file_at(
         "file:///ws/cyc/app/src/b.rut",
-        "import { A } from \"@/a\";\nexport struct B {\n    public y: i32;\n    public a: ?A;\n}\n",
+        "import { A } from \"@/a\";\nexport struct B {\n    public y: int32;\n    public a: ?A;\n}\n",
         Some("app"),
         "b.rut",
     );
@@ -238,7 +238,8 @@ fn a_package_name_that_is_not_a_package_name_composes_nothing() {
     // doc stays parse-only (the check lane's guard answers empty)
     let mut s = S::boot();
     let bad_uri = "file:///ws/bad/index.rut";
-    let bad = "function main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    let bad =
+        "function main() -> nil {\n    let checked: string = \" \";\n    checked = true;\n}\n";
     s.index_file_at(bad_uri, bad, Some("not-a-pkg"), "index.rut");
     let a = s.analyze(bad_uri, bad);
     assert!(
@@ -249,7 +250,8 @@ fn a_package_name_that_is_not_a_package_name_composes_nothing() {
     // and a malformed group beside a legal package is skipped by the
     // world assembly: the legal package still checks
     let app_uri = "file:///ws/guarded/app/index.rut";
-    let doc = "function main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    let doc =
+        "function main() -> nil {\n    let checked: string = \" \";\n    checked = true;\n}\n";
     s.index_file_at(app_uri, doc, Some("app"), "index.rut");
     let a = s.analyze(app_uri, doc);
     assert!(

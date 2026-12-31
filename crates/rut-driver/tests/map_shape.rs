@@ -7,10 +7,10 @@ mod common;
 fn map_in_a_field_and_signature_compiles() {
     let src = r#"
 struct Holder {
-    ages: map<str, i32>;
+    ages: map<string, int32>;
 }
 
-function keep(m: map<str, i32>) -> map<str, i32> {
+function keep(m: map<string, int32>) -> map<string, int32> {
     return m;
 }
 "#;
@@ -30,13 +30,17 @@ function keep(m: map<str, i32>) -> map<str, i32> {
 
 #[test]
 fn map_needs_two_type_arguments() {
-    let src = "function keep(m: map<str>) {}";
+    let src = "function keep(m: map<string>) {}";
     let compiled = rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()
         .compile()
         .expect("compile reports");
-    let msgs: Vec<&str> = compiled.diags().iter().map(|d| d.msg.as_str()).collect();
+    let msgs: Vec<&str> = compiled
+        .diags()
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
     assert!(
         msgs.iter().any(|m| m.contains("two type arguments")),
         "the arity message names the shape: {msgs:?}"

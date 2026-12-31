@@ -26,7 +26,7 @@ fn fmt_ok(src: &str) -> String {
     let out = format(src, &Style::default()).unwrap_or_else(|ds| {
         panic!(
             "fmt refused {src:?}: {}",
-            ds.first().map(|d| d.msg.as_str()).unwrap_or("")
+            ds.first().map(|d| d.message.as_str()).unwrap_or("")
         )
     });
     let out_doc = parse_clean(&out);
@@ -36,7 +36,7 @@ fn fmt_ok(src: &str) -> String {
         "tree changed under formatting: {src:?} -> {out:?}"
     );
     let again = format(&out, &Style::default())
-        .unwrap_or_else(|ds| panic!("fmt(fmt) refused: {}", ds[0].msg));
+        .unwrap_or_else(|ds| panic!("fmt(fmt) refused: {}", ds[0].message));
     assert_eq!(again, out, "not idempotent: {src:?}");
     out
 }
@@ -45,10 +45,10 @@ fn fmt_ok(src: &str) -> String {
 fn value_paths_print_turbofish_with_nesting_and_later_segments() {
     let src = "\
 function f() {
-    let x = foo::<i32>(1);
-    let y = decode_json::<map<str, i32>>(s);
-    let z = reflect::Value::of::<i32>(5);
-    let a = Option::<i32>::Some(x);
+    let x = foo::<int32>(1);
+    let y = decode_json::<map<string, int32>>(s);
+    let z = reflect::Value::of::<int32>(5);
+    let a = Option::<int32>::Some(x);
 }
 ";
     let out = fmt_ok(src);
@@ -56,10 +56,10 @@ function f() {
         out,
         "\
 function f() {
-    let x = foo::<i32>(1);
-    let y = decode_json::<map<str, i32>>(s);
-    let z = reflect::Value::of::<i32>(5);
-    let a = Option::<i32>::Some(x);
+    let x = foo::<int32>(1);
+    let y = decode_json::<map<string, int32>>(s);
+    let z = reflect::Value::of::<int32>(5);
+    let a = Option::<int32>::Some(x);
 }
 "
     );
@@ -68,18 +68,18 @@ function f() {
 #[test]
 fn record_head_and_method_generics_print_turbofish() {
     let src = "\
-function f(v: i32) {
-    let m = map::<str, i32>{ \"a\": 1 };
-    let r = v.get::<i32>()!;
+function f(v: int32) {
+    let m = map::<string, int32>{ \"a\": 1 };
+    let r = v.get::<int32>()!;
 }
 ";
     let out = fmt_ok(src);
     assert_eq!(
         out,
         "\
-function f(v: i32) {
-    let m = map::<str, i32> { \"a\": 1 };
-    let r = v.get::<i32>()!;
+function f(v: int32) {
+    let m = map::<string, int32> { \"a\": 1 };
+    let r = v.get::<int32>()!;
 }
 "
     );
@@ -89,8 +89,8 @@ function f(v: i32) {
 fn closures_print_the_function_block_form() {
     let src = "\
 function f() {
-    let f = function (x: i32) -> i32 { x + 1 };
-    let g = function () -> i32 { 41 + 1 };
+    let f = function (x: int32) -> int32 { x + 1 };
+    let g = function () -> int32 { 41 + 1 };
 }
 ";
     let out = fmt_ok(src);
@@ -98,8 +98,8 @@ function f() {
         out,
         "\
 function f() {
-    let f = function (x: i32) -> i32 { x + 1 };
-    let g = function () -> i32 { 41 + 1 };
+    let f = function (x: int32) -> int32 { x + 1 };
+    let g = function () -> int32 { 41 + 1 };
 }
 "
     );
@@ -107,7 +107,7 @@ function f() {
 
 #[test]
 fn type_annotation_keeps_angle_type_while_value_uses_turbofish() {
-    let src = "function f() {\n    let m: map<str, i32> = map::<str, i32>::new();\n}\n";
+    let src = "function f() {\n    let m: map<string, int32> = map::<string, int32>::new();\n}\n";
     let out = fmt_ok(src);
     assert_eq!(out, src);
 }
@@ -115,28 +115,28 @@ fn type_annotation_keeps_angle_type_while_value_uses_turbofish() {
 #[test]
 fn pattern_generic_keeps_angle_spelling() {
     let src = "\
-function f(v: i64) -> i32 {
+function f(v: int64) -> int32 {
     when (v) {
-        Pt<i64>::X -> 1,
+        Pt<int64>::X -> 1,
         else -> 0,
     }
 }
 ";
     let out = fmt_ok(src);
-    assert!(out.contains("Pt<i64>::X -> 1"), "{out}");
-    assert!(!out.contains("Pt::<i64>"), "{out}");
+    assert!(out.contains("Pt<int64>::X -> 1"), "{out}");
+    assert!(!out.contains("Pt::<int64>"), "{out}");
 }
 
 #[test]
 fn formatted_output_never_contains_a_fat_arrow() {
     let snippets = [
-        "function f() {\n    let x = foo::<i32>(1);\n}\n",
-        "function f() {\n    let y = decode_json::<map<str, i32>>(s);\n}\n",
-        "function f() {\n    let m = map::<str, i32> { \"a\": 1 };\n}\n",
-        "function f(v: i32) {\n    let r = v.get::<i32>()!;\n}\n",
-        "function f() {\n    let f = function (x: i32) -> i32 { x + 1 };\n}\n",
-        "function f() {\n    let g = function () -> i32 { 41 + 1 };\n}\n",
-        "function f() {\n    let m: map<str, i32> = map::<str, i32>::new();\n}\n",
+        "function f() {\n    let x = foo::<int32>(1);\n}\n",
+        "function f() {\n    let y = decode_json::<map<string, int32>>(s);\n}\n",
+        "function f() {\n    let m = map::<string, int32> { \"a\": 1 };\n}\n",
+        "function f(v: int32) {\n    let r = v.get::<int32>()!;\n}\n",
+        "function f() {\n    let f = function (x: int32) -> int32 { x + 1 };\n}\n",
+        "function f() {\n    let g = function () -> int32 { 41 + 1 };\n}\n",
+        "function f() {\n    let m: map<string, int32> = map::<string, int32>::new();\n}\n",
     ];
     for src in snippets {
         let out = fmt_ok(src);

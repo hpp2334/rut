@@ -22,7 +22,7 @@ use common as rut_vm;
 use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
-use rut_abi::shape::{Shape, TY_BOOL, TY_OPAQUE, TY_STR};
+use rut_abi::shape::{Shape, TY_BOOLEAN, TY_OPAQUE, TY_STRING};
 use rut_driver::Spec;
 
 /// A temp module dir from a manifest + file map (the host_pkgs
@@ -55,11 +55,11 @@ fn tree_world(base: &Path) -> std::path::PathBuf {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport { handshake } from \"./net\";\nexport host function legacy_ping() -> bool;\n",
+                "export * as net from \"./net\";\nexport { handshake } from \"./net\";\nexport host function legacy_ping() -> boolean;\n",
             ),
             (
                 "src/net/index.rut",
-                "export * as tls from \"./tls\";\nexport { handshake } from \"./tls\";\nexport host function connect(url: str) -> opaque;\n",
+                "export * as tls from \"./tls\";\nexport { handshake } from \"./tls\";\nexport host function connect(url: string) -> opaque;\n",
             ),
             (
                 "src/net/tls/index.rut",
@@ -127,16 +127,16 @@ fn the_target_shape_loads_with_path_carrying_rows() {
     let rows = rows_with(
         m,
         "myhost",
-        "import { legacy_ping, net } from \"myhost\";\noffer function main() -> bool { let o = net::connect(\"x\"); let p = net::tls::handshake(o); legacy_ping() }\n",
+        "import { legacy_ping, net } from \"myhost\";\noffer function main() -> boolean { let o = net::connect(\"x\"); let p = net::tls::handshake(o); legacy_ping() }\n",
     );
     assert_eq!(rows.len(), 3, "the three tree rows: {rows:?}");
     assert_eq!(
         rows.get(&("index.rut".to_string(), "legacy_ping".to_string())),
-        Some(&(vec![], Shape::elem(TY_BOOL), false))
+        Some(&(vec![], Shape::elem(TY_BOOLEAN), false))
     );
     assert_eq!(
         rows.get(&("net/index.rut".to_string(), "connect".to_string())),
-        Some(&(vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE), false))
+        Some(&(vec![Shape::elem(TY_STRING)], Shape::elem(TY_OPAQUE), false))
     );
     assert_eq!(
         rows.get(&("net/tls/index.rut".to_string(), "handshake".to_string())),
@@ -156,41 +156,25 @@ fn a_declared_child_without_its_file_is_a_ledger_row() {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as layout from \"./layout\";\nexport host function legacy_ping() -> bool;\noffer function main() -> i32 { return 7; }\n",
+                "export * as layout from \"./layout\";\nexport host function legacy_ping() -> boolean;\noffer function main() -> int32 { return 7; }\n",
             ),
             (
                 "src/layout/index.rut",
-                "export * as net from \"./net\";\nexport function one() -> i32 { return 1; }\n",
+                "export * as net from \"./net\";\nexport function one() -> int32 { return 1; }\n",
             ),
         ],
     );
-    let (program, missing) =
-        common::load_packed(&dir, &empty()).expect("the source lane carries the row");
-    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
-    let rut_driver::MissWhy::MidEdit {
-        name, declaring, ..
-    } = missing[0].why()
-    else {
-        panic!("the mid-edit arm: {:?}", missing[0].why());
-    };
-    assert_eq!(name, "./net");
-    assert_eq!(declaring, "layout/index.rut");
-    let root_pkg = pkg_named(&program, "myhost");
-    assert_eq!(
-        root_pkg.children().keys().collect::<Vec<_>>(),
-        vec!["layout/index.rut"],
-        "the missed child mounts childless"
+    let err =
+        common::load_packed(&dir, &empty()).expect_err("the source gate names the missing child");
+    assert!(
+        err.message.contains("./net")
+            && err.message.contains("layout/index.rut")
+            && err
+                .message
+                .contains("no `layout/net.rut` or `layout/net/index.rut` resolves `./net`"),
+        "the missing child is loud at pack: {}",
+        err.message
     );
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("the run composes; the miss is a compile diagnostic");
-    assert!(common::GraphOutput::from_compiled(compiled.clone())
-        .program
-        .is_none());
-    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
-    assert!(err.contains("./net"), "{err}");
 }
 
 #[test]
@@ -204,25 +188,25 @@ fn the_same_law_one_level_down_names_the_declaring_child_file() {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> boolean;\n",
             ),
             (
                 "src/net/index.rut",
-                "export * as tls from \"./tls\";\nexport host function connect(url: str) -> opaque;\n",
+                "export * as tls from \"./tls\";\nexport host function connect(url: string) -> opaque;\n",
             ),
         ],
     );
-    let (_program, missing) =
-        common::load_packed(&dir, &empty()).expect("the source lane carries the row");
-    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
-    let rut_driver::MissWhy::MidEdit {
-        name, declaring, ..
-    } = missing[0].why()
-    else {
-        panic!("the mid-edit arm: {:?}", missing[0].why());
-    };
-    assert_eq!(name, "./tls");
-    assert_eq!(declaring, "net/index.rut");
+    let err =
+        common::load_packed(&dir, &empty()).expect_err("the source gate names the missing child");
+    assert!(
+        err.message.contains("./tls")
+            && err.message.contains("net/index.rut")
+            && err
+                .message
+                .contains("no `net/tls.rut` or `net/tls/index.rut` resolves `./tls`"),
+        "the declaring child file is named: {}",
+        err.message
+    );
 }
 
 #[test]
@@ -238,7 +222,7 @@ fn a_hand_off_whose_map_disagrees_names_the_use_line() {
     .build();
     let app = rut_driver::Pkg::builder(
         "app",
-        "import { thing } from \"myhost\";\n\noffer function main() -> i32 { return 7; }\n",
+        "import { thing } from \"myhost\";\n\noffer function main() -> int32 { return 7; }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
     .build();
@@ -255,7 +239,7 @@ fn a_hand_off_whose_map_disagrees_names_the_use_line() {
     assert!(common::GraphOutput::from_compiled(compiled.clone())
         .program
         .is_none());
-    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].message;
     assert!(
         err.contains("no `net.rut` or `net/index.rut` resolves `./net`"),
         "{err}"
@@ -274,23 +258,16 @@ fn a_child_that_does_not_parse_is_loud_too() {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> boolean;\n",
             ),
             ("src/net/index.rut", "export host function broken( {{\n"),
         ],
     );
-    let program = load_path(&dir, &empty()).expect("the mount carries the file");
-    let out = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("the chain answers the diagnostic");
+    let err = load_path(&dir, &empty()).expect_err("the broken child reports at pack");
     assert!(
-        !common::GraphOutput::from_compiled(out.clone())
-            .diags
-            .is_empty(),
-        "the broken child reports at compile: {:?}",
-        common::GraphOutput::from_compiled(out.clone()).diags
+        err.message.contains("net/index.rut") && err.message.contains("expected a parameter name"),
+        "the broken child is loud at pack: {}",
+        err.message
     );
 }
 
@@ -305,11 +282,11 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport { connect } from \"./net\";\nexport host function legacy_ping() -> bool;\nexport host function second(x: str);\n",
+                "export * as net from \"./net\";\nexport { connect } from \"./net\";\nexport host function legacy_ping() -> boolean;\nexport host function second(x: string);\n",
             ),
             (
                 "src/net/index.rut",
-                "export host function connect(url: str) -> opaque;\n",
+                "export host function connect(url: string) -> opaque;\n",
             ),
         ],
     );
@@ -343,11 +320,11 @@ fn an_async_row_is_one_row_path_qualified() {
             ("rut.jsonc", &manifest("fixture")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport host function sync_row(x: str) -> nil;\n",
+                "export * as net from \"./net\";\nexport host function sync_row(x: string) -> nil;\n",
             ),
             (
                 "src/net/index.rut",
-                "export host async function probe(k: str) -> i64;\n",
+                "export host async function probe(k: string) -> int64;\n",
             ),
         ],
     );
@@ -362,8 +339,8 @@ fn an_async_row_is_one_row_path_qualified() {
     let probe = rows
         .get(&("net/index.rut".to_string(), "probe".to_string()))
         .expect("probe row");
-    assert_eq!(probe.0, vec![Shape::elem(TY_STR)]);
-    assert_eq!(probe.1, Shape::elem(rut_abi::shape::TY_I64));
+    assert_eq!(probe.0, vec![Shape::elem(TY_STRING)]);
+    assert_eq!(probe.1, Shape::elem(rut_abi::shape::TY_INT64));
     assert!(probe.2, "probe is an async row");
     for suffix in ["__start", "__yield", "__take", "__cancel"] {
         assert!(!rows
@@ -383,7 +360,7 @@ fn the_registration_contract_speaks_the_path_spelling() {
         .pkg(
             rut_driver::Pkg::builder(
                 "app",
-                "import { legacy_ping, net } from \"myhost\";\noffer function main() -> i32 { if (!legacy_ping()) { return 1; } let o = net::connect(\"u\"); let _p = net::tls::handshake(o); return 6; }\n",
+                "import { legacy_ping, net } from \"myhost\";\noffer function main() -> int32 { if (!legacy_ping()) { return 1; } let o = net::connect(\"u\"); let _p = net::tls::handshake(o); return 6; }\n",
             )
             .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
             .build(),
@@ -403,7 +380,7 @@ fn flat_host_pkgs_pack_byte_identically() {
         &flat_base,
         &[
             ("rut.jsonc", &manifest("flat_host")),
-            ("src/index.rut", "export host function ping() -> bool;\n"),
+            ("src/index.rut", "export host function ping() -> boolean;\n"),
         ],
     );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
@@ -423,13 +400,13 @@ fn flat_host_pkgs_pack_byte_identically() {
     let rows = rows_with(
         m,
         "flat_host",
-        "import { ping } from \"flat_host\";\noffer function main() -> bool { ping() }\n",
+        "import { ping } from \"flat_host\";\noffer function main() -> boolean { ping() }\n",
     );
     assert_eq!(
         rows,
         std::collections::BTreeMap::from([(
             ("index.rut".to_string(), "ping".to_string()),
-            (vec![], Shape::elem(TY_BOOL), false)
+            (vec![], Shape::elem(TY_BOOLEAN), false)
         )]),
         "one flat row: {rows:?}"
     );
@@ -482,7 +459,7 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
     let mounted = rows_with(
         m,
         "myhost",
-        "import { legacy_ping, net } from \"myhost\";\noffer function main() -> bool { let o = net::connect(\"x\"); let p = net::tls::handshake(o); legacy_ping() }\n",
+        "import { legacy_ping, net } from \"myhost\";\noffer function main() -> boolean { let o = net::connect(\"x\"); let p = net::tls::handshake(o); legacy_ping() }\n",
     );
     assert_eq!(
         mounted.get(&("net/tls/index.rut".to_string(), "handshake".to_string())),
@@ -507,10 +484,10 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
             ("rut.jsonc", &manifest("duo")),
             (
                 "src/index.rut",
-                "export * as a from \"./a\";\nexport * as b from \"./b\";\noffer function main() -> i64 { return 0; }\n",
+                "export * as a from \"./a\";\nexport * as b from \"./b\";\noffer function main() -> int64 { return 0; }\n",
             ),
-            ("src/a/index.rut", "export host function probe(x: str) -> i64;\n"),
-            ("src/b/index.rut", "export host function probe(k: i64) -> i64;\n"),
+            ("src/a/index.rut", "export host function probe(x: string) -> int64;\n"),
+            ("src/b/index.rut", "export host function probe(k: int64) -> int64;\n"),
         ],
     );
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
@@ -529,7 +506,8 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
         compiled
             .diags()
             .iter()
-            .any(|d| d.msg.contains("duplicate function `probe`") && d.msg.contains("module `a`")),
+            .any(|d| d.message.contains("duplicate function `probe`")
+                && d.message.contains("module `a`")),
         "the cross-module duplicate gate applies to host rows: {:?}",
         common::GraphOutput::from_compiled(compiled.clone()).diags
     );
@@ -554,7 +532,7 @@ fn the_host_rows_synthesize_the_path_qualified_surface() {
         // the app DECLARES its use (the myhost host rows)
         rut_driver::Pkg::builder(
             "app",
-            "import { legacy_ping } from \"myhost\";\nimport { handshake } from \"myhost\";\n\noffer function main() -> bool {\n    return legacy_ping();\n}\n",
+            "import { legacy_ping } from \"myhost\";\nimport { handshake } from \"myhost\";\n\noffer function main() -> boolean {\n    return legacy_ping();\n}\n",
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
@@ -604,11 +582,11 @@ fn a_stray_body_outside_the_src_shell_refuses() {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> boolean;\n",
             ),
             (
                 "src/net/index.rut",
-                "export host function connect(url: str) -> opaque;\n",
+                "export host function connect(url: string) -> opaque;\n",
             ),
             ("index.rut", "offer function main() {}\n"),
         ],

@@ -32,7 +32,7 @@ pub use provider::{
 };
 pub use rut_abi::packet::TrapKind;
 pub use rut_abi::refs::{
-    RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle,
+    RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStringHandle,
 };
 pub use rut_abi::shape::Shape;
 pub use value::{

@@ -1,10 +1,10 @@
 // map<K, V> — the primitive keyed collection. `map` is an ambient
 // builtin generic (no package, no host crossing): its keys are admitted
-// by the compile-time set `i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 |
-// bool | str | bytes` (an unsupported key type fails AT the type), and
+// by the compile-time set `int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64 |
+// boolean | string | bytes` (an unsupported key type fails AT the type), and
 // the literal spells `key: value` entries:
 //
-//     let counts = map::<str, i32>{ "rut": 1, "runs": 2 };
+//     let counts = map::<string, int32>{ "rut": 1, "runs": 2 };
 //
 // A read is `m[k]` and answers `?V` — `nil` is absent, so a miss is
 // COMPARED, never rendered: `m[k] == nil`. A write is `m[k] = v`
@@ -23,9 +23,9 @@ import { Logger } from "ink";
 
 function word_counts(log: Logger) {
     // the literal — entries are `key: value`, duplicate keys last-wins
-    let counts = map::<str, i32>{ "rut": 0, "runs": 0, "real": 0 };
+    let counts = map::<string, int32>{ "rut": 0, "runs": 0, "real": 0 };
     for (let w of ["rut", "runs", "rut", "real", "rut"]) {
-        let hit = counts[w];                // ?i32 — nil = first sight
+        let hit = counts[w];                // ?int32 — nil = first sight
         let n = 1;
         if (hit != nil) { n = hit! + 1; }   // the hit asserts — the guard made it safe
         counts[w] = n;                      // index write: insert or replace
@@ -40,7 +40,7 @@ function word_counts(log: Logger) {
 
     // `remove` answers whether the key was there
     let gone = counts.remove(runs);
-    let v5 = counts.len(); let v6 = counts.has(runs); log.info(f"removed={gone} len={v5} has={v6}");
+    let v5 = counts.length(); let v6 = counts.has(runs); log.info(f"removed={gone} len={v5} has={v6}");
     let v7 = counts[runs] == nil; log.info(f"miss is nil: {v7}");
 
     // pair iteration — birth order, K and V destructured
@@ -57,26 +57,26 @@ function word_counts(log: Logger) {
 }
 
 function id_lane(log: Logger) {
-    // the i64 value lane — same literal/index/read shapes
-    let scores = map::<str, i64>{ "a": 10i64, "b": 20i64 };
+    // the int64 value lane — same literal/index/read shapes
+    let scores = map::<string, int64>{ "a": 10int64, "b": 20int64 };
     let a = "a";
     let b = "b";
     let c = "c";
     let v8 = scores[a]!; let v9 = scores[b]!; log.info(f"a={v8} b={v9}");
     let v10 = scores[c] == nil; log.info(f"miss is nil: {v10}");
-    scores[a] = 11i64;                       // replace stores over the box
-    let v11 = scores[a]!; let v12 = scores.len(); log.info(f"a={v11} len={v12}");
+    scores[a] = 11int64;                       // replace stores over the box
+    let v11 = scores[a]!; let v12 = scores.length(); log.info(f"a={v11} len={v12}");
 }
 
 function badges(log: Logger) {
     // a set is a nil-valued map — membership only, no value machinery
-    let seen: map<str, nil> = map::<str, nil>{};
+    let seen: map<string, nil> = map::<string, nil>{};
     let x = "x";
     let y = "y";
     let z = "z";
     let first = seen.put(x, nil);
     let again = seen.put(x, nil);
-    let v13 = seen.len(); log.info(f"first={first} again={again} len={v13}");
+    let v13 = seen.length(); log.info(f"first={first} again={again} len={v13}");
     seen[y] = nil;
     let v14 = seen.has(x); let v15 = seen.has(z); log.info(f"has x={v14} has z={v15}");
 }

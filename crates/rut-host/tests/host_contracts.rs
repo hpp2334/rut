@@ -7,17 +7,17 @@ use rut_abi::packet::TrapKind;
 use rut_host::{
     CapabilityHost, ClockMode, DenyAllCapabilityHost, HostArgs, HostOpaque, HostRet, HostValue,
     Limits, OutputCapture, ProviderPolicy, RutArrayHandle, RutBytesHandle, RutMapHandle,
-    RutStrHandle, TrapKind as HostTrapKind,
+    RutStringHandle, TrapKind as HostTrapKind,
 };
 
 #[test]
 fn host_args_and_host_ret_conversions() {
-    let args = (41i32, RutStrHandle::from("hello"))
+    let args = (41i32, RutStringHandle::from("hello"))
         .into_host_values()
         .unwrap();
     assert_eq!(args.len(), 2);
-    assert!(matches!(args[0], HostValue::I32(41)));
-    assert!(matches!(&args[1], HostValue::Str(s) if s.as_str() == "hello"));
+    assert!(matches!(args[0], HostValue::Int32(41)));
+    assert!(matches!(&args[1], HostValue::String(s) if s.as_str() == "hello"));
 
     let args = ().into_host_values().unwrap();
     assert!(args.is_empty());
@@ -25,11 +25,14 @@ fn host_args_and_host_ret_conversions() {
     let opt = Some(7u8).into_host_values().unwrap();
     assert!(matches!(opt[0], HostValue::Option(Some(_))));
 
-    assert_eq!(i32::from_host_value(HostValue::I32(-5)).unwrap(), -5);
-    assert_eq!(u16::from_host_value(HostValue::U16(65535)).unwrap(), 65535);
-    assert!(bool::from_host_value(HostValue::Bool(true)).unwrap());
+    assert_eq!(i32::from_host_value(HostValue::Int32(-5)).unwrap(), -5);
     assert_eq!(
-        RutStrHandle::from_host_value(HostValue::Str(RutStrHandle::from("x")))
+        u16::from_host_value(HostValue::Uint16(65535)).unwrap(),
+        65535
+    );
+    assert!(bool::from_host_value(HostValue::Boolean(true)).unwrap());
+    assert_eq!(
+        RutStringHandle::from_host_value(HostValue::String(RutStringHandle::from("x")))
             .unwrap()
             .as_str(),
         "x"
@@ -41,19 +44,19 @@ fn host_args_and_host_ret_conversions() {
         &[1, 2]
     );
     assert_eq!(<()>::from_host_value(HostValue::Nil).unwrap(), ());
-    let tuple: (i32, RutStrHandle) = HostRet::from_host_value(HostValue::Tuple(vec![
-        HostValue::I32(1),
-        HostValue::Str(RutStrHandle::from("a")),
+    let tuple: (i32, RutStringHandle) = HostRet::from_host_value(HostValue::Tuple(vec![
+        HostValue::Int32(1),
+        HostValue::String(RutStringHandle::from("a")),
     ]))
     .unwrap();
     assert_eq!((tuple.0, tuple.1.as_str()), (1, "a"));
 
     // range/shape validation returns Trap
-    let err = u8::from_host_value(HostValue::I32(300)).unwrap_err();
+    let err = u8::from_host_value(HostValue::Int32(300)).unwrap_err();
     assert_eq!(err.kind, TrapKind::Invalid);
-    let err = bool::from_host_value(HostValue::I32(1)).unwrap_err();
+    let err = bool::from_host_value(HostValue::Int32(1)).unwrap_err();
     assert_eq!(err.kind, HostTrapKind::Invalid);
-    let err = i32::from_host_value(HostValue::Str(RutStrHandle::from("no"))).unwrap_err();
+    let err = i32::from_host_value(HostValue::String(RutStringHandle::from("no"))).unwrap_err();
     assert_eq!(err.kind, TrapKind::Invalid);
 }
 
@@ -66,25 +69,23 @@ fn host_args_and_host_ret_support_array_and_map_handles() {
     let decoded = <(RutArrayHandle<i32>,) as HostArgs>::from_host_values(array_args).unwrap();
     assert_eq!(decoded.0.to_vec(), vec![1, 2, 3]);
 
-    let map: RutMapHandle<RutStrHandle, i32> = RutMapHandle::from_entries(vec![
-        (RutStrHandle::from("a"), 1),
-        (RutStrHandle::from("b"), 2),
+    let map: RutMapHandle<RutStringHandle, i32> = RutMapHandle::from_entries(vec![
+        (RutStringHandle::from("a"), 1),
+        (RutStringHandle::from("b"), 2),
     ]);
     let map_args = (map,).into_host_values().unwrap();
     assert!(matches!(&map_args[0], HostValue::Map(m) if m.len() == 2));
     let decoded =
-        <(RutMapHandle<RutStrHandle, i32>,) as HostArgs>::from_host_values(map_args).unwrap();
-    assert_eq!(decoded.0.get(&RutStrHandle::from("a")), Some(1));
-    assert_eq!(decoded.0.get(&RutStrHandle::from("b")), Some(2));
+        <(RutMapHandle<RutStringHandle, i32>,) as HostArgs>::from_host_values(map_args).unwrap();
+    assert_eq!(decoded.0.get(&RutStringHandle::from("a")), Some(1));
+    assert_eq!(decoded.0.get(&RutStringHandle::from("b")), Some(2));
 
-    let out =
-        <RutArrayHandle<RutStrHandle> as HostRet>::into_host_value(RutArrayHandle::from_vec(vec![
-            RutStrHandle::from("x"),
-            RutStrHandle::from("y"),
-        ]))
-        .unwrap();
+    let out = <RutArrayHandle<RutStringHandle> as HostRet>::into_host_value(
+        RutArrayHandle::from_vec(vec![RutStringHandle::from("x"), RutStringHandle::from("y")]),
+    )
+    .unwrap();
     assert!(matches!(&out, HostValue::Array(a) if a.len() == 2));
-    let back = RutArrayHandle::<RutStrHandle>::from_host_value(out).unwrap();
+    let back = RutArrayHandle::<RutStringHandle>::from_host_value(out).unwrap();
     assert_eq!(back.len(), 2);
     assert_eq!(back.get(1).unwrap().as_str(), "y");
 
@@ -395,7 +396,7 @@ fn wasi_component_target_serves_async_demands_and_refuses_preview1() {
     let package_hash = 0x1234_5678_9abc_def1u64;
     let artifact = vec![1u8, 2, 3];
     let artifact_sha256 = rut_host::sha256(&artifact);
-    let ret = rut_host::Shape::elem(rut_abi::shape::TY_I32);
+    let ret = rut_host::Shape::elem(rut_abi::shape::TY_INT32);
     let row_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
         package_name: "p",
         module_path: "index.rut",
@@ -497,7 +498,7 @@ fn provider_descriptor_row_count_is_checked_before_allocation() {
         leaf: "f",
         type_params: 0,
         params: &[],
-        ret: rut_host::Shape::elem(rut_abi::shape::TY_I32),
+        ret: rut_host::Shape::elem(rut_abi::shape::TY_INT32),
         is_async: false,
     });
     let demand = rut_host::EngineDemand {
@@ -509,7 +510,7 @@ fn provider_descriptor_row_count_is_checked_before_allocation() {
         binding_id: rut_abi::provider::host_binding_id(package_hash, row_hash),
         type_params: 0,
         params: Vec::new(),
-        ret: rut_host::Shape::elem(rut_abi::shape::TY_I32),
+        ret: rut_host::Shape::elem(rut_abi::shape::TY_INT32),
         is_async: false,
     };
     let input = rut_host::EngineInput {

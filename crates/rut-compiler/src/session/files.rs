@@ -115,7 +115,7 @@ impl<'a> PkgFiles<'a> {
     pub(crate) fn errors(&self) -> impl Iterator<Item = Diag> + '_ {
         self.rows.iter().flat_map(|r| {
             r.doc.ast().errors().iter().cloned().map(|d| {
-                if d.msg == DIAG_SUMMARY {
+                if d.message == DIAG_SUMMARY {
                     d
                 } else {
                     d.in_file(r.name.clone())

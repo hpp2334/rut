@@ -138,10 +138,10 @@ fn typed_fenced_spans_cover_the_recovered_region() {
     assert_eq!(e.span.lo, 0);
     assert_eq!(e.span.hi, src.trim_end().len() as u32);
     assert_eq!(e.diags.len(), 1, "the fence carries the one row");
-    assert_eq!(e.diags[0].msg, diags[0].msg);
+    assert_eq!(e.diags[0].message, diags[0].message);
 
     // a balanced class body: the span covers the whole balanced region
-    let src = "class Foo { public x: i32; }\nfunction after() -> i32 { return 1; }\n";
+    let src = "class Foo { public x: int32; }\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one diagnostic: {diags:?}");
     let ast = doc.ast();
@@ -151,7 +151,7 @@ fn typed_fenced_spans_cover_the_recovered_region() {
     let e = h.get(ast);
     assert_eq!(
         e.span.text(doc.text(doc.span())),
-        "class Foo { public x: i32; }"
+        "class Foo { public x: int32; }"
     );
     assert_eq!(e.diags.len(), 1, "one diag in the fence");
     assert!(matches!(ast.root().items(ast)[1], ItemRef::Fn(_)));
@@ -160,7 +160,7 @@ fn typed_fenced_spans_cover_the_recovered_region() {
 #[test]
 fn one_delimiter_aware_skipper_balances_nested_delimiters() {
     // inner `;` inside braces/parens never truncates recovery
-    let src = "class Foo { function m(self) { let a = 1; let b = bar(1;2); } }\nfunction after() -> i32 { return 1; }\n";
+    let src = "class Foo { function m(self) { let a = 1; let b = bar(1;2); } }\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one class row: {diags:?}");
     let ast = doc.ast();
@@ -176,11 +176,11 @@ fn one_delimiter_aware_skipper_balances_nested_delimiters() {
 
     // a malformed declaration head fences its balanced body and leaves
     // the next declaration clean
-    let src = "struct W(i64);\nfunction after() -> i32 { return 7; }\n";
+    let src = "struct W(int64);\nfunction after() -> int32 { return 7; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one positional-struct row: {diags:?}");
     assert!(diags[0]
-        .msg
+        .message
         .contains("declares its fields in a braced body"));
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -188,7 +188,10 @@ fn one_delimiter_aware_skipper_balances_nested_delimiters() {
     let ItemRef::Error(h) = items[0] else {
         panic!("the malformed struct fences");
     };
-    assert_eq!(h.get(ast).span.text(doc.text(doc.span())), "struct W(i64);");
+    assert_eq!(
+        h.get(ast).span.text(doc.text(doc.span())),
+        "struct W(int64);"
+    );
     assert!(matches!(items[1], ItemRef::Fn(_)));
 }
 
@@ -197,20 +200,20 @@ fn specific_diagnostic_suppresses_the_generic_row() {
     // a specific row on a refused head gets no generic duplicate
     let (_, diags) = parse("let token = 1;\n");
     assert_eq!(diags.len(), 1, "one module-let row: {diags:?}");
-    assert!(!diags.iter().any(|d| d.msg == "expected a declaration"));
+    assert!(!diags.iter().any(|d| d.message == "expected a declaration"));
 
-    let (_, diags) = parse("class Foo { x: i32 }\n");
+    let (_, diags) = parse("class Foo { x: int32 }\n");
     assert_eq!(diags.len(), 1, "one class row: {diags:?}");
-    assert!(!diags.iter().any(|d| d.msg == "expected a declaration"));
+    assert!(!diags.iter().any(|d| d.message == "expected a declaration"));
 
     let (_, diags) = parse("use Foo from \"x\";\n");
     assert_eq!(diags.len(), 1, "one use row: {diags:?}");
-    assert!(!diags.iter().any(|d| d.msg == "expected a declaration"));
+    assert!(!diags.iter().any(|d| d.message == "expected a declaration"));
 
     // only a silent failure gets the generic row (an unknown head)
     let (_, diags) = parse("whatever\n");
     assert_eq!(diags.len(), 1, "one generic row: {diags:?}");
-    assert_eq!(diags[0].msg, "expected a declaration, found `whatever`");
+    assert_eq!(diags[0].message, "expected a declaration, found `whatever`");
 }
 
 #[test]
@@ -221,7 +224,7 @@ fn consumed_boundary_prevents_parent_re_expect() {
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one statement row: {diags:?}");
     assert!(
-        !diags.iter().any(|d| d.msg.contains("expected `;`")),
+        !diags.iter().any(|d| d.message.contains("expected `;`")),
         "no parent re-expect: {diags:?}"
     );
     let ast = doc.ast();
@@ -270,7 +273,7 @@ fn primitive_header_fence_owns_only_its_own_diagnostic() {
     let src = "let bad = 1;\nintrinsic primitive x) {\n    function m(self) -> nil;\n}\n";
     let (doc, diags) = parse(src);
     assert!(
-        diags.iter().any(|d| d.msg.contains("module constant")),
+        diags.iter().any(|d| d.message.contains("module constant")),
         "the earlier let row exists: {diags:?}"
     );
     let ast = doc.ast();
@@ -297,9 +300,11 @@ fn primitive_header_fence_owns_only_its_own_diagnostic() {
         "the fence owns only its own fault row: {:?}",
         e.diags
     );
-    assert_eq!(e.diags[0].msg, "expected `{`, found `)`");
+    assert_eq!(e.diags[0].message, "expected `{`, found `)`");
     assert!(
-        !e.diags.iter().any(|d| d.msg.contains("module constant")),
+        !e.diags
+            .iter()
+            .any(|d| d.message.contains("module constant")),
         "the earlier item's row must not leak onto this fence: {:?}",
         e.diags
     );

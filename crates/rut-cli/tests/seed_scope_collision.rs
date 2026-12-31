@@ -64,28 +64,28 @@ const FUT: &str = "\
 // generic constructor function (its `#T` placeholder row interns at the TOP of
 // this table — past any sparse seed run), and filler rows so the table
 // is wide enough for the collision to bite at real locals. `demo`
-// instantiates Hold<i32> IN this unit, so the exporter's own exports
-// carries the concrete row — every consumer spelling Hold<i32> dedups
+// instantiates Hold<int32> IN this unit, so the exporter's own exports
+// carries the concrete row — every consumer spelling Hold<int32> dedups
 // onto the exporter-scoped id, which is what puts fut-scope rows in the
 // app's mirror requests.
 export interface Held<T> { function get(self) -> T; }
 export struct Hold<T> {
   v: T;
-  tag: i32;
+  tag: int32;
 
   public function of(v: T) -> Self { return Self { v: v, tag: 1 }; }
   public function get(self) -> T { return self.v; }
-  public function tag(self) -> i32 { return self.tag; }
+  public function tag(self) -> int32 { return self.tag; }
 }
 export struct Pad {
-  n: i32;
+  n: int32;
 
-  public function of(n: i32) -> Self { return Self { n: n }; }
-  public function n(self) -> i32 { return self.n; }
+  public function of(n: int32) -> Self { return Self { n: n }; }
+  public function n(self) -> int32 { return self.n; }
 }
 export function wrap<T>(v: T) -> Hold<T> { return Hold::of(v); }
-export function pad(n: i32) -> Pad { return Pad::of(n); }
-export function demo() -> i32 { let h: Hold<i32> = wrap(7); return h.get(); }
+export function pad(n: int32) -> Pad { return Pad::of(n); }
+export function demo() -> int32 { let h: Hold<int32> = wrap(7); return h.get(); }
 ";
 
 const KIT: &str = "\
@@ -101,17 +101,17 @@ export function rewrap<T>(v: T) -> Hold<T> { return wrap(v); }
 const APP: &str = "\
 import { Held, Hold, wrap } from \"fut\";
 import { passthrough, rewrap } from \"kit\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     // the mirror-request shape: the app requests the kit's generic with a
     // FUT-scope argument — the request's descriptor closure seeds fut rows
     // into the kit's reseed
-    let h: Hold<i32> = wrap(7);
-    let via_kit: Hold<i32> = passthrough::<Hold<i32>>(h);
+    let h: Hold<int32> = wrap(7);
+    let via_kit: Hold<int32> = passthrough::<Hold<int32>>(h);
     // the kit's own generic body calls fut's generic function — compiled from
     // the SEEDED kit program, its substitution reads a fut local
-    let r: Hold<i32> = rewrap::<i32>(5);
+    let r: Hold<int32> = rewrap::<int32>(5);
     // fut's own exports, direct: the full block the kit also carries
-    let direct: Hold<i32> = wrap(9);
+    let direct: Hold<int32> = wrap(9);
     return via_kit.get() * 100 + r.get() * 10 + direct.get();
 }
 ";

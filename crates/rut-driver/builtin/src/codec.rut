@@ -4,8 +4,8 @@
 // `decode_utf8`'s tuple answer; a future host-expressible intrinsic
 // interface may migrate these rows). `NAN` is an ordinary declared const
 // over the `nan` float literal.
-export intrinsic function panic(msg: str) -> nil;
-export intrinsic function encode_utf8(s: str) -> bytes;
-export intrinsic function decode_utf8(b: bytes) -> (?str, ?str);
-export intrinsic function decode_utf8_lossy(b: bytes) -> str;
-export const NAN: f64 = nan;
+export intrinsic function panic(message: string) -> nil;
+export intrinsic function encode_utf8(s: string) -> bytes;
+export intrinsic function decode_utf8(b: bytes) -> (?string, ?string);
+export intrinsic function decode_utf8_lossy(b: bytes) -> string;
+export const NAN: float64 = nan;

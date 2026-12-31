@@ -13,7 +13,7 @@ fn legacy_ping_answers_true_through_a_probe() {
         "app",
         r#"
 import { legacy_ping } from "myhost";
-offer function main() -> i32 {
+offer function main() -> int32 {
     if (legacy_ping()) { return 1; }
     return 0;
 }

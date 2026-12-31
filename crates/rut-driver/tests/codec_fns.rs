@@ -10,7 +10,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
@@ -25,7 +25,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -52,7 +52,7 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
 
 fn run_main(src: &str) -> String {
     make_vm(src)
-        .call::<_, RutStrHandle>("main", ())
+        .call::<_, RutStringHandle>("main", ())
         .expect("run")
         .to_string()
 }
@@ -70,7 +70,7 @@ fn run_main_i32(src: &str) -> i32 {
 fn encode_utf8_roundtrips() {
     let v = run_main(
         "import { encode_utf8, decode_utf8, decode_utf8_lossy } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let s = \"héllo\";\n\
              let b = encode_utf8(s);\n\
              let (back, e) = decode_utf8(b);\n\
@@ -78,10 +78,10 @@ fn encode_utf8_roundtrips() {
              if (back == nil) { return \"nil\"; }\n\
              let lossy = decode_utf8_lossy(b);\n\
              let empty = encode_utf8(\"\");\n\
-             let blen = b.len();\n\
+             let blen = b.length();\n\
              let same = b == encode_utf8(s);\n\
              let backv = back!;\n\
-             let elen = empty.len();\n\
+             let elen = empty.length();\n\
              return f\"{blen}:{same}:{backv}:{lossy}:{elen}\";\n\
          }\n",
     );
@@ -101,7 +101,7 @@ fn encode_utf8_roundtrips() {
 fn decode_utf8_success_pin() {
     let v = run_main(
         "import { decode_utf8, encode_utf8 } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let (s, e) = decode_utf8(encode_utf8(\"héllo\"));\n\
              if (e != nil) { return \"unexpected-err\"; }\n\
              if (s == nil) { return \"unexpected-nil\"; }\n\
@@ -127,7 +127,7 @@ fn decode_utf8_success_pin() {
 fn decode_utf8_failure_pins_the_exact_octet() {
     let v = run_main(
         "import { decode_utf8 } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let (s, e) = decode_utf8(bytes::from([104, 255, 108]));\n\
              if (s != nil) { return \"unexpected-str\"; }\n\
              if (e == nil) { return \"unexpected-nil\"; }\n\
@@ -141,7 +141,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
 
     let v = run_main(
         "import { decode_utf8 } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let (s, e) = decode_utf8(bytes::from([240, 159]));\n\
              if (s != nil) { return \"unexpected-str\"; }\n\
              return e!;\n\
@@ -159,7 +159,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
 fn decode_utf8_exactly_one_leg() {
     let v = run_main_i32(
         "import { decode_utf8 } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let (s1, e1) = decode_utf8(bytes::from([104, 105]));\n\
              if (s1 == nil) { return 1; }      // success must carry a str\n\
              if (e1 != nil) { return 2; }      // success carries no error\n\
@@ -181,7 +181,7 @@ fn decode_utf8_exactly_one_leg() {
 fn decode_utf8_lossy_substitutes_fffd() {
     let v = run_main(
         "import { decode_utf8_lossy, encode_utf8 } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let a = decode_utf8_lossy(bytes::from([97, 255, 98]));\n\
              let b = decode_utf8_lossy(bytes::from([240, 159]));\n\
              let ok = decode_utf8_lossy(encode_utf8(\"héllo\"));\n\
@@ -207,10 +207,10 @@ fn codec_fns_are_import_gated() {
     for name in ["encode_utf8", "decode_utf8", "decode_utf8_lossy"] {
         let out = compiled(
             "app_main",
-            &format!("offer function main() -> i32 {{ let x = {name}(nil); return 0; }}\n"),
+            &format!("offer function main() -> int32 {{ let x = {name}(nil); return 0; }}\n"),
         );
         assert!(
-            out.diags.iter().any(|d| d.msg.contains(&format!(
+            out.diags.iter().any(|d| d.message.contains(&format!(
                 "`{name}` is not in scope — `import {{ {name} }} from \"builtin\"`"
             ))),
             "the bare `{name}` miss names the use fix: {:?}",
@@ -221,9 +221,9 @@ fn codec_fns_are_import_gated() {
 
     let v = run_main_i32(
         "import { encode_utf8, decode_utf8_lossy } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let b = encode_utf8(\"abc\");\n\
-             return b.len() + decode_utf8_lossy(b).len();\n\
+             return b.length() + decode_utf8_lossy(b).length();\n\
          }\n",
     );
     assert_eq!(v, 6, "the imported codecs compile and run");
@@ -243,25 +243,25 @@ fn the_members_are_gone_and_panic_gates() {
     // `.encode()` — the miss names the free fn
     let ds: Vec<String> = compiled(
         "app_main",
-        "offer function main() -> i32 { let b = \"\".encode(); return b.len(); }\n",
+        "offer function main() -> int32 { let b = \"\".encode(); return b.length(); }\n",
     )
     .diags
     .iter()
-    .map(|d| d.msg.clone())
+    .map(|d| d.message.clone())
     .collect();
     assert!(
         ds.iter()
-            .any(|d| d.contains("`str` has no method `encode`")),
+            .any(|d| d.contains("`string` has no method `encode`")),
         "the encode member is gone: {ds:?}"
     );
     // `.decode()` — the miss names the free fns
     let ds: Vec<String> = compiled(
         "app_main",
-        "offer function main() -> i32 { let b = bytes::from([1u8]); return b.decode().len(); }\n",
+        "offer function main() -> int32 { let b = bytes::from([1uint8]); return b.decode().length(); }\n",
     )
     .diags
     .iter()
-    .map(|d| d.msg.clone())
+    .map(|d| d.message.clone())
     .collect();
     assert!(
         ds.iter()
@@ -272,24 +272,24 @@ fn the_members_are_gone_and_panic_gates() {
     // compiles and the trap IS the observable
     let out = compiled(
         "app_main",
-        "offer function main() -> i32 { panic(\"boom\"); return 0; }\n",
+        "offer function main() -> int32 { panic(\"boom\"); return 0; }\n",
     );
     assert!(
         out.diags.iter().any(|d| d
-            .msg
+            .message
             .contains("`panic` is not in scope — `import { panic } from \"builtin\"`")),
         "the bare panic miss names the fix: {:?}",
         out.diags
     );
     let err = make_vm(
         "import { panic } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              panic(\"boom\");\n\
              return 0;\n\
          }\n",
     )
     .call::<_, i32>("main", ())
     .expect_err("the imported panic still traps");
-    assert_eq!(err.msg, "boom");
+    assert_eq!(err.message, "boom");
     assert_eq!(err.kind, rut_vm::TrapKind::Panic);
 }

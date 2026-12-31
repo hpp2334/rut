@@ -38,19 +38,19 @@ counts checkpoints for you.
 ### State crosses as a string handle
 
 The example keeps its offer surface text-based: the bank is encoded as a
-comma-separated `i32` list in a `str` — or serialized into one JSON array
-string, so the host asserts an entire sort in one compare. `str` crosses
-as a `RutStrHandle` snapshot (`.as_str()` borrows, `.to_string()` copies);
-an offer may instead take `[i32]` directly as a shared
+comma-separated `int32` list in a `string` — or serialized into one JSON array
+string, so the host asserts an entire sort in one compare. `string` crosses
+as a `RutStringHandle` snapshot (`.as_str()` borrows, `.to_string()` copies);
+an offer may instead take `[int32]` directly as a shared
 `RutArrayHandle<i32>`. `serialize` is verbatim, plus a `main` that renders
 a small bank the way `serialize` does, so the block runs on its own:
 
 ```rut
 import { Logger } from "ink";
 
-function render_ints(xs: [i32]) -> str {
+function render_ints(xs: [int32]) -> string {
     let out = "[";
-    for (let i = 0; i < xs.len(); i += 1) {
+    for (let i = 0; i < xs.length(); i += 1) {
         if (i > 0) {
             out = f"{out}, ";
         }
@@ -78,14 +78,14 @@ Every algorithm sits behind a single string-keyed offer function. Unknown names
 are an ordinary value, not a trap — the empty string means success:
 
 ```rut
-offer function sort(state: str, algo: str) -> (str, str) {
+offer function sort(state: string, algo: string) -> (string, string) {
     let xs = parse_ints(state);
     let unknown = false;
     when (algo) {
         "insertion" -> { insertion_sort(xs); },
         "bubble"    -> { bubble_sort(xs); },
         "selection" -> { selection_sort(xs); },
-        "quick"     -> { quicksort(xs, 0, xs.len() - 1); },
+        "quick"     -> { quicksort(xs, 0, xs.length() - 1); },
         "merge"     -> { merge_sort(xs); },
         else        -> { unknown = true; },
     }
@@ -104,28 +104,28 @@ pair crosses typed field by field.
 
 `fill(n, seed)` builds `n` pseudo-random values from a linear-congruential
 generator and returns the encoded state, so sizing a benchmark input is
-one host round-trip, not one per element. The u32 math must **wrap**, and
+one host round-trip, not one per element. The uint32 math must **wrap**, and
 rut makes that explicit — plain `*` traps on overflow. The offer function is
 verbatim, with a `main` that fills and prints what one call produces:
 
 ```rut
 import { Logger } from "ink";
 
-function encode_ints(xs: [i32]) -> str {
+function encode_ints(xs: [int32]) -> string {
     let out = "";
-    for (let i = 0; i < xs.len(); i += 1) {
+    for (let i = 0; i < xs.length(); i += 1) {
         if (i > 0) { let v = xs[i]; out = f"{out},{v}"; }
         else { let v2 = xs[i]; out = f"{v2}"; }
     }
     return out;
 }
 
-offer function fill(n: u32, seed: u32) -> str {
-    let fresh: [i32] = [];
+offer function fill(n: uint32, seed: uint32) -> string {
+    let fresh: [int32] = [];
     let x = seed | 1;         // the LCG needs an odd state
-    for (let i = 0; i < n as i32; i += 1) {
+    for (let i = 0; i < n as int32; i += 1) {
         x = (x.wrapping_mul(1664525)).wrapping_add(1013904223);
-        fresh.push((x % 1000) as i32);
+        fresh.push((x % 1000) as int32);
     }
     return encode_ints(fresh);
 }
@@ -153,7 +153,7 @@ functions — recursion costs fuel at function-entry checkpoints
 ([the execution engine](../core-concepts/the-engine.md)):
 
 ```rut
-function quicksort(xs: ?[i32], lo: i32, hi: i32) {
+function quicksort(xs: ?[int32], lo: int32, hi: int32) {
     if (lo >= hi) {
         return;
     }
@@ -178,21 +178,21 @@ algorithm in this file rides it
 fuel deltas, which is how the table above gets its numbers:
 
 ```rust
-let state: rut_host::RutStrHandle = engine.call_offer("fill", (16u32, 42u32)).unwrap();
+let state: rut_host::RutStringHandle = engine.call_offer("fill", (16u32, 42u32)).unwrap();
 println!(
     "fill(16, seed=42): {}",
     engine
-        .call_offer::<_, rut_host::RutStrHandle>("serialize", (state.clone(),))
+        .call_offer::<_, rut_host::RutStringHandle>("serialize", (state.clone(),))
         .unwrap()
         .as_str()
 );
 for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
-    let (sorted, err): (rut_host::RutStrHandle, rut_host::RutStrHandle) = engine
-        .call_offer("sort", (state.clone(), rut_host::RutStrHandle::from(algo)))
+    let (sorted, err): (rut_host::RutStringHandle, rut_host::RutStringHandle) = engine
+        .call_offer("sort", (state.clone(), rut_host::RutStringHandle::from(algo)))
         .unwrap();
     assert!(err.is_empty());
     let ok: bool = engine.call_offer("is_sorted", (sorted.clone(),)).unwrap();
-    let rendered: rut_host::RutStrHandle = engine.call_offer("serialize", (sorted,)).unwrap();
+    let rendered: rut_host::RutStringHandle = engine.call_offer("serialize", (sorted,)).unwrap();
     println!("  {algo:<9} {ok}  {}", rendered.as_str());
     println!("  fuel used: {}", engine.fuel_used());
 }
@@ -203,7 +203,7 @@ for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
 - Same host pattern as [00 — Todolist](00-todolist.md), one offer function
   richer: a single string-keyed dispatcher keeps the `offer function`
   surface small.
-- `str` crosses as a `RutStrHandle` snapshot (`.as_str()` borrows,
+- `string` crosses as a `RutStringHandle` snapshot (`.as_str()` borrows,
   `.to_string()` copies); a serialized JSON string makes a whole result
   one host-side compare, while `[T]` itself can cross as a shared
   `RutArrayHandle` when the offer asks for it.

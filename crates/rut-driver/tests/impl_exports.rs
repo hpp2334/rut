@@ -8,7 +8,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -40,16 +40,16 @@ fn run(p: common::TestProgram, offer: &str) -> i32 {
     vm.call::<_, i32>(offer, ()).expect("run")
 }
 
-const I: &str = "export interface I { function m(self) -> i32; }\n";
+const I: &str = "export interface I { function m(self) -> int32; }\n";
 
 #[test]
 fn used_type_impl_rides_the_exports() {
     let dep = format!(
-        "{I}export struct C implement I {{\n  public function new() -> Self {{ return Self {{}}; }}\n  public function m(self) -> i32 {{ return 7; }}\n}}\n"
+        "{I}export struct C implement I {{\n  public function new() -> Self {{ return Self {{}}; }}\n  public function m(self) -> int32 {{ return 7; }}\n}}\n"
     );
     let out = world(
         "app",
-        "import { I, C } from \"dep\";\noffer function main() -> i32 { let c = C::new(); let i: I = c; return i.m(); }\n",
+        "import { I, C } from \"dep\";\noffer function main() -> int32 { let c = C::new(); let i: I = c; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -59,17 +59,17 @@ fn used_type_impl_rides_the_exports() {
 #[test]
 fn package_local_impl_does_not_cross() {
     let dep = format!(
-        "{I}export struct D implement I {{\n  public function new() -> Self {{ return Self {{}}; }}\n  public(pkg) function m(self) -> i32 {{ return 7; }}\n}}\n"
+        "{I}export struct D implement I {{\n  public function new() -> Self {{ return Self {{}}; }}\n  public(pkg) function m(self) -> int32 {{ return 7; }}\n}}\n"
     );
     let out = world(
         "app",
-        "import { I, D } from \"dep\";\noffer function main() -> i32 { let d = D::new(); let i: I = d; return i.m(); }\n",
+        "import { I, D } from \"dep\";\noffer function main() -> int32 { let d = D::new(); let i: I = d; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("does not implement `I`")),
+            .any(|d| d.message.contains("does not implement `I`")),
         "{:?}",
         out.diags
     );
@@ -81,11 +81,11 @@ fn unnamed_used_generic_impl_crosses_by_its_factory() {
     // the factory. The type's declaration (and its impl) must still ride
     // the exports; a carried admission with no fill is not a proof.
     let dep = format!(
-        "{I}export struct Holder<T> implement I {{\n  v: T;\n  public function new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  public function m(self) -> i32 {{ return 7; }}\n}}\nexport function make() -> Holder<i32> {{ return Holder::<i32>::new(1); }}\n"
+        "{I}export struct Holder<T> implement I {{\n  v: T;\n  public function new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  public function m(self) -> int32 {{ return 7; }}\n}}\nexport function make() -> Holder<int32> {{ return Holder::<int32>::new(1); }}\n"
     );
     let out = world(
         "app",
-        "import { I, make } from \"dep\";\noffer function main() -> i32 { let h = make(); let i: I = h; return i.m(); }\n",
+        "import { I, make } from \"dep\";\noffer function main() -> int32 { let h = make(); let i: I = h; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);

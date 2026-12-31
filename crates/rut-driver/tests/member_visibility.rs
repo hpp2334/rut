@@ -69,7 +69,7 @@ fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         .build()
         .compile()
         .expect("compile carries the diags");
-    c.diags().iter().map(|d| d.msg.clone()).collect()
+    c.diags().iter().map(|d| d.message.clone()).collect()
 }
 
 /// The declaring package `shelf`: a plain struct with every member dial
@@ -77,12 +77,12 @@ fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
 /// the same matrix.
 const SHELF: &str = "\
 export struct Vault {
-    n: i32;
+    n: int32;
 
     public function new() -> Vault { return Vault { n: 0 }; }
-    public function value(self) -> i32 { return self.n + 1; }
-    public(pkg) function pkg_m(self) -> i32 { return self.n + 2; }
-    function secret(self) -> i32 { return self.n + 3; }
+    public function value(self) -> int32 { return self.n + 1; }
+    public(pkg) function pkg_m(self) -> int32 { return self.n + 2; }
+    function secret(self) -> int32 { return self.n + 3; }
     public function public_new() -> Vault { return Vault { n: 1 }; }
     public(pkg) function pkg_new() -> Vault { return Vault { n: 2 }; }
     function secret_new() -> Vault { return Vault { n: 3 }; }
@@ -99,7 +99,7 @@ export struct Chest<T> {
     public(pkg) function pkg_open(v: T) -> Self { return Self { v: v }; }
     function secret_open(v: T) -> Self { return Self { v: v }; }
 }
-export function make_chest(v: i32) -> Chest<i32> { return Chest::<i32>::new(v); }
+export function make_chest(v: int32) -> Chest<int32> { return Chest::<int32>::new(v); }
 ";
 
 fn shelf() -> Pkg {
@@ -130,14 +130,14 @@ const PKG_GENERIC_OPEN: &str = "`Chest.pkg_open` — `pkg_open` is `public(pkg)`
 fn instance_calls_gate_on_member_dial() {
     // public crosses clean
     let src = "import { make } from \"shelf\";\n\
-               offer function main() -> i32 { let v = make(); return v.value(); }\n";
+               offer function main() -> int32 { let v = make(); return v.value(); }\n";
     let diags = compile_with_diags(&[shelf(), modpkg("app", src, vec![])], "app");
     assert!(diags.is_empty(), "public method crosses: {diags:?}");
 
     for (call, expect) in [("v.secret()", SECRET_INSTANCE), ("v.pkg_m()", PKG_INSTANCE)] {
         let src = format!(
             "import {{ make }} from \"shelf\";\n\
-             offer function main() -> i32 {{ let v = make(); return {call}; }}\n"
+             offer function main() -> int32 {{ let v = make(); return {call}; }}\n"
         );
         let diags = compile_with_diags(&[shelf(), modpkg("app", &src, vec![])], "app");
         assert_eq!(diags.len(), 1, "`{call}` refuses once: {diags:?}");
@@ -147,7 +147,7 @@ fn instance_calls_gate_on_member_dial() {
     // the visibility gate precedes arity/self work: a private method
     // called with the wrong arity still reports visibility
     let src = "import { make } from \"shelf\";\n\
-               offer function main() -> i32 { let v = make(); return v.secret(1, 2); }\n";
+               offer function main() -> int32 { let v = make(); return v.secret(1, 2); }\n";
     let diags = compile_with_diags(&[shelf(), modpkg("app", src, vec![])], "app");
     assert_eq!(
         diags.len(),
@@ -164,7 +164,7 @@ fn instance_calls_gate_on_member_dial() {
 #[test]
 fn static_calls_gate_on_member_dial() {
     let src = "import { Vault } from \"shelf\";\n\
-               offer function main() -> i32 { return Vault::public_new().value(); }\n";
+               offer function main() -> int32 { return Vault::public_new().value(); }\n";
     let diags = compile_with_diags(&[shelf(), modpkg("app", src, vec![])], "app");
     assert!(diags.is_empty(), "public static crosses: {diags:?}");
 
@@ -174,7 +174,7 @@ fn static_calls_gate_on_member_dial() {
     ] {
         let src = format!(
             "import {{ Vault }} from \"shelf\";\n\
-             offer function main() -> i32 {{ let _ = {call}; return 0; }}\n"
+             offer function main() -> int32 {{ let _ = {call}; return 0; }}\n"
         );
         let diags = compile_with_diags(&[shelf(), modpkg("app", &src, vec![])], "app");
         assert_eq!(diags.len(), 1, "`{call}` refuses once: {diags:?}");
@@ -185,7 +185,7 @@ fn static_calls_gate_on_member_dial() {
 #[test]
 fn member_values_gate_on_member_dial() {
     let src = "import { Vault } from \"shelf\";\n\
-               offer function main() -> i32 { let f = Vault::value; let v = Vault::new(); return f(v); }\n";
+               offer function main() -> int32 { let f = Vault::value; let v = Vault::new(); return f(v); }\n";
     let diags = compile_with_diags(&[shelf(), modpkg("app", src, vec![])], "app");
     assert!(diags.is_empty(), "public member value crosses: {diags:?}");
 
@@ -204,9 +204,9 @@ fn member_values_gate_on_member_dial() {
 fn generic_struct_methods_gate_on_member_dial() {
     // public generic method + public generic static cross clean
     let src = "import { make_chest, Chest } from \"shelf\";\n\
-               offer function main() -> i32 {\n\
+               offer function main() -> int32 {\n\
                \x20   let c = make_chest(41);\n\
-               \x20   let d = Chest::<i32>::public_open(1);\n\
+               \x20   let d = Chest::<int32>::public_open(1);\n\
                \x20   return c.get() + d.get();\n\
                }\n";
     let diags = compile_with_diags(&[shelf(), modpkg("app", src, vec![])], "app");
@@ -215,12 +215,12 @@ fn generic_struct_methods_gate_on_member_dial() {
     for (call, expect) in [
         ("c.secret_get()", SECRET_GENERIC),
         ("c.pkg_get()", PKG_GENERIC),
-        ("Chest::<i32>::secret_open(1).get()", SECRET_GENERIC_OPEN),
-        ("Chest::<i32>::pkg_open(1).get()", PKG_GENERIC_OPEN),
+        ("Chest::<int32>::secret_open(1).get()", SECRET_GENERIC_OPEN),
+        ("Chest::<int32>::pkg_open(1).get()", PKG_GENERIC_OPEN),
     ] {
         let src = format!(
             "import {{ make_chest, Chest }} from \"shelf\";\n\
-             offer function main() -> i32 {{ let c = make_chest(41); return {call}; }}\n"
+             offer function main() -> int32 {{ let c = make_chest(41); return {call}; }}\n"
         );
         let diags = compile_with_diags(&[shelf(), modpkg("app", &src, vec![])], "app");
         assert_eq!(diags.len(), 1, "`{call}` refuses once: {diags:?}");
@@ -284,7 +284,7 @@ fn member_visibility_methods_cross_package_runs() {
             common::GraphOutput::from_compiled(g.clone())
                 .diags
                 .iter()
-                .map(|d| &d.msg)
+                .map(|d| &d.message)
                 .collect::<Vec<_>>()
         );
         let flat = common::GraphOutput::from_compiled(g.clone())
@@ -309,7 +309,7 @@ fn member_visibility_methods_cross_package_runs() {
     // and generic
     let app = app_with(
         "import { make, make_chest, Vault } from \"shelf\";\n\
-         offer function go() -> i32 {\n\
+         offer function go() -> int32 {\n\
          \x20   let v = make();\n\
          \x20   let c = make_chest(41);\n\
          \x20   return v.value() + c.get() + Vault::public_new().value();\n\
@@ -338,7 +338,7 @@ fn member_visibility_methods_cross_package_runs() {
     ] {
         let body = format!(
             "import {{ make, Vault }} from \"shelf\";\n\
-             offer function go() -> i32 {{ let v = make(); return {call}; }}\n"
+             offer function go() -> int32 {{ let v = make(); return {call}; }}\n"
         );
         let app = app_with(&body, &root);
         let loaded = mount(&app, &zip);
@@ -350,7 +350,7 @@ fn member_visibility_methods_cross_package_runs() {
         let diags: Vec<String> = common::GraphOutput::from_compiled(g)
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect();
         assert_diag(&diags, expect);
     }

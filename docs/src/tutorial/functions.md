@@ -13,16 +13,16 @@ type is omitted returns nothing:
 ```rut
 import { Logger } from "ink";
 
-struct Point { x: f32; y: f32 }
+struct Point { x: float32; y: float32 }
 
-function swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [int32], a: int32, b: int32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-function length(pt: Point) -> f64 {
-    return ((pt.x * pt.x + pt.y * pt.y) as f64).sqrt();
+function length(pt: Point) -> float64 {
+    return ((pt.x * pt.x + pt.y * pt.y) as float64).sqrt();
 }
 
 offer function main() {
@@ -57,11 +57,11 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("closures");
-    let add = function (a: i32, b: i32) -> i32 { return a + b; };
+    let add = function (a: int32, b: int32) -> int32 { return a + b; };
 
-    let area_of = function (r: f32) -> f32 {
+    let area_of = function (r: float32) -> float32 {
         let sq = r * r;
-        return sq * 3.14159265f32;
+        return sq * 3.14159265float32;
     };
 
     add(1, 2);          // call it like any function
@@ -79,13 +79,13 @@ does:
 ```rut
 import { Logger } from "ink";
 
-function apply(f: function(i32) -> i32, v: i32) -> i32 {
+function apply(f: function(int32) -> int32, v: int32) -> int32 {
     return f(v);
 }
 
 offer function main() {
     let log = Logger::new("fns");
-    let double = function (x: i32) -> i32 { return x * 2; };
+    let double = function (x: int32) -> int32 { return x * 2; };
     let v2 = apply(double, 21); log.info(f"apply={v2}");
 }
 ```
@@ -100,7 +100,7 @@ have returned, because captured cells stay alive as long as the
 closure does. The capture law has two halves: primitives (and `nil`
 and `function` values) copy — the closure gets its own slot, and a reassign
 inside the closure never moves the original — while everything
-ref-headed (an array, a struct, `str`, `?T`, …) crosses as a handle to
+ref-headed (an array, a struct, `string`, `?T`, …) crosses as a handle to
 the same cell. That second half includes whole-value reassignment: a
 captured binding that is reassigned — either frame — shares its slot
 with the closure, so both sides always see the current value:
@@ -110,10 +110,10 @@ import { Logger } from "ink";
 
 offer function main() -> nil {
     let log = Logger::new("cap");
-    let xs: [i32] = [];
+    let xs: [int32] = [];
     xs.push(1);
-    let len = function() -> i32 { return xs.len(); };
-    let ys: [i32] = [];
+    let len = function() -> int32 { return xs.length(); };
+    let ys: [int32] = [];
     ys.push(9); ys.push(9);
     xs = ys;                       // a rebind the closure sees
     let v = len(); log.info(f"len={v}");      // 2 — the closure shares the slot
@@ -130,7 +130,7 @@ generics cost nothing at runtime:
 import { Logger } from "ink";
 
 function first<T>(xs: [T], fallback: T) -> T {
-    if (xs.len() == 0) {
+    if (xs.length() == 0) {
         return fallback;
     }
     return xs[0];
@@ -138,8 +138,8 @@ function first<T>(xs: [T], fallback: T) -> T {
 
 offer function main() {
     let log = Logger::new("generics");
-    let head = first([10, 20], -1);      // first::<i32> — inferred
-    let name = first(["a", "b"], "?");   // first::<str> — a separate instance
+    let head = first([10, 20], -1);      // first::<int32> — inferred
+    let name = first(["a", "b"], "?");   // first::<string> — a separate instance
     log.info(f"head={head} name={name}");
 }
 ```
@@ -148,7 +148,7 @@ offer function main() {
 head=10 name=a
 ```
 
-`T` is inferred from the arguments; you rarely spell `first::<i32>(..)`
+`T` is inferred from the arguments; you rarely spell `first::<int32>(..)`
 explicitly. Two rules to know:
 
 - A bare `T` has **no methods** — you cannot call anything on a value
@@ -156,10 +156,10 @@ explicitly. Two rules to know:
   bound (`T requires Labeled`), or take an interface-typed parameter
   (next chapter).
 - A *user generic struct* is an ordinary type in parameter position:
-  `struct Box<T> { v: T; }` instantiates as `Box<i32>`, and a function
-  may take `Box<i32>` concretely or `Box<T>` under its own generic
+  `struct Box<T> { v: T; }` instantiates as `Box<int32>`, and a function
+  may take `Box<int32>` concretely or `Box<T>` under its own generic
   binder. The sequence itself needs no struct — use `[T]` directly, as
-  `sum(xs: [i32])` does below.
+  `sum(xs: [int32])` does below.
 
 ### `requires` bounds
 
@@ -169,16 +169,16 @@ An inline `requires` bound gates which instantiations compile:
 import { Logger } from "ink";
 
 interface Labeled {
-    function label(self) -> str;
+    function label(self) -> string;
 }
 
-struct Tag implement Labeled { id: i32;
+struct Tag implement Labeled { id: int32;
 
-    public function label(self) -> str { let id2 = self.id; return f"tag-{id2}"; }
+    public function label(self) -> string { let id2 = self.id; return f"tag-{id2}"; }
 }
 
 
-function name<T requires Labeled>(x: T) -> str {
+function name<T requires Labeled>(x: T) -> string {
     let w: Labeled = x;     // the bound proves this widening
     return w.label();
 }
@@ -200,11 +200,11 @@ proves a `T`-typed value may be used as that interface type — it does not
 put methods on `T` itself. Union bounds admit any member:
 
 ```rut
-function kind<T requires Ridge | Trench>(x: T) -> str { .. }
+function kind<T requires Ridge | Trench>(x: T) -> string { .. }
 ```
 
 JSON's entries take the type directly with no bound — `encode_json<T>(v: T)`
-and `decode_json<T>(s: str)` — see
+and `decode_json<T>(s: string)` — see
 [the packages](packages.md); a custom wire shape opts in by naming
 `OverriddenJsonCodec` on its type head, not by a bound. Bounds and
 unions are covered fully in
@@ -219,7 +219,7 @@ still small data plus free functions over it:
 ```rut
 import { Logger } from "ink";
 
-struct Point { x: f32; y: f32 }
+struct Point { x: float32; y: float32 }
 
 function nudged(pt: Point) -> Point {
     return Point { x: pt.x + 1, y: pt.y };
@@ -246,31 +246,31 @@ everything else is a plain function.
 import { Logger } from "ink";
 
 function first<T>(xs: [T], fallback: T) -> T {
-    if (xs.len() == 0) {
+    if (xs.length() == 0) {
         return fallback;
     }
     return xs[0];
 }
 
-function sum(xs: [i32]) -> i32 {
+function sum(xs: [int32]) -> int32 {
     let total = 0;
     for (let x of xs) {
-        total += x;         // the loop binds i32 — no assert
+        total += x;         // the loop binds int32 — no assert
     }
     return total;
 }
 
 offer function main() {
     let log = Logger::new("closures");
-    let add = function (a: i32, b: i32) -> i32 { return a + b; };
-    let area_of = function (r: f32) -> f32 {
+    let add = function (a: int32, b: int32) -> int32 { return a + b; };
+    let area_of = function (r: float32) -> float32 {
         let sq = r * r;
-        return sq * 3.14159265f32;
+        return sq * 3.14159265float32;
     };
     let v = add(1, 2); let v2 = area_of(1); let v3 = sum([1, 2, 3]); log.info(f"add={v} area={v2} sum={v3}");
 
-    let head = first([10, 20], -1);       // first::<i32> — monomorphized
-    let name = first(["a", "b"], "?");    // first::<str> — separate instance
+    let head = first([10, 20], -1);       // first::<int32> — monomorphized
+    let name = first(["a", "b"], "?");    // first::<string> — separate instance
     log.info(f"head={head} name={name}");
 }
 ```

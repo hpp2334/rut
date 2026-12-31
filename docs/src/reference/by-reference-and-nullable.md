@@ -6,9 +6,9 @@ every other page assumes them.
 
 ## The sharing regime
 
-- **Primitives and `function` values copy** (immediate slots): `u8..u64`,
-  `i8..i64`, `f32`/`f64`, `bool`, and closures' function values.
-- **Every cell type shares its cell**: `str`, `bytes`, struct
+- **Primitives and `function` values copy** (immediate slots): `uint8..uint64`,
+  `int8..int64`, `float32`/`float64`, `boolean`, and closures' function values.
+- **Every cell type shares its cell**: `string`, `bytes`, struct
   records, `[T]` arrays, enums, interface objects, `opaque` boxes, closures'
   captured cells, and `?T` boxes.
 - `let b = a` — any cell type — is an O(1) handle move (retain new,
@@ -18,7 +18,7 @@ every other page assumes them.
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 
 offer function main() {
     let log = Logger::new("t");
@@ -95,11 +95,11 @@ import { panic } from "builtin";
 struct Foo {
 
     public function mk() -> Self { return Foo {}; }
-    public function x(self) -> i32 { return 42; }
+    public function x(self) -> int32 { return 42; }
 }
 
 
-function maybe(v: i32) -> ?Foo {
+function maybe(v: int32) -> ?Foo {
     if (v > 0) { return Foo::mk(); }
     return nil;
 }
@@ -133,14 +133,14 @@ offer function main() -> nil {
   [the Rc heap](rc-heap.md)); there is no destructor hook.
 - Across the host boundary a crossing `?T` carries an explicit present
   tag (`present:u8 + payload`) — an `offer function -> (?T, err)` is a
-  first-struct host answer whose `err` crosses as a `RutStrHandle`.
+  first-struct host answer whose `err` crosses as a `RutStringHandle`.
 
 ## `==` — identity for cells, content for text
 
 | Operand type | `==` means | Lowering |
 |---|---|---|
-| numeric / `bool` primitives | value | IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
-| `str` | content (codepoints) | content compare |
+| numeric / `boolean` primitives | value | IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
+| `string` | content (codepoints) | content compare |
 | `bytes` | content (octets) | content compare |
 | records, tuples, arrays, enums, closures, interface objects, `opaque` | **cell identity** | the raw slot compare |
 | `?T` | **exactly `T \| nil`** — `nil` equals only `nil`; two present values by `T`'s own row | the optional compare |
@@ -199,7 +199,7 @@ true true
 
 ## The answer channel
 
-**`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is THE answer
+**`(?T, err)` — concretely `(value, ok)` / `(T, string)` — is THE answer
 channel.** The convention is law: empty err + a value = success; empty
 err + `nil` = "not found"; non-empty err = "failed". The err channel
 disambiguates a legitimately-absent value from a failure. The

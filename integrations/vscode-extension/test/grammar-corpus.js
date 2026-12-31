@@ -92,6 +92,38 @@ const inComment = (tok) => hasScope(tok, 'comment');
 const inString = (tok) => hasScope(tok, 'string');
 const isCode = (tok) => !inComment(tok) && !inString(tok);
 
+// M3: the full primitive spellings are the type vocabulary; the retired
+// short names stay ordinary identifiers and must never get a type scope.
+const FULL_PRIMITIVES = [
+    'boolean',
+    'string',
+    'bytes',
+    'int8',
+    'int16',
+    'int32',
+    'int64',
+    'uint8',
+    'uint16',
+    'uint32',
+    'uint64',
+    'float32',
+    'float64',
+];
+const OLD_SHORT_TYPES = new Set([
+    'str',
+    'bool',
+    'i8',
+    'i16',
+    'i32',
+    'i64',
+    'u8',
+    'u16',
+    'u32',
+    'u64',
+    'f32',
+    'f64',
+]);
+
 // ---- checks -------------------------------------------------------------
 // Each check walks tokens and pushes human-readable violations.
 
@@ -110,9 +142,9 @@ function checkDeadWords(tok, bad) {
             `${tok.file}:${tok.line} dead word '${tok.text}' is keyword-scoped (scopes: ${tok.scopes.join(' ')})`,
         );
     }
-    // M3: `string` is not a rut type — must never be primitive/builtin-scoped.
-    if (tok.text === 'string' && hasScope(tok, 'storage.type')) {
-        bad.push(`${tok.file}:${tok.line} 'string' is storage.type-scoped — not a rut type`);
+    // M3: old short type names must never be primitive/builtin-scoped.
+    if (OLD_SHORT_TYPES.has(tok.text) && hasScope(tok, 'storage.type')) {
+        bad.push(`${tok.file}:${tok.line} '${tok.text}' is storage.type-scoped — not a rut type`);
     }
 }
 
@@ -159,7 +191,7 @@ const SNIPPETS = [
     // name follows it.
     {
         name: 'implement head keyword',
-        src: 'struct P implement Shape { x: i32 }',
+        src: 'struct P implement Shape { x: int32 }',
         text: 'implement',
         scope: 'keyword.other.rut',
     },
@@ -170,25 +202,64 @@ const SNIPPETS = [
         text: 'class',
         notScope: 'keyword',
     },
-    // M3: real primitives color; the dead `string` does not.
+    // M3: the full primitive spellings color as storage.type.primitive.
     {
-        name: 'M3 str primitive',
-        src: 'function f(s: str, b: bytes) -> str;',
-        text: 'str',
+        name: 'M3 string primitive',
+        src: 'function f(s: string, b: bytes, ok: boolean, n: int32, u: uint8, x: float64) -> boolean;',
+        text: 'string',
         scope: 'storage.type.primitive.rut',
     },
     {
         name: 'M3 bytes primitive',
-        src: 'function f(s: str, b: bytes) -> str;',
+        src: 'function f(s: string, b: bytes, ok: boolean, n: int32, u: uint8, x: float64) -> boolean;',
         text: 'bytes',
         scope: 'storage.type.primitive.rut',
     },
     {
-        name: 'M3 string not a type',
-        src: 'let s: string = "x";',
-        text: 'string',
-        notScope: 'storage.type',
+        name: 'M3 boolean primitive',
+        src: 'function f(s: string, b: bytes, ok: boolean, n: int32, u: uint8, x: float64) -> boolean;',
+        text: 'boolean',
+        scope: 'storage.type.primitive.rut',
     },
+    ...[
+        'int8',
+        'int16',
+        'int32',
+        'int64',
+        'uint8',
+        'uint16',
+        'uint32',
+        'uint64',
+        'float32',
+        'float64',
+    ].map((word) => ({
+        name: `M3 ${word} primitive`,
+        src: `function f(x: ${word}) -> ${word};`,
+        text: word,
+        scope: 'storage.type.primitive.rut',
+    })),
+    // M3 full numeric suffixes lex as one number token.
+    {
+        name: 'M3 uint8 numeric suffix',
+        src: 'let n = 10uint8;',
+        text: '10uint8',
+        scope: 'constant.numeric.rut',
+    },
+    {
+        name: 'M3 float64 numeric suffix',
+        src: 'let x = 1.5float64;',
+        text: '1.5float64',
+        scope: 'constant.numeric.rut',
+    },
+    // M3 negative: the old short names are ordinary identifiers, not types.
+    ...['str', 'bool', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64'].map(
+        (word) => ({
+            name: `M3 ${word} not a type`,
+            src: `let v: ${word} = 0;`,
+            text: word,
+            notScope: 'storage.type',
+        }),
+    ),
     // M3: opaque (boot primitive, RFC 0014) colors in type position;
     // call-shaped uses keep one readable scope too (survey §2 M3).
     {
@@ -206,14 +277,14 @@ const SNIPPETS = [
     },
     {
         name: 'M4 ?[T] nullable array',
-        src: 'let na: ?[i32] = nil;',
+        src: 'let na: ?[int32] = nil;',
         text: '?',
         scope: 'storage.type.nullable.rut',
     },
     // M5: contextual `type` alias introducer (anchored, not blanket).
     {
         name: 'M5 type alias introducer',
-        src: 'type Meters = i64;',
+        src: 'type Meters = int64;',
         text: 'type',
         scope: 'keyword.other.rut',
     },
@@ -273,7 +344,7 @@ const SNIPPETS = [
     },
     {
         name: 'M6 single dot punctuation',
-        src: 'let n = v.len;',
+        src: 'let n = v.length;',
         text: '.',
         scope: 'punctuation.separator.rut',
     },
@@ -422,7 +493,7 @@ function checkSnippets(grammar, bad) {
             const before = i > 0 ? src[i - 1] : '';
             const after = i + word.length < src.length ? src[i + word.length] : '';
             // word-boundary guard only where the searched text has word chars
-            // ('str' must not hit inside 'struct'; '?'/'. '..' need no guard)
+            // ('str' must not hit inside 'struct'; '?'/'.' need no guard)
             if (wordStart && isWordChar(before)) continue;
             if (wordEnd && isWordChar(after)) continue;
             at.push(i);
@@ -493,8 +564,9 @@ async function main() {
         for (const tok of toks) {
             checkDeadWords(tok, bad);
             checkCodeWord(tok, bad, 'struct', 'keyword.other.rut', 'M1 decl');
-            checkCodeWord(tok, bad, 'str', 'storage.type.primitive.rut', 'M3 primitive');
-            checkCodeWord(tok, bad, 'bytes', 'storage.type.primitive.rut', 'M3 primitive');
+            for (const ty of FULL_PRIMITIVES) {
+                checkCodeWord(tok, bad, ty, 'storage.type.primitive.rut', 'M3 primitive');
+            }
             checkCodeWord(tok, bad, 'opaque', 'storage.type.builtin.rut', 'M3 boot primitive');
             // `builtin` is the engine PACKAGE name, not a decl-head
             // keyword: on the use tier it is a namespace

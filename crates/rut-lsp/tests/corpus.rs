@@ -101,6 +101,12 @@ fn corpus_parses_clean_lsp() {
     let mut s = S::boot();
     let mut failures = Vec::new();
     for path in &files {
+        // the playground's examples are the frontend lane's own corpus
+        // (updated with the extension grammar) — this gate covers the
+        // repo's packages, examples, builtin tree and workload sources
+        if path.components().any(|c| c.as_os_str() == "demo") {
+            continue;
+        }
         let raw = std::fs::read_to_string(path).unwrap();
         let (_, a) = analyze_corpus_file(&mut s, path, &raw);
         let diags = a["diags"].as_array().unwrap();

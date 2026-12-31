@@ -62,7 +62,7 @@ fn source_zip_mounts_embedded_dep_and_runs() {
     std::fs::write(lib.join("rut.jsonc"), r#"{"name": "lib"}"#).unwrap();
     std::fs::write(
         lib.join("src/index.rut"),
-        "export function four() -> i64 { return 4; }\n",
+        "export function four() -> int64 { return 4; }\n",
     )
     .unwrap();
     let app = base.join("app");
@@ -74,7 +74,7 @@ fn source_zip_mounts_embedded_dep_and_runs() {
     .unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { four } from \"lib\";\nexport function five() -> i64 { return four() + 1; }\n",
+        "import { four } from \"lib\";\nexport function five() -> int64 { return four() + 1; }\n",
     )
     .unwrap();
     let bytes = rut_native::pack_dir(&app).expect("pack app");
@@ -105,11 +105,11 @@ fn same_name_different_spec_coexists_and_resolves_ambiguous() {
     let engine = RutEngine::new();
     let a = engine.mount_package(&lib_zip(
         "dup",
-        "export function who() -> i32 { return 1; }\n",
+        "export function who() -> int32 { return 1; }\n",
     ));
     let b = engine.mount_package(&lib_zip(
         "dup",
-        "export function who() -> i32 { return 2; }\n",
+        "export function who() -> int32 { return 2; }\n",
     ));
     assert!(a.contains("\"ok\":true"), "{a}");
     assert!(b.contains("\"ok\":true"), "{b}");
@@ -120,7 +120,7 @@ fn same_name_different_spec_coexists_and_resolves_ambiguous() {
 
     let src = r#"
 import { who } from "dup";
-offer function main() -> i32 { return who(); }
+offer function main() -> int32 { return who(); }
 "#;
     let compiled = engine.compile(src);
     assert!(compiled.contains("\"runnable\":false"), "{compiled}");
@@ -179,7 +179,7 @@ fn source_only_host_rows_without_web_provider_fail_mount_loudly() {
     let engine = RutEngine::new();
     let zip = write_zip(&[
         ("rut.jsonc", br#"{"name": "solo"}"#),
-        ("src/index.rut", b"export host function ping() -> i32;\n"),
+        ("src/index.rut", b"export host function ping() -> int32;\n"),
     ]);
     let out = engine.mount_package(&zip);
     let keys = top_level_keys(&out);
@@ -200,11 +200,11 @@ fn source_only_host_row_in_a_child_module_fails_mount_loudly() {
         ("rut.jsonc", br#"{"name": "solo"}"#),
         (
             "src/index.rut",
-            b"import * as c from \"@/child\";\nexport function main() -> i32 { return c::ok(); }\n",
+            b"import * as c from \"@/child\";\nexport function main() -> int32 { return c::ok(); }\n",
         ),
         (
             "src/child.rut",
-            b"export host function ping() -> i32;\nexport function ok() -> i32 { return 0; }\n",
+            b"export host function ping() -> int32;\nexport function ok() -> int32 { return 0; }\n",
         ),
     ]);
     let out = engine.mount_package(&zip);
@@ -308,7 +308,7 @@ fn declared_provider_missing_from_archive_fails_mount() {
     }"#;
     let zip = write_zip(&[
         ("rut.jsonc", manifest),
-        ("src/index.rut", b"export host function ping() -> i32;\n"),
+        ("src/index.rut", b"export host function ping() -> int32;\n"),
     ]);
     let out = engine.mount_package(&zip);
     assert!(out.contains("\"ok\":false"), "{out}");

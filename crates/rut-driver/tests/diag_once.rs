@@ -23,14 +23,14 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
-    ds.iter().map(|d| d.msg.clone()).collect()
+    ds.iter().map(|d| d.message.clone()).collect()
 }
 
 /// THE PLAN'S PIN: a private fn nothing calls, its parameter type
@@ -110,16 +110,16 @@ fn a_generic_fns_env_free_leaf_diagnoses_once() {
 fn env_mentioning_annotations_still_resolve_per_instantiation() {
     let src = "function id<T>(x: T) -> T { return x; }\n\
                offer function main() {\n\
-               \x20   let a: i32 = id(1);\n\
-               \x20   let b: str = id(\"s\");\n\
+               \x20   let a: int32 = id(1);\n\
+               \x20   let b: string = id(\"s\");\n\
                }\n";
     let ds = compile(src).diags;
     assert!(ds.is_empty(), "both instantiations type: {:?}", msgs(&ds));
 
     let bad = "function id<T>(x: T) -> T { return x; }\n\
                offer function main() {\n\
-               \x20   let a: i32 = id(1);\n\
-               \x20   let b: bool = id(\"s\");\n\
+               \x20   let a: int32 = id(1);\n\
+               \x20   let b: boolean = id(\"s\");\n\
                }\n";
     let ds = compile(bad).diags;
     let ms = msgs(&ds);
@@ -129,7 +129,7 @@ fn env_mentioning_annotations_still_resolve_per_instantiation() {
         "the second instantiation's type is live: {ms:?}"
     );
     assert_eq!(
-        ms[0], "let `b` is `bool` but the initializer is `str`",
+        ms[0], "let `b` is `boolean` but the initializer is `string`",
         "{ms:?}"
     );
 }
@@ -139,7 +139,7 @@ fn env_mentioning_annotations_still_resolve_per_instantiation() {
 /// after a declaration-stage diagnostic.
 #[test]
 fn a_bad_offer_signature_reports_its_unknown_type() {
-    let src = "offer function main(x: Nope) -> nil { let y: i32 = \"s\"; }\n";
+    let src = "offer function main(x: Nope) -> nil { let y: int32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the signature diag, and nothing else: {ms:?}");
@@ -150,12 +150,12 @@ fn a_bad_offer_signature_reports_its_unknown_type() {
 /// the mismatch — unchanged by the mask's death.
 #[test]
 fn a_sound_offer_signature_still_reports_the_bodys_mismatch() {
-    let src = "offer function main(x: i32) -> nil { let y: i32 = \"s\"; }\n";
+    let src = "offer function main(x: int32) -> nil { let y: int32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the mismatch, and nothing else: {ms:?}");
     assert_eq!(
-        ms[0], "let `y` is `i32` but the initializer is `str`",
+        ms[0], "let `y` is `int32` but the initializer is `string`",
         "{ms:?}"
     );
 }
@@ -179,7 +179,7 @@ fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
     let src = "struct Other<T> { n: T }\n\
                function g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
                offer function main() -> nil {\n\
-               \x20   let o = Other::<i32> { n: 1 };\n\
+               \x20   let o = Other::<int32> { n: 1 };\n\
                \x20   g(o, 2);\n\
                \x20   return nil;\n\
                }\n";
@@ -200,7 +200,7 @@ fn the_reversed_param_order_answers_like_the_forward_one() {
     let src = "struct Other<T> { n: T }\n\
                function g<T>(y: T, x: Other<T>) -> nil { return nil; }\n\
                offer function main() -> nil {\n\
-               \x20   let o = Other::<i32> { n: 1 };\n\
+               \x20   let o = Other::<int32> { n: 1 };\n\
                \x20   g(2, o);\n\
                \x20   return nil;\n\
                }\n";
@@ -231,12 +231,12 @@ fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
         "one true diag from the ptys pass, and nothing else: {ms:?}"
     );
     assert!(
-        ms[0].starts_with("argument 1 is `str`") && ms[0].contains("`Other<"),
+        ms[0].starts_with("argument 1 is `string`") && ms[0].contains("`Other<"),
         "the mismatch names the argument and the concrete expected type: {ms:?}"
     );
     assert_eq!(
-        ms[0], "argument 1 is `str`, `Other<i32>` expected",
-        "`T` binds from param 1 (i32) — the ptys pass spells the CONCRETE expected type: {ms:?}"
+        ms[0], "argument 1 is `string`, `Other<int32>` expected",
+        "`T` binds from param 1 (int32) — the ptys pass spells the CONCRETE expected type: {ms:?}"
     );
 }
 
@@ -248,7 +248,7 @@ fn an_unbindable_free_generic_still_names_the_inference_failure() {
     let src = "struct Other<T> { n: T }\n\
                function h<T>(x: Other<T>) -> nil { return nil; }\n\
                offer function main() -> nil {\n\
-               \x20   let o = Other::<i32> { n: 1 };\n\
+               \x20   let o = Other::<int32> { n: 1 };\n\
                \x20   h(o);\n\
                \x20   return nil;\n\
                }\n";
@@ -281,7 +281,7 @@ fn an_unbindable_free_generic_still_names_the_inference_failure() {
 /// own `let` mismatch.
 #[test]
 fn a_refused_generic_offer_poisons_its_root_hood() {
-    let src = "offer function main<T>(x: T) { let y: i32 = \"s\"; }\n";
+    let src = "offer function main<T>(x: T) { let y: int32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(

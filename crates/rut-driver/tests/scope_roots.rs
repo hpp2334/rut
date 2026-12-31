@@ -58,10 +58,10 @@ fn compile_main(src: &str) -> rut_driver::CompiledRun {
 /// `f`'s scope, so `f() + k` is 100 + 5.
 #[test]
 fn a_free_fn_does_not_see_its_callers_locals() {
-    let src = "const k: i32 = 100;\n\
-               function f() -> i32 { return k; }\n\
-               function g(k: i32) -> i32 { return f() + k; }\n\
-               offer function main() -> i32 { return g(5); }\n";
+    let src = "const k: int32 = 100;\n\
+               function f() -> int32 { return k; }\n\
+               function g(k: int32) -> int32 { return f() + k; }\n\
+               offer function main() -> int32 { return g(5); }\n";
     assert_eq!(run_main(src), 105);
 }
 
@@ -75,12 +75,12 @@ fn a_free_fn_from_another_module_keeps_its_own_names() {
     std::fs::write(app.join("rut.jsonc"), r#"{"name": "app_main"}"#).unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { f } from \"./util\";\noffer function main() -> i32 {\n    let k = 7;\n    return f() + k;\n}\n",
+        "import { f } from \"./util\";\noffer function main() -> int32 {\n    let k = 7;\n    return f() + k;\n}\n",
     )
     .unwrap();
     std::fs::write(
         app.join("src/util.rut"),
-        "const k: i32 = 100;\nexport function f() -> i32 { return k; }\n",
+        "const k: int32 = 100;\nexport function f() -> int32 { return k; }\n",
     )
     .unwrap();
 
@@ -94,20 +94,20 @@ fn a_free_fn_from_another_module_keeps_its_own_names() {
 fn a_free_fns_closure_keeps_its_captured_writes() {
     let pad: String = (0..25).map(|i| format!("    let p{i} = {i};\n")).collect();
     let src = format!(
-        "function pick(flag: bool) -> str {{\n\
+        "function pick(flag: boolean) -> string {{\n\
          \x20   let s = \"z\";\n\
          \x20   let set = function () -> nil {{ s = \"b\"; }};\n\
          \x20   if (flag) {{ set(); }}\n\
          \x20   return s;\n\
          }}\n\
-         function pick_big(flag: bool) -> str {{\n\
+         function pick_big(flag: boolean) -> string {{\n\
          {pad}\
          \x20   let s = \"z\";\n\
          \x20   let set = function () -> nil {{ s = \"b\"; }};\n\
          \x20   if (flag) {{ set(); }}\n\
          \x20   return s;\n\
          }}\n\
-         offer function main() -> i32 {{\n\
+         offer function main() -> int32 {{\n\
          \x20   if (pick(true) == \"b\") {{\n\
          \x20       if (pick_big(true) == \"b\") {{ return 1; }}\n\
          \x20   }}\n\
@@ -122,10 +122,10 @@ fn a_free_fns_closure_keeps_its_captured_writes() {
 /// in the initializer body's scope.
 #[test]
 fn a_field_initializer_resolves_in_its_structs_module() {
-    let src = "const k: i32 = 100;\n\
-               struct S { cb: function() -> i32 = function () -> i32 { return k; }; }\n\
-               function make(k: i32) -> S { return S { }; }\n\
-               offer function main() -> i32 {\n\
+    let src = "const k: int32 = 100;\n\
+               struct S { cb: function() -> int32 = function () -> int32 { return k; }; }\n\
+               function make(k: int32) -> S { return S { }; }\n\
+               offer function main() -> int32 {\n\
                    let s = make(5);\n\
                    let cb = s.cb;\n\
                    return cb();\n\
@@ -138,9 +138,9 @@ fn a_field_initializer_resolves_in_its_structs_module() {
 #[test]
 fn a_lambda_before_a_call_keeps_the_base_fid_order() {
     let compiled = compile_main(
-        "function helper(x: i32) -> i32 { return x; }\n\
-         offer function main() -> i32 {\n\
-             let f = function (x: i32) -> i32 { return x + 1; };\n\
+        "function helper(x: int32) -> int32 { return x; }\n\
+         offer function main() -> int32 {\n\
+             let f = function (x: int32) -> int32 { return x + 1; };\n\
              let y = helper(2);\n\
              return f(y);\n\
          }\n",
@@ -157,14 +157,14 @@ fn a_lambda_before_a_call_keeps_the_base_fid_order() {
 /// `k` (100 100), and the program names exactly one `S$init.cb` body.
 #[test]
 fn a_field_initializer_is_one_body_at_every_literal_site() {
-    let src = "const k: i32 = 100;\n\
-               struct S { cb: function() -> i32 = function () -> i32 { return k; }; }\n\
-               function make(k: i32) -> i32 {\n\
+    let src = "const k: int32 = 100;\n\
+               struct S { cb: function() -> int32 = function () -> int32 { return k; }; }\n\
+               function make(k: int32) -> int32 {\n\
                    let s = S { };\n\
                    let cb = s.cb;\n\
                    return cb();\n\
                }\n\
-               offer function main() -> i32 {\n\
+               offer function main() -> int32 {\n\
                    let k = 0;\n\
                    let s = S { };\n\
                    let cb = s.cb;\n\
@@ -238,8 +238,8 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 #[test]
 fn a_top_level_async_block_does_not_promote_the_parents_binding() {
     let compiled = compile_main(
-        "struct Box2 { public n: i32; }\n\
-         offer function main() -> i32 {\n\
+        "struct Box2 { public n: int32; }\n\
+         offer function main() -> int32 {\n\
              let b = Box2 { n: 1 };\n\
              b = Box2 { n: 2 };\n\
              let f = async { return b.n; };\n\
@@ -258,8 +258,8 @@ fn a_top_level_async_block_does_not_promote_the_parents_binding() {
 #[test]
 fn a_destructured_for_of_first_binder_promotes_when_read_in_its_body() {
     let compiled = compile_main(
-        "offer function main() -> i32 {\n\
-             let m = map::<str, i32>{ \"a\": 1 };\n\
+        "offer function main() -> int32 {\n\
+             let m = map::<string, int32>{ \"a\": 1 };\n\
              for (const (k, v) of m) {\n\
                  if (k == \"a\") { return v; }\n\
              }\n\
@@ -278,9 +278,9 @@ fn a_destructured_for_of_first_binder_promotes_when_read_in_its_body() {
 #[test]
 fn a_lambda_parameter_promotes_like_a_root_parameter() {
     let n = run_main(
-        "struct Box2 { public n: i32; }\n\
-         offer function main() -> i32 {\n\
-             let f = function (p: Box2) -> i32 {\n\
+        "struct Box2 { public n: int32; }\n\
+         offer function main() -> int32 {\n\
+             let f = function (p: Box2) -> int32 {\n\
                  let g = function () -> nil { p = Box2 { n: 9 }; };\n\
                  g();\n\
                  return p.n;\n\

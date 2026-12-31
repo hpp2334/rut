@@ -8,9 +8,9 @@ export const StatusBar = memo(function StatusBar(props: {
   fuelEnabled: boolean;
   onFuelEnabledChange: (on: boolean) => void;
   onRun: () => void;
-  /** cumulative u64 decimal string from RunResult */
+  /** cumulative uint64 decimal string from RunResult */
   fuelUsed: string;
-  /** current live heap bytes u64 decimal string from RunResult */
+  /** current live heap bytes uint64 decimal string from RunResult */
   heapBytes: string;
   pending: boolean;
   trap?: string;

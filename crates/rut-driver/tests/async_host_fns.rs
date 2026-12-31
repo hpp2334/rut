@@ -59,7 +59,7 @@ import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 import { probe } from "async_fixture";
 
-async function job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: string) -> nil {
     logger_log(log, 2, f"before:{u}");
     await probe(u);
     logger_log(log, 2, f"after:{u}");
@@ -103,7 +103,7 @@ import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 import { probe } from "async_fixture";
 
-async function job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: string) -> nil {
     let v = await probe(u);
     logger_log(log, 2, f"got:{v}");
 }
@@ -130,21 +130,21 @@ import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 import { probe } from "async_fixture";
 
-async function inner(log: opaque, u: str) -> str {
+async function inner(log: opaque, u: string) -> string {
     logger_log(log, 2, "inner:start");
     let v = await probe(u);
     logger_log(log, 2, "inner:got");
     return v;
 }
 
-async function outer(log: opaque, u: str) -> str {
+async function outer(log: opaque, u: string) -> string {
     logger_log(log, 2, "outer:start");
     let v = await inner(log, u);
     logger_log(log, 2, f"outer:{v}");
     return v;
 }
 
-async function job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: string) -> nil {
     logger_log(log, 2, "job:start");
     let v = await outer(log, u);
     logger_log(log, 2, f"job:{v}");
@@ -179,7 +179,7 @@ import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 import { boom } from "async_fixture";
 
-async function victim(log: opaque, u: str) -> nil {
+async function victim(log: opaque, u: string) -> nil {
     await boom(u);
     logger_log(log, 2, "unreachable");
 }
@@ -204,9 +204,9 @@ offer function main() -> nil {
     }
     let t = trapped.expect("the failed handler future traps the loop");
     assert!(
-        t.msg.contains("kaboom:x"),
+        t.message.contains("kaboom:x"),
         "the fail message rides the handler's trap: {}",
-        t.msg
+        t.message
     );
     assert!(
         !sink.borrow().iter().any(|l| l == "unreachable"),
@@ -220,7 +220,7 @@ fn the_host_async_row_is_one_async_demand_answering_the_inner_type() {
 import { launch_future } from "builtin";
 import { probe } from "async_fixture";
 
-async function job(u: str) -> nil {
+async function job(u: string) -> nil {
     await probe(u);
 }
 
@@ -262,9 +262,9 @@ offer function main() -> nil {
     assert!(probe.is_async);
     assert_eq!(
         probe.params,
-        vec![rut_host::Shape::elem(rut_abi::shape::TY_STR)]
+        vec![rut_host::Shape::elem(rut_abi::shape::TY_STRING)]
     );
-    assert_eq!(probe.ret, rut_host::Shape::elem(rut_abi::shape::TY_STR));
+    assert_eq!(probe.ret, rut_host::Shape::elem(rut_abi::shape::TY_STRING));
     for suffix in ["__start", "__yield", "__take", "__cancel"] {
         assert!(
             !rows.iter().any(|d| d.leaf == format!("probe{suffix}")),

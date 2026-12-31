@@ -254,7 +254,7 @@ fn a_bad_manifest_is_the_error() {
     let mut s = S::boot();
     let bad = s.parse_manifest("{\"name\": six}");
     let err = bad["error"].as_str().unwrap();
-    assert!(err.starts_with("line 1: "), "{err}");
+    assert!(err.starts_with("1:10: "), "{err}");
 }
 
 // ---- the named-dep mounts the walk lays down ----
@@ -269,7 +269,7 @@ fn a_host_rows_pkg_mount_indexes_the_fns() {
     io.put("/ws/plugin/rut.jsonc", "{\n  \"name\": \"plugin\"\n}\n");
     io.put(
         "/ws/plugin/src/index.rut",
-        "export host function sb_new(cap: i32) -> opaque;\nexport host function sb_len(b: opaque) -> i32;\n",
+        "export host function sb_new(cap: int32) -> opaque;\nexport host function sb_len(b: opaque) -> int32;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",
@@ -277,7 +277,7 @@ fn a_host_rows_pkg_mount_indexes_the_fns() {
     );
     io.put(
         "/ws/plugin/src/index.rut",
-        "export host function sb_new(cap: i32) -> opaque;\nexport host function sb_len(b: opaque) -> i32;\n",
+        "export host function sb_new(cap: int32) -> opaque;\nexport host function sb_len(b: opaque) -> int32;\n",
     );
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
@@ -324,7 +324,7 @@ fn a_trees_single_file_child_mounts() {
     );
     io.put(
         "/ws/hh/src/tool.rut",
-        "export host function helper() -> i32;\n",
+        "export host function helper() -> int32;\n",
     );
     io.put(
         "/ws/app/rut.jsonc",
@@ -378,7 +378,7 @@ fn a_trees_single_file_child_mounts() {
     // the leaf's hover answers the child's row
     let md = markdown(hover);
     assert!(
-        md.contains("export host function helper() -> i32"),
+        md.contains("export host function helper() -> int32"),
         "the leaf's hover answers the child's row: {md}"
     );
 
@@ -405,11 +405,11 @@ fn a_trees_child_keeps_its_own_edges() {
     );
     io.put(
         "/ws/hh/src/tool.rut",
-        "export host function tag() -> i32;\nexport * as inner from \"./inner\";\n",
+        "export host function tag() -> int32;\nexport * as inner from \"./inner\";\n",
     );
     io.put(
         "/ws/hh/src/inner/index.rut",
-        "export host function deep() -> i32;\n",
+        "export host function deep() -> int32;\n",
     );
     io.put(
         "/ws/app/rut.jsonc",
@@ -449,10 +449,13 @@ fn the_ambiguity_hint_names_the_trees_true_child_file() {
         "/ws/hh/src/index.rut",
         "export * as tool from \"./tool\";\n",
     );
-    io.put("/ws/hh/src/tool.rut", "export host function a() -> i32;\n");
+    io.put(
+        "/ws/hh/src/tool.rut",
+        "export host function a() -> int32;\n",
+    );
     io.put(
         "/ws/hh/src/tool/index.rut",
-        "export host function a() -> i32;\n",
+        "export host function a() -> int32;\n",
     );
     io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
     let io = Rc::new(io);
@@ -477,13 +480,13 @@ fn dep_body_methods_ride_the_dep_index() {
     // struct's bare call form is gone)
     let mut s = S::boot();
     const INK: &str = concat!(
-        "export host function create_logger(msg: str) -> opaque;\n",
-        "export host function logger_log(logger: opaque, level: i32, msg: str);\n",
+        "export host function create_logger(msg: string) -> opaque;\n",
+        "export host function logger_log(logger: opaque, level: int32, msg: string);\n",
         "export struct Logger {\n",
         "    internal: opaque;\n",
         "\n",
-        "    public function new(msg: str) -> Self { return Self { internal: create_logger(msg) }; }\n",
-        "    public function info(self, msg: str) -> nil { logger_log(self.internal, 1, msg); }\n",
+        "    public function new(msg: string) -> Self { return Self { internal: create_logger(msg) }; }\n",
+        "    public function info(self, msg: string) -> nil { logger_log(self.internal, 1, msg); }\n",
         "}\n",
     );
     s.index_file_at(
@@ -509,7 +512,7 @@ fn dep_body_methods_ride_the_dep_index() {
 
 /// the self-contained ink surface (the nested e2e fixture's shape — no
 /// dangling heads of its own, so the full world assembles)
-const CLEAN_INK: &str = "export struct Logger {\n    internal: opaque;\n\n    public function info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
+const CLEAN_INK: &str = "export struct Logger {\n    internal: opaque;\n\n    public function info(self, msg: string) -> nil {\n        return;\n    }\n}\n";
 
 #[test]
 fn an_unresolvable_closure_keeps_the_docs_own_errors() {
@@ -657,13 +660,13 @@ fn module_name_stamps_spell_the_tree() {
     // display; the child's exports complete under their path
     s.index_file_at(
         "file:///deps/gadgets/index.rut",
-        "export * as layout from \"./layout\";\nexport function tag() -> i32 { return 1; }\n",
+        "export * as layout from \"./layout\";\nexport function tag() -> int32 { return 1; }\n",
         Some("gadgets"),
         "index.rut",
     );
     s.index_file_at(
         "file:///deps/gadgets/layout/index.rut",
-        "export struct Column {\n    w: i32;\n}\n",
+        "export struct Column {\n    w: int32;\n}\n",
         Some("gadgets"),
         "layout/index.rut",
     );

@@ -26,11 +26,11 @@ fn format_refuses_an_unclosed_brace_never_guesses_the_closer() {
     let err = format(src, &Style::default()).unwrap_err();
     assert!(
         err.iter()
-            .any(|d| d.msg.contains("unclosed `{`") && d.msg.contains("}")),
+            .any(|d| d.message.contains("unclosed `{`") && d.message.contains("}")),
         "the refusal names the missing `}}`: {err:?}"
     );
     assert!(
-        err.iter().any(|d| d.msg.contains("end of file")),
+        err.iter().any(|d| d.message.contains("end of file")),
         "the refusal names EOF: {err:?}"
     );
 }

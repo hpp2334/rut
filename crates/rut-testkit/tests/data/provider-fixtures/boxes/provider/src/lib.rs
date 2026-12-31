@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome, RutStrHandle};
+use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome, RutStringHandle};
 
 fn stores() -> &'static Mutex<BTreeMap<u32, BTreeMap<String, i64>>> {
     static S: OnceLock<Mutex<BTreeMap<u32, BTreeMap<String, i64>>>> = OnceLock::new();
@@ -13,7 +13,7 @@ pub fn store_new() -> RowOutcome<Opaque> {
     stores().lock().unwrap().insert(h.local(), BTreeMap::new());
     RowOutcome::Ok(h)
 }
-pub fn store_set(b: Opaque, k: RutStrHandle, v: i64) -> RowOutcome<()> {
+pub fn store_set(b: Opaque, k: RutStringHandle, v: i64) -> RowOutcome<()> {
     stores()
         .lock()
         .unwrap()
@@ -22,7 +22,7 @@ pub fn store_set(b: Opaque, k: RutStrHandle, v: i64) -> RowOutcome<()> {
         .insert(k.to_string(), v);
     RowOutcome::Ok(())
 }
-pub fn store_get(b: Opaque, k: RutStrHandle) -> RowOutcome<i64> {
+pub fn store_get(b: Opaque, k: RutStringHandle) -> RowOutcome<i64> {
     RowOutcome::Ok(
         stores()
             .lock()
@@ -47,8 +47,8 @@ provider!(
     package = "boxes",
     rows = [
         sync_row!(module = "index.rut", store_new: () -> opaque),
-        sync_row!(module = "index.rut", store_set: (opaque, str, i64) -> ()),
-        sync_row!(module = "index.rut", store_get: (opaque, str) -> i64),
-        sync_row!(module = "index.rut", store_size: (opaque) -> i64),
+        sync_row!(module = "index.rut", store_set: (opaque, string, int64) -> ()),
+        sync_row!(module = "index.rut", store_get: (opaque, string) -> int64),
+        sync_row!(module = "index.rut", store_size: (opaque) -> int64),
     ]
 );

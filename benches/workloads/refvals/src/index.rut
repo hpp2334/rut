@@ -1,14 +1,14 @@
 import { Logger } from "ink";
 
 // refvals — the refval-exp batch's phase-0 row, now over the primitive
-// `map<K, V>`: a RECORD-VALUED map, `map<i64, Pt>`. No other bench row
+// `map<K, V>`: a RECORD-VALUED map, `map<int64, Pt>`. No other bench row
 // exercises reference values — every other map row stores
-// primitive/str vals. The former host-val-column experiment that once
+// primitive/string vals. The former host-val-column experiment that once
 // judged itself against this row (`refcolumn`) measured SLOWER and was
 // REVERTED; the row and its checksum are permanent coverage either way.
 //
-// THE SHAPE: `map<i64, Pt>` with the values stored as `?V` boxes (the
-// law: `get -> ?V` one-cell aliasing). K = i64 DELIBERATELY — the key
+// THE SHAPE: `map<int64, Pt>` with the values stored as `?V` boxes (the
+// law: `get -> ?V` one-cell aliasing). K = int64 DELIBERATELY — the key
 // lane (one mix64 hash per op, the nmapset-int precedent) is held
 // CONSTANT so the row isolates the VALUE-side costs: the record mints,
 // the value boxes, and the aliasing law itself.
@@ -31,7 +31,7 @@ import { Logger } from "ink";
 //      own), then an overwrite pass and a full read-back.
 //
 // CHECKSUM DISCIPLINE (the nmapset-int precedent, adapted): the churn
-// accumulates in i64 and prints once, never narrowing; every term is an
+// accumulates in int64 and prints once, never narrowing; every term is an
 // exact integer below 2^53, so the JS twin's doubles compute the SAME
 // number bit-exactly (twin gate, `expected.json` pins it). One disclosed
 // property: every value the checksum READS is written AFTER its map's
@@ -41,52 +41,52 @@ import { Logger } from "ink";
 // sweep — ~1.32M map ops and ~650k record mints per run.
 
 struct Pt {
-    public x: i32,
-    public y: i32,
+    public x: int32,
+    public y: int32,
 }
 
-// the golden-ratio mix on the i64 lane — nmapset-int's key shape,
+// the golden-ratio mix on the int64 lane — nmapset-int's key shape,
 // widened; distinct i give distinct keys (the multiplier is odd)
-function key(i: i64) -> i64 {
+function key(i: int64) -> int64 {
     return i.wrapping_mul(-1640531535);
 }
 
-function churn(n: i32, gn: i32) -> i64 {
-    let m: map<i64, Pt> = map::<i64, Pt>::new();
+function churn(n: int32, gn: int32) -> int64 {
+    let m: map<int64, Pt> = map::<int64, Pt>::new();
 
     // (1a) build — every key new; one fresh Pt cell per put
-    let added: i64 = 0;
+    let added: int64 = 0;
     for (let i = 0; i < n; i += 1) {
-        if (m.put(key(i as i64), Pt { x: i, y: i.wrapping_add(1) })) {
+        if (m.put(key(i as int64), Pt { x: i, y: i.wrapping_add(1) })) {
             added += 1;
         }
     }
 
     // (1b) overwrite churn — every key present, fresh cell per put (the
     // entry releases the replaced box and stores the new one)
-    let replaced: i64 = 0;
+    let replaced: int64 = 0;
     for (let i = 0; i < n; i += 1) {
-        if (m.put(key(i as i64), Pt { x: i.wrapping_add(7), y: i.wrapping_add(8) }) == false) {
+        if (m.put(key(i as int64), Pt { x: i.wrapping_add(7), y: i.wrapping_add(8) }) == false) {
             replaced += 1;
         }
     }
 
     // (2a) hit gets — the stored value box recovered, both fields deref'd
-    let sum_before: i64 = 0;
-    let hits: i64 = 0;
+    let sum_before: int64 = 0;
+    let hits: int64 = 0;
     for (let i = 0; i < n; i += 1) {
-        let p = m[key(i as i64)];
+        let p = m[key(i as int64)];
         if (p != nil) {
             hits += 1;
-            sum_before = sum_before.wrapping_add((p!.x + p!.y) as i64);
+            sum_before = sum_before.wrapping_add((p!.x + p!.y) as int64);
         }
     }
 
     // (2b) miss gets — the second half of the key space is absent (5:1
     // hit-heavy overall)
-    let misses: i64 = 0;
+    let misses: int64 = 0;
     for (let i = 0; i < n / 5; i += 1) {
-        if (m[key((2 * n + i) as i64)] == nil) {
+        if (m[key((2 * n + i) as int64)] == nil) {
             misses += 1;
         }
     }
@@ -94,9 +94,9 @@ function churn(n: i32, gn: i32) -> i64 {
     // (3) READ-MODIFY-WRITE THROUGH THE ALIAS — the one-cell law in the
     // hot loop: `p` IS the stored cell; the field write lands in the
     // map. No put, no set — one get, one field store.
-    let rmw: i64 = 0;
+    let rmw: int64 = 0;
     for (let i = 0; i < n; i += 1) {
-        let p = m[key(i as i64)];
+        let p = m[key(i as int64)];
         if (p != nil) {
             p!.x += 1;
             rmw += 1;
@@ -105,13 +105,13 @@ function churn(n: i32, gn: i32) -> i64 {
 
     // (3b) read-back over FRESH gets — observes every write-through;
     // sum_after = sum of x + n if (and only if) the alias carried them
-    let sum_after: i64 = 0;
-    let hits2: i64 = 0;
+    let sum_after: int64 = 0;
+    let hits2: int64 = 0;
     for (let i = 0; i < n; i += 1) {
-        let p = m[key(i as i64)];
+        let p = m[key(i as int64)];
         if (p != nil) {
             hits2 += 1;
-            sum_after = sum_after.wrapping_add(p!.x as i64);
+            sum_after = sum_after.wrapping_add(p!.x as int64);
         }
     }
 
@@ -120,53 +120,53 @@ function churn(n: i32, gn: i32) -> i64 {
     // largest last. Then an overwrite pass (fresh cells, written after
     // the last grow — the checksum invariant above) and a full
     // read-back of y.
-    let g: map<i64, Pt> = map::<i64, Pt>::new();
-    let added_g: i64 = 0;
+    let g: map<int64, Pt> = map::<int64, Pt>::new();
+    let added_g: int64 = 0;
     for (let i = 0; i < gn; i += 1) {
-        if (g.put(key(i as i64), Pt { x: i.wrapping_add(1), y: i.wrapping_mul(2) })) {
+        if (g.put(key(i as int64), Pt { x: i.wrapping_add(1), y: i.wrapping_mul(2) })) {
             added_g += 1;
         }
     }
-    let replaced_g: i64 = 0;
+    let replaced_g: int64 = 0;
     for (let i = 0; i < gn; i += 1) {
-        if (g.put(key(i as i64), Pt { x: i.wrapping_add(3), y: i.wrapping_mul(2) }) == false) {
+        if (g.put(key(i as int64), Pt { x: i.wrapping_add(3), y: i.wrapping_mul(2) }) == false) {
             replaced_g += 1;
         }
     }
-    let hits_g: i64 = 0;
-    let sum_g: i64 = 0;
+    let hits_g: int64 = 0;
+    let sum_g: int64 = 0;
     for (let i = 0; i < gn; i += 1) {
-        let p = g[key(i as i64)];
+        let p = g[key(i as int64)];
         if (p != nil) {
             hits_g += 1;
-            sum_g = sum_g.wrapping_add(p!.y as i64);
+            sum_g = sum_g.wrapping_add(p!.y as int64);
         }
     }
 
     // (5) removal churn on m — remove the evens, re-scan, re-add under
     // fresh cells (tombstones; no growth — cap already past n)
-    let removed: i64 = 0;
+    let removed: int64 = 0;
     for (let i = 0; i < n; i += 2) {
-        if (m.remove(key(i as i64))) {
+        if (m.remove(key(i as int64))) {
             removed += 1;
         }
     }
-    let present: i64 = 0;
+    let present: int64 = 0;
     for (let i = 0; i < n; i += 1) {
-        if (m.has(key(i as i64))) {
+        if (m.has(key(i as int64))) {
             present += 1;
         }
     }
-    let added2: i64 = 0;
+    let added2: int64 = 0;
     for (let i = 0; i < n; i += 2) {
-        if (m.put(key(i as i64), Pt { x: i.wrapping_mul(3), y: i })) {
+        if (m.put(key(i as int64), Pt { x: i.wrapping_mul(3), y: i })) {
             added2 += 1;
         }
     }
 
-    // the checksum — distinct prime weights, i64 throughout, exact in
+    // the checksum — distinct prime weights, int64 throughout, exact in
     // doubles (the twin gate)
-    let c: i64 = sum_before;
+    let c: int64 = sum_before;
     c = c.wrapping_add(hits.wrapping_mul(13));
     c = c.wrapping_add(misses.wrapping_mul(17));
     c = c.wrapping_add(replaced.wrapping_mul(11));
@@ -181,8 +181,8 @@ function churn(n: i32, gn: i32) -> i64 {
     c = c.wrapping_add(removed.wrapping_mul(41));
     c = c.wrapping_add(present.wrapping_mul(43));
     c = c.wrapping_add(added2.wrapping_mul(47));
-    c = c.wrapping_add((m.len() as i64).wrapping_mul(53));
-    c = c.wrapping_add((g.len() as i64).wrapping_mul(59));
+    c = c.wrapping_add((m.length() as int64).wrapping_mul(53));
+    c = c.wrapping_add((g.length() as int64).wrapping_mul(59));
     return c;
 }
 

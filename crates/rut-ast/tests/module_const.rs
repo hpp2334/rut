@@ -10,7 +10,7 @@ use rut_ast::{ItemRef, Vis};
 
 #[test]
 fn module_const_parses_to_its_own_item() {
-    let (doc, diags) = parse("const ANSWER: i32 = 42;\nexport const NAME = \"rut\";\n");
+    let (doc, diags) = parse("const ANSWER: int32 = 42;\nexport const NAME = \"rut\";\n");
     assert!(diags.is_empty(), "clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -22,7 +22,7 @@ fn module_const_parses_to_its_own_item() {
     assert_eq!(doc.text(d.name.span), "ANSWER");
     assert!(d.ty.is_some(), "the annotation rides the const");
     assert_eq!(d.vis(), Vis::Self_);
-    assert_eq!(doc.text(d.span), "const ANSWER: i32 = 42;");
+    assert_eq!(doc.text(d.span), "const ANSWER: int32 = 42;");
 
     let ItemRef::ModuleConst(h) = items[1] else {
         panic!("`pub const` is a module declaration");
@@ -38,10 +38,10 @@ fn module_scope_let_is_one_diagnostic_with_the_const_fix() {
     assert_eq!(diags.len(), 1, "exactly one diagnostic: {diags:?}");
     assert!(
         diags[0]
-            .msg
+            .message
             .contains("module constant is declared with `const`"),
         "the fix is named: {}",
-        diags[0].msg
+        diags[0].message
     );
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -57,10 +57,10 @@ fn export_let_names_the_export_const_spelling() {
     let (doc, diags) = parse("export let token = 1;\n");
     assert_eq!(diags.len(), 1, "exactly one diagnostic: {diags:?}");
     assert!(
-        diags[0].msg.contains("`export let`")
-            && diags[0].msg.contains("`export const NAME: T = value;`"),
+        diags[0].message.contains("`export let`")
+            && diags[0].message.contains("`export const NAME: T = value;`"),
         "the surface spelling is named: {}",
-        diags[0].msg
+        diags[0].message
     );
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -73,7 +73,7 @@ fn export_let_names_the_export_const_spelling() {
 
 #[test]
 fn local_const_and_for_const_are_untouched() {
-    let src = "function f(xs: Vec<i32>) -> nil {\n\
+    let src = "function f(xs: Vec<int32>) -> nil {\n\
                \x20   const x = 1;\n\
                \x20   const (a, b) = (1, 2);\n\
                \x20   for (const t of xs) {\n\

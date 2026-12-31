@@ -18,7 +18,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -48,18 +48,18 @@ fn run_main(src: &str) -> i32 {
 fn arr_lit_element_outlives_creating_frame() {
     let v = run_main(
         r#"
-        struct Box { v: i64; }
+        struct Box { v: int64; }
         function make() -> [Box] {
-          return [Box { v: 11i64 }, Box { v: 22i64 }];
+          return [Box { v: 11int64 }, Box { v: 22int64 }];
         }
-        offer function main() -> i32 {
+        offer function main() -> int32 {
           let a = make();
           // churn: force arena recycling so a stale slot would be reused
-          let j1 = Box { v: 100i64 };
-          let j2 = Box { v: 101i64 };
-          let j3 = Box { v: 102i64 };
-          let j4 = Box { v: 103i64 };
-          return ((a[0].v + a[1].v) + (j1.v + j2.v + j3.v + j4.v) - 406i64) as i32;
+          let j1 = Box { v: 100int64 };
+          let j2 = Box { v: 101int64 };
+          let j3 = Box { v: 102int64 };
+          let j4 = Box { v: 103int64 };
+          return ((a[0].v + a[1].v) + (j1.v + j2.v + j3.v + j4.v) - 406int64) as int32;
         }
         "#,
     );
@@ -73,18 +73,18 @@ fn arr_lit_element_outlives_creating_frame() {
 fn arr_lit_element_in_late_closure() {
     let v = run_main(
         r#"
-        struct Box { v: i64; }
+        struct Box { v: int64; }
         function make() -> [Box] {
           return [Box { v: 5 }, Box { v: 6 }];
         }
-        offer function main() -> i32 {
+        offer function main() -> int32 {
           let a = make();
-          let f = function (x: i64) -> i64 {
-            return a[x as i32].v;
+          let f = function (x: int64) -> int64 {
+            return a[x as int32].v;
           };
           let churn = Box { v: 0 };
           churn = Box { v: 1 };
-          return (f(0) + f(1)) as i32;
+          return (f(0) + f(1)) as int32;
         }
         "#,
     );
@@ -97,19 +97,19 @@ fn arr_lit_element_in_late_closure() {
 fn arr_lit_element_interface_dispatch_after_exit() {
     let v = run_main(
         r#"
-        interface Get { function get(self) -> i64; }
-        struct Box implement Get { v: i64; 
- public function get(self) -> i64 { return self.v; } }
+        interface Get { function get(self) -> int64; }
+        struct Box implement Get { v: int64; 
+ public function get(self) -> int64 { return self.v; } }
         function make() -> [Box] {
           return [Box { v: 40 }, Box { v: 2 }];
         }
-        offer function main() -> i32 {
+        offer function main() -> int32 {
           let a = make();
-          let f = function () -> i64 {
+          let f = function () -> int64 {
             let g: Get = a[0];
             return g.get();
           };
-          return f() as i32;
+          return f() as int32;
         }
         "#,
     );
@@ -121,15 +121,15 @@ fn arr_lit_element_interface_dispatch_after_exit() {
 fn arr_lit_str_element_after_exit() {
     let v = run_main(
         r#"
-        function make() -> [str] {
+        function make() -> [string] {
           return ["alpha", "beta"];
         }
-        offer function main() -> i32 {
+        offer function main() -> int32 {
           let a = make();
-          let f = function () -> i64 {
-            return (a[0].len() + a[1].len()) as i64;
+          let f = function () -> int64 {
+            return (a[0].length() + a[1].length()) as int64;
           };
-          return f() as i32;
+          return f() as int32;
         }
         "#,
     );
@@ -146,12 +146,12 @@ fn generic_box_seal_follows_type_argument() {
         function wrap<T>(v: T) -> opaque {
           return opaque(v);
         }
-        offer function main() -> i32 {
-          let b = wrap::<u64>(7u64);
-          let x = unopaque::<u64>(b);
-          let c = wrap::<i64>(9i64);
-          let y = unopaque::<i64>(c);
-          return (x as i64 + y) as i32;
+        offer function main() -> int32 {
+          let b = wrap::<uint64>(7uint64);
+          let x = unopaque::<uint64>(b);
+          let c = wrap::<int64>(9int64);
+          let y = unopaque::<int64>(c);
+          return (x as int64 + y) as int32;
         }
         "#,
     );

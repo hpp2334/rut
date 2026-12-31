@@ -209,7 +209,7 @@ fn load_package(
     let manifest_text = String::from_utf8_lossy(manifest_bytes);
     // the zip boundary parses on the ONE grammar (the manifest grammar
     // has no wire pair), named by the archive entry path so its
-    // syntax/duplicate diagnostics carry path:line:col
+    // syntax/duplicate diagnostics carry path:line:column
     let manifest = crate::package::manifest::parse_manifest_named(&manifest_key, &manifest_text)
         .map_err(|e| e.to_string())?;
     let name = manifest

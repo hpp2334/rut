@@ -1,11 +1,11 @@
 // Host-target clippy sees the wasm row table's manual dispatch helpers as unused.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-use rut_provider::{opaque, provider, Opaque, RowDef, RowOutcome, RutStrHandle, Trap, TrapKind};
+use rut_provider::{opaque, provider, Opaque, RowDef, RowOutcome, RutStringHandle, Trap, TrapKind};
 
 pub fn ping() -> RowOutcome<bool> {
     RowOutcome::Ok(true)
 }
-pub fn connect(_url: RutStrHandle) -> RowOutcome<Opaque> {
+pub fn connect(_url: RutStringHandle) -> RowOutcome<Opaque> {
     RowOutcome::Ok(opaque())
 }
 pub fn handshake(c: Opaque) -> RowOutcome<Opaque> {
@@ -22,7 +22,7 @@ fn call_ping(_b: &[u8]) -> rut_provider::RowCallResult {
 }
 fn call_connect(bytes: &[u8]) -> rut_provider::RowCallResult {
     let mut cur = rut_provider::Cursor::new(bytes);
-    let url = match <RutStrHandle as rut_provider::Wire>::decode(&mut cur) {
+    let url = match <RutStringHandle as rut_provider::Wire>::decode(&mut cur) {
         Ok(v) => v,
         Err(t) => return rut_provider::encode_outcome::<Opaque>(RowOutcome::Failed(t)),
     };
@@ -61,7 +61,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || vec![],
-            ret_shape: || rut_provider::Shape::elem(rut_provider::TY_BOOL),
+            ret_shape: || rut_provider::Shape::elem(rut_provider::TY_BOOLEAN),
             call_sync: call_ping,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -72,7 +72,7 @@ provider!(
             leaf: "connect",
             type_params: 0,
             is_async: false,
-            params_shape: || vec![rut_provider::Shape::elem(rut_provider::TY_STR)],
+            params_shape: || vec![rut_provider::Shape::elem(rut_provider::TY_STRING)],
             ret_shape: || rut_provider::Shape::elem(rut_provider::TY_OPAQUE),
             call_sync: call_connect,
             call_async: async_only,

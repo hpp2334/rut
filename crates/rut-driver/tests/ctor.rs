@@ -31,14 +31,18 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+    compile(src)
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect()
 }
 
 /// The chain's graph: closure and shape refusals come back as one
@@ -47,7 +51,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -93,7 +97,7 @@ fn run_graph(g: &common::GraphOutput) -> Result<i64, String> {
         return Err(g
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; "));
     }
@@ -115,13 +119,13 @@ fn run_graph(g: &common::GraphOutput) -> Result<i64, String> {
 
 const POINT: &str = "\
 struct Point {
-    x: f32;
-    y: f32;
+    x: float32;
+    y: float32;
 
-    public function from_xy(x: f32, y: f32) -> Self {
+    public function from_xy(x: float32, y: float32) -> Self {
         return Self { x: x, y: y };
     }
-    public function manhattan(self) -> f32 { return self.x + self.y; }
+    public function manhattan(self) -> float32 { return self.x + self.y; }
 }
 ";
 
@@ -130,7 +134,7 @@ struct Point {
 #[test]
 fn the_call_form_miss_names_the_fix() {
     let ds = diags_of(
-        "struct Point { x: i32; y: i32; }\
+        "struct Point { x: int32; y: int32; }\
          offer function main() { let p = Point(1, 2); }\n",
     );
     assert!(
@@ -144,7 +148,7 @@ fn an_open_struct_has_no_call_form_either() {
     // openness buys the literal, never the call form — the two
     // construction surfaces stay what they were
     let ds =
-        diags_of("struct P { public x: i32; }         offer function main() { let p = P(1); }\n");
+        diags_of("struct P { public x: int32; }         offer function main() { let p = P(1); }\n");
     assert!(
         ds.iter().any(|d| d == "`P` is not callable — construct through a struct method (`P::new(..)`) or a record literal (`P { .. }`) where every field is visible"),
         "the open struct's call form is the same miss: {ds:?}"
@@ -173,7 +177,7 @@ fn bracket_marker_words_are_parse_errors() {
     // never a designated surface
     for word in ["disposal", "constructor", "iterable", "fragile"] {
         let src = format!(
-            "struct P {{ public x: i32; [{word}] public function m(self) -> i32 {{ return self.x; }} }} offer function main() {{ }}\n"
+            "struct P {{ public x: int32; [{word}] public function m(self) -> int32 {{ return self.x; }} }} offer function main() {{ }}\n"
         );
         let p = rut_ast::parser::parse_with_recover(src, &mut rut_ast::Interner::new());
         assert!(
@@ -185,7 +189,7 @@ fn bracket_marker_words_are_parse_errors() {
         assert!(
             errors
                 .iter()
-                .all(|d| !d.msg.contains("not a designated surface")),
+                .all(|d| !d.message.contains("not a designated surface")),
             "`[{word}]` is a parse error, not the old checker marker message: {errors:?}"
         );
     }
@@ -196,8 +200,8 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // every bracket marker is a parse error everywhere: an interface
     // member, a free fn, and the retired trait-impl spelling
     for src in [
-        "interface I { [disposal] function make() -> i32; }",
-        "[disposal] function make() -> i32 { return 0; }",
+        "interface I { [disposal] function make() -> int32; }",
+        "[disposal] function make() -> int32 { return 0; }",
         "struct C { }\ninterface I { function m(self); }\nimpl I for C { [disposal] function m(self) { } }",
     ] {
         let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut rut_ast::Interner::new());
@@ -210,7 +214,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
         assert!(
             errors
                 .iter()
-                .all(|d| !d.msg.contains("not a designated surface")),
+                .all(|d| !d.message.contains("not a designated surface")),
             "no old checker marker message: {errors:?}"
         );
     }
@@ -230,8 +234,8 @@ fn a_free_fn_named_like_the_struct_refuses() {
     // can no longer spell.
     let ds = diags_of(&format!(
         "{POINT}\n\
-         function Point(tag: i32) -> i32 {{ return tag; }}\n\
-         offer function main() -> i32 {{\n\
+         function Point(tag: int32) -> int32 {{ return tag; }}\n\
+         offer function main() -> int32 {{\n\
              let v = Point(7);\n\
              return 0;\n\
          }}\n"
@@ -247,13 +251,13 @@ fn a_free_fn_named_like_the_struct_refuses() {
 
 const POINT_PKG: &str = "\
 export struct Point {
-    x: f32;
-    y: f32;
+    x: float32;
+    y: float32;
 
-    public function from_xy(x: f32, y: f32) -> Self {
+    public function from_xy(x: float32, y: float32) -> Self {
         return Self { x: x, y: y };
     }
-    public function manhattan(self) -> f32 { return self.x + self.y; }
+    public function manhattan(self) -> float32 { return self.x + self.y; }
 }
 ";
 
@@ -268,10 +272,14 @@ fn a_used_braced_struct_call_form_refuses() {
         (
             "app",
             "import { Point } from \"geometry\";\
-          offer function main() -> i32 { let p = Point(1.0, 2.0); return 0; }\n",
+          offer function main() -> int32 { let p = Point(1.0, 2.0); return 0; }\n",
         ),
     ]);
-    let ds = g.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>();
+    let ds = g
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect::<Vec<_>>();
     assert!(
         ds.iter().any(|d| d == "`Point` is not callable — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible"),
         "the used struct's call form refuses: {ds:?}"
@@ -288,7 +296,7 @@ fn a_used_struct_member_construction_crosses() {
         (
             "app",
             "import { Point } from \"geometry\";\
-             offer function main() -> i32 {\
+             offer function main() -> int32 {\
                  let p = Point::from_xy(1.0, 2.0);\
                  if (p.manhattan() != 3.0) { return 1; }\
                  return 0;\

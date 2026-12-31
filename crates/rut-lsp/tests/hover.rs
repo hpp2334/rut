@@ -13,23 +13,23 @@ use common::*;
 #[test]
 fn method_hover_shows_signature_doc_and_owner() {
     let mut s = S::boot();
-    let src = "// a 2D point\nstruct Point {\npublic x: f64;\npublic y: f64;\n}\n\n// euclidean length\nfunction length(p: Point) -> f64 {\nreturn p.x;\n}\n";
+    let src = "// a 2D point\nstruct Point {\npublic x: float64;\npublic y: float64;\n}\n\n// euclidean length\nfunction length(p: Point) -> float64 {\nreturn p.x;\n}\n";
     // the use site `p.x`, not the field decl
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return p.x", 1, 9));
     assert!(md.contains("```rut"), "code block: {md}");
-    assert!(md.contains("x: f64"), "field decl: {md}");
+    assert!(md.contains("x: float64"), "field decl: {md}");
     assert!(md.contains("in `Point`"), "owner: {md}");
 }
 
 #[test]
 fn a_label_hovers_like_an_access() {
     let mut s = S::boot();
-    let src = "struct Point { public x: f64; public y: f64; }\nfunction f() -> f64 { let p = Point { x: 1, y: 2 }; return p.x; }\n";
+    let src = "struct Point { public x: float64; public y: float64; }\nfunction f() -> float64 { let p = Point { x: 1, y: 2 }; return p.x; }\n";
     let uri = "file:///t/hov.rut";
     let label = markdown(s.hover_in(uri, src, "{ x: 1", 1, 2));
     let access = markdown(s.hover_in(uri, src, "p.x", 1, 2));
     assert_eq!(label, access, "the label hovers like the access");
-    assert!(label.contains("x: f64"), "field decl: {label}");
+    assert!(label.contains("x: float64"), "field decl: {label}");
 }
 
 #[test]
@@ -38,15 +38,15 @@ fn struct_hover_shows_struct_definition() {
     let src = "\
 // a circle
 struct Circle {
-public r: f64;
-x: f64;
-y: f64;
+public r: float64;
+x: float64;
+y: float64;
 }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "Circle", 1));
     assert!(md.contains("struct Circle {"), "{md}");
-    assert!(md.contains("public r: f64"), "{md}");
-    assert!(md.contains("x: f64"), "{md}");
+    assert!(md.contains("public r: float64"), "{md}");
+    assert!(md.contains("x: float64"), "{md}");
     assert!(md.contains("a circle"), "doc: {md}");
 }
 
@@ -55,18 +55,18 @@ fn method_via_inference_and_self() {
     let mut s = S::boot();
     let src = "\
 struct Circle {
-r: f64;
-function area(self) -> f64 { return 3.14; }
-function grow(self, k: f64) -> nil { self.r = self.r * k; }
+r: float64;
+function area(self) -> float64 { return 3.14; }
+function grow(self, k: float64) -> nil { self.r = self.r * k; }
 }
-function use_it() -> f64 {
+function use_it() -> float64 {
 let c = Circle::new(1.0);
 return c.area();
 }
 ";
     // the call `c.area()`, receiver inferred from `let c = Circle::new(..)`
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "c.area", 1, 2));
-    assert!(md.contains("function area(self) -> f64"), "{md}");
+    assert!(md.contains("function area(self) -> float64"), "{md}");
     assert!(md.contains("in `Circle`"), "{md}");
 }
 
@@ -76,7 +76,7 @@ fn interface_member_resolves_through_the_interface() {
     // signatures — satisfaction is structural (a type qualifies by
     // having the members), so no member-sweep lookup rides this path
     let mut s = S::boot();
-    let src = "interface Drawable {\nfunction draw(self) -> nil;\n}\nstruct Circle {\nr: f64;\n\npublic function draw(self) -> nil { }\n}\nfunction render(d: Drawable) -> nil {\nd.draw();\n}\n";
+    let src = "interface Drawable {\nfunction draw(self) -> nil;\n}\nstruct Circle {\nr: float64;\n\npublic function draw(self) -> nil { }\n}\nfunction render(d: Drawable) -> nil {\nd.draw();\n}\n";
     // the call `d.draw()` — param-typed receiver, resolved through the
     // interface itself
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "d.draw", 1, 2));
@@ -89,10 +89,10 @@ fn body_method_hover_shows_the_modifier_prefix_verbatim() {
     // the decl span starts at the member's FIRST token, so the verbatim
     // signature IS the whole prefix — `public`, `async` ride the slice
     let mut s = S::boot();
-    let src = "struct Ctx {\ninternal: opaque;\n\npublic async function open(cap: i32) -> Self { return Self { internal: cap }; }\npublic function close(self) -> nil { return; }\n}\noffer function main() -> nil {\nlet c = Ctx::open(1);\n}\n";
+    let src = "struct Ctx {\ninternal: opaque;\n\npublic async function open(cap: int32) -> Self { return Self { internal: cap }; }\npublic function close(self) -> nil { return; }\n}\noffer function main() -> nil {\nlet c = Ctx::open(1);\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "open", 1));
     assert!(
-        md.contains("public async function open(cap: i32) -> Self"),
+        md.contains("public async function open(cap: int32) -> Self"),
         "{md}"
     );
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "close", 1));
@@ -105,10 +105,10 @@ fn satisfied_member_resolves_to_the_type_body() {
     // carries the members — a CONCRETE receiver resolves to the
     // body method, never to the interface's signature
     let mut s = S::boot();
-    let src = "interface Get {\nfunction get(self) -> i32;\n}\nstruct A {\nx: i32;\n\npublic function get(self) -> i32 { return self.x; }\n}\nfunction go(a: A) -> i32 {\nreturn a.get();\n}\n";
+    let src = "interface Get {\nfunction get(self) -> int32;\n}\nstruct A {\nx: int32;\n\npublic function get(self) -> int32 { return self.x; }\n}\nfunction go(a: A) -> int32 {\nreturn a.get();\n}\n";
     // the call `a.get()` — resolved through the body method
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "a.get", 1, 2));
-    assert!(md.contains("function get(self) -> i32"), "{md}");
+    assert!(md.contains("function get(self) -> int32"), "{md}");
     assert!(md.contains("in `A`"), "{md}");
 }
 
@@ -117,13 +117,13 @@ fn free_fn_unique_match() {
     let mut s = S::boot();
     let src = "\
 // euclidean length
-function length(p: i32) -> f64 { return 1.0; }
+function length(p: int32) -> float64 { return 1.0; }
 function main() -> nil { let x = length(3); }
 ";
     // the decl ident (`length` also names the fn — hover answers on
     // the declaration itself)
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "function length", 1, 9));
-    assert!(md.contains("function length(p: i32) -> f64"), "{md}");
+    assert!(md.contains("function length(p: int32) -> float64"), "{md}");
     assert!(md.contains("euclidean length"), "doc: {md}");
 }
 
@@ -134,17 +134,20 @@ fn item_modifier_prefixes_render_verbatim() {
     // `pub async fn` and `offer fn` render as written
     let mut s = S::boot();
     let src = "\
-export async function tick() -> bool { return true; }
+export async function tick() -> boolean { return true; }
 offer function main() -> nil { let b = tick(); }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "tick", 1));
-    assert!(md.contains("export async function tick() -> bool"), "{md}");
+    assert!(
+        md.contains("export async function tick() -> boolean"),
+        "{md}"
+    );
     let src = "\
-offer function run() -> i32 { return 7; }
+offer function run() -> int32 { return 7; }
 offer function main() -> nil { let n = run(); }
 ";
     let md = markdown(s.hover_at("file:///t/hov2.rut", src, "run", 1));
-    assert!(md.contains("offer function run() -> i32"), "{md}");
+    assert!(md.contains("offer function run() -> int32"), "{md}");
 }
 
 #[test]
@@ -156,7 +159,7 @@ fn pub_type_prefixes_render_verbatim() {
 export struct Stack<T> {
 items: [T];
 }
-offer function main() -> nil { let s: Stack<i32> = nil; }
+offer function main() -> nil { let s: Stack<int32> = nil; }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "Stack", 1));
     assert!(md.contains("export struct Stack<T> {"), "{md}");
@@ -171,7 +174,7 @@ fn generic_heads_render_verbatim_including_bounds() {
 export struct Map<K requires Hashable, V> {
 items: [(K, V)];
 }
-offer function main() -> nil { let m: Map<i32, i32> = nil; }
+offer function main() -> nil { let m: Map<int32, int32> = nil; }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "Map", 1));
     assert!(
@@ -191,13 +194,13 @@ fn surface_prefixes_render_verbatim() {
     // head the use edges name.
     let mut s = S::boot();
     let src = "\
-export host async function fetch(u: str) -> bytes;
-export host function echo(s: str) -> str;
+export host async function fetch(u: string) -> bytes;
+export host function echo(s: string) -> string;
 ";
     s.index_file("file:///t/surf/surf.d.rut", src);
     let result = "\
 export struct Result<T> {
-export function is_ok(self) -> bool { return true; }
+export function is_ok(self) -> boolean { return true; }
 }
 ";
     s.index_file("file:///t/surf/result.rut", result);
@@ -210,12 +213,12 @@ return fetch(\"u\");
 ";
     let md = markdown(s.hover_at("file:///t/call.rut", call, "fetch", 1));
     assert!(
-        md.contains("export host async function fetch(u: str) -> bytes"),
+        md.contains("export host async function fetch(u: string) -> bytes"),
         "{md}"
     );
     let md = markdown(s.hover_at("file:///t/call.rut", call, "echo", 1));
     assert!(
-        md.contains("export host function echo(s: str) -> str"),
+        md.contains("export host function echo(s: string) -> string"),
         "{md}"
     );
     let md = markdown(s.hover_at("file:///t/surf/result.rut", result, "Result", 1));
@@ -244,9 +247,9 @@ fn ambiguity_lists_the_file_scope_own_ambiguity() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/a.rut",
-        "function helper() -> i32 { return 1; }\n",
+        "function helper() -> int32 { return 1; }\n",
     );
-    let src = "struct Box2 {\n    public n: i32;\n\n    function helper(self) -> i32 { return self.n; }\n}\nfunction helper() -> i32 { return 2; }\noffer function main() -> nil { let h = helper(); }\n";
+    let src = "struct Box2 {\n    public n: int32;\n\n    function helper(self) -> int32 { return self.n; }\n}\nfunction helper() -> int32 { return 2; }\noffer function main() -> nil { let h = helper(); }\n";
     let md = markdown(s.hover_at("file:///t/main.rut", src, "helper();", 1));
     assert!(md.contains("multiple definitions"), "{md}");
     assert!(md.contains("main.rut"), "the file's own two decls: {md}");
@@ -263,17 +266,17 @@ fn sibling_duplicates_answer_the_file_own_binding() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/a.rut",
-        "function helper() -> i32 { return 1; }\n",
+        "function helper() -> int32 { return 1; }\n",
     );
     s.index_file(
         "file:///t/b.rut",
-        "function helper() -> i32 { return 2; }\n",
+        "function helper() -> int32 { return 2; }\n",
     );
-    let src = "// the local helper\nfunction helper() -> i32 { return 3; }\noffer function main() -> nil { let h = helper(); }\n";
+    let src = "// the local helper\nfunction helper() -> int32 { return 3; }\noffer function main() -> nil { let h = helper(); }\n";
     let uri = "file:///t/main.rut";
     // the call site: the file's own fn — no candidate list
     let md = markdown(s.hover_at(uri, src, "helper();", 1));
-    assert!(md.contains("function helper() -> i32"), "{md}");
+    assert!(md.contains("function helper() -> int32"), "{md}");
     assert!(
         md.contains("the local helper"),
         "the file's own doc line: {md}"
@@ -300,11 +303,11 @@ fn an_unbound_sibling_name_hovers_nothing() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/a.rut",
-        "function helper() -> i32 { return 1; }\n",
+        "function helper() -> int32 { return 1; }\n",
     );
     s.index_file(
         "file:///t/b.rut",
-        "function helper() -> i32 { return 2; }\n",
+        "function helper() -> int32 { return 2; }\n",
     );
     let src = "offer function main() -> nil { let h = helper(); }\n";
     let h = s.hover_at("file:///t/main.rut", src, "helper", 1);
@@ -318,12 +321,12 @@ fn a_use_bound_name_hovers_through_the_import() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/gadgets.rut",
-        "export function tag() -> i32 { return 1; }\nexport struct Cog {\n    public n: i32;\n}\nexport const LIMIT: i32 = 9;\n",
+        "export function tag() -> int32 { return 1; }\nexport struct Cog {\n    public n: int32;\n}\nexport const LIMIT: int32 = 9;\n",
     );
     let uri = "file:///t/main.rut";
     let src = "import { tag, Cog, LIMIT } from \"gadgets\";\noffer function main() -> nil {\n    let n = tag();\n    let c: Cog = nil;\n    let m = LIMIT;\n}\n";
     let md = markdown(s.hover_in(uri, src, "= tag();", 1, 2));
-    assert!(md.contains("export function tag() -> i32"), "{md}");
+    assert!(md.contains("export function tag() -> int32"), "{md}");
     assert!(
         md.contains("gadgets.rut"),
         "the exporter's provenance: {md}"
@@ -345,9 +348,9 @@ fn host_fn_surface_favors_own_methods() {
     let mut s = S::boot();
     s.index_file(
         "myhost",
-        "export host function concat_host(s: [str]) -> i32;\n",
+        "export host function concat_host(s: [string]) -> int32;\n",
     );
-    let src = "import { concat_host } from \"myhost\";\nfunction main() -> i32 { return concat_host([]); }\n";
+    let src = "import { concat_host } from \"myhost\";\nfunction main() -> int32 { return concat_host([]); }\n";
     let h = s.hover_at("file:///t/hov.rut", src, "concat_host", 1);
     let md = markdown(h);
     assert!(md.contains("function concat_host"), "{md}");
@@ -356,12 +359,15 @@ fn host_fn_surface_favors_own_methods() {
 
 #[test]
 fn str_join_hovers_as_a_primitive_type_method() {
-    // `str::join` is the primitive's type-method — a member of the
-    // `str` surface, not a gated free fn
+    // `string::join` is the primitive's type-method — a member of the
+    // `string` surface, not a gated free fn
     let mut s = S::boot();
-    let src = "offer function main() -> nil {\n    let s = str::join([\"a\", \"b\"]);\n}\n";
-    let md = markdown(s.hover_in("file:///t/hov.rut", src, "str::join", 1, 5));
-    assert!(md.contains("function join(parts: [str]) -> str"), "{md}");
+    let src = "offer function main() -> nil {\n    let s = string::join([\"a\", \"b\"]);\n}\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "string::join", 1, 8));
+    assert!(
+        md.contains("function join(parts: [string]) -> string"),
+        "{md}"
+    );
     assert!(md.contains("builtin"), "the member's provenance: {md}");
 }
 
@@ -371,12 +377,12 @@ fn nullable_alias_hover_renders_the_target() {
     // silently vanished
     let mut s = S::boot();
     let src = "\
-// maybe an i32
-type Maybe = ?i32;
+// maybe an int32
+type Maybe = ?int32;
 function f(m: Maybe) -> nil { }
 ";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "Maybe", 1));
-    assert!(md.contains("type Maybe = ?i32;"), "{md}");
+    assert!(md.contains("type Maybe = ?int32;"), "{md}");
 }
 
 #[test]
@@ -384,17 +390,17 @@ fn nullable_let_binding_resolves_members() {
     let mut s = S::boot();
     let src = "\
 struct Circle {
-r: f64;
+r: float64;
 // the area
-function area(self) -> f64 { return 3.14; }
+function area(self) -> float64 { return 3.14; }
 }
-function go() -> f64 {
+function go() -> float64 {
 let c: ?Circle = Circle::new(1.0);
 return c.area();
 }
 ";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "c.area", 1, 2));
-    assert!(md.contains("function area(self) -> f64"), "{md}");
+    assert!(md.contains("function area(self) -> float64"), "{md}");
     assert!(md.contains("in `Circle`"), "{md}");
 }
 
@@ -411,9 +417,9 @@ fn body_method_hover() {
     // methods live in the type body — the call resolves through the
     // parent type decl (the owner string IS the type's name)
     let mut s = S::boot();
-    let src = "struct Counter {\npublic n: i32;\n\n// add one\nfunction bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfunction use_it(c: Counter) -> i32 {\nreturn c.bump();\n}\n";
+    let src = "struct Counter {\npublic n: int32;\n\n// add one\nfunction bump(self) -> int32 { self.n += 1; return self.n; }\n}\nfunction use_it(c: Counter) -> int32 {\nreturn c.bump();\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "c.bump", 1, 2));
-    assert!(md.contains("function bump(self) -> i32"), "{md}");
+    assert!(md.contains("function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
     assert!(md.contains("add one"), "doc: {md}");
 }
@@ -451,9 +457,9 @@ fn identifier_hover_shows_the_declared_annotation() {
     let mut s = S::boot();
     let src = "\
 struct Circle {
-r: f64;
+r: float64;
 }
-function go() -> f64 {
+function go() -> float64 {
 let c: ?Circle = nil;
 return 3.14;
 }
@@ -469,9 +475,9 @@ fn identifier_hover_shows_the_inferred_type() {
     let mut s = S::boot();
     let src = "\
 struct Circle {
-r: f64;
+r: float64;
 }
-function go() -> f64 {
+function go() -> float64 {
 let c = Circle::new(1.0);
 return c.r;
 }
@@ -486,7 +492,7 @@ return c.r;
 fn param_hover_shows_the_declared_type() {
     let mut s = S::boot();
     let src =
-        "struct Point {\npublic x: f64;\n}\nfunction length(p: Point) -> f64 {\nreturn p.x;\n}\n";
+        "struct Point {\npublic x: float64;\n}\nfunction length(p: Point) -> float64 {\nreturn p.x;\n}\n";
     // the param's USE inside the body
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "p.x", 1, 0));
     assert!(md.contains("p: Point"), "{md}");
@@ -498,7 +504,7 @@ fn field_decl_hover_names_the_owner() {
     // hovering `item` inside the struct was NULL — member lookup needs
     // a dot; the decl layer's exact span answers
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n}\nstruct Slot {\npublic item: ?Circle;\n}\n";
+    let src = "struct Circle {\nr: float64;\n}\nstruct Slot {\npublic item: ?Circle;\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "item", 1));
     assert!(md.contains("item: ?Circle"), "{md}");
     assert!(md.contains("in `Slot`"), "{md}");
@@ -516,18 +522,18 @@ fn enum_member_decl_hover_shows_the_enum() {
 fn module_const_decl_and_use_hover() {
     let mut s = S::boot();
     let src = "\
-const MAX: i32 = 100;
-function f() -> i32 {
+const MAX: int32 = 100;
+function f() -> int32 {
 return MAX;
 }
 ";
     // the decl site — the verbatim slice carries the annotation
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "MAX", 1));
-    assert!(md.contains("const MAX: i32 = 100"), "{md}");
+    assert!(md.contains("const MAX: int32 = 100"), "{md}");
     assert!(md.contains("module const"), "{md}");
     // the use site — the unique module-const match
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "MAX", 2));
-    assert!(md.contains("const MAX: i32 = 100"), "{md}");
+    assert!(md.contains("const MAX: int32 = 100"), "{md}");
 }
 
 #[test]
@@ -535,29 +541,32 @@ fn module_const_initializer_infers() {
     // a module const with no annotation still answers (its head feeds
     // receiver inference)
     let mut s = S::boot();
-    let src = "const W = 3.5;\nfunction f() -> f64 { return W; }\n";
+    let src = "const W = 3.5;\nfunction f() -> float64 { return W; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "W", 1));
     assert!(md.contains("const W = 3.5;"), "{md}");
-    assert!(md.contains("`f64`"), "{md}");
+    assert!(md.contains("`float64`"), "{md}");
 }
 
 #[test]
 fn negated_float_module_const_infers_f64() {
     let mut s = S::boot();
-    let src = "const N = -2.5;\nfunction f() -> f64 { return N; }\n";
+    let src = "const N = -2.5;\nfunction f() -> float64 { return N; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "N", 1));
     assert!(md.contains("const N = -2.5;"), "{md}");
-    assert!(md.contains("`f64`"), "a negated float const is f64: {md}");
+    assert!(
+        md.contains("`float64`"),
+        "a negated float const is float64: {md}"
+    );
 }
 
 #[test]
 fn field_read_receiver_resolves_members() {
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n}\nstruct Wrap {\npublic c: Circle;\n}\nfunction area(wrap: Wrap) -> f64 {\nlet inner = wrap.c;\nreturn inner.r;\n}\n";
+    let src = "struct Circle {\nr: float64;\n}\nstruct Wrap {\npublic c: Circle;\n}\nfunction area(wrap: Wrap) -> float64 {\nlet inner = wrap.c;\nreturn inner.r;\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let inner", 1, 4));
     assert!(md.contains("let inner: Circle"), "{md}");
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "inner.r", 1, 6));
-    assert!(md.contains("r: f64"), "{md}");
+    assert!(md.contains("r: float64"), "{md}");
     assert!(md.contains("in `Circle`"), "{md}");
 }
 
@@ -566,9 +575,9 @@ fn chained_call_receiver_resolves_members() {
     // `c.grown(2.0).r` — the chain shape in the doc; the field itself
     // answers with its owner (the member the chain resolves to)
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n\nfunction grown(self, k: f64) -> Circle { return self; }\n}\nfunction go(c: Circle) -> f64 {\nreturn c.grown(2.0).r;\n}\n";
-    let md = markdown(s.hover_in("file:///t/hov.rut", src, "r: f64", 1, 0));
-    assert!(md.contains("r: f64"), "{md}");
+    let src = "struct Circle {\nr: float64;\n\nfunction grown(self, k: float64) -> Circle { return self; }\n}\nfunction go(c: Circle) -> float64 {\nreturn c.grown(2.0).r;\n}\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "r: float64", 1, 0));
+    assert!(md.contains("r: float64"), "{md}");
     assert!(md.contains("in `Circle`"), "{md}");
 }
 
@@ -578,10 +587,10 @@ fn fn_result_receiver_resolves_members() {
     let mut s = S::boot();
     let src = "\
 struct Circle {
-r: f64;
+r: float64;
 }
 function mk() -> Circle { return Circle::new(1.0); }
-function go() -> f64 {
+function go() -> float64 {
 let d = mk();
 return d.r;
 }
@@ -599,7 +608,7 @@ fn self_ret_chain_types_the_binding() {
     // display the un-resolved `Self` used to render); construction is
     // the struct method (no call form exists)
     let mut s = S::boot();
-    let src = "struct Thing {\n v: i32;\n public function mk(v: i32) -> Self { return Self { v: v }; }\n function m(self) -> Self { return self; }\n}\nfunction go() -> nil {\nlet r = Thing::mk(1).m();\n}\n";
+    let src = "struct Thing {\n v: int32;\n public function mk(v: int32) -> Self { return Self { v: v }; }\n function m(self) -> Self { return self; }\n}\nfunction go() -> nil {\nlet r = Thing::mk(1).m();\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let r", 1, 4));
     assert!(md.contains("let r: Thing"), "{md}");
 }
@@ -609,19 +618,19 @@ fn a_member_value_infers_its_unbound_fn_type() {
     // the member-value law's display half: `T::m` is a value whose
     // type is the member's signature with the receiver first
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    public function mk(n: i32) -> Self { return Self { n: n }; }\n    public function g(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> i32 {\n    let y = Bar::g;\n    let z = Bar::mk;\n    let v = y(b, \"ab\");\n    let w = Bar::g(b, \"ab\");\n    return v + w;\n}\n";
+    let src = "struct Bar {\n    n: int32;\n\n    public function mk(n: int32) -> Self { return Self { n: n }; }\n    public function g(self, x: string) -> int32 { return self.n; }\n}\nfunction go(b: Bar) -> int32 {\n    let y = Bar::g;\n    let z = Bar::mk;\n    let v = y(b, \"ab\");\n    let w = Bar::g(b, \"ab\");\n    return v + w;\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let y", 1, 4));
-    assert!(md.contains("let y: function(Bar, str) -> i32"), "{md}");
+    assert!(md.contains("let y: function(Bar, string) -> int32"), "{md}");
     // a struct method's value takes no receiver
     let md = markdown(s.hover_in(uri, src, "let z", 1, 4));
-    assert!(md.contains("let z: function(i32) -> Bar"), "{md}");
+    assert!(md.contains("let z: function(int32) -> Bar"), "{md}");
     // a local of fn type prices its call's ret
     let md = markdown(s.hover_in(uri, src, "let v", 1, 4));
-    assert!(md.contains("let v: i32"), "{md}");
+    assert!(md.contains("let v: int32"), "{md}");
     // the unbound call prices through the member lane
     let md = markdown(s.hover_in(uri, src, "let w", 1, 4));
-    assert!(md.contains("let w: i32"), "{md}");
+    assert!(md.contains("let w: int32"), "{md}");
 }
 
 #[test]
@@ -630,7 +639,7 @@ fn a_generic_member_value_is_a_miss() {
     // member is refused at the value position; the spelling that fixes
     // it is the compiler's own diagnosis)
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    public function put<T>(self, v: T) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let y = Bar::put;\n}\n";
+    let src = "struct Bar {\n    n: int32;\n\n    public function put<T>(self, v: T) -> int32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let y = Bar::put;\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let y", 1, 4));
     assert!(
         !md.contains("function(Bar, T)"),
@@ -645,14 +654,14 @@ fn a_member_values_self_params_bind_to_the_owner() {
     // it, so the inferred fn value must render the owner, never the
     // residual word (nested under `?` / `[]` too)
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    public function add(self, o: Self) -> i32 { return self.n + o.n; }\n    public function maybe(self, o: ?Self) -> i32 { return self.n; }\n    public function many(self, xs: [Self]) -> i32 { return self.n; }\n    public function wrap(self, o: Self) -> ?Self { return nil; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n    let h = Bar::many;\n    let w = Bar::wrap(b, b);\n}\n";
+    let src = "struct Bar {\n    n: int32;\n\n    public function add(self, o: Self) -> int32 { return self.n + o.n; }\n    public function maybe(self, o: ?Self) -> int32 { return self.n; }\n    public function many(self, xs: [Self]) -> int32 { return self.n; }\n    public function wrap(self, o: Self) -> ?Self { return nil; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n    let h = Bar::many;\n    let w = Bar::wrap(b, b);\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
-    assert!(md.contains("let f: function(Bar, Bar) -> i32"), "{md}");
+    assert!(md.contains("let f: function(Bar, Bar) -> int32"), "{md}");
     let md = markdown(s.hover_in(uri, src, "let g", 1, 4));
-    assert!(md.contains("let g: function(Bar, ?Bar) -> i32"), "{md}");
+    assert!(md.contains("let g: function(Bar, ?Bar) -> int32"), "{md}");
     let md = markdown(s.hover_in(uri, src, "let h", 1, 4));
-    assert!(md.contains("let h: function(Bar, [Bar]) -> i32"), "{md}");
+    assert!(md.contains("let h: function(Bar, [Bar]) -> int32"), "{md}");
     assert!(!md.contains("Self"), "no residual `Self`: {md}");
     // the unbound call's ret resolves `Self` too (the receiver is not
     // part of the ret's spelling)
@@ -665,32 +674,32 @@ fn an_async_member_has_a_value_and_unbound_call() {
     // an async member is an ordinary function value; its unbound call
     // prices `Future<R>`, as the receiver call does
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    public async function h(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
+    let src = "struct Bar {\n    n: int32;\n\n    public async function h(self, x: string) -> int32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
     assert!(
-        md.contains("let f: function(Bar, str) -> Future<i32>"),
+        md.contains("let f: function(Bar, string) -> Future<int32>"),
         "the member's fn type: {md}"
     );
     let md = markdown(s.hover_in(uri, src, "let g", 1, 4));
-    assert!(md.contains("let g: Future<i32>"), "{md}");
+    assert!(md.contains("let g: Future<int32>"), "{md}");
     let md = markdown(s.hover_in(uri, src, "let k", 1, 4));
-    assert!(md.contains("let k: Future<i32>"), "{md}");
+    assert!(md.contains("let k: Future<int32>"), "{md}");
 }
 
 #[test]
 fn a_generic_owners_unbound_member_call_is_a_miss() {
     // the unbound call lane has no struct substitution — a residual
-    // binder is silence, never `T` or a half-substituted `Box<i32>`
+    // binder is silence, never `T` or a half-substituted `Box<int32>`
     let mut s = S::boot();
-    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box::<i32>::get(b);\n    let e = Box::<i32>::put(b, 2);\n}\n";
+    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<int32>) -> nil {\n    let c = Box::<int32>::get(b);\n    let e = Box::<int32>::put(b, 2);\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let c", 1, 4));
     assert!(!md.contains("let c:"), "a generic owner is a miss: {md}");
     assert!(!md.contains("T"), "never the unresolved binder: {md}");
     let md = markdown(s.hover_in(uri, src, "let e", 1, 4));
     assert!(!md.contains("let e:"), "a generic owner is a miss: {md}");
-    assert!(!md.contains("Box<i32>"), "never a wrong spelling: {md}");
+    assert!(!md.contains("Box<int32>"), "never a wrong spelling: {md}");
 }
 
 #[test]
@@ -699,10 +708,10 @@ fn a_written_fn_annotation_renders_and_its_member_head_misses() {
     // empty), and its head names no type decl — member lookup stays a
     // miss
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    public function g(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f: function(Bar, str) -> i32 = Bar::g;\n    let x = f.g;\n}\n";
+    let src = "struct Bar {\n    n: int32;\n\n    public function g(self, x: string) -> int32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f: function(Bar, string) -> int32 = Bar::g;\n    let x = f.g;\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
-    assert!(md.contains("let f: function(Bar, str) -> i32"), "{md}");
+    assert!(md.contains("let f: function(Bar, string) -> int32"), "{md}");
     assert!(!md.contains("inferred"), "declared, not inferred: {md}");
     // the fn shape's head (`fn`) names no type decl: the field/member
     // walk misses, so the read types nothing
@@ -715,20 +724,20 @@ fn for_of_var_resolves_members() {
     // the for-of binding is a receiver today's naive inference misses;
     // `[Point]` → `Point` (the elem rule)
     let mut s = S::boot();
-    let src = "struct Point {\npublic x: f64;\npublic y: f64;\n}\nfunction sum(points: [Point]) -> f64 {\nlet total = 0.0;\nfor (let p of points) {\ntotal += p.x;\n}\nreturn total;\n}\n";
+    let src = "struct Point {\npublic x: float64;\npublic y: float64;\n}\nfunction sum(points: [Point]) -> float64 {\nlet total = 0.0;\nfor (let p of points) {\ntotal += p.x;\n}\nreturn total;\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let p of", 1, 4));
     assert!(md.contains("p: Point"), "{md}");
     assert!(md.contains("loop variable"), "{md}");
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "p.x", 1, 2));
-    assert!(md.contains("x: f64"), "{md}");
+    assert!(md.contains("x: float64"), "{md}");
 }
 
 #[test]
 fn for_c_counter_binding_resolves() {
-    // the default: an unsuffixed `0` is `i32`
+    // the default: an unsuffixed `0` is `int32`
     let mut s = S::boot();
     let src = "\
-function f(n: i32) -> i32 {
+function f(n: int32) -> int32 {
 let acc = 0;
 for (let i = 0; i < n; i += 1) {
 acc += i;
@@ -737,10 +746,10 @@ return acc;
 }
 ";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "i < n", 1, 0));
-    assert!(md.contains("i: i32"), "{md}");
+    assert!(md.contains("i: int32"), "{md}");
     // the counter is visible in the update too
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "i += 1", 1, 0));
-    assert!(md.contains("i: i32"), "{md}");
+    assert!(md.contains("i: int32"), "{md}");
 }
 
 #[test]
@@ -748,7 +757,7 @@ fn loop_header_const_renders_in_the_hover() {
     // the header's `const` rides the binding record — the hover shows
     // the binding as it binds; a plain loop var stays unadorned
     let mut s = S::boot();
-    let src = "struct Task {\npublic done: bool;\n}\nfunction flip(tasks: [Task]) -> nil {\nfor (const t of tasks) {\nt.done = true;\n}\nfor (let u of tasks) {\nu.done = u.done;\n}\n}\n";
+    let src = "struct Task {\npublic done: boolean;\n}\nfunction flip(tasks: [Task]) -> nil {\nfor (const t of tasks) {\nt.done = true;\n}\nfor (let u of tasks) {\nu.done = u.done;\n}\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "t.done = true", 1, 0));
     assert!(md.contains("const t: Task"), "{md}");
     assert!(md.contains("loop variable"), "{md}");
@@ -757,7 +766,7 @@ fn loop_header_const_renders_in_the_hover() {
     assert!(!md.contains("const"), "no `const` without the flag: {md}");
     // the let binding renders its head keyword too
     let src = "\
-function f() -> i32 {
+function f() -> int32 {
 const base = 10;
 let acc = 0;
 for (let i = 0; i < base; i += 1) {
@@ -767,11 +776,11 @@ return acc;
 }
 ";
     let md = markdown(s.hover_in("file:///t/hov2.rut", src, "i < base", 1, 4));
-    assert!(md.contains("const base: i32"), "{md}");
+    assert!(md.contains("const base: int32"), "{md}");
     let md = markdown(s.hover_in("file:///t/hov2.rut", src, "acc += i", 1, 0));
-    assert!(md.contains("let acc: i32"), "{md}");
+    assert!(md.contains("let acc: int32"), "{md}");
     let md = markdown(s.hover_in("file:///t/hov2.rut", src, "i += 1", 1, 0));
-    assert!(md.contains("i: i32"), "{md}");
+    assert!(md.contains("i: int32"), "{md}");
     assert!(!md.contains("const i"), "for-c carries no const: {md}");
 }
 
@@ -780,27 +789,27 @@ fn shadowing_resolves_to_the_nearest_latest() {
     // an inner re-binding wins inside its scope; the outer binding
     // resumes after the block ends
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n}\nstruct Dot {\npublic x: f64;\n}\nfunction go(c: Circle) -> f64 {\nlet x = c;\nif true {\nlet x = Dot { x: 1.0 };\nreturn x.x;\n}\nreturn 0.0;\n}\n";
+    let src = "struct Circle {\nr: float64;\n}\nstruct Dot {\npublic x: float64;\n}\nfunction go(c: Circle) -> float64 {\nlet x = c;\nif true {\nlet x = Dot { x: 1.0 };\nreturn x.x;\n}\nreturn 0.0;\n}\n";
     // inside the if: the Dot binding (declared later, scope contains)
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return x.x", 1, 7));
     assert!(md.contains("let x: Dot"), "{md}");
     // the literal's label names the FIELD (the label lane) — never
     // the shadowing binding the old bare-name arm picked
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "x: 1.0", 1, 0));
-    assert!(md.contains("x: f64"), "the field decl: {md}");
+    assert!(md.contains("x: float64"), "the field decl: {md}");
     assert!(md.contains("in `Dot`"), "the owner: {md}");
 }
 
 #[test]
 fn scope_exit_restores_the_outer_binding() {
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n}\nstruct Dot {\npublic x: f64;\n}\nfunction go(c: Circle) -> f64 {\nlet x = c;\nif true {\nlet x = Dot { x: 1.0 };\n}\nreturn x.r;\n}\n";
+    let src = "struct Circle {\nr: float64;\n}\nstruct Dot {\npublic x: float64;\n}\nfunction go(c: Circle) -> float64 {\nlet x = c;\nif true {\nlet x = Dot { x: 1.0 };\n}\nreturn x.r;\n}\n";
     // after the if block: the inner Dot binding's scope ended — the
     // `x` in `return x.r` is the outer Circle binding again
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return x.r", 1, 7));
     assert!(md.contains("let x: Circle"), "{md}");
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "x.r", 1, 2));
-    assert!(md.contains("r: f64"), "{md}");
+    assert!(md.contains("r: float64"), "{md}");
 }
 
 #[test]
@@ -809,12 +818,12 @@ fn hover_at_the_end_of_buffer_still_resolves_the_receiver() {
     // at the incomplete statement, the cursor sits ON the block span's
     // hi — the fn body's scope extends through the source end
     let mut s = S::boot();
-    let src = "struct List {\n    items: i32;\n\n    function count(self) -> i32 { return 0; }\n}\nfunction go() -> nil {\n    let list = List::new();\n    return list.count;";
+    let src = "struct List {\n    items: int32;\n\n    function count(self) -> int32 { return 0; }\n}\nfunction go() -> nil {\n    let list = List::new();\n    return list.count;";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return list.count", 1, 8));
     assert!(md.contains("let list: List"), "{md}");
     // the member after the dot rides the same resolution
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return list.count", 1, 12));
-    assert!(md.contains("function count(self) -> i32"), "{md}");
+    assert!(md.contains("function count(self) -> int32"), "{md}");
 }
 
 #[test]
@@ -834,27 +843,27 @@ fn binding_decl_span_is_byte_exact() {
 
 #[test]
 fn primitive_type_token_hover() {
-    // M7, post re-spell: `i32` in type position renders the rich DECL
+    // M7, post re-spell: `int32` in type position renders the rich DECL
     // — the width declares a body now, and a surface decl wins over
-    // the static blurb (the same precedence `str` pins below). The
-    // body-less primitives (`bool`) keep the blurb — pinned by
+    // the static blurb (the same precedence `string` pins below). The
+    // body-less primitives (`boolean`) keep the blurb — pinned by
     // primitive_bool_and_float_hover; the floats declare the math
     // surface now, so they ride the rich decl too.
     let mut s = S::boot();
-    let src = "function f(x: i32) -> i32 { return x; }\n";
-    let md = markdown(s.hover_at("file:///t/hov.rut", src, "i32", 1));
-    assert!(md.contains("i32"), "{md}");
+    let src = "function f(x: int32) -> int32 { return x; }\n";
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "int32", 1));
+    assert!(md.contains("int32"), "{md}");
     assert!(
-        md.contains("primitive i32 {"),
+        md.contains("primitive int32 {"),
         "the declaring body wins over the static blurb: {md}"
     );
     assert!(
-        md.contains("function wrapping_add(self, y: i32) -> i32"),
+        md.contains("function wrapping_add(self, y: int32) -> int32"),
         "the members render: {md}"
     );
-    let md = markdown(s.hover_at("file:///t/hov.rut", src, "i32", 2));
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "int32", 2));
     assert!(
-        md.contains("primitive i32 {"),
+        md.contains("primitive int32 {"),
         "the declaring body wins over the static blurb: {md}"
     );
 }
@@ -862,26 +871,35 @@ fn primitive_type_token_hover() {
 #[test]
 fn primitive_bool_and_float_hover() {
     let mut s = S::boot();
-    let src = "function f(b: bool, w: f64) -> f64 { return w; }\n";
-    let md = markdown(s.hover_at("file:///t/hov.rut", src, "bool", 1));
+    let src = "function f(b: boolean, w: float64) -> float64 { return w; }\n";
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "boolean", 1));
+    assert!(md.contains("boolean"), "{md}");
     assert!(md.contains("true` / `false"), "{md}");
     // the floats declare the math surface now — the rich DECL wins
-    // (the same precedence i32 pins above); the members render
-    let md = markdown(s.hover_at("file:///t/hov.rut", src, "f64", 1));
-    assert!(md.contains("primitive f64 {"), "{md}");
-    assert!(md.contains("function sqrt(self) -> f64"), "{md}");
-    assert!(md.contains("function signum(self) -> f64"), "{md}");
+    // (the same precedence int32 pins above); the members render
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "float64", 1));
+    assert!(md.contains("primitive float64 {"), "{md}");
+    assert!(md.contains("function sqrt(self) -> float64"), "{md}");
+    assert!(md.contains("function signum(self) -> float64"), "{md}");
+    // the unsigned widths render their full declared labels too
+    let src = "function f(u: uint8) -> uint8 { return u; }\n";
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "uint8", 1));
+    assert!(md.contains("primitive uint8 {"), "{md}");
+    assert!(
+        md.contains("function wrapping_add(self, y: uint8) -> uint8"),
+        "the members render: {md}"
+    );
 }
 
 #[test]
 fn surface_primitives_keep_their_rich_hover() {
-    // `str`/`bytes`/`opaque` have surface decls — those must win over
-    // the static blurb (the `primitive str {` law)
+    // `string`/`bytes`/`opaque` have surface decls — those must win over
+    // the static blurb (the `primitive string {` law)
     let mut s = S::boot();
-    // the embedded core's `primitive str` body supplies the rich head
-    let src = "function f(s: str) -> str { return s; }\n";
-    let md = markdown(s.hover_at("file:///t/hov.rut", src, "str", 1));
-    assert!(md.contains("primitive str {"), "{md}");
+    // the embedded core's `primitive string` body supplies the rich head
+    let src = "function f(s: string) -> string { return s; }\n";
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "string", 1));
+    assert!(md.contains("primitive string {"), "{md}");
 }
 
 #[test]
@@ -889,17 +907,17 @@ fn lambda_params_scope_to_the_lambda() {
     let mut s = S::boot();
     let src = "\
 struct Circle {
-r: f64;
+r: float64;
 }
-function go(cs: [Circle]) -> f64 {
-let f = function(c: Circle) -> f64 { return c.r; };
+function go(cs: [Circle]) -> float64 {
+let f = function(c: Circle) -> float64 { return c.r; };
 return 0.0;
 }
 ";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return c.r", 1, 7));
     assert!(md.contains("c: Circle"), "{md}");
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return c.r", 1, 9));
-    assert!(md.contains("r: f64"), "{md}");
+    assert!(md.contains("r: float64"), "{md}");
 }
 
 #[test]
@@ -907,9 +925,9 @@ fn self_receiver_field_read_infers() {
     // `self.r` inside a type body — the receiver chain rides the
     // enclosing type
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n\nfunction grown(self, k: f64) -> Circle { return self; }\nfunction twice(self) -> f64 {\nlet rr = self.r;\nreturn rr;\n}\n}\n";
+    let src = "struct Circle {\nr: float64;\n\nfunction grown(self, k: float64) -> Circle { return self; }\nfunction twice(self) -> float64 {\nlet rr = self.r;\nreturn rr;\n}\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let rr", 1, 4));
-    assert!(md.contains("let rr: f64"), "{md}");
+    assert!(md.contains("let rr: float64"), "{md}");
 }
 
 // ---- file modules: the namespace edges ----
@@ -919,25 +937,25 @@ fn self_receiver_field_read_infers() {
 fn mount_gadgets(s: &mut S) {
     s.index_file_at(
         "file:///ws/gadgets/index.rut",
-        "export * as layout from \"./layout\";\nexport { Column } from \"./layout\";\nexport function tag() -> i32 { return 1; }\n",
+        "export * as layout from \"./layout\";\nexport { Column } from \"./layout\";\nexport function tag() -> int32 { return 1; }\n",
         Some("gadgets"),
         "index.rut",
     );
     s.index_file_at(
         "file:///ws/gadgets/layout/index.rut",
-        "export * as grid from \"./grid\";\nexport struct Column {\n    public w: i32;\n}\n",
+        "export * as grid from \"./grid\";\nexport struct Column {\n    public w: int32;\n}\n",
         Some("gadgets"),
         "layout/index.rut",
     );
     s.index_file_at(
         "file:///ws/gadgets/layout/grid/index.rut",
-        "export struct Cell {\n    public x: i32;\n}\n",
+        "export struct Cell {\n    public x: int32;\n}\n",
         Some("gadgets"),
         "layout/grid/index.rut",
     );
     s.index_file_at(
         "file:///ws/gadgets/secret/index.rut",
-        "export function open() -> i32 { return 1; }\n",
+        "export function open() -> int32 { return 1; }\n",
         Some("gadgets"),
         "secret/index.rut",
     );
@@ -1005,7 +1023,7 @@ fn use_leaf_through_mods_hovers() {
     // the leaf name still hovers its type through the use graph
     let mut s = S::boot();
     mount_gadgets(&mut s);
-    let doc = "import { Column } from \"gadgets\";\noffer function main() -> nil {\n    let c: Column<i32> = Column { w: 1 };\n}\n";
+    let doc = "import { Column } from \"gadgets\";\noffer function main() -> nil {\n    let c: Column<int32> = Column { w: 1 };\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", doc, "Column", 2));
     assert!(md.contains("struct Column"), "{md}");
 }
@@ -1014,22 +1032,22 @@ fn use_leaf_through_mods_hovers() {
 fn host_fn_surface_signature_cuts_at_its_own_semicolon() {
     // a bodiless fn's parser span runs to the NEXT decl's end — the
     // verbatim slice must cut at the item's OWN `;`, or `pub host fn
-    // abs(x: f64) -> f64;` rendered `...f64;pub` in the detail
+    // abs(x: float64) -> float64;` rendered `...float64;pub` in the detail
     let mut s = S::boot();
     let src =
-        "export host function abs(x: f64) -> f64;\nexport host function ceil(x: f64) -> f64;\n";
+        "export host function abs(x: float64) -> float64;\nexport host function ceil(x: float64) -> float64;\n";
     s.index_file("file:///t/surf/surf.d.rut", src);
     let call =
-        "import { abs, ceil } from \"surf\";\nfunction go(x: f64) -> f64 {\n    let a = abs(x);\n    let b = ceil(a);\n    return b;\n}\n";
+        "import { abs, ceil } from \"surf\";\nfunction go(x: float64) -> float64 {\n    let a = abs(x);\n    let b = ceil(a);\n    return b;\n}\n";
     let md = markdown(s.hover_at("file:///t/call.rut", call, "abs", 1));
     assert!(
-        md.contains("export host function abs(x: f64) -> f64"),
+        md.contains("export host function abs(x: float64) -> float64"),
         "no `;pub` artifact: {md}"
     );
     assert!(!md.contains(";pub"), "the next-decl artifact leaked: {md}");
     let md = markdown(s.hover_at("file:///t/call.rut", call, "ceil", 1));
     assert!(
-        md.contains("export host function ceil(x: f64) -> f64"),
+        md.contains("export host function ceil(x: float64) -> float64"),
         "each row cuts at its own `;`: {md}"
     );
 }
@@ -1042,12 +1060,12 @@ fn dep_fn_hover_via_the_gadgets_fixture_has_no_next_decl_artifact() {
     // walk indexes; the hover markdown carries the clean signature only
     let mut s = S::boot();
     s.index_file_at("rut/gadgets/src/index.rut", "export * as math from \"./math\";\n", Some("gadgets"), "index.rut");
-    s.index_file_at("rut/gadgets/src/math.rut", "export function abs<T requires f32 | f64>(x: T) -> T {\n    return x;\n}\nexport function floor(x: f64) -> f64 {\n    return x;\n}\n", Some("gadgets"), "math.rut");
-    let src = "import * as gadgets from \"gadgets\";\nfunction go(x: f64) -> f64 {\n    return gadgets::math::abs(x);\n}\n";
+    s.index_file_at("rut/gadgets/src/math.rut", "export function abs<T requires float32 | float64>(x: T) -> T {\n    return x;\n}\nexport function floor(x: float64) -> float64 {\n    return x;\n}\n", Some("gadgets"), "math.rut");
+    let src = "import * as gadgets from \"gadgets\";\nfunction go(x: float64) -> float64 {\n    return gadgets::math::abs(x);\n}\n";
     let h = s.hover_at("file:///t/hov.rut", src, "abs", 1);
     let md = markdown(h);
     assert!(
-        md.contains("function abs<T requires f32 | f64>(x: T) -> T"),
+        md.contains("function abs<T requires float32 | float64>(x: T) -> T"),
         "{md}"
     );
     assert!(!md.contains(";pub"), "the next-decl artifact leaked: {md}");
@@ -1061,14 +1079,14 @@ fn decl_site_hovers_decorate_the_name_token() {
     // never the whole statement/decl extent
     let mut s = S::boot();
     let src =
-        "function go(x: i32) -> i32 {\nlet total = x;\nreturn total;\n}\nstruct Point {\npublic x: f64;\n}\n";
+        "function go(x: int32) -> int32 {\nlet total = x;\nreturn total;\n}\nstruct Point {\npublic x: float64;\n}\n";
     let uri = "file:///t/hov.rut";
     for (needle, occ, off, len) in [
         ("let total", 1, 4, 5),     // the let's declared name
         ("function go(", 1, 9, 2),  // the fn decl's name
         ("function go(", 1, 12, 1), // the param's declared name
         ("struct Point", 1, 7, 5),  // the struct decl's name
-        ("x: f64", 1, 0, 1),        // the field decl's name
+        ("x: float64", 1, 0, 1),    // the field decl's name
     ] {
         let h = s.hover_in(uri, src, needle, occ, off);
         let want = byte_of(src, needle, occ) + off;
@@ -1086,7 +1104,7 @@ fn member_hovers_decorate_the_member_token() {
     // read — decorates exactly the member token, never the whole
     // call/field-access node
     let mut s = S::boot();
-    let src = "struct Circle {\nr: f64;\n\nfunction area(self) -> f64 { return self.r; }\n}\nfunction go(c: Circle) -> f64 {\nreturn c.area(1.0) + c.r;\n}\n";
+    let src = "struct Circle {\nr: float64;\n\nfunction area(self) -> float64 { return self.r; }\n}\nfunction go(c: Circle) -> float64 {\nreturn c.area(1.0) + c.r;\n}\n";
     let uri = "file:///t/hov.rut";
     let h = s.hover_in(uri, src, "c.area", 1, 2);
     let want = byte_of(src, "c.area", 1) + 2;
@@ -1101,7 +1119,7 @@ fn await_unwrap_hover_agrees_with_the_hint() {
     // the one-source law over the Future family: the hint's `: bytes`
     // IS the hover's binding line (the tooltip renders the markdown)
     let mut s = S::boot();
-    let src = "struct Response {\nn: i32;\n\npublic function body(self) -> Future<bytes> { return nil; }\n}\n               async function work(r: Response) -> bytes {\nconst b = await r.body();\nreturn b;\n}\n";
+    let src = "struct Response {\nn: int32;\n\npublic function body(self) -> Future<bytes> { return nil; }\n}\n               async function work(r: Response) -> bytes {\nconst b = await r.body();\nreturn b;\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "const b = await", 1, 6));
     assert!(md.contains("const b: bytes"), "{md}");
@@ -1117,14 +1135,14 @@ fn the_async_family_hovers_engine_true_texts() {
     // chained await — each hover types the binding the way the engine
     // values it
     let mut s = S::boot();
-    let src = "async function get() -> i32 { return 1; }\noffer function main() -> nil {\nconst f = get();\nconst g = async { return 5; };\nconst v = await f;\n}\n";
+    let src = "async function get() -> int32 { return 1; }\noffer function main() -> nil {\nconst f = get();\nconst g = async { return 5; };\nconst v = await f;\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "const f = get", 1, 6));
-    assert!(md.contains("const f: Future<i32>"), "{md}");
+    assert!(md.contains("const f: Future<int32>"), "{md}");
     let md = markdown(s.hover_in(uri, src, "const g = async", 1, 6));
-    assert!(md.contains("const g: Future<i32>"), "{md}");
+    assert!(md.contains("const g: Future<int32>"), "{md}");
     let md = markdown(s.hover_in(uri, src, "const v = await", 1, 6));
-    assert!(md.contains("const v: i32"), "{md}");
+    assert!(md.contains("const v: int32"), "{md}");
 }
 
 both_uri_shapes! {
@@ -1136,7 +1154,7 @@ fn member_hover_gates_the_foreign_privates() {
     let mut s = S::boot();
     s.index_file_at(
         "file:///deps/http/index.rut",
-        "export struct RequestBuilder {\nheaders: str;\n\npublic function build(self) -> i32 { return 0; }\n}\n                  public function builder() -> RequestBuilder { return nil; }\n",
+        "export struct RequestBuilder {\nheaders: string;\n\npublic function build(self) -> int32 { return 0; }\n}\n                  public function builder() -> RequestBuilder { return nil; }\n",
         Some("http"),
         "index.rut",
     );
@@ -1147,12 +1165,12 @@ fn member_hover_gates_the_foreign_privates() {
         "a private foreign field hovers nothing: {h:?}"
     );
     let md = markdown(s.hover_in("file:///t/main.rut", src, "b.build", 1, 2));
-    assert!(md.contains("public function build(self) -> i32"), "{md}");
+    assert!(md.contains("public function build(self) -> int32"), "{md}");
 
     // the doc's own private field: the declaring file IS the site —
     // the dial passes and the member hover answers
     let own =
-        "struct C {\nhidden: i32;\n\nfunction read(self) -> i32 { return self.hidden; }\n}\n";
+        "struct C {\nhidden: int32;\n\nfunction read(self) -> int32 { return self.hidden; }\n}\n";
     let md = markdown(s.hover_in("file:///t/own.rut", own, "self.hidden", 1, 5));
     assert!(md.contains("hidden"), "own privates still hover: {md}");
 }
@@ -1164,10 +1182,10 @@ fn member_hover_gates_the_foreign_privates() {
 /// bare `mod` edges and qualified access from the root): the root
 /// stamps as the pkg's own, the children ride their mod paths
 fn mount_layout_pkg(s: &mut S) {
-    s.index_file_at("file:///ws/pkg/src/layout/index.rut", "\nexport * as grid from \"./grid\";\nexport function span() -> i32 { return 1; }\nexport struct Point {\n    public x: i32;\n}\n", Some("pkg"), "layout/index.rut");
+    s.index_file_at("file:///ws/pkg/src/layout/index.rut", "\nexport * as grid from \"./grid\";\nexport function span() -> int32 { return 1; }\nexport struct Point {\n    public x: int32;\n}\n", Some("pkg"), "layout/index.rut");
     s.index_file_at(
         "file:///ws/pkg/src/layout/grid.rut",
-        "export function cell() -> i32 { return 2; }\n",
+        "export function cell() -> int32 { return 2; }\n",
         Some("pkg"),
         "layout/grid.rut",
     );
@@ -1182,11 +1200,11 @@ fn qualified_path_through_own_mod_edge_hovers() {
     // signature + the declaring module's provenance
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span(); }\n";
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::span(); }\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "layout::span()", 1, 9));
-    assert!(md.contains("export function span() -> i32"), "{md}");
+    assert!(md.contains("export function span() -> int32"), "{md}");
     assert!(
         md.contains("layout/index.rut"),
         "the module's provenance: {md}"
@@ -1204,7 +1222,7 @@ fn qualified_path_hovers_from_an_unstamped_doc() {
     // law finds the mounted child
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span(); }\n";
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::span(); }\n";
     let h = s.hover_in("file:///t/scratch.rut", doc, "layout::span()", 1, 9);
     assert!(
         no_hover(&h),
@@ -1232,14 +1250,14 @@ both_uri_shapes! {
         // and module const both answer
         let mut s = S::boot();
         s.index_file_at("file:///deps/calc/src/index.rut", "export * as math from \"./math\";\n", Some("calc"), "index.rut");
-        s.index_file_at("file:///deps/calc/src/math.rut", "export function sqrt(x: f64) -> f64 { return x; }\nexport const PI: f64 = 3.14;\n", Some("calc"), "math.rut");
-        let doc = "import * as calc from \"calc\";\nfunction go(x: f64) -> f64 {\n    return calc::math::sqrt(x);\n}\n";
+        s.index_file_at("file:///deps/calc/src/math.rut", "export function sqrt(x: float64) -> float64 { return x; }\nexport const PI: float64 = 3.14;\n", Some("calc"), "math.rut");
+        let doc = "import * as calc from \"calc\";\nfunction go(x: float64) -> float64 {\n    return calc::math::sqrt(x);\n}\n";
         let md = markdown(s.hover_in("file:///t/main.rut", doc, "calc::math::sqrt", 1, 12));
-        assert!(md.contains("export function sqrt(x: f64) -> f64"), "{md}");
+        assert!(md.contains("export function sqrt(x: float64) -> float64"), "{md}");
         assert!(md.contains("math.rut"), "the module's provenance: {md}");
-        let doc2 = "import * as calc from \"calc\";\nfunction go() -> f64 {\n    return calc::math::PI;\n}\n";
+        let doc2 = "import * as calc from \"calc\";\nfunction go() -> float64 {\n    return calc::math::PI;\n}\n";
         let md = markdown(s.hover_in("file:///t/main2.rut", doc2, "calc::math::PI", 1, 12));
-        assert!(md.contains("export const PI: f64 = 3.14"), "{md}");
+        assert!(md.contains("export const PI: float64 = 3.14"), "{md}");
         assert!(md.contains("module const"), "{md}");
 }
 }
@@ -1251,11 +1269,11 @@ fn qualified_path_walks_nested_modules() {
     // answers in the deepest module's file scope
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::grid::cell(); }\n";
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::grid::cell(); }\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "layout::grid::cell", 1, 15));
-    assert!(md.contains("export function cell() -> i32"), "{md}");
+    assert!(md.contains("export function cell() -> int32"), "{md}");
     assert!(md.contains("grid.rut"), "{md}");
 }
 }
@@ -1266,7 +1284,7 @@ both_uri_shapes! {
     // the package's own name at a path head is S7 — silent
     let mut s = S::boot();
     mount_layout_pkg(&mut s);
-    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return pkg::layout::span(); }\n";
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return pkg::layout::span(); }\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let h = s.hover_in(uri, doc, "pkg::layout::span", 1, 15);
@@ -1281,12 +1299,12 @@ fn qualified_path_without_the_binding_answers_nothing() {
     // the qualified spelling answers NOTHING, and a same-named fn in
     // an unrelated sibling module never leaks in
     let mut s = S::boot();
-    s.index_file_at("file:///ws/pkg/src/layout/index.rut", "export function span() -> i32 { return 1; }\n", Some("pkg"), "layout/index.rut");
+    s.index_file_at("file:///ws/pkg/src/layout/index.rut", "export function span() -> int32 { return 1; }\n", Some("pkg"), "layout/index.rut");
     s.index_file(
         "file:///ws/other/lib.rut",
-        "export function span() -> i32 { return 9; }\n",
+        "export function span() -> int32 { return 9; }\n",
     );
-    let doc = "offer function main() -> i32 { return layout::span(); }\n";
+    let doc = "offer function main() -> int32 { return layout::span(); }\n";
     let h = s.hover_in("file:///t/scratch.rut", doc, "layout::span()", 1, 9);
     assert!(
         no_hover(&h),
@@ -1302,29 +1320,29 @@ both_uri_shapes! {
     // fn, the module const and the type all answer; a bare dep head
     // is S7 (silent); private leaves stay silent
     let mut s = S::boot();
-    s.index_file_at("file:///deps/calc/src/index.rut", "export * as math from \"./math\";\nexport const ROOT: i32 = 1;\n", Some("calc"), "index.rut");
-    s.index_file_at("file:///deps/calc/src/math.rut", "export function sqrt(x: f64) -> f64 { return x; }\nexport struct Angle {\n    public deg: i32;\n}\nexport const PI2: f64 = 6.28;\nfunction hidden() -> i32 { return 0; }\n", Some("calc"), "math.rut");
+    s.index_file_at("file:///deps/calc/src/index.rut", "export * as math from \"./math\";\nexport const ROOT: int32 = 1;\n", Some("calc"), "index.rut");
+    s.index_file_at("file:///deps/calc/src/math.rut", "export function sqrt(x: float64) -> float64 { return x; }\nexport struct Angle {\n    public deg: int32;\n}\nexport const PI2: float64 = 6.28;\nfunction hidden() -> int32 { return 0; }\n", Some("calc"), "math.rut");
     let uri = "file:///t/main.rut";
-    let bare = "offer function main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
+    let bare = "offer function main() -> float64 {\n    return calc::math::sqrt(4.0);\n}\n";
     let h = s.hover_in(uri, bare, "calc::math::sqrt", 1, 12);
     assert!(no_hover(&h), "a bare dep head is S7: {h}");
-    let doc = "import * as calc from \"calc\";\noffer function main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
+    let doc = "import * as calc from \"calc\";\noffer function main() -> float64 {\n    return calc::math::sqrt(4.0);\n}\n";
     let md = markdown(s.hover_in(uri, doc, "calc::math::sqrt", 1, 12));
-    assert!(md.contains("export function sqrt(x: f64) -> f64"), "{md}");
+    assert!(md.contains("export function sqrt(x: float64) -> float64"), "{md}");
     assert!(md.contains("math.rut"), "the module's provenance: {md}");
     // the type cell resolves through the dep namespace
-    let doc2 = "import * as calc from \"calc\";\noffer function main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
+    let doc2 = "import * as calc from \"calc\";\noffer function main() -> int32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
     let md = markdown(s.hover_in(uri, doc2, "calc::math::Angle", 1, 12));
     assert!(md.contains("export struct Angle"), "{md}");
     // the non-pub leaf is silent cross-package
-    let doc4 = "import * as calc from \"calc\";\noffer function main() -> i32 {\n    return calc::math::hidden();\n}\n";
+    let doc4 = "import * as calc from \"calc\";\noffer function main() -> int32 {\n    return calc::math::hidden();\n}\n";
     let h = s.hover_in(uri, doc4, "calc::math::hidden", 1, 12);
     assert!(no_hover(&h), "a non-pub leaf is silent cross-package: {h}");
     // a flat dep rides its explicit namespace import too
-    s.index_file_at("file:///deps/flat/src/lib.rut", "export function top() -> i32 { return 10; }\n", Some("flatdep"), "index.rut");
-    let flatdoc = "import * as flatdep from \"flatdep\";\noffer function main() -> i32 {\n    return flatdep::top();\n}\n";
+    s.index_file_at("file:///deps/flat/src/lib.rut", "export function top() -> int32 { return 10; }\n", Some("flatdep"), "index.rut");
+    let flatdoc = "import * as flatdep from \"flatdep\";\noffer function main() -> int32 {\n    return flatdep::top();\n}\n";
     let md = markdown(s.hover_in("file:///t/flat.rut", flatdoc, "flatdep::top", 1, 10));
-    assert!(md.contains("export function top() -> i32"), "{md}");
+    assert!(md.contains("export function top() -> int32"), "{md}");
 }
 }
 
@@ -1341,20 +1359,20 @@ fn qualified_leaves_are_the_module_own_decls_only() {
     // name all answer NOTHING; a non-pub leaf is silent from outside
     // the declaring subtree.
     let mut s = S::boot();
-    s.index_file_at("file:///deps/helper/src/index.rut", "export function two() -> i32 { return 20; }\n", Some("helper"), "index.rut");
+    s.index_file_at("file:///deps/helper/src/index.rut", "export function two() -> int32 { return 20; }\n", Some("helper"), "index.rut");
     const LAYOUT_URI: &str = "file:///ws/pkg/src/layout/index.rut";
     const ROOT_URI: &str = "file:///ws/pkg/src/index.rut";
     let variants = [
         (
             "private use",
-            "import { two } from \"helper\";\nexport function span() -> i32 { return 1; }\n",
+            "import { two } from \"helper\";\nexport function span() -> int32 { return 1; }\n",
         ),
         (
             "public use",
-            "export { two } from \"helper\";\nexport function span() -> i32 { return 1; }\n",
+            "export { two } from \"helper\";\nexport function span() -> int32 { return 1; }\n",
         ),
     ];
-    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::two(); }\n";
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::two(); }\n";
     for (tag, layout_src) in variants {
         s.index_file_at(LAYOUT_URI, layout_src, Some("pkg"), "layout/index.rut");
         let h = s.hover_in(ROOT_URI, doc, "layout::two()", 1, 9);
@@ -1366,15 +1384,15 @@ fn qualified_leaves_are_the_module_own_decls_only() {
         );
     }
     // the ambient/prelude name of the target: not declared there
-    s.index_file_at(LAYOUT_URI, "export function span() -> i32 { return 1; }\nexport const LIMIT: i32 = 5;\nfunction internal() -> i32 { return 2; }\n", Some("pkg"), "layout/index.rut");
-    let amb = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::keep(1); }\n";
+    s.index_file_at(LAYOUT_URI, "export function span() -> int32 { return 1; }\nexport const LIMIT: int32 = 5;\nfunction internal() -> int32 { return 2; }\n", Some("pkg"), "layout/index.rut");
+    let amb = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::keep(1); }\n";
     let h = s.hover_in(ROOT_URI, amb, "layout::keep", 1, 9);
     assert!(
         no_hover(&h),
         "an ambient name is no leaf of the module: {h}"
     );
     // the non-pub leaf from OUTSIDE the declaring subtree
-    let internal = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::internal(); }\n";
+    let internal = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::internal(); }\n";
     let h = s.hover_in(ROOT_URI, internal, "layout::internal", 1, 9);
     assert!(no_hover(&h), "a private leaf is silent from outside: {h}");
 }
@@ -1387,10 +1405,10 @@ both_uri_shapes! {
     // visibility law is no barrier to the declaring file)
     let mut s = S::boot();
     let grid_uri = "file:///ws/pkg/src/layout/grid.rut";
-    let grid = "function secret() -> i32 { return 1; }\nexport function local() -> i32 { return secret(); }\n";
+    let grid = "function secret() -> int32 { return 1; }\nexport function local() -> int32 { return secret(); }\n";
     s.index_file_at(grid_uri, grid, Some("pkg"), "layout/grid.rut");
     let md = markdown(s.hover_in(grid_uri, grid, "secret()", 1, 0));
-    assert!(md.contains("function secret() -> i32"), "{md}");
+    assert!(md.contains("function secret() -> int32"), "{md}");
 }
 }
 
@@ -1403,8 +1421,8 @@ fn qualified_tail_never_falls_through_to_the_file_own_name() {
     // authoritative null, not a fall-through the bare lanes would
     // turn into the doc's own decl)
     let mut s = S::boot();
-    s.index_file_at("file:///ws/pkg/src/layout/index.rut", "export function span() -> i32 { return 1; }\n", Some("pkg"), "layout/index.rut");
-    let doc = "function span() -> i32 { return 9; }\noffer function main() -> i32 { return layout::span(); }\n";
+    s.index_file_at("file:///ws/pkg/src/layout/index.rut", "export function span() -> int32 { return 1; }\n", Some("pkg"), "layout/index.rut");
+    let doc = "function span() -> int32 { return 9; }\noffer function main() -> int32 { return layout::span(); }\n";
     let uri = "file:///t/main.rut";
     let h = s.hover_in(uri, doc, "layout::span()", 1, 9);
     assert!(no_hover(&h), "an unbound head answers nothing: {h}");
@@ -1423,14 +1441,14 @@ both_uri_shapes! {
     // public leaf answers, a private leaf stays silent
     let mut s = S::boot();
     s.index_file_at("file:///ws/app/src/helpers/index.rut", "\nexport * as deep from \"./deep\";\nexport * as other from \"./other\";\n", Some("app"), "helpers/index.rut");
-    s.index_file_at("file:///ws/app/src/helpers/other.rut", "export function thing() -> i32 { return 3; }\n", Some("app"), "helpers/other.rut");
-    let deep = "import * as other from \"@/helpers/other\";\nexport function dig() -> i32 { return other::thing(); }\n";
+    s.index_file_at("file:///ws/app/src/helpers/other.rut", "export function thing() -> int32 { return 3; }\n", Some("app"), "helpers/other.rut");
+    let deep = "import * as other from \"@/helpers/other\";\nexport function dig() -> int32 { return other::thing(); }\n";
     let deep_uri = "file:///ws/app/src/helpers/deep.rut";
     s.index_file_at(deep_uri, deep, Some("app"), "helpers/deep.rut");
     let md = markdown(s.hover_in(deep_uri, deep, "other::thing", 1, 9));
-    assert!(md.contains("export function thing() -> i32"), "{md}");
+    assert!(md.contains("export function thing() -> int32"), "{md}");
     // the private sibling leaf
-    s.index_file_at("file:///ws/app/src/helpers/other.rut", "function thing() -> i32 { return 3; }\n", Some("app"), "helpers/other.rut");
+    s.index_file_at("file:///ws/app/src/helpers/other.rut", "function thing() -> int32 { return 3; }\n", Some("app"), "helpers/other.rut");
     let h = s.hover_in(deep_uri, deep, "other::thing", 1, 9);
     assert!(no_hover(&h), "a sibling's private leaf is silent: {h}");
 }
@@ -1439,7 +1457,7 @@ both_uri_shapes! {
 /// the counter module world — the receiver-inference shapes' fixture
 /// (the driver's D2 world: the compiler accepts every shape probed)
 fn mount_counter_pkg(s: &mut S) {
-    s.index_file_at("file:///ws/pkg/src/m.rut", "export struct Counter {\n    public n: i32;\n\n    public function bump(self) -> i32 { return self.n + 1; }\n}\nexport function mk(n: i32) -> Counter { return Counter { n: n }; }\n",
+    s.index_file_at("file:///ws/pkg/src/m.rut", "export struct Counter {\n    public n: int32;\n\n    public function bump(self) -> int32 { return self.n + 1; }\n}\nexport function mk(n: int32) -> Counter { return Counter { n: n }; }\n",
         Some("pkg"),
         "m.rut",
     );
@@ -1454,11 +1472,11 @@ fn qualified_annotation_receiver_resolves_members() {
     // and the member answers (the compiler compiles the shape)
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
+    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "c.bump();", 1, 2));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "the owner: {md}");
 }
 }
@@ -1470,7 +1488,7 @@ fn qualified_inferred_receiver_resolves_members() {
     // ret types the binding (`Counter`), the member answers
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let c = m::mk(41);\n    return c.bump();\n}\n";
+    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    let c = m::mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     // the binding itself types as Counter
@@ -1479,7 +1497,7 @@ fn qualified_inferred_receiver_resolves_members() {
     assert!(md.contains("type inferred"), "{md}");
     // the member rides the same resolution
     let md = markdown(s.hover_in(uri, doc, "c.bump();", 1, 2));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
 }
 }
@@ -1490,11 +1508,11 @@ fn qualified_chained_receiver_resolves_members() {
     // `m::mk(41).bump()` — the chained callee's ret drives the member
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    return m::mk(41).bump();\n}\n";
+    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    return m::mk(41).bump();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, ".bump();", 1, 1));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
 }
 }
@@ -1507,11 +1525,11 @@ fn use_bound_bare_call_receiver_resolves_members() {
     // computed-head lane
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport { mk } from \"@/m\";\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let c = mk(41);\n    return c.bump();\n}\n";
+    let doc = "\nimport { mk } from \"@/m\";\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    let c = mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "c.bump();", 1, 2));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
 }
 }
@@ -1523,7 +1541,7 @@ fn unknown_member_on_a_resolved_receiver_stays_silent() {
     // — the member lane's None is FINAL (never the bare-name lanes)
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.nonexist();\n}\n";
+    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    let c: m::Counter = m::mk(41);\n    return c.nonexist();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let h = s.hover_in(uri, doc, "c.nonexist();", 1, 2);
@@ -1540,15 +1558,15 @@ fn field_typed_receiver_with_a_sibling_module_type_resolves_members() {
     // types the field through the type ladder's qualified lane — the
     // compiler compiles the shape, the member answers
     let mut s = S::boot();
-    s.index_file_at("file:///ws/pkg/src/m.rut", "export struct Counter {\n    public n: i32;\n\n    public function bump(self) -> i32 { return self.n + 1; }\n}\nexport function mk(n: i32) -> Counter { return Counter { n: n }; }\n",
+    s.index_file_at("file:///ws/pkg/src/m.rut", "export struct Counter {\n    public n: int32;\n\n    public function bump(self) -> int32 { return self.n + 1; }\n}\nexport function mk(n: int32) -> Counter { return Counter { n: n }; }\n",
         Some("pkg"),
         "m.rut",
     );
-    let doc = "\nimport * as m from \"@/m\";\nstruct Holder {\n    public c: m::Counter;\n}\noffer function main() -> i32 {\n    let h = Holder { c: m::mk(1) };\n    return h.c.bump();\n}\n";
+    let doc = "\nimport * as m from \"@/m\";\nstruct Holder {\n    public c: m::Counter;\n}\noffer function main() -> int32 {\n    let h = Holder { c: m::mk(1) };\n    return h.c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "h.c.bump();", 1, 4));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
 }
 }
@@ -1561,11 +1579,11 @@ fn declared_receiver_resolves_members() {
     // unbound shape). The member rides the binding's type.
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type::<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
+    let doc = "\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type::<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "q.bump();", 1, 2));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
 }
 }
@@ -1574,14 +1592,14 @@ both_uri_shapes! {
 #[test]
 fn generic_qualified_receiver_resolves_members() {
     // the generic row: a qualified generic annotation
-    // (`b: m::Box2<i32>`) and a qualified generic call — the member
+    // (`b: m::Box2<int32>`) and a qualified generic call — the member
     // rides the substituted ret
     let mut s = S::boot();
     s.index_file_at("file:///ws/pkg/src/m.rut", "export struct Box2<T> {\n    public v: T;\n\n    public function get(self) -> T { return self.v; }\n}\nexport function mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n",
         Some("pkg"),
         "m.rut",
     );
-    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let b: m::Box2<i32> = m::mk_box(41);\n    return b.get();\n}\n";
+    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> int32 {\n    let b: m::Box2<int32> = m::mk_box(41);\n    return b.get();\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "b.get();", 1, 2));
@@ -1597,11 +1615,11 @@ both_uri_shapes! {
     // const answers through the qualified path, intra-package
     let mut s = S::boot();
     let root_uri = "file:///deps/gadgets/src/index.rut";
-    let doc = "export * as core_mod from \"./core\";\nimport * as core_mod from \"@/core\";\noffer function main() -> i32 {\n    return core_mod::LIMIT;\n}\n";
+    let doc = "export * as core_mod from \"./core\";\nimport * as core_mod from \"@/core\";\noffer function main() -> int32 {\n    return core_mod::LIMIT;\n}\n";
     s.index_file_at(root_uri, doc, Some("gadgets"), "index.rut");
-    s.index_file_at("file:///deps/gadgets/src/core.rut", "export const LIMIT: i32 = 9;\nexport function tag() -> i32 { return LIMIT; }\n", Some("gadgets"), "core.rut");
+    s.index_file_at("file:///deps/gadgets/src/core.rut", "export const LIMIT: int32 = 9;\nexport function tag() -> int32 { return LIMIT; }\n", Some("gadgets"), "core.rut");
     let md = markdown(s.hover_in(root_uri, doc, "core_mod::LIMIT", 1, 13));
-    assert!(md.contains("export const LIMIT: i32 = 9"), "{md}");
+    assert!(md.contains("export const LIMIT: int32 = 9"), "{md}");
     let hits = s.def_in(root_uri, doc, "core_mod::LIMIT", 1, 13);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/gadgets/src/core.rut");
@@ -1622,27 +1640,27 @@ both_uri_shapes! {
         let root = rut_new::at("src/index.rut");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as app from \"@\";\nfunction k() -> i32 { return app::LIMIT; }\n",
+            "import * as app from \"@\";\nfunction k() -> int32 { return app::LIMIT; }\n",
             "app::LIMIT",
             1,
             6,
         ));
-        assert!(md.contains("export const LIMIT: i32 = 7"), "{md}");
+        assert!(md.contains("export const LIMIT: int32 = 7"), "{md}");
         assert!(
             md.contains(&format!("— {root}:4")),
             "the ROOT's decl, never the open document: {md}"
         );
         let md = markdown(s.hover_in(
             &uri,
-            "import * as app from \"@\";\nfunction k() -> i32 { return app::rootfn(); }\n",
+            "import * as app from \"@\";\nfunction k() -> int32 { return app::rootfn(); }\n",
             "app::rootfn",
             1,
             6,
         ));
-        assert!(md.contains("export function rootfn() -> i32"), "{md}");
+        assert!(md.contains("export function rootfn() -> int32"), "{md}");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as app from \"@\";\nfunction k(t: app::RootTy) -> i32 { return 0; }\n",
+            "import * as app from \"@\";\nfunction k(t: app::RootTy) -> int32 { return 0; }\n",
             "app::RootTy",
             1,
             6,
@@ -1650,8 +1668,8 @@ both_uri_shapes! {
         assert!(md.contains("export struct RootTy"), "{md}");
         // the root's private fn and private imports stay silent
         for (src, needle) in [
-            ("import * as app from \"@\";\nfunction k() -> i32 { return app::rootpriv(); }\n", "app::rootpriv"),
-            ("import * as app from \"@\";\nfunction k() -> i32 { return app::m::mk(41).bump(); }\n", "app::m::mk"),
+            ("import * as app from \"@\";\nfunction k() -> int32 { return app::rootpriv(); }\n", "app::rootpriv"),
+            ("import * as app from \"@\";\nfunction k() -> int32 { return app::m::mk(41).bump(); }\n", "app::m::mk"),
         ] {
             let h = s.hover_in(&uri, src, needle, 1, 6);
             assert!(no_hover(&h), "[{needle}] stays silent: {h}");
@@ -1659,26 +1677,26 @@ both_uri_shapes! {
         // the nested module rides its own explicit import
         let md = markdown(s.hover_in(
             &uri,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { return m::mk(41).bump(); }\n",
             "m::mk",
             1,
             3,
         ));
-        assert!(md.contains("export function mk(n: i32) -> Counter"), "{md}");
+        assert!(md.contains("export function mk(n: int32) -> Counter"), "{md}");
         assert!(md.contains(&format!("— {}:13", rut_new::at("src/m/index.rut"))), "{md}");
         // from a grandchild too
         let sub = rut_new::at("src/child/sub/index.rut");
         s.analyze(&uri, rut_new::CHILD_HEAD);
         let md = markdown(s.hover_in(
             &sub,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { return m::mk(41).bump(); }\n",
             "m::mk",
             1,
             3,
         ));
-        assert!(md.contains("export function mk(n: i32) -> Counter"), "{md}");
-        let md = markdown(s.hover_in(&sub, "import * as child from \"@/child\";\nfunction k() -> i32 { return child::kid(); }\n", "child::kid", 1, 8));
-        assert!(md.contains("export function kid() -> i32"), "{md}");
+        assert!(md.contains("export function mk(n: int32) -> Counter"), "{md}");
+        let md = markdown(s.hover_in(&sub, "import * as child from \"@/child\";\nfunction k() -> int32 { return child::kid(); }\n", "child::kid", 1, 8));
+        assert!(md.contains("export function kid() -> int32"), "{md}");
 }
 }
 
@@ -1693,35 +1711,35 @@ both_uri_shapes! {
         let m = rut_new::at("src/m/index.rut");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { return m::mk(41).bump(); }\n",
             "m::mk",
             1,
             3,
         ));
-        assert!(md.contains("export function mk(n: i32) -> Counter"), "{md}");
+        assert!(md.contains("export function mk(n: int32) -> Counter"), "{md}");
         assert!(md.contains(&format!("— {m}:13")), "{md}");
-        let md = markdown(s.hover_in(&uri, "import * as m from \"@/m\";\nfunction k() -> i32 { return m::STEP; }\n", "m::STEP", 1, 3));
-        assert!(md.contains("export const STEP: i32 = 2"), "{md}");
+        let md = markdown(s.hover_in(&uri, "import * as m from \"@/m\";\nfunction k() -> int32 { return m::STEP; }\n", "m::STEP", 1, 3));
+        assert!(md.contains("export const STEP: int32 = 2"), "{md}");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::pkgfn(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { return m::pkgfn(); }\n",
             "m::pkgfn",
             1,
             3,
         ));
-        assert!(md.contains("export(pkg) function pkgfn() -> i32"), "{md}");
+        assert!(md.contains("export(pkg) function pkgfn() -> int32"), "{md}");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as m from \"@/m\";\nfunction k(c: m::Counter) -> i32 { return 0; }\n",
+            "import * as m from \"@/m\";\nfunction k(c: m::Counter) -> int32 { return 0; }\n",
             "m::Counter",
             1,
             3,
         ));
         assert!(md.contains("export struct Counter"), "{md}");
         // the nested module's fn, and the segments that name modules
-        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::grid::cell(); }\n";
+        let src = "import * as m from \"@/m\";\nfunction k() -> int32 { return m::grid::cell(); }\n";
         let md = markdown(s.hover_in(&uri, src, "m::grid::cell", 1, 9));
-        assert!(md.contains("export function cell() -> i32"), "{md}");
+        assert!(md.contains("export function cell() -> int32"), "{md}");
         for off in [0u32, 3u32] {
             let h = s.hover_in(&uri, src, "m::grid::cell", 1, off);
             assert!(no_hover(&h), "a path namespace segment is silent: {h}");
@@ -1732,9 +1750,9 @@ both_uri_shapes! {
         // use rows, an ambient name (m's `pub use` row answers — the
         // re-export pins below)
         for (src, needle) in [
-            ("import * as m from \"@/m\";\nfunction k() -> i32 { return m::secret(); }\n", "m::secret"),
-            ("import * as m from \"@/m\";\nfunction k() -> i32 { return m::cell(); }\n", "m::cell"),
-            ("import * as m from \"@/m\";\nfunction k() -> i32 { return m::GK; }\n", "m::GK"),
+            ("import * as m from \"@/m\";\nfunction k() -> int32 { return m::secret(); }\n", "m::secret"),
+            ("import * as m from \"@/m\";\nfunction k() -> int32 { return m::cell(); }\n", "m::cell"),
+            ("import * as m from \"@/m\";\nfunction k() -> int32 { return m::GK; }\n", "m::GK"),
             ("import * as m from \"@/m\";\nfunction k() -> nil { m::panic(\"x\"); }\n", "m::panic"),
         ] {
             let h = s.hover_in(&uri, src, needle, 1, 3);
@@ -1755,29 +1773,29 @@ both_uri_shapes! {
         let m = rut_new::at("src/m/index.rut");
         let bump = |s: &mut S, src: &'static str, needle: &'static str, off: u32| {
             let md = markdown(s.hover_in(&uri, src, needle, 1, off));
-            assert!(md.contains("public function bump(self) -> i32"), "{md}");
+            assert!(md.contains("public function bump(self) -> int32"), "{md}");
             assert!(md.contains("in `Counter`"), "{md}");
             assert!(md.contains(&format!("— {m}:11")), "{md}");
         };
         bump(
             &mut s,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { let c: m::Counter = m::mk(41); return c.bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { let c: m::Counter = m::mk(41); return c.bump(); }\n",
             ".bump()",
             1,
         );
-        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { let c = m::mk(41); return c.bump(); }\n";
+        let src = "import * as m from \"@/m\";\nfunction k() -> int32 { let c = m::mk(41); return c.bump(); }\n";
         bump(&mut s, src, ".bump()", 1);
         let md = markdown(s.hover_in(&uri, src, "let c", 1, 4));
         assert!(md.contains("let c: Counter"), "the inferred binding: {md}");
         bump(
             &mut s,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { return m::mk(41).bump(); }\n",
             ".bump()",
             1,
         );
         bump(
             &mut s,
-            "import * as m from \"@/m\";\nstruct Holder { public c: m::Counter }\nfunction k() -> i32 { let h = Holder { c: m::mk(1) }; return h.c.bump(); }\n",
+            "import * as m from \"@/m\";\nstruct Holder { public c: m::Counter }\nfunction k() -> int32 { let h = Holder { c: m::mk(1) }; return h.c.bump(); }\n",
             ".bump()",
             1,
         );
@@ -1785,13 +1803,13 @@ both_uri_shapes! {
         // annotation
         bump(
             &mut s,
-            "import * as m from \"@/m\";\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nfunction k() -> i32 { let q: Counter = m::mk(41); if (is_same_type::<Counter, Counter>()) { return q.bump(); } return 0; }\n",
+            "import * as m from \"@/m\";\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nfunction k() -> int32 { let q: Counter = m::mk(41); if (is_same_type::<Counter, Counter>()) { return q.bump(); } return 0; }\n",
             "q.bump()",
             2,
         );
         let h = s.hover_in(
             &uri,
-            "import * as m from \"@/m\";\nimport * as app from \"@\";\nfunction k() -> i32 { let c: app::m::Counter = app::m::mk(41); return c.bump(); }\n",
+            "import * as m from \"@/m\";\nimport * as app from \"@\";\nfunction k() -> int32 { let c: app::m::Counter = app::m::mk(41); return c.bump(); }\n",
             ".bump()",
             1,
             1,
@@ -1800,7 +1818,7 @@ both_uri_shapes! {
         // a generic receiver
         let md = markdown(s.hover_in(
             &uri,
-            "import * as m from \"@/m\";\nfunction k() -> i32 { let b: m::Box2<i32> = m::mk_box(41); return b.get(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> int32 { let b: m::Box2<int32> = m::mk_box(41); return b.get(); }\n",
             ".get()",
             1,
             1,
@@ -1820,20 +1838,20 @@ both_uri_shapes! {
         let uri = rut_new::at("src/child/index.rut");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::ctop(); }\n",
+            "import * as calc from \"calc\";\nfunction k() -> int32 { return calc::ctop(); }\n",
             "calc::ctop",
             1,
             6,
         ));
-        assert!(md.contains("export function ctop() -> i32"), "{md}");
+        assert!(md.contains("export function ctop() -> int32"), "{md}");
         let md = markdown(s.hover_in(
             &uri,
-            "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::math::cmk(1).deg(); }\n",
+            "import * as calc from \"calc\";\nfunction k() -> int32 { return calc::math::cmk(1).deg(); }\n",
             "calc::math::cmk",
             1,
             12,
         ));
-        assert!(md.contains("export function cmk(d: i32) -> Calc"), "{md}");
+        assert!(md.contains("export function cmk(d: int32) -> Calc"), "{md}");
         assert!(
             md.contains(&format!("— {}:13", rut_new::calc("src/math/index.rut"))),
             "{md}"
@@ -1851,45 +1869,45 @@ both_uri_shapes! {
         let m = rut_new::at("src/m/index.rut");
         let grid = rut_new::at("src/m/grid/index.rut");
         let root = rut_new::at("src/index.rut");
-        let src = "import { mk } from \"@/m\";\nfunction k() -> i32 { return mk(41).bump(); }\n";
+        let src = "import { mk } from \"@/m\";\nfunction k() -> int32 { return mk(41).bump(); }\n";
         for (needle, off) in [("mk(41)", 0), ("{ mk }", 2)] {
             let md = markdown(s.hover_in(&uri, src, needle, 1, off));
-            assert!(md.contains("export function mk(n: i32) -> Counter"), "[{needle}] {md}");
+            assert!(md.contains("export function mk(n: int32) -> Counter"), "[{needle}] {md}");
             assert!(md.contains(&format!("— {m}:13")), "[{needle}] {md}");
         }
-        let src = "import { Counter } from \"@/m\";\nfunction k(c: Counter) -> i32 { return c.bump(); }\n";
+        let src = "import { Counter } from \"@/m\";\nfunction k(c: Counter) -> int32 { return c.bump(); }\n";
         for (needle, off) in [("c: Counter", 3), ("{ Counter }", 2)] {
             let md = markdown(s.hover_in(&uri, src, needle, 1, off));
             assert!(md.contains("export struct Counter"), "[{needle}] {md}");
         }
         let md = markdown(s.hover_in(&uri, src, ".bump()", 1, 1));
-        assert!(md.contains("public function bump(self) -> i32"), "{md}");
-        let src = "import { STEP } from \"@/m\";\nfunction k() -> i32 { return STEP; }\n";
+        assert!(md.contains("public function bump(self) -> int32"), "{md}");
+        let src = "import { STEP } from \"@/m\";\nfunction k() -> int32 { return STEP; }\n";
         let md = markdown(s.hover_in(&uri, src, "return STEP", 1, 7));
-        assert!(md.contains("export const STEP: i32 = 2"), "{md}");
+        assert!(md.contains("export const STEP: int32 = 2"), "{md}");
         let md = markdown(s.hover_in(&uri, src, "{ STEP }", 1, 2));
-        assert!(md.contains("export const STEP: i32 = 2"), "{md}");
-        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::grid::cell(); }\n";
+        assert!(md.contains("export const STEP: int32 = 2"), "{md}");
+        let src = "import * as m from \"@/m\";\nfunction k() -> int32 { return m::grid::cell(); }\n";
         let md = markdown(s.hover_in(&uri, src, "cell()", 1, 0));
-        assert!(md.contains("export function cell() -> i32"), "{md}");
+        assert!(md.contains("export function cell() -> int32"), "{md}");
         assert!(md.contains(&format!("— {grid}:1")), "{md}");
         for (leaf, call, needle, off, text) in [
-            ("mk", "mk(41).bump()", "mk(41)", 0, "export function mk(n: i32) -> Counter"),
-            ("STEP", "STEP", "return STEP", 7, "export const STEP: i32 = 2"),
-            ("pkgfn", "pkgfn()", "return pkgfn", 7, "export(pkg) function pkgfn() -> i32"),
+            ("mk", "mk(41).bump()", "mk(41)", 0, "export function mk(n: int32) -> Counter"),
+            ("STEP", "STEP", "return STEP", 7, "export const STEP: int32 = 2"),
+            ("pkgfn", "pkgfn()", "return pkgfn", 7, "export(pkg) function pkgfn() -> int32"),
         ] {
-            let src = format!("import {{ {leaf} }} from \"@/m\";\nfunction k() -> i32 {{ return {call}; }}\n");
+            let src = format!("import {{ {leaf} }} from \"@/m\";\nfunction k() -> int32 {{ return {call}; }}\n");
             let md = markdown(s.hover_in(&uri, &src, needle, 1, off));
             assert!(md.contains(text), "[{call}] {md}");
         }
-        let src = "import { LIMIT } from \"@\";\nfunction k() -> i32 { return LIMIT; }\n";
+        let src = "import { LIMIT } from \"@\";\nfunction k() -> int32 { return LIMIT; }\n";
         let md = markdown(s.hover_in(&uri, src, "return LIMIT", 1, 7));
-        assert!(md.contains("export const LIMIT: i32 = 7"), "{md}");
+        assert!(md.contains("export const LIMIT: int32 = 7"), "{md}");
         assert!(md.contains(&format!("— {root}:4")), "{md}");
         let sub = rut_new::at("src/child/sub/index.rut");
-        let src = "import { mk } from \"@/m\";\nfunction k() -> i32 { return mk(41).bump(); }\n";
+        let src = "import { mk } from \"@/m\";\nfunction k() -> int32 { return mk(41).bump(); }\n";
         let md = markdown(s.hover_in(&sub, src, "mk(41)", 1, 0));
-        assert!(md.contains("export function mk(n: i32) -> Counter"), "{md}");
+        assert!(md.contains("export function mk(n: int32) -> Counter"), "{md}");
 }
 }
 
@@ -1904,10 +1922,10 @@ both_uri_shapes! {
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
         for (src, needles) in [
-            ("import { secret } from \"@/m\";\nfunction k() -> i32 { return secret(); }\n", vec![("secret()", 0), ("{ secret }", 2)]),
-            ("import { cell } from \"@/m\";\nfunction k() -> i32 { return cell(); }\n", vec![("cell()", 0), ("{ cell }", 2)]),
-            ("import { hidden } from \"calc\";\nfunction k() -> i32 { return 0; }\n", vec![("{ hidden }", 2)]),
-            ("import { cell } from \"calc\";\nfunction k() -> i32 { return 0; }\n", vec![("{ cell }", 2)]),
+            ("import { secret } from \"@/m\";\nfunction k() -> int32 { return secret(); }\n", vec![("secret()", 0), ("{ secret }", 2)]),
+            ("import { cell } from \"@/m\";\nfunction k() -> int32 { return cell(); }\n", vec![("cell()", 0), ("{ cell }", 2)]),
+            ("import { hidden } from \"calc\";\nfunction k() -> int32 { return 0; }\n", vec![("{ hidden }", 2)]),
+            ("import { cell } from \"calc\";\nfunction k() -> int32 { return 0; }\n", vec![("{ cell }", 2)]),
         ] {
             for (needle, off) in needles {
                 let h = s.hover_in(&uri, src, needle, 1, off);
@@ -1927,18 +1945,18 @@ both_uri_shapes! {
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
         let grid = rut_new::at("src/m/grid/index.rut");
-        let leaf = "import { G } from \"@/m\";\nfunction k() -> i32 { return G; }\n";
+        let leaf = "import { G } from \"@/m\";\nfunction k() -> int32 { return G; }\n";
         for (needle, off, what) in [
             ("return G", 7, "the re-exported leaf's use site"),
             ("{ G }", 2, "the leaf's spelling"),
         ] {
             let md = markdown(s.hover_in(&uri, leaf, needle, 1, off));
-            assert!(md.contains("export const G: i32 = 1"), "[{what}] {md}");
+            assert!(md.contains("export const G: int32 = 1"), "[{what}] {md}");
             assert!(md.contains(&format!("— {grid}:2")), "[{what}] {md}");
         }
-        let qualified = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::G; }\n";
+        let qualified = "import * as m from \"@/m\";\nfunction k() -> int32 { return m::G; }\n";
         let md = markdown(s.hover_in(&uri, qualified, "m::G", 1, 3));
-        assert!(md.contains("export const G: i32 = 1"), "the qualified spelling: {md}");
+        assert!(md.contains("export const G: int32 = 1"), "the qualified spelling: {md}");
         assert!(md.contains(&format!("— {grid}:2")), "the qualified spelling: {md}");
     }
 }
@@ -1953,10 +1971,10 @@ both_uri_shapes! {
         let uri = rut_new::at("src/child/index.rut");
         let m = rut_new::at("src/m/index.rut");
         let alt = rut_new::at("src/alt/index.rut");
-        s.index_file_at(&alt, "export function mk(n: i32) -> i32 { return n; }\n", Some("app"), "alt/index.rut");
-        let src = "import { mk } from \"@/m\";\nimport { mk } from \"@/alt\";\nfunction k() -> i32 { return mk(41).bump(); }\n";
+        s.index_file_at(&alt, "export function mk(n: int32) -> int32 { return n; }\n", Some("app"), "alt/index.rut");
+        let src = "import { mk } from \"@/m\";\nimport { mk } from \"@/alt\";\nfunction k() -> int32 { return mk(41).bump(); }\n";
         let want = format!(
-            "multiple definitions:\n- `export function mk(n: i32) -> Counter` — function — via `import {{ mk }} from \"@/m\"` — {m}:13\n- `export function mk(n: i32) -> i32` — function — via `import {{ mk }} from \"@/alt\"` — {alt}:1"
+            "multiple definitions:\n- `export function mk(n: int32) -> Counter` — function — via `import {{ mk }} from \"@/m\"` — {m}:13\n- `export function mk(n: int32) -> int32` — function — via `import {{ mk }} from \"@/alt\"` — {alt}:1"
         );
         for (needle, occ, off) in [("mk(41)", 1, 0), ("{ mk }", 1, 2), ("{ mk }", 2, 2)] {
             let md = markdown(s.hover_in(&uri, src, needle, occ, off));
@@ -1969,16 +1987,16 @@ both_uri_shapes! {
         }
         // an own decl beside a leaf: the registry refuses the file —
         // the own decl first, then the leaf's row
-        let src = "import { mk } from \"@/m\";\nfunction mk(n: i32) -> i32 { return n; }\nfunction k() -> i32 { return mk(41); }\n";
+        let src = "import { mk } from \"@/m\";\nfunction mk(n: int32) -> int32 { return n; }\nfunction k() -> int32 { return mk(41); }\n";
         let want = format!(
-            "multiple definitions:\n- `function mk(n: i32) -> i32` — function — {uri}:2\n- `export function mk(n: i32) -> Counter` — function — via `import {{ mk }} from \"@/m\"` — {m}:13"
+            "multiple definitions:\n- `function mk(n: int32) -> int32` — function — {uri}:2\n- `export function mk(n: int32) -> Counter` — function — via `import {{ mk }} from \"@/m\"` — {m}:13"
         );
         assert_eq!(markdown(s.hover_in(&uri, src, "mk(41)", 1, 0)), want);
         let leaf_want = format!("{want}\nimported from \"@/m\"");
         assert_eq!(markdown(s.hover_in(&uri, src, "{ mk }", 1, 2)), leaf_want, "the leaf too");
         // the decl SITE stays exact
         let md = markdown(s.hover_in(&uri, src, "function mk(", 1, 9));
-        assert!(md.contains("function mk(n: i32) -> i32"), "the decl itself: {md}");
+        assert!(md.contains("function mk(n: int32) -> int32"), "the decl itself: {md}");
         assert!(!md.contains("multiple definitions"), "the decl site is no list: {md}");
 }
 }
@@ -1991,15 +2009,15 @@ both_uri_shapes! {
         let uri = rut_new::at("src/child/index.rut");
         let m = rut_new::at("src/m/index.rut");
         let alt = rut_new::at("src/alt/index.rut");
-        s.index_file_at(&alt, "export struct Counter {\n    public n: i32;\n}\nexport const STEP: i32 = 3;\n", Some("app"), "alt/index.rut");
-        let src = "import { Counter } from \"@/m\";\nimport { Counter } from \"@/alt\";\nfunction k(c: Counter) -> i32 { return c.bump(); }\n";
+        s.index_file_at(&alt, "export struct Counter {\n    public n: int32;\n}\nexport const STEP: int32 = 3;\n", Some("app"), "alt/index.rut");
+        let src = "import { Counter } from \"@/m\";\nimport { Counter } from \"@/alt\";\nfunction k(c: Counter) -> int32 { return c.bump(); }\n";
         let want = format!(
             "multiple definitions:\n- `export struct Counter` — struct — via `import {{ Counter }} from \"@/m\"` — {m}:7\n- `export struct Counter` — struct — via `import {{ Counter }} from \"@/alt\"` — {alt}:1"
         );
         assert_eq!(markdown(s.hover_in(&uri, src, "c: Counter", 1, 3)), want);
-        let src = "import { STEP } from \"@/m\";\nimport { STEP } from \"@/alt\";\nfunction k() -> i32 { return STEP; }\n";
+        let src = "import { STEP } from \"@/m\";\nimport { STEP } from \"@/alt\";\nfunction k() -> int32 { return STEP; }\n";
         let want = format!(
-            "multiple definitions:\n- `export const STEP: i32 = 2;` — module const — via `import {{ STEP }} from \"@/m\"` — {m}:16\n- `export const STEP: i32 = 3;` — module const — via `import {{ STEP }} from \"@/alt\"` — {alt}:4"
+            "multiple definitions:\n- `export const STEP: int32 = 2;` — module const — via `import {{ STEP }} from \"@/m\"` — {m}:16\n- `export const STEP: int32 = 3;` — module const — via `import {{ STEP }} from \"@/alt\"` — {alt}:4"
         );
         assert_eq!(markdown(s.hover_in(&uri, src, "return STEP", 1, 7)), want);
 }
@@ -2016,7 +2034,7 @@ both_uri_shapes! {
         // (calc's math) is no pick's: no type, no inlay.
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
-        let one = "import { mk } from \"@/m\";\nimport { mk } from \"@\";\nfunction k() -> i32 { let c = mk(41); return c.bump(); }\n";
+        let one = "import { mk } from \"@/m\";\nimport { mk } from \"@\";\nfunction k() -> int32 { let c = mk(41); return c.bump(); }\n";
         let md = markdown(s.hover_in(&uri, one, "let c = mk", 1, 4));
         assert!(md.contains("let c: Counter"), "the one-decl world types: {md}");
         let hs = s.inlay_all(&uri, one);
@@ -2027,11 +2045,11 @@ both_uri_shapes! {
         // a second declaration of `mk` in the world: the twice-bound
         // callee never picks one
         let math = format!(
-            "{}export function mk(n: i32) -> Calc {{ return Calc {{ d: n }}; }}\n",
+            "{}export function mk(n: int32) -> Calc {{ return Calc {{ d: n }}; }}\n",
             rut_new::CALC_MATH
         );
         s.index_file_at(&rut_new::calc("src/math/index.rut"), &math, Some("calc"), "math/index.rut");
-        let two = "import { mk } from \"@/m\";\nimport { mk } from \"calc\";\nfunction k() -> i32 { let c = mk(41); return c.bump(); }\n";
+        let two = "import { mk } from \"@/m\";\nimport { mk } from \"calc\";\nfunction k() -> int32 { let c = mk(41); return c.bump(); }\n";
         let md = markdown(s.hover_in(&uri, two, "let c = mk", 1, 4));
         assert!(!md.contains("let c:"), "two decls type nothing: {md}");
         let hs = s.inlay_all(&uri, two);
@@ -2049,9 +2067,9 @@ both_uri_shapes! {
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
         let m = rut_new::at("src/m/index.rut");
-        let src = "import { Counter } from \"@/m\";\nimport { Counter } from \"@\";\nfunction k(c: Counter) -> i32 { return c.bump(); }\n";
+        let src = "import { Counter } from \"@/m\";\nimport { Counter } from \"@\";\nfunction k(c: Counter) -> int32 { return c.bump(); }\n";
         let md = markdown(s.hover_in(&uri, src, "c.bump", 1, 2));
-        assert!(md.contains("public function bump(self) -> i32"), "the member: {md}");
+        assert!(md.contains("public function bump(self) -> int32"), "the member: {md}");
         let hits = s.def_in(&uri, src, "c.bump", 1, 2);
         assert_eq!(hits.len(), 1, "one target: {hits:?}");
         assert_eq!(hits[0]["uri"], m, "the declaring file: {hits:?}");
@@ -2072,13 +2090,13 @@ both_uri_shapes! {
         // own line (no `use` rode); the decl sites stay exact
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
-        let src = "function mk(n: i32) -> i32 { return n; }\nstruct mk {\n    n: i32,\n}\nfunction k() -> i32 { return mk(41); }\n";
+        let src = "function mk(n: int32) -> int32 { return n; }\nstruct mk {\n    n: int32,\n}\nfunction k() -> int32 { return mk(41); }\n";
         let want = format!(
-            "multiple definitions:\n- `struct mk` — struct — {uri}:2\n- `function mk(n: i32) -> i32` — function — {uri}:1"
+            "multiple definitions:\n- `struct mk` — struct — {uri}:2\n- `function mk(n: int32) -> int32` — function — {uri}:1"
         );
         assert_eq!(markdown(s.hover_in(&uri, src, "mk(41)", 1, 0)), want);
         let md = markdown(s.hover_in(&uri, src, "function mk(", 1, 9));
-        assert!(md.contains("function mk(n: i32) -> i32"), "the fn's own site: {md}");
+        assert!(md.contains("function mk(n: int32) -> int32"), "the fn's own site: {md}");
         assert!(!md.contains("multiple definitions"), "a decl site is no list: {md}");
         let md = markdown(s.hover_in(&uri, src, "struct mk", 1, 7));
         assert!(md.contains("struct mk {"), "the struct's own site: {md}");
@@ -2093,14 +2111,14 @@ both_uri_shapes! {
         // renders its target, the specifier renders the target file
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
-        let src = "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::math::cmk(1).deg(); }\n";
+        let src = "import * as calc from \"calc\";\nfunction k() -> int32 { return calc::math::cmk(1).deg(); }\n";
         let md = markdown(s.hover_in(&uri, src, "import * as calc", 1, 13));
         assert!(md.contains("namespace calc — calc"), "{md}");
         let md = markdown(s.hover_in(&uri, src, "\"calc\"", 1, 1));
         assert!(md.contains("file module"), "{md}");
         assert!(md.contains(&format!("— {}:1", rut_new::calc("src/index.rut"))), "{md}");
         let md = markdown(s.hover_in(&uri, src, "calc::math::cmk", 1, 12));
-        assert!(md.contains("export function cmk(d: i32) -> Calc"), "{md}");
+        assert!(md.contains("export function cmk(d: int32) -> Calc"), "{md}");
 }
 }
 
@@ -2111,16 +2129,16 @@ both_uri_shapes! {
         // per file; a name bound once never hovers `multiple definitions`
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
-        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n";
+        let src = "import * as m from \"@/m\";\nfunction k() -> int32 { return m::mk(41).bump(); }\n";
         let md = markdown(s.hover_in(&uri, src, "m::mk", 1, 3));
-        assert!(md.contains("export function mk(n: i32) -> Counter"), "{md}");
+        assert!(md.contains("export function mk(n: int32) -> Counter"), "{md}");
         assert!(!md.contains("multiple definitions"), "{md}");
-        let src = "import { LIMIT } from \"@\";\nfunction k() -> i32 { return LIMIT; }\n";
+        let src = "import { LIMIT } from \"@\";\nfunction k() -> int32 { return LIMIT; }\n";
         let md = markdown(s.hover_in(&uri, src, "return LIMIT", 1, 7));
-        assert!(md.contains("export const LIMIT: i32 = 7"), "{md}");
-        let src = "function own() -> i32 { return 1; }\nfunction k() -> i32 { return own(); }\n";
+        assert!(md.contains("export const LIMIT: int32 = 7"), "{md}");
+        let src = "function own() -> int32 { return 1; }\nfunction k() -> int32 { return own(); }\n";
         let md = markdown(s.hover_in(&uri, src, "return own", 1, 7));
-        assert!(md.contains("function own() -> i32"), "{md}");
+        assert!(md.contains("function own() -> int32"), "{md}");
         assert!(md.contains(&format!("— {uri}:1")), "the live document's own row: {md}");
 }
 }
@@ -2138,7 +2156,7 @@ fn a_braced_struct_callee_hover_appends_no_ctor_section() {
     // the struct's `new` member lives on the two-seg lane
     // (`Logger::new(..)`), never donated to the bare callee
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    public function new(msg: str) -> Self { return Self { msg: msg }; }\n    public function show(self) -> str { return self.msg; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hello\");\n    let bad = Logger(\"hi\");\n}\n";
+    let src = "struct Logger {\n    msg: string;\n\n    public function new(msg: string) -> Self { return Self { msg: msg }; }\n    public function show(self) -> string { return self.msg; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hello\");\n    let bad = Logger(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("struct Logger {"), "the struct block stays primary: {md}");
     assert!(!md.contains("constructor:"), "the ctor section is gone: {md}");
@@ -2152,7 +2170,7 @@ fn a_no_ctor_struct_callee_hover_appends_nothing() {
     // a braced struct with no call form: the callee hover is the
     // struct block alone — no construction section exists to append
     let mut s = S::boot();
-    let src = "struct Plain {\n    n: i32;\n}\noffer function main() -> nil {\n    let _p = Plain();\n}\n";
+    let src = "struct Plain {\n    n: int32;\n}\noffer function main() -> nil {\n    let _p = Plain();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Plain(", 1, 2));
     assert!(md.contains("struct Plain {"), "{md}");
     assert!(!md.contains("constructor:"), "no ctor, no section: {md}");
@@ -2168,9 +2186,9 @@ fn an_argument_path_hovers_the_binding_never_the_ctor() {
     // (Logger)`) still answers the bare struct block, never a
     // construction section
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    public function new(msg: str) -> Self { return Self { msg: msg }; }\n    public function show(self) -> str { return self.msg; }\n}\nfunction use_it(msg: str) -> str {\n    let l = Logger::new(msg);\n    return l.show();\n}\nfunction take_val(v: Logger) -> str {\n    return v.msg;\n}\nfunction show(v: Logger) -> str {\n    return v.msg;\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n    let _a = show(Logger);\n}\n";
+    let src = "struct Logger {\n    msg: string;\n\n    public function new(msg: string) -> Self { return Self { msg: msg }; }\n    public function show(self) -> string { return self.msg; }\n}\nfunction use_it(msg: string) -> string {\n    let l = Logger::new(msg);\n    return l.show();\n}\nfunction take_val(v: Logger) -> string {\n    return v.msg;\n}\nfunction show(v: Logger) -> string {\n    return v.msg;\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n    let _a = show(Logger);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger::new(msg)", 1, 15));
-    assert!(md.contains("msg: str"), "{md}");
+    assert!(md.contains("msg: string"), "{md}");
     assert!(md.contains("parameter"), "{md}");
     assert!(!md.contains("constructor:"), "{md}");
     // a capitalized ARGUMENT path: the same parent CallNode, the
@@ -2187,7 +2205,7 @@ fn a_type_position_and_the_decl_site_carry_no_ctor_section() {
     // type positions (`l: Logger`) and decl sites answer exactly as
     // before — a construction section rides the CALLEE position only
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    public function new(msg: str) -> Self { return Self { msg: msg }; }\n}\nfunction take(l: Logger) -> str {\n    return l.msg;\n}\n";
+    let src = "struct Logger {\n    msg: string;\n\n    public function new(msg: string) -> Self { return Self { msg: msg }; }\n}\nfunction take(l: Logger) -> string {\n    return l.msg;\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "l: Logger", 1, 4));
     assert!(md.contains("struct Logger {"), "{md}");
     assert!(!md.contains("constructor:"), "a type position appends nothing: {md}");
@@ -2203,9 +2221,9 @@ fn a_member_call_tail_hovers_the_method_unchanged() {
     // `Logger::new(..)`'s tail resolves through the member law → the
     // method's verbatim render — no ctor section appends there
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    public function new(msg: str) -> Self { return Self { msg: msg }; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
+    let src = "struct Logger {\n    msg: string;\n\n    public function new(msg: string) -> Self { return Self { msg: msg }; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "Logger::new", 1, 10));
-    assert!(md.contains("public function new(msg: str) -> Self"), "{md}");
+    assert!(md.contains("public function new(msg: string) -> Self"), "{md}");
     assert!(md.contains("in `Logger`"), "{md}");
     assert!(
         !md.contains("constructor:"),
@@ -2220,7 +2238,7 @@ fn the_self_lanes_carry_no_ctor_section() {
     // the `Self { .. }` record-literal head and the `-> Self` type slot
     // render the enclosing type, unchanged — no ctor section
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    public function new(msg: str) -> Self { return Self { msg: msg }; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
+    let src = "struct Logger {\n    msg: string;\n\n    public function new(msg: string) -> Self { return Self { msg: msg }; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "return Self", 1, 7));
     assert!(md.contains("struct Logger {"), "{md}");
     assert!(!md.contains("constructor:"), "the Self lane appends nothing: {md}");
@@ -2239,12 +2257,12 @@ fn a_foreign_struct_donates_nothing_to_the_files_own_braced_struct() {
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "export struct Logger {\n inner: i32;\n}\n",
+        "export struct Logger {\n inner: int32;\n}\n",
     );
-    let src = "struct Logger {\n    msg: str;\n}\noffer function main() -> nil {\n    let l = Logger(\"x\");\n}\n";
+    let src = "struct Logger {\n    msg: string;\n}\noffer function main() -> nil {\n    let l = Logger(\"x\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
-    assert!(md.contains("msg: str"), "the file's own struct block: {md}");
-    assert!(!md.contains("inner: i32"), "never the foreign field: {md}");
+    assert!(md.contains("msg: string"), "the file's own struct block: {md}");
+    assert!(!md.contains("inner: int32"), "never the foreign field: {md}");
 }
 }
 
@@ -2256,7 +2274,7 @@ fn an_unbound_struct_name_hovers_nothing() {
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "export struct Widget {\n inner: i32;\n}\n",
+        "export struct Widget {\n inner: int32;\n}\n",
     );
     let src = "offer function main() -> nil {\n    let w = Widget(1);\n}\n";
     let h = s.hover_in("file:///t/main.rut", src, "= Widget(", 1, 2);
@@ -2271,7 +2289,7 @@ fn an_ambiguous_own_struct_lists_candidates_with_no_section() {
     // refuses; a mid-edit state): hover lists the candidates, never a
     // pick
     let mut s = S::boot();
-    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger {\n    s: str;\n}\noffer function main() -> nil {\n    let l = Logger(1);\n}\n";
+    let src = "struct Logger {\n    n: int32;\n}\nstruct Logger {\n    s: string;\n}\noffer function main() -> nil {\n    let l = Logger(1);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("multiple definitions"), "{md}");
 }
@@ -2310,17 +2328,17 @@ both_uri_shapes! {
     // const and fn; the direct root import has no such leaf
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/index.rut");
-    let direct = "import { CPI } from \"calc\";\nfunction k() -> f64 { return CPI; }\n";
+    let direct = "import { CPI } from \"calc\";\nfunction k() -> float64 { return CPI; }\n";
     let h = s.hover_in(&uri, direct, "CPI", 2, 0);
     assert!(no_hover(&h), "a root leaf import of a nested const is refused: {h}");
     let md = markdown(s.hover_in(
         &uri,
-        "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::math::cmk(1).deg(); }\n",
+        "import * as calc from \"calc\";\nfunction k() -> int32 { return calc::math::cmk(1).deg(); }\n",
         "calc::math::cmk",
         1,
         12,
     ));
-    assert!(md.contains("export function cmk(d: i32) -> Calc"), "{md}");
+    assert!(md.contains("export function cmk(d: int32) -> Calc"), "{md}");
 }
 }
 
@@ -2333,11 +2351,11 @@ fn hover_on_an_impl_clause_interface_resolves() {
     let src = "\
 // a drawable contract
 interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 struct P implement Shape {
-    x: f64;
-    public function area(self) -> f64 { return self.x; }
+    x: float64;
+    public function area(self) -> float64 { return self.x; }
 }
 offer function main() -> nil { let p: P = nil; }
 ";

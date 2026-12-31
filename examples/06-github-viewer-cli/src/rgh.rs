@@ -4,30 +4,30 @@
 //! stdout/stderr and exits with the brain's code.
 
 use rut_host::rust::RustProvider;
-use rut_host::{RutBytesHandle, RutStrHandle};
+use rut_host::{RutBytesHandle, RutStringHandle};
 
 /// The `rgh_host` package's five typed host rows.
 pub fn provider() -> rut_host::rust::RustProvider {
     RustProvider::new("rgh_host")
-        .sync_row::<(RutStrHandle,), (), _>("index.rut", "out", |(s,)| {
+        .sync_row::<(RutStringHandle,), (), _>("index.rut", "out", |(s,)| {
             emit_line("RUT_RGH_OUT", s.as_str(), false);
             Ok(())
         })
-        .sync_row::<(RutStrHandle,), (), _>("index.rut", "eprint", |(s,)| {
+        .sync_row::<(RutStringHandle,), (), _>("index.rut", "eprint", |(s,)| {
             emit_line("RUT_RGH_ERR", s.as_str(), true);
             Ok(())
         })
-        .sync_row::<(RutStrHandle, RutBytesHandle), Option<RutStrHandle>, _>(
+        .sync_row::<(RutStringHandle, RutBytesHandle), Option<RutStringHandle>, _>(
             "index.rut",
             "write_file",
             |(path, data)| {
                 Ok(match std::fs::write(path.as_str(), data.as_slice()) {
                     Ok(()) => None,
-                    Err(e) => Some(RutStrHandle::from(e.to_string())),
+                    Err(e) => Some(RutStringHandle::from(e.to_string())),
                 })
             },
         )
-        .sync_row::<(RutStrHandle, RutBytesHandle), Option<RutStrHandle>, _>(
+        .sync_row::<(RutStringHandle, RutBytesHandle), Option<RutStringHandle>, _>(
             "index.rut",
             "append_file",
             |(path, data)| {
@@ -38,11 +38,11 @@ pub fn provider() -> rut_host::rust::RustProvider {
                     .open(path.as_str())
                 {
                     Ok(f) => f,
-                    Err(e) => return Ok(Some(RutStrHandle::from(e.to_string()))),
+                    Err(e) => return Ok(Some(RutStringHandle::from(e.to_string()))),
                 };
                 Ok(match f.write_all(data.as_slice()).and_then(|_| f.flush()) {
                     Ok(()) => None,
-                    Err(e) => Some(RutStrHandle::from(e.to_string())),
+                    Err(e) => Some(RutStringHandle::from(e.to_string())),
                 })
             },
         )

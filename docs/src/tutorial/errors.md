@@ -21,7 +21,7 @@ value or `nil`:
 import { Logger } from "ink";
 
 struct Node {
-    public value: i32;
+    public value: int32;
     public left: ?Node;      // one word — recursive shapes are legal
     public right: ?Node;
 }
@@ -49,9 +49,9 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("optional");
-    let scores: map<str, i32> = map::<str, i32>{ "rut": 41 };
+    let scores: map<string, int32> = map::<string, int32>{ "rut": 41 };
     let n = 0;
-    let hit = scores["rut"];          // ?i32
+    let hit = scores["rut"];          // ?int32
     if (hit != nil) {
         n = hit! + 1;                 // inside the guard the assert cannot trap
     }
@@ -71,7 +71,7 @@ to a typed binding when you want a plain `T`:
 ```rut
 let err = map_response(resp, "no such repo or ref", "data.jsdelivr.com");
 if (err != nil) {
-    let why: str = err!;          // the assert — the plain str behind the nullable
+    let why: string = err!;          // the assert — the plain string behind the nullable
     eprint(why);
     return 1;
 }
@@ -88,11 +88,11 @@ Functions that can fail return a pair. The convention is uniform:
 - **empty err + `nil`** — a legitimate "not found";
 - **non-empty err** — failure.
 
-The simplest err is a `str` message (empty string means success):
+The simplest err is a `string` message (empty string means success):
 
 ```rut
-function hex_dec(s: str) -> (bytes, str) {
-    if (s.len() % 2 != 0) {
+function hex_dec(s: string) -> (bytes, string) {
+    if (s.length() % 2 != 0) {
         return (bytes::zeroed(0), "hex: odd-length input");
     }
     // ... decode ...
@@ -105,8 +105,8 @@ convention's own shape, `(?T, ?E)`:
 
 ```rut
 // json's offer functions — bare types, no bound
-function decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
-function encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+function decode_json<T>(s: string) -> (?T, ?DecodeJsonError);
+function encode_json<T>(v: T) -> (?string, ?EncodeJsonError);
 ```
 
 The caller destructures and checks the err half first:
@@ -117,7 +117,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (n, e) = decode_json::<i64>("42");
+    let (n, e) = decode_json::<int64>("42");
     if (e == nil) {
         let v = n!; log.info(f"n={v}");
     } else {
@@ -132,7 +132,7 @@ n=42
 ```
 
 Integer arithmetic's checked ladder uses the same idea in miniature:
-`x.checked_add(y)` answers `(T, bool)` where `.1` is `false` exactly
+`x.checked_add(y)` answers `(T, boolean)` where `.1` is `false` exactly
 when the result escaped the width — see [values and
 variables](values-and-variables.md).
 
@@ -147,9 +147,9 @@ export enum DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType, Dep
 
 export struct DecodeJsonError {
     public kind: DecodeErrorKind;
-    public at: i64;        // codepoint offset in the input
-    public got: str;       // the offending text
-    public expected: str;  // what the schema asked for here
+    public at: int64;        // codepoint offset in the input
+    public got: string;       // the offending text
+    public expected: string;  // what the schema asked for here
 }
 ```
 
@@ -161,17 +161,17 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (bad, be) = decode_json::<i64>("[1,2,3]");
+    let (bad, be) = decode_json::<int64>("[1,2,3]");
     if (be != nil) {
         let why = be;
-        // rejected at 0: got '[', wanted an i64
+        // rejected at 0: got '[', wanted an int64
         let v = why!.at; let v2 = why!.got; let v3 = why!.expected; log.info(f"rejected at {v}: got '{v2}', wanted {v3}");
     }
 }
 ```
 
 ```text
-rejected at 0: got '[', wanted an i64
+rejected at 0: got '[', wanted an int64
 ```
 
 Enums have no payloads — the struct carries the data. This split keeps
@@ -197,7 +197,7 @@ two-line helper over `panic` and owns it:
 ```rut
 import { panic } from "builtin";
 
-function assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: boolean, m: string) { if (!c) { panic(m); } }
 
 assert(total == expected, "checksum");  // abort when the condition is false
 ```
@@ -217,7 +217,7 @@ never a trap):
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32 }
+struct Point { public x: int32; public y: int32 }
 
 offer function main() {
     let log = Logger::new("opaque");
@@ -248,7 +248,7 @@ offer function main() {
     let log = Logger::new("json");
 
     // a successful decode: (value, nil)
-    let (n, e) = decode_json::<i64>("42");
+    let (n, e) = decode_json::<int64>("42");
     if (e == nil) {
         let v = n!; log.info(f"n={v}");
     } else {
@@ -256,7 +256,7 @@ offer function main() {
         let v2 = why!.at; let v3 = why!.expected; log.info(f"decode failed at {v2}: {v3}");
     }
 
-    // encode answers the same shape: (?str, ?EncodeJsonError) —
+    // encode answers the same shape: (?string, ?EncodeJsonError) —
     // bare types ride the walker; no wrapper, no bound
     let (s, ee) = encode_json([1, 2, 3]);
     if (ee == nil) {
@@ -267,7 +267,7 @@ offer function main() {
     }
 
     // a bad decode: the (nil, err) half answers the failure
-    let (bad, be) = decode_json::<i64>("[1,2,3]");
+    let (bad, be) = decode_json::<int64>("[1,2,3]");
     if (be == nil) {
         log.info("unexpected success");
     } else {
@@ -280,7 +280,7 @@ offer function main() {
 ```text
 n=42
 s=[1,2,3]
-rejected at 0: got '[', wanted an i64
+rejected at 0: got '[', wanted an int64
 ```
 
 Next: [modules and packages](modules.md).

@@ -10,7 +10,7 @@ use rut_ast::{AstPrinter, ItemRef, MethodRef, TyRef, Vis};
 
 #[test]
 fn alias_parses_transparent_shape() {
-    let src = "type Meters = i64;\n";
+    let src = "type Meters = int64;\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -24,12 +24,12 @@ fn alias_parses_transparent_shape() {
     let TyRef::Path(t) = d.target else {
         panic!("expected a path target");
     };
-    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "i64");
+    assert_eq!(doc.text(t.get(ast).segs[0].name.span), "int64");
 }
 
 #[test]
 fn union_alias_parses_ty_union() {
-    let src = "type Num = i32 | str;\n";
+    let src = "type Num = int32 | string;\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -49,7 +49,7 @@ fn union_alias_parses_ty_union() {
             _ => panic!("expected path members"),
         })
         .collect();
-    assert_eq!(names, vec!["i32", "str"]);
+    assert_eq!(names, vec!["int32", "string"]);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn alias_target_kinds_parse() {
     // a nullable target, a generic target, a chain — all single targets
     let src = "\
 type Box = Vec;
-type Row = [?i32];
+type Row = [?int32];
 ";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -72,7 +72,7 @@ type Row = [?i32];
 #[test]
 fn inline_requires_on_fn_parses() {
     // one bound, single member
-    let src = "interface Show { function show(self) -> str; }\nfunction tagged<T requires Show>(x: T) -> str { return \"\"; }\n";
+    let src = "interface Show { function show(self) -> string; }\nfunction tagged<T requires Show>(x: T) -> string { return \"\"; }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -92,7 +92,7 @@ fn inline_requires_on_fn_parses() {
 #[test]
 fn inline_union_bound_and_multiple_params_parse() {
     // a union bound spanning two members, plus an unbounded generic
-    let src = "function f<A, T requires i32 | str, B>(x: T) -> i32 { return 0; }\n";
+    let src = "function f<A, T requires int32 | string, B>(x: T) -> int32 { return 0; }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -142,14 +142,14 @@ fn stray_where_is_the_ordinary_error_ladder() {
     // `where` is an ordinary identifier — no tailored skip arm; a
     // stray clause in signature position hits the ordinary expected-X
     // errors and the parse resyncs (termination is the contract)
-    let src = "interface D { function d(self) -> u64; }\nfunction load<T>(v: str) -> T where T requires D { panic(\"x\"); }\n";
+    let src = "interface D { function d(self) -> uint64; }\nfunction load<T>(v: string) -> T where T requires D { panic(\"x\"); }\n";
     let (_, diags) = parse(src);
     assert!(
-        !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("where clause")),
+        !diags.is_empty() && !diags.iter().any(|d| d.message.contains("where clause")),
         "stray where fails through the ordinary ladder: {diags:?}"
     );
     // bodiless position too
-    let src2 = "interface D { function d(self) -> u64; }\ninterface Tr { function m<T>(self) -> i32 where T requires D; }\n";
+    let src2 = "interface D { function d(self) -> uint64; }\ninterface Tr { function m<T>(self) -> int32 where T requires D; }\n";
     let (_, diags2) = parse(src2);
     assert!(
         !diags2.is_empty(),
@@ -162,26 +162,26 @@ fn misplaced_bounds_are_rejected() {
     // struct generics take `requires` (the admission
     // bounds); interface / builtin-struct generics reject them
     let src = "interface Tr<T requires D> { }";
-    let full = format!("interface D {{ function d(self) -> u64; }}\n{src}\n");
+    let full = format!("interface D {{ function d(self) -> uint64; }}\n{src}\n");
     let (_, diags) = parse(&full);
     assert!(
         diags.iter().any(|d| d
-            .msg
+            .message
             .contains("`interface` generic parameters take no `requires` bounds")),
         "interface bounds stay rejected: {diags:?}"
     );
     // a bounded struct is legal — `requires` rides the struct head
     let (_, diags) =
-        parse("interface D { function d(self) -> u64; }\nstruct Bt<T requires D> { }\n");
+        parse("interface D { function d(self) -> uint64; }\nstruct Bt<T requires D> { }\n");
     assert!(diags.is_empty(), "a bounded struct is legal: {diags:?}");
 
     // the old `prelude builtin struct` spelling is now the ordinary
     // unknown-declaration error
     let (_, diags) = parse("prelude builtin struct Bt<T requires D> { }");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `prelude`")),
+        diags.iter().any(|d| d
+            .message
+            .contains("expected a declaration, found `prelude`")),
         "the prelude spelling draws the ordinary error: {diags:?}"
     );
 }
@@ -191,7 +191,7 @@ fn struct_requires_parses_into_the_struct_frame() {
     // the bounded-gparam grammar extends to structs —
     // bounds land on the struct frame, the body still parses
     let src = "\
-interface D { function d(self) -> u64; }
+interface D { function d(self) -> uint64; }
 struct Box<K requires D, V> {
     k: K;
     v: V;
@@ -218,7 +218,7 @@ struct Box<K requires D, V> {
 fn struct_union_bound_and_unbounded_params_parse() {
     // a union bound on one param, an unbounded param after it — the
     // list continues through the absorbed bounds like the fn grammar
-    let src = "struct C<A, T requires i32 | str, B> { v: T; }\n";
+    let src = "struct C<A, T requires int32 | string, B> { v: T; }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -243,7 +243,7 @@ fn struct_union_bound_and_unbounded_params_parse() {
 #[test]
 fn dumper_renders_struct_requires() {
     let src =
-        "interface D { function d(self) -> u64; }\nstruct Box<K requires D, V> { k: K; v: V; }\n";
+        "interface D { function d(self) -> uint64; }\nstruct Box<K requires D, V> { k: K; v: V; }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let text = AstPrinter::text_of(&doc);
@@ -256,7 +256,7 @@ fn dumper_renders_struct_requires() {
 
 #[test]
 fn dumper_renders_alias_bounds_and_union() {
-    let src = "export type Meters = i64;\ntype Num = i32 | str;\nfunction f<T requires i32 | str>(x: T) -> i32 { return 0; }\n";
+    let src = "export type Meters = int64;\ntype Num = int32 | string;\nfunction f<T requires int32 | string>(x: T) -> int32 { return 0; }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let text = AstPrinter::text_of(&doc);
@@ -273,9 +273,9 @@ fn dumper_renders_alias_bounds_and_union() {
 #[test]
 fn pub_scopes_parse_on_type_alias() {
     let src = "\
-export type A = i64;
-export(pkg) type C = i64;
-type P = i64;
+export type A = int64;
+export(pkg) type C = int64;
+type P = int64;
 ";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -295,12 +295,12 @@ fn public_mod_scopes_are_the_ordinary_scope_error() {
     // the repealed paren spellings draw the ordinary public(..) scope
     // error (one per spelling) and the aliases still parse at the
     // default
-    let (doc, diags) = parse("public(mod) type B = i64;\npublic(self) type D = i64;\n");
+    let (doc, diags) = parse("public(mod) type B = int64;\npublic(self) type D = int64;\n");
     assert_eq!(diags.len(), 2, "one diag per repealed spelling: {diags:?}");
     assert!(
         diags
             .iter()
-            .all(|d| d.msg == "expected `pkg` in public(..)"),
+            .all(|d| d.message == "expected `pkg` in public(..)"),
         "each diag is the ordinary scope error: {diags:?}"
     );
     let ast = doc.ast();
@@ -322,7 +322,7 @@ fn public_mod_scopes_are_the_ordinary_scope_error() {
 #[test]
 fn type_alias_parses_clean() {
     // `type` has no body — the alias is legal in every file
-    let (_, diags) = parse("type Handle = i64;\n");
+    let (_, diags) = parse("type Handle = int64;\n");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
 }
 

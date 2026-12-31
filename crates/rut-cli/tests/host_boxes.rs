@@ -6,7 +6,7 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy, RutStrHandle};
+use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy, RutStringHandle};
 
 const SRC: &str = r#"
 import { store_new, store_set, store_get, store_size } from "boxes";
@@ -17,27 +17,27 @@ struct Store {
     public h: opaque;
 
     function adopt(h: opaque) -> Self { return Self { h: h }; }
-    function set(self, k: str, v: i64) -> nil { store_set(self.h, k, v); }
-    function get(self, k: str) -> i64 { return store_get(self.h, k); }
+    function set(self, k: string, v: int64) -> nil { store_set(self.h, k, v); }
+    function get(self, k: string) -> int64 { return store_get(self.h, k); }
 }
 
 offer function make() -> opaque { return store_new(); }
-offer function put(c: opaque, k: str, v: i64) -> nil { store_set(c, k, v); }
-offer function get(c: opaque, k: str) -> i64 { return store_get(c, k); }
-offer function size(c: opaque) -> i64 { return store_size(c); }
-offer function wrap_put(c: opaque, k: str, v: i64) -> nil {
+offer function put(c: opaque, k: string, v: int64) -> nil { store_set(c, k, v); }
+offer function get(c: opaque, k: string) -> int64 { return store_get(c, k); }
+offer function size(c: opaque) -> int64 { return store_size(c); }
+offer function wrap_put(c: opaque, k: string, v: int64) -> nil {
     let s = Store::adopt(c);
     s.set(k, v);
 }
-offer function wrap_get(c: opaque, k: str) -> i64 {
+offer function wrap_get(c: opaque, k: string) -> int64 {
     return Store::adopt(c).get(k);
 }
-offer function erase_laws(c: opaque) -> bool {
+offer function erase_laws(c: opaque) -> boolean {
     // on a host payload box: nothing recovers from it — the recovery
     // answers `nil` for every T (opaque included: rut cannot know a
     // host payload's type), never a trap
-    let i64_hit = opaque::downcast::<i64>(c) != nil;
-    let str_hit = opaque::downcast::<str>(c) != nil;
+    let i64_hit = opaque::downcast::<int64>(c) != nil;
+    let str_hit = opaque::downcast::<string>(c) != nil;
     let opaque_hit = opaque::downcast::<opaque>(c) != nil;
     return !i64_hit && !str_hit && !opaque_hit;
 }
@@ -79,27 +79,27 @@ fn host_boxes_hold_provider_state_behind_one_handle() {
     engine
         .call_offer::<_, ()>(
             "wrap_put",
-            (held.clone(), RutStrHandle::from("via-wrapper"), 1i64),
+            (held.clone(), RutStringHandle::from("via-wrapper"), 1i64),
         )
         .expect("wrap_put");
     assert_eq!(
         engine
             .call_offer::<_, i64>(
                 "wrap_get",
-                (held.clone(), RutStrHandle::from("via-wrapper"))
+                (held.clone(), RutStringHandle::from("via-wrapper"))
             )
             .expect("wrap_get"),
         1
     );
     engine
-        .call_offer::<_, ()>("put", (held.clone(), RutStrHandle::from("key-3"), 41i64))
+        .call_offer::<_, ()>("put", (held.clone(), RutStringHandle::from("key-3"), 41i64))
         .expect("put");
     engine
-        .call_offer::<_, ()>("put", (held.clone(), RutStrHandle::from("key-7"), 7i64))
+        .call_offer::<_, ()>("put", (held.clone(), RutStringHandle::from("key-7"), 7i64))
         .expect("put");
     assert_eq!(
         engine
-            .call_offer::<_, i64>("get", (held.clone(), RutStrHandle::from("key-3")))
+            .call_offer::<_, i64>("get", (held.clone(), RutStringHandle::from("key-3")))
             .expect("get"),
         41
     );
@@ -111,7 +111,7 @@ fn host_boxes_hold_provider_state_behind_one_handle() {
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("get", (held.clone(), RutStrHandle::from("missing")))
+            .call_offer::<_, i64>("get", (held.clone(), RutStringHandle::from("missing")))
             .expect("missing"),
         0
     );
@@ -126,11 +126,14 @@ fn host_boxes_hold_provider_state_behind_one_handle() {
     // handle are visible through the original, and the handles are `==`
     let shared: HostOpaque = engine.call_offer("share", (held.clone(),)).expect("share");
     engine
-        .call_offer::<_, ()>("put", (shared.clone(), RutStrHandle::from("via-own"), 9i64))
+        .call_offer::<_, ()>(
+            "put",
+            (shared.clone(), RutStringHandle::from("via-own"), 9i64),
+        )
         .expect("put via shared");
     assert_eq!(
         engine
-            .call_offer::<_, i64>("get", (held.clone(), RutStrHandle::from("via-own")))
+            .call_offer::<_, i64>("get", (held.clone(), RutStringHandle::from("via-own")))
             .expect("get shared"),
         9
     );
@@ -160,15 +163,15 @@ fn record_fields_release_at_rc0() {
     // than leaking each record's fields.
     let src = r#"
 struct Node {
-    name: str;
+    name: string;
     tag: opaque;
-    tags: [str];
+    tags: [string];
 
-    function new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: [] }; }
+    function new(name: string) -> Self { return Self { name: name, tag: opaque(0), tags: [] }; }
 }
 
-offer function churn(n: i64) -> nil {
-    for (let i = 0i64; i < n; i += 1) {
+offer function churn(n: int64) -> nil {
+    for (let i = 0int64; i < n; i += 1) {
         let node = Node::new(f"n{i}");
         node.tags.push(f"t{i}");
     }

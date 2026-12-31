@@ -25,7 +25,7 @@ fn diags_of(src: &str) -> Vec<String> {
     compile_program(src)
         .diags()
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect()
 }
 
@@ -33,12 +33,12 @@ fn diags_of(src: &str) -> Vec<String> {
 fn the_identity_kinds_stay_legal() {
     let ds = diags_of(
         "enum Light { Green, Yellow, Red }\n\
-         offer function main() -> bool {\n\
+         offer function main() -> boolean {\n\
              let g = Light::Green == Light::Green;\n\
-             let m: ?i32 = nil;\n\
+             let m: ?int32 = nil;\n\
              let n = m == nil;\n\
-             let a: ?i32 = 5;\n\
-             let b: ?i32 = 5;\n\
+             let a: ?int32 = 5;\n\
+             let b: ?int32 = 5;\n\
              let both = a == b;\n\
              let o = opaque(1);\n\
              let o2 = o;\n\
@@ -66,7 +66,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -80,7 +80,7 @@ fn run_main(src: &str) -> i64 {
         "{}",
         out.diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -105,15 +105,15 @@ fn the_unchanged_rows_compare_as_today() {
     let src = "\
 enum Light { Green, Yellow, Red }
 
-function bare() -> i64 {
-    let r: i64 = 0;
+function bare() -> int64 {
+    let r: int64 = 0;
     if (5 == 5) { r = r.wrapping_add(1); }
     if (!(5 == 6)) { r = r.wrapping_add(2); }
     if (-0.0 == 0.0) { r = r.wrapping_add(4); }
     if (\"x\" == \"x\") { r = r.wrapping_add(8); }
     if (!(\"x\" == \"y\")) { r = r.wrapping_add(16); }
     if (bytes::from([1, 2]) == bytes::from([1, 2])) { r = r.wrapping_add(32); }
-    let arr: [i64] = [1];
+    let arr: [int64] = [1];
     let arr2 = arr;
     if (arr == arr2) { r = r.wrapping_add(64); }
     if (!([1] == [1])) { r = r.wrapping_add(128); }
@@ -127,7 +127,7 @@ function bare() -> i64 {
     return r;
 }
 
-offer function main() -> i64 { return bare(); }
+offer function main() -> int64 { return bare(); }
 ";
     assert_eq!(run_main(src), 8191);
 }
@@ -136,14 +136,14 @@ offer function main() -> i64 { return bare(); }
 fn records_compare_by_reference() {
     let src = "\
 struct P {
-    public x: i32;
+    public x: int32;
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let a = P { x: 1 };
     let b = P { x: 1 };
     let c = a;
-    let r: i64 = 0;
+    let r: int64 = 0;
     if (!(a == b)) { r = r.wrapping_add(1); }
     if (a == c) { r = r.wrapping_add(2); }
     if (a != b) { r = r.wrapping_add(4); }
@@ -157,10 +157,10 @@ offer function main() -> i64 {
 #[test]
 fn tuples_compare_by_reference() {
     let src = "\
-offer function main() -> i64 {
+offer function main() -> int64 {
     let t = (1, 2);
     let u = t;
-    let r: i64 = 0;
+    let r: int64 = 0;
     if (!((1, 2) == (1, 2))) { r = r.wrapping_add(1); }
     if (t == u) { r = r.wrapping_add(2); }
     return r;
@@ -173,21 +173,21 @@ offer function main() -> i64 {
 fn a_generic_compare_asks_each_t() {
     let src = "\
 struct P {
-    public x: i32;
+    public x: int32;
 }
 
-function same<T>(a: T, b: T) -> bool {
+function same<T>(a: T, b: T) -> boolean {
     return a == b;
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let a = P { x: 1 };
     let b = P { x: 1 };
-    let r: i64 = 0;
+    let r: int64 = 0;
     if (!(same::<P>(a, b))) { r = r.wrapping_add(1); }
     if (same::<P>(a, a)) { r = r.wrapping_add(2); }
-    if (same::<i64>(5, 5)) { r = r.wrapping_add(4); }
-    if (!(same::<i64>(5, 6))) { r = r.wrapping_add(8); }
+    if (same::<int64>(5, 5)) { r = r.wrapping_add(4); }
+    if (!(same::<int64>(5, 6))) { r = r.wrapping_add(8); }
     return r;
 }
 ";

@@ -446,12 +446,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let segs = path_segs.expect("guard checked");
                 // a generic trait's instantiation against a concrete
                 // argument (`fn read_id<T>(a: Readable<T>)` over
-                // `Source<str>`): the widening's trait args come from the
+                // `Source<string>`): the widening's trait args come from the
                 // target's registered parameterized trait impl, re-resolved
                 // under the target's own substitution (`Readable<T>` →
-                // `Readable<str>`, the phase-2 unification) — then the
+                // `Readable<string>`, the phase-2 unification) — then the
                 // param's argument slots unify against them element-wise,
-                // binding `T := str`. A trait-object argument unifies
+                // binding `T := string`. A trait-object argument unifies
                 // through its own instantiation's args.
                 let tname = segs[0].name.ident;
                 let arg_nodes = segs[0].generics.clone();

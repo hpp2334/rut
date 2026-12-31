@@ -90,7 +90,7 @@ fn an_unwakeable_pending_drive_delivers_the_async_and_main_lines() {
 import { Future, launch_future, completer, Completer } from "builtin";
 import { Logger } from "ink";
 
-async function waiter(f: Future<str>) -> nil {
+async function waiter(f: Future<string>) -> nil {
     Logger::new("app").info("async before wait");
     let v = await f;
     Logger::new("app").info(v);
@@ -98,7 +98,7 @@ async function waiter(f: Future<str>) -> nil {
 
 offer function main() -> nil {
     Logger::new("app").info("main before wait");
-    let (f, done) = completer::<str>();
+    let (f, done) = completer::<string>();
     launch_future(waiter(f));
     let _ = done;
 }

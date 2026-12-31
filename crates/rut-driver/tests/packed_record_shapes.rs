@@ -21,30 +21,30 @@ use common::{empty, pack_zip};
 /// the instantiation requested mid-compile.
 const TODO_APP: &str = r#"
 struct Todo {
-    title: str;
-    done: bool;
+    title: string;
+    done: boolean;
 }
 
 struct TodoList {
     items: [Todo];
-    next_id: i32;
+    next_id: int32;
 
     function new() -> Self {
         let items: [Todo] = [];
         return Self { items: items, next_id: 1 };
     }
 
-    function add(self, title: str) -> i32 {
+    function add(self, title: string) -> int32 {
         self.items.push(Todo { title: title, done: false });
-        return self.items.len();
+        return self.items.length();
     }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let list = TodoList::new();
     list.add("a");
     let d = list.add("b");
-    return d * 10 + list.items.len();
+    return d * 10 + list.items.length();
 }
 "#;
 
@@ -98,7 +98,7 @@ fn compile(program: rut_driver::Bundle) -> common::GraphOutput {
         common::GraphOutput::from_compiled(c.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );

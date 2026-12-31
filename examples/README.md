@@ -6,7 +6,7 @@ console through the manifest-declared provider lane:
 | Project | Run | Demonstrates |
 |---|---|---|
 | [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `offer function` surface over a rut `struct` — a self-contained CRUD demo rendered to a string |
-| [`01-sort/`](01-sort/) | `cargo run -p sort` | sorting algorithms behind stateless `offer function`s over plain `str` state, with an `(str, str)` error channel |
+| [`01-sort/`](01-sort/) | `cargo run -p sort` | sorting algorithms behind stateless `offer function`s over plain `string` state, with an `(string, string)` error channel |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle, over the local `pkgs/json/rut` package |
 | [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer whose brain is rut (`src/index.rut`, async over the `http` package): argv carving, CDN tree JSON decode and human-size formatting run in the guest core wasm; the embedder compiles the source zip, converts to `EngineInput`, applies the `ProviderPolicy`, calls `boot`, drives to idle, and exits with the brain's code |
 

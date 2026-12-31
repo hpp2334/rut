@@ -38,7 +38,7 @@ fn output_is_sorted_and_disjoint() {
 #[test]
 fn decls_and_keywords() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Green }\nfunction area(r: f32) -> f32 { return r * 2.0f32; }\n";
+    let src = "enum Color { Red, Green }\nfunction area(r: float32) -> float32 { return r * 2.0float32; }\n";
     let toks = toks_of(&mut s, "file:///t/decls.rut", src);
     assert_eq!(types_of(&toks, "enum"), vec![t::KEYWORD]);
     assert_eq!(types_of(&toks, "Color"), vec![t::ENUM]);
@@ -47,15 +47,15 @@ fn decls_and_keywords() {
     assert_eq!(types_of(&toks, "area"), vec![t::FUNCTION]);
     // the decl is a parameter; body uses are lowercase single-seg paths
     assert_eq!(types_of(&toks, "r"), vec![t::PARAMETER, t::VARIABLE]);
-    assert_eq!(types_of(&toks, "f32"), vec![t::TYPE, t::TYPE]);
-    assert_eq!(types_of(&toks, "2.0f32"), vec![t::NUMBER]);
+    assert_eq!(types_of(&toks, "float32"), vec![t::TYPE, t::TYPE]);
+    assert_eq!(types_of(&toks, "2.0float32"), vec![t::NUMBER]);
     assert_eq!(types_of(&toks, "*"), vec![t::OPERATOR]);
 }
 
 #[test]
 fn members_fields_and_locals() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    public r: f32;\n    function scale(self, k: f32) -> Self { self.r = self.r * k; }\n}\n";
+    let src = "struct Circle {\n    public r: float32;\n    function scale(self, k: float32) -> Self { self.r = self.r * k; }\n}\n";
     let toks = toks_of(&mut s, "file:///t/members.rut", src);
     assert_eq!(types_of(&toks, "Circle"), vec![t::CLASS]);
     // the declared field + both `self.r` path tails
@@ -101,7 +101,7 @@ fn f_string_tiles_and_classifies_interpolation_references() {
 #[test]
 fn types_record_literals_and_patterns() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Green }\n               struct Point { public x: f64; public y: f64; }\n               function make(c: Color) -> Point {\n                   let p = Point { x: 1, y: 2 };\n                   return when (c) { Color::Red -> p, _ -> p, };\n               }\n";
+    let src = "enum Color { Red, Green }\n               struct Point { public x: float64; public y: float64; }\n               function make(c: Color) -> Point {\n                   let p = Point { x: 1, y: 2 };\n                   return when (c) { Color::Red -> p, _ -> p, };\n               }\n";
     let toks = toks_of(&mut s, "file:///t/patterns.rut", src);
     // decl name, param type, literal type
     assert_eq!(types_of(&toks, "Point"), vec![t::CLASS, t::TYPE, t::TYPE]);
@@ -119,23 +119,48 @@ fn types_record_literals_and_patterns() {
 
 #[test]
 fn ast_wins_over_token_layer_at_equal_start() {
-    // a field named `str` would be token-classified `type`; the AST
+    // a field named `string` would be token-classified `type`; the AST
     // pass must replace it with `property`. (`nil` cannot be used — it
     // is a reserved word, unlike the contextual primitive names.)
     let mut s = S::boot();
-    let src = "struct T { public str: i32; }\n";
-    let toks = toks_of(&mut s, "file:///t/strfield.rut", src);
-    assert_eq!(types_of(&toks, "str"), vec![t::PROPERTY]);
+    let src = "struct T { public string: int32; }\n";
+    let toks = toks_of(&mut s, "file:///t/stringfield.rut", src);
+    assert_eq!(types_of(&toks, "string"), vec![t::PROPERTY]);
+}
+
+#[test]
+fn full_primitive_names_are_types_and_old_short_names_are_ordinary() {
+    // the full spellings are the primitive vocabulary; `str`/`bool`/
+    // `i8`..`f64` name nothing as types and classify as ordinary
+    // identifiers in value positions.
+    let mut s = S::boot();
+    let src = "function f(s: string, b: boolean, a: int8, c: int16, d: int32, e: int64, g: uint8, h: uint16, i: uint32, j: uint64, k: float32, l: float64) -> nil {\n    let str = 1;\n    let bool = true;\n    let i32 = 2;\n    let f64 = 3.0;\n    let x = str;\n    let y = i32;\n    return;\n}\n";
+    let toks = toks_of(&mut s, "file:///t/fullprims.rut", src);
+    for name in [
+        "string", "boolean", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
+        "uint64", "float32", "float64",
+    ] {
+        let rows = types_of(&toks, name);
+        assert_eq!(
+            rows,
+            vec![t::TYPE],
+            "`{name}` is a primitive type: {toks:?}"
+        );
+    }
+    assert_eq!(types_of(&toks, "str"), vec![t::VARIABLE, t::VARIABLE]);
+    assert_eq!(types_of(&toks, "bool"), vec![t::VARIABLE]);
+    assert_eq!(types_of(&toks, "i32"), vec![t::VARIABLE, t::VARIABLE]);
+    assert_eq!(types_of(&toks, "f64"), vec![t::VARIABLE]);
 }
 
 #[test]
 fn cast_types_keep_their_type_color() {
-    // `x as f64` is the conversion family — the primitive after `as`
+    // `x as float64` is the conversion family — the primitive after `as`
     // stays a type, not a variable
     let mut s = S::boot();
-    let src = "function f(p: Point) -> f64 { return p.x as f64; }\n";
+    let src = "function f(p: Point) -> float64 { return p.x as float64; }\n";
     let toks = toks_of(&mut s, "file:///t/cast.rut", src);
-    assert_eq!(types_of(&toks, "f64"), vec![t::TYPE, t::TYPE]);
+    assert_eq!(types_of(&toks, "float64"), vec![t::TYPE, t::TYPE]);
     assert_eq!(types_of(&toks, "p"), vec![t::PARAMETER, t::VARIABLE]);
 }
 
@@ -191,7 +216,7 @@ fn symbols_selection_stays_inside_range_on_damaged_sources() {
         "enum Color { Red,\noffer function main() -> nil {}\n",
         "enum Color { Red = , }\noffer function main() -> nil {}\n",
         "function () -> nil {}\noffer function main() -> nil {}\n",
-        "struct C { public : i32, }\noffer function main() -> nil {}\n",
+        "struct C { public : int32, }\noffer function main() -> nil {}\n",
         "offer function main() -> nil { let = ; }\n",
         "struct { function m(self) -> nil {} }\noffer function main() -> nil {}\n",
     ];
@@ -272,7 +297,7 @@ fn colon2_value_paths_classify_by_the_resolution_law() {
     // enum member/static); a lone lowercase seg stays a local read and
     // a property never appears — `.` spells value access
     let mut s = S::boot();
-    let src = "\nimport * as layout from \"@/layout\";\nenum Color { Red }\noffer function main() -> nil {\n    let a = layout::mk();\n    let b = Color::Red;\n    let c = i32::abs(-1);\n    let d = b;\n}\n";
+    let src = "\nimport * as layout from \"@/layout\";\nenum Color { Red }\noffer function main() -> nil {\n    let a = layout::mk();\n    let b = Color::Red;\n    let c = int32::abs(-1);\n    let d = b;\n}\n";
     let toks = toks_of(&mut s, "file:///t/colon2.rut", src);
     // the module head — namespace, not a local variable. The DECL's own
     // name classifies the same way: the declared head and the path
@@ -285,7 +310,7 @@ fn colon2_value_paths_classify_by_the_resolution_law() {
     assert_eq!(types_of(&toks, "Red"), vec![t::ENUM_MEMBER, t::ENUM_MEMBER]);
     // a primitive head stays a type at an interior position (the
     // token layer's struct, confirmed by the path walk)
-    assert_eq!(types_of(&toks, "i32"), vec![t::TYPE]);
+    assert_eq!(types_of(&toks, "int32"), vec![t::TYPE]);
     assert_eq!(types_of(&toks, "abs"), vec![t::FUNCTION]);
     // the lone lowercase path is still the local read (decl + use)
     assert_eq!(types_of(&toks, "b"), vec![t::VARIABLE, t::VARIABLE]);
@@ -416,14 +441,14 @@ fn impl_head_types_classify_as_type() {
     let mut s = S::boot();
     let src = "\
 interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 struct P implement Shape {
-    x: f64;
-    public function area(self) -> f64 { return self.x; }
+    x: float64;
+    public function area(self) -> float64 { return self.x; }
 }
 struct S implement Marker {
-    n: i32;
+    n: int32;
 }
 ";
     let toks = toks_of(&mut s, "file:///t/impl-head.rut", src);

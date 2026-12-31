@@ -73,7 +73,7 @@ fn boundary_after(mut i: usize, s: &str) -> usize {
 /// interpolation braces, comments, newlines (inside and outside literals)
 const FRAGMENTS: &[&str] = &[
     "", " ", "\n", "  \n", "let", "function", "{", "}", "\"", "\"s\"", "\\n", "r#\"", "\"#", "f\"",
-    "{x}", "//", "/*", "*/", "*/\n", "123", "0xFF", "1.5e3", "u32", "->", "::", "é", "$", "r\"",
+    "{x}", "//", "/*", "*/", "*/\n", "123", "0xFF", "1.5e3", "uint32", "->", "::", "é", "$", "r\"",
     "f#\"", "#", "\"\n", "{\n", "\u{feff}",
 ];
 
@@ -238,7 +238,7 @@ let lone = f"a}b";
 /* block comment
    spanning lines
    with " and { inside */
-let nums = [0xFF, 1_000, 1.5e3, 3f64, 7u32];
+let nums = [0xFF, 1_000, 1.5e3, 3float64, 7uint32];
 let broken = "unterminated
 let tail = 1;
 "###;

@@ -7,20 +7,20 @@ use common as rut_vm;
 use rut_vm::interp::Vm;
 
 const SRC: &str = r#"
-type BadAlias = i32;
+type BadAlias = int32;
 
 struct lower {
-    public x: i32;
-    public function new(x: i32) -> Self { return Self { x: x }; }
+    public x: int32;
+    public function new(x: int32) -> Self { return Self { x: x }; }
 }
 
-function Upper() -> i32 {
+function Upper() -> int32 {
     let alias: BadAlias = 40;
     let s = lower::new(2);
     return alias + s.x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     return Upper();
 }
 "#;

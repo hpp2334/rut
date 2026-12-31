@@ -131,8 +131,8 @@ pub(crate) fn module_const_ty(w: &World, file: FileId, l: &ConstView<'_>) -> Opt
             let ast = w.file(file).doc.ast();
             if let Some(sfx) = float_literal_suffix(ast, init) {
                 return Some(Ty::named_wk(match sfx {
-                    Some(rut_ast::lexer::token::FloatSuffix::F32) => "f32",
-                    _ => "f64",
+                    Some(rut_ast::lexer::token::FloatSuffix::F32) => "float32",
+                    _ => "float64",
                 }));
             }
             crate::resolve::ty_infer::expr_ty(w.file(file), &[w.file(file)], init, &|_, _| None)

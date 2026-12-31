@@ -1,2 +1,2 @@
-export host function subscribe(bus: opaque, topic: str, handler: str) -> nil;
-export host function emit(bus: opaque, topic: str, handler: str) -> nil;
+export host function subscribe(bus: opaque, topic: string, handler: string) -> nil;
+export host function emit(bus: opaque, topic: string, handler: string) -> nil;

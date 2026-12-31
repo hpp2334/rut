@@ -191,7 +191,7 @@ fn a_transitive_only_dep_answers_no_action() {
     s.resolve(&[&root]);
     s.index_file_at(
         "file:///deps/gadgets/lib.rut",
-        "export struct Widget {\nid: i32;\n}\nexport function tag() -> i32 { return 1; }\n",
+        "export struct Widget {\nid: int32;\n}\nexport function tag() -> int32 { return 1; }\n",
         Some("gadgets"),
         "index.rut",
     );
@@ -217,7 +217,7 @@ fn no_action_off_the_name_shapes() {
         "a declaration offers no fix"
     );
     // a member position — the receiver's surface, not an unbound name
-    let member = "struct S {\n    n: i32;\n}\nfunction go(s: S) -> i32 {\n    return s.n;\n}\n";
+    let member = "struct S {\n    n: int32;\n}\nfunction go(s: S) -> int32 {\n    return s.n;\n}\n";
     assert!(
         s.actions_at(uri, member, "s.n", 1).is_empty(),
         "a member position offers no fix"

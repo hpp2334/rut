@@ -61,7 +61,7 @@ const KINDS: &[(&str, &str)] = &[
     ("unary", "-a"),
     ("binary", "a < b"),
     ("assign", "a = 1"),
-    ("lambda", "function (x: i32) -> i32 { x }"),
+    ("lambda", "function (x: int32) -> int32 { x }"),
     ("fstr", "f\"{a}\""),
     ("record", "P { a: 1 }"),
     ("tuple", "(a, 1)"),
@@ -72,8 +72,8 @@ const KINDS: &[(&str, &str)] = &[
     ("await", "await f()"),
     ("assert", "a!"),
     ("async", "async { 1 }"),
-    ("cast", "a as i64"),
-    ("builtin_typeof", "__builtin_typeof i64"),
+    ("cast", "a as int64"),
+    ("builtin_typeof", "__builtin_typeof int64"),
 ];
 
 /// kinds that cannot stand as a `let`-value child at all, so no cell
@@ -161,7 +161,7 @@ fn spell(role: Role, child: &str) -> String {
         Role::Bin(op, Side::Lhs) => format!("const r = ({child}) {op} 1;\n"),
         Role::Bin(op, Side::Rhs) => format!("const r = 1 {op} ({child});\n"),
         Role::Unary => format!("const r = -({child});\n"),
-        Role::CastOperand => format!("const r = ({child}) as i64;\n"),
+        Role::CastOperand => format!("const r = ({child}) as int64;\n"),
         Role::AwaitOperand => format!("const r = await ({child});\n"),
         Role::AssertOperand => format!("const r = ({child})!;\n"),
         Role::AssignValue => format!("const r = t = ({child});\n"),
@@ -201,8 +201,8 @@ fn paren_minimality_statement_value() {
     let cells: [(&str, &str, &str); 2] = [
         (
             "lambda",
-            "function f() { t = (function (x: i32) -> i32 { x }); }\n",
-            "function f() {\n    t = function (x: i32) -> i32 { x };\n}\n",
+            "function f() { t = (function (x: int32) -> int32 { x }); }\n",
+            "function f() {\n    t = function (x: int32) -> int32 { x };\n}\n",
         ),
         (
             "assign",
@@ -216,14 +216,14 @@ fn paren_minimality_statement_value() {
         if !in_doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the INPUT does not parse clean: {}",
-                in_doc.ast().errors()[0].msg
+                in_doc.ast().errors()[0].message
             ));
             continue;
         }
         let out = match format(src, &Style::default()) {
             Ok(o) => o,
             Err(ds) => {
-                failures.push(format!("{kind}: fmt refused: {}", ds[0].msg));
+                failures.push(format!("{kind}: fmt refused: {}", ds[0].message));
                 continue;
             }
         };
@@ -237,7 +237,7 @@ fn paren_minimality_statement_value() {
             failures.push(format!(
                 "{kind}: the OUTPUT does not parse clean (a load-bearing \
                  paren was dropped?): {}",
-                out_doc.ast().errors()[0].msg
+                out_doc.ast().errors()[0].message
             ));
             continue;
         }
@@ -253,7 +253,7 @@ fn paren_minimality_statement_value() {
         let again = match format(&out, &Style::default()) {
             Ok(a) => a,
             Err(ds) => {
-                failures.push(format!("{kind}: fmt(fmt) refused: {}", ds[0].msg));
+                failures.push(format!("{kind}: fmt(fmt) refused: {}", ds[0].message));
                 continue;
             }
         };
@@ -300,7 +300,7 @@ fn paren_matrix_every_kind_in_every_role() {
         if !doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the representative does not parse clean: {}",
-                doc.ast().errors()[0].msg
+                doc.ast().errors()[0].message
             ));
             continue;
         }
@@ -327,14 +327,14 @@ fn paren_matrix_every_kind_in_every_role() {
             if !in_doc.ast().is_clean() {
                 failures.push(format!(
                     "{name}: the INPUT does not parse clean: {}",
-                    in_doc.ast().errors()[0].msg
+                    in_doc.ast().errors()[0].message
                 ));
                 continue;
             }
             let out = match format(&src, &Style::default()) {
                 Ok(o) => o,
                 Err(ds) => {
-                    failures.push(format!("{name}: fmt refused: {}", ds[0].msg));
+                    failures.push(format!("{name}: fmt refused: {}", ds[0].message));
                     continue;
                 }
             };
@@ -343,7 +343,7 @@ fn paren_matrix_every_kind_in_every_role() {
                 failures.push(format!(
                     "{name}: the OUTPUT does not parse clean (a load-bearing \
                      paren was dropped?): {}",
-                    out_doc.ast().errors()[0].msg
+                    out_doc.ast().errors()[0].message
                 ));
                 continue;
             }
@@ -359,7 +359,7 @@ fn paren_matrix_every_kind_in_every_role() {
             let again = match format(&out, &Style::default()) {
                 Ok(a) => a,
                 Err(ds) => {
-                    failures.push(format!("{name}: fmt(fmt) refused: {}", ds[0].msg));
+                    failures.push(format!("{name}: fmt(fmt) refused: {}", ds[0].message));
                     continue;
                 }
             };

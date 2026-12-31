@@ -490,11 +490,11 @@ fn public_labels_spell_the_key() {
     use rut_compiler::Spec;
     let src = r#"
 struct Pair<A, B> { public a: A; public b: B; }
-function cap(x: i32) -> i32 { let f = function() -> i32 { return x; }; return f(); }
-offer function main() -> i32 {
-    let p: Pair<i64, str> = Pair { a: 1, b: "x" };
-    let arr: [i32] = [1, 2];
-    let o: ?i32 = p.a as i32;
+function cap(x: int32) -> int32 { let f = function() -> int32 { return x; }; return f(); }
+offer function main() -> int32 {
+    let p: Pair<int64, string> = Pair { a: 1, b: "x" };
+    let arr: [int32] = [1, 2];
+    let o: ?int32 = p.a as int32;
     return cap(3);
 }
 "#;
@@ -509,7 +509,12 @@ offer function main() -> i32 {
             .windows(label.len())
             .any(|w| w == label.as_bytes())
     };
-    for label in ["Pair<i64, str>", "Array<i32>", "?i32", "function() -> i32"] {
+    for label in [
+        "Pair<int64, string>",
+        "Array<int32>",
+        "?int32",
+        "function() -> int32",
+    ] {
         assert!(has(label), "the static type table spells `{label}`");
     }
 }
@@ -761,9 +766,9 @@ fn public_labels_cover_nested_opt_and_capture_cell() {
     use common::TestPkg;
     use rut_compiler::Spec;
     let src = r#"
-offer function main() -> i32 {
-    let x: ??i32 = nil;
-    let read = function() -> ??i32 { return x; };
+offer function main() -> int32 {
+    let x: ??int32 = nil;
+    let read = function() -> ??int32 { return x; };
     let _ = read();
     return 0;
 }
@@ -774,7 +779,10 @@ offer function main() -> i32 {
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("the program emits");
     assert!(
-        emitted.module.windows("??i32".len()).any(|w| w == b"??i32"),
+        emitted
+            .module
+            .windows("??int32".len())
+            .any(|w| w == b"??int32"),
         "nested structural opts spell structurally"
     );
     let capture = b"#cell@x@";

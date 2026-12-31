@@ -44,11 +44,11 @@ import { decode_utf8_lossy, launch_future } from "builtin";
 import { HttpClient } from "http";
 import { Logger } from "ink";
 
-async function probe(log: Logger, url: str) -> nil {
+async function probe(log: Logger, url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let why: str = err!.reason;
+        let why: string = err!.reason;
         log.info(f"send-err={why}");
         return;
     }
@@ -69,7 +69,7 @@ import { encode_utf8, launch_future } from "builtin";
 import { http_err, http_send, http_status } from "http";
 import { Logger } from "ink";
 
-async function probe(log: Logger, url: str) -> nil {
+async function probe(log: Logger, url: string) -> nil {
     let r = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let status = http_status(r);
     let reason = http_err(r);
@@ -77,7 +77,7 @@ async function probe(log: Logger, url: str) -> nil {
     if (reason == nil) {
         log.info("err=nil");
     } else {
-        let why: str = reason!;
+        let why: string = reason!;
         log.info(f"err={why}");
     }
 }

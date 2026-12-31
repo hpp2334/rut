@@ -30,15 +30,15 @@ fn package(dir: &Path, name: &str, deps: &str, src: &str) {
 }
 
 const BODY: &str =
-    "export function f() -> i32 { return 1; }\noffer function main() -> i32 { return f(); }\n";
+    "export function f() -> int32 { return 1; }\noffer function main() -> int32 { return f(); }\n";
 
 #[test]
 fn same_name_two_path_deps_refuse_used_or_unused() {
     for (tag, src) in [
-        ("unused", "offer function main() -> i32 { return 0; }\n"),
+        ("unused", "offer function main() -> int32 { return 0; }\n"),
         (
             "used",
-            "import { f } from \"helper\";\noffer function main() -> i32 { return f(); }\n",
+            "import { f } from \"helper\";\noffer function main() -> int32 { return f(); }\n",
         ),
     ] {
         let root = scratch(tag);
@@ -52,7 +52,7 @@ fn same_name_two_path_deps_refuse_used_or_unused() {
             &helper,
             "helper",
             r#""corelib": {"path": "../corelib_a"}"#,
-            "export function f() -> i32 { return 1; }\n",
+            "export function f() -> int32 { return 1; }\n",
         );
         package(
             &app,
@@ -99,7 +99,7 @@ fn a_dep_key_colliding_with_the_root_name_refuses() {
 }
 
 fn identity_pkg(root: &Path, name: &str, tag: &str, version: i64) -> PathBuf {
-    let src = format!("export function tag() -> i64 {{ return {version}; }}\n");
+    let src = format!("export function tag() -> int64 {{ return {version}; }}\n");
     let manifest_text = format!("{{\"name\": \"{name}\"}} // {tag}");
     let src_rows = vec![("src/index.rut".to_string(), src.as_bytes().to_vec())];
     let fp = rut_driver::pkg_fp(manifest_text.as_bytes(), &src_rows);
@@ -125,7 +125,7 @@ fn identity_directories_of_one_name_coexist() {
             a.display(),
             b.display()
         ),
-        "offer function main() -> i32 { return 0; }\n",
+        "offer function main() -> int32 { return 0; }\n",
     );
     let packed = pack_zip(&app, &empty()).expect("identity dirs coexist");
     let names: Vec<String> = rut_driver::bundle::read_srczip(&packed)

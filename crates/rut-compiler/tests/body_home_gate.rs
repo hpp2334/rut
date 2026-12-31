@@ -187,7 +187,7 @@ const INVENTORY: [(&str, &str); 44] = [
     ),
     (
         "slice.rs",
-        "sequence operations: `s.len()`, indexing and assignment, and `for (x of s)` typecheck over element types",
+        "sequence operations: `s.length()`, indexing and assignment, and `for (x of s)` typecheck over element types",
     ),
     (
         "stmt.rs",
@@ -216,8 +216,8 @@ const FN_ALLOW: [(&str, &str, usize, &str); 0] = [];
 const FILE_ALLOW: [(&str, usize, &str); 1] = [
     (
         "call/static.rs",
-        871,
-        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading, 962 after the async member's mint arm — the parked-stack law's call shape — the stage-actor law: 871)",
+        1027,
+        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (the full-name diagnostic pass keeps the file at 1027 lines; every function stays under the function budget)",
     ),
 ];
 

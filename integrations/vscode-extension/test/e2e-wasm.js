@@ -257,7 +257,7 @@ async function main() {
     {
         const [line, ch] = posOnLine(fixtureSrc, /^\s*type Maybe = /, 'Maybe');
         const h = await rut.hover(fixtureUri, line, ch);
-        if (!h?.contents.value.includes('type Maybe = ?i32;')) {
+        if (!h?.contents.value.includes('type Maybe = ?int32;')) {
             bad.push(
                 `alias hover lost the ?T target: ${h && JSON.stringify(h.contents.value.slice(0, 80))}`,
             );
@@ -265,13 +265,13 @@ async function main() {
         smokes++;
     }
     // the RFC 0004 primitives hover their current `primitive` form
-    // (the stale e41915d binary said `builtin str`)
+    // (the stale e41915d binary said `builtin string`)
     {
-        const [line, ch] = posOnLine(fixtureSrc, /^\s*function tag\(s: str/, 'str');
+        const [line, ch] = posOnLine(fixtureSrc, /^\s*function tag\(s: string/, 'string');
         const h = await rut.hover(fixtureUri, line, ch);
-        if (!h?.contents.value.includes('primitive str {')) {
+        if (!h?.contents.value.includes('primitive string {')) {
             bad.push(
-                `str hover is not the primitive form: ${h && JSON.stringify(h.contents.value.slice(0, 60))}`,
+                `string hover is not the primitive form: ${h && JSON.stringify(h.contents.value.slice(0, 60))}`,
             );
         }
         smokes++;
@@ -285,10 +285,10 @@ async function main() {
         const uri = 'file:///ws/e2e-nullable.rut';
         const src = [
             'struct Circle {',
-            '    r: f64;',
-            '    function area(self) -> f64 { return 3.14; }',
+            '    r: float64;',
+            '    function area(self) -> float64 { return 3.14; }',
             '}',
-            'function go() -> f64 {',
+            'function go() -> float64 {',
             '    let c: ?Circle = nil;',
             '    return c.area();',
             '}',
@@ -303,7 +303,7 @@ async function main() {
         const [hline, hch] = posOf(src, 'area', 2); // the call site, not the decl
         const h = await rut.hover(uri, hline, hch);
         if (
-            !h?.contents.value.includes('function area(self) -> f64') ||
+            !h?.contents.value.includes('function area(self) -> float64') ||
             !h.contents.value.includes('in `Circle`')
         ) {
             bad.push(
@@ -548,7 +548,7 @@ async function main() {
     }
 
     // ---- plan3 phase 2 (A3): the TYPE TIER at an annotation boundary —
-    // `let v: u⏐` offers the primitive table (u8..u64), never the
+    // `let v: u⏐` offers the primitive table (uint8..uint64), never the
     // keyword table, fns, or locals; and (A6 pin) the brace form of a
     // use — `use flow::{ ⏐` — offers the module's exports. ----
     {
@@ -556,7 +556,7 @@ async function main() {
         const src = 'function go() -> nil {\n    let v: u\n}\n';
         const items = await rut.complete(uri, 1, '    let v: u'.length, src);
         const labels = items.map((i) => i.label);
-        for (const want of ['u8', 'u16', 'u32', 'u64']) {
+        for (const want of ['uint8', 'uint16', 'uint32', 'uint64']) {
             if (!labels.includes(want))
                 bad.push(`type tier lacks '${want}' (got ${labels.join(', ')})`);
         }
@@ -643,8 +643,8 @@ async function main() {
         const uri = 'file:///ws/e2e-eof.rut';
         const src = [
             'struct List {',
-            '    items: i32;',
-            '    function count(self) -> i32 { return 0; }',
+            '    items: int32;',
+            '    function count(self) -> int32 { return 0; }',
             '}',
             'function go() -> nil {',
             '    let list = List::new();',
@@ -665,7 +665,7 @@ async function main() {
         // the locals shape at EOF: `che⏐` after `let checked …` — the
         // binding completes ahead of the keywords, riding LSP kind 6
         // (VARIABLE; the extension maps kind - 1, unchanged)
-        const lsrc = 'function go() -> nil {\n    let checked: str = " ";\n    che';
+        const lsrc = 'function go() -> nil {\n    let checked: string = " ";\n    che';
         const luri = 'file:///ws/e2e-eof-locals.rut';
         const litems = await rut.complete(
             luri,
@@ -713,9 +713,9 @@ async function main() {
         const uri = 'file:///ws/e2e-inferred-ident.rut';
         const src = [
             'struct Circle {',
-            '    r: f64;',
+            '    r: float64;',
             '}',
-            'function go() -> f64 {',
+            'function go() -> float64 {',
             '    let c = Circle::new(1.0);',
             '    return c.r;',
             '}',
@@ -747,13 +747,13 @@ async function main() {
         const uri = 'file:///ws/e2e-field-read-recv.rut';
         const src = [
             'struct Circle {',
-            '    r: f64;',
-            '    function grown(self, k: f64) -> Circle { return self; }',
+            '    r: float64;',
+            '    function grown(self, k: float64) -> Circle { return self; }',
             '}',
             'struct Wrap {',
             '    c: Circle;',
             '}',
-            'function area(wrap: Wrap) -> f64 {',
+            'function area(wrap: Wrap) -> float64 {',
             '    let inner = wrap.c;',
             '    let big = inner.grown(2.0);',
             '    return big.r;',
@@ -776,7 +776,7 @@ async function main() {
         }
         // the member hover THROUGH the field-read receiver
         const mh = await rut.hover(uri, iline, ich + 7); // the `grown` after `inner.`
-        if (!mh?.contents.value.includes('function grown(self, k: f64) -> Circle')) {
+        if (!mh?.contents.value.includes('function grown(self, k: float64) -> Circle')) {
             bad.push(
                 `field-read receiver member hover missed: ${mh && JSON.stringify(mh.contents.value.slice(0, 80))}`,
             );
@@ -784,7 +784,10 @@ async function main() {
         // the member hover through the CHAINED-CALL receiver (`big.r`)
         const [bline, bch] = posOnLine(src, /return big\.r;/, 'big.r');
         const bh = await rut.hover(uri, bline, bch + 4); // the `r` after `big.`
-        if (!bh?.contents.value.includes('r: f64') || !bh.contents.value.includes('in `Circle`')) {
+        if (
+            !bh?.contents.value.includes('r: float64') ||
+            !bh.contents.value.includes('in `Circle`')
+        ) {
             bad.push(
                 `chained receiver field hover missed: ${bh && JSON.stringify(bh.contents.value.slice(0, 80))}`,
             );
@@ -805,10 +808,10 @@ async function main() {
         const uri = 'file:///ws/e2e-for-of-recv.rut';
         const src = [
             'struct Point {',
-            '    x: f64;',
-            '    y: f64;',
+            '    x: float64;',
+            '    y: float64;',
             '}',
-            'function sum(points: [Point]) -> f64 {',
+            'function sum(points: [Point]) -> float64 {',
             '    let total = 0.0;',
             '    for (let p of points) {',
             '        total += p.x;',
@@ -834,7 +837,10 @@ async function main() {
             );
         }
         const mh = await rut.hover(uri, pline, pch + 2); // the `x` after `p.`
-        if (!mh?.contents.value.includes('x: f64') || !mh.contents.value.includes('in `Point`')) {
+        if (
+            !mh?.contents.value.includes('x: float64') ||
+            !mh.contents.value.includes('in `Point`')
+        ) {
             bad.push(
                 `for-of receiver member hover missed: ${mh && JSON.stringify(mh.contents.value.slice(0, 80))}`,
             );
@@ -843,29 +849,29 @@ async function main() {
     }
 
     // ---- the primitive type-token hover — since the numerics
-    // re-spell `i32` declares its own body (the rich decl render wins
-    // over the static blurb); body-less `bool` keeps the blurb ----
+    // re-spell `int32` declares its own body (the rich decl render wins
+    // over the static blurb); body-less `boolean` keeps the blurb ----
     {
         const uri = 'file:///ws/e2e-prim-hover.rut';
-        const src = 'function pick(x: i32, ok: bool) -> i32 {\n    return x;\n}\n';
+        const src = 'function pick(x: int32, ok: boolean) -> int32 {\n    return x;\n}\n';
         const a = await rut.analyze(uri, src);
         if (a.diags.length !== 0) {
             bad.push(
                 `primitive probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const [line, ch] = posOnLine(src, /function pick\(x: i32, ok: bool\)/, 'i32');
+        const [line, ch] = posOnLine(src, /function pick\(x: int32, ok: boolean\)/, 'int32');
         const h = await rut.hover(uri, line, ch);
-        if (!h?.contents.value.includes('primitive i32 {')) {
+        if (!h?.contents.value.includes('primitive int32 {')) {
             bad.push(
-                `i32 primitive hover missed: ${h && JSON.stringify(h.contents.value.slice(0, 80))}`,
+                `int32 primitive hover missed: ${h && JSON.stringify(h.contents.value.slice(0, 80))}`,
             );
         }
-        const [bline, bch] = posOnLine(src, /function pick\(x: i32, ok: bool\)/, 'bool');
+        const [bline, bch] = posOnLine(src, /function pick\(x: int32, ok: boolean\)/, 'boolean');
         const bh = await rut.hover(uri, bline, bch);
         if (!bh?.contents.value.includes('true` / `false')) {
             bad.push(
-                `bool primitive hover missed: ${bh && JSON.stringify(bh.contents.value.slice(0, 80))}`,
+                `boolean primitive hover missed: ${bh && JSON.stringify(bh.contents.value.slice(0, 80))}`,
             );
         }
         smokes++;
@@ -912,13 +918,13 @@ async function main() {
         const uri = 'file:///ws/e2e-def-within.rut';
         const src = [
             'struct Circle {',
-            '    r: f64;',
-            '    function area(self) -> f64 { return 3.14; }',
+            '    r: float64;',
+            '    function area(self) -> float64 { return 3.14; }',
             '}',
             'struct Wrap {',
             '    c: Circle;',
             '}',
-            'function go(wrap: Wrap) -> f64 {',
+            'function go(wrap: Wrap) -> float64 {',
             '    let inner = wrap.c;',
             '    return inner.area() + inner.r;',
             '}',
@@ -955,7 +961,7 @@ async function main() {
         const libUri = 'file:///ws/gadgets/lib.rut';
         // the export is `pub` — a cross-package leaf binds only `pub`
         // rows (the compiler's leaf gate, mirrored by the use tier)
-        const libSrc = ['export struct Widget {', '    id: i32;', '}', ''].join('\n');
+        const libSrc = ['export struct Widget {', '    id: int32;', '}', ''].join('\n');
         await rut.indexFile(libUri, libSrc, 'gadgets');
         const uri = 'file:///ws/e2e-def-cross.rut';
         const src = [
@@ -998,7 +1004,7 @@ async function main() {
         const src = [
             'import { Flow } from "flow";',
             'function main() -> nil {',
-            '    let f: Flow<i32> = Flow::new(function (emit: function(i32) -> bool) -> nil { });',
+            '    let f: Flow<int32> = Flow::new(function (emit: function(int32) -> boolean) -> nil { });',
             '}',
             '',
         ].join('\n');
@@ -1029,7 +1035,7 @@ async function main() {
         } else {
             eqRange(locs, want, 'std use name');
         }
-        locs = await std.definition(uri, ...identAt(src, /let f: Flow<i32>/, 'Flow'));
+        locs = await std.definition(uri, ...identAt(src, /let f: Flow<int32>/, 'Flow'));
         if (!locs.length || locs[0].uri !== wantUri) {
             bad.push(
                 `std usage jump lost the store-mounted source path (got ${JSON.stringify(locs.map((l) => l.uri))})`,
@@ -1111,9 +1117,9 @@ async function main() {
         const uri = 'file:///ws/e2e-typedef.rut';
         const src = [
             'struct Circle {',
-            '    r: f64;',
+            '    r: float64;',
             '}',
-            'function go() -> f64 {',
+            'function go() -> float64 {',
             '    let c = Circle::new(1.0);',
             '    return c.r;',
             '}',
@@ -1180,47 +1186,47 @@ async function main() {
                 bad.push(`${what}: ground-truth line missing from the corpus file`);
             }
         };
-        // `let src = "0123456789abcdef";` → str — GT: the file's own
-        // `fn hex_val(c: str)` param annotation
+        // `let src = "0123456789abcdef";` → string — GT: the file's own
+        // `fn hex_val(c: string)` param annotation
         hintAt(
             digestSrc,
             /let src = "0123456789abcdef";/,
             'src',
-            ': str',
+            ': string',
             1,
-            /^function hex_val\(c: str\) -> i32 \{/m,
-            'digest str let',
+            /^function hex_val\(c: string\) -> int32 \{/m,
+            'digest string let',
         );
-        // `let d = hex_digits();` → [str] — GT: the file's ANNOTATED
-        // `let d: [str] = [];` three lines up (the corpus spells the
+        // `let d = hex_digits();` → [string] — GT: the file's ANNOTATED
+        // `let d: [string] = [];` three lines up (the corpus spells the
         // array shape)
         hintAt(
             digestSrc,
             /let d = hex_digits\(\);/,
             'd',
-            ': [str]',
+            ': [string]',
             1,
-            /^ {4}let d: \[str\] = \[\];/m,
+            /^ {4}let d: \[string\] = \[\];/m,
             'digest array let',
         );
-        // `let v = hex_val(f"{c}");` → i32 — GT: the callee's `-> i32` ret
+        // `let v = hex_val(f"{c}");` → int32 — GT: the callee's `-> int32` ret
         hintAt(
             digestSrc,
             /let v = hex_val\(f/,
             'v',
-            ': i32',
+            ': int32',
             1,
-            /^function hex_val\(c: str\) -> i32 \{/m,
+            /^function hex_val\(c: string\) -> int32 \{/m,
             'digest call ret let',
         );
-        // for-c counter → i32 — GT: RFC 0007 §1 (the suffixless literal
+        // for-c counter → int32 — GT: RFC 0007 §1 (the suffixless literal
         // default; the same law the file's `let i = 0;` hints ride)
         // (the drop-mut change spells the header plain `let i`)
         hintAt(
             digestSrc,
             /for \(let i = 0; i < n; i \+= 3\) \{/,
             'i',
-            ': i32',
+            ': int32',
             1,
             /^ {4}let i = 0;/m,
             'digest for-c counter',
@@ -1233,16 +1239,16 @@ async function main() {
             'f',
             'c:',
             2,
-            /^function hex_val\(c: str\) -> i32 \{/m,
+            /^function hex_val\(c: string\) -> int32 \{/m,
             'digest free-call param',
         );
         // PARAMETER hints through the primitive map's method: `m.put("a", 1)`
         // → `k:` / `v:` — GT: the map's own seven-member contract
-        // `fn put(self, k: K, v: V) -> bool`
+        // `fn put(self, k: K, v: V) -> boolean`
         const mapUri = 'file:///ws/e2e-inlay-map.rut';
         const mapSrc = [
             'function go() -> nil {',
-            '    let m: map<str, i32> = map::<str, i32>::new();',
+            '    let m: map<string, int32> = map::<string, int32>::new();',
             '    m.put("a", 1);',
             '}',
             '',
@@ -1287,7 +1293,7 @@ async function main() {
     }
 
     // ---- phase 3: for-of corpus ground truth — the element of an
-    // ANNOTATED [i32] types the loop variable, in a second corpus
+    // ANNOTATED [int32] types the loop variable, in a second corpus
     // file (demo/src/examples/closures-generics/src/index.rut) ----
     {
         const cgPath = path.join(
@@ -1327,14 +1333,14 @@ async function main() {
                 );
             }
         };
-        // `for (let x of xs)` → i32 — GT: the iterable's own annotation
-        // `fn sum(xs: [i32])`: the element of [i32] IS i32
-        hintAt(/for \(let x of xs\) \{/, 'x', ': i32', 'for-of elem');
-        // `let total = 0;` → i32 — the RFC 0007 literal default, GT:
-        // the file's annotated `a: i32` closure params
-        hintAt(/let total = 0;/, 'total', ': i32', 'literal default');
-        if (!/function sum\(xs: \[i32\]\) -> i32 \{/.test(cgSrc)) {
-            bad.push('for-of elem: ground-truth [i32] annotation missing');
+        // `for (let x of xs)` → int32 — GT: the iterable's own annotation
+        // `fn sum(xs: [int32])`: the element of [int32] IS int32
+        hintAt(/for \(let x of xs\) \{/, 'x', ': int32', 'for-of elem');
+        // `let total = 0;` → int32 — the RFC 0007 literal default, GT:
+        // the file's annotated `a: int32` closure params
+        hintAt(/let total = 0;/, 'total', ': int32', 'literal default');
+        if (!/function sum\(xs: \[int32\]\) -> int32 \{/.test(cgSrc)) {
+            bad.push('for-of elem: ground-truth [int32] annotation missing');
         }
         smokes++;
     }
@@ -1346,8 +1352,8 @@ async function main() {
         const uri = 'file:///ws/e2e-inlay.rut';
         const src = [
             'struct Circle {',
-            '    r: f64;',
-            '    function grown(self, k: f64) -> Circle { return self; }',
+            '    r: float64;',
+            '    function grown(self, k: float64) -> Circle { return self; }',
             '}',
             'function go() -> Circle {',
             '    let c = Circle::new(1.0);',
@@ -1408,7 +1414,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-refs-shadow.rut';
         const src = [
-            'function go() -> i32 {',
+            'function go() -> int32 {',
             '    let v = 1;',
             '    if (v > 0) {',
             '        let v = 2;',
@@ -1457,7 +1463,7 @@ async function main() {
     // the doc side AND from the lib-decl side
     {
         const libUri = 'file:///ws/gadgets/lib.rut';
-        const libSrc = 'export struct Widget {\n    id: i32;\n}\n'; // `pub`: the leaf gate
+        const libSrc = 'export struct Widget {\n    id: int32;\n}\n'; // `pub`: the leaf gate
         const mainUri = 'file:///ws/e2e-refs-cross.rut';
         const mainSrc =
             'import { Widget } from "gadgets";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n';
@@ -1503,29 +1509,29 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-sighelp.rut';
         const src = [
-            'function inner(a: i32) -> i32 {',
+            'function inner(a: int32) -> int32 {',
             '    return a;',
             '}',
-            'function outer(b: i32, c: i32) -> i32 {',
+            'function outer(b: int32, c: int32) -> int32 {',
             '    return b + c;',
             '}',
-            'function hex_val(c: str, k: i32) -> i32 {',
+            'function hex_val(c: string, k: int32) -> int32 {',
             '    return k;',
             '}',
             'struct Circle {',
-            '    r: f64;',
-            '    function grown(self, k: f64) -> Circle { return self; }',
+            '    r: float64;',
+            '    function grown(self, k: float64) -> Circle { return self; }',
             '}',
-            'function arity(a: i32, b: i32) -> i32 {',
+            'function arity(a: int32, b: int32) -> int32 {',
             '    return a;',
             '}',
-            'function main() -> i32 {',
+            'function main() -> int32 {',
             '    let x = outer(inner(1), 2);',
             '    let h = hex_val("a", x);',
-            '    let bad: i32 = arity(1, 2, 3);',
+            '    let bad: int32 = arity(1, 2, 3);',
             '    let c = Circle::new(1.0);',
             '    let g = c.grown(2.0);',
-            '    return x + h + bad + g.r as i32;',
+            '    return x + h + bad + g.r as int32;',
             '}',
             '',
         ].join('\n');
@@ -1556,14 +1562,14 @@ async function main() {
         // FIRST arg of a nested call: the innermost unclosed paren wins
         await wantHelp(
             posOf(src, 'inner(1)', 1).map((v, i) => (i === 1 ? v + 6 : v)),
-            'function inner(a: i32) -> i32',
+            'function inner(a: int32) -> int32',
             0,
             'nested first arg',
         );
         // MIDDLE arg (after the nested call closed): the outer's second slot
         await wantHelp(
             posOf(src, ', 2);', 1).map((v, i) => (i === 1 ? v + 2 : v)),
-            'function outer(b: i32, c: i32) -> i32',
+            'function outer(b: int32, c: int32) -> int32',
             1,
             'outer second arg',
         );
@@ -1572,7 +1578,7 @@ async function main() {
             const [ol, oc] = posOf(src, 'outer(inner', 1);
             await wantHelp(
                 [ol, oc + 6],
-                'function outer(b: i32, c: i32) -> i32',
+                'function outer(b: int32, c: int32) -> int32',
                 0,
                 'outer first arg',
             );
@@ -1580,13 +1586,13 @@ async function main() {
         // free call: first arg then second
         await wantHelp(
             posOf(src, '"a"', 1),
-            'function hex_val(c: str, k: i32) -> i32',
+            'function hex_val(c: string, k: int32) -> int32',
             0,
             'free call first arg',
         );
         await wantHelp(
             posOf(src, ', x);', 1).map((v, i) => (i === 1 ? v + 2 : v)),
-            'function hex_val(c: str, k: i32) -> i32',
+            'function hex_val(c: string, k: int32) -> int32',
             1,
             'free call second arg',
         );
@@ -1595,13 +1601,13 @@ async function main() {
             const [ml, mc] = posOf(src, 'grown(2.0)', 1);
             const h = await rut.signatureHelp(uri, ml, mc + 6, src);
             if (
-                h?.signatures[0].label !== 'function grown(self, k: f64) -> Circle' ||
+                h?.signatures[0].label !== 'function grown(self, k: float64) -> Circle' ||
                 h.activeParameter !== 0
             ) {
                 bad.push(`method receiver help drifted: ${JSON.stringify(h)}`);
             } else {
                 const labels = h.signatures[0].parameters.map((p) => p.label);
-                if (JSON.stringify(labels) !== JSON.stringify(['k: f64'])) {
+                if (JSON.stringify(labels) !== JSON.stringify(['k: float64'])) {
                     bad.push(`method param pieces drifted: ${JSON.stringify(labels)}`);
                 }
             }
@@ -1641,7 +1647,7 @@ async function main() {
             'import { Box2 } from "@/m";',
             'import * as m from "@/m";',
             'offer function main() -> nil {',
-            '    let b: Box2<i32> = m::mk_box(1);',
+            '    let b: Box2<int32> = m::mk_box(1);',
             '}',
             '',
         ].join('\n');
@@ -1652,7 +1658,7 @@ async function main() {
         // the caret's OWN ident is the prepared range; the placeholder is
         // the declaration's spelling. The open-doc analyze first — the
         // rename lanes ride the open document's world.
-        const [pl, pc] = identAt(rootSrc, /let b: Box2<i32>/, 'Box2');
+        const [pl, pc] = identAt(rootSrc, /let b: Box2<int32>/, 'Box2');
         await rn.analyze(rootUri, rootSrc);
         const prep = await rn.prepareRename(rootUri, pl, pc, rootSrc);
         assert.ok(prep, 'the annotation prepares a rename');
@@ -1686,7 +1692,7 @@ async function main() {
             got(rootUri),
             [
                 at(identAt(rootSrc, /^import { Box2 } from "@\/m";/, 'Box2')),
-                at(identAt(rootSrc, /let b: Box2<i32>/, 'Box2')),
+                at(identAt(rootSrc, /let b: Box2<int32>/, 'Box2')),
             ].sort(),
             `the root's spellings: ${JSON.stringify(ans.edits)}`,
         );
@@ -1703,7 +1709,7 @@ async function main() {
         // a `$name` leaf prepares the WHOLE `$name` (the ident class
         // carries `$`)
         const dUri = 'file:///ws/ren/dollar.rut';
-        const dSrc = 'function go() -> i32 {\n    let $ok = 1;\n    return $ok;\n}\n';
+        const dSrc = 'function go() -> int32 {\n    let $ok = 1;\n    return $ok;\n}\n';
         const [dl, dc] = posOf(dSrc, 'return $ok;');
         const dp = await rn.prepareRename(dUri, dl, dc + 7, dSrc);
         assert.ok(dp, 'the $name leaf prepares');
@@ -1738,7 +1744,7 @@ async function main() {
     {
         const b = await rut.analyze(
             'file:///ws/e2e-postfix.rut',
-            'function f(p: i32?) -> nil {\n}\n',
+            'function f(p: int32?) -> nil {\n}\n',
         );
         if (!(b.diags.length > 0 && b.diags.every((d) => !d.message.includes('removed')))) {
             bad.push(
@@ -1747,10 +1753,10 @@ async function main() {
         }
         const g = await rut.analyze(
             'file:///ws/e2e-prefix.rut',
-            'function g(p: ?i32) -> nil {\n}\n',
+            'function g(p: ?int32) -> nil {\n}\n',
         );
         if (g.diags.length !== 0) {
-            bad.push(`?i32 must analyze clean (M1), got: ${JSON.stringify(g.diags)}`);
+            bad.push(`?int32 must analyze clean (M1), got: ${JSON.stringify(g.diags)}`);
         }
         smokes++;
     }
@@ -1868,7 +1874,7 @@ async function main() {
                 ['/ws/gadgets/rut.jsonc', '{\n  "name": "gadgets"\n}\n'],
                 [
                     '/ws/gadgets/src/index.rut',
-                    'export struct Widget {\n    id: i32;\n}\nexport function tag() -> i32 {\n    return 1;\n}\n',
+                    'export struct Widget {\n    id: int32;\n}\nexport function tag() -> int32 {\n    return 1;\n}\n',
                 ],
             ]);
             const genc = new TextEncoder();
@@ -2035,7 +2041,7 @@ async function main() {
                 // the walk collapses the path row's `..` — the origin
                 // spells the dep file's true path
                 uri: `file://${WS}/ink/src/index.rut`,
-                range: identAt(inkSrc, /^\s*public function info\(self, msg: str\)/, 'info'),
+                range: identAt(inkSrc, /^\s*public function info\(self, msg: string\)/, 'info'),
                 len: 4,
             };
             const locs = await nest.definition(`file://${DOC}`, hl, hc);
@@ -2057,9 +2063,9 @@ async function main() {
                 // in the child file ----
                 const toolsDir = path.join(wsRoot, 'tools2');
                 const rootSrc =
-                    'export * as layout from "./layout";\nexport function tag() -> i32 { return 1; }\n';
+                    'export * as layout from "./layout";\nexport function tag() -> int32 { return 1; }\n';
                 const childSrc =
-                    'export * as grid from "./grid";\nexport struct Column {\n    w: i32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n';
+                    'export * as grid from "./grid";\nexport struct Column {\n    w: int32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n';
                 fs.mkdirSync(path.join(toolsDir, 'src', 'layout'), { recursive: true });
                 fs.writeFileSync(path.join(toolsDir, 'src', 'index.rut'), rootSrc);
                 fs.writeFileSync(path.join(toolsDir, 'src', 'layout', 'index.rut'), childSrc);
@@ -2117,7 +2123,7 @@ async function main() {
                 // the mod-edge click opens the mounted child at its file top,
                 // and a file-form child clicks to its REAL file (never a
                 // re-derived grid/index.rut) ----
-                const gridSrc = 'export function dig() -> i32 { return 1; }\n';
+                const gridSrc = 'export function dig() -> int32 { return 1; }\n';
                 fs.writeFileSync(path.join(toolsDir, 'src', 'layout', 'grid.rut'), gridSrc);
                 await rut.indexFile(
                     `file://${path.join(toolsDir, 'src', 'layout', 'grid.rut')}`,
@@ -2177,10 +2183,10 @@ async function main() {
         // mounted file. A fresh package name: the lane's earlier flat
         // `gadgets` index stays the shape it was indexed as. ----
         const mRoot =
-            'export * as layout from "./layout";\nexport function tag() -> i32 { return 1; }\n';
+            'export * as layout from "./layout";\nexport function tag() -> int32 { return 1; }\n';
         await dep.indexFile('file:///ws/tools/src/index.rut', mRoot, 'tools', 'index.rut');
         const mChild =
-            'export struct Column {\n    w: i32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n';
+            'export struct Column {\n    w: int32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n';
         await dep.indexFile(
             'file:///ws/tools/src/layout/index.rut',
             mChild,
@@ -2189,7 +2195,7 @@ async function main() {
         );
 
         const modDoc =
-            'import * as tools from "tools";\nfunction main() -> nil {\n    let c = tools::layout::Column { w: 1 };\n}\n';
+            'import * as tools from "tools";\nfunction main() -> nil {\n    tools::layout::\n}\n';
         const modUri = 'file:///ws/e2e-mods.rut';
         await dep.analyze(modUri, modDoc);
         // the walked tier: the qualified position behind the namespace
@@ -2269,14 +2275,14 @@ async function main() {
         // ---- plan3 phase 4 (B1+B2): SEMANTIC DIAGNOSTICS — the check lane.
         // A doc whose package is STAMPED (indexFile named it) compiles
         // with its dep closure: the checker's type errors surface with the
-        // right file and range — the bool→str assignment mismatch AND the
+        // right file and range — the boolean→string assignment mismatch AND the
         // missing record field (the diagnosis pair). The dep rides the chain
         // (stamped via indexFile); an UNSTAMPED doc with the same text
         // stays parse-only clean — today's behavior, the corpus lock above
         // depends on it. ----
         {
             const chkDepSrc =
-                'export struct Task {\n    public id: u32;\n    public title: str;\n    public completed: bool;\n}\n';
+                'export struct Task {\n    public id: uint32;\n    public title: string;\n    public completed: boolean;\n}\n';
             await dep.indexFile(
                 'file:///ws/chk/dep/src/index.rut',
                 chkDepSrc,
@@ -2286,7 +2292,7 @@ async function main() {
             const chkAppSrc = [
                 'import { Task } from "chkdep";',
                 'function main() -> nil {',
-                '    let checked: str = " ";',
+                '    let checked: string = " ";',
                 '    checked = true;',
                 '    let t = Task { title: "x", completed: false };',
                 '}',
@@ -2344,9 +2350,9 @@ async function main() {
         const files = new Map(
             Object.entries({
                 'deps/kit@abc1230123456789/index.rut':
-                    'export function kit_tag() -> i32 {\n    return 1;\n}\n',
+                    'export function kit_tag() -> int32 {\n    return 1;\n}\n',
                 'deps/kit@abc1230123456789/src/util.rut':
-                    'export function deep() -> i32 {\n    return 2;\n}\n',
+                    'export function deep() -> int32 {\n    return 2;\n}\n',
             }),
         );
         const dirEntries = new Map([
@@ -2446,14 +2452,14 @@ async function main() {
                     deps: { kitcore: { path: 'deps/kitcore@feed0123456789abc' } },
                 }),
                 [`${KIT_DIR}/unpack/src/index.rut`]:
-                    'export * as extra from "./extra";\nexport struct KitBox {\n    n: i32;\n}\n',
+                    'export * as extra from "./extra";\nexport struct KitBox {\n    n: int32;\n}\n',
                 [`${KIT_DIR}/unpack/src/extra/index.rut`]:
-                    'export function kit_extra() -> i32 {\n    return 7;\n}\n',
+                    'export function kit_extra() -> int32 {\n    return 7;\n}\n',
                 [`${KIT_DIR}/unpack/deps/kitcore@feed0123456789abc/rut.jsonc`]: JSON.stringify({
                     name: 'kitcore',
                 }),
                 [`${KIT_DIR}/unpack/deps/kitcore@feed0123456789abc/src/index.rut`]:
-                    'export function core_tag() -> i32 {\n    return 9;\n}\n',
+                    'export function core_tag() -> int32 {\n    return 9;\n}\n',
             }),
         );
         const reads = [];
@@ -2580,7 +2586,7 @@ async function main() {
 
         // analyze: the crate's own envelope, exactly
         const src =
-            'struct Widget {\n    id: i32;\n}\nfunction go(w: Widget) -> i32 {\n    return w.id;\n}\n';
+            'struct Widget {\n    id: int32;\n}\nfunction go(w: Widget) -> int32 {\n    return w.id;\n}\n';
         const uri = 'file:///ws/wire-shape.rut';
         const analysis = await core.analyze(uri, src);
         eqKeys(analysis, ['diags', 'symbols', 'tokens'], 'analysis');
@@ -2645,7 +2651,7 @@ async function main() {
             `indexFile carries (uri, src, pkg, file): arity ${core.indexFile.length}`,
         );
         const libUri = 'file:///ws/never-wirepkg/lib.rut';
-        const libSrc = 'export function probe() -> i32 { return 1; }\n';
+        const libSrc = 'export function probe() -> int32 { return 1; }\n';
         await core.indexFile(libUri, libSrc, 'wirepkg', 'lib.rut');
         const userUri = 'file:///ws/wire-pkg-user.rut';
         const userSrc =
@@ -2684,7 +2690,7 @@ async function main() {
             );
         }
         const call =
-            'function add(a: i32, b: i32) -> i32 {\n    return a + b;\n}\nfunction go() -> i32 {\n    return add(1, 2);\n}\n';
+            'function add(a: int32, b: int32) -> int32 {\n    return a + b;\n}\nfunction go() -> int32 {\n    return add(1, 2);\n}\n';
         const curi = 'file:///ws/wire-sig.rut';
         await core.analyze(curi, call);
         const sh = await core.signatureHelp(curi, 4, 16, call);
@@ -2813,7 +2819,7 @@ async function main() {
                     files: {
                         'rut.jsonc': JSON.stringify({ name: 'primed' }),
                         'src/index.rut':
-                            'export function primed_tag() -> i32 {\n    return 3;\n}\n',
+                            'export function primed_tag() -> int32 {\n    return 3;\n}\n',
                     },
                 },
             ]);

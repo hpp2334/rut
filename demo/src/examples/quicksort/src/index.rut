@@ -1,15 +1,15 @@
-// Quicksort — in-place [i32] mutation (arrays are handles: the
+// Quicksort — in-place [int32] mutation (arrays are handles: the
 // mutation is shared with the caller), recursion, explicit conversions.
 
 import { Logger } from "ink";
 
-function swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [int32], a: int32, b: int32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-function partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+function partition(xs: [int32], lo: int32, hi: int32) -> int32 {
     let pivot = xs[hi];
     let i = lo - 1;
     for (let j = lo; j < hi; j += 1) {
@@ -22,7 +22,7 @@ function partition(xs: [i32], lo: i32, hi: i32) -> i32 {
     return i + 1;
 }
 
-function quicksort(xs: [i32], lo: i32, hi: i32) {
+function quicksort(xs: [int32], lo: int32, hi: int32) {
     if (lo >= hi) { return; }
     let p = partition(xs, lo, hi);
     quicksort(xs, lo, p - 1);
@@ -32,10 +32,10 @@ function quicksort(xs: [i32], lo: i32, hi: i32) {
 offer function main() {
     let log = Logger::new("sort");
     let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // heap array
-    quicksort(xs, 0, xs.len() - 1);
+    quicksort(xs, 0, xs.length() - 1);
 
     let out = "";
-    for (let i = 0; i < xs.len(); i += 1) {
+    for (let i = 0; i < xs.length(); i += 1) {
         let v = xs[i]; out = f"{out}{v} ";      // rebinding; the f-string form builds in place
     }
     log.info(f"sorted: {out}");

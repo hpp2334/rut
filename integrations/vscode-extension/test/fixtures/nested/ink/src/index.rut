@@ -4,7 +4,7 @@
 export struct Logger {
     internal: opaque;
 
-    public function info(self, msg: str) -> nil {
+    public function info(self, msg: string) -> nil {
         return;
     }
 }

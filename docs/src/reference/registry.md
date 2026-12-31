@@ -128,7 +128,7 @@ lock.
   one url has one package name in a closure; `version` must be strict
   canonical `x.y.z`;
 - lock JSONC uses the one located grammar: duplicate object keys are
-  refused at the second key span (`path:line:col`) as well as duplicate
+  refused at the second key span (`path:line:column`) as well as duplicate
   URLs; a present lock that is unreadable, a directory, a dangling
   symlink, non-UTF-8, or malformed refuses loudly (absent means empty).
 

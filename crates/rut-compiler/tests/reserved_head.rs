@@ -34,14 +34,14 @@ fn the_reserved_head_names_the_marked_tree_whatever_else_is_loaded_under_the_nam
         staged(
             "builtin",
             1,
-            "export function p() -> i64 { return 1; }\n",
+            "export function p() -> int64 { return 1; }\n",
             true,
         ),
         staged("builtin", 2, "export function p( {\n", false),
         staged(
             "app",
             0,
-            "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
+            "import { p } from \"builtin\";\n\noffer function main() -> int64 { return p(); }\n",
             false,
         ),
     ];
@@ -63,16 +63,16 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
         staged(
             "app",
             0,
-            "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
+            "import { p } from \"builtin\";\n\noffer function main() -> int64 { return p(); }\n",
             false,
         ),
     ];
     let out = common::compile(&pkgs, &app);
     assert!(out.emit_wasm().is_err());
     assert!(
-        out.diags().iter().any(|d| d.msg == NOT_THE_ENGINE),
+        out.diags().iter().any(|d| d.message == NOT_THE_ENGINE),
         "the reserved head refuses the unmarked tree: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 
     // (b) a use-free app never rides it: no virtual dep is pushed, the
@@ -82,7 +82,7 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
         staged(
             "app",
             0,
-            "offer function main() -> i64 { return 1; }\n",
+            "offer function main() -> int64 { return 1; }\n",
             false,
         ),
     ];
@@ -97,14 +97,14 @@ fn no_engine_tree_loaded_names_the_prelude_not_a_deps_row() {
     let pkgs = vec![staged(
         "app",
         0,
-        "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
+        "import { p } from \"builtin\";\n\noffer function main() -> int64 { return p(); }\n",
         false,
     )];
     let out = common::compile(&pkgs, &app);
     assert!(out.emit_wasm().is_err());
     assert!(
-        out.diags().iter().any(|d| d.msg == NO_ENGINE_TREE),
+        out.diags().iter().any(|d| d.message == NO_ENGINE_TREE),
         "the head names the miss, not a deps row: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 }

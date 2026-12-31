@@ -174,7 +174,7 @@ Generic calls get their instantiation inferred or take it explicitly
 
 Laws enforced here:
 
-- **The `==` law** — numeric/`bool` primitives compare by value, `str`
+- **The `==` law** — numeric/`boolean` primitives compare by value, `string`
   and `bytes` by content; every other type — records and tuples
   included — compares by cell identity; `?T == ?T` compares as `T | nil`
   and `p == nil` / `p != nil` compare against null, while a mixed
@@ -196,14 +196,14 @@ Laws enforced here:
   `Float` literal is its exact bit-level negation) — anything else is
   refused with ``module `const` initializers must be load-time
   expressions — literals only in this build``. A constant crosses
-  packages iff its type is `f64` and its value is a float; every other
+  packages iff its type is `float64` and its value is a float; every other
   kind is package-local and refused at the import leaf, a
   `export { … } from` re-export edge, or the namespace walk with one
   diagnostic: `` `{name}` is a module const — it does not cross packages;
-  only an `f64` float module const crosses — bind it inside its own
+  only a `float64` float module const crosses — bind it inside its own
   package or expose it through a function ``.
 - **The crossing rule** — an `offer function`'s published signature may
-  only use types that cross the host boundary: primitives, `str`,
+  only use types that cross the host boundary: primitives, `string`,
   `bytes`, `opaque`, `[T]` where `T` crosses, `map<K, V>` with an
   admitted map key and crossing `V`, `?T` over a crossing type, and
   tuples of crossing types ([The host boundary](../core-concepts/host-boundary.md)).
@@ -228,7 +228,7 @@ A **specialization** is materialized where it is asked
 (`Compile::specialize`): substitute `params` with the concrete
 `type_args`, place every key in the owner's compile tables, retain the
 typed IR, and answer a `LocalBody`. Its name is `<decl><args>` (for
-example `first::<i64, str>`); a nested lambda or async block keeps its own
+example `first::<int64, string>`); a nested lambda or async block keeps its own
 node's `lambda@{idx}` / `async@{idx}` spelling. The `specializations` list
 memoizes `(decl, type_args)`; a same-key recursive call returns the
 reserved `LocalBody` while it is in progress, and a different-args
@@ -264,10 +264,10 @@ There are two source linkages and **one host-row model**:
   generics.len()`, binding classifies `Linkage::Host` before genericity in
   both named-import and namespace paths (so generic host rows live in
   `foreign_fns`/`tree.fns`, never `ForeignGenericFn`), and call-site type
-  arguments are emitted as leading `u32` operands. A generic host row
-  prepends one type-id `u32` leaf per type parameter to params and the
+  arguments are emitted as leading `uint32` operands. A generic host row
+  prepends one type-id `uint32` leaf per type parameter to params and the
   hash; cross-package generic sync and async calls compile, emit one
-  demand with `type_params` and leading `TY_U32` shapes, and boot-bind.
+  demand with `type_params` and leading `TY_UINT32` shapes, and boot-bind.
 - **`Linkage::Intrinsic`** covers builtin rows. `rut-abi::runtime`'s
   `IntrinsicTable` is the ONE canonical ABI catalog (owner, module, leaf,
   runtime export, `FnSig`, category `Builtin|Launcher|Reflect`; `panic`
@@ -348,7 +348,7 @@ The Linker reads compiled data only and mints every program id:
    duplicate `HostKey` checks, prove no unsettled reference remains,
    and answer `Linked` (retained typed IR bodies + host rows). An
    unresolved-body linker failure is a source-spanned diagnostic from the
-   reserving call site (`file:line:col`) naming the target
+   reserving call site (`file:line:column`) naming the target
    package/declaration, never an unspanned internal body tag.
 
 The wasm backend (`Compilation::emit_wasm`) then consumes `Linked`:

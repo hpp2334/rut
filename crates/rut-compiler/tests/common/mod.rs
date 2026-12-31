@@ -149,7 +149,7 @@ pub fn render_diags(compilation: &Compilation, packages: &[TestPkg]) -> String {
         .map(|d| {
             let diag = rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(d.start, d.end),
-                d.msg.clone(),
+                d.message.clone(),
             );
             if d.file.is_empty() {
                 diag

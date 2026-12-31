@@ -3,7 +3,7 @@
 //! every binding shares its cell, `==` is content equality, and
 //! `bytes::concat` is the ONE materializer left. The pin here is the
 //! diagnostic: the bare `b.clone()` spelling is an ordinary member
-//! miss naming bytes' surviving members (`len`/`slice`); the codec
+//! miss naming bytes' surviving members (`length`/`slice`); the codec
 //! conversions live beside it as the gated free fns
 //! (`codec_fns.rs` pins those).
 
@@ -22,22 +22,22 @@ fn diags_of(src: &str) -> Vec<String> {
     compile_program(src)
         .diags()
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect()
 }
 
 #[test]
 fn clone_is_gone_and_the_miss_names_the_members() {
     let ds = diags_of(
-        "offer function main() -> i32 {\n\
-             let a = bytes::from([1u8, 2, 3]);\n\
+        "offer function main() -> int32 {\n\
+             let a = bytes::from([1uint8, 2, 3]);\n\
              let b = a.clone();\n\
-             return b.len();\n\
+             return b.length();\n\
          }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("`bytes` has no method `clone`") && d.contains("`len`/`slice`")),
+            .any(|d| d.contains("`bytes` has no method `clone`") && d.contains("`length`/`slice`")),
         "the clone miss names bytes' surviving members: {ds:?}"
     );
     assert!(
@@ -53,11 +53,11 @@ fn concat_is_the_one_materializer_and_sharing_still_holds() {
     // (assignment never copies — two names, one buffer), and
     // materialization is `bytes::concat`'s job alone
     let ds = diags_of(
-        "offer function main() -> i32 {\n\
-             let a = bytes::from([1u8]);\n\
+        "offer function main() -> int32 {\n\
+             let a = bytes::from([1uint8]);\n\
              let b = a;\n\
              let j = bytes::concat(a, b);\n\
-             return j.len();\n\
+             return j.length();\n\
          }\n",
     );
     assert!(

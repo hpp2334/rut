@@ -122,7 +122,7 @@ fn root(io: &mut MemIo, path: &str, name: &str) {
     );
     io.put(
         &format!("{path}/src/index.rut"),
-        "export function tag() -> i32 { return 1; }\n",
+        "export function tag() -> int32 { return 1; }\n",
     );
 }
 

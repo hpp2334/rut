@@ -27,7 +27,7 @@ fn run_main(src: &str) -> Result<(), String> {
         .bundle(bundle)
         .build()
         .compile()
-        .map_err(|e| e.msg)?;
+        .map_err(|e| e.message)?;
     if !common::GraphOutput::from_compiled(compiled.clone())
         .diags
         .is_empty()
@@ -42,13 +42,13 @@ fn run_main(src: &str) -> Result<(), String> {
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     let mut vm = Vm::new_from_compiled(compiled)
-        .map_err(|e| e.msg)?
+        .map_err(|e| e.message)?
         .limits(limits)
         .build()
-        .map_err(|e| e.msg)?;
-    vm.call::<_, ()>("main", ()).map_err(|t| t.msg)?;
+        .map_err(|e| e.message)?;
+    vm.call::<_, ()>("main", ()).map_err(|t| t.message)?;
     for _ in 0..200 {
-        vm.run_ready().map_err(|t| t.msg)?;
+        vm.run_ready().map_err(|t| t.message)?;
         match vm.next_deadline() {
             Some(d) => vm.set_now(d),
             None if vm.pending_tasks() == 0 => return Ok(()),
@@ -65,14 +65,14 @@ fn a_partial_completer_mints_and_resolves() {
     let src = r#"
 import { Future, launch_future, completer, Completer } from "builtin";
 
-async function waiter(f: Future<?str>) -> i32 {
+async function waiter(f: Future<?string>) -> int32 {
     let v = await f;
     if (v == nil) { return 0; }
     return 1;
 }
 
 offer function main() -> nil {
-    let (f, done) = completer::<?str>();
+    let (f, done) = completer::<?string>();
     launch_future(waiter(f));
     let ok = done.resolve(nil);
 }
@@ -86,14 +86,14 @@ fn a_str_completer_still_mints_and_resolves() {
     let src = r#"
 import { Future, launch_future, completer, Completer } from "builtin";
 
-async function waiter(f: Future<str>) -> i32 {
+async function waiter(f: Future<string>) -> int32 {
     let v = await f;
     if (v == "settled") { return 0; }
     return 1;
 }
 
 offer function main() -> nil {
-    let (f, done) = completer::<str>();
+    let (f, done) = completer::<string>();
     launch_future(waiter(f));
     let ok = done.resolve("settled");
 }

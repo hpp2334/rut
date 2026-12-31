@@ -7,7 +7,7 @@
 //! bank, and reads results back as one JSON array string (`serialize`);
 //! `Vec<i32>` itself never crosses.
 
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle};
 use std::path::Path;
 
 /// The embedder's ENTIRE load half — the packer's one door: pack the
@@ -54,24 +54,24 @@ fn main() {
         .build()
         .unwrap();
 
-    let state: RutStrHandle = engine.call_offer("fill", (16u32, 42u32)).unwrap();
+    let state: RutStringHandle = engine.call_offer("fill", (16u32, 42u32)).unwrap();
     println!(
         "fill(16, seed=42): {}",
         engine
-            .call_offer::<_, RutStrHandle>("serialize", (state.clone(),))
+            .call_offer::<_, RutStringHandle>("serialize", (state.clone(),))
             .unwrap()
     );
     for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
-        let (sorted, err): (RutStrHandle, RutStrHandle) = engine
-            .call_offer("sort", (state.clone(), RutStrHandle::from(algo)))
+        let (sorted, err): (RutStringHandle, RutStringHandle) = engine
+            .call_offer("sort", (state.clone(), RutStringHandle::from(algo)))
             .unwrap();
         assert!(err.is_empty());
         let ok: bool = engine.call_offer("is_sorted", (sorted.clone(),)).unwrap();
-        let rendered: RutStrHandle = engine.call_offer("serialize", (sorted,)).unwrap();
+        let rendered: RutStringHandle = engine.call_offer("serialize", (sorted,)).unwrap();
         println!("  {algo:<9} {ok}  {rendered}");
     }
-    let (_, err): (RutStrHandle, RutStrHandle) = engine
-        .call_offer("sort", (state, RutStrHandle::from("bogus")))
+    let (_, err): (RutStringHandle, RutStringHandle) = engine
+        .call_offer("sort", (state, RutStringHandle::from("bogus")))
         .unwrap();
     println!("sort(bogus) = {:?}", err.as_str());
     println!("fuel used: {} of 500000000", engine.fuel_used());

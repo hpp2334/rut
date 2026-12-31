@@ -26,7 +26,7 @@ fn fail_fast_is_err_first_diag_no_tree() {
         Err(d) => d,
         Ok(_) => panic!("fail-fast must stop at the first diag"),
     };
-    assert!(!err.msg.is_empty());
+    assert!(!err.message.is_empty());
 
     // an unclosed brace is a diagnostic too: fail-fast refuses the source
     let err = match parse(
@@ -36,8 +36,8 @@ fn fail_fast_is_err_first_diag_no_tree() {
         Err(d) => d,
         Ok(_) => panic!("fail-fast must refuse an unclosed block"),
     };
-    assert!(err.msg.contains('}'), "{err:?}");
-    assert!(err.msg.contains("end of file"), "{err:?}");
+    assert!(err.message.contains('}'), "{err:?}");
+    assert!(err.message.contains("end of file"), "{err:?}");
 }
 
 // ---- the FENCED fixture: identity damage + the lex tier ----
@@ -53,7 +53,7 @@ fn fenced_fixture_three_homes() {
         "    let z = 1;\n",
         "}\n",
         "\n",
-        "function ( -> i64 {\n", // E2: nameless fn — identity damage
+        "function ( -> int64 {\n", // E2: nameless fn — identity damage
         "    return 0;\n",
         "}\n",
         "\n",
@@ -64,7 +64,7 @@ fn fenced_fixture_three_homes() {
 
     assert!(!ast.is_clean());
     // the flat view carries every row, lex first
-    let msgs: Vec<&str> = ast.errors().iter().map(|d| d.msg.as_str()).collect();
+    let msgs: Vec<&str> = ast.errors().iter().map(|d| d.message.as_str()).collect();
     assert!(
         msgs.iter()
             .any(|m| m.contains("unterminated block comment")),
@@ -142,14 +142,14 @@ fn fenced_fixture_three_homes() {
 #[test]
 fn recovered_fixture_member_slots() {
     let src = concat!(
-        "function f(x: , y: i64) -> i64 {\n", // broken PARAM beside a good one
+        "function f(x: , y: int64) -> int64 {\n", // broken PARAM beside a good one
         "    return y;\n",
         "}\n",
         "\n",
         "struct Pt {\n",
-        "    x: i64;\n",
-        "    :: f64;\n", // broken FIELD beside good ones
-        "    y: i64;\n",
+        "    x: int64;\n",
+        "    :: float64;\n", // broken FIELD beside good ones
+        "    y: int64;\n",
         "}\n",
     );
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
@@ -223,7 +223,7 @@ fn over_cap_source_is_fail_fast_err_and_a_shallow_fenced_tree() {
         Err(d) => d,
         Ok(_) => panic!("fail-fast must refuse over-deep source"),
     };
-    assert_eq!(err.msg, "nesting too deep", "{err:?}");
+    assert_eq!(err.message, "nesting too deep", "{err:?}");
 
     // ... while recovery still returns a shallow fenced tree, one row,
     // no ancestor `expected an expression` cascade.
@@ -232,14 +232,17 @@ fn over_cap_source_is_fail_fast_err_and_a_shallow_fenced_tree() {
     assert!(!ast.is_clean());
     let diags = ast.errors();
     assert_eq!(
-        diags.iter().filter(|d| d.msg == "nesting too deep").count(),
+        diags
+            .iter()
+            .filter(|d| d.message == "nesting too deep")
+            .count(),
         1,
         "one depth row: {diags:?}"
     );
     assert!(
         !diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "no cascade: {diags:?}"
     );
     let items = ast.root().items(ast);
@@ -263,7 +266,7 @@ fn over_cap_source_is_fail_fast_err_and_a_shallow_fenced_tree() {
 
 #[test]
 fn docs_ride_the_tree_and_views_borrow() {
-    let src = "// adds one\nfunction inc(x: i64) -> i64 { x + 1 }\n";
+    let src = "// adds one\nfunction inc(x: int64) -> int64 { x + 1 }\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let text = doc.text(doc.span());

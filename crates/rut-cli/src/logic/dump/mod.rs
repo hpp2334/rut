@@ -154,7 +154,7 @@ fn execute_single(input: &str, src: &str) -> Result<Report, DumpError> {
             .iter()
             .map(|d| Diag {
                 span: d.span,
-                msg: d.msg.clone(),
+                message: d.message.clone(),
                 file: None,
             })
             .collect();
@@ -174,7 +174,7 @@ fn execute_single(input: &str, src: &str) -> Result<Report, DumpError> {
     {
         Ok(c) => c,
         Err(e) => {
-            let diag = [Diag::new(Span::new(0, 0), e.msg)];
+            let diag = [Diag::new(Span::new(0, 0), e.message)];
             let mut sources = BTreeMap::new();
             sources.insert(input.to_string(), src);
             return Err(DumpError::Shape(render_diags_grouped(
@@ -190,7 +190,7 @@ fn execute_single(input: &str, src: &str) -> Result<Report, DumpError> {
             .iter()
             .map(|d| Diag {
                 span: Span::new(d.start, d.end),
-                msg: d.msg.clone(),
+                message: d.message.clone(),
                 file: None,
             })
             .collect();
@@ -225,7 +225,7 @@ fn execute_package(
             .iter()
             .map(|d| Diag {
                 span: d.span,
-                msg: d.msg.clone(),
+                message: d.message.clone(),
                 file: None,
             })
             .collect();
@@ -338,7 +338,7 @@ fn execute_package(
     {
         Ok(c) => c,
         Err(e) => {
-            let diag = [Diag::new(Span::new(0, 0), e.msg)];
+            let diag = [Diag::new(Span::new(0, 0), e.message)];
             let mut single = BTreeMap::new();
             single.insert(input.to_string(), src);
             return Err(DumpError::Shape(render_diags_grouped(
@@ -354,7 +354,7 @@ fn execute_package(
             .iter()
             .map(|d| Diag {
                 span: Span::new(d.start, d.end),
-                msg: d.msg.clone(),
+                message: d.message.clone(),
                 file: if d.file.is_empty() {
                     None
                 } else {

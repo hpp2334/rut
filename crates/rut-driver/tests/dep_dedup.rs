@@ -28,7 +28,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -76,7 +76,7 @@ fn write_util(root: &Path, dirname: &str, version: i64, tag: &str) {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
         dir.join("src/index.rut"),
-        format!("export function tag() -> i64 {{ return {version}; }}\n"),
+        format!("export function tag() -> int64 {{ return {version}; }}\n"),
     )
     .unwrap();
 }
@@ -145,14 +145,14 @@ fn same_name_two_identities_one_program() {
         "a",
         url1,
         &u1,
-        "export function from_a() -> i64 { return tag(); }",
+        "export function from_a() -> int64 { return tag(); }",
     );
     write_consumer(
         &root,
         "b",
         url2,
         &u2,
-        "export function from_b() -> i64 { return tag(); }",
+        "export function from_b() -> int64 { return tag(); }",
     );
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
@@ -173,7 +173,7 @@ fn same_name_two_identities_one_program() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { from_a } from \"a\";\nimport { from_b } from \"b\";\noffer function main() -> i64 { return from_a() * 10 + from_b(); }\n",
+        "import { from_a } from \"a\";\nimport { from_b } from \"b\";\noffer function main() -> int64 { return from_a() * 10 + from_b(); }\n",
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
@@ -212,7 +212,7 @@ fn same_name_two_identities_one_program() {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; ")
     );
@@ -260,14 +260,14 @@ fn same_identity_via_two_routes_mounts_once() {
         "a",
         url1,
         &u1,
-        "export function from_a() -> i64 { return tag(); }",
+        "export function from_a() -> int64 { return tag(); }",
     );
     write_consumer(
         &root,
         "c",
         url2,
         &u1b,
-        "export function from_c() -> i64 { return tag(); }",
+        "export function from_c() -> int64 { return tag(); }",
     );
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
@@ -288,7 +288,7 @@ fn same_identity_via_two_routes_mounts_once() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { from_a } from \"a\";\nimport { from_c } from \"c\";\noffer function main() -> i64 { return from_a() + from_c(); }\n",
+        "import { from_a } from \"a\";\nimport { from_c } from \"c\";\noffer function main() -> int64 { return from_a() + from_c(); }\n",
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
@@ -327,7 +327,7 @@ fn same_identity_via_two_routes_mounts_once() {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; ")
     );
@@ -370,7 +370,7 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -470,7 +470,7 @@ fn t10_the_collision_was_real() {
             && out
                 .diags
                 .iter()
-                .any(|d| d.msg.contains("duplicate name `Box`")),
+                .any(|d| d.message.contains("duplicate name `Box`")),
         "the same inline text spliced twice must be a compile error: {:?}",
         out.diags
     );
@@ -501,14 +501,14 @@ export struct Cell<T> {
 import { Cell } from \"cell\";
 
 export struct Wrap {
-    c: Cell<i64>;
+    c: Cell<int64>;
 
-    public function make(v: i64) -> Self {
-        let inner = Cell::<i64>::make(v);
+    public function make(v: int64) -> Self {
+        let inner = Cell::<int64>::make(v);
         return Self { c: inner };
     }
 
-    public function get(self) -> i64 {
+    public function get(self) -> int64 {
         return self.c.get();
     }
 }
@@ -516,7 +516,7 @@ export struct Wrap {
     let app_src = "\
 import { Wrap } from \"wrap\";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let w = Wrap::make(5);
     return w.get();
 }
@@ -576,14 +576,14 @@ export struct Cell<T> {
 import { Cell } from \"cell\";
 
 export struct Wrap {
-    c: Cell<i64>;
+    c: Cell<int64>;
 
-    public function make(v: i64) -> Self {
-        let inner = Cell::<i64>::make(v);
+    public function make(v: int64) -> Self {
+        let inner = Cell::<int64>::make(v);
         return Self { c: inner };
     }
 
-    public function get(self) -> i64 {
+    public function get(self) -> int64 {
         return self.c.get();
     }
 }
@@ -605,14 +605,14 @@ export struct Boxx<T> {
 import { Boxx } from \"boxx\";
 
 export struct Held {
-    b: Boxx<i64>;
+    b: Boxx<int64>;
 
-    public function make(v: i64) -> Self {
-        let inner = Boxx::<i64>::make(v);
+    public function make(v: int64) -> Self {
+        let inner = Boxx::<int64>::make(v);
         return Self { b: inner };
     }
 
-    public function get(self) -> i64 {
+    public function get(self) -> int64 {
         return self.b.get();
     }
 }
@@ -621,7 +621,7 @@ export struct Held {
 import { Wrap } from \"wrap\";
 import { Held } from \"held\";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let w = Wrap::make(5);
     let h = Held::make(7);
     return w.get() + h.get();
@@ -663,7 +663,7 @@ offer function main() -> i64 {
         "{}",
         g.diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );

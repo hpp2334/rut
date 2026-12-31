@@ -9,7 +9,7 @@ use crate::pkg::Compile;
 
 impl PkgScope<'_> {
     /// The crossing rule: what an `offer function` signature may
-    /// carry. Primitives, `str`, `nil`, `bytes` (the binary buffer),
+    /// carry. Primitives, `string`, `boolean`, `nil`, `bytes` (the binary buffer),
     /// `?T` over crossable, anonymous tuples of crossable types — and
     /// `Opaque`, the host-held box: the ONE cell shape an embedder may
     /// keep and pass back. Every other cell (`TodoList`, `Vec<Todo>`,
@@ -20,7 +20,7 @@ impl PkgScope<'_> {
 }
 
 /// The type an unannotated module const's literal gives: suffix honored,
-/// no suffix `i32` for integers and `f64` for floats.
+/// no suffix `int32` for integers and `float64` for floats.
 fn const_lit_default_ty(ast: &rut_ast::Ast, e: ExprRef) -> TypeId {
     match e {
         ExprRef::Lit(h) => match &h.get(ast).lit {
@@ -410,7 +410,7 @@ impl Compile<'_> {
                     self.build.err(
                         self.scope.at_any(m, p.any()),
                         format!(
-                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and anonymous tuples of crossable types cross the host boundary",
+                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `string`, `boolean`, `nil`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and anonymous tuples of crossable types cross the host boundary",
                             self.scope.spelling(m, pd.get(self.scope.ast(m)).name),
                             self.ty_name(ty).text
                         ),
@@ -426,7 +426,7 @@ impl Compile<'_> {
                     self.build.err(
                         self.scope.at_any(m, r.any()),
                         format!(
-                            "`offer function {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and anonymous tuples of crossable types cross the host boundary",
+                            "`offer function {fname}` returns `{}` — only primitives, `string`, `boolean`, `nil`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and anonymous tuples of crossable types cross the host boundary",
                             self.ty_name(ty).text
                         ),
                     );

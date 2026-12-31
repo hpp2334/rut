@@ -22,7 +22,7 @@ fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -31,7 +31,7 @@ fn compiled(spec: &str, src: &str) -> common::GraphOutput {
 /// one diagnostic, its message
 fn one_diag(src: &str) -> String {
     let d = compiled("app", src);
-    let msgs: Vec<String> = d.diags.iter().map(|d| d.msg.clone()).collect();
+    let msgs: Vec<String> = d.diags.iter().map(|d| d.message.clone()).collect();
     assert_eq!(
         msgs.len(),
         1,
@@ -68,11 +68,11 @@ fn implicit_return_fn_body_tail() {
     // 1 — the ground shape: no `return` spelled, the tail answers
     let v = run_main(
         r#"
-function five() -> i32 {
+function five() -> int32 {
     5
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     five()
 }
 "#,
@@ -87,11 +87,11 @@ fn recursion_through_tail_position_if() {
     // phase 2's separate route
     let v = run_main(
         r#"
-function fact(n: i32) -> i32 {
+function fact(n: int32) -> int32 {
     if (n <= 1) { 1 } else { n * fact(n - 1) }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     fact(6)
 }
 "#,
@@ -106,18 +106,18 @@ fn tail_reads_block_local_bindings() {
     // tail and a bare-path tail)
     let v = run_main(
         r#"
-function sum() -> i32 {
+function sum() -> int32 {
     let a = 20;
     let b = 22;
     a + b
 }
 
-function bare() -> i32 {
+function bare() -> int32 {
     let x = 7;
     x
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     sum() + bare()
 }
 "#,
@@ -130,14 +130,14 @@ fn ref_typed_tail_moves_out_of_scope() {
     // 4 — a ref-repr tail binds out of the dying scope (MovRef repr)
     run_main(
         r#"
-struct Box2 { inner: i32; public function new(v: i32) -> Self { return Self { inner: v }; } public function get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: int32; public function new(v: int32) -> Self { return Self { inner: v }; } public function get(self) -> int32 { return self.inner; } }
 
 function make() -> Box2 {
     let b = Box2::new(40);
     b
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     make().get() + 2
 }
 "#,
@@ -150,14 +150,14 @@ fn tail_and_return_mix() {
     // the definite-return OR-composition across while/for contexts
     let v = run_main(
         r#"
-function find(v: [i32], want: i32) -> i32 {
+function find(v: [int32], want: int32) -> int32 {
     for (let x of v) {
         if (x == want) { return x; }
     }
     0 - 1
 }
 
-function mixed(c: bool) -> i32 {
+function mixed(c: boolean) -> int32 {
     if (c) {
         while (true) {
             if (c) { return 1; }
@@ -167,7 +167,7 @@ function mixed(c: bool) -> i32 {
     2
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     find([4, 5, 6], 5) + mixed(false)
 }
 "#,
@@ -182,11 +182,11 @@ fn statement_if_with_returning_arms_needs_no_tail() {
     // not fire a nil mismatch
     let v = run_main(
         r#"
-function pick(c: bool) -> i32 {
+function pick(c: boolean) -> int32 {
     if (c) { return 1; } else { return 2; }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     pick(true) + pick(false) * 10
 }
 "#,
@@ -200,12 +200,12 @@ fn statement_if_tail_with_one_diverging_arm() {
     // value IS the merge's value (the `!` coercion)
     let v = run_main(
         r#"
-function f(c: bool) -> i32 {
+function f(c: boolean) -> int32 {
     if (c) { return 10; }
     else { 20 }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(true) + f(false)
 }
 "#,
@@ -218,13 +218,13 @@ fn else_if_chain_as_tail() {
     // 8 — the chain's nested if is the value
     let v = run_main(
         r#"
-function grade(n: i32) -> i32 {
+function grade(n: int32) -> int32 {
     if (n > 90) { 4 }
     else if (n > 80) { 3 }
     else { 2 }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     grade(95) * 100 + grade(85) * 10 + grade(50)
 }
 "#,
@@ -237,8 +237,8 @@ fn lambda_block_tail_answers() {
     // 9 — the lambda BLOCK form's tail is the lambda's answer
     let v = run_main(
         r#"
-offer function main() -> i32 {
-    let g: function() -> i32 = function () -> i32 { 41 };
+offer function main() -> int32 {
+    let g: function() -> int32 = function () -> int32 { 41 };
     g() + 1
 }
 "#,
@@ -252,11 +252,11 @@ fn inlined_fn_body_tail_answers() {
     // into the inline result slot (the old path left the slot unwritten)
     let v = run_main(
         r#"
-function five() -> i32 {
+function five() -> int32 {
     5
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     five() + five()
 }
 "#,
@@ -271,11 +271,11 @@ fn capture_inside_tail_stays_linked() {
     // capture scan that stopped at the last `;`)
     let v = run_main(
         r#"
-struct Box2 { inner: i32; public function new(v: i32) -> Self { return Self { inner: v }; } public function get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: int32; public function new(v: int32) -> Self { return Self { inner: v }; } public function get(self) -> int32 { return self.inner; } }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let b = Box2::new(40);
-    let f = function () -> i32 { b.get() + 2 };
+    let f = function () -> int32 { b.get() + 2 };
     f()
 }
 "#,
@@ -290,11 +290,11 @@ fn captured_and_reassigned_binding_promotes_through_tail() {
     // frames share one cell — the closure reads the NEW value
     let v = run_main(
         r#"
-struct Box2 { inner: i32; public function new(v: i32) -> Self { return Self { inner: v }; } public function get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: int32; public function new(v: int32) -> Self { return Self { inner: v }; } public function get(self) -> int32 { return self.inner; } }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let b = Box2::new(1);
-    let f = function () -> i32 { b.get() };
+    let f = function () -> int32 { b.get() };
     b = Box2::new(2);
     f()
 }
@@ -309,7 +309,7 @@ fn when_block_arms_produce_values() {
     // unify under the same law
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let x = 1;
     let w = when (x) {
         0 -> { 10 },
@@ -333,7 +333,7 @@ fn when_arm_block_locals_die_before_the_value_lands() {
     // out of the dying scope (the register-lifetime law in arm blocks)
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let x = 0;
     let w = when (x) {
         0 -> { let t = 40; t },
@@ -352,9 +352,9 @@ fn when_nil_arm_blocks_stay_statement_blocks() {
     // (`-> { a(); b(); }`) compile as statements, values discarded
     let v = run_main(
         r#"
-struct Cell { total: i32 = 0; }
+struct Cell { total: int32 = 0; }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = Cell { };
     let total = 0;
     when (true) {
@@ -374,19 +374,19 @@ offer function main() -> i32 {
 fn reject_tail_type_mismatch() {
     let msg = one_diag(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     let x = 1;
     "s"
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
     );
     assert!(msg.contains("tail type mismatch"), "got: {msg}");
-    assert!(msg.contains("`i32` expected"), "got: {msg}");
-    assert!(msg.contains("`str` is the body's tail"), "got: {msg}");
+    assert!(msg.contains("`int32` expected"), "got: {msg}");
+    assert!(msg.contains("`string` is the body's tail"), "got: {msg}");
 }
 
 #[test]
@@ -410,17 +410,17 @@ offer function main() -> nil {
 fn reject_if_tail_arms_disagree() {
     let msg = one_diag(
         r#"
-function f(c: bool) -> i32 {
+function f(c: boolean) -> int32 {
     if (c) { 1 } else { "s" }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(true)
 }
 "#,
     );
     assert!(msg.contains("`if` arms must agree"), "got: {msg}");
-    assert!(msg.contains("`i32` vs `str`"), "got: {msg}");
+    assert!(msg.contains("`int32` vs `string`"), "got: {msg}");
 }
 
 #[test]
@@ -429,11 +429,11 @@ fn reject_if_tail_without_else_still_missing_return() {
     // value and the body can fall through
     let msg = one_diag(
         r#"
-function f(c: bool) -> i32 {
+function f(c: boolean) -> int32 {
     if (c) { 1 }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(true)
 }
 "#,
@@ -447,7 +447,7 @@ fn reject_lambda_block_tail_mismatch() {
     let msg = one_diag(
         r#"
 offer function main() -> nil {
-    let g: function() -> i32 = function () -> i32 { "s" };
+    let g: function() -> int32 = function () -> int32 { "s" };
     let n = g();
 }
 "#,
@@ -460,7 +460,7 @@ fn reject_bare_fall_through_still_diagnoses() {
     // the law the tails build on: statements only, no tail — unchanged
     let msg = one_diag(
         r#"
-function f() -> str {
+function f() -> string {
     let x = 1;
 }
 

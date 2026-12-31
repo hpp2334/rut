@@ -16,7 +16,7 @@ fn is_zero_fill(ast: &rut_ast::Ast, e: ExprRef) -> bool {
         ExprRef::Lit(lh) => match &lh.get(ast).lit {
             Lit::Nil => true,
             Lit::Int(0, _) => true,
-            // f64-bit form of 0.0/0f32 — all-zero bits
+            // float64-bit form of 0.0/0.0float32 — all-zero bits
             Lit::Float(0, _) => true,
             Lit::Bool(false) => true,
             _ => false,
@@ -41,13 +41,13 @@ fn int_range(p: PrimTy) -> (i128, i128) {
 }
 
 /// The smallest honest integer suffix for an unsuffixed value with no
-/// numeric target: `i64` when it fits, else `u64` for a non-negative
-/// value; a negative value below `i64::MIN` fits no suffix.
+/// numeric target: `int64` when it fits, else `uint64` for a non-negative
+/// value; a negative value below `int64::MIN` fits no suffix.
 fn honest_int_suffix(v: i128) -> Option<&'static str> {
     if (i64::MIN as i128..=i64::MAX as i128).contains(&v) {
-        Some("i64")
+        Some("int64")
     } else if v >= 0 && v <= u64::MAX as i128 {
-        Some("u64")
+        Some("uint64")
     } else {
         None
     }
@@ -109,7 +109,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // `[e1, .., en] : [T]`; T from expected or the
-        // first element; uncontextualized int elements default to i32
+        // first element; uncontextualized int elements default to int32
         let elem_hint = match expected.map(|e| self.compile.types.table().kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
             _ => None,
@@ -200,7 +200,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.compile.build.err(
                 sp,
                 format!(
-                    "the repeat count must be `i32`, found `{}`",
+                    "the repeat count must be `int32`, found `{}`",
                     self.ty_name(ct)
                 ),
             );
@@ -260,7 +260,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // The annotated target owns the literal's range
                             // and its suffix hint: a value that does not fit
                             // names that target; a value that fits but is
-                            // past the `i32` default hints the target's own
+                            // past the `int32` default hints the target's own
                             // spelling.
                             Some(p) if p.is_int() => {
                                 let (min, max) = int_range(p);
@@ -276,7 +276,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 }
                                 if outside_i32 {
                                     self.compile.build.err(sp, format!(
-                                        "integer literal {signed} exceeds the `i32` default — add an explicit suffix like `{}`",
+                                        "integer literal {signed} exceeds the `int32` default — add an explicit suffix like `{}`",
                                         p.name()
                                     ));
                                     return Err(());
@@ -288,13 +288,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             Some(p) if p.is_float() => {
                                 if outside_i32 {
                                     self.compile.build.err(sp, format!(
-                                        "integer literal {signed} exceeds the `i32` default — in a float position write `{signed}.0`"
+                                        "integer literal {signed} exceeds the `int32` default — in a float position write `{signed}.0`"
                                     ));
                                     return Err(());
                                 }
                                 hint_ty.expect("a float expected hint has a type")
                             }
-                            // No numeric target: default `i32`, and past it
+                            // No numeric target: default `int32`, and past it
                             // name the smallest suffix that actually holds the
                             // value.
                             _ => {
@@ -308,7 +308,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     self.compile.build.err(
                                         sp,
                                         format!(
-                                            "integer literal {signed} exceeds the `i32` default{hint}"
+                                            "integer literal {signed} exceeds the `int32` default{hint}"
                                         ),
                                     );
                                     return Err(());
@@ -340,12 +340,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Lit::Float(raw_bits, sfx) => {
                 let val = f64::from_bits(raw_bits);
                 let val = if negated { -val } else { val };
-                // The same law as the ints above, for the `f32` default: an
-                // unsuffixed literal whose magnitude only exists in f64
+                // The same law as the ints above, for the `float32` default: an
+                // unsuffixed literal whose magnitude only exists in float64
                 // must say so (precision is not the trigger — range is)
                 if sfx.is_none() && (!val.is_finite() || val.abs() > f32::MAX as f64) {
                     self.compile.build.err(sp, format!(
-                        "float literal {:e} exceeds the `f32` default — add an explicit `f64` suffix",
+                        "float literal {:e} exceeds the `float32` default — add an explicit `float64` suffix",
                         val
                     ));
                     return Err(());

@@ -18,7 +18,7 @@ fn assert_unexpected_at(src: &str, needle: &str, expected_span: (u32, u32)) {
     let d = diags
         .iter()
         .find(|d| {
-            d.msg.contains("unexpected character")
+            d.message.contains("unexpected character")
                 && d.span.lo == expected_span.0
                 && d.span.hi == expected_span.1
         })
@@ -31,9 +31,9 @@ fn assert_unexpected_at(src: &str, needle: &str, expected_span: (u32, u32)) {
         needle
     };
     assert!(
-        d.msg.contains(shown),
+        d.message.contains(shown),
         "{src:?}: message {:?} does not name {shown:?}",
-        d.msg
+        d.message
     );
     assert_eq!(
         &text[d.span.lo as usize..d.span.hi as usize],
@@ -41,9 +41,9 @@ fn assert_unexpected_at(src: &str, needle: &str, expected_span: (u32, u32)) {
         "the diag span covers the offending character's canonical bytes"
     );
     assert!(
-        d.msg.chars().all(|c| !c.is_control()),
+        d.message.chars().all(|c| !c.is_control()),
         "diagnostic message must be single-line and control-free: {:?}",
-        d.msg
+        d.message
     );
 }
 
@@ -113,7 +113,7 @@ fn a_mid_file_bom_is_content_and_double_bom_leaves_the_second_unexpected() {
     let (toks, diags) = lex(src);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(
-        diags[0].msg.contains("unexpected character"),
+        diags[0].message.contains("unexpected character"),
         "{:?}",
         diags[0]
     );
@@ -139,13 +139,17 @@ fn raw_control_characters_in_code_are_rejected_with_escaped_messages() {
     let (_, diags) = lex("let x = 1;\u{7}\n");
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("unexpected character"))
+        .find(|d| d.message.contains("unexpected character"))
         .unwrap_or_else(|| panic!("{diags:?}"));
-    assert!(d.msg.contains("\\u{7}"), "escaped control: {:?}", d.msg);
     assert!(
-        d.msg.chars().all(|c| !c.is_control()),
+        d.message.contains("\\u{7}"),
+        "escaped control: {:?}",
+        d.message
+    );
+    assert!(
+        d.message.chars().all(|c| !c.is_control()),
         "single-line message: {:?}",
-        d.msg
+        d.message
     );
 
     // raw controls inside literals and comments are content, not lex errors
@@ -161,13 +165,13 @@ fn only_documented_escapes_are_accepted() {
         let (_, diags) = lex(literal);
         let d = diags
             .iter()
-            .find(|d| d.msg.contains("unknown escape"))
+            .find(|d| d.message.contains("unknown escape"))
             .unwrap_or_else(|| panic!("{literal:?}: {diags:?}"));
-        assert!(d.msg.contains(bad), "{:?} names {bad}", d.msg);
+        assert!(d.message.contains(bad), "{:?} names {bad}", d.message);
         assert!(
-            d.msg.chars().all(|c| !c.is_control()),
+            d.message.chars().all(|c| !c.is_control()),
             "single-line message: {:?}",
-            d.msg
+            d.message
         );
         let bs = literal.find('\\').unwrap() as u32;
         assert_eq!(
@@ -208,12 +212,12 @@ fn unicode_escapes_require_one_to_six_hex_digits_and_a_scalar() {
         let (_, diags) = lex(&src);
         let d = diags
             .iter()
-            .find(|d| d.msg.contains("invalid \\u{...} escape"))
+            .find(|d| d.message.contains("invalid \\u{...} escape"))
             .unwrap_or_else(|| panic!("{bad}: {diags:?}"));
         assert!(
-            d.msg.contains(cause),
+            d.message.contains(cause),
             "{bad}: message {:?} names the cause {cause:?}",
-            d.msg
+            d.message
         );
         let bs = src.find('\\').unwrap() as u32;
         let end = src.find('}').unwrap() as u32 + 1;
@@ -229,7 +233,7 @@ fn unicode_escapes_require_one_to_six_hex_digits_and_a_scalar() {
     let (_, diags) = lex(src);
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("unterminated \\u{...} escape"))
+        .find(|d| d.message.contains("unterminated \\u{...} escape"))
         .unwrap_or_else(|| panic!("{diags:?}"));
     assert_eq!(d.span.lo, src.find('\\').unwrap() as u32);
 }
@@ -243,11 +247,11 @@ fn a_level0_backslash_newline_terminates_the_literal_at_the_opener() {
     let (toks, diags) = lex(src);
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("unterminated string literal"))
+        .find(|d| d.message.contains("unterminated string literal"))
         .unwrap_or_else(|| panic!("{diags:?}"));
     assert_eq!(d.span.lo, 0, "anchored at the string opener");
     assert!(
-        !diags.iter().any(|d| d.msg.contains("unknown escape")),
+        !diags.iter().any(|d| d.message.contains("unknown escape")),
         "the backslash-newline is not an unknown escape at level 0: {diags:?}"
     );
     assert!(
@@ -271,8 +275,8 @@ fn a_single_quoted_character_is_one_hint_diagnostic() {
         "one row, never two bare quote rows: {diags:?}"
     );
     assert_eq!(
-        diags[0].msg,
-        "character literals do not exist — write a double-quoted string \"x\" or str::from_code(n)"
+        diags[0].message,
+        "character literals do not exist — write a double-quoted string \"x\" or string::from_code(n)"
     );
     let q = src.find('\'').unwrap() as u32;
     assert_eq!((diags[0].span.lo, diags[0].span.hi), (q, q + 3));

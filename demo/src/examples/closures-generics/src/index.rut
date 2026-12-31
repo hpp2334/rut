@@ -4,15 +4,15 @@
 import { Logger } from "ink";
 
 function first<T>(xs: [T], fallback: T) -> T {   // builtin container: `T` infers
-    if (xs.len() == 0) {                  // from the argument's element
+    if (xs.length() == 0) {                  // from the argument's element
         return fallback;                  // type
     }
     return xs[0];
 }
 
-function sum(xs: [i32]) -> i32 {                // a concrete array in a
-    let total = 0;                    // signature — [i32] is the type
-    for (let x of xs) {                   // the loop answers i32
+function sum(xs: [int32]) -> int32 {                // a concrete array in a
+    let total = 0;                    // signature — [int32] is the type
+    for (let x of xs) {                   // the loop answers int32
         total += x;
     }
     return total;
@@ -20,14 +20,14 @@ function sum(xs: [i32]) -> i32 {                // a concrete array in a
 
 offer function main() {
     let log = Logger::new("closures");
-    let add = function (a: i32, b: i32) -> i32 { return a + b; };   // anonymous function
-    let area_of = function (r: f32) -> f32 {                        // block body
+    let add = function (a: int32, b: int32) -> int32 { return a + b; };   // anonymous function
+    let area_of = function (r: float32) -> float32 {                        // block body
         let sq = r * r;
-        return sq * 3.14159265f32;
+        return sq * 3.14159265float32;
     };
     let v = add(1, 2); let v2 = area_of(1); let v3 = sum([1, 2, 3]); log.info(f"add={v} area={v2} sum={v3}");
 
-    let head = first([10, 20], -1);       // first::<i32>   — monomorphized
-    let name = first(["a", "b"], "?");    // first::<str>   — separate instance
+    let head = first([10, 20], -1);       // first::<int32>   — monomorphized
+    let name = first(["a", "b"], "?");    // first::<string>   — separate instance
     log.info(f"head={head} name={name}");
 }

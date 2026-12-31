@@ -10,7 +10,7 @@ mod common;
 use common::{empty, load, pack_zip, pkg_named, write_lock};
 use rut_driver::Spec;
 
-use rut_abi::shape::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
+use rut_abi::shape::{Shape, TY_NIL, TY_OPAQUE, TY_STRING};
 
 /// The emitted host demand rows of a declared host pkg, exercised by an
 /// app that calls the rows.
@@ -89,7 +89,7 @@ fn host_row_pkg_packs_and_loads_back() {
     let (_base, dir) = pkg_world(
         "roundtrip",
         "logger",
-        "export host function make_logger(tag: str) -> opaque;\nexport host function log(line: str);\n",
+        "export host function make_logger(tag: string) -> opaque;\nexport host function log(line: string);\n",
     );
 
     // pack: the manifest + the root module under `src/` — the one
@@ -122,11 +122,11 @@ fn host_row_pkg_packs_and_loads_back() {
     let mut want = BTreeMap::new();
     want.insert(
         "make_logger".to_string(),
-        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+        (vec![Shape::elem(TY_STRING)], Shape::elem(TY_OPAQUE)),
     );
     want.insert(
         "log".to_string(),
-        (vec![Shape::elem(TY_STR)], Shape::elem(TY_NIL)),
+        (vec![Shape::elem(TY_STRING)], Shape::elem(TY_NIL)),
     );
     assert_eq!(rows, want, "the rows derive path-flat: {rows:?}");
 }
@@ -139,7 +139,7 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     let (_base, dir) = pkg_world(
         "urllane",
         "logger",
-        "export host function log(line: str);\n",
+        "export host function log(line: string);\n",
     );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
@@ -182,7 +182,7 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
         units
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; ")
     );
@@ -274,7 +274,7 @@ fn wasi_p3_host_package_packs_and_loads_back() {
     write(
         &dir,
         "src/index.rut",
-        "export host function log(line: str);\n",
+        "export host function log(line: string);\n",
     );
     write(
         &dir,
@@ -311,7 +311,7 @@ fn host_pack_is_deterministic() {
     let (_base, dir) = pkg_world(
         "determinism",
         "h",
-        "export host function f(x: i32) -> i32;\n",
+        "export host function f(x: int32) -> int32;\n",
     );
     let a = pack_zip(&dir, &empty()).expect("pack a");
     let b = pack_zip(&dir, &empty()).expect("pack b");
@@ -320,7 +320,11 @@ fn host_pack_is_deterministic() {
 
 #[test]
 fn the_retired_manifest_pin_refuses() {
-    let (_base, dir) = pkg_world("pins", "logger", "export host function log(line: str);\n");
+    let (_base, dir) = pkg_world(
+        "pins",
+        "logger",
+        "export host function log(line: string);\n",
+    );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
 
@@ -351,7 +355,11 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
     // the leaf law: mounting a source zip fetches THAT ZIP and nothing
     // else — url deps are leaves, there is no closure beyond them to
     // walk (a path dep beside it mounts from the tree)
-    let (_base, dir) = pkg_world("leaf", "logger", "export host function log(line: str);\n");
+    let (_base, dir) = pkg_world(
+        "leaf",
+        "logger",
+        "export host function log(line: string);\n",
+    );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
 
@@ -400,7 +408,11 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     // the embedder story end to end: the std mount (core auto-rides, a
     // std pkg offered), then a consumer that names BOTH the ambient
     // core rows and a CDN-fetched host surface compiles + links
-    let (_base, dir) = pkg_world("embed", "logger", "export host function log(line: str);\n");
+    let (_base, dir) = pkg_world(
+        "embed",
+        "logger",
+        "export host function log(line: string);\n",
+    );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
     let embed_base = scratch("embed");
@@ -413,7 +425,7 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     write(
         &app,
         "src/index.rut",
-        "import { log } from \"logger\";\n\noffer function main() -> i32 {\n    log(\"hi\");\n    return 7;\n}\n",
+        "import { log } from \"logger\";\n\noffer function main() -> int32 {\n    log(\"hi\");\n    return 7;\n}\n",
     );
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
@@ -440,7 +452,7 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; ")
     );

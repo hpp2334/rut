@@ -13,7 +13,7 @@ follows two positive rules, fixed at compile time per call site.
 
 ```rut
 export interface Shape {
-    function area(self) -> f64;         // bodiless signatures; async legal
+    function area(self) -> float64;         // bodiless signatures; async legal
 }
 
 export interface Decoder<E> {
@@ -65,10 +65,10 @@ comma-separated clause after the generic/`requires` head:
 
 ```rut
 struct Point implement Shape, Serializable {
-    x: f64;
-    y: f64;
+    x: float64;
+    y: float64;
 
-    public function area(self) -> f64 { return self.x * self.y; }
+    public function area(self) -> float64 { return self.x * self.y; }
     public function encode(self, w: JsonWriter) -> nil { .. }
 }
 ```
@@ -129,8 +129,8 @@ interface arguments:
 
 ```rut
 export struct Flow<E> implement IntoFlow<E> {
-    .. // the declaration names IntoFlow<E> once; Flow<i32> implements
-       // IntoFlow<i32>, Flow<str> implements IntoFlow<str>
+    .. // the declaration names IntoFlow<E> once; Flow<int32> implements
+       // IntoFlow<int32>, Flow<string> implements IntoFlow<string>
 }
 ```
 
@@ -159,15 +159,15 @@ own program admits it.
 ```rut
 import { Logger } from "ink";
 
-export interface Shape { function area(self) -> f64; }
+export interface Shape { function area(self) -> float64; }
 
-struct Circle implement Shape { r: f64; 
- public function area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-struct Square implement Shape { side: f64; 
- public function area(self) -> f64 { return self.side * self.side; } }
+struct Circle implement Shape { r: float64;
+ public function area(self) -> float64 { return 3.14159 * self.r * self.r; } }
+struct Square implement Shape { side: float64;
+ public function area(self) -> float64 { return self.side * self.side; } }
 
 
-function dump(x: Shape) -> f64 {            // 1. interface-typed parameter
+function dump(x: Shape) -> float64 {            // 1. interface-typed parameter
     return x.area();
 }
 
@@ -181,7 +181,7 @@ offer function main() {
     let shapes: [Shape] = [];  // 4. heterogeneous: itable boxes
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
-    let total: f64 = 0.0;
+    let total: float64 = 0.0;
     for (let sh of shapes) { total += sh.area(); }
     log.info(f"total={total}");
 }
@@ -202,10 +202,10 @@ at the use site:
 
 ```rut
 export interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
-struct Point { x: i32; y: i32; }
+struct Point { x: int32; y: int32; }
 
 function admit(p: Shape) -> nil { }
 function call_it() { admit(Point { x: 1, y: 2 }); }
@@ -236,20 +236,20 @@ at every call site**:
 
 ```rut
 export interface Encodable {
-    function encode(self) -> str;
+    function encode(self) -> string;
 }
 
 struct NumI64 implement Encodable {
-    inner: i64;
+    inner: int64;
 
-    public function new(v: i64) -> Self { return Self { inner: v }; }
-    public function encode(self) -> str { return str(self.inner); }
+    public function new(v: int64) -> Self { return Self { inner: v }; }
+    public function encode(self) -> string { return string(self.inner); }
 }
 
-function dump(x: Encodable) -> str { return x.encode(); }
+function dump(x: Encodable) -> string { return x.encode(); }
 
 offer function main() {
-    let s: str = dump(NumI64::new(64));   // spelled manufacture
+    let s: string = dump(NumI64::new(64));   // spelled manufacture
 }
 ```
 
@@ -341,7 +341,7 @@ rut has no type-test keyword: the static identity question is
 
 `for..of` iterates a **sequence**, and the sequence set is closed:
 `[T]` (the array), `map<K, V>` (yielding the `(K, V)` entry pair),
-`str` (one-codepoint `str`s per step), and `bytes` (`u8` per step).
+`string` (one-codepoint `string`s per step), and `bytes` (`uint8` per step).
 Anything else refuses:
 
 ```text
@@ -355,11 +355,11 @@ push-shaped member the type exposes, or the flow pipeline over one:
 import { Logger } from "ink";
 
 struct CountUp {
-    n: i32;
+    n: int32;
 
-    public function new(n: i32) -> Self { return Self { n: n }; }
+    public function new(n: int32) -> Self { return Self { n: n }; }
 
-    public function iterate(self, emit: function(i32) -> bool) {
+    public function iterate(self, emit: function(int32) -> boolean) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
@@ -368,7 +368,7 @@ struct CountUp {
 
 offer function main() {
     let log = Logger::new("t");
-    CountUp::new(3).iterate(function(v: i32) -> bool {
+    CountUp::new(3).iterate(function(v: int32) -> boolean {
         log.info(f"tick {v}");
         return true;
     });
@@ -386,8 +386,8 @@ walk, the element type is the `emit` parameter's own, and the closure
 is an ordinary closure — the capture law covers it like every other
 ([functions, closures, and generics](functions-closures-generics.md)).
 The `flow` package's `Flow<E>` is this shape industrialized:
-`pipe.filter(..).take(3).for_each(function (x: i32) -> nil { .. })`,
-`pipe.fold(0, function (acc, x) -> i32 { .. })`, or
+`pipe.filter(..).take(3).for_each(function (x: int32) -> nil { .. })`,
+`pipe.fold(0, function (acc, x) -> int32 { .. })`, or
 `ArrFlow::from_flow(pipe).collected()` to materialize the `[T]` and
 loop it fused ([builtin and the packages](packages.md)). The four
 sequences' loops are fused index walks — never a per-element call.
@@ -435,7 +435,7 @@ The model trades three guarantees for its one mechanism, on purpose:
 ## Equality
 
 `==` is a built-in operator with no dynamic dispatch: primitives by
-value, `str`/`bytes` by content, everything else — records included —
+value, `string`/`bytes` by content, everything else — records included —
 by cell identity, and an optional `?T` is exactly `T | nil` — see
 [Rc and identity](rc-identity.md). Field-wise
 comparison is an interface-shaped contract implemented per type; it

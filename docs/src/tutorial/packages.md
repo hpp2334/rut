@@ -6,7 +6,7 @@ compiler implements, auto-mounted into every package compile and
 reserved against user packages. Its *ambient* half is the name prelude
 — exactly the primitive items: the primitives and their members, in
 scope in every package compile, no `import` needed. Everything a program
-*calls* — `panic`, the `str`↔`bytes` codec functions, `StackTrace::capture`
+*calls* — `panic`, the `string`↔`bytes` codec functions, `StackTrace::capture`
 — plus every opt-in struct is builtin's exported surface,
 **import-gated**: it resolves only through `import { .. } from "builtin"`.
 Everything else is one of the repo's **packages** — one directory in
@@ -39,7 +39,7 @@ over `panic` ([bugs, not flow](errors.md#panic-for-bugs-not-for-flow)):
 ```rut
 import { panic } from "builtin";
 
-function assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: boolean, m: string) { if (!c) { panic(m); } }
 assert(total == expected, "checksum"); // abort when false
 ```
 
@@ -53,10 +53,10 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("ladder");
-    let v: u8 = 250;
+    let v: uint8 = 250;
     v = v.wrapping_add(10);            // 4 — two's-complement wrap
-    let over = 200u8.checked_add(100); // (44, false) — .1 false = escaped
-    let sat = 200u8.saturating_add(100); // 255 — clamp at the bounds
+    let over = 200uint8.checked_add(100); // (44, false) — .1 false = escaped
+    let sat = 200uint8.saturating_add(100); // 255 — clamp at the bounds
     let v2 = over.0; let v3 = over.1; log.info(f"v={v} over=({v2}, {v3}) sat={sat}");
 }
 ```
@@ -65,26 +65,26 @@ offer function main() {
 v=4 over=(44, false) sat=255
 ```
 
-`checked_*` answers `(T, bool)`; `.0` holds the wrapped bits either
+`checked_*` answers `(T, boolean)`; `.0` holds the wrapped bits either
 way. Pick per call site: a checksum wraps, a length checks.
 
-### `str` members
+### `string` members
 
 ```rut
 import { encode_utf8 } from "builtin";
 import { Logger } from "ink";
 
 offer function main() {
-    let log = Logger::new("str");
+    let log = Logger::new("string");
     let s = "héllo rut";
-    let v = s.len(); let v2 = s.code_at(0); log.info(f"len={v} first={v2}");
-    let v3 = s.code_at(1); let v4 = encode_utf8(s).len(); log.info(f"at1={v3} octets={v4}");
+    let v = s.length(); let v2 = s.code_at(0); log.info(f"len={v} first={v2}");
+    let v3 = s.code_at(1); let v4 = encode_utf8(s).length(); log.info(f"at1={v3} octets={v4}");
     let v5 = s.slice(6, 9); log.info(f"view={v5}");
-    let head: str = "héllo";
+    let head: string = "héllo";
     let v6 = s.starts_with(head); log.info(f"starts={v6}");
-    let joined = str::join(["rut", "runs"]);
+    let joined = string::join(["rut", "runs"]);
     log.info(f"joined={joined}");
-    let h = str::from_code(72);
+    let h = string::from_code(72);
     log.info(f"from_code={h}");
 }
 ```
@@ -100,12 +100,12 @@ from_code=H
 
 `s.slice` deserves a second look: no octets move; the view records a
 window over the parent, prints, compares by content, iterates, and can
-re-slice. Codepoint access is spelled with integers — `str::from_code(n)`
-builds the 1-codepoint `str` for a Unicode scalar value `u32`
+re-slice. Codepoint access is spelled with integers — `string::from_code(n)`
+builds the 1-codepoint `string` for a Unicode scalar value `uint32`
 (`0..=D7FF`, `E000..=10FFFF`); any other value faults `Invalid` with
-`str::from_code: not a Unicode scalar value: 0x{hex}` (lowercase hex),
+`string::from_code: not a Unicode scalar value: 0x{hex}` (lowercase hex),
 never a U+FFFD substitute. Tokenizing is ordinary rut:
-a `code_at` walk over a caller-owned `[u8]` struct table (exactly the
+a `code_at` walk over a caller-owned `[uint8]` struct table (exactly the
 shape the `json` package's reader runs). See
 [string slicing and views](../reference/string-views.md).
 
@@ -121,14 +121,14 @@ import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
-    let (text, err) = decode_utf8(b);   // STRICT: success is (str, nil)
-    let v = b.len(); let v2 = text!; let v3 = err == nil; log.info(f"len={v} text={v2} ok={v3}");
+    let (text, err) = decode_utf8(b);   // STRICT: success is (string, nil)
+    let v = b.length(); let v2 = text!; let v3 = err == nil; log.info(f"len={v} text={v2} ok={v3}");
     let (bad, bad_err) = decode_utf8(bytes::from([104, 255]));
     let v4 = bad == nil; let v5 = bad_err!; log.info(f"bad={v4} err={v5}");
     let v6 = decode_utf8_lossy(bytes::from([104, 255])); log.info(f"lossy={v6}");
     let z = bytes::zeroed(4);
     let nums = bytes::from([1, 2, 3]);
-    let v7 = z.len(); let v8 = nums.len(); log.info(f"zeroed={v7} nums={v8}");
+    let v7 = z.length(); let v8 = nums.length(); log.info(f"zeroed={v7} nums={v8}");
 }
 ```
 
@@ -139,7 +139,7 @@ lossy=h�
 zeroed=4 from=3
 ```
 
-`decode_utf8` is the strict decode: success `(str, nil)`, failure
+`decode_utf8` is the strict decode: success `(string, nil)`, failure
 `(nil, "invalid UTF-8 at octet {i}")` where `i` is the 0-based first
 offending octet — exactly one leg is non-nil. `decode_utf8_lossy`
 substitutes U+FFFD for invalid bytes and is the only U+FFFD substitution
@@ -195,8 +195,8 @@ offer function main() {
 count: 1 2 3
 ```
 
-Across calls, collect the pieces in a `[str]` and join once with the
-ambient `str::join(parts)` ([the packages
+Across calls, collect the pieces in a `[string]` and join once with the
+ambient `string::join(parts)` ([the packages
 reference](../reference/packages.md#string-accumulation)).
 
 ### One gated name
@@ -213,19 +213,19 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("array");
-    let xs: [i32] = [];                       // the empty literal
+    let xs: [int32] = [];                       // the empty literal
     xs.push(10);                              // amortized O(1)
-    let v: [f32] = [0.0; 1024];                // n slots of one value
+    let v: [float32] = [0.0; 1024];                // n slots of one value
     let w = [1, 2, 3];                         // an array literal (copies)
-    let x = xs[0];                            // indexing yields i32
+    let x = xs[0];                            // indexing yields int32
     xs[0] = 42;                               // a write through the binding
     let last = xs.pop();                      // removes + returns; traps if empty
-    let n = xs.len();
+    let n = xs.length();
     let total = 0;
-    for (let e of w) {                        // iteration — e binds i32
+    for (let e of w) {                        // iteration — e binds int32
         total += e;
     }
-    let v2 = v.len(); log.info(f"x={x} last={last} len-after-pop={n} filled={v2} total={total}");
+    let v2 = v.length(); log.info(f"x={x} last={last} len-after-pop={n} filled={v2} total={total}");
 }
 ```
 
@@ -234,10 +234,10 @@ x=10 last=42 len-after-pop=0 filled=1024 total=6
 ```
 
 `[T]` is the one sequence: `push` appends, `pop` removes and returns the
-last element (trapping on empty), `len()` is the live count, and a
+last element (trapping on empty), `length()` is the live count, and a
 `for..of` loop snapshots the length at entry. A repeat `[v; n]` requires
 a non-negative count: a negative count faults `Invalid` with
-`array repeat: negative count ({n})`; `0` is a legal empty array. A `[u8]`
+`array repeat: negative count ({n})`; `0` is a legal empty array. A `[uint8]`
 is the mutable byte builder; `bytes::from(a)` shares its live window as
 the immutable `bytes` (the array's first write copies). A `slice(from,
 to)` is compiler-lowered — an O(1) `[T]` share of the receiver's block,
@@ -250,23 +250,23 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("map");
-    let counts: map<str, i32> = map::<str, i32>{};
+    let counts: map<string, int32> = map::<string, int32>{};
     let fresh = counts.put("rut", 1);          // answers true when the key was NEWLY added
     let n = 1;
-    let hit = counts["rut"];       // ?i32 — nil means absent
+    let hit = counts["rut"];       // ?int32 — nil means absent
     if (hit != nil) { n = hit! + 1; }   // the guard; inside it the assert cannot trap
     let there = counts.has("rut");             // membership
     let gone = counts.remove("runs");         // answers whether it was there
-    let size = counts.len();
+    let size = counts.length();
     counts["runs"] = 2;                       // index write: insert or replace
 
-    let seen: map<str, nil> = map::<str, nil>{ "x": nil };  // a set is the unit map
+    let seen: map<string, nil> = map::<string, nil>{ "x": nil };  // a set is the unit map
     let first = seen.put("y", nil);            // true — newly added
     let again = seen.put("x", nil);            // false — already there
     let unit_hit = seen["x"];                  // nil on a hit too (unit map)
     let present = seen.has("x");               // true — has discriminates
     log.info(f"fresh={fresh} n={n} has={there} removed={gone} len={size}");
-    let v = seen.len(); log.info(f"first={first} again={again} setlen={v}");
+    let v = seen.length(); log.info(f"first={first} again={again} setlen={v}");
     let v2 = unit_hit == nil; log.info(f"unit_hit_nil={v2} present={present}");
 }
 ```
@@ -277,7 +277,7 @@ first=true again=false setlen=2
 unit_hit_nil=true present=true
 ```
 
-Keys come from a fixed set — integers, `bool`, `str`, `bytes` (no
+Keys come from a fixed set — integers, `boolean`, `string`, `bytes` (no
 floats: they have no stable equality contract); a user-defined key
 escapes by encoding canonically to `bytes`. A read answers `?V` and a
 hit returns the stored cell, not a copy; duplicate literal or runtime
@@ -293,7 +293,7 @@ capacity is an `Invalid` fault.
 ## `flow` — the push pipeline
 
 `Flow<E>` chains the push contract: a drive is an `iterate`-shaped
-member (`public function iterate(self, emit: function(E) -> bool)` — `emit`
+member (`public function iterate(self, emit: function(E) -> boolean)` — `emit`
 returning `false` stops), and a Flow wraps one drive in adapter
 stages: a closure per stage, never per element. Entry is `Flow::new`
 (wrap a push function) or a user type's own
@@ -306,29 +306,29 @@ import { Flow, IntoFlow, FromFlow, ArrFlow } from "flow";
 import { Logger } from "ink";
 
 function src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(function (emit: function(T) -> bool) -> nil {
+    return Flow::new(function (emit: function(T) -> boolean) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
 offer function main() -> nil {
     let log = Logger::new("flow");
-    let nums: [i32] = [];
+    let nums: [int32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);
 
     // entry → adapters → consumer
-    let picked: Flow<i32> = src(nums)
-        .map(function(x: i32) -> i32 { return x * 2; })
-        .filter(function(x: i32) -> bool { return x > 4; })
+    let picked: Flow<int32> = src(nums)
+        .map(function(x: int32) -> int32 { return x * 2; })
+        .filter(function(x: int32) -> boolean { return x > 4; })
         .take(3);
-    let total: i32 = picked.fold(0, function(acc: i32, x: i32) -> i32 { return acc + x; });
+    let total: int32 = picked.fold(0, function(acc: int32, x: int32) -> int32 { return acc + x; });
 
     // a fresh chain re-drives the same source
-    let joined: [str] = [];
-    src(nums).skip(1).for_each(function(x: i32) -> nil {
+    let joined: [string] = [];
+    src(nums).skip(1).for_each(function(x: int32) -> nil {
         joined.push(f"{x}");                    // a shared cell survives the closure
     });
-    let v = joined.len(); let v2 = joined[0]; let v3 = joined[joined.len()-1]; log.info(f"total={total} n={v} first={v2} last={v3}");
+    let v = joined.length(); let v2 = joined[0]; let v3 = joined[joined.length()-1]; log.info(f"total={total} n={v} first={v2} last={v3}");
 }
 ```
 
@@ -343,14 +343,14 @@ Three laws to know:
   carries the identity member (a chain re-enters as a source), and a
   user type enters by carrying `into_flow` in its own body (naming
   `IntoFlow<E>` on its head when generic bound code accepts it). The
-  `Flow::new` push function is the raw entry; arrays, `str`, `bytes`,
+  `Flow::new` push function is the raw entry; arrays, `string`, `bytes`,
   and maps have no entry adapter. The sink (`FromFlow<E>`, the no-self
   member `function from_flow(it: Flow<E>) -> Self`) is carried by
   `ArrFlow<T>` (`collected()` unwraps the `[T]`; a set is
   `map<T, nil>`, so there is no set or map sink). The sink adapter is
   spelled at the call site, never auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
-  the type argument (`.map::<i32>(..)`), or pass a function path — a lambda
+  the type argument (`.map::<int32>(..)`), or pass a function path — a lambda
   that spells nothing diagnoses with the fix.
 - **Stateful stages are single-shot.** `take`/`skip` hold their
   counter in a record the drive mutates; a drained stage stays
@@ -365,20 +365,20 @@ reference](../reference/packages.md#flow--the-push-pipeline).
 
 ## String accumulation — cross-call piece lists
 
-When pieces come from several calls, collect them in one `[str]` and
-join once with the ambient `str::join`:
+When pieces come from several calls, collect them in one `[string]` and
+join once with the ambient `string::join`:
 
 ```rut
 import { Logger } from "ink";
 
-function tag(name: str, n: i32) -> str { return f"{name}={n}"; }
+function tag(name: string, n: int32) -> string { return f"{name}={n}"; }
 
 offer function main() {
     let log = Logger::new("accumulate");
-    let parts: [str] = [];
+    let parts: [string] = [];
     parts.push(tag("a", 1));
     parts.push(tag("b", 2));
-    log.info(str::join(parts));
+    log.info(string::join(parts));
 }
 ```
 
@@ -388,7 +388,7 @@ a=1b=2
 
 Within one function the local accumulator `out = f"{out}{piece}"`
 appends in place, linear in the total output; the piece list is the
-cross-call form, one `str::join` materialization at the end.
+cross-call form, one `string::join` materialization at the end.
 
 ## Float math — the primitives' own members
 
@@ -398,11 +398,11 @@ import { math } from "builtin";
 
 offer function main() {
     let log = Logger::new("math");
-    let x: f64 = -2.0;
-    let a: f64 = 3.0;
-    let b: f64 = 7.0;
-    let d = 2.0f64.sqrt();      // f64 members: sin, pow, atan2, fma, ...
-    let f = 2.0.sqrt();         // f32 — unsuffixed literals default f32
+    let x: float64 = -2.0;
+    let a: float64 = 3.0;
+    let b: float64 = 7.0;
+    let d = 2.0float64.sqrt();      // float64 members: sin, pow, atan2, fma, ...
+    let f = 2.0.sqrt();         // float32 — unsuffixed literals default float32
     let mx = a.max(b);
     let sg = x.signum();
     log.info(f"sqrt={d} sqrt_f={f} pi={math::PI}");
@@ -417,8 +417,8 @@ abs=2 min=3 max=7 signum=-1
 
 There is no package and no `import` here either: float math is the float
 primitives' own ambient member surface — `x.sqrt()` reads like
-`s.len()`, the width is the receiver's (`2.0f64.sqrt()` is the f64
-row, `2.0.sqrt()` the f32 row — unsuffixed literals default f32), and
+`s.length()`, the width is the receiver's (`2.0float64.sqrt()` is the float64
+row, `2.0.sqrt()` the float32 row — unsuffixed literals default float32), and
 the engine executes every call as a per-width native. The full member
 table, the `atan2`/`fma`/`signum` laws, and the constants live in
 [the packages reference](../reference/packages.md#the-float-math-surface).
@@ -433,7 +433,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (n, e) = decode_json::<i64>("42");               // (?i64, ?E) — see errors
+    let (n, e) = decode_json::<int64>("42");               // (?int64, ?E) — see errors
     let (s, ee) = encode_json([1, 2, 3]);              // bare types ride the walker
     if (e == nil && ee == nil) {
         let v = n!; let v2 = s!; log.info(f"n={v} s={v2}");
@@ -446,7 +446,7 @@ n=42 s=[1,2,3]
 ```
 
 Bare types ride the walker directly — `encode_json([1, 2, 3])` and
-`decode_json::<[i64]>(doc)` need no wrapper and no bound: the standard
+`decode_json::<[int64]>(doc)` need no wrapper and no bound: the standard
 shape comes from the reflection (reflect's kind walk over `public`
 fields, arrays, maps and sets), and json's own manifest declares the
 capability (`builtin: { reflect: true }`) so your package inherits
@@ -520,36 +520,36 @@ import { math } from "builtin";
 import { Logger } from "ink";
 
 // assert is plain rut code now: the helper a package writes over panic
-function assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: boolean, m: string) { if (!c) { panic(m); } }
 
 offer function main() {
     let log = Logger::new("app");
 
     // [T]: build, pop, read
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(10);
     v.push(20);
     v.push(30);
     let last = v.pop();
-    let v2 = v.len(); let v3 = v[0]; log.info(f"len={v2} last={last} first={v3}");
+    let v2 = v.length(); let v3 = v[0]; log.info(f"len={v2} last={last} first={v3}");
 
-    // arrays + str::join from builtin
-    let parts: [str] = ["rut", "runs"];
-    let v4 = str::join(parts); log.info(f"joined={v4}");
+    // arrays + string::join from builtin
+    let parts: [string] = ["rut", "runs"];
+    let v4 = string::join(parts); log.info(f"joined={v4}");
 
     // string accumulation: local in-place appends
     let out = "count:";
-    let v5 = v.len(); out = f"{out}{v5}";
+    let v5 = v.length(); out = f"{out}{v5}";
     log.info(out);
 
     // the float's own members — the width rides the receiver; the
     // constants are builtin's module consts
-    let d = 2.0f64.sqrt();
+    let d = 2.0float64.sqrt();
     let f = 2.0.sqrt();
-    log.info(f"sqrt2 f64~{d} f32~{f} pi={math::PI}");
+    log.info(f"sqrt2 float64~{d} float32~{f} pi={math::PI}");
 
     // assert: the bug-catcher this file wrote itself
-    assert(v.len() == 2, "the array should hold two");
+    assert(v.length() == 2, "the array should hold two");
     log.info("asserted");
 }
 ```
@@ -558,7 +558,7 @@ offer function main() {
 len=2 last=30 first=10
 joined=rutruns
 count:2
-sqrt2 f64~1.4142135623730951 f32~1.4142135 pi=3.141592653589793
+sqrt2 float64~1.4142135623730951 float32~1.4142135 pi=3.141592653589793
 asserted
 ```
 

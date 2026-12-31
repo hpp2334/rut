@@ -369,7 +369,7 @@ fn conflict_message(
 
 /// Read a directory's `rut.jsonc` — the one grammar (the walk's own
 /// texts, spelled host-side: the CLI's keys are real paths), with the
-/// located parser so syntax/duplicate failures carry `<path>:line:col`.
+/// located parser so syntax/duplicate failures carry `<path>:line:column`.
 pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::Manifest, String> {
     let key = dir.join(rut_driver::MANIFEST_NAME);
     let shown = key.display().to_string();

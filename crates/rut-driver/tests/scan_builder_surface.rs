@@ -16,7 +16,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -47,12 +47,12 @@ fn assert_ok(src: &str) {
 #[test]
 fn code_at_reads_the_codepoint_at_an_index() {
     assert_ok(
-        "offer function main() -> i32 {
+        "offer function main() -> int32 {
     let s = \"a\\u{1F600}b\"; // ascii, astral, ascii
     if (s.code_at(0) != 0x61) { return 1; }
     if (s.code_at(1) != 0x1F600) { return 2; }
     if (s.code_at(2) != 0x62) { return 3; }
-    if (s.code_at(s.len() - 1) != 0x62) { return 4; }
+    if (s.code_at(s.length() - 1) != 0x62) { return 4; }
     return 0;
 }",
     );
@@ -64,21 +64,21 @@ fn starts_with_tests_the_prefix_at_the_string_start() {
     // window (`slice(pos, len)`) — the old `from` parameter retired
     // with the fused scan member (the ambient-vocabulary flip).
     assert_ok(
-        "offer function main() -> i32 {
+        "offer function main() -> int32 {
     let s = \"true false null\";
     if (!s.starts_with(\"true\")) { return 1; }
     if (s.starts_with(\"true false nullx\")) { return 2; } // head longer than the text
     if (!s.starts_with(\"\")) { return 3; }                // empty head at the start
-    let at5 = s.slice(5, s.len());
+    let at5 = s.slice(5, s.length());
     if (!at5.starts_with(\"false\")) { return 4; }
     if (at5.starts_with(\"true\")) { return 5; }
-    let at11 = s.slice(11, s.len());
+    let at11 = s.slice(11, s.length());
     if (!at11.starts_with(\"null\")) { return 6; }
     if (at11.starts_with(\"nullish\")) { return 7; }       // head longer than the rest
     let n = \"\\u{e9}cole\";
     if (!n.starts_with(\"\\u{e9}co\")) { return 8; }
-    if (!n.slice(2, n.len()).starts_with(\"ole\")) { return 9; }
-    if (n.slice(1, n.len()).starts_with(\"olx\")) { return 10; }
+    if (!n.slice(2, n.length()).starts_with(\"ole\")) { return 9; }
+    if (n.slice(1, n.length()).starts_with(\"olx\")) { return 10; }
     return 0;
 }",
     );

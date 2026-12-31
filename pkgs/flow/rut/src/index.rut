@@ -1,6 +1,6 @@
 // flow/src/index.rut — the push pipeline: `Flow<E>` is a chainable wrapper
 // over THE push contract. Rut's iteration is push-style, one schema:
-// the builtin sequences (`[T]`, `map`, `str`, `bytes`) are the
+// the builtin sequences (`[T]`, `map`, `string`, `bytes`) are the
 // `for..of` targets, and a user type drives its own iteration through
 // its members — a Flow IS the drive wrapped in adapters — every stage
 // wraps `drive` in one new closure
@@ -35,20 +35,20 @@ export interface FromFlow<E> {
 // counter in a record the drive closure mutates, so a drained stage
 // stays drained (one drive per chain end).
 export struct Flow<E> implement IntoFlow<E> {
-    drive: function(function(E) -> bool) -> nil;
+    drive: function(function(E) -> boolean) -> nil;
 
     // Wrap a raw push function: the escape hatch for hand-written sources.
-    public function new(d: function(function(E) -> bool) -> nil) -> Self {
+    public function new(d: function(function(E) -> boolean) -> nil) -> Self {
         return Flow { drive: d };
     }
 
     // Keep the elements the predicate admits.
-    public function filter(self, p: function(E) -> bool) -> Self {
+    public function filter(self, p: function(E) -> boolean) -> Self {
         return
             Flow::new(
-                function (emit: function(E) -> bool) -> nil {
+                function (emit: function(E) -> boolean) -> nil {
                     (self.drive)(
-                        function (x: E) -> bool {
+                        function (x: E) -> boolean {
                             if (p(x)) {
                                 return emit(x);
                             }
@@ -63,13 +63,13 @@ export struct Flow<E> implement IntoFlow<E> {
     // `false` is the push contract's stop). The counter is a one-field
     // record mutated through the captured handle: a primitive counter
     // would copy per emit call and never move.
-    public function take(self, n: i32) -> Self {
+    public function take(self, n: int32) -> Self {
         let st: TakeState = TakeState { n: n };
         return
             Flow::new(
-                function (emit: function(E) -> bool) -> nil {
+                function (emit: function(E) -> boolean) -> nil {
                     (self.drive)(
-                        function (x: E) -> bool {
+                        function (x: E) -> boolean {
                             if (st.n <= 0) {
                                 return false;
                             }
@@ -82,13 +82,13 @@ export struct Flow<E> implement IntoFlow<E> {
     }
 
     // Drop the first `n` elements; pass the rest through.
-    public function skip(self, n: i32) -> Self {
+    public function skip(self, n: int32) -> Self {
         let st: TakeState = TakeState { n: n };
         return
             Flow::new(
-                function (emit: function(E) -> bool) -> nil {
+                function (emit: function(E) -> boolean) -> nil {
                     (self.drive)(
-                        function (x: E) -> bool {
+                        function (x: E) -> boolean {
                             if (st.n > 0) {
                                 st.n -= 1;
                                 return true;
@@ -102,32 +102,32 @@ export struct Flow<E> implement IntoFlow<E> {
 
     // Run the source for its side effects.
     public function for_each(self, f: function(E) -> nil) -> nil {
-        (self.drive)(function (x: E) -> bool { f(x); return true; });
+        (self.drive)(function (x: E) -> boolean { f(x); return true; });
     }
 
     // Count the elements: one drive, no per-element cost beyond the call.
-    public function count(self) -> i32 {
+    public function count(self) -> int32 {
         let total: CountState = CountState { n: 0 };
-        (self.drive)(function (x: E) -> bool { total.n += 1; return true; });
+        (self.drive)(function (x: E) -> boolean { total.n += 1; return true; });
         return total.n;
     }
 
     // Left fold: `f(acc, x)` across one drive, the accumulator seeded.
     public function fold<R>(self, init: R, f: function(R, E) -> R) -> R {
         let st: FoldState<R> = FoldState { acc: init };
-        (self.drive)(function (x: E) -> bool { st.acc = f(st.acc, x); return true; });
+        (self.drive)(function (x: E) -> boolean { st.acc = f(st.acc, x); return true; });
         return st.acc;
     }
 
     // Pair each element with its zero-based index.
-    public function enumerate(self) -> Flow<(i32, E)> {
+    public function enumerate(self) -> Flow<(int32, E)> {
         let st: CountState = CountState { n: 0 };
         return
             Flow::new(
-                function (emit: function((i32, E)) -> bool) -> nil {
+                function (emit: function((int32, E)) -> boolean) -> nil {
                     (self.drive)(
-                        function (x: E) -> bool {
-                            let pair: (i32, E) = (st.n, x);
+                        function (x: E) -> boolean {
+                            let pair: (int32, E) = (st.n, x);
                             st.n += 1;
                             return emit(pair);
                         },
@@ -138,17 +138,17 @@ export struct Flow<E> implement IntoFlow<E> {
 
     // Transform each element — introduces a NEW type variable, so the
     // call either annotates its lambda or spells the type argument
-    // (`.map::<i32>(..)`); a function path infers too.
+    // (`.map::<int32>(..)`); a function path infers too.
     public function map<R>(self, f: function(E) -> R) -> Flow<R> {
         return
             Flow::new(
-                function (emit: function(R) -> bool) -> nil {
-                    (self.drive)(function (x: E) -> bool { return emit(f(x)); });
+                function (emit: function(R) -> boolean) -> nil {
+                    (self.drive)(function (x: E) -> boolean { return emit(f(x)); });
                 },
             );
     }
 
-    public function iterate(self, emit: function(E) -> bool) {
+    public function iterate(self, emit: function(E) -> boolean) {
         (self.drive)(emit);
     }
 
@@ -161,10 +161,10 @@ export struct Flow<E> implement IntoFlow<E> {
 // mutations land in shared storage (the capture law: primitives copy,
 // records share their cell).
 struct TakeState {
-    n: i32;
+    n: int32;
 }
 struct CountState {
-    n: i32;
+    n: int32;
 }
 struct FoldState<A> {
     acc: A;
@@ -190,7 +190,7 @@ export struct ArrFlow<T> implement FromFlow<T> {
     // site manufactures the wrapper (`ArrFlow::<T>::from_flow(it)`).
     public function from_flow(it: Flow<T>) -> Self {
         let out: [T] = [];
-        it.iterate(function (x: T) -> bool { out.push(x); return true; });
+        it.iterate(function (x: T) -> boolean { out.push(x); return true; });
         return Self { inner: out };
     }
 

@@ -33,7 +33,7 @@ fn relational_is_non_associative() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected") && d.msg.contains('<')),
+            .any(|d| d.message.contains("expected") && d.message.contains('<')),
         "the second `<` must be left unconsumed: {diags:?}"
     );
 }
@@ -55,7 +55,7 @@ fn relational_blocked_after_tighter_op() {
     // relational in the same context is refused even across a level-10 op
     let (_, diags) = parse("function f() -> nil { let x = 1 < 2 + 3 < 4; }");
     assert!(
-        diags.iter().any(|d| d.msg.contains('<')),
+        diags.iter().any(|d| d.message.contains('<')),
         "the second `<` must be left unconsumed: {diags:?}"
     );
 }
@@ -94,7 +94,7 @@ fn invalid_assignment_target_diagnoses() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("invalid assignment target")),
+            .any(|d| d.message.contains("invalid assignment target")),
         "want the target diag: {diags:?}"
     );
 }

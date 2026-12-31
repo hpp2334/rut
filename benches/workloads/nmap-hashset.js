@@ -1,14 +1,14 @@
 // nmap-hashset.js — the JS twin of nmap-hashset/src/index.rut (and the same
 // algorithm as the removed hashset.js mapset twin): the identical
-// HashSet<i32> churn on
+// HashSet<int32> churn on
 // `new Set()`. The rut side swaps the removed pure-rut `mapset` for
 // the native-key
 // `nmapset` pkg; the JS side is unchanged — same work, same checksum.
 // Scale: n = 100000 keys. Adaptation: JS Set.add
 // does not report whether the element was new, so the add/dup split
-// costs one extra `has` probe per add compared with rut's `put` -> bool.
+// costs one extra `has` probe per add compared with rut's `put` -> boolean.
 
-const GOLD = -1640531535; // 0x9E3779B1 read as i32
+const GOLD = -1640531535; // 0x9E3779B1 read as int32
 
 function churn(n) {
   const s = new Set();

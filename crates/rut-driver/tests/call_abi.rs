@@ -27,7 +27,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -44,7 +44,7 @@ fn compile(src: &str) -> rut_driver::CompiledRun {
         Ok(c) => c,
         // these are bare single-module bodies over the auto core: a
         // chain refusal is a suite bug, never a test expectation
-        Err(e) => panic!("a bare single-module world composes: {}", e.msg),
+        Err(e) => panic!("a bare single-module world composes: {}", e.message),
     }
 }
 
@@ -65,7 +65,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::CompiledRu
         .compile()
     {
         Ok(c) => c,
-        Err(e) => panic!("the dep world composes: {}", e.msg),
+        Err(e) => panic!("the dep world composes: {}", e.message),
     }
 }
 
@@ -101,11 +101,11 @@ fn run_main(src: &str) -> i32 {
 #[test]
 fn a_small_free_fn_is_a_call() {
     let out = compile(
-        "function mix64(bits: u64) -> u64 { return (14695981039346656037u64 ^ bits).wrapping_mul(1099511628211u64); }\n\
-         offer function main() -> u64 {\n\
-         \x20   let h = 0u64;\n\
+        "function mix64(bits: uint64) -> uint64 { return (14695981039346656037uint64 ^ bits).wrapping_mul(1099511628211uint64); }\n\
+         offer function main() -> uint64 {\n\
+         \x20   let h = 0uint64;\n\
          \x20   for (let i = 0; i < 4; i += 1) {\n\
-         \x20       h = mix64(h ^ i as u64);\n\
+         \x20       h = mix64(h ^ i as uint64);\n\
          \x20   }\n\
          \x20   return h;\n\
          }\n",
@@ -122,7 +122,7 @@ fn a_small_free_fn_is_a_call() {
 #[test]
 fn iface_heavy_checksum_parity() {
     let checksum = run_main(
-        "interface K {\n         \x20   function key(self) -> u64;\n         \x20   function key_eq(self, other: Self) -> bool;\n         }\n         function mix(bits: u64) -> u64 { return (bits ^ 14695981039346656037u64).wrapping_mul(1099511628211u64); }\n         struct KI implement K {\n         \x20   inner: i32;\n         \x20   public function new(v: i32) -> Self { return Self { inner: v }; }\n         \x20   public function key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   public function key_eq(self, other: KI) -> bool { return self.inner == other.inner; }\n         }\n         struct KU implement K {\n         \x20   inner: u8;\n         \x20   public function new(v: u8) -> Self { return Self { inner: v }; }\n         \x20   public function key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   public function key_eq(self, other: KU) -> bool { return self.inner == other.inner; }\n         }\n         struct Pt implement K { x: i32 ;\n\n         \x20   public function key(self) -> u64 { return mix(self.x as u64); }\n         \x20   public function key_eq(self, other: Pt) -> bool { return self.x == other.x; }\n         }\n                  function pick(k: bool) -> K {\n         \x20   if (k) { return KI::new(5); }\n         \x20   return KU::new(9u8);\n         }\n         offer function main() -> i32 {\n         \x20   let acc: i32 = 0;\n         \x20   let a = KI::new(5);\n         \x20   if (a.key_eq(KI::new(5))) { acc += 1; }\n         \x20   if (!a.key_eq(KI::new(6))) { acc += 10; }\n         \x20   let h1 = a.key();\n         \x20   let b = KU::new(9u8);\n         \x20   if (b.key_eq(KU::new(9u8))) { acc += 100; }\n         \x20   let h2 = b.key();\n         \x20   if (h1 == h2) { acc += 1000; }\n         \x20   let p = Pt { x: 3 };\n         \x20   let q = Pt { x: 3 };\n         \x20   if (p.key_eq(q)) { acc += 10000; }\n         \x20   if (!p.key_eq(Pt { x: 4 })) { acc += 100000; }\n         \x20   let wa: K = a;\n         \x20   if (wa.key_eq(a)) { acc += 1000000; }\n         \x20   if (wa.key() == h1) { acc += 10000000; }\n         \x20   let v: K = pick(true);\n         \x20   if (v.key_eq(KI::new(5))) { acc += 100000000; }\n         \x20   return acc;\n         }\n",
+        "interface K {\n         \x20   function key(self) -> uint64;\n         \x20   function key_eq(self, other: Self) -> boolean;\n         }\n         function mix(bits: uint64) -> uint64 { return (bits ^ 14695981039346656037uint64).wrapping_mul(1099511628211uint64); }\n         struct KI implement K {\n         \x20   inner: int32;\n         \x20   public function new(v: int32) -> Self { return Self { inner: v }; }\n         \x20   public function key(self) -> uint64 { return mix(self.inner as uint64); }\n         \x20   public function key_eq(self, other: KI) -> boolean { return self.inner == other.inner; }\n         }\n         struct KU implement K {\n         \x20   inner: uint8;\n         \x20   public function new(v: uint8) -> Self { return Self { inner: v }; }\n         \x20   public function key(self) -> uint64 { return mix(self.inner as uint64); }\n         \x20   public function key_eq(self, other: KU) -> boolean { return self.inner == other.inner; }\n         }\n         struct Pt implement K { x: int32 ;\n\n         \x20   public function key(self) -> uint64 { return mix(self.x as uint64); }\n         \x20   public function key_eq(self, other: Pt) -> boolean { return self.x == other.x; }\n         }\n                  function pick(k: boolean) -> K {\n         \x20   if (k) { return KI::new(5); }\n         \x20   return KU::new(9uint8);\n         }\n         offer function main() -> int32 {\n         \x20   let acc: int32 = 0;\n         \x20   let a = KI::new(5);\n         \x20   if (a.key_eq(KI::new(5))) { acc += 1; }\n         \x20   if (!a.key_eq(KI::new(6))) { acc += 10; }\n         \x20   let h1 = a.key();\n         \x20   let b = KU::new(9uint8);\n         \x20   if (b.key_eq(KU::new(9uint8))) { acc += 100; }\n         \x20   let h2 = b.key();\n         \x20   if (h1 == h2) { acc += 1000; }\n         \x20   let p = Pt { x: 3 };\n         \x20   let q = Pt { x: 3 };\n         \x20   if (p.key_eq(q)) { acc += 10000; }\n         \x20   if (!p.key_eq(Pt { x: 4 })) { acc += 100000; }\n         \x20   let wa: K = a;\n         \x20   if (wa.key_eq(a)) { acc += 1000000; }\n         \x20   if (wa.key() == h1) { acc += 10000000; }\n         \x20   let v: K = pick(true);\n         \x20   if (v.key_eq(KI::new(5))) { acc += 100000000; }\n         \x20   return acc;\n         }\n",
     );
     assert_eq!(checksum, 111_110_111);
 }
@@ -133,7 +133,7 @@ fn iface_heavy_checksum_parity() {
 /// ref-repr receiver, ever.
 #[test]
 fn slot_path_still_binds_statically() {
-    let src = "interface T { function m(self) -> i32; }\n               struct WI implement T { inner: i32; \n public function new(v: i32) -> Self { return Self { inner: v }; } \n public function m(self) -> i32 { return self.inner + 100; } }\n               offer function main() -> i32 {\n               \x20   let w = WI::new(5);\n               \x20   let hk: T = w;\n               \x20   return hk.m();\n               }\n";
+    let src = "interface T { function m(self) -> int32; }\n               struct WI implement T { inner: int32; \n public function new(v: int32) -> Self { return Self { inner: v }; } \n public function m(self) -> int32 { return self.inner + 100; } }\n               offer function main() -> int32 {\n               \x20   let w = WI::new(5);\n               \x20   let hk: T = w;\n               \x20   return hk.m();\n               }\n";
     let out = compile(src);
     assert!(
         common::GraphOutput::from_compiled(out.clone())
@@ -153,7 +153,7 @@ fn slot_path_still_binds_statically() {
 /// direct `Call` (the receiver is `argv[0]`), linked, and correct.
 #[test]
 fn cross_module_member_call_binds_the_exporters_fn() {
-    let dep_src = "interface T { function m(self) -> i32; }\n                   struct WI implement T { inner: i32; \n public function new(v: i32) -> Self { return Self { inner: v }; } \n public function m(self) -> i32 { return self.inner + 100; } }\n                   export function make() -> WI { return WI::new(5); }\n";
+    let dep_src = "interface T { function m(self) -> int32; }\n                   struct WI implement T { inner: int32; \n public function new(v: int32) -> Self { return Self { inner: v }; } \n public function m(self) -> int32 { return self.inner + 100; } }\n                   export function make() -> WI { return WI::new(5); }\n";
     // the dep compiles clean as its own root first
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
@@ -163,7 +163,7 @@ fn cross_module_member_call_binds_the_exporters_fn() {
     let out = world(
         "app",
         "import { make } from \"dep\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
          \x20   let w = make();\n\
          \x20   return w.m();\n\
          }\n",

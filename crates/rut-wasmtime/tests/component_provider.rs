@@ -13,11 +13,11 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use common::*;
-use rut_abi::shape::{Shape, TY_I32, TY_NIL, TY_STR};
+use rut_abi::shape::{Shape, TY_INT32, TY_NIL, TY_STRING};
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 use rut_host::{
     ClockMode, DriveOutcome, EngineDemand, EngineInput, HostEngine, HostOpaque, ProviderPolicy,
-    ProviderRecord, RutStrHandle, TrapKind, Wait,
+    ProviderRecord, RutStringHandle, TrapKind, Wait,
 };
 use rut_wasmtime::Engine;
 
@@ -42,14 +42,14 @@ fn ping_input(record: ProviderRecord) -> EngineInput {
     let field = binding_field(demands[0].binding_id);
     base_input(
         ping_guest(&field),
-        vec![offer("ping", "ping", vec![], Shape::elem(TY_I32))],
+        vec![offer("ping", "ping", vec![], Shape::elem(TY_INT32))],
         demands,
         vec![record],
     )
 }
 
 fn print_demand(hash: u64) -> EngineDemand {
-    let str_shape = Shape::elem(TY_STR);
+    let str_shape = Shape::elem(TY_STRING);
     let ret = Shape::elem(TY_NIL);
     let row_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
         package_name: "print",
@@ -463,8 +463,8 @@ fn component_wasi_sync_roundtrip_and_trap() {
     let input = base_input(
         sync_call_guest(&field_ping, &field_boom),
         vec![
-            offer("ping", "ping", vec![], Shape::elem(TY_I32)),
-            offer("boom", "boom", vec![], Shape::elem(TY_I32)),
+            offer("ping", "ping", vec![], Shape::elem(TY_INT32)),
+            offer("boom", "boom", vec![], Shape::elem(TY_INT32)),
         ],
         demands,
         vec![record],
@@ -499,8 +499,8 @@ fn component_wasi_call_trap_is_contained_and_reset_recovers() {
             &binding_field(boom.binding_id),
         ),
         vec![
-            offer("ping", "ping", vec![], Shape::elem(TY_I32)),
-            offer("boom", "boom", vec![], Shape::elem(TY_I32)),
+            offer("ping", "ping", vec![], Shape::elem(TY_INT32)),
+            offer("boom", "boom", vec![], Shape::elem(TY_INT32)),
         ],
         demands,
         vec![record],
@@ -542,8 +542,8 @@ fn component_wasi_async_pending_settles_through_component_wake() {
     let mut input = base_input(
         async_task_guest(&field, 2),
         vec![
-            offer("start_task", "start_task", vec![], Shape::elem(TY_I32)),
-            offer("read_value", "read_value", vec![], Shape::elem(TY_I32)),
+            offer("start_task", "start_task", vec![], Shape::elem(TY_INT32)),
+            offer("read_value", "read_value", vec![], Shape::elem(TY_INT32)),
         ],
         demands,
         vec![record],
@@ -604,12 +604,12 @@ const PENDING_HTTP_APP: &str = r#"
 import { HttpClient } from "http";
 import { launch_future } from "builtin";
 
-async function job(url: str) -> nil {
+async function job(url: string) -> nil {
     let c = HttpClient::new();
     let (_resp, _err) = await c.get(url).build().send();
 }
 
-offer function boot(url: str) -> i32 {
+offer function boot(url: string) -> int32 {
     launch_future(job(url));
     return 7;
 }
@@ -722,7 +722,7 @@ fn answering_server() -> u16 {
 
 fn start_pending_request(engine: &mut Engine, server: &HangingServer, path: &str) {
     let out: i32 = engine
-        .call_offer("boot", (RutStrHandle::from(server.url(path)),))
+        .call_offer("boot", (RutStringHandle::from(server.url(path)),))
         .expect("boot pending http request");
     assert_eq!(out, 7);
     assert!(engine.pending() > 0);
@@ -771,7 +771,7 @@ fn component_wasi_pending_async_cancel_and_reset() {
     let out: i32 = engine
         .call_offer(
             "boot",
-            (RutStrHandle::from(format!("http://127.0.0.1:{port}/ok")),),
+            (RutStringHandle::from(format!("http://127.0.0.1:{port}/ok")),),
         )
         .expect("boot after reset");
     assert_eq!(out, 7);
@@ -828,7 +828,7 @@ fn component_wasi_opaque_dedupe_and_reset() {
 #[test]
 fn component_wasi_async_call_trap_is_contained_and_reset_recovers() {
     let capture = StderrCapture::start();
-    let i32s = Shape::elem(TY_I32);
+    let i32s = Shape::elem(TY_INT32);
     let demands = vec![
         demand(HASH, "index.rut", "good", 0, &[i32s], i32s, false),
         demand(HASH, "index.rut", "async_bad", 0, &[i32s], i32s, true),
@@ -886,7 +886,7 @@ fn component_wasi_print_fixture_captures_stdout_line() {
     let field = binding_field(demand.binding_id);
     let input = base_input(
         log_guest(&field),
-        vec![offer("log", "log", vec![], Shape::elem(TY_I32))],
+        vec![offer("log", "log", vec![], Shape::elem(TY_INT32))],
         vec![demand],
         vec![record],
     );

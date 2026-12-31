@@ -11,7 +11,7 @@ One model serves every frontend and checking stage
 ([The frontend](frontend.md)):
 
 ```rust
-struct Diag { span: Span, msg: String, file: Option<String> }
+struct Diag { span: Span, message: String, file: Option<String> }
 ```
 
 Byte-offset spans index the normalized source text (LF-only, one leading
@@ -44,14 +44,14 @@ form: a primary `error:` line, a `-->` arrow with the 1-based line and
 span:
 
 ```text
-error: return type mismatch: `i32` expected, `str` returned
+error: return type mismatch: `int32` expected, `string` returned
   --> app:1:31
-   1 | function f() -> i32 { return "oops"; }
+   1 | function f() -> int32 { return "oops"; }
      |                               ^^^^^^
 ```
 
-`render_diags_grouped` sorts by `(file, span start, span hi, msg)`, groups
-by file, and dedups exact `(file, span, msg)` rows, so multi-file output is
+`render_diags_grouped` sorts by `(file, span start, span hi, message)`, groups
+by file, and dedups exact `(file, span, message)` rows, so multi-file output is
 stable across files and phases.
 
 The const laws use the same form — the field gate's wording names the
@@ -101,33 +101,33 @@ naming the manifest edge and the fix ([Dependency kinds](dependency-kinds.md)).
 
 Every diagnostic is a human-readable sentence that names the user's
 construct in rut spelling: type names come from the one label law, paths
-are `module:line:col`, and no message renders an internal handle, id,
+are `module:line:column`, and no message renders an internal handle, id,
 shape debug or arena/handle detail (`TypeId(`, `Shape {`, `nodes:`,
 `len:`, `arena`, `stale handle`, `body@`, `node@`, `LocalBody`, `LocalTy`,
 internal codes). Provider shapes format through `rut_abi::shape::Shape`'s
-`Display` door (`i32`, `opaque`, `?T`, `Future<T>`, tuples as
+`Display` door (`int32`, `opaque`, `?T`, `Future<T>`, tuples as
 `(a, b)`, arrays as `[T]`, maps as `map<K, V>`), never raw `Debug`.
 
 The message families name the construct and the fix:
 
 - Assignments, returns and initializers name both types:
-  `return type mismatch: \`i32\` expected, \`str\` returned`.
+  `return type mismatch: \`int32\` expected, \`string\` returned`.
 - Arithmetic and bitwise operators use the width sentence only for numeric
-  primitives of different widths: ``operands must have equal width: `u8`
-  vs `u16` — convert first``. Non-numbers say `arithmetic needs numbers —
-  found \`bool\`` (`%` and bitwise rows name the operator and both
+  primitives of different widths: ``operands must have equal width: `uint8`
+  vs `uint16` — convert first``. Non-numbers say `arithmetic needs numbers —
+  found \`boolean\`` (`%` and bitwise rows name the operator and both
   operands).
 - Comparisons diagnose a type mismatch naming both operands: ``cannot
-  compare `bytes` with `str` — operands must have the same type``; a
+  compare `bytes` with `string` — operands must have the same type``; a
   comparison with `nil` against a non-nullable says `` `nil` compares only
-  with a nullable — `i32` is not `?T` ``; mixed `?T`/`T` equality names the
+  with a nullable — `int32` is not `?T` ``; mixed `?T`/`T` equality names the
   mixed optional rule (`mixed optional compare — spell \`p! == t\` or
   compare the optional with \`nil\``). A `Future` operand gets the
   missing-await/launch wording, never width advice.
 - A format-string interpolation reference that cannot format its value
   says `` `Point` is not formattable inside f"..." — write a
-  `to_string() -> str` method on the type and call it in the interpolation,
-  or bind a `str` first `` — never a nonexistent API. A `Future<T>`
+  `to_string() -> string` method on the type and call it in the interpolation,
+  or bind a `string` first `` — never a nonexistent API. A `Future<T>`
   reference gets the shared cold-future `await`/`launch_future` hint
   instead.
 - An invalid format-string interpolation is one parser diagnostic at the
@@ -143,11 +143,11 @@ The message families name the construct and the fix:
   clean — never a second lexer row or an end-of-file cascade.
 - Integer literals are judged against the expected target type: a fitting
   value names that type's suffix (`integer literal 4294967295 exceeds the
-  \`i32\` default — add an explicit suffix like \`u32\``; a float position
+  \`int32\` default — add an explicit suffix like \`uint32\``; a float position
   suggests `.0`), and a value outside the target is `integer literal -5
-  does not fit \`u32\`` at the literal, never a runtime trap.
+  does not fit \`uint32\`` at the literal, never a runtime trap.
 - Runtime text uses the same spelling: `Weak::new(3)` traps
-  ``Weak::new needs a reference type — `i32` is not one`` (a nil handle
+  ``Weak::new needs a reference type — `int32` is not one`` (a nil handle
   with no cell to watch says `Weak::new: nil has no cell to watch`; a bad
   handle says `Weak::new: invalid value handle`), and strict decoding says
   `invalid UTF-8 at octet 1` (0-based first offending octet).
@@ -173,7 +173,7 @@ message }` with one rendering shape:
   line, and a 1-based column computed over the original bytes (CRLF,
   comments, and BOMs included): `app/rut.jsonc:4:1: EOF while parsing an
   object`, `app/rut.jsonc:5:5: duplicate key \`corelib\` in deps`. The
-  unnamed in-memory door prints `line:col: msg` without a path.
+  unnamed in-memory door prints `line:column: message` without a path.
 - **Value-law errors** are path-targeted under the manifest path:
   `app/rut.jsonc: manifest: unknown key 'whatever'`,
   `app/rut.jsonc: deps.gen: unknown key 'feats'`,
@@ -190,13 +190,13 @@ path.
 The driver's public diagnostic record (`CompiledRun::diags()`) is:
 
 ```rust
-struct Diag { file: String, start: u32, end: u32, kind: String, msg: String }
+struct Diag { file: String, start: u32, end: u32, kind: String, message: String }
 ```
 
 `file` is the label above (`""` for a file-less/graph-level or emit
 refusal), `start`/`end` are byte offsets into that file's canonical text,
 `kind` is `"error"` (or `"emit"` for an emission-failure record), and
-`msg` is the rendered sentence. `CompiledRun::render_diags()` runs the one
+`message` is the rendered sentence. `CompiledRun::render_diags()` runs the one
 caret renderer against the driver's own loaded source map (the compile
 itself returns structured diagnostics only).
 `CompiledRun::render_trap(&Trap)` renders a runtime trap block against the
@@ -239,11 +239,11 @@ boundary](../core-concepts/host-boundary.md)).
 // builtin/src/stacktrace.rut — the surface (the engine hides the slot)
 export intrinsic struct StackTrace {
     public function capture() -> StackTrace;   // the capture entry
-    public function len(self) -> i32;          // frame count (innermost first)
-    public function name(self, i: i32) -> str; // frame i's function name
-    public function line(self, i: i32) -> i32; // call-site line
-    public function col(self, i: i32) -> i32;  // call-site column
-    public function render(self) -> str;       // the symbolication string
+    public function length(self) -> int32;       // frame count (innermost first)
+    public function name(self, i: int32) -> string; // frame i's function name
+    public function line(self, i: int32) -> int32; // call-site line
+    public function column(self, i: int32) -> int32; // call-site column
+    public function render(self) -> string;       // the symbolication string
 }
 ```
 
@@ -255,7 +255,7 @@ range`) — the index is a bug, not data.
 | tier | cost | when it exists |
 |---|---|---|
 | `StackTrace` capture | explicit; a depth-proportional header/frame read | opt-in at raise sites — a rich err carries `trace: ?StackTrace` only where the producer decides the cost is worth it |
-| `Trap` | automatic at fault/trap | bugs, overflow, `panic`, terminal traps — carries `kind`, bounded `message`, optional primary `site: Option<TrapSite { module, span_start, span_end, line, col }>` (omitted when no source site was recorded), up to 64 `frames: Vec<TrapFrame { module, line, col }>`, and `truncated` |
+| `Trap` | automatic at fault/trap | bugs, overflow, `panic`, terminal traps — carries `kind`, bounded `message`, optional primary `site: Option<TrapSite { module, span_start, span_end, line, column }>` (omitted when no source site was recorded), up to 64 `frames: Vec<TrapFrame { module, line, column }>`, and `truncated` |
 | `?` / err propagation | zero cost — no auto-capture on propagation | always |
 
 Opt-in is the design: the cheap error path stays cheap, and capture is
@@ -270,7 +270,7 @@ custom sections may mirror it only for external tools — engines never
 depend on engine custom-section APIs):
 
 - `name(i)` — one lookup of frame *i*'s function name;
-- `line(i)` / `col(i)` — one lookup of the call site's `(line, col)`; a
+- `line(i)` / `column(i)` — one lookup of the call site's `(line, column)`; a
   host crossing's site is the call site in the guest;
 - `render()` — the only whole-trace pass, innermost first:
 
@@ -308,10 +308,10 @@ zip](source-zip.md)).
 
 A trap renders as a block. The first line is always
 `trap: Kind — message`. When the trap carries a primary site the next line
-is `  --> module:line:col`; when that module's source is loaded and the
+is `  --> module:line:column`; when that module's source is loaded and the
 line exists in it, the block continues with a blank gutter line, the
 source line, and a single `^` caret at the column (not a span-width run).
-Then one `  at module:line:col` line per frame. Unknown or missing modules
+Then one `  at module:line:column` line per frame. Unknown or missing modules
 render their label as `?`; a site with no line (`line == 0`) or an
 unloaded module renders the arrow only (no snippet/caret); the site and
 frames are never dropped silently. A trap with no site renders just the
@@ -335,19 +335,19 @@ terminal — records its primary source site and call stack when the
 runtime supplies them. The compiler emits
 `rut_runtime_site_set(span_start, span_end, trace_meta)` at expression
 guard sites (deduped while the site is unchanged); the runtime holds one
-trap-site register `(module_path, span_start, span_end, line, col)` that
+trap-site register `(module_path, span_start, span_end, line, column)` that
 runtime helper faults read, and compiler faults carry the guard span plus
-trace metadata. Every frame resolves `(module, line, col)` from the static
+trace metadata. Every frame resolves `(module, line, column)` from the static
 trace tables. A trap with no recorded site (for example a host-side policy
 failure) still renders its `trap: Kind — message` line.
 
 Faults and result blocks carry a bounded v2 `TrapPacket`: a 48-byte
 little-endian header `{kind, flags, site_present, site_module,
-site_span_start, site_span_end, site_line, site_col, message_len,
+site_span_start, site_span_end, site_line, site_column, message_len,
 module_count, module_bytes_len, frame_count}`, then the module table
 `[{off, len}]`, the module UTF-8 bytes (≤ 512 B per path, up to 65 module
 rows — the primary site plus 64 frames), the message (≤ 16 KiB, truncated
-on a UTF-8 boundary), and frames `[{module_idx, line, col}]` (≤ 64; keep
+on a UTF-8 boundary), and frames `[{module_idx, line, column}]` (≤ 64; keep
 the first, drop trailing with the truncation flag). `flags` bit 0 is
 `TRUNCATED`; the packet is bounded to 64 KiB (maximum encoded size 51 000
 bytes) and malformed lengths are rejected. Faults, provider result blocks,
@@ -366,7 +366,7 @@ no message, site, or frames ([the browser wasm engine](browser.md)).
 
 ## Where the surfaces live
 
-- `panic(msg)` — the builtin intrinsic that raises (import-gated:
+- `panic(message)` — the builtin intrinsic that raises (import-gated:
   `import { panic } from "builtin"`); cells tear down inline at refcount
   zero ([The Rc heap](rc-heap.md)).
 - `StackTrace::capture()` and the `StackTrace` struct — import-gated

@@ -19,8 +19,8 @@ fn staged(name: &str, hash: u64, root: &str, children: &[(&str, &str)]) -> TestP
     pkg
 }
 
-const ROOT: &str = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> i64 { return 4; }\n\noffer function main() -> i64 { return sub::use_helper(); }\n";
-const CHILD: &str = "import { helper } from \"@\";\n\nexport function use_helper() -> i64 { return helper() + 1; }\n";
+const ROOT: &str = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> int64 { return 4; }\n\noffer function main() -> int64 { return sub::use_helper(); }\n";
+const CHILD: &str = "import { helper } from \"@\";\n\nexport function use_helper() -> int64 { return helper() + 1; }\n";
 
 #[test]
 fn a_child_back_edge_onto_the_root_refuses_g7() {
@@ -38,7 +38,7 @@ fn a_child_back_edge_onto_the_root_refuses_g7() {
         out.diags()
     );
     assert_eq!(
-        out.diags()[0].msg,
+        out.diags()[0].message,
         "cyclic import: `index.rut` is already being resolved"
     );
     assert_eq!(out.diags()[0].file.as_str(), "app/sub");
@@ -50,20 +50,20 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
     let util_a = staged(
         "util",
         1,
-        "export function half() -> i64 { return 1; }\n",
+        "export function half() -> int64 { return 1; }\n",
         &[],
     );
     let util_b = staged(
         "util",
         2,
-        "export function half() -> i64 { return 2; }\n",
+        "export function half() -> int64 { return 2; }\n",
         &[],
     );
     let app = spec("app", 0);
     let mut consumer = staged(
         "app",
         0,
-        "import { half } from \"util\";\n\noffer function main() -> i64 { return half(); }\n",
+        "import { half } from \"util\";\n\noffer function main() -> int64 { return half(); }\n",
         &[],
     );
     consumer = consumer.with_deps(&["util"]);
@@ -73,7 +73,7 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
     let joined = out
         .diags()
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -90,13 +90,13 @@ fn a_unique_package_is_labelled_by_its_name() {
     let util = staged(
         "util",
         3,
-        "export function half() -> i64 { return 1; }\n",
+        "export function half() -> int64 { return 1; }\n",
         &[],
     );
     let mut consumer = staged(
         "app",
         7,
-        "import { nope } from \"util\";\n\noffer function main() -> i64 { return 0; }\n",
+        "import { nope } from \"util\";\n\noffer function main() -> int64 { return 0; }\n",
         &[],
     );
     consumer = consumer.with_deps(&["util"]);
@@ -106,7 +106,7 @@ fn a_unique_package_is_labelled_by_its_name() {
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("`nope`"))
+        .find(|d| d.message.contains("`nope`"))
         .unwrap_or_else(|| panic!("the missing leaf is diagnosed: {:?}", out.diags()));
     assert_eq!(diag.file.as_str(), "app", "the NAME, never the key");
     assert!(
@@ -121,8 +121,8 @@ fn a_unique_package_is_labelled_by_its_name() {
 #[test]
 fn the_root_module_hint_spells_the_bare_name() {
     let app = spec("app", 7);
-    let root = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> i64 { return 4; }\n\noffer function main() -> i64 { return sub::go(); }\n";
-    let child = "export function go() -> i64 { return helper(); }\n";
+    let root = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> int64 { return 4; }\n\noffer function main() -> int64 { return sub::go(); }\n";
+    let child = "export function go() -> int64 { return helper(); }\n";
     let pkgs = vec![staged("app", 7, root, &[("sub.rut", child)])];
     let out = common::compile(&pkgs, &app);
     assert!(
@@ -133,15 +133,15 @@ fn the_root_module_hint_spells_the_bare_name() {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("import it: `import { helper } from")),
+            .any(|d| d.message.contains("import it: `import { helper } from")),
         "the root-module hint spells the bare name: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     assert!(
         out.diags()
             .iter()
-            .all(|d| !d.msg.contains("app@0000000000000007")),
+            .all(|d| !d.message.contains("app@0000000000000007")),
         "the hint never spells the package key: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 }

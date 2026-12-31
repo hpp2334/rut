@@ -48,9 +48,9 @@ use crate::{children_of, remove_any, Ast, ErrorNode, ItemRef, ModuleNode};
 /// lex panel and surviving rows with it to keep the flat panel ≡ cold.
 const DEEP_MSG: &str = "nesting too deep";
 
-/// Exact-row identity for the panel dedup: `(file, span, msg)`.
+/// Exact-row identity for the panel dedup: `(file, span, message)`.
 fn same_diag(a: &Diag, b: &Diag) -> bool {
-    a.file == b.file && a.span.lo == b.span.lo && a.span.hi == b.span.hi && a.msg == b.msg
+    a.file == b.file && a.span.lo == b.span.lo && a.span.hi == b.span.hi && a.message == b.message
 }
 
 /// The one canonical panel: drop exact duplicate rows, keep the first
@@ -62,7 +62,7 @@ fn canonical_entries(entries: Vec<(bool, Diag)>) -> (Vec<Diag>, usize) {
     let mut dropped = false;
     let mut unique: Vec<(bool, Diag)> = Vec::new();
     for (from_parse, diag) in entries {
-        if diag.msg == DIAG_SUMMARY {
+        if diag.message == DIAG_SUMMARY {
             dropped = true;
             continue;
         }
@@ -73,7 +73,7 @@ fn canonical_entries(entries: Vec<(bool, Diag)>) -> (Vec<Diag>, usize) {
     }
     if unique.len() > DIAG_MAX {
         dropped = true;
-        match unique.iter().position(|(_, d)| d.msg == DEEP_MSG) {
+        match unique.iter().position(|(_, d)| d.message == DEEP_MSG) {
             Some(idx) if idx >= DIAG_MAX => {
                 let keeper = unique[idx].clone();
                 unique.truncate(DIAG_MAX - 1);
@@ -118,7 +118,7 @@ pub struct Doc {
 }
 
 impl Doc {
-    /// Canonicalize a diagnostic panel: exact `(file, span, msg)` dedup,
+    /// Canonicalize a diagnostic panel: exact `(file, span, message)` dedup,
     /// the first `nesting too deep` row retained, cap at `DIAG_MAX`, and
     /// one trailing summary row when rows were dropped.
     pub fn canonical_panel(diags: Vec<Diag>) -> Vec<Diag> {
@@ -138,7 +138,10 @@ impl Doc {
             lex_canonical_overflow(src, true);
         let source = Source::new(normalized, line_starts);
         let mut ast = Ast::new();
-        let lex_fences: Vec<&Diag> = lex_diags.iter().filter(|d| d.msg != DIAG_SUMMARY).collect();
+        let lex_fences: Vec<&Diag> = lex_diags
+            .iter()
+            .filter(|d| d.message != DIAG_SUMMARY)
+            .collect();
         let n_lex_items = lex_fences.len();
         let mut pre_items = Vec::with_capacity(n_lex_items);
         for d in lex_fences {
@@ -150,7 +153,7 @@ impl Doc {
             pre_items.push(ItemRef::Error(h));
         }
         let grafts = graft_table(source.text(), comments);
-        let deep_already = lex_diags.iter().any(|d| d.msg == DEEP_MSG);
+        let deep_already = lex_diags.iter().any(|d| d.message == DEEP_MSG);
         let (items, parse_diags, overflow_at) = parse_item_window(
             &toks,
             source.line_starts(),
@@ -165,7 +168,7 @@ impl Doc {
         );
         let parse_raw: Vec<Diag> = parse_diags
             .iter()
-            .filter(|d| d.msg != DIAG_SUMMARY)
+            .filter(|d| d.message != DIAG_SUMMARY)
             .cloned()
             .collect();
         let eof_hi = toks.last().map(|t| t.span.hi).unwrap_or(0);
@@ -253,7 +256,10 @@ impl Doc {
         for f in &old_items[..n_old_fences] {
             remove_subtree(&mut self.ast, f.any());
         }
-        let lex_fences: Vec<&Diag> = lex_diags.iter().filter(|d| d.msg != DIAG_SUMMARY).collect();
+        let lex_fences: Vec<&Diag> = lex_diags
+            .iter()
+            .filter(|d| d.message != DIAG_SUMMARY)
+            .collect();
         let mut fences = Vec::with_capacity(lex_fences.len());
         for d in lex_fences {
             let h = ErrorNode {
@@ -280,8 +286,8 @@ impl Doc {
             .filter(|d| d.span.lo < bnd)
             .cloned()
             .collect();
-        let deep_already = lex_diags.iter().any(|d| d.msg == DEEP_MSG)
-            || survivors.iter().any(|d| d.msg == DEEP_MSG);
+        let deep_already = lex_diags.iter().any(|d| d.message == DEEP_MSG)
+            || survivors.iter().any(|d| d.message == DEEP_MSG);
         let raw_prefix: Vec<Diag> = self
             .parse_raw
             .iter()
@@ -312,7 +318,7 @@ impl Doc {
         );
         let fresh_raw: Vec<Diag> = parse_diags
             .iter()
-            .filter(|d| d.msg != DIAG_SUMMARY)
+            .filter(|d| d.message != DIAG_SUMMARY)
             .cloned()
             .collect();
         let mut parse_raw = raw_prefix;
@@ -452,7 +458,7 @@ impl Doc {
     fn parse_rows(&self) -> &[Diag] {
         let tail = &self.ast.errors()[self.parse_from..];
         match tail.last() {
-            Some(d) if d.msg == DIAG_SUMMARY => &tail[..tail.len() - 1],
+            Some(d) if d.message == DIAG_SUMMARY => &tail[..tail.len() - 1],
             _ => tail,
         }
     }

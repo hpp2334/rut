@@ -170,26 +170,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match e.name {
             id if id == sym::PANIC => {
                 if args.len() != 1 {
-                    self.compile.build.err(sp, "panic(msg) takes a message");
+                    self.compile
+                        .build
+                        .err(sp, "`panic(message)` takes one `string` argument");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_STR))?;
                 if t != TY_STR && !self.placeholder_mentions(t) {
-                    self.compile.build.err(sp, "panic takes a `str`");
+                    self.compile.build.err(sp, "`panic` takes a `string`");
                 }
                 self.recorder.set_terminated(true);
                 Ok(TY_NIL)
             }
             id if id == sym::ENCODE_UTF8 => {
                 if args.len() != 1 {
-                    self.compile.build.err(sp, "encode_utf8(s) takes one `str`");
+                    self.compile
+                        .build
+                        .err(sp, "`encode_utf8(s)` takes one `string`");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_STR))?;
                 if t != TY_STR && !self.placeholder_mentions(t) {
                     self.compile.build.err(
                         sp,
-                        format!("encode_utf8 expects a `str` — found `{}`", self.ty_name(t)),
+                        format!(
+                            "encode_utf8 expects a `string` — found `{}`",
+                            self.ty_name(t)
+                        ),
                     );
                     return Err(());
                 }

@@ -1,5 +1,5 @@
 //! `rut run` renders the full trap block: kind+message, the primary source
-//! site with its loaded source line/caret, and one `at module:line:col` per
+//! site with its loaded source line/caret, and one `at module:line:column` per
 //! frame. Site and frames are never dropped.
 
 use std::path::Path;
@@ -36,7 +36,7 @@ fn run_trap_with_fuel(tag: &str, src: &str, fuel: Option<&str>) -> String {
 
 #[test]
 fn nil_deref_renders_site_source_caret_and_frames() {
-    let src = "offer function main() -> i32 {\n    let x: ?i32 = nil;\n    let y = x!;\n    return y;\n}\n";
+    let src = "offer function main() -> int32 {\n    let x: ?int32 = nil;\n    let y = x!;\n    return y;\n}\n";
     let stderr = run_trap("nil", src);
     let want = concat!(
         "trap: NilDeref — nil dereference\n",
@@ -51,7 +51,8 @@ fn nil_deref_renders_site_source_caret_and_frames() {
 
 #[test]
 fn out_of_bounds_index_renders_site_details_and_frames() {
-    let src = "offer function main() -> i32 {\n    let a: [i32] = [1, 2];\n    return a[5];\n}\n";
+    let src =
+        "offer function main() -> int32 {\n    let a: [int32] = [1, 2];\n    return a[5];\n}\n";
     let stderr = run_trap("oob", src);
     let want = concat!(
         "trap: IndexOutOfBounds — array.get: index 5 out of bounds (len 2)\n",
@@ -66,7 +67,7 @@ fn out_of_bounds_index_renders_site_details_and_frames() {
 
 #[test]
 fn loop_fuel_tick_renders_site_and_frames() {
-    let src = "offer function main() -> i32 {\n    let i = 0;\n    while (i < 1000000) {\n        i += 1;\n    }\n    return i;\n}\n";
+    let src = "offer function main() -> int32 {\n    let i = 0;\n    while (i < 1000000) {\n        i += 1;\n    }\n    return i;\n}\n";
     let stderr = run_trap_with_fuel("loop-fuel", src, Some("50"));
     let want = concat!(
         "trap: OutOfFuel — out of fuel\n",

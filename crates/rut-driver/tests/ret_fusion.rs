@@ -24,7 +24,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -69,15 +69,15 @@ fn run_main(src: &str) -> i64 {
 #[test]
 fn destructured_checked_pair_elides() {
     let src = r#"
-        function pair(a: i64, b: i64) -> (i64, bool) {
+        function pair(a: int64, b: int64) -> (int64, boolean) {
             return a.checked_add(b);
         }
-        offer function main() -> i64 {
-            let b: i64 = 9223372036854774807i64;
-            let s: i64 = 0;
-            let bad: i64 = 0;
+        offer function main() -> int64 {
+            let b: int64 = 9223372036854774807int64;
+            let s: int64 = 0;
+            let bad: int64 = 0;
             for (let i = 0; i < 4000; i += 1) {
-                let a: i64 = ((i % 2048) - 1024) as i64;
+                let a: int64 = ((i % 2048) - 1024) as int64;
                 let (v, ok) = pair(a, b);
                 s = s.wrapping_add(v);
                 if (ok == false) {
@@ -105,10 +105,10 @@ fn destructured_checked_pair_elides() {
 #[test]
 fn bound_pair_destructured_elides() {
     let src = r#"
-        function pair(a: i64, b: i64) -> (i64, bool) {
+        function pair(a: int64, b: int64) -> (int64, boolean) {
             return a.checked_add(b);
         }
-        offer function main() -> i64 {
+        offer function main() -> int64 {
             let t = pair(5, 3);
             let (v, ok) = t;
             if (ok == false) {
@@ -128,17 +128,17 @@ fn bound_pair_destructured_elides() {
 #[test]
 fn ref_component_pair_elides_to_one_retain_per_read() {
     let src = r#"
-        function tag(n: i64) -> (i64, str) {
-            let name: str = "neg";
+        function tag(n: int64) -> (int64, string) {
+            let name: string = "neg";
             if (n > 0) {
                 name = "pos";
             }
             return (n, name);
         }
-        offer function main() -> i64 {
+        offer function main() -> int64 {
             let (v, name) = tag(7);
-            let (w, other) = tag(0i64 - 4);
-            return v + w + name.len() as i64 + other.len() as i64;
+            let (w, other) = tag(0int64 - 4);
+            return v + w + name.length() as int64 + other.length() as int64;
         }
     "#;
     assert_eq!(run_main(src), 7 + (0 - 4) + 3 + 3);
@@ -148,10 +148,10 @@ fn ref_component_pair_elides_to_one_retain_per_read() {
 #[test]
 fn three_field_return_family_elides() {
     let src = r#"
-        function stats(a: i64, b: i64) -> (i64, i64, i64) {
+        function stats(a: int64, b: int64) -> (int64, int64, int64) {
             return (a.wrapping_add(b), a.wrapping_sub(b), a.wrapping_mul(b));
         }
-        offer function main() -> i64 {
+        offer function main() -> int64 {
             let (s, d, p) = stats(7, 3);
             return s + d + p;
         }
@@ -167,7 +167,7 @@ fn three_field_return_family_elides() {
 #[test]
 fn returned_pair_from_a_non_inlined_callee_still_mints() {
     let src = r#"
-        function big(a: i64, b: i64) -> (i64, bool) {
+        function big(a: int64, b: int64) -> (int64, boolean) {
             let t01 = a.wrapping_add(b);
             let t02 = t01.wrapping_add(b);
             let t03 = t02.wrapping_add(b);
@@ -195,7 +195,7 @@ fn returned_pair_from_a_non_inlined_callee_still_mints() {
             let t25 = t24.wrapping_add(b);
             return a.checked_add(b);
         }
-        offer function main() -> i64 {
+        offer function main() -> int64 {
             let (v, ok) = big(2, 3);
             if (ok == false) {
                 return 0 - 1;
@@ -212,7 +212,7 @@ fn returned_pair_from_a_non_inlined_callee_still_mints() {
 #[test]
 fn pair_into_a_call_argument_still_mints() {
     let src = r#"
-        function eat(t: (i64, bool), n: i32) -> i64 {
+        function eat(t: (int64, boolean), n: int32) -> int64 {
             if (n <= 0) {
                 let (v, ok) = t;
                 if (ok == false) {
@@ -222,8 +222,8 @@ fn pair_into_a_call_argument_still_mints() {
             }
             return eat(t, n - 1);
         }
-        offer function main() -> i64 {
-            return eat((41i64, true), 2);
+        offer function main() -> int64 {
+            return eat((41int64, true), 2);
         }
     "#;
     assert_eq!(run_main(src), 41);
@@ -235,13 +235,13 @@ fn pair_into_a_call_argument_still_mints() {
 #[test]
 fn two_return_join_declines_and_still_mints() {
     let src = r#"
-        function pick(n: i64) -> (i64, bool) {
+        function pick(n: int64) -> (int64, boolean) {
             if (n > 0) {
-                return (1i64, true);
+                return (1int64, true);
             }
-            return (0i64 - 1i64, false);
+            return (0int64 - 1int64, false);
         }
-        offer function main() -> i64 {
+        offer function main() -> int64 {
             let (v, ok) = pick(3);
             if (ok == false) {
                 return 0 - 100;
@@ -257,13 +257,13 @@ fn two_return_join_declines_and_still_mints() {
 #[test]
 fn boxed_opt_mint_unchanged() {
     let src = r#"
-        offer function main() -> i64 {
-            let x: ?i64 = 5;
-            let s: i64 = 0;
+        offer function main() -> int64 {
+            let x: ?int64 = 5;
+            let s: int64 = 0;
             if (x != nil) {
                 s = s.wrapping_add(x!);
             }
-            let y: ?i64 = nil;
+            let y: ?int64 = nil;
             if (y != nil) {
                 s = s.wrapping_add(1000);
             }

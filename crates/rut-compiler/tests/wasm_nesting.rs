@@ -12,7 +12,7 @@ fn spec(name: &str) -> Spec {
 }
 
 fn program(body: &str) -> String {
-    format!("offer function main() -> i32 {{\n{body}\n}}\n")
+    format!("offer function main() -> int32 {{\n{body}\n}}\n")
 }
 
 fn compile(src: &str) -> Compilation {
@@ -26,13 +26,13 @@ fn assert_refused(name: &str, src: &str) {
     let depth: Vec<_> = out
         .diags()
         .iter()
-        .filter(|d| d.msg == "nesting too deep")
+        .filter(|d| d.message == "nesting too deep")
         .collect();
     assert_eq!(
         depth.len(),
         1,
         "{name}: want one `nesting too deep` row, got {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let d = depth[0];
     assert!(
@@ -47,7 +47,7 @@ fn assert_refused(name: &str, src: &str) {
         out.diags().len(),
         1,
         "{name}: only the crossing row may report, got {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emit_wasm();
     assert!(
@@ -67,7 +67,7 @@ fn assert_emits(name: &str, src: &str) {
     assert!(
         out.diags().is_empty(),
         "{name}: within-cap source must compile clean: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out.emit_wasm()
         .unwrap_or_else(|e| panic!("{name}: within-cap source must emit: {e}"));

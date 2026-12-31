@@ -34,8 +34,8 @@ fn fields(ast: &Ast, e: ExprRef) -> &[FieldInit] {
 
 #[test]
 fn shorthand_desugars_to_a_single_seg_path() {
-    let src = "struct Task { id: i32; title: str; completed: bool }\n\
-               function mk(id: i32) -> Task { let t = Task { id, title: \"t\", completed: false }; t }";
+    let src = "struct Task { id: int32; title: string; completed: boolean }\n\
+               function mk(id: int32) -> Task { let t = Task { id, title: \"t\", completed: false }; t }";
     let (doc, init) = let_init(src);
     let ast = doc.ast();
     let fs = fields(ast, init);
@@ -66,20 +66,20 @@ fn shorthand_desugars_to_a_single_seg_path() {
     // the spelled fields are untouched
     assert_eq!(doc.text(fs[1].field.unwrap().span), "title");
     let ExprRef::Lit(lh) = fs[1].value else {
-        panic!("a str lit, got {:?}", fs[1].value);
+        panic!("a string lit, got {:?}", fs[1].value);
     };
     assert!(matches!(lh.get(ast).lit, Lit::Str(_)));
     assert_eq!(doc.text(fs[2].field.unwrap().span), "completed");
     let ExprRef::Lit(bh) = fs[2].value else {
-        panic!("a bool lit, got {:?}", fs[2].value);
+        panic!("a boolean lit, got {:?}", fs[2].value);
     };
     assert!(matches!(bh.get(ast).lit, Lit::Bool(false)));
 }
 
 #[test]
 fn self_literal_takes_shorthand() {
-    let src = "struct P { x: i32; y: i32;\n\
-               function with(x: i32) -> P { let p = Self { x, y: 0 }; p } }";
+    let src = "struct P { x: int32; y: int32;\n\
+               function with(x: int32) -> P { let p = Self { x, y: 0 }; p } }";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -109,7 +109,7 @@ fn self_literal_takes_shorthand() {
 
 #[test]
 fn generic_literal_takes_shorthand() {
-    let src = "struct P<T> { v: T; w: i32 }\n\
+    let src = "struct P<T> { v: T; w: int32 }\n\
                function mk<T>(v: T) -> P<T> { let p = P::<T> { v, w: 0 }; p }";
     let (doc, init) = let_init(src);
     let ast = doc.ast();
@@ -137,8 +137,8 @@ fn generic_literal_takes_shorthand() {
 
 #[test]
 fn trailing_comma_after_shorthand() {
-    let src = "struct Task { id: i32; done: bool }\n\
-               function mk(id: i32) -> Task { let t = Task { id, done: false, }; t }";
+    let src = "struct Task { id: int32; done: boolean }\n\
+               function mk(id: int32) -> Task { let t = Task { id, done: false, }; t }";
     let (doc, init) = let_init(src);
     let ast = doc.ast();
     let fs = fields(ast, init);
@@ -151,8 +151,8 @@ fn a_dotted_key_is_not_a_shorthand_field() {
     // `Task { id.x }` parses as the written key expression with no
     // colon; the shortcut is only a BARE name (the data lane names the
     // field, the map lane keeps the expression)
-    let src = "struct Task { id: i32 }\n\
-               function f(id: i32) -> Task { let t = Task { id.x }; t }";
+    let src = "struct Task { id: int32 }\n\
+               function f(id: int32) -> Task { let t = Task { id.x }; t }";
     let (doc, e) = let_init(src);
     let ast = doc.ast();
     let fs = fields(ast, e);
@@ -163,10 +163,10 @@ fn a_dotted_key_is_not_a_shorthand_field() {
 
 #[test]
 fn bare_name_at_eof_asks_for_the_closing_brace() {
-    let src = "struct Task { id: i32 }\nfunction f() -> Task { let t = Task { id";
+    let src = "struct Task { id: int32 }\nfunction f() -> Task { let t = Task { id";
     let (_, diags) = parse(src);
     assert!(
-        diags.iter().any(|d| d.msg.contains("expected `}`")),
+        diags.iter().any(|d| d.message.contains("expected `}`")),
         "`Task {{ id` at EOF asks for the closing brace: {diags:?}"
     );
 }

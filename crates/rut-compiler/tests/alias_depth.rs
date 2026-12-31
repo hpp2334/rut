@@ -18,8 +18,8 @@ fn chain_source(n: usize) -> String {
     for i in 0..n - 1 {
         src.push_str(&format!("type T{i} = T{};\n", i + 1));
     }
-    src.push_str(&format!("type T{} = i32;\n", n - 1));
-    src.push_str("offer function main() -> i32 { let v: T0 = 7; return v; }\n");
+    src.push_str(&format!("type T{} = int32;\n", n - 1));
+    src.push_str("offer function main() -> int32 { let v: T0 = 7; return v; }\n");
     src
 }
 
@@ -35,18 +35,18 @@ fn acyclic_alias_chains_compile_without_stack_overflow() {
 #[test]
 fn recursive_alias_is_one_located_diagnostic() {
     for src in [
-        "type A = B;\ntype B = A;\noffer function main() -> i32 { return 0; }\n",
-        "type A = A;\noffer function main() -> i32 { return 0; }\n",
+        "type A = B;\ntype B = A;\noffer function main() -> int32 { return 0; }\n",
+        "type A = A;\noffer function main() -> int32 { return 0; }\n",
     ] {
         let out = compile(src);
         let recursive: Vec<_> = out
             .diags()
             .iter()
-            .filter(|d| d.msg.contains("recursive type alias"))
+            .filter(|d| d.message.contains("recursive type alias"))
             .collect();
         assert_eq!(recursive.len(), 1, "{src:?}: {:?}", out.diags());
         assert!(
-            recursive[0].msg.contains("recursive type alias `A`"),
+            recursive[0].message.contains("recursive type alias `A`"),
             "{:?}",
             recursive[0]
         );
@@ -68,13 +68,13 @@ fn structural_depth_accumulates_across_alias_targets() {
     for i in 0..n {
         src.push_str(&format!("type A{i} = ?A{};\n", i + 1));
     }
-    src.push_str(&format!("type A{n} = i32;\n"));
-    src.push_str("offer function main() -> i32 { return 0; }\n");
+    src.push_str(&format!("type A{n} = int32;\n"));
+    src.push_str("offer function main() -> int32 { return 0; }\n");
     let out = compile(&src);
     let depth: Vec<_> = out
         .diags()
         .iter()
-        .filter(|d| d.msg == "nesting too deep")
+        .filter(|d| d.message == "nesting too deep")
         .collect();
     assert_eq!(depth.len(), 1, "{:?}", out.diags());
     assert_eq!(out.diags().len(), 1, "{:?}", out.diags());

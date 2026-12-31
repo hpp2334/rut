@@ -8,10 +8,10 @@ use rut_abi::packet::{
     encode_trap_packet, PacketHeader, RutPacketStatus, TrapKind, TrapPacket,
     MAX_ENCODED_TRAP_PACKET_BYTES, PACKET_HEADER_BYTES,
 };
-use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle};
+use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStringHandle};
 use rut_abi::shape::{
-    Node, Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL,
-    TY_OPAQUE, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+    Node, Shape, TY_BOOLEAN, TY_BYTES, TY_FLOAT32, TY_FLOAT64, TY_INT16, TY_INT32, TY_INT64,
+    TY_INT8, TY_NIL, TY_OPAQUE, TY_STRING, TY_UINT16, TY_UINT32, TY_UINT64, TY_UINT8,
 };
 
 use crate::{HostOpaque, HostValue, Trap};
@@ -74,18 +74,18 @@ fn parse_ty(nodes: &[Node], at: &mut usize) -> Result<Ty, Trap> {
     match node {
         Node::Elem(id) => Ok(match *id {
             TY_NIL => Ty::Nil,
-            TY_BOOL => Ty::Bool,
-            TY_I8 => Ty::I8,
-            TY_I16 => Ty::I16,
-            TY_I32 => Ty::I32,
-            TY_I64 => Ty::I64,
-            TY_U8 => Ty::U8,
-            TY_U16 => Ty::U16,
-            TY_U32 => Ty::U32,
-            TY_U64 => Ty::U64,
-            TY_F32 => Ty::F32,
-            TY_F64 => Ty::F64,
-            TY_STR => Ty::Str,
+            TY_BOOLEAN => Ty::Bool,
+            TY_INT8 => Ty::I8,
+            TY_INT16 => Ty::I16,
+            TY_INT32 => Ty::I32,
+            TY_INT64 => Ty::I64,
+            TY_UINT8 => Ty::U8,
+            TY_UINT16 => Ty::U16,
+            TY_UINT32 => Ty::U32,
+            TY_UINT64 => Ty::U64,
+            TY_FLOAT32 => Ty::F32,
+            TY_FLOAT64 => Ty::F64,
+            TY_STRING => Ty::Str,
             TY_BYTES => Ty::Bytes,
             TY_OPAQUE => Ty::Opaque,
             _ => return Err(Trap::new(TrapKind::Invalid, "unsupported host shape leaf")),
@@ -131,7 +131,7 @@ pub(crate) enum PVal {
     U64(u64),
     F32(f32),
     F64(f64),
-    Str(RutStrHandle),
+    Str(RutStringHandle),
     Bytes(RutBytesHandle),
     Opaque(u32),
     Opt(Option<Box<PVal>>),
@@ -214,14 +214,14 @@ fn bad(msg: &str) -> Trap {
 
 fn int_to_i128(v: &HostValue) -> Option<i128> {
     Some(match v {
-        HostValue::I8(x) => *x as i128,
-        HostValue::I16(x) => *x as i128,
-        HostValue::I32(x) => *x as i128,
-        HostValue::I64(x) => *x as i128,
-        HostValue::U8(x) => *x as i128,
-        HostValue::U16(x) => *x as i128,
-        HostValue::U32(x) => *x as i128,
-        HostValue::U64(x) => *x as i128,
+        HostValue::Int8(x) => *x as i128,
+        HostValue::Int16(x) => *x as i128,
+        HostValue::Int32(x) => *x as i128,
+        HostValue::Int64(x) => *x as i128,
+        HostValue::Uint8(x) => *x as i128,
+        HostValue::Uint16(x) => *x as i128,
+        HostValue::Uint32(x) => *x as i128,
+        HostValue::Uint64(x) => *x as i128,
         _ => return None,
     })
 }
@@ -237,7 +237,7 @@ fn convert_int<T>(v: &HostValue, lo: i128, hi: i128, f: impl Fn(i128) -> T) -> R
 pub(crate) fn host_value_to_pval(ty: &Ty, v: &HostValue) -> Result<PVal, Trap> {
     Ok(match (ty, v) {
         (Ty::Nil, HostValue::Nil) => PVal::Nil,
-        (Ty::Bool, HostValue::Bool(b)) => PVal::Bool(*b),
+        (Ty::Bool, HostValue::Boolean(b)) => PVal::Bool(*b),
         (Ty::I8, _) => PVal::I8(convert_int(v, i8::MIN as i128, i8::MAX as i128, |x| {
             x as i8
         })?),
@@ -254,11 +254,11 @@ pub(crate) fn host_value_to_pval(ty: &Ty, v: &HostValue) -> Result<PVal, Trap> {
         (Ty::U16, _) => PVal::U16(convert_int(v, 0, u16::MAX as i128, |x| x as u16)?),
         (Ty::U32, _) => PVal::U32(convert_int(v, 0, u32::MAX as i128, |x| x as u32)?),
         (Ty::U64, _) => PVal::U64(convert_int(v, 0, u64::MAX as i128, |x| x as u64)?),
-        (Ty::F32, HostValue::F32(x)) => PVal::F32(*x),
-        (Ty::F32, HostValue::F64(x)) => PVal::F32(*x as f32),
-        (Ty::F64, HostValue::F64(x)) => PVal::F64(*x),
-        (Ty::F64, HostValue::F32(x)) => PVal::F64(*x as f64),
-        (Ty::Str, HostValue::Str(s)) => PVal::Str(s.clone()),
+        (Ty::F32, HostValue::Float32(x)) => PVal::F32(*x),
+        (Ty::F32, HostValue::Float64(x)) => PVal::F32(*x as f32),
+        (Ty::F64, HostValue::Float64(x)) => PVal::F64(*x),
+        (Ty::F64, HostValue::Float32(x)) => PVal::F64(*x as f64),
+        (Ty::Str, HostValue::String(s)) => PVal::Str(s.clone()),
         (Ty::Bytes, HostValue::Bytes(b)) => PVal::Bytes(b.clone()),
         (Ty::Opaque, HostValue::Opaque(o)) => PVal::Opaque(o.raw_handle()),
         (Ty::Opt(_inner), HostValue::Option(None)) => PVal::Opt(None),
@@ -327,18 +327,18 @@ fn pval_one(
 ) -> Result<HostValue, Trap> {
     Ok(match (ty, v) {
         (Ty::Nil, PVal::Nil) => HostValue::Nil,
-        (Ty::Bool, PVal::Bool(b)) => HostValue::Bool(*b),
-        (Ty::I8, PVal::I8(x)) => HostValue::I8(*x),
-        (Ty::I16, PVal::I16(x)) => HostValue::I16(*x),
-        (Ty::I32, PVal::I32(x)) => HostValue::I32(*x),
-        (Ty::I64, PVal::I64(x)) => HostValue::I64(*x),
-        (Ty::U8, PVal::U8(x)) => HostValue::U8(*x),
-        (Ty::U16, PVal::U16(x)) => HostValue::U16(*x),
-        (Ty::U32, PVal::U32(x)) => HostValue::U32(*x),
-        (Ty::U64, PVal::U64(x)) => HostValue::U64(*x),
-        (Ty::F32, PVal::F32(x)) => HostValue::F32(*x),
-        (Ty::F64, PVal::F64(x)) => HostValue::F64(*x),
-        (Ty::Str, PVal::Str(s)) => HostValue::Str(s.clone()),
+        (Ty::Bool, PVal::Bool(b)) => HostValue::Boolean(*b),
+        (Ty::I8, PVal::I8(x)) => HostValue::Int8(*x),
+        (Ty::I16, PVal::I16(x)) => HostValue::Int16(*x),
+        (Ty::I32, PVal::I32(x)) => HostValue::Int32(*x),
+        (Ty::I64, PVal::I64(x)) => HostValue::Int64(*x),
+        (Ty::U8, PVal::U8(x)) => HostValue::Uint8(*x),
+        (Ty::U16, PVal::U16(x)) => HostValue::Uint16(*x),
+        (Ty::U32, PVal::U32(x)) => HostValue::Uint32(*x),
+        (Ty::U64, PVal::U64(x)) => HostValue::Uint64(*x),
+        (Ty::F32, PVal::F32(x)) => HostValue::Float32(*x),
+        (Ty::F64, PVal::F64(x)) => HostValue::Float64(*x),
+        (Ty::Str, PVal::Str(s)) => HostValue::String(s.clone()),
         (Ty::Bytes, PVal::Bytes(b)) => HostValue::Bytes(b.clone()),
         (Ty::Opaque, PVal::Opaque(h)) => HostValue::Opaque(adopt(*h)?),
         (Ty::Opt(_inner), PVal::Opt(None)) => HostValue::Option(None),
@@ -577,7 +577,7 @@ fn dec_ty(ty: &Ty, d: &mut Dec) -> Result<PVal, Trap> {
         Ty::Str => {
             let n = d.u32()? as usize;
             let b = d.take_bytes(n)?;
-            PVal::Str(RutStrHandle::from_bytes(b).map_err(|_| bad("invalid utf-8 string"))?)
+            PVal::Str(RutStringHandle::from_bytes(b).map_err(|_| bad("invalid utf-8 string"))?)
         }
         Ty::Bytes => {
             let n = d.u32()? as usize;

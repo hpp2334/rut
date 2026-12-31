@@ -5,8 +5,8 @@
 // digest decoder), then the same downcast fold over the parsed value.
 //
 // The document generator is the knucleotide LCG (seed 42) run in the
-// identical draw order; every number/string/bool lands as the same
-// JSON text both sides. The fold wraps i64 (BigInt.asIntN) and sums
+// identical draw order; every number/string/boolean lands as the same
+// JSON text both sides. The fold wraps int64 (BigInt.asIntN) and sums
 // codepoints — mirroring index.rut bit-for-bit; every rep asserts
 // against the first.
 //

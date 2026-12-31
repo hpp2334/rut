@@ -1,9 +1,9 @@
 // rgh.rut — 06-github-viewer-cli's brain: a GitHub viewer CLI over the
 // jsDelivr CDN, now riding the REDESIGNED pkgs/http/rut lane (the
 // async-only face). The host (src/main.rs) hands argv across as ONE
-// `\n`-joined `str` (the crossing set admits prims/str/
+// `\n`-joined `string` (the crossing set admits prims/string/
 // bytes/opaque only — no arg lists), this file carves it, talks HTTP,
-// decodes the tree JSON, and lands an i32 the host exits with:
+// decodes the tree JSON, and lands an int32 the host exits with:
 //
 //   0 ok   1 runtime error (CDN, network, io)   2 usage
 //
@@ -11,7 +11,7 @@
 //   rgh --repo=owner/name --ref=<tag|branch|sha> download <repo-path> [<dest>]
 //
 // THE ASYNC SHAPE: the brain is an async free function (`rgh_main(args)
-// -> i32`); the host's `boot` offer function launches it (`launch_future`), the
+// -> int32`); the host's `boot` offer function launches it (`launch_future`), the
 // engine's driving loop runs it to idle, and the `exit` row carries
 // the code out. The fetch sites await — `send` resolves at
 // HEADERS; `list` drains the body in one await; `download` walks the
@@ -33,43 +33,43 @@ import { out, eprint, write_file, append_file, exit } from "rgh_host";
 
 // ------------------------------------------------------------- argv ----
 
-// The argv splitter. No `str::split` primitive exists — the 02-digest
+// The argv splitter. No `string::split` primitive exists — the 02-digest
 // `split_chars` precedent — so carve on the three whitespace kinds the
-// host joins with (space/tab/newline): a `[u8]` struct table marks the
+// host joins with (space/tab/newline): a `[uint8]` struct table marks the
 // three codepoints (the same table shape the retired fused scan member
 // carried), and a local `code_at` loop walks the text one codepoint at
 // a time, carving a token at each separator boundary. Empty arguments
 // cannot survive the join — argv tokens are never empty — so the carve
 // loses nothing.
-function ws_table() -> [u8] {
-    // the classify clamp is spelled in the walk below (`min(cp, len-1)`),
+function ws_table() -> [uint8] {
+    // the classify clamp is spelled in the walk below (`min(cp, length-1)`),
     // so the table must seat every classified codepoint EXACTLY and end
     // with a zero slot: size 34 seats space (32) exactly and leaves
     // index 33 — every codepoint above it — matching as token text.
-    let t: [u8] = [0; 34];
+    let t: [uint8] = [0; 34];
     t[9] = 1; // tab
     t[10] = 1; // newline
     t[32] = 1; // space
     return t;
 }
 
-// the table's struct for the codepoint at `i` — entry `min(cp, len-1)`
+// the table's struct for the codepoint at `i` — entry `min(cp, length-1)`
 // structs each codepoint (the retired scan member's clamp, spelled)
-function sep_at(args: str, ws: [u8], i: i32) -> bool {
-    let cp = args.code_at(i) as i32;
-    let slot: i32 = ws.len() - 1;
+function sep_at(args: string, ws: [uint8], i: int32) -> boolean {
+    let cp = args.code_at(i) as int32;
+    let slot: int32 = ws.length() - 1;
     if (cp < slot) {
         slot = cp;
     }
     return ws[slot] != 0;
 }
 
-function split_argv(args: str) -> [str] {
+function split_argv(args: string) -> [string] {
     let ws = ws_table();
-    let out: [str] = [];
-    let n = args.len();
-    let i: i32 = 0;
-    let tok_start: i32 = 0;
+    let out: [string] = [];
+    let n = args.length();
+    let i: int32 = 0;
+    let tok_start: int32 = 0;
     let in_tok = false;
     while (i < n) {
         if (sep_at(args, ws, i)) {
@@ -95,11 +95,11 @@ function split_argv(args: str) -> [str] {
 
 // `--repo=v` demands exactly one '/' with a nonempty owner and a
 // nonempty name. Answers (ok, owner, name).
-function carve_repo(v: str) -> (bool, str, str) {
-    let n = v.len();
+function carve_repo(v: string) -> (boolean, string, string) {
+    let n = v.length();
     let slashes = 0;
-    let at: i32 = -1;
-    let j: i32 = 0;
+    let at: int32 = -1;
+    let j: int32 = 0;
     while (j < n) {
         if (v.code_at(j) == 47) {
             slashes += 1; // '/' = 47
@@ -114,8 +114,8 @@ function carve_repo(v: str) -> (bool, str, str) {
 }
 
 // the path's basename — everything after the final '/'
-function basename(p: str) -> str {
-    let n = p.len();
+function basename(p: string) -> string {
+    let n = p.length();
     let i = n - 1;
     while (i >= 0) {
         if (p.code_at(i) == 47) {
@@ -128,7 +128,7 @@ function basename(p: str) -> str {
 
 // ------------------------------------------------------------- usage ---
 
-function usage(why: str) -> i32 {
+function usage(why: string) -> int32 {
     eprint(f"rgh: {why}");
     eprint("usage: rgh --repo=owner/name --ref=<tag|branch|sha> list");
     eprint("       rgh --repo=owner/name --ref=<tag|branch|sha> download <repo-path> [<dest>]");
@@ -144,16 +144,16 @@ function usage(why: str) -> i32 {
 // the members drive the cursor directly and json's entries stay out
 // of the decode path.
 struct Entry {
-    name: str;
-    size: i64; // absent (jsDelivr's directories) lands as 0
-    hash: ?str; // the entry's integrity hash, verbatim from the CDN
+    name: string;
+    size: int64; // absent (jsDelivr's directories) lands as 0
+    hash: ?string; // the entry's integrity hash, verbatim from the CDN
     files: ?[Entry]; // present = a directory (walked, never printed)
 
     public function decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
-        let name: ?str = nil;
-        let size: ?i64 = nil;
-        let hash: ?str = nil;
+        let name: ?string = nil;
+        let size: ?int64 = nil;
+        let hash: ?string = nil;
         let files: ?[Entry] = nil;
         while (true) {
             let k = r.key();
@@ -191,10 +191,10 @@ struct Entry {
                     }
                 );
         }
-        let nm: str = name!;
-        let sz: i64 = 0;
+        let nm: string = name!;
+        let sz: int64 = 0;
         if (size != nil) {
-            let v: i64 = size!;
+            let v: int64 = size!;
             sz = v;
         }
         return (Entry { name: nm, size: sz, hash: hash, files: files }, nil);
@@ -207,7 +207,7 @@ struct Entry {
         w.key("size");
         let size2 = self.size; w.number(f"{size2}");
         if (self.hash != nil) {
-            let h: str = self.hash!;
+            let h: string = self.hash!;
             w.key("hash");
             w.string(h);
         }
@@ -312,7 +312,7 @@ function decode_root_bytes(b: bytes) -> (?Root, ?DecodeJsonError) {
 // a bare reference with no format spec, so the tenth
 // is integer math: `rem * 10 / unit`, floor — `1536` -> `1.5 KiB`,
 // `1024` -> `1 KiB`, `1048576` -> `1 MiB`.
-function with_tenths(whole: i64, rem: i64, unit: i64, name: str) -> str {
+function with_tenths(whole: int64, rem: int64, unit: int64, name: string) -> string {
     if (rem == 0) {
         return f"{whole} {name}";
     }
@@ -320,7 +320,7 @@ function with_tenths(whole: i64, rem: i64, unit: i64, name: str) -> str {
     return f"{whole}.{tenths} {name}";
 }
 
-function human_size(b: i64) -> str {
+function human_size(b: int64) -> string {
     if (b < 1024) {
         return f"{b} B";
     }
@@ -336,20 +336,20 @@ function human_size(b: i64) -> str {
 // the line's third column: the entry hash's first 8 characters. The CDN
 // serves base64 text (44 chars, SRI-style), not hex — the first 8 chars
 // are the stable prefix; a missing hash prints as "-".
-function hash8(h: ?str) -> str {
+function hash8(h: ?string) -> string {
     if (h == nil) {
         return "-";
     }
-    let s: str = h!;
+    let s: string = h!;
     return s.slice(0, 8);
 }
 
 // depth-first in API order: directories are walked (never printed), a
 // file prints one tab-separated line
-function emit_dir(prefix: str, fs: [Entry]) {
+function emit_dir(prefix: string, fs: [Entry]) {
     for (let e of fs) {
         let pfx = prefix;
-        if (pfx.len() > 0) {
+        if (pfx.length() > 0) {
             let name2 = e.name; pfx = f"{pfx}/{name2}";
         } else {
             pfx = e.name;
@@ -370,7 +370,7 @@ function emit_dir(prefix: str, fs: [Entry]) {
 // response ever exists), so what lands here is a live response's
 // status. 404 names the host the caller actually checked; 403 is the
 // CDN's rate-limit shape; any other non-2xx is the bare status.
-function map_response(resp: Response, notfound: str, host_name: str) -> ?str {
+function map_response(resp: Response, notfound: string, host_name: string) -> ?string {
     let s = resp.status();
     if (s == 404) {
         return f"rgh: {notfound} (checked the CDN: {host_name})";
@@ -388,17 +388,17 @@ function map_response(resp: Response, notfound: str, host_name: str) -> ?str {
 // err)`, exactly one side nil): the transport failure is the err side,
 // handled before any response use; the tree JSON then drains in ONE
 // body await (the one-shot lane)
-async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
+async function do_list(client: HttpClient, owner: string, repo: string, rf: string) -> int32 {
     let url = f"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}";
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let why: str = err!.reason;
+        let why: string = err!.reason;
         eprint(f"rgh: network error: {why}");
         return 1;
     }
     let err = map_response(resp!, "no such repo or ref", "data.jsdelivr.com");
     if (err != nil) {
-        let why: str = err!;
+        let why: string = err!;
         eprint(why);
         return 1;
     }
@@ -424,50 +424,50 @@ async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i3
 // end to end — and every chunk lands through the sync `append_file`
 // row. A mid-read wire death is DATA (the stream's nil + the sticky
 // error), never a trap.
-async function do_download(client: HttpClient, owner: str, repo: str, rf: str, path: str, dest: str) -> i32 {
+async function do_download(client: HttpClient, owner: string, repo: string, rf: string, path: string, dest: string) -> int32 {
     let url = f"https://cdn.jsdelivr.net/gh/{owner}/{repo}@{rf}/{path}";
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let why: str = err!.reason;
+        let why: string = err!.reason;
         eprint(f"rgh: network error: {why}");
         return 1;
     }
     let err = map_response(resp!, "no such file (or repo/ref)", "cdn.jsdelivr.net");
     if (err != nil) {
-        let why: str = err!;
+        let why: string = err!;
         eprint(why);
         return 1;
     }
     // truncate first: the stream appends (a stale dest never leaks an
     // old file's tail into a fresh download)
-    let terr: ?str = write_file(dest, encode_utf8(""));
+    let terr: ?string = write_file(dest, encode_utf8(""));
     if (terr != nil) {
-        let why: str = terr!;
+        let why: string = terr!;
         eprint(f"rgh: {dest}: {why}");
         return 1;
     }
     let stream = resp!.byte_stream();
-    let total: i32 = 0;
+    let total: int32 = 0;
     while (true) {
         let c = await stream.next();
         if (c == nil) {
             // EOF — or a mid-read failure? the sticky error names it
             let rerr = stream.error();
             if (rerr != nil) {
-                let why: str = rerr!;
+                let why: string = rerr!;
                 eprint(f"rgh: {dest}: {why}");
                 return 1;
             }
             break;
         }
         let chunk: bytes = c!;
-        let werr: ?str = append_file(dest, chunk);
+        let werr: ?string = append_file(dest, chunk);
         if (werr != nil) {
-            let why: str = werr!;
+            let why: string = werr!;
             eprint(f"rgh: {dest}: {why}");
             return 1;
         }
-        total += chunk.len();
+        total += chunk.length();
     }
     out(f"downloaded {path} ({total} bytes) -> {dest}");
     return 0;
@@ -475,12 +475,12 @@ async function do_download(client: HttpClient, owner: str, repo: str, rf: str, p
 
 // ------------------------------------------------------------ entry ---
 
-// the argv carve + the dispatch — every return value an i32, exactly
+// the argv carve + the dispatch — every return value an int32, exactly
 // the pre-async discipline (usage surface, URL building, JSON decode,
 // formatting unchanged)
-async function rgh_run(args: str) -> i32 {
+async function rgh_run(args: string) -> int32 {
     let argv = split_argv(args);
-    let argc = argv.len();
+    let argc = argv.length();
 
     // flags sit before the subcommand; each at most once
     let owner = "";
@@ -488,7 +488,7 @@ async function rgh_run(args: str) -> i32 {
     let rf = "";
     let have_repo = false;
     let have_ref = false;
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < argc) {
         let a = argv[i];
         if (!a.starts_with("--")) {
@@ -498,7 +498,7 @@ async function rgh_run(args: str) -> i32 {
             if (have_repo) {
                 return usage("--repo given twice");
             }
-            let v = a.slice(7, a.len());
+            let v = a.slice(7, a.length());
             let (ok, o, r) = carve_repo(v);
             if (!ok) {
                 return usage(f"--repo={v} is not owner/name (exactly one '/', both sides nonempty)");
@@ -511,8 +511,8 @@ async function rgh_run(args: str) -> i32 {
                 if (have_ref) {
                     return usage("--ref given twice");
                 }
-                let v = a.slice(6, a.len());
-                if (v.len() == 0) {
+                let v = a.slice(6, a.length());
+                if (v.length() == 0) {
                     return usage("--ref wants a nonempty value");
                 }
                 rf = v;
@@ -546,10 +546,10 @@ async function rgh_run(args: str) -> i32 {
             return usage("download needs a repo path");
         }
         let path = argv[i + 1];
-        if (path.len() == 0) {
+        if (path.length() == 0) {
             return usage("download needs a repo path");
         }
-        if (path.code_at(path.len() - 1) == 47) {
+        if (path.code_at(path.length() - 1) == 47) {
             return usage(f"download: {path} is a directory target — rgh downloads one file");
         }
         let dest = basename(path);
@@ -565,10 +565,10 @@ async function rgh_run(args: str) -> i32 {
 }
 
 // the brain: run to the code, carry it across the `exit` row, and keep
-// the `-> i32` discipline (in the embedder the row NEVER RETURNS — the
+// the `-> int32` discipline (in the embedder the row NEVER RETURNS — the
 // process exits with the code; in the test lane it records and the
 // brain retires so the driving loop reaches idle)
-async function rgh_main(args: str) -> i32 {
+async function rgh_main(args: string) -> int32 {
     let code = await rgh_run(args);
     exit(code);
     return code;
@@ -576,6 +576,6 @@ async function rgh_main(args: str) -> i32 {
 
 // the host-callable offer function: launch the brain, return — the engine's
 // driving loop runs it to idle and `exit` carries the code out
-offer function boot(args: str) -> nil {
+offer function boot(args: string) -> nil {
     launch_future(rgh_main(args));
 }

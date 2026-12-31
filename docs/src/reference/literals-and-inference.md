@@ -6,11 +6,11 @@ string literal forms, and the format-string desugaring.
 ## Inference and conversions
 
 Inference is bidirectional (literal ↔ expected type). A literal without
-context defaults to `i32` (integers) / `f32` (floats) — and **the
+context defaults to `int32` (integers) / `float32` (floats) — and **the
 default is also a ceiling**: an unsuffixed literal adapts to the
 expected type only while it fits that default. For signed values that
-means unsuffixed negative literals that fit `i32`, including
-`i32::MIN` (`-2147483648`), are accepted; past the default ceiling the
+means unsuffixed negative literals that fit `int32`, including
+`int32::MIN` (`-2147483648`), are accepted; past the default ceiling the
 literal must carry a suffix.
 
 ```rut
@@ -18,11 +18,11 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let a = 10;                // i32 (default)
-    let b = 10u8;              // u8 via suffix
-    let c: u64 = 10;           // u64 via annotation — fits the default
-    let big = 18446744073709551615u64;  // past the i32 default: suffix REQUIRED
-    // let bad = 13503953896175478587;  // ERROR — exceeds i32, add `u64`
+    let a = 10;                // int32 (default)
+    let b = 10uint8;              // uint8 via suffix
+    let c: uint64 = 10;           // uint64 via annotation — fits the default
+    let big = 18446744073709551615uint64;  // past the int32 default: suffix REQUIRED
+    // let bad = 13503953896175478587;  // ERROR — exceeds int32, add `uint64`
     log.info(f"{a} {b} {c} {big}");
 }
 ```
@@ -34,24 +34,24 @@ offer function main() {
 Past the ceiling the literal must declare itself with a suffix, so a
 dropped or doubled digit cannot silently re-base a constant. Floats:
 magnitude is the trigger, precision is not — `0.1` is fine anywhere;
-`1.0e300` needs `f64` even in an `f64` position.
+`1.0e300` needs `float64` even in an `float64` position.
 
 The sign is part of the literal, not a runtime negation: a signed MIN
-spelling such as `-128i8`, `-32768i16`, `-2147483648i32`, or
-`-9223372036854775808i64` is one legal literal. A negative literal
-aimed at an unsigned type (for example `let x: u8 = -1`) is a **compile
-error** — ``integer literal -1 does not fit `u8` `` — never a runtime trap.
+spelling such as `-128int8`, `-32768int16`, `-2147483648int32`, or
+`-9223372036854775808int64` is one legal literal. A negative literal
+aimed at an unsigned type (for example `let x: uint8 = -1`) is a **compile
+error** — ``integer literal -1 does not fit `uint8` `` — never a runtime trap.
 
 ```rut
 import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("signed");
-    let min_i8 = -128i8;
-    let min_i32: i32 = -2147483648;
+    let min_int8 = -128int8;
+    let min_int32: int32 = -2147483648;
     let low = -5;
-    // let bad: u8 = -1;   // ERROR — does not fit `u8`, rejected at compile time
-    log.info(f"{min_i8} {min_i32} {low}");
+    // let bad: uint8 = -1;   // ERROR — does not fit `uint8`, rejected at compile time
+    log.info(f"{min_int8} {min_int32} {low}");
 }
 ```
 
@@ -60,22 +60,22 @@ offer function main() {
 ```
 
 A module constant stores its value in its declared type's
-representation: an annotated `f32` constant is an `f32` value (and a
-literal initializer converts into it), and `f64` constants are `f64` —
-an unannotated float constant defaults to `f64`. Its initializer is a
+representation: an annotated `float32` constant is an `float32` value (and a
+literal initializer converts into it), and `float64` constants are `float64` —
+an unannotated float constant defaults to `float64`. Its initializer is a
 load-time literal — `Int`, `Float`, `Str` (plain or raw; a raw string
 is an ordinary `Str` literal), or `Bool`, with a leading `-` on a float
 literal accepted as that literal's exact bit-level negation; any other
 operator, call, or collection literal is refused. Constants
-live with their package; only an `f64` float module constant crosses
+live with their package; only an `float64` float module constant crosses
 package boundaries (see
 [Modules and visibility](modules-and-visibility.md#module-level-const)).
 
 ```rut
 import { Logger } from "ink";
 
-const PI: f32 = 3.14159f32;
-const SCALE: f32 = 1;
+const PI: float32 = 3.14159float32;
+const SCALE: float32 = 1;
 
 offer function main() {
     let log = Logger::new("consts");
@@ -88,9 +88,9 @@ offer function main() {
 ```
 
 Numeric literals: decimal and `0x` / `0b` / `0o`, `_` separators,
-suffixes `u8..u64 i8..i64 f32 f64` (`3.14159f32`, `0xFF_u32`). The
+suffixes `uint8..uint64 int8..int64 float32 float64` (`3.14159float32`, `0xFF_uint32`). The
 non-finite spellings are `inf` / `-inf` / `nan` / `-nan` — the
-identifier folds to the float literal in expression position (f64
+identifier folds to the float literal in expression position (float64
 always; a *type* context may still narrow its use), `-inf`/`-nan` are
 ordinary unary negation, and a word in name position stays an ordinary
 identifier:
@@ -103,7 +103,7 @@ offer function main() {
     let big = inf;
     let small = -inf;
     let missing = nan;
-    let v = big > 1.0e308f64; let v2 = small < -1.0e308f64; let v3 = missing != missing; log.info(f"{v} {v2} {v3}");
+    let v = big > 1.0e308float64; let v2 = small < -1.0e308float64; let v3 = missing != missing; log.info(f"{v} {v2} {v3}");
 }
 ```
 
@@ -114,8 +114,8 @@ true true true
 ## The cast — `expr as T`
 
 `as` is the **only** numeric conversion. Both the operand and the
-right-hand side must be numeric primitives (`u8..u64`, `i8..i64`,
-`f32`, `f64`); `bool`, `str`, `bytes`, records, enums, and `?T` are not
+right-hand side must be numeric primitives (`uint8..uint64`, `int8..int64`,
+`float32`, `float64`); `boolean`, `string`, `bytes`, records, enums, and `?T` are not
 castable in either direction — a non-numeric source or target is a
 compile error. There are no implicit numeric conversions at all.
 
@@ -126,7 +126,7 @@ The full cast matrix:
 | int → int | keeps the target's low bits; signed targets sign-extend |
 | int → float | converts directly to the target float width, rounding to nearest even |
 | float → int | truncates toward zero and saturates at the target bounds (`NaN` → `0`) |
-| float → float | converts to the target width (`f32` → `f64` exact, `f64` → `f32` demotes) |
+| float → float | converts to the target width (`float32` → `float64` exact, `float64` → `float32` demotes) |
 
 A conversion never traps (arithmetic still does).
 
@@ -135,10 +135,10 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let cast = 300 as u8;      // 44 — keeps the low 8 bits
+    let cast = 300 as uint8;      // 44 — keeps the low 8 bits
     let x = 3;
     let y = 4;
-    let v = ((x * x + y * y) as f64).sqrt(); log.info(f"{cast} {v}");
+    let v = ((x * x + y * y) as float64).sqrt(); log.info(f"{cast} {v}");
 }
 ```
 
@@ -151,10 +151,10 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("casts");
-    let exact = 3 as f32;          // 3.0
-    let rounded = 16777217 as f32; // 16777216.0 — nearest-even at f32 precision
+    let exact = 3 as float32;          // 3.0
+    let rounded = 16777217 as float32; // 16777216.0 — nearest-even at float32 precision
     let f = -1.9;
-    let truncated = f as i32;      // -1 — toward zero
+    let truncated = f as int32;      // -1 — toward zero
     log.info(f"{exact} {rounded} {truncated}");
 }
 ```
@@ -163,7 +163,7 @@ offer function main() {
 3 16777216 -1
 ```
 
-`as` binds tighter than `*`, is left-associative (`x as u32 as u64`
+`as` binds tighter than `*`, is left-associative (`x as uint32 as uint64`
 chains), and its right-hand side is a type-naming position: the parser
 accepts any type there, and the typechecker rejects non-numeric types.
 
@@ -185,13 +185,13 @@ numeric fields `.0` / `.1` / .., and destructuring:
 ```rut
 import { Logger } from "ink";
 
-function divmod(a: i32, b: i32) -> (i32, i32) {
+function divmod(a: int32, b: int32) -> (int32, int32) {
     return (a / b, a % b);
 }
 
 offer function main() {
     let log = Logger::new("t");
-    let pair = (1, "two");         // (i32, str)
+    let pair = (1, "two");         // (int32, string)
     let (n, s) = pair;
     let v = divmod(7, 2).0; log.info(f"{n} {s} {v}");
 }
@@ -225,7 +225,7 @@ that is not a Unicode scalar value, out of range, or unterminated); any
 other escape — `\'` and `\0` included — is an `unknown escape`. Raw
 strings process no escapes at all. Single quotes never spell a character:
 `'x'` is the one ``character literals do not exist — write a double-quoted
-string "x" or str::from_code(n)`` diagnostic at the quoted span.
+string "x" or string::from_code(n)`` diagnostic at the quoted span.
 
 All three level-0 forms are single-line: the body closes at the first
 `"`, and a raw newline anywhere in a level-0 literal's source extent —
@@ -333,12 +333,12 @@ Trivia        := whitespace | comment
   and comments preserved); it never scans for braces or re-derives the
   reference.
 - The literal desugars at compile time to a concatenation of the literal
-  chunks and one `str(x)` conversion per reference — an engine
+  chunks and one `string(x)` conversion per reference — an engine
   per-type formatting call, no runtime parsing:
 
 ```text
 let m = n + 1;
-f"value={m}"   ->   concat("value=", str(m))
+f"value={m}"   ->   concat("value=", string(m))
 ```
 
 A valid runnable sample:
@@ -390,15 +390,15 @@ Types that render inside an interpolation and their rendering:
 | Type | Rendering |
 |---|---|
 | ints | decimal, `-` for negatives |
-| `f32`/`f64` | shortest round-trip decimal: plain decimal while the first significant digit's exponent is -6..=20 (`3.5`, `0.1`, `1e20` as full digits), scientific `d[.ddd]e[e]` outside it (`1e22`, `1e300`, `1e-300`; trimmed fractional zeros, no `+` or leading exponent zero); `NaN`, `inf`, `-inf`, `-0` keep their spellings |
-| `bool` | `true` / `false` |
-| `str` | contents, verbatim |
+| `float32`/`float64` | shortest round-trip decimal: plain decimal while the first significant digit's exponent is -6..=20 (`3.5`, `0.1`, `1e20` as full digits), scientific `d[.ddd]e[e]` outside it (`1e22`, `1e300`, `1e-300`; trimmed fractional zeros, no `+` or leading exponent zero); `NaN`, `inf`, `-inf`, `-0` keep their spellings |
+| `boolean` | `true` / `false` |
+| `string` | contents, verbatim |
 | enum | member name (`Color::Red` → `"Red"`) |
 
 Everything else — struct values, arrays, `?T`
 boxes, `opaque`, tuples — is a **compile error** inside `f"..."`
 (preventing accidental implementation-detail printing):
-`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first ``.
+`` `Point` is not formattable inside f"..." — write a `to_string() -> string` method on the type and call it in the interpolation, or bind a `string` first ``.
 A `Future<T>` reference gets the shared cold-future `await`/`launch_future`
 hint instead (see [Async and await](async.md#discarded-futures-and-value-position-hints)).
 Route developer output through your host logger (for example the `ink`
@@ -408,5 +408,5 @@ The accumulator idiom `out = f"{out}{chunk}"` is recognized by the
 compiler and appends in place — amortized O(1) instead of copying the
 whole prefix per step, linear in the total output. When pieces are
 collected across calls (a tokenizer or encoder threading text through
-many functions), keep a `[str]` and join once with `str::join`
+many functions), keep a `[string]` and join once with `string::join`
 ([packages](packages.md)); the local binding form is the optimized path.

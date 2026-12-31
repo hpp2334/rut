@@ -11,13 +11,13 @@ split explains assignment, parameter passing, equality, and why
 
 | | immediate | cells |
 |---|---|---|
-| types | `u8..u64`, `i8..i64`, `f32`, `f64`, `bool`, `function` values | `str`, `bytes`, struct records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
+| types | `uint8..uint64`, `int8..int64`, `float32`, `float64`, `boolean`, `function` values | `string`, `bytes`, struct records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
 | assignment | copies the bits | copies the handle (O(1)) |
 | mutation | n/a — write the variable | visible through every alias |
-| `==` | by value | `str`/`bytes`: by content; everything else: identity |
+| `==` | by value | `string`/`bytes`: by content; everything else: identity |
 
 There is no third regime. No type is "sometimes copied, sometimes
-shared": a struct value never silently deep-copies, a `str` never
+shared": a struct value never silently deep-copies, a `string` never
 silently aliases. The regime is a property of the *type*, known at
 compile time, and the compiler emits the right move for it.
 
@@ -31,7 +31,7 @@ elements, not copies of them.
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: f32; public y: f32 }
+struct Point { public x: float32; public y: float32 }
 
 offer function main() {
     let log = Logger::new("values");
@@ -80,9 +80,9 @@ assert — `u!.name`, `u!.m(..)`, `u![i]` — and a `nil` operand traps
 ```rut
 import { Logger } from "ink";
 
-struct User { public id: i64; public name: str }
+struct User { public id: int64; public name: string }
 
-function lookup(id: i64) -> ?User {
+function lookup(id: int64) -> ?User {
     if (id == 7) { return User { id: 7, name: "ada" }; }
     return nil;             // a miss is nil, nothing else
 }
@@ -113,7 +113,7 @@ miss is `nil` and nothing else: a lookup that finds nothing returns
 ## `==` is honest about the regime
 
 - Primitives compare **by value**.
-- `str` compares **by content** (codepoints); `bytes` by octets.
+- `string` compares **by content** (codepoints); `bytes` by octets.
 - Everything else — records and tuples included — compares **by
   identity**: two bindings are equal exactly when they name the same
   cell.
@@ -142,26 +142,26 @@ convention:
 import { decode_utf8_lossy } from "builtin";
 import { Logger } from "ink";
 
-function parse_hex(s: str) -> (bytes, str) {
-    if (s.len() % 2 != 0) {
+function parse_hex(s: string) -> (bytes, string) {
+    if (s.length() % 2 != 0) {
         return (bytes::zeroed(0), "hex: odd-length input");
     }
-    let n = s.len() / 2;
-    let buf: [u8] = [0u8; n];
+    let n = s.length() / 2;
+    let buf: [uint8] = [0uint8; n];
     for (let i = 0; i < n; i += 1) {
         let hi = hex_digit(s.code_at(i * 2));
         let lo = hex_digit(s.code_at(i * 2 + 1));
         if (hi < 0 || lo < 0) {
             return (bytes::zeroed(0), "hex: not a digit");
         }
-        buf[i] = ((hi * 16) + lo) as u8;
+        buf[i] = ((hi * 16) + lo) as uint8;
     }
     return (bytes::from(buf), "");       // (data, "") on success
 }
 
-function hex_digit(c: u32) -> i64 {
-    if (c >= 48 && c <= 57) { return (c - 48) as i64; }   // '0'..'9'
-    if (c >= 97 && c <= 102) { return (c - 87) as i64; }  // 'a'..'f'
+function hex_digit(c: uint32) -> int64 {
+    if (c >= 48 && c <= 57) { return (c - 48) as int64; }   // '0'..'9'
+    if (c >= 97 && c <= 102) { return (c - 87) as int64; }  // 'a'..'f'
     return -1;
 }
 
@@ -169,7 +169,7 @@ offer function main() {
     let log = Logger::new("values");
     let (raw, err) = parse_hex("4869");
     if (err != "") { log.info(f"err: {err}"); return; }   // propagate
-    let v = decode_utf8_lossy(raw); let v2 = raw.len(); log.info(f"ok: {v} ({v2} bytes)");
+    let v = decode_utf8_lossy(raw); let v2 = raw.length(); log.info(f"ok: {v} ({v2} bytes)");
     let (raw, err) = parse_hex("486");
     if (err != "") { log.info(f"err: {err}"); }           // the failure channel
 }
@@ -199,8 +199,8 @@ boundary the same pair crosses field by field, which makes
   variable is ONE binding reassigned per
   iteration — `for..of` is sugar for a `while`-shaped loop, and the
   capture law treats it like any other ref-headed binding.
-- **Containers of primitives stay flat.** A growable `[i32]` is a packed
-  `i32` buffer; the nullable-element array `[?i32]` stores raw payloads
+- **Containers of primitives stay flat.** A growable `[int32]` is a packed
+  `int32` buffer; the nullable-element array `[?int32]` stores raw payloads
   with a one-byte nil tag — no per-element heap box.
 - **Erasure is a box.** `opaque(v)` mints an erasure box; recovery is
   `opaque::downcast::<T>(o)`, checked against the runtime type. See

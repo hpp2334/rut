@@ -17,25 +17,25 @@ use common::*;
 fn mount_app(s: &mut S) {
     s.index_file_at(
         "file:///ws/app/src/index.rut",
-        "export * as layout from \"./layout\";\nexport function root_fn() -> i32 { return 1; }\n",
+        "export * as layout from \"./layout\";\nexport function root_fn() -> int32 { return 1; }\n",
         Some("app"),
         "index.rut",
     );
     s.index_file_at(
         "file:///ws/app/src/layout/index.rut",
-        "export * as grid from \"./grid\";\nexport struct Shown {\n    w: i32;\n}\nexport(pkg) struct Hidden {\n    h: i32;\n}\nfunction internal() -> i32 { return 2; }\n",
+        "export * as grid from \"./grid\";\nexport struct Shown {\n    w: int32;\n}\nexport(pkg) struct Hidden {\n    h: int32;\n}\nfunction internal() -> int32 { return 2; }\n",
         Some("app"),
         "layout/index.rut",
     );
     s.index_file_at(
         "file:///ws/app/src/layout/grid/index.rut",
-        "export struct Cell {\n    x: i32;\n}\n",
+        "export struct Cell {\n    x: int32;\n}\n",
         Some("app"),
         "layout/grid/index.rut",
     );
     s.index_file_at(
         "file:///ws/app/src/secret.rut",
-        "export function open() -> i32 { return 4; }\n",
+        "export function open() -> int32 { return 4; }\n",
         Some("app"),
         "secret.rut",
     );
@@ -49,13 +49,13 @@ fn the_cross_package_walk_gates_pub_edges() {
     let mut s = S::boot();
     s.index_file_at(
         "file:///deps/gadgets/index.rut",
-        "export * as layout from \"./layout\";\nexport(pkg) * as inner from \"./inner\";\nimport * as hidden from \"./hidden\";\nexport function tag() -> i32 { return 1; }\n",
+        "export * as layout from \"./layout\";\nexport(pkg) * as inner from \"./inner\";\nimport * as hidden from \"./hidden\";\nexport function tag() -> int32 { return 1; }\n",
         Some("gadgets"),
         "index.rut",
     );
     s.index_file_at(
         "file:///deps/gadgets/layout/index.rut",
-        "export struct Column {\n    w: i32;\n}\n",
+        "export struct Column {\n    w: int32;\n}\n",
         Some("gadgets"),
         "layout/index.rut",
     );
@@ -100,7 +100,7 @@ fn the_position_head_walks_own_imports_and_the_pkg_name_refuses() {
     mount_app(&mut s);
     let grid_uri = "file:///t/grid.rut";
 
-    let doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: i32;\n}\noffer function main() -> nil {\n    let s: layout.Shown\n}\n";
+    let doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: int32;\n}\noffer function main() -> nil {\n    let s: layout.Shown\n}\n";
     s.index_file_at(grid_uri, doc, Some("app"), "layout/grid/index.rut");
     let items = s.complete_at(grid_uri, doc, "let s: layout.", 1);
     assert!(
@@ -109,7 +109,7 @@ fn the_position_head_walks_own_imports_and_the_pkg_name_refuses() {
         labels(&items)
     );
 
-    let doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: i32;\n}\noffer function main() -> nil {\n    let t: app.\n}\n";
+    let doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: int32;\n}\noffer function main() -> nil {\n    let t: app.\n}\n";
     s.index_file_at(grid_uri, doc, Some("app"), "layout/grid/index.rut");
     let items = s.complete_at(grid_uri, doc, "let t: app.", 1);
     assert!(
@@ -184,7 +184,7 @@ fn the_editors_squiggle_names_the_file_the_compiler_names() {
     let child = "file:///ws/imp_app/src/imp.rut";
     s.index_file_at(
         child,
-        "struct Task {\n    id: u32;\n}\n",
+        "struct Task {\n    id: uint32;\n}\n",
         Some("app"),
         "imp.rut",
     );
@@ -229,7 +229,7 @@ fn hover_names_a_nested_single_file_child_by_its_path() {
     );
     s.index_file_at(
         "file:///ws/app/src/m/a/b.rut",
-        "export struct Task {\n    id: u32;\n}\n",
+        "export struct Task {\n    id: uint32;\n}\n",
         Some("app"),
         "m/a/b.rut",
     );
@@ -272,7 +272,7 @@ fn the_display_prefers_the_asking_files_root_among_same_named_packages() {
     );
     s.index_file_at(
         "file:///ws/one/app/src/imp.rut",
-        "export function one() -> i32 { return 1; }\n",
+        "export function one() -> int32 { return 1; }\n",
         Some("app"),
         "imp.rut",
     );
@@ -281,7 +281,7 @@ fn the_display_prefers_the_asking_files_root_among_same_named_packages() {
     s.index_file_at(root, doc, Some("app"), "index.rut");
     s.index_file_at(
         "file:///ws/two/app/src/util.rut",
-        "export function tag() -> i32 { return 2; }\n",
+        "export function tag() -> int32 { return 2; }\n",
         Some("app"),
         "util.rut",
     );
@@ -302,7 +302,7 @@ fn the_one_package_world_display_stays_the_root_relative_path() {
     s.index_file_at(root, doc, Some("app"), "index.rut");
     s.index_file_at(
         "file:///ws/app/src/util.rut",
-        "export function tag() -> i32 { return 2; }\n",
+        "export function tag() -> int32 { return 2; }\n",
         Some("app"),
         "util.rut",
     );
@@ -337,7 +337,7 @@ fn the_specifier_slot_lists_exactly_the_indexed_records() {
     );
     s.index_file_at(
         "file:///ws/app/src/util.rut",
-        "export function tag() -> i32 { return 1; }\n",
+        "export function tag() -> int32 { return 1; }\n",
         Some("app"),
         "util.rut",
     );
@@ -395,7 +395,7 @@ fn the_specifier_slot_filters_on_the_typed_prefix() {
     );
     s.index_file_at(
         "file:///ws/app/src/util.rut",
-        "export function tag() -> i32 { return 1; }\n",
+        "export function tag() -> int32 { return 1; }\n",
         Some("app"),
         "util.rut",
     );
@@ -465,7 +465,7 @@ fn the_specifier_slot_spells_the_indexed_record_only() {
     );
     s.index_file_at(
         "file:///ws/app/src/util.rut",
-        "export function tag() -> i32 { return 1; }\n",
+        "export function tag() -> int32 { return 1; }\n",
         Some("app"),
         "util.rut",
     );

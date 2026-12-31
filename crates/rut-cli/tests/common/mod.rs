@@ -304,7 +304,7 @@ pub fn run_program_main(
         .bundle(program)
         .build()
         .compile()
-        .map_err(|e| (rut_host::TrapKind::Invalid, e.msg))?;
+        .map_err(|e| (rut_host::TrapKind::Invalid, e.message))?;
     if !compiled.diags().is_empty() {
         return Err((
             rut_host::TrapKind::Invalid,

@@ -35,7 +35,7 @@ fn host_row_world(tag: &str) -> rut_testkit::Scratch {
     write(
         &dir,
         "src/index.rut",
-        "export host function log(line: str);\n",
+        "export host function log(line: string);\n",
     );
     root
 }

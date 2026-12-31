@@ -1,7 +1,7 @@
 import { Logger } from "ink";
 
 // kmer-view — the k-mer counting of nmap-knucleotide over the primitive
-// `map<str, i32>`, read through `get`/`put` (the method spellings) rather
+// `map<string, int32>`, read through `get`/`put` (the method spellings) rather
 // than indexing. The nmapset pkg's `put_range`/`get_range` sv lanes
 // retired with the consumer phase: keys now cross as ordinary string
 // slices over the parent sequence, and content equality is the map's own
@@ -11,13 +11,13 @@ import { Logger } from "ink";
 // is added (the .js twin is the twin's materialized computation).
 // Scale: seq = 200000 letters.
 
-function lcg_seq(n: i32) -> str {
+function lcg_seq(n: int32) -> string {
     let letters = "ACGT";
-    let x: u32 = 42;
+    let x: uint32 = 42;
     let seq = "";
     for (let i = 0; i < n; i += 1) {
         x = x.wrapping_mul(1103515245).wrapping_add(12345);
-        let idx = ((x >> 16) % 4) as i32;
+        let idx = ((x >> 16) % 4) as int32;
         let v = letters[idx]; seq = f"{seq}{v}";
     }
     return seq;
@@ -25,7 +25,7 @@ function lcg_seq(n: i32) -> str {
 
 // get-or-insert one k-mer count — a miss hashes the key twice (get +
 // put), a hit once for the read plus the put's re-probe.
-function count12(m: map<str, i32>, seq: str, n: i32) -> i32 {
+function count12(m: map<string, int32>, seq: string, n: int32) -> int32 {
     for (let i = 0; i < n - 11; i += 1) {
         let kmer = seq.slice(i, i + 12);
         let p = m.get(kmer);
@@ -47,12 +47,12 @@ function count12(m: map<str, i32>, seq: str, n: i32) -> i32 {
     return frag_sum;
 }
 
-function main_checksum(n: i32) -> i32 {
+function main_checksum(n: int32) -> int32 {
     let seq = lcg_seq(n);
-    let m: map<str, i32> = map::<str, i32>::new();
+    let m: map<string, int32> = map::<string, int32>::new();
     let frag_sum = count12(m, seq, n);
     // 1-mers: four keys, total n
-    let m1: map<str, i32> = map::<str, i32>::new();
+    let m1: map<string, int32> = map::<string, int32>::new();
     for (let i = 0; i < n; i += 1) {
         let kmer = seq.slice(i, i + 1);
         let p = m1.get(kmer);
@@ -63,7 +63,7 @@ function main_checksum(n: i32) -> i32 {
         }
     }
     // 2-mers: sixteen keys, total n - 1
-    let m2: map<str, i32> = map::<str, i32>::new();
+    let m2: map<string, int32> = map::<string, int32>::new();
     for (let i = 0; i < n - 1; i += 1) {
         let kmer = seq.slice(i, i + 2);
         let p = m2.get(kmer);
@@ -92,7 +92,7 @@ function main_checksum(n: i32) -> i32 {
             }
         }
     }
-    let c = m.len();
+    let c = m.length();
     c = c.wrapping_add(frag_sum);
     c = c.wrapping_add(sum1.wrapping_mul(2));
     c = c.wrapping_add(sum2.wrapping_mul(3));

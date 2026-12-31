@@ -20,8 +20,8 @@ and it lives beside ordinary source, in the module tree of any package:
 
 ```rut
 // server/src/index.rut — the rows ride the module tree like any decl
-export host function subscribe(bus: opaque, topic: str, handler: str) -> nil;
-export host function emit(bus: opaque, topic: str, payload: str) -> nil;
+export host function subscribe(bus: opaque, topic: string, handler: string) -> nil;
+export host function emit(bus: opaque, topic: string, payload: string) -> nil;
 ```
 
 Any file of any package may declare `host function` / `host async
@@ -156,28 +156,28 @@ There is no host provider for `builtin`, and none of its rows enter
 
 ```rut
 host function name(params) -> T;            // crossing value signature; type
-                                       // params cross as prepended u32 type ids
+                                       // params cross as prepended uint32 type ids
 host async function name(params) -> T;      // the async twin — one row answering Future<T>
                                        // the host polls its provider future (below)
 
 // builtin's source only — the engine surface
-intrinsic function panic(msg: str) -> nil;  // compiler-lowered; no body
-intrinsic primitive str {             // a top-level item; no visibility, and
-    function len(self) -> i32;              // the name binds in every package
-    function join(parts: [str]) -> str;     // a type-method (no `self`)
+intrinsic function panic(message: string) -> nil;  // compiler-lowered; no body
+intrinsic primitive string {             // a top-level item; no visibility, and
+    function length(self) -> int32;           // the name binds in every package
+    function join(parts: [string]) -> string;     // a type-method (no `self`)
 }
 ```
 
 Rules:
 
 - **The crossing set** — a host signature crosses iff **every leaf is
-  a crossing element**: one of the primitives, `str`, `bytes`, `opaque`,
+  a crossing element**: one of the primitives, `string`, `bytes`, `opaque`,
   `[T]` where `T` crosses, or `map<K, V>` where `K` is an admitted map
-  key (integer primitives, `bool`, `str`, `bytes`) and `V` crosses. `?`
+  key (integer primitives, `boolean`, `string`, `bytes`) and `V` crosses. `?`
   may wrap any crossing element or a whole tuple, one level deep, in
-  either position (`-> ?i32`, `p: ?str`, `-> ?(i32, str)`), and a tuple
-  has 1..=8 elements — `(i32, i64)` and `p: (f64, f64)` are host-row
-  spellings, and `[str]` / `map<str, i32>` cross too ([value
+  either position (`-> ?int32`, `p: ?string`, `-> ?(int32, string)`), and a tuple
+  has 1..=8 elements — `(int32, int64)` and `p: (float64, float64)` are host-row
+  spellings, and `[string]` / `map<string, int32>` cross too ([value
   boundary](value-boundary.md)). The whole shape is at most 16 nodes — a
   longer one refuses on the declaration — `?` is never over `nil` (no
   `?nil` lane), a non-admitted map key refuses with the map-key
@@ -194,13 +194,13 @@ Rules:
   with `type_params = generics.len()`, and `Linkage::Host` classification
   beats genericity in named-import and namespace binding, so generic host
   rows live in `foreign_fns`/`tree.fns` (never `ForeignGenericFn`). Each
-  type parameter crosses as one prepended `u32` type-id operand ahead of
+  type parameter crosses as one prepended `uint32` type-id operand ahead of
   the value arguments (`RowSpec.type_params` counts them; `params` begins
-  with one `Shape::elem(TY_U32)` leaf per type parameter in the wire shape
-  and hash; the SDK's `sync_row!(..., type_params = n, name: (u32, …) ->
+  with one `Shape::elem(TY_UINT32)` leaf per type parameter in the wire shape
+  and hash; the SDK's `sync_row!(..., type_params = n, name: (uint32, …) ->
   T)` spells the concrete handler signature). Cross-package generic sync
   and async host calls (named and namespace) compile, emit one demand
-  with leading `u32` shapes, and boot-bind. A type parameter in the
+  with leading `uint32` shapes, and boot-bind. A type parameter in the
   value-signature leaf position is not a crossing type and refuses at its
   span. A generic host row used as a first-class function value refuses.
   An async host row's answer is one crossing shape, never a tuple. No
@@ -217,8 +217,8 @@ Rules:
   resolution as an unknown type. Seal polymorphic values with
   `opaque(v)` / `opaque::downcast::<T>(v)` ([opaque](opaque.md)).
 - **`intrinsic primitive` is builtin's boot vocabulary** — the one item
-  only `builtin` spells: `intrinsic primitive str { .. }`,
-  `intrinsic primitive i32 { .. }`. A bare `primitive` or an `intrinsic
+  only `builtin` spells: `intrinsic primitive string { .. }`,
+  `intrinsic primitive int32 { .. }`. A bare `primitive` or an `intrinsic
   primitive` outside `builtin` is a compile error.
 - **An `intrinsic function` in builtin is either compiler-lowered or a
   runtime-exported builtin row.** `panic`, the codec family
@@ -274,8 +274,8 @@ provider author declares rows with the SDK (`rut-provider`):
 use rut_provider::{provider, sync_row, async_row, opaque, RowOutcome};
 
 provider!(package = "server", rows = [
-    sync_row!(module = "index.rut", subscribe: (opaque, str, str) -> ()),
-    sync_row!(module = "index.rut", emit: (opaque, str, str) -> ()),
+    sync_row!(module = "index.rut", subscribe: (opaque, string, string) -> ()),
+    sync_row!(module = "index.rut", emit: (opaque, string, string) -> ()),
 ]);
 ```
 
@@ -292,15 +292,15 @@ closures. The `kind: "rust"` declaration instead pairs with typed Rust
 closures supplied by the embedding binary (next section).
 
 - The handler parameter/return types are concrete Rust boundary types
-  (`i8..i64`, `u8..u64`, `f32`, `f64`, `bool`, `RutStrHandle`,
+  (`i8..i64`, `u8..u64`, `f32`, `f64`, `bool`, `RutStringHandle`,
   `RutBytesHandle`, `RutArrayHandle<T>`, `RutMapHandle<K, V>`, `Opaque`,
   `Option<T>`, tuples of 1..=8) — a row declaration spells them with one
-  shared type grammar: primitives, `str` (→ `RutStrHandle`), `bytes`
+  shared type grammar: primitives, `string` (→ `RutStringHandle`), `bytes`
   (→ `RutBytesHandle`), `[T]` (→ `RutArrayHandle<T>`), `map<K, V>`
   (→ `RutMapHandle<K, V>`), `opaque`, `()`, tuples of 1–8, and
   `?T`/`Option<T>` in either parameter or return position (both normalize
   to Rust `Option<T>` and `Shape::opt`). Map keys are limited to the
-  admitted set (integer primitives, `bool`, `str`, `bytes`). Nested
+  admitted set (integer primitives, `boolean`, `string`, `bytes`). Nested
   options and unsupported types are clear `compile_error!`s at the macro
   site. `sync_row!` and `async_row!` accept exact handler arity 0–8 on
   `web-wasm` and `wasm32-wasip3`.
@@ -339,7 +339,7 @@ dependency, and no VM or static-injection rail.
 
 ```rust
 use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustWake};
-use rut_host::{HostOpaque, HostValue, RutStrHandle};
+use rut_host::{HostOpaque, HostValue, RutStringHandle};
 
 struct LoadFuture { /* ... */ }
 impl RustFuture for LoadFuture {
@@ -347,14 +347,14 @@ impl RustFuture for LoadFuture {
         // store/clone `wake` to signal later readiness, then return Pending;
         // or return Ready(Ok(HostValue::…)) / Ready(Err(Trap)) / Cancelled.
         let _ = wake;
-        RustPoll::Ready(Ok(HostValue::Str(RutStrHandle::from("loaded"))))
+        RustPoll::Ready(Ok(HostValue::String(RutStringHandle::from("loaded"))))
     }
     fn cancel(&mut self) { /* stop work, release resources; idempotent */ }
 }
 
 let provider = RustProvider::new("myhost")
     .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
-    .async_row::<(RutStrHandle,), RutStrHandle, _>("index.rut", "load", |(url,)| {
+    .async_row::<(RutStringHandle,), RutStringHandle, _>("index.rut", "load", |(url,)| {
         let _path = url.to_string(); // explicit owned copy before any worker thread
         Box::new(LoadFuture { /* ... */ })
     })
@@ -393,15 +393,15 @@ Builder surface:
 
 A row's `module_path` is its file path under `src/` (`index.rut`,
 `net/index.rut`); `leaf` is its row name. `HostShape` is the public trait
-whose impls mirror `HostArgs`/`HostRet` (primitives, `str`/`RutStrHandle`,
+whose impls mirror `HostArgs`/`HostRet` (primitives, `string`/`RutStringHandle`,
 `bytes`/`RutBytesHandle`, `[T]`/`RutArrayHandle<T>`,
 `map<K, V>`/`RutMapHandle<K, V>`, `opaque`/`HostOpaque`, `Option<T>`,
 tuples of 1..=8, and `()` as no params / `nil` ret) and is the one
 Rust-side shape derivation. Owned `String`/`&str`/`Vec<u8>` are not
 boundary types; `.to_string()`/`.to_vec()` are the explicit copies. A
-generic row's `A` includes the leading `u32` type-id
+generic row's `A` includes the leading `uint32` type-id
 arguments (`type_params` counts them; their parameter shapes must be
-`Shape::elem(TY_U32)`). An async ret is the inner shape only, never
+`Shape::elem(TY_UINT32)`). An async ret is the inner shape only, never
 `Future` and never a tuple.
 
 Handler outcomes and faults:
@@ -568,8 +568,8 @@ body key or family suffix row. The source gate
 
 ```rut
 // http/rut/src/net/index.rut
-export host async function http_send(c: opaque, method: str, url: str,
-                            headers: str, body: bytes) -> opaque;
+export host async function http_send(c: opaque, method: string, url: string,
+                            headers: string, body: bytes) -> opaque;
 ```
 
 The provider declares one async row — its answer is the inner `T`

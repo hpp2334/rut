@@ -4,7 +4,7 @@
 //! typo'd import (`use ink::{ Nope };`) used to compile silently and
 //! only fail later at a call site that might never be written; the
 //! graph now rejects it where it is written, positioned at the use
-//! line (`--> file:line:col`). The gate names only what the dep never
+//! line (`--> file:line:column`). The gate names only what the dep never
 //! declared (plus mod names, which no exports carry); visibility is
 //! the validated-must-bind law's (plan10 phase 2) — a leaf that binds
 //! nothing errors AT the use line, a private row naming the `pub` fix —
@@ -23,14 +23,14 @@ const DEP: &str = "util";
 fn dep_pkg() -> rut_driver::Pkg {
     rut_driver::Pkg::builder(
         DEP,
-        "export function half(x: i32) -> i32 { return x / 2; }\n\
-         function hidden() -> i32 { return 7; }\n\
+        "export function half(x: int32) -> int32 { return x / 2; }\n\
+         function hidden() -> int32 { return 7; }\n\
          export * as sub from \"./sub\";\n",
     )
     .children(BTreeMap::from([(
         "sub/index.rut".to_string(),
         rut_driver::bundle::ModuleText {
-            text: "export function one() -> i32 { return 1; }\n".to_string(),
+            text: "export function one() -> int32 { return 1; }\n".to_string(),
             module_path: "sub/index.rut".to_string(),
         },
     )]))
@@ -58,14 +58,14 @@ fn graph_of(app_src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn msgs(g: &common::GraphOutput) -> Vec<String> {
-    g.diags.iter().map(|d| d.msg.clone()).collect()
+    g.diags.iter().map(|d| d.message.clone()).collect()
 }
 
 /// The rendered arrow for a root-file diag: the diag's file is the
@@ -79,16 +79,20 @@ fn unknown_flat_leaf_rejects_at_the_use_line() {
     // the binding case: `Nope` is never referenced — the import alone
     // is the error, diagnosed once, at the line it is written on
     let src = "import { Nope } from \"util\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     let d = &g.diags[0];
     assert!(
-        d.msg.contains("has no `Nope` — unknown import"),
+        d.message.contains("has no `Nope` — unknown import"),
         "got: {}",
-        d.msg
+        d.message
     );
-    assert!(d.msg.contains("`util`"), "the dep is named: {}", d.msg);
+    assert!(
+        d.message.contains("`util`"),
+        "the dep is named: {}",
+        d.message
+    );
     // the use statement is line 1, column 1 of the app's root file
     assert_eq!(d.file, "app");
     assert!(
@@ -103,13 +107,15 @@ fn the_single_name_flat_form_rejects_too() {
     // `use util::Nope;` degenerates to the same flat leaf — same gate,
     // same position
     let src = "import { Nope } from \"util\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
-        g.diags[0].msg.contains("has no `Nope` — unknown import"),
+        g.diags[0]
+            .message
+            .contains("has no `Nope` — unknown import"),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
     assert!(
         rendered(src, &g).contains("--> app:1:1"),
@@ -123,7 +129,7 @@ fn a_valid_flat_import_compiles_and_the_name_runs() {
     // the control: a real leaf compiles with ZERO diagnostics and the
     // imported name stays usable — main calls it, the program runs
     let src = "import { half } from \"util\";\n\
-               offer function main() -> i32 { return half(10); }\n";
+               offer function main() -> int32 { return half(10); }\n";
     let g = graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
     let flat = g.program.expect("linked program");
@@ -148,16 +154,16 @@ fn a_private_leaf_errors_at_the_use_line() {
     // fix. The old silence is gone: the error is the import's own,
     // positioned at the line it is written on.
     let src = "import { hidden } from \"util\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
-            .msg
+            .message
             .contains("`hidden` is not exported by `util`")
-            && g.diags[0].msg.contains("mark it `export` there"),
+            && g.diags[0].message.contains("mark it `export` there"),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
     assert_eq!(g.diags[0].file, "app");
     assert!(
@@ -173,7 +179,7 @@ fn a_flat_leaf_binds_the_module_for_qualified_access() {
     // MODULE (`import { sub }` + `sub::one()`), and an unexported
     // child still refuses at the import edge
     let src = "import { sub } from \"util\";\n\
-               offer function main() -> i32 { return sub::one(); }\n";
+               offer function main() -> int32 { return sub::one(); }\n";
     let g = graph_of(src);
     assert!(
         !msgs(&g)
@@ -184,7 +190,7 @@ fn a_flat_leaf_binds_the_module_for_qualified_access() {
     );
     // the fully-qualified form needs no use at all — the path roots
     // at the dep's own name
-    let src = "offer function main() -> i32 { return util::sub::one(); }\n";
+    let src = "offer function main() -> int32 { return util::sub::one(); }\n";
     let g = graph_of(src);
     assert!(
         !msgs(&g)
@@ -212,7 +218,7 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> common::GraphOutput {
                 .pkg(
                     rut_driver::Pkg::builder(
                         "util",
-                        "export function helper() -> i32 { return 3; }\n",
+                        "export function helper() -> int32 { return 3; }\n",
                     )
                     .build(),
                 )
@@ -234,7 +240,7 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -246,7 +252,7 @@ fn a_pub_use_re_exported_name_is_the_pkgs_own_export() {
     // lays an export row whose origin is util, so the consumer binds
     // the name like any of mid's exports and the call runs.
     let src = "import { helper } from \"mid\";\n\
-               offer function main() -> i32 { return helper(); }\n";
+               offer function main() -> int32 { return helper(); }\n";
     let g = reexport_graph_of(true, src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
     assert_eq!(run_main_i32(&g), 3, "the re-exported fn runs");
@@ -258,15 +264,15 @@ fn a_private_use_behind_the_same_import_stays_unknown() {
     // — no row joins its exports, so the consumer's leaf is the
     // unknown import it always was
     let src = "import { helper } from \"mid\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = reexport_graph_of(false, src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
-            .msg
+            .message
             .contains("`mid` has no `helper` — unknown import"),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
 }
 
@@ -289,14 +295,14 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .bundle(
             rut_driver::Bundle::builder()
                 .pkg(
-                    rut_driver::Pkg::builder("util", "export function helper() -> i32 { return 3; }\n")
+                    rut_driver::Pkg::builder("util", "export function helper() -> int32 { return 3; }\n")
                         .build(),
                 )
                 .pkg(mid)
                 .pkg(
                     rut_driver::Pkg::builder(
                         "app",
-                        "import { sub } from \"mid\";\noffer function main() -> i32 { return sub::helper(); }\n",
+                        "import { sub } from \"mid\";\noffer function main() -> int32 { return sub::helper(); }\n",
                     )
                     .manifest(rut_driver::Manifest::lib("app", &["mid"]))
                     .build(),
@@ -309,7 +315,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     };
@@ -346,7 +352,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> common::GraphOutp
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -387,7 +393,7 @@ fn run_main_f64(g: &common::GraphOutput) -> f64 {
 /// The one module-const crossing diagnostic, name filled in.
 fn const_crossing_msg(name: &str) -> String {
     format!(
-        "`{name}` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function"
+        "`{name}` is a module const — it does not cross packages; only an `float64` float module const crosses — bind it inside its own package or expose it through a function"
     )
 }
 
@@ -415,31 +421,31 @@ fn a_re_exported_name_binds_inside_the_package() {
     }
     let shapes = [
         Shape {
-            decls: "export function f() -> i32 { return 7; }\n",
+            decls: "export function f() -> int32 { return 7; }\n",
             name: "f",
-            leaf: "import { f } from \"HEAD\";\noffer function main() -> i32 { return f(); }\n",
-            qualified: "offer function main() -> i32 { return HEAD::f(); }\n",
+            leaf: "import { f } from \"HEAD\";\noffer function main() -> int32 { return f(); }\n",
+            qualified: "offer function main() -> int32 { return HEAD::f(); }\n",
             want: 7,
         },
         Shape {
-            decls: "export struct S { public v: i32 }\nexport function make() -> S { return S { v: 7 }; }\n",
+            decls: "export struct S { public v: int32 }\nexport function make() -> S { return S { v: 7 }; }\n",
             name: "S",
-            leaf: "import { S } from \"HEAD\";\noffer function main() -> i32 { let s: S = a::make(); return s.v; }\n",
-            qualified: "offer function main() -> i32 { let s: HEAD::S = a::make(); return s.v; }\n",
+            leaf: "import { S } from \"HEAD\";\noffer function main() -> int32 { let s: S = a::make(); return s.v; }\n",
+            qualified: "offer function main() -> int32 { let s: HEAD::S = a::make(); return s.v; }\n",
             want: 7,
         },
         Shape {
-            decls: "export const MAX: i32 = 7;\n",
+            decls: "export const MAX: int32 = 7;\n",
             name: "MAX",
-            leaf: "import { MAX } from \"HEAD\";\noffer function main() -> i32 { return MAX; }\n",
-            qualified: "offer function main() -> i32 { return HEAD::MAX; }\n",
+            leaf: "import { MAX } from \"HEAD\";\noffer function main() -> int32 { return MAX; }\n",
+            qualified: "offer function main() -> int32 { return HEAD::MAX; }\n",
             want: 7,
         },
         Shape {
             decls: "export enum E { A, B }\n",
             name: "E",
-            leaf: "import { E } from \"HEAD\";\noffer function main() -> i32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
-            qualified: "offer function main() -> i32 { let e: HEAD::E = a::E::A; if (e == a::E::A) { return 1; } return 0; }\n",
+            leaf: "import { E } from \"HEAD\";\noffer function main() -> int32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
+            qualified: "offer function main() -> int32 { let e: HEAD::E = a::E::A; if (e == a::E::A) { return 1; } return 0; }\n",
             want: 1,
         },
     ];
@@ -505,7 +511,7 @@ fn a_cyclic_re_export_refuses() {
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "cyclic re-export — `f` re-exports itself through `a` -> `b` -> `a`"
     );
     assert_eq!(g.diags[0].file, "app");
@@ -525,7 +531,7 @@ fn every_independent_cycle_is_named_once() {
     let root = "\n\nimport * as a from \"@/a\";\nimport * as c from \"@/c\";\n\
                 import { f } from \"@/a\";\n\
                 import { g } from \"@/c\";\n\n\
-                offer function main() -> i32 { return f() + g(); }\n";
+                offer function main() -> int32 { return f() + g(); }\n";
     let g = own_graph_of(
         root,
         &[
@@ -553,7 +559,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     // the root imports it through the own lane. Law 3: the row is an
     // export row of `b`, so the binding is handed to somepkg's exports
     // — the root's call runs, and a `pub use` of it re-exports in turn.
-    let root = "\n\nimport { f } from \"@/b\";\nimport * as b from \"@/b\";\n\noffer function main() -> i32 { return f(); }\n";
+    let root = "\n\nimport { f } from \"@/b\";\nimport * as b from \"@/b\";\n\noffer function main() -> int32 { return f(); }\n";
     let app = rut_driver::Pkg::builder("app", root)
         .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
         .children(BTreeMap::from([(
@@ -570,7 +576,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
                 .pkg(
                     rut_driver::Pkg::builder(
                         "somepkg",
-                        "export function f() -> i32 { return 3; }\n",
+                        "export function f() -> int32 { return 3; }\n",
                     )
                     .build(),
                 )
@@ -583,7 +589,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     };
@@ -616,7 +622,7 @@ fn std_graph_of(app_src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -627,13 +633,15 @@ fn an_unknown_std_leaf_rejects_at_the_use_line() {
     // the probed shape, against a real std pkg: `use ink::{ Nope };`
     // compiled silently before; now it names the miss, at the line
     let src = "import { Nope } from \"ink\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = std_graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
-        g.diags[0].msg.contains("has no `Nope` — unknown import"),
+        g.diags[0]
+            .message
+            .contains("has no `Nope` — unknown import"),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
     assert_eq!(g.diags[0].file, "app");
     assert!(
@@ -649,7 +657,7 @@ fn a_valid_std_leaf_compiles_clean() {
     // struct at its root — zero diagnostics, compile only (running it
     // would want ink's registered bodies)
     let src = "import { Logger } from \"ink\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = std_graph_of(src);
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
 }
@@ -702,7 +710,7 @@ fn cross_chain_graph(
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -726,51 +734,51 @@ fn a_re_exported_name_binds_across_packages() {
     let shapes = [
         Shape {
             label: "function",
-            decls: "export function f() -> i32 { return 7; }\n",
+            decls: "export function f() -> int32 { return 7; }\n",
             names: "f",
-            app: "offer function main() -> i32 { return f(); }\n",
+            app: "offer function main() -> int32 { return f(); }\n",
             want: 7,
         },
         Shape {
             label: "generic fn",
             decls: "export function ident<T>(v: T) -> T { return v; }\n",
             names: "ident",
-            app: "offer function main() -> i32 { return ident(5); }\n",
+            app: "offer function main() -> int32 { return ident(5); }\n",
             want: 5,
         },
         Shape {
             label: "type",
-            decls: "export struct S { public v: i32 }\nexport function make() -> S { return S { v: 7 }; }\n",
+            decls: "export struct S { public v: int32 }\nexport function make() -> S { return S { v: 7 }; }\n",
             names: "S, make",
-            app: "offer function main() -> i32 { let s = make(); return s.v; }\n",
+            app: "offer function main() -> int32 { let s = make(); return s.v; }\n",
             want: 7,
         },
         Shape {
             label: "struct",
-            decls: "export struct C { public v: i32 = 0; }\nexport function make() -> C { return C { v: 7 }; }\n",
+            decls: "export struct C { public v: int32 = 0; }\nexport function make() -> C { return C { v: 7 }; }\n",
             names: "C, make",
-            app: "offer function main() -> i32 { let c: C = make(); return c.v; }\n",
+            app: "offer function main() -> int32 { let c: C = make(); return c.v; }\n",
             want: 7,
         },
         Shape {
             label: "generic type",
             decls: "export struct Cell<T> { public v: T }\nexport function wrap<T>(v: T) -> Cell<T> { return Cell { v: v }; }\n",
             names: "Cell, wrap",
-            app: "offer function main() -> i32 { let c: Cell<i32> = wrap(5); return c.v; }\n",
+            app: "offer function main() -> int32 { let c: Cell<int32> = wrap(5); return c.v; }\n",
             want: 5,
         },
         Shape {
             label: "enum",
             decls: "export enum E { A, B }\n",
             names: "E",
-            app: "offer function main() -> i32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
+            app: "offer function main() -> int32 { let e = E::A; if (e == E::A) { return 1; } return 0; }\n",
             want: 1,
         },
         Shape {
             label: "interface",
-            decls: "export interface Shape { function area(self) -> i32; }\n                    export struct Sq implement Shape { n: i32; \n public function area(self) -> i32 { return self.n; } }\n                    export function mk() -> Sq { return Sq { n: 4 }; }\n",
+            decls: "export interface Shape { function area(self) -> int32; }\n                    export struct Sq implement Shape { n: int32; \n public function area(self) -> int32 { return self.n; } }\n                    export function mk() -> Sq { return Sq { n: 4 }; }\n",
             names: "Shape, Sq, mk",
-            app: "offer function main() -> i32 { let s: Shape = mk(); return s.area(); }\n",
+            app: "offer function main() -> int32 { let s: Shape = mk(); return s.area(); }\n",
             want: 4,
         },
     ];
@@ -814,16 +822,16 @@ fn a_re_exported_name_binds_across_packages() {
     // (importing file, leaf) order, so the same source compiles the
     // identical program twice — never the dep iteration order
     let once = cross_chain_graph(
-        "export function f() -> i32 { return 7; }\n",
+        "export function f() -> int32 { return 7; }\n",
         "export { f } from \"utilx\";\n",
         &[],
-        "import { f } from \"midx\";\noffer function main() -> i32 { return f(); }\n",
+        "import { f } from \"midx\";\noffer function main() -> int32 { return f(); }\n",
     );
     let twice = cross_chain_graph(
-        "export function f() -> i32 { return 7; }\n",
+        "export function f() -> int32 { return 7; }\n",
         "export { f } from \"utilx\";\n",
         &[],
-        "import { f } from \"midx\";\noffer function main() -> i32 { return f(); }\n",
+        "import { f } from \"midx\";\noffer function main() -> int32 { return f(); }\n",
     );
     assert_eq!(
         once.program.expect("linked"),
@@ -839,13 +847,13 @@ fn a_re_exported_module_const_stays_refused() {
     // } from` refuses at the re-export edge with the one const-crossing
     // diagnostic.
     let g = cross_chain_graph(
-        "export const MAX: i32 = 7;\n",
+        "export const MAX: int32 = 7;\n",
         "export { MAX } from \"utilx\";\n",
         &[],
-        "import { MAX } from \"midx\";\noffer function main() -> i32 { return MAX; }\n",
+        "import { MAX } from \"midx\";\noffer function main() -> int32 { return MAX; }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].msg, const_crossing_msg("MAX"));
+    assert_eq!(g.diags[0].message, const_crossing_msg("MAX"));
     assert_eq!(g.diags[0].file, "midx", "refused at the re-export edge");
 }
 
@@ -868,7 +876,7 @@ fn const_utilx_graph(utilx: &str, app: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -876,11 +884,11 @@ fn const_utilx_graph(utilx: &str, app: &str) -> common::GraphOutput {
 
 #[test]
 fn an_f64_float_module_const_crosses_every_edge() {
-    let utilx = "export const RATE: f64 = 2.5;\n";
+    let utilx = "export const RATE: float64 = 2.5;\n";
     // direct import
     let g = const_utilx_graph(
         utilx,
-        "import { RATE } from \"utilx\";\noffer function main() -> f64 { return RATE; }\n",
+        "import { RATE } from \"utilx\";\noffer function main() -> float64 { return RATE; }\n",
     );
     assert!(g.diags.is_empty(), "direct import: {:?}", msgs(&g));
     assert_eq!(run_main_f64(&g), 2.5);
@@ -889,14 +897,14 @@ fn an_f64_float_module_const_crosses_every_edge() {
         utilx,
         "export { RATE } from \"utilx\";\n",
         &[],
-        "import { RATE } from \"midx\";\noffer function main() -> f64 { return RATE; }\n",
+        "import { RATE } from \"midx\";\noffer function main() -> float64 { return RATE; }\n",
     );
     assert!(g.diags.is_empty(), "re-export chain: {:?}", msgs(&g));
     assert_eq!(run_main_f64(&g), 2.5);
     // namespace path through the dep
     let g = const_utilx_graph(
         utilx,
-        "import * as utilx from \"utilx\";\noffer function main() -> f64 { return utilx::RATE; }\n",
+        "import * as utilx from \"utilx\";\noffer function main() -> float64 { return utilx::RATE; }\n",
     );
     assert!(g.diags.is_empty(), "namespace path: {:?}", msgs(&g));
     assert_eq!(run_main_f64(&g), 2.5);
@@ -906,21 +914,21 @@ fn an_f64_float_module_const_crosses_every_edge() {
 fn a_non_f64_module_const_refuses_with_the_one_message() {
     // direct import
     let g = const_utilx_graph(
-        "export const MAX: i32 = 7;\n",
-        "import { MAX } from \"utilx\";\noffer function main() -> i32 { return MAX; }\n",
+        "export const MAX: int32 = 7;\n",
+        "import { MAX } from \"utilx\";\noffer function main() -> int32 { return MAX; }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].msg, const_crossing_msg("MAX"));
+    assert_eq!(g.diags[0].message, const_crossing_msg("MAX"));
 
     // re-export edge
     let g = cross_chain_graph(
-        "export const MAX: i32 = 7;\n",
+        "export const MAX: int32 = 7;\n",
         "export { MAX } from \"utilx\";\n",
         &[],
-        "import { MAX } from \"midx\";\noffer function main() -> i32 { return MAX; }\n",
+        "import { MAX } from \"midx\";\noffer function main() -> int32 { return MAX; }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].msg, const_crossing_msg("MAX"));
+    assert_eq!(g.diags[0].message, const_crossing_msg("MAX"));
     assert_eq!(g.diags[0].file, "midx", "refused at the re-export edge");
 }
 
@@ -931,24 +939,24 @@ fn a_package_private_re_export_stays_inside_the_package() {
     // `pub(super)`) re-export is law 2's package-private edge and a
     // foreign consumer must bind nothing.
     let g = cross_chain_graph(
-        "export function f() -> i32 { return 7; }\n",
+        "export function f() -> int32 { return 7; }\n",
         "export(pkg) { f } from \"utilx\";\n",
         &[],
-        "import { f } from \"midx\";\noffer function main() -> i32 { return f(); }\n",
+        "import { f } from \"midx\";\noffer function main() -> int32 { return f(); }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
-        g.diags[0].msg.contains("`f` is not exported by `midx`")
-            && g.diags[0].msg.contains("mark it `export` there"),
+        g.diags[0].message.contains("`f` is not exported by `midx`")
+            && g.diags[0].message.contains("mark it `export` there"),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
     // the package-private edge still binds INSIDE its package
     let g = cross_chain_graph(
-        "export function f() -> i32 { return 7; }\n",
-        "export(pkg) { f } from \"utilx\";\nexport function wrap() -> i32 { return f(); }\n",
+        "export function f() -> int32 { return 7; }\n",
+        "export(pkg) { f } from \"utilx\";\nexport function wrap() -> int32 { return f(); }\n",
         &[],
-        "import { wrap } from \"midx\";\noffer function main() -> i32 { return wrap(); }\n",
+        "import { wrap } from \"midx\";\noffer function main() -> int32 { return wrap(); }\n",
     );
     assert!(g.diags.is_empty(), "inside midx it binds: {:?}", msgs(&g));
     assert_eq!(run_main_i32(&g), 7);
@@ -961,11 +969,11 @@ fn a_use_inside_a_body_is_refused_once_at_its_head() {
     // parse whole (the `half(4)` call is never reported), the package
     // panel is that one row, and nothing compiles
     let src = "import { half } from \"util\";\n\
-               offer function main() -> i32 { import { half } from \"util\"; return half(4); }\n";
+               offer function main() -> int32 { import { half } from \"util\"; return half(4); }\n";
     let g = graph_of(src);
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
     );
     assert!(g.program.is_none(), "a refused use compiles nothing");

@@ -27,7 +27,7 @@ mutable module state, and programs build their state in `main`.
 ```rut
 import { Logger } from "ink";
 
-struct Point { x: f32; y: f32 }
+struct Point { x: float32; y: float32 }
 
 const version = 1;                       // fine: an Int literal
 const app_name = "app";                  // fine: a Str literal
@@ -89,7 +89,7 @@ at the file's top level, where every other name of the file binds. An
 ```
 
 The name prelude — the primitives and their members (the
-`str`/`bytes` member contracts), the array grammar `[T]`, `opaque` —
+`string`/`bytes` member contracts), the array grammar `[T]`, `opaque` —
 is **ambient**: no import needed. Everything a program *calls* —
 `panic`, the codec functions
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
@@ -136,19 +136,19 @@ greet/
 // greet/pkg/src/index.rut
 
 export struct Greeting {
-    to: str;
-    lines: [str];
+    to: string;
+    lines: [string];
 
 
-    public function new(to: str) -> Self {
+    public function new(to: string) -> Self {
         return Self { to: to, lines: [] };
     }
 
-    public function add(self, line: str) {
+    public function add(self, line: string) {
         self.lines.push(line);
     }
 
-    public function render(self) -> str {
+    public function render(self) -> string {
         let to2 = self.to; let out = f"dear {to2},";
         for (let line of self.lines) {
             out = f"{out} {line}";
@@ -158,7 +158,7 @@ export struct Greeting {
 }
 
 
-function shout(msg: str) -> str {   // file-private: no `export`, never importable
+function shout(msg: string) -> string {   // file-private: no `export`, never importable
     return f"{msg}!";
 }
 ```
@@ -299,7 +299,7 @@ function to the *embedding host*, with its signature checked against
 the boundary's crossing rules at compile time:
 
 ```rut
-offer function hex_enc(data: bytes) -> str { .. }
+offer function hex_enc(data: bytes) -> string { .. }
 ```
 
 An embedded application drives these offer functions; `rut run` executes the

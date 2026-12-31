@@ -48,7 +48,7 @@ fn input_with(module: Vec<u8>) -> EngineInput {
             "main",
             "main",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         vec![],
         vec![],

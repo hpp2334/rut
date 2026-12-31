@@ -1,3 +1,3 @@
-export host async function probe(u: str) -> str;
-export host async function boom(u: str) -> str;
-export host async function hang(u: str) -> str;
+export host async function probe(u: string) -> string;
+export host async function boom(u: string) -> string;
+export host async function hang(u: string) -> string;

@@ -1,16 +1,16 @@
 // Host-target clippy sees the wasm row table's manual dispatch helpers as unused.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-use rut_abi::shape::{TY_I32, TY_I64};
+use rut_abi::shape::{TY_INT32, TY_INT64};
 use rut_fixture_behavior::last_effect;
 use rut_provider::{
     encode_outcome, opaque, provider, Cursor, Opaque, RowDef, RowOutcome, RutBytesHandle,
-    RutStrHandle, Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STR,
+    RutStringHandle, Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STRING,
 };
 
-fn qstr_pick() -> RowOutcome<Option<RutStrHandle>> {
-    RowOutcome::Ok(Some(RutStrHandle::from("ada")))
+fn qstr_pick() -> RowOutcome<Option<RutStringHandle>> {
+    RowOutcome::Ok(Some(RutStringHandle::from("ada")))
 }
-fn qstr_pick_nil() -> RowOutcome<Option<RutStrHandle>> {
+fn qstr_pick_nil() -> RowOutcome<Option<RutStringHandle>> {
     RowOutcome::Ok(None)
 }
 fn qbytes_pick() -> RowOutcome<Option<RutBytesHandle>> {
@@ -77,10 +77,10 @@ fn async_only(_f: u32, _b: &[u8]) -> Result<(), Trap> {
     Err(Trap::new(TrapKind::Invalid, "sync row called async"))
 }
 fn call_opt_str(bytes: &[u8]) -> rut_provider::RowCallResult {
-    sync0::<Option<RutStrHandle>>(bytes, qstr_pick)
+    sync0::<Option<RutStringHandle>>(bytes, qstr_pick)
 }
 fn call_opt_str_nil(bytes: &[u8]) -> rut_provider::RowCallResult {
-    sync0::<Option<RutStrHandle>>(bytes, qstr_pick_nil)
+    sync0::<Option<RutStringHandle>>(bytes, qstr_pick_nil)
 }
 fn call_opt_bytes(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<RutBytesHandle>>(bytes, qbytes_pick)
@@ -128,7 +128,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::opt(Shape::elem(TY_STR)),
+            ret_shape: || Shape::opt(Shape::elem(TY_STRING)),
             call_sync: call_opt_str,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -140,7 +140,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::opt(Shape::elem(TY_STR)),
+            ret_shape: || Shape::opt(Shape::elem(TY_STRING)),
             call_sync: call_opt_str_nil,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -212,7 +212,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::opt(Shape::elem(TY_I32)),
+            ret_shape: || Shape::opt(Shape::elem(TY_INT32)),
             call_sync: call_opt_i32,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -224,7 +224,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::opt(Shape::elem(TY_I32)),
+            ret_shape: || Shape::opt(Shape::elem(TY_INT32)),
             call_sync: call_opt_i32_nil,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -235,8 +235,8 @@ provider!(
             leaf: "qi32_give",
             type_params: 0,
             is_async: false,
-            params_shape: || vec![Shape::opt(Shape::elem(TY_I32))],
-            ret_shape: || Shape::elem(TY_I64),
+            params_shape: || vec![Shape::opt(Shape::elem(TY_INT32))],
+            ret_shape: || Shape::elem(TY_INT64),
             call_sync: call_opt_i32_i64,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -248,7 +248,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)]),
+            ret_shape: || Shape::tuple(&[Shape::elem(TY_INT32), Shape::elem(TY_INT64)]),
             call_sync: call_pair,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -260,7 +260,10 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])),
+            ret_shape: || Shape::opt(Shape::tuple(&[
+                Shape::elem(TY_INT32),
+                Shape::elem(TY_INT64)
+            ])),
             call_sync: call_opt_pair,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -272,7 +275,10 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
-            ret_shape: || Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])),
+            ret_shape: || Shape::opt(Shape::tuple(&[
+                Shape::elem(TY_INT32),
+                Shape::elem(TY_INT64)
+            ])),
             call_sync: call_opt_pair_nil,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -283,8 +289,11 @@ provider!(
             leaf: "pair_take",
             type_params: 0,
             is_async: false,
-            params_shape: || vec![Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])],
-            ret_shape: || Shape::elem(TY_I64),
+            params_shape: || vec![Shape::tuple(&[
+                Shape::elem(TY_INT32),
+                Shape::elem(TY_INT64)
+            ])],
+            ret_shape: || Shape::elem(TY_INT64),
             call_sync: call_take_pair,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]

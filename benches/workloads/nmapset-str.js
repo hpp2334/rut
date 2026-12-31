@@ -1,13 +1,13 @@
 // nmapset-str.js — the JS twin of nmapset-str/src/index.rut (and the same
 // algorithm as the removed hashmap-str.js mapset twin): the identical
-// str-keyed churn on
+// string-keyed churn on
 // `new Map()` with string keys. The rut side swaps the removed
 // pure-rut `mapset` for the
 // native-key `nmapset` pkg; the JS side is unchanged — same work, same
 // checksum. Scale: n = 50000 entries.
 // Adaptation: JS Map has no insert-or-replace primitive, so the
 // add/replace split costs one extra `has` probe per put compared with
-// rut's `put` -> bool.
+// rut's `put` -> boolean.
 
 function churn(n) {
   const m = new Map();

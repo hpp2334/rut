@@ -22,7 +22,7 @@ const S_I32_I64: Sig = Sig::new(&[Val::I32, Val::I64], Some(Val::I32));
 const S_I32_I32_I64_I32: Sig = Sig::new(&[Val::I32, Val::I32, Val::I64, Val::I32], Some(Val::I32));
 const S_I32_I32_I64_VOID: Sig = Sig::new(&[Val::I32, Val::I32, Val::I64], None);
 
-/// Value accessors used by compiler inline argument packing (str/bytes
+/// Value accessors used by compiler inline argument packing (string/bytes
 /// ptr+len, opaque handle, option tag, field getters).
 pub const ACCESSORS: &[FnSig] = &[
     FnSig {
@@ -625,7 +625,7 @@ pub const NAT_LOWERING: &[NatLowering] = &[
     },
     NatLowering {
         nat: "TraceLen",
-        lowering: Lowering::Runtime("rut_runtime_stack_trace_len"),
+        lowering: Lowering::Runtime("rut_runtime_stack_trace_length"),
     },
     NatLowering {
         nat: "TraceName",
@@ -637,7 +637,7 @@ pub const NAT_LOWERING: &[NatLowering] = &[
     },
     NatLowering {
         nat: "TraceCol",
-        lowering: Lowering::Runtime("rut_runtime_stack_trace_col"),
+        lowering: Lowering::Runtime("rut_runtime_stack_trace_column"),
     },
     NatLowering {
         nat: "TraceRender",

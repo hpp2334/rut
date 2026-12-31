@@ -5,7 +5,7 @@
 // match IS the box's inner cell (the alias law: writes through the
 // recovery are the source's, in both directions, through every holder);
 // a prim payload reads the copied value; a wrong type is `nil` — never
-// a trap, and never the old `(T, bool)` tuple (the zero-value-on-false
+// a trap, and never the old `(T, boolean)` tuple (the zero-value-on-false
 // `.0`/`.1` spelling is gone: refval-round2). The
 // handoff allocates nothing — no per-call record mint.
 // `opaque` is the erased-storage CONCRETE type — it composes like any
@@ -17,15 +17,15 @@
 import { Logger } from "ink";
 
 struct Point {
-    public x: f32;
-    public y: f32;
+    public x: float32;
+    public y: float32;
 }
 enum Flavor { Sweet, Sour }
 
 struct Session {
-    token: str;
+    token: string;
 
-    function new(token: str) -> Self {
+    function new(token: string) -> Self {
         return Self { token: token };
     }
 }
@@ -41,10 +41,10 @@ function erase_and_recover() {
         true -> { let v2 = p!.x; let v3 = p!.y; log.info(f"point {v2} {v3}"); },
         else -> { log.info("point: nil"); },
     }
-    let wrong = opaque::downcast::<i32>(box2); // wrong type: nil, no trap
+    let wrong = opaque::downcast::<int32>(box2); // wrong type: nil, no trap
     let v4 = opaque::downcast::<Flavor>(box2) != nil; let v5 = wrong == nil; log.info(f"sour? {v4} wrong? {v5}");
-    let v6 = opaque::downcast::<str>(box3) != nil; log.info(
-        f"str recovers: {v6}", // the box's payload question is downcast's — the check and the recovery in one spelling
+    let v6 = opaque::downcast::<string>(box3) != nil; log.info(
+        f"string recovers: {v6}", // the box's payload question is downcast's — the check and the recovery in one spelling
     );
 }
 
@@ -78,13 +78,13 @@ function prim_value() {
     let n = 5;
     let b = opaque(n); // a prim payload COPIES the bits
     n = 9; // ...so the source moving stays out
-    let v = opaque::downcast::<i32>(b);
+    let v = opaque::downcast::<int32>(b);
     when (v != nil) {
         true -> { let v11 = v!; log.info(f"value {v11}"); },
         else -> { log.info("value: nil"); },
     }
     let sbox = opaque("s");
-    let v12 = opaque::downcast::<i32>(sbox) == nil; log.info(f"str box misses i32: {v12}");
+    let v12 = opaque::downcast::<int32>(sbox) == nil; log.info(f"string box misses int32: {v12}");
 }
 
 function nested() {
@@ -93,11 +93,11 @@ function nested() {
     //
     let boxes: [opaque] =
         [opaque(Point { x: 3, y: 4 }), opaque("two"), opaque(Point { x: 5, y: 6 })];
-    let v13 = boxes.len(); let v14 = opaque::downcast::<Point>(boxes[0]) != nil; log.info(
+    let v13 = boxes.length(); let v14 = opaque::downcast::<Point>(boxes[0]) != nil; log.info(
         f"{v13} boxes; first recovers: {v14}", // the payload question is downcast's — recover via `opaque::downcast::<T>`
     );
     let arr: [opaque] = [opaque(5)];
-    let v15 = arr.len(); log.info(f"arr {v15}");
+    let v15 = arr.length(); log.info(f"arr {v15}");
 }
 
 offer function main() {

@@ -1,4 +1,4 @@
 export host function store_new() -> opaque;
-export host function store_set(b: opaque, k: str, v: i64);
-export host function store_get(b: opaque, k: str) -> i64;
-export host function store_size(b: opaque) -> i64;
+export host function store_set(b: opaque, k: string, v: int64);
+export host function store_get(b: opaque, k: string) -> int64;
+export host function store_size(b: opaque) -> int64;

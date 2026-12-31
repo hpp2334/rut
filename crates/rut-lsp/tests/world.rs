@@ -15,9 +15,9 @@ both_uri_shapes! {
 #[test]
 fn the_check_lane_compiles_every_open_files_live_text() {
     let mut s = S::boot();
-    let root = "\nimport { f } from \"@/util\";\nimport * as util from \"@/util\";\noffer function main() -> nil {\n    let x: i32 = f();\n}\n";
-    let disk = "export function f() -> i32 { return 1; }\n";
-    let live = "export function f() -> str { return \"s\"; }\n";
+    let root = "\nimport { f } from \"@/util\";\nimport * as util from \"@/util\";\noffer function main() -> nil {\n    let x: int32 = f();\n}\n";
+    let disk = "export function f() -> int32 { return 1; }\n";
+    let live = "export function f() -> string { return \"s\"; }\n";
     let (ru, cu) = ("file:///ws/app/index.rut", "file:///ws/app/util/index.rut");
     s.index_file_at(ru, root, Some("app"), "index.rut");
     s.index_file_at(cu, disk, Some("app"), "util/index.rut");
@@ -27,13 +27,13 @@ fn the_check_lane_compiles_every_open_files_live_text() {
     // diagnostic appears before any re-index
     let d = s.analyze(ru, root)["diags"].as_array().unwrap().clone();
     assert_eq!(d.len(), 1, "{d:?}");
-    assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `str`"), "{d:?}");
+    assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `string`"), "{d:?}");
     assert_eq!(pos_pair(&d[0]["range"]["start"]), (4, 4));
     // the control: re-indexing (the walk's own lane) answers the same
     s.index_file_at(cu, live, Some("app"), "util/index.rut");
     let d = s.analyze(ru, root)["diags"].as_array().unwrap().clone();
     assert_eq!(d.len(), 1, "{d:?}");
-    assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `str`"), "{d:?}");
+    assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `string`"), "{d:?}");
     assert_eq!(pos_pair(&d[0]["range"]["start"]), (4, 4));
 }
 }
@@ -46,29 +46,29 @@ fn a_named_push_is_checked_at_the_package_root() {
     // at the package root `""` — the shape a walk-mounted entry file
     // already has.
     let root = "file:///ws/pkg/index.rut";
-    let root_src = "\nimport * as kid from \"@/kid\";\noffer function main() -> nil {\n    let x: i32 = kid::one();\n}\n";
+    let root_src = "\nimport * as kid from \"@/kid\";\noffer function main() -> nil {\n    let x: int32 = kid::one();\n}\n";
     let mut s = S::boot();
-    s.index_file_at("file:///ws/pkg/kid/index.rut", "export function one() -> i32 { return 1; }\n", Some("pkg"), "kid/index.rut");
+    s.index_file_at("file:///ws/pkg/kid/index.rut", "export function one() -> int32 { return 1; }\n", Some("pkg"), "kid/index.rut");
     s.index_file_as(root, root_src, Some("pkg"));
     let d = s.analyze(root, root_src)["diags"].as_array().unwrap().clone();
     assert!(d.is_empty(), "{d:?}"); // the root's `mod kid;` resolves: the file sits at ""
     // the named push turns the check lane on: a type mismatch publishes
     // (the parse-only lane would stay silent)
-    let bad = "\nimport * as kid from \"@/kid\";\noffer function main() -> nil {\n    let x: i32 = kid::one();\n    let y: i32 = \"s\";\n}\n";
+    let bad = "\nimport * as kid from \"@/kid\";\noffer function main() -> nil {\n    let x: int32 = kid::one();\n    let y: int32 = \"s\";\n}\n";
     let d = s.analyze(root, bad)["diags"].as_array().unwrap().clone();
     assert_eq!(d.len(), 1, "{d:?}");
-    assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `str`"), "{d:?}");
+    assert!(d[0]["message"].as_str().unwrap().contains("but the initializer is `string`"), "{d:?}");
     // a parse diagnostic still publishes on the same lane
-    let broken = "\noffer function main() -> nil {\n    let x: i32 = ;\n}\n";
+    let broken = "\noffer function main() -> nil {\n    let x: int32 = ;\n}\n";
     let d = s.analyze(root, broken)["diags"].as_array().unwrap().clone();
     assert!(!d.is_empty(), "the named push publishes its parse diagnostics");
 }
 }
 
 const A_LIB: &str = "file:///ws/a/lib.rut";
-const A_DISK: &str = "export function make() -> i32 { return 1; }\n";
+const A_DISK: &str = "export function make() -> int32 { return 1; }\n";
 const A_LIVE: &str =
-    "\n\nexport function make() -> str { return \"s\"; }\nexport function extra() -> i32 { return 2; }\n";
+    "\n\nexport function make() -> string { return \"s\"; }\nexport function extra() -> int32 { return 2; }\n";
 const USE_MAKE: &str =
     "import { make } from \"a\";\noffer function main() -> nil {\n    let x = make();\n}\n";
 const USE_EXTRA: &str =
@@ -79,11 +79,11 @@ both_uri_shapes! {
 fn cross_file_navigation_reads_the_live_buffer_of_an_open_file() {
     let mut s = S::boot();
     s.index_file_as(A_LIB, A_DISK, Some("a"));
-    s.analyze(A_LIB, A_LIVE); // open and edited: `make` sits on line 2 char 8 and returns str
+    s.analyze(A_LIB, A_LIVE); // open and edited: `make` sits on line 2 char 8 and returns string
     // the open file's buffer is the truth — the live signature at its
     // live line
     let md = markdown(s.hover_at("file:///t/one.rut", USE_MAKE, "make()", 1));
-    assert!(md.contains("export function make() -> str") && md.contains("lib.rut:3"), "{md}");
+    assert!(md.contains("export function make() -> string") && md.contains("lib.rut:3"), "{md}");
     let hits = s.def_at("file:///t/one.rut", USE_MAKE, "make()", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     // the plan wrote (2, 8) here; the live buffer spells `export function `
@@ -92,7 +92,7 @@ fn cross_file_navigation_reads_the_live_buffer_of_an_open_file() {
     // text ((0, 7)). Pinned at the tree's answer.
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (2, 16));
     let md = markdown(s.hover_at("file:///t/two.rut", USE_EXTRA, "extra()", 1));
-    assert!(md.contains("export function extra() -> i32"), "{md}");
+    assert!(md.contains("export function extra() -> int32"), "{md}");
 }
 }
 
@@ -109,20 +109,20 @@ fn a_closed_file_keeps_its_last_buffer_text() {
     // the file keeps the buffer it held at close — the same three
     // live-buffer answers as when it was open
     let md = markdown(s.hover_at("file:///t/one.rut", USE_MAKE, "make()", 1));
-    assert!(md.contains("export function make() -> str") && md.contains("lib.rut:3"), "{md}");
+    assert!(md.contains("export function make() -> string") && md.contains("lib.rut:3"), "{md}");
     let hits = s.def_at("file:///t/one.rut", USE_MAKE, "make()", 1);
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (2, 16));
     let md = markdown(s.hover_at("file:///t/two.rut", USE_EXTRA, "extra()", 1));
-    assert!(md.contains("export function extra() -> i32"), "{md}");
-    assert!(markdown(s.hover_at(A_LIB, A_LIVE, "make", 1)).contains("export function make() -> str")); // stays: reopen
+    assert!(md.contains("export function extra() -> int32"), "{md}");
+    assert!(markdown(s.hover_at(A_LIB, A_LIVE, "make", 1)).contains("export function make() -> string")); // stays: reopen
 }
 }
 
 both_uri_shapes! {
 #[test]
 fn a_stale_twin_answers_both_rows_in_both_mount_shapes() {
-    let surface = "export host function make() -> i32;\n";
-    let body = "export function make() -> i32 { return 1; }\n";
+    let surface = "export host function make() -> int32;\n";
+    let body = "export function make() -> int32 { return 1; }\n";
     let src = "import { make } from \"pkg\";\noffer function main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
     let mut s = S::boot();
@@ -147,12 +147,12 @@ both_uri_shapes! {
 #[test]
 fn hover_lists_the_candidates_for_an_ambiguous_module_const() {
     let mut s = S::boot();
-    let src = "const A: i32 = 1;\nconst A: i32 = 2;\nfunction f() -> i32 {\n    return A;\n}\n";
+    let src = "const A: int32 = 1;\nconst A: int32 = 2;\nfunction f() -> int32 {\n    return A;\n}\n";
     let uri = "file:///t/amb.rut";
     let md = markdown(s.hover_in(uri, src, "return A;", 1, 7));
     assert_eq!(
         md,
-        "multiple definitions:\n- `const A: i32 = 1;` — module const — file:///t/amb.rut:1\n- `const A: i32 = 2;` — module const — file:///t/amb.rut:2",
+        "multiple definitions:\n- `const A: int32 = 1;` — module const — file:///t/amb.rut:1\n- `const A: int32 = 2;` — module const — file:///t/amb.rut:2",
         "{md}"
     ); // stays: delta 5 realized by 21332ebe — hover lists the candidates
     // stays (HEAD's law, beyond the plan's After): 21332ebe's
@@ -162,7 +162,7 @@ fn hover_lists_the_candidates_for_an_ambiguous_module_const() {
     // gate rides `definition` at the same logical point).
     let amb = s.def_in(uri, src, "return A;", 1, 7);
     assert!(amb.is_empty(), "{amb:?}");
-    let src2 = "function g() -> i32 { return 1; }\nfunction g() -> i32 { return 2; }\nfunction f() -> i32 {\n    return g();\n}\n";
+    let src2 = "function g() -> int32 { return 1; }\nfunction g() -> int32 { return 2; }\nfunction f() -> int32 {\n    return g();\n}\n";
     assert!(markdown(s.hover_in(uri, src2, "return g();", 1, 7)).contains("multiple definitions"));
 }
 }
@@ -171,9 +171,9 @@ both_uri_shapes! {
 #[test]
 fn definition_on_a_middle_path_segment_opens_the_module() {
     let mut s = S::boot();
-    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span(); }\n";
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::span(); }\n";
     let uri = "file:///ws/app/index.rut";
-    s.index_file_at("file:///ws/app/layout/index.rut", "export function span() -> i32 { return 1; }\n", Some("app"), "layout/index.rut");
+    s.index_file_at("file:///ws/app/layout/index.rut", "export function span() -> int32 { return 1; }\n", Some("app"), "layout/index.rut");
     s.index_file_at(uri, doc, Some("app"), "index.rut");
     let h = s.hover_in(uri, doc, "layout::span", 1, 2);
     assert!(no_hover(&h), "a namespace segment is no hover: {h}");
@@ -196,15 +196,15 @@ fn definition_on_an_unknown_receiver_falls_through_to_the_name_lanes() {
     let mut s = S::boot();
     let uri = "file:///t/recv.rut";
     // the receiver must resolve to nothing — since the numerics
-    // re-spell an i32 receiver RESOLVES (the width declares a body),
+    // re-spell an int32 receiver RESOLVES (the width declares a body),
     // and a resolved receiver is final: no fall-through
-    let src = "function bump() -> i32 { return 1; }\noffer function main() -> i32 {\n    let x = mystery();\n    return x.bump();\n}\n";
+    let src = "function bump() -> int32 { return 1; }\noffer function main() -> int32 {\n    let x = mystery();\n    return x.bump();\n}\n";
     let hits = s.def_in(uri, src, "x.bump", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 9), "{hits:?}");
-    // the resolved receiver is final — `bump` is no member of i32 and
+    // the resolved receiver is final — `bump` is no member of int32 and
     // the bare-name lanes never leak past it
-    let src = "function bump() -> i32 { return 1; }\noffer function main() -> i32 {\n    let x = 1;\n    return x.bump();\n}\n";
+    let src = "function bump() -> int32 { return 1; }\noffer function main() -> int32 {\n    let x = 1;\n    return x.bump();\n}\n";
     let hits = s.def_in(uri, src, "x.bump", 1, 2);
     assert!(
         hits.is_empty(),
@@ -221,7 +221,7 @@ fn definition_on_a_surface_fn_decl_site_answers_itself() {
     // them as decl sites), so definition's self-jump law reaches them
     // too (today's decl-site probe missed the surface node kind: [])
     let mut s = S::boot();
-    let surface = "export host function sqrt(x: f64) -> f64;\n";
+    let surface = "export host function sqrt(x: float64) -> float64;\n";
     s.index_file("file:///deps/calc/calc.d.rut", surface);
     let hits = s.def_in("file:///t/main.rut", surface, "function sqrt", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -233,9 +233,9 @@ both_uri_shapes! {
 #[test]
 fn a_flat_packages_own_name_is_not_a_head() {
     let uri = "file:///ws/flat/index.rut";
-    let doc = "export function x() -> i32 { return 1; }\nimport { x } from \"flat\";\noffer function main() -> nil {\n    let a = flat::x();\n}\n";
+    let doc = "export function x() -> int32 { return 1; }\nimport { x } from \"flat\";\noffer function main() -> nil {\n    let a = flat::x();\n}\n";
     let mut s = S::boot();
-    s.index_file_at(uri, "export function x() -> i32 { return 1; }\n", Some("flat"), "index.rut");
+    s.index_file_at(uri, "export function x() -> int32 { return 1; }\n", Some("flat"), "index.rut");
     // a package's own name is no path head without an import: hover and
     // definition stay empty, and nothing completes the unbound head
     assert!(no_hover(&s.hover_in(uri, doc, "flat::x", 1, 2)));
@@ -256,8 +256,8 @@ fn a_two_file_flat_packages_leaf_still_resolves() {
     // extra file's leaf through the barrel
     let root_uri = "file:///deps/pkg/index.rut";
     let extra_uri = "file:///deps/pkg/extra.rut";
-    let root = "export * as extra from \"./extra\";\nexport function rootfn() -> i32 { return 1; }\n";
-    let extra = "export function x() -> i32 { return 2; }\n";
+    let root = "export * as extra from \"./extra\";\nexport function rootfn() -> int32 { return 1; }\n";
+    let extra = "export function x() -> int32 { return 2; }\n";
     let body_uri = "file:///t/body.rut";
     let body = "import { x } from \"pkg\";\noffer function main() -> nil {\n    let a = x();\n}\n";
     let mut s = S::boot();
@@ -274,7 +274,7 @@ fn a_two_file_flat_packages_leaf_still_resolves() {
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], extra_uri, "{hits:?}");
     let md = markdown(s.hover_in(body_uri, path, "x()", 1, 0));
-    assert!(md.contains("export function x() -> i32"), "{md}");
+    assert!(md.contains("export function x() -> int32"), "{md}");
 }
 }
 
@@ -301,7 +301,7 @@ fn references_agree_with_hover_about_an_open_scratch_file() {
     let starts: Vec<(i64, i64)> = hits.iter().map(|l| pos_pair(&l["range"]["start"])).collect();
     assert_eq!(starts, [(0, 9), (2, 12)], "{hits:?}");
     let md = markdown(s.hover_at("file:///t/main.rut", USE_MAKE, "make()", 1));
-    assert!(md.contains("export function make() -> i32"), "{md}");
+    assert!(md.contains("export function make() -> int32"), "{md}");
 }
 }
 
@@ -312,7 +312,7 @@ fn an_open_scratch_file_is_invisible_to_other_documents() {
     // a free-fn call prices the binding once b is visible to a's
     // inference window (the call_ty resolution lane — a two-seg
     // `Type::new` path types syntactically and would leak)
-    let bsrc = "struct Box2 { n: i32; }\nexport function make() -> Box2 { return Box2 { n: 1 }; }\n";
+    let bsrc = "struct Box2 { n: int32; }\nexport function make() -> Box2 { return Box2 { n: 1 }; }\n";
     let asrc = "offer function main() -> nil {\n    let b = make();\n}\n";
     let mut s = S::boot();
     s.analyze(b, bsrc);
@@ -330,8 +330,8 @@ both_uri_shapes! {
 fn a_stale_index_push_never_clobbers_an_open_buffer() {
     let uri = "file:///ws/a/lib.rut";
     let mut s = S::boot();
-    s.analyze(uri, "export function make() -> str { return \"s\"; }\n");
-    s.index_file(uri, "export function make() -> i32 { return 1; }\n");
+    s.analyze(uri, "export function make() -> string { return \"s\"; }\n");
+    s.index_file(uri, "export function make() -> int32 { return 1; }\n");
     // recorded: the plan's probe hovered the `fn` KEYWORD (0, 4) and
     // expected the decl — but that position answers null at HEAD and
     // answered null at ca434c85 too (the decl-site lanes key on the
@@ -341,7 +341,7 @@ fn a_stale_index_push_never_clobbers_an_open_buffer() {
     let kw = s.hover_pos(uri, 0, 4);
     assert!(no_hover(&kw), "{kw:?}");
     let md = markdown(s.hover_pos(uri, 0, 16));
-    assert!(md.contains("export function make() -> str"), "{md}"); // stays (both shapes)
+    assert!(md.contains("export function make() -> string"), "{md}"); // stays (both shapes)
 }
 }
 
@@ -349,7 +349,7 @@ both_uri_shapes! {
 #[test]
 fn self_hovers_the_enclosing_type_and_defines_nothing() {
     let uri = "file:///t/self.rut";
-    let doc = "struct P {\n    n: i32,\n\n    function mk() -> Self {\n        return Self { n: 1 };\n    }\n}\n";
+    let doc = "struct P {\n    n: int32,\n\n    function mk() -> Self {\n        return Self { n: 1 };\n    }\n}\n";
     let mut s = S::boot();
     let md = markdown(s.hover_in(uri, doc, "-> Self", 1, 3));
     assert!(md.contains("struct P {") && md.contains("self.rut:1"), "{md}");
@@ -365,13 +365,13 @@ fn a_used_types_member_value_types_over_the_world_window() {
     let mut s = S::boot();
     s.index_file_at(
         "file:///ws/lib/index.rut",
-        "export struct Bar {\n    n: i32;\n\n    public function g(self, x: str) -> i32 { return self.n; }\n}\n",
+        "export struct Bar {\n    n: int32;\n\n    public function g(self, x: string) -> int32 { return self.n; }\n}\n",
         Some("lib"),
         "index.rut",
     );
     let src = "import { Bar } from \"lib\";\nfunction go(b: Bar) -> nil {\n    let y = Bar::g;\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "let y", 1, 4));
-    assert!(md.contains("let y: function(Bar, str) -> i32"), "{md}");
+    assert!(md.contains("let y: function(Bar, string) -> int32"), "{md}");
 }
 }
 
@@ -380,11 +380,11 @@ both_uri_shapes! {
 fn reference_scans_resolve_each_file_under_its_own_package_context() {
     let mut s = S::boot();
     s.index_file_at("file:///ws/app/index.rut", "\n", Some("app"), "index.rut");
-    let hsrc = "export function two() -> i32 { return 2; }\n";
+    let hsrc = "export function two() -> int32 { return 2; }\n";
     s.index_file_at("file:///ws/app/helper/index.rut", hsrc, Some("app"), "helper/index.rut");
     // x imports `two` (so the scan reaches it) AND names it through an own-edge
     // qualified path, which only x's own package context resolves
-    s.index_file_at("file:///ws/app/x/index.rut", "import { two } from \"@/helper\";\nimport * as helper from \"@/helper\";\noffer function main() -> i32 {\n    return helper::two();\n}\n", Some("app"), "x/index.rut");
+    s.index_file_at("file:///ws/app/x/index.rut", "import { two } from \"@/helper\";\nimport * as helper from \"@/helper\";\noffer function main() -> int32 {\n    return helper::two();\n}\n", Some("app"), "x/index.rut");
     let hits = s.refs_in("file:///ws/app/helper/index.rut", hsrc, "two", 1, 0, false);
     // stays: delta 9 realized by d9cd1f00 and kept by the one-world store —
     // each scanned file resolves under its own stamp (the plan's Before

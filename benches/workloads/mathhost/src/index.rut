@@ -8,9 +8,9 @@ import { Logger } from "ink";
 // Scale: 1_000_000 iterations x 4 calls. Canonical reference: 3500000.
 
 offer function main() -> nil {
-    let acc: f64 = 0.0;
-    let x: f64 = 1.5;
-    let y: f64 = 0.25;
+    let acc: float64 = 0.0;
+    let x: float64 = 1.5;
+    let y: float64 = 0.25;
     for (let i = 0; i < 1000000; i += 1) {
         x = x * 0.9999998 + 0.0000003;
         y = y * 0.9999999 + 0.0000002;

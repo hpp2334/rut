@@ -115,7 +115,7 @@ fn bom_led_input_returns_owned_canonical_text_and_spans_index_it() {
 fn canonical_text_lexes_identically_through_the_borrow_door() {
     // the shared-law pin: lex over canonical()'s output equals
     // lex_canonical's own token stream — one normalization, either door
-    let src = "function f(x: i32) -> i32 {\r\n    return x;\r\n}\r\n";
+    let src = "function f(x: int32) -> int32 {\r\n    return x;\r\n}\r\n";
     let (text, toks, diags, _, _) = lex_canonical(src.to_string(), true);
     let (toks2, diags2, _, _) = lex_normalized(&canonical(src), true);
     assert_eq!(text, canonical(src).into_owned());

@@ -6,11 +6,11 @@
 mod common;
 
 const SERVER: &str = "\
-host function local_hash(x: str) -> u64;
+host function local_hash(x: string) -> uint64;
 
-export host function public_hash(x: str) -> u64;
+export host function public_hash(x: string) -> uint64;
 
-export function hash(x: str) -> u64 {
+export function hash(x: string) -> uint64 {
     return local_hash(x);
 }
 ";
@@ -36,7 +36,7 @@ fn private_and_exported_host_rows_both_emit_provider_demands() {
     let app = "\
 import { public_hash, hash } from \"server\";
 
-offer function main() -> u64 {
+offer function main() -> uint64 {
     return public_hash(\"a\") + hash(\"b\");
 }
 ";
@@ -66,7 +66,7 @@ offer function main() -> u64 {
 fn consumers_import_exported_rows_and_refuse_the_private_one() {
     let ok = compile(
         SERVER,
-        "import { public_hash, hash } from \"server\";\noffer function main() -> u64 { return public_hash(\"a\") + hash(\"b\"); }\n",
+        "import { public_hash, hash } from \"server\";\noffer function main() -> uint64 { return public_hash(\"a\") + hash(\"b\"); }\n",
     )
     .expect("composes");
     assert!(
@@ -84,7 +84,7 @@ fn consumers_import_exported_rows_and_refuse_the_private_one() {
         refused
             .diags()
             .iter()
-            .any(|d| d.msg.contains("`local_hash`") && d.msg.contains("not exported")),
+            .any(|d| d.message.contains("`local_hash`") && d.message.contains("not exported")),
         "a private host row is not importable from outside: {:?}",
         refused.diags()
     );
@@ -93,13 +93,13 @@ fn consumers_import_exported_rows_and_refuse_the_private_one() {
 #[test]
 fn a_public_free_host_row_still_lays_its_provider_demand() {
     let server = "\
-host function hidden(x: i64) -> i64;
+host function hidden(x: int64) -> int64;
 
-export function wrapper(x: i64) -> i64 {
+export function wrapper(x: int64) -> int64 {
     return hidden(x);
 }
 ";
-    let app = "import { wrapper } from \"server\";\noffer function main() -> i64 { return wrapper(3); }\n";
+    let app = "import { wrapper } from \"server\";\noffer function main() -> int64 { return wrapper(3); }\n";
     let compiled = compile(server, app).expect("composes");
     assert!(
         compiled.diags().is_empty(),

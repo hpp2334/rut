@@ -158,7 +158,7 @@ fn a_second_install_waits_for_the_holder_then_proceeds() {
     let bytes = leaf_zip(
         "holder leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());

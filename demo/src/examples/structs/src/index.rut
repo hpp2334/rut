@@ -8,7 +8,7 @@
 // struct (all fields `public`) builds by literal wherever it is visible.
 //
 // The call form `Type(..)` belongs to the NEWTYPE alone
-// (`struct Meters(f64);` — `Meters(2.0)` mints the wrapper); a braced
+// (`struct Meters(float64);` — `Meters(2.0)` mints the wrapper); a braced
 // struct constructs only through its methods or a visible literal.
 //
 // A struct method is just a function without a `self` receiver; it
@@ -25,8 +25,8 @@ import { panic } from "builtin";
 import { Logger } from "ink";
 
 struct Counter {
-    public const step: i32 = 1; // const field — the initializer is its one writer
-    n: i32 = 0; // field initializer — module-private
+    public const step: int32 = 1; // const field — the initializer is its one writer
+    n: int32 = 0; // field initializer — module-private
 
     public function new() -> Self {
         return
@@ -43,18 +43,18 @@ struct Counter {
 
     public function count(
         self, // plain method; no get/set syntax
-    ) -> i32 {
+    ) -> int32 {
         return self.n;
     }
 }
 
 struct Rect {
-    w: f32;
-    h: f32;
+    w: float32;
+    h: float32;
 
     public function new(
-        w: f32, // construction VALIDATES — it's
-        h: f32,
+        w: float32, // construction VALIDATES — it's
+        h: float32,
     ) -> Self {
         if (w <= 0 || h <= 0) {
             // just a function
@@ -64,27 +64,27 @@ struct Rect {
     }
 
     public function from_square(
-        s: f32, // named constructors are siblings:
+        s: float32, // named constructors are siblings:
     ) -> Self {
         return Rect::new(s, s); // any no-self method returning Self
     }
 
-    public function area(self) -> f32 {
+    public function area(self) -> float32 {
         return self.w * self.h;
     }
 }
 
 // Try-construction: a struct method returning a pointer — nil on failure.
 struct Version {
-    major: i32;
-    minor: i32;
+    major: int32;
+    minor: int32;
 
-    public function parse(s: str) -> ?Version {
+    public function parse(s: string) -> ?Version {
         // ... split "1.2" — on failure:
         return nil; // nil = the validation failed
     }
 
-    public function label(self) -> str {
+    public function label(self) -> string {
         let major2 = self.major; let minor2 = self.minor; return f"{major2}.{minor2}";
     }
 }

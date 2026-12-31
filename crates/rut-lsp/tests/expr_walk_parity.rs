@@ -16,16 +16,16 @@ fn toks_of(s: &mut S, uri: &str, src: &str) -> Vec<Tok> {
 
 const SRC: &str = r#"
 enum Color { Red }
-struct Rec { x: i32 }
+struct Rec { x: int32 }
 struct Boxed {
-    v: i32;
-    public function show(self) -> str {
+    v: int32;
+    public function show(self) -> string {
         let snapshot = self.v;
         return f"{self} {snapshot}";
     }
 }
-function helper(v: i32) -> i32 { return v; }
-function go(flag: bool, opt: ?i32, xs: [i32], rec: Rec) -> i32 {
+function helper(v: int32) -> int32 { return v; }
+function go(flag: boolean, opt: ?int32, xs: [int32], rec: Rec) -> int32 {
     let target = 1;
     let call = helper(target);
     let meth = target.wrapping_add(1);
@@ -33,14 +33,14 @@ function go(flag: bool, opt: ?i32, xs: [i32], rec: Rec) -> i32 {
     let idx = xs[0];
     let asrt = opt!;
     let bin = target + 2;
-    let lam = function (q: i32) -> i32 { return q + target; };
+    let lam = function (q: int32) -> int32 { return q + target; };
     let rec2 = Rec { x: target };
     let tup = (target, 2);
     let arr = [target, 3];
     let rep = [target; 2];
     let wh = when (target) { 1 -> 10, else -> 20 };
     let iff = if (flag) { target } else { 0 };
-    let cast = target as i64;
+    let cast = target as int64;
     let neg = -target;
     target += 1;
     let tid = __builtin_typeof i32;
@@ -157,8 +157,8 @@ fn semantic_tokens_see_every_expr_shape_and_interpolation_reference() {
 fn expr_children_visitor_pins_child_order_on_nested_nodes() {
     use rut_ast::{expr_children, Ast, Doc, ExprRef, Interner, ItemRef, StmtRef};
     let src = r#"
-function g(a: i32, b: i32) -> i32 { a }
-function f(a: i32, b: i32) -> i32 {
+function g(a: int32, b: int32) -> int32 { a }
+function f(a: int32, b: int32) -> int32 {
     let call = g(a, b, a);
     let meth = call.m(a).n(b);
     let bin = a + b;

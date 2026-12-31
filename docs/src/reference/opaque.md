@@ -20,7 +20,7 @@ it. Its entire API:
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 enum Flavor { Sour, Sweet }
 
 offer function main() {
@@ -31,7 +31,7 @@ offer function main() {
         true -> { let v = p!.x; let v2 = p!.y; log.info(f"point {v} {v2}"); },
         else  -> { log.info("point: nil"); },
     }
-    let wrong = opaque::downcast::<i32>(opaque(Flavor::Sour));  // nil, no trap
+    let wrong = opaque::downcast::<int32>(opaque(Flavor::Sour));  // nil, no trap
     let v3 = wrong == nil; log.info(f"wrong == nil: {v3}");
 }
 ```
@@ -61,7 +61,7 @@ wrong == nil: true
       let n = 5;
       let b = opaque(n);    // a prim payload COPIES the bits
       n = 9;                // ...so the source moving stays out
-      let v = opaque::downcast::<i32>(b)!; log.info(f"{v} vs {n}");
+      let v = opaque::downcast::<int32>(b)!; log.info(f"{v} vs {n}");
   }
   ```
 
@@ -81,7 +81,7 @@ wrong == nil: true
   alias law — a record's recovery writes through to the source), a
   mismatch is the `BadUnbox` trap naming **both** the requested type and
   the erased actual type: ``BadUnbox: cannot recover `{want}` from erased box holding `{actual}` ``
-  (for example ``BadUnbox: cannot recover `str` from erased box holding `i32` ``):
+  (for example ``BadUnbox: cannot recover `string` from erased box holding `int32` ``):
 
   ```rut
   import { Logger } from "ink";
@@ -89,7 +89,7 @@ wrong == nil: true
   offer function main() {
       let log = Logger::new("t");
       let b = opaque(7);
-      let n: i32 = unopaque::<i32>(b);
+      let n: int32 = unopaque::<int32>(b);
       log.info(f"{n}");
   }
   ```
@@ -122,7 +122,7 @@ wrong == nil: true
   offer function main() {
       let log = Logger::new("t");
       let b = opaque("hello");
-      let v = opaque::downcast::<str>(b) != nil; let v2 = opaque::downcast::<i64>(b) == nil; log.info(f"{v} {v2}");
+      let v = opaque::downcast::<string>(b) != nil; let v2 = opaque::downcast::<int64>(b) == nil; log.info(f"{v} {v2}");
   }
   ```
 
@@ -146,13 +146,13 @@ returns, parameters.
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 
 offer function main() {
     let log = Logger::new("t");
     let boxes: [opaque] = [opaque(Point { x: 3, y: 4 }), opaque("two")];
     let vec: [opaque] = [opaque(5)];
-    let v = boxes.len(); let v2 = vec.len(); log.info(f"{v} {v2}");
+    let v = boxes.length(); let v2 = vec.length(); log.info(f"{v} {v2}");
 }
 ```
 

@@ -19,7 +19,7 @@ const RUST_MANIFEST: &str = r#"{
   }
 }"#;
 
-const SRC: &str = "export function f() -> i32 { return 1; }\n";
+const SRC: &str = "export function f() -> int32 { return 1; }\n";
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("provider-file-law-{tag}"))

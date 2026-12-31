@@ -4,7 +4,7 @@ import { decode_json, encode_json } from "json";
 
 // the assert builtin is gone — the workload keeps its sanity checks
 // with the plain-rut helper over `panic`
-function assert(c: bool, m: str) {
+function assert(c: boolean, m: string) {
     if (!c) {
         panic(m);
     }
@@ -23,15 +23,15 @@ function assert(c: bool, m: str) {
 // walker reads the public face; no DOM, no wrappers, no bound), then
 // `encode_json(rows)` through the same walker, then the fold. This row
 // exercises std json end to end (the manifest declares `[deps] json` —
-// a plain path dep; the `[i64]`/`[str]` fields ride the walker's
+// a plain path dep; the `[int64]`/`[string]` fields ride the walker's
 // array lanes).
 //
 // THE CHECKSUM (pre-registered): defined over the ROUND-TRIPPED
 // VALUES, not lexemes — strings fold codepoints
-// (`wrapping_mul(31).wrapping_add`), i64s fold their value, bools fold
-// 0/1, f64s fold their SHORTEST-ROUND-TRIP DECIMAL through the string
+// (`wrapping_mul(31).wrapping_add`), int64s fold their value, booleans fold
+// 0/1, float64s fold their SHORTEST-ROUND-TRIP DECIMAL through the string
 // fold. One disclosed normalization against the register's "bit
-// pattern reinterpreted i64": rut has NO f64<->u64 bitcast (the
+// pattern reinterpreted int64": rut has NO float64<->uint64 bitcast (the
 // numeric `as` is a conversion, not a reinterpret — the same surface
 // gap the nmap pkg's host boundary documents,
 // crates/rut-std/src/nmap.rs:956), so the bit fold has no pure-rut
@@ -44,12 +44,12 @@ function assert(c: bool, m: str) {
 // ---------------------------------------------------------------- LCG ---
 // (verbatim from json-decode/src/index.rut)
 
-function lcg(x: u32) -> u32 {
+function lcg(x: uint32) -> uint32 {
     return x.wrapping_mul(1103515245).wrapping_add(12345);
 }
 
-function alpha_chars() -> [str] {
-    let a: [str] = [];
+function alpha_chars() -> [string] {
+    let a: [string] = [];
     for (let c of "abcdefghijklmnopqrstuvwx") {
         a.push(f"{c}");
     }
@@ -58,7 +58,7 @@ function alpha_chars() -> [str] {
 
 // sign+magnitude draw -> JSON number text (never "-0"; both sides emit
 // the same digits for the same draw)
-function val_text(sign: u32, mag: u32) -> str {
+function val_text(sign: uint32, mag: uint32) -> string {
     if (sign == 1 && mag != 0) {
         return f"-{mag}";
     }
@@ -69,23 +69,23 @@ function val_text(sign: u32, mag: u32) -> str {
 // (verbatim from json-decode/src/index.rut — every record draws in the fixed
 // order: id, name, active, score, six vals, tags, meta (rev + kind))
 
-function gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
-    let parts: [str] = [];
-    let x: u32 = 42;
+function gen_doc(rows: int32, vals_n: int32, alpha: [string]) -> string {
+    let parts: [string] = [];
+    let x: uint32 = 42;
     for (let i = 0; i < rows; i += 1) {
         if (i > 0) {
             parts.push(",");
         }
         x = lcg(x);
-        let id = ((x >> 5) % 899998) as i32 + 100000;
+        let id = ((x >> 5) % 899998) as int32 + 100000;
         x = lcg(x);
-        let na = ((x >> 3) % 24) as i32;
-        let nb = ((x >> 9) % 24) as i32;
+        let na = ((x >> 3) % 24) as int32;
+        let nb = ((x >> 9) % 24) as int32;
         x = lcg(x);
         let ok = (x >> 7) % 2 == 0;
         x = lcg(x);
-        let si = ((x >> 11) % 9000) as i32 + 1000;
-        let sf = ((x >> 17) % 9000) as i32 + 1000;
+        let si = ((x >> 11) % 9000) as int32 + 1000;
+        let sf = ((x >> 17) % 9000) as int32 + 1000;
         x = lcg(x);
         let v0 = val_text((x >> 13) % 2, (x >> 19) % 100000);
         x = lcg(x);
@@ -99,24 +99,24 @@ function gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
         x = lcg(x);
         let v5 = val_text((x >> 13) % 2, (x >> 19) % 100000);
         x = lcg(x);
-        let ta1 = ((x >> 3) % 24) as i32;
-        let tb1 = ((x >> 9) % 24) as i32;
-        let ta2 = ((x >> 13) % 24) as i32;
-        let tb2 = ((x >> 21) % 24) as i32;
-        let ta3 = ((x >> 25) % 24) as i32;
-        let tb3 = ((x >> 1) % 24) as i32;
+        let ta1 = ((x >> 3) % 24) as int32;
+        let tb1 = ((x >> 9) % 24) as int32;
+        let ta2 = ((x >> 13) % 24) as int32;
+        let tb2 = ((x >> 21) % 24) as int32;
+        let ta3 = ((x >> 25) % 24) as int32;
+        let tb3 = ((x >> 1) % 24) as int32;
         x = lcg(x);
-        let rev = ((x >> 7) % 9000) as i32 + 1000;
-        let ka = ((x >> 3) % 24) as i32;
-        let kb = ((x >> 9) % 24) as i32;
+        let rev = ((x >> 7) % 9000) as int32 + 1000;
+        let ka = ((x >> 3) % 24) as int32;
+        let kb = ((x >> 9) % 24) as int32;
         let v6 = alpha[na]; let v7 = alpha[nb]; let v8 = b2s(ok); let v9 = alpha[ta1]; let v10 = alpha[tb1]; let v11 = alpha[ta2]; let v12 = alpha[tb2]; let v13 = alpha[ta3]; let v14 = alpha[tb3]; let v15 = alpha[ka]; let v16 = alpha[kb]; let row =
             f"{{\"id\":{id},\"name\":\"mm-{v6}{v7}\",\"active\":{v8},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{v9}{v10}\",\"{v11}{v12}\",\"{v13}{v14}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{v15}{v16}\"}}}}";
         parts.push(row);
     }
-    let v17 = str::join(parts); return f"[{v17}]";
+    let v17 = string::join(parts); return f"[{v17}]";
 }
 
-function b2s(b: bool) -> str {
+function b2s(b: boolean) -> string {
     if (b) {
         return "true";
     }
@@ -135,67 +135,67 @@ function b2s(b: bool) -> str {
 //    "meta":{"rev":R,"kind":"kl"}}
 
 struct DocMeta {
-    public rev: i64;
-    public kind: str;
+    public rev: int64;
+    public kind: string;
 }
 
 struct DocRow {
-    public id: i64;
-    public name: str;
-    public active: bool;
-    public score: f64;
-    public vals: [i64];
-    public tags: [str];
-    public note: ?i64;
+    public id: int64;
+    public name: string;
+    public active: boolean;
+    public score: float64;
+    public vals: [int64];
+    public tags: [string];
+    public note: ?int64;
     public meta: DocMeta;
 }
 
 // ----------------------------------------------------------------- fold ---
 // (the pre-registered value checksum; mirrored bit-for-bit by the JS
-// twin — see the header for the one disclosed f64 normalization)
+// twin — see the header for the one disclosed float64 normalization)
 
-function fold_str(h: i64, s: str) -> i64 {
+function fold_str(h: int64, s: string) -> int64 {
     for (let c of s) {
-        h = h.wrapping_mul(31 as i64).wrapping_add(c.code_at(0) as i64);
+        h = h.wrapping_mul(31 as int64).wrapping_add(c.code_at(0) as int64);
     }
     return h;
 }
 
-function fold_f64(h: i64, v: f64) -> i64 {
+function fold_f64(h: int64, v: float64) -> int64 {
     return fold_str(h, f"{v}");
 }
 
-function row_sum(h: i64, r: DocRow) -> i64 {
-    h = h.wrapping_mul(31 as i64).wrapping_add(r.id);
+function row_sum(h: int64, r: DocRow) -> int64 {
+    h = h.wrapping_mul(31 as int64).wrapping_add(r.id);
     h = fold_str(h, r.name);
-    let b: i64 = 0;
+    let b: int64 = 0;
     if (r.active) {
         b = 1;
     }
-    h = h.wrapping_mul(31 as i64).wrapping_add(b);
+    h = h.wrapping_mul(31 as int64).wrapping_add(b);
     h = fold_f64(h, r.score);
-    h = h.wrapping_mul(31 as i64).wrapping_add(r.vals.len() as i64);
-    for (let i = 0; i < r.vals.len(); i += 1) {
-        h = h.wrapping_mul(31 as i64).wrapping_add(r.vals[i]);
+    h = h.wrapping_mul(31 as int64).wrapping_add(r.vals.length() as int64);
+    for (let i = 0; i < r.vals.length(); i += 1) {
+        h = h.wrapping_mul(31 as int64).wrapping_add(r.vals[i]);
     }
-    h = h.wrapping_mul(31 as i64).wrapping_add(r.tags.len() as i64);
-    for (let i = 0; i < r.tags.len(); i += 1) {
+    h = h.wrapping_mul(31 as int64).wrapping_add(r.tags.length() as int64);
+    for (let i = 0; i < r.tags.length(); i += 1) {
         h = fold_str(h, r.tags[i]);
     }
     if (r.note == nil) {
-        h = h.wrapping_mul(31 as i64);
+        h = h.wrapping_mul(31 as int64);
     } else {
-        let nv: i64 = r.note!;
-        h = h.wrapping_mul(31 as i64).wrapping_add(nv);
+        let nv: int64 = r.note!;
+        h = h.wrapping_mul(31 as int64).wrapping_add(nv);
     }
-    h = h.wrapping_mul(31 as i64).wrapping_add(r.meta.rev);
+    h = h.wrapping_mul(31 as int64).wrapping_add(r.meta.rev);
     h = fold_str(h, r.meta.kind);
     return h;
 }
 
-function rows_sum(rows: [DocRow]) -> i64 {
-    let t: i64 = rows.len() as i64;
-    for (let i = 0; i < rows.len(); i += 1) {
+function rows_sum(rows: [DocRow]) -> int64 {
+    let t: int64 = rows.length() as int64;
+    for (let i = 0; i < rows.length(); i += 1) {
         t = row_sum(t, rows[i]);
     }
     return t;
@@ -206,15 +206,15 @@ function rows_sum(rows: [DocRow]) -> i64 {
 // Scale constants (keep rut and JS in lockstep — identical to
 // json-decode's): ROWS x VALS values per row, REPS reps of
 // decode + encode + fold.
-function rows_n() -> i32 {
+function rows_n() -> int32 {
     return 1200;
 }
 
-function vals_n() -> i32 {
+function vals_n() -> int32 {
     return 6;
 }
 
-function reps_n() -> i32 {
+function reps_n() -> int32 {
     return 3;
 }
 
@@ -224,9 +224,9 @@ offer function main() -> nil {
     let reps = reps_n();
     let alpha = alpha_chars();
     let doc = gen_doc(rows, vals, alpha);
-    let total: i64 = 0;
-    let first: i64 = 0;
-    let first_len: i32 = 0;
+    let total: int64 = 0;
+    let first: int64 = 0;
+    let first_len: int32 = 0;
     for (let r = 0; r < reps; r += 1) {
         let d = decode_json::<[DocRow]>(doc);
         if (d.1 != nil) {
@@ -237,13 +237,13 @@ offer function main() -> nil {
         if (et.1 != nil) {
             panic("json-roundtrip: encode failed");
         }
-        let text: str = et.0!;
+        let text: string = et.0!;
         // the encode's liveness gate (not the checksum — the pin folds
         // values): the re-encoded doc's length is rep-stable
         if (r == 0) {
-            first_len = text.len();
+            first_len = text.length();
         } else {
-            assert(text.len() == first_len, "json-roundtrip: encode length diverged");
+            assert(text.length() == first_len, "json-roundtrip: encode length diverged");
         }
         let s = rows_sum(decoded);
         if (r == 0) {
@@ -251,8 +251,8 @@ offer function main() -> nil {
         } else {
             assert(s == first, "json-roundtrip: rep diverged");
         }
-        total = total.wrapping_mul(31 as i64).wrapping_add(s);
+        total = total.wrapping_mul(31 as int64).wrapping_add(s);
     }
-    let final_c = total.wrapping_mul(31 as i64).wrapping_add(reps as i64);
+    let final_c = total.wrapping_mul(31 as int64).wrapping_add(reps as int64);
     Logger::new("app").info(f"CHECKSUM {final_c}");
 }

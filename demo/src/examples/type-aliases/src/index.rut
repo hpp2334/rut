@@ -9,40 +9,40 @@
 
 import { Logger } from "ink";
 
-// one type, three names: Km expands to Meters expands to i64
-type Meters = i64;
+// one type, three names: Km expands to Meters expands to int64
+type Meters = int64;
 type Km = Meters;
 
 // the bound the generic fns name — an interface: a type satisfies it
 // by HAVING the member in its own body
 interface Labeled {
-    function label(self) -> str;
+    function label(self) -> string;
 }
 
 struct Ridge implement Labeled {
-    h: i32;
+    h: int32;
 
-    public function label(self) -> str {
+    public function label(self) -> string {
         return "ridge";
     }
 }
 struct Trench implement Labeled {
-    d: i32;
+    d: int32;
 
-    public function label(self) -> str {
+    public function label(self) -> string {
         return "trench";
     }
 }
 
 // an interface bound: the concrete type must SATISFY the member set —
 // the widening `let w: Labeled = x` compiles BECAUSE it does
-function name<T requires Labeled>(x: T) -> str {
+function name<T requires Labeled>(x: T) -> string {
     let w: Labeled = x;
     return w.label();
 }
 
 // a union bound: EITHER member admits the call (`Ridge | Trench`)
-function kind<T requires Ridge | Trench>(x: T) -> str {
+function kind<T requires Ridge | Trench>(x: T) -> string {
     let w: Labeled = x;
     return w.label();
 }
@@ -50,7 +50,7 @@ function kind<T requires Ridge | Trench>(x: T) -> str {
 function aliases() {
     let log = Logger::new("aliases");
 
-    let trip: Km = 1500; // Km is Meters is i64 — all one type
+    let trip: Km = 1500; // Km is Meters is int64 — all one type
     let plain: Meters = trip; // no conversion: the alias IS the target
 
     let r: Ridge = Ridge { h: 900 };
@@ -58,10 +58,10 @@ function aliases() {
 
     // name(r) and name(t) are two admitted instantiations of one generic
     let v = name(r); let v2 = name(t); let v3 = kind(t); log.info(f"trip={trip} plain={plain} {v}/{v2} kind={v3}");
-    // let n: i32 = name(t);        // ERROR: i32 has no Labeled member —
+    // let n: int32 = name(t);        // ERROR: int32 has no Labeled member —
     //                              // the bound names itself at the call
     // let u: Ridge = Ridge { h: 1 };
-    // let bad: Meters = u;         // ERROR: a struct is not i64
+    // let bad: Meters = u;         // ERROR: a struct is not int64
 }
 
 offer function main() {

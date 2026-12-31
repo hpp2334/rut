@@ -16,7 +16,7 @@ fn one_fault_one_diagnostic_and_the_next_statement_parses_clean() {
     assert_eq!(diags.len(), 1, "one row per fault: {diags:?}");
     let semi = src.find(';').unwrap() as u32;
     assert_eq!(diags[0].span, Span::new(semi, semi + 1));
-    assert_eq!(diags[0].msg, "expected an expression, found `;`");
+    assert_eq!(diags[0].message, "expected an expression, found `;`");
 
     let ast = doc.ast();
     let body = first_fn_body(ast);
@@ -49,7 +49,7 @@ fn consumed_boundary_prevents_a_second_expect_of_the_semicolon() {
         let (_, diags) = parse(&src);
         assert_eq!(diags.len(), 1, "`{bad}`: {diags:?}");
         assert!(
-            !diags.iter().any(|d| d.msg.starts_with("expected `;`")),
+            !diags.iter().any(|d| d.message.starts_with("expected `;`")),
             "`{bad}`: no re-expect of the consumed `;`: {diags:?}"
         );
     }
@@ -57,7 +57,7 @@ fn consumed_boundary_prevents_a_second_expect_of_the_semicolon() {
 
 #[test]
 fn balanced_recovery_does_not_truncate_nested_payloads_at_inner_semicolons() {
-    let src = "function outer() {\n    let before = 1;\n    struct S { a: i32; b: i32; }\n    let after = 2;\n}\n";
+    let src = "function outer() {\n    let before = 1;\n    struct S { a: int32; b: int32; }\n    let after = 2;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one declaration row: {diags:?}");
     let at = src.find("struct S").unwrap() as u32;
@@ -69,7 +69,7 @@ fn balanced_recovery_does_not_truncate_nested_payloads_at_inner_semicolons() {
     let StmtRef::Error(err) = b.stmts[1] else {
         panic!("the nested declaration is one ErrorStmt: {:?}", b.stmts[1]);
     };
-    let close_hi = src.find("b: i32; }").unwrap() as u32 + 9;
+    let close_hi = src.find("b: int32; }").unwrap() as u32 + 11;
     assert_eq!(
         err.get(ast).span,
         Span::new(at, close_hi),
@@ -85,11 +85,11 @@ fn balanced_recovery_does_not_truncate_nested_payloads_at_inner_semicolons() {
 
 #[test]
 fn no_generic_row_pairs_with_a_specific_statement_row() {
-    let src = "function f(xs: [i32]) {\n    for (e of xs) { work(e); }\n    let after = 2;\n}\n";
+    let src = "function f(xs: [int32]) {\n    for (e of xs) { work(e); }\n    let after = 2;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "specific row only: {diags:?}");
-    assert_eq!(diags[0].msg, "expected `let` in a for header");
-    assert_ne!(diags[0].msg, "expected a declaration");
+    assert_eq!(diags[0].message, "expected `let` in a for header");
+    assert_ne!(diags[0].message, "expected a declaration");
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);
@@ -104,7 +104,7 @@ fn no_generic_row_pairs_with_a_specific_statement_row() {
 
 #[test]
 fn class_at_module_scope_consumes_its_balanced_body_and_the_next_item_parses() {
-    let src = "function before() -> i32 { return 0; }\nclass Foo { public x: i32; }\nfunction after() -> i32 { return 1; }\n";
+    let src = "function before() -> int32 { return 0; }\nclass Foo { public x: int32; }\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one row for the `class` head: {diags:?}");
     let class_at = src.find("class").unwrap() as u32;

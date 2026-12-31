@@ -113,9 +113,9 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("hello");
-    let n = 10;            // i32 — the integer default
-    let scale = 1.5;       // f32 — the float default
-    let big: u64 = 10;     // u64 via annotation — fits the default
+    let n = 10;            // int32 — the integer default
+    let scale = 1.5;       // float32 — the float default
+    let big: uint64 = 10;     // uint64 via annotation — fits the default
     const flags = [1, 2, 3]; // a const binding — the opt-out: `flags` itself never rebinds
     let sum = 0;           // a plain `let` — mutable by default, this one is written to
     for (let x of flags) {
@@ -184,7 +184,7 @@ as the one module `main`, dependency-free files offline. `== WASM ==` is
 the structured summary of the emitted guest core-wasm module (functions,
 imports, exports, offers, host demands, table and static sizes), never an
 instruction listing. Diagnostics render with the input path and
-`line:col`; source diagnostics exit 1, read/gate errors exit 2. The
+`line:column`; source diagnostics exit 1, read/gate errors exit 2. The
 playground's **AST** and **WASM** views show the same two readbacks live
 — see [the playground](playground.md).
 

@@ -66,7 +66,7 @@ fn packed_run(dir: &Path) -> Vec<String> {
     let limits = rut_vm::interp::Limits::default();
     let mut vm = common::boot_program(archive, limits, Some(sink));
     vm.call::<_, ()>("main", ())
-        .unwrap_or_else(|e| panic!("run: {} — {}", e.name(), e.msg));
+        .unwrap_or_else(|e| panic!("run: {} — {}", e.name(), e.message));
     let out = lines.borrow().clone();
     assert!(!out.is_empty(), "the offer must log");
     out
@@ -86,9 +86,9 @@ fn packed_custom_codec_survives_remount() {
 import { Logger } from "ink";
 
 struct Point2 implement OverriddenJsonCodec {
-    public x: i32;
-    public y: i32;
-    public function new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
+    public x: int32;
+    public y: int32;
+    public function new(x: int32, y: int32) -> Point2 { return Point2 { x: x, y: y }; }
     public function to_json(self, w: JsonWriter) -> ?EncodeJsonError {
         w.begin_array();
         let x2 = self.x; w.number(f"{x2}");
@@ -99,12 +99,12 @@ struct Point2 implement OverriddenJsonCodec {
     public function of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
         r.begin_array();
         let more_x = r.more();
-        let x = if (more_x) { r.int() } else { 0i64 };
+        let x = if (more_x) { r.int() } else { 0int64 };
         let more_y = r.more();
-        let y = if (more_y) { r.int() } else { 0i64 };
+        let y = if (more_y) { r.int() } else { 0int64 };
         r.end_array();
         if (r.error() != nil) { return (nil, r.error()!); }
-        return (Point2::new(x as i32, y as i32), nil);
+        return (Point2::new(x as int32, y as int32), nil);
     }
 }
 
@@ -137,14 +137,14 @@ import { reflect } from "builtin";
 import { Logger } from "ink";
 import { encode_json, decode_json } from "json";
 
-struct P { public x: i32; }
+struct P { public x: int32; }
 
 offer function main() {
     let log = Logger::new("f33");
     let t = reflect::type_of::<P>();
-    let v = reflect::Value::of_struct(t, [reflect::Value::of::<i32>(7)]);
-    let n = v!.field(0)!.get::<i32>()!;
-    let m: map<str, i32> = map::<str, i32>{ "a": n };
+    let v = reflect::Value::of_struct(t, [reflect::Value::of::<int32>(7)]);
+    let n = v!.field(0)!.get::<int32>()!;
+    let m: map<string, int32> = map::<string, int32>{ "a": n };
     let (s, e) = encode_json(m);
     if (e != nil) { log.info("enc-failed"); return; }
     let (p, e2) = decode_json::<P>(s!);
@@ -191,7 +191,7 @@ fn packed_plain_record_control() {
         r#"import { encode_json, decode_json } from "json";
 import { Logger } from "ink";
 
-struct P { public x: i32; }
+struct P { public x: int32; }
 
 offer function main() {
     let log = Logger::new("f32");

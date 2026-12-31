@@ -14,7 +14,7 @@ Everything except primitives and `function` values is a heap cell:
 
 | Inline (moved by plain copy) | Heap cells (refcounted handles) |
 |---|---|
-| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `[T]`, enums, structs, interface objects, `opaque` boxes, `?T` boxes, future cells, async state records |
+| `uint8..uint64`, `int8..int64`, `u`/`isize`, `float32`, `float64`, `boolean`, `nil` | `string`, `bytes`, `[T]`, enums, structs, interface objects, `opaque` boxes, `?T` boxes, future cells, async state records |
 
 Assignment, argument passing, and returning copy the **handle** (retain),
 never the bytes. Mutation through one alias is visible through every
@@ -34,7 +34,7 @@ operations are emitted only where a reference can flow:
 - References move with a ref move — retain the new, release the old;
   both steps are exact.
 - Function boundaries pass references in typed locals; call/return
-  sequences emit the paired inc/dec. A loop over a `[f64]` does no
+  sequences emit the paired inc/dec. A loop over a `[float64]` does no
   per-element counting.
 - **Overflow**: an increment past the maximum *immortalizes* the object —
   the count is pinned to the sentinel (the same sentinel static data
@@ -84,7 +84,7 @@ inline — there is no destructor hook and no deferred queue. The order:
 ## Buffers, strings, and views
 
 - **Primitive-element `[T]` buffers stay flat**: a `[T]` over numeric or
-  `bool` element types stores raw values inline behind the header.
+  `boolean` element types stores raw values inline behind the header.
   Element copies in and out are plain moves — no counting. This is the
   one place the everything-is-a-cell law does not reach.
 - **`[T]` grows in place**: the array cell carries a runtime length and
@@ -98,7 +98,7 @@ inline — there is no destructor hook and no deferred queue. The order:
 - **A literal or repeat allocates a fresh cell where it is written** —
   including `bytes` and composite literals; nothing folds them into the
   static pool.
-- **`str` is immutable**: literal strings live in the guest static data
+- **`string` is immutable**: literal strings live in the guest static data
   as immortal cells (rc sentinel; clone/drop no-ops; weak watching static
   yields `nil`). Runtime-built strings are ordinary heap cells whose
   blocks are shared by slices; the append fast path needs sole ownership

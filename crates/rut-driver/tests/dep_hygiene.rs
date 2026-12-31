@@ -76,21 +76,21 @@ fn world(
     write(
         &app,
         "src/index.rut",
-        "offer function main() -> i32 { return 1; }\n",
+        "offer function main() -> int32 { return 1; }\n",
     );
     let a = root.join("a");
     write(&a, "rut.jsonc", &manifest("a", a_deps));
     write(
         &a,
         "src/index.rut",
-        "export function mid() -> i32 { return 2; }\n",
+        "export function mid() -> int32 { return 2; }\n",
     );
     let b = root.join("b");
     write(&b, "rut.jsonc", &manifest("b", &[]));
     write(
         &b,
         "src/index.rut",
-        "export function x() -> i32 { return 3; }\n",
+        "export function x() -> int32 { return 3; }\n",
     );
     root
 }
@@ -132,9 +132,12 @@ fn refuse_root(dir: &Path, src: &str) -> String {
         g.diags.len(),
         1,
         "expected one refusal diag: {:?}",
-        g.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
+        g.diags
+            .iter()
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
     );
-    g.diags[0].msg.clone()
+    g.diags[0].message.clone()
 }
 
 // ---------------------------------------------------------------------
@@ -150,7 +153,7 @@ fn transitive_head_is_mounted_but_undeclared_is_d5() {
     let root = world("d5-text", &[("a", "../a")], &[("b", "../b")], &[]);
     let err = refuse_root(
         &root,
-        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> int32 { return x(); }\n",
     );
     assert_eq!(
         err,
@@ -170,7 +173,7 @@ fn declaring_the_transitive_head_compiles() {
     );
     let g = compile_root(
         &root,
-        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> int32 { return x(); }\n",
     );
     assert!(g.diags.is_empty(), "the declared use compiles");
 }
@@ -185,11 +188,11 @@ fn the_use_law_is_the_consumers_own_word_at_every_depth() {
     write(
         &root.join("a"),
         "src/index.rut",
-        "import { x } from \"b\";\nexport function mid() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\nexport function mid() -> int32 { return x(); }\n",
     );
     let err = refuse_root(
         &root,
-        "import { mid } from \"a\";\noffer function main() -> i32 { return mid(); }\n",
+        "import { mid } from \"a\";\noffer function main() -> int32 { return mid(); }\n",
     );
     assert_eq!(
         err,
@@ -208,7 +211,7 @@ fn unmounted_head_stays_the_bare_nomodule() {
     let root = world("nomodule", &[("a", "../a")], &[], &[]);
     let err = refuse_root(
         &root,
-        "import { thing } from \"nosuch\";\noffer function main() -> i32 { return 1; }\n",
+        "import { thing } from \"nosuch\";\noffer function main() -> int32 { return 1; }\n",
     );
     assert_eq!(
         err,
@@ -227,7 +230,7 @@ fn root_dev_deps_are_usable_at_the_root() {
     let root = world("dev-root", &[("a", "../a")], &[], &[("b", "../b")]);
     let g = compile_root(
         &root,
-        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> int32 { return x(); }\n",
     );
     assert!(g.diags.is_empty(), "the root's dev use compiles");
 }
@@ -241,11 +244,11 @@ fn the_same_dev_name_used_by_a_non_root_is_d5() {
     write(
         &root.join("a"),
         "src/index.rut",
-        "import { x } from \"b\";\nexport function mid() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\nexport function mid() -> int32 { return x(); }\n",
     );
     let err = refuse_root(
         &root,
-        "import { mid } from \"a\";\noffer function main() -> i32 { return mid(); }\n",
+        "import { mid } from \"a\";\noffer function main() -> int32 { return mid(); }\n",
     );
     assert_eq!(
         err,
@@ -271,14 +274,14 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
     write(
         &app,
         "src/index.rut",
-        "import { leaf } from \"u\";\noffer function go() -> i32 { return leaf(); }\n",
+        "import { leaf } from \"u\";\noffer function go() -> int32 { return leaf(); }\n",
     );
     let u = root.join("u");
     write(&u, "rut.jsonc", r#"{"name": "u"}"#);
     write(
         &u,
         "src/index.rut",
-        "export function leaf() -> i32 { return 5; }\n",
+        "export function leaf() -> int32 { return 5; }\n",
     );
     let g = root.join("g");
     write(
@@ -289,7 +292,7 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
     write(
         &g,
         "src/index.rut",
-        "import { leaf } from \"u\";\nexport function twice() -> i32 { return leaf() * 2; }\n",
+        "import { leaf } from \"u\";\nexport function twice() -> int32 { return leaf() * 2; }\n",
     );
     let bytes = pack_zip(&app, &empty()).expect("pack");
     (root, bytes)
@@ -326,7 +329,7 @@ fn bundle_group_names_its_declared_in_archive_dep() {
         common::GraphOutput::from_compiled(c.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -373,7 +376,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
         .program
         .is_none());
     assert_eq!(
-        common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg,
+        common::GraphOutput::from_compiled(compiled.clone()).diags[0].message,
         "cannot resolve `u` — `u` is in this program (declared by `app`) but `g` does not declare it; add \"u\": { \"path\": \"..\" } to `g`'s `rut.jsonc` `deps`",
     );
 }
@@ -388,7 +391,7 @@ fn the_compile_door_refuses_through_the_same_resolver() {
     write(
         &root.join("app"),
         "src/index.rut",
-        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> int32 { return x(); }\n",
     );
     // bundle keys: the pack lane needs them
     write(
@@ -411,7 +414,7 @@ fn the_compile_door_refuses_through_the_same_resolver() {
     assert!(common::GraphOutput::from_compiled(compiled.clone())
         .program
         .is_none());
-    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].message;
     assert!(
         err.contains("cannot resolve `b`")
             && err.contains("is in this program (declared by `a`)")
@@ -424,8 +427,8 @@ fn the_compile_door_refuses_through_the_same_resolver() {
 // the hand-mounted world — the structural manifest is the one mechanism
 // ---------------------------------------------------------------------
 
-const B_SRC: &str = "export function x() -> i32 { return 3; }\n";
-const C_USES_B: &str = "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n";
+const B_SRC: &str = "export function x() -> int32 { return 3; }\n";
+const C_USES_B: &str = "import { x } from \"b\";\noffer function main() -> int32 { return x(); }\n";
 
 #[test]
 fn hand_world_without_a_row_is_d5_host_clause() {
@@ -447,7 +450,7 @@ fn hand_world_without_a_row_is_d5_host_clause() {
         .program
         .is_none());
     assert_eq!(
-        common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg,
+        common::GraphOutput::from_compiled(compiled.clone()).diags[0].message,
         "cannot resolve `b` — `b` is in this program (offered by the host) but `c` does not declare it; declare it in the pkg's manifest — `Manifest::lib(\"c\", &[\"b\"])` or a `\"deps\"` row through `parse_manifest(..)`",
     );
 }
@@ -521,7 +524,7 @@ fn over_declaration_stays_legal() {
             rut_driver::Bundle::builder()
                 .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
                 .pkg(
-                    rut_driver::Pkg::builder("c", "offer function main() -> i32 { return 1; }\n")
+                    rut_driver::Pkg::builder("c", "offer function main() -> int32 { return 1; }\n")
                         .manifest(rut_driver::Manifest::lib("c", &["b"]))
                         .build(),
                 )
@@ -553,7 +556,7 @@ fn core_names_no_row() {
         .bundle(
             rut_driver::BundleBuilder::module(
                 "solo",
-                "import { panic } from \"builtin\";\noffer function main() -> i32 { return 1; }\n",
+                "import { panic } from \"builtin\";\noffer function main() -> int32 { return 1; }\n",
             )
             .build(),
         )

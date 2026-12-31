@@ -9,7 +9,7 @@ use rut_ast::lexer::lexer::lex;
 use rut_ast::lexer::token::{FPart, Tok};
 
 const CHAR_MSG: &str =
-    "character literals do not exist — write a double-quoted string \"x\" or str::from_code(n)";
+    "character literals do not exist — write a double-quoted string \"x\" or string::from_code(n)";
 
 fn lit_chunks(toks: &[rut_ast::lexer::token::Token]) -> Vec<String> {
     let mut out = Vec::new();
@@ -39,7 +39,7 @@ fn escape_diagnostics_anchor_at_the_backslash_in_every_context() {
         let (_, diags) = lex(src);
         let d = diags
             .iter()
-            .find(|d| d.msg.contains("unknown escape"))
+            .find(|d| d.message.contains("unknown escape"))
             .unwrap_or_else(|| panic!("{what}: {diags:?}"));
         let bs = src.find("\\q").expect("the escape is in the source") as u32;
         assert_eq!(
@@ -48,9 +48,9 @@ fn escape_diagnostics_anchor_at_the_backslash_in_every_context() {
             "{what}: the span is the backslash and escape only: {d:?}"
         );
         assert!(
-            d.msg.chars().all(|c| !c.is_control()),
+            d.message.chars().all(|c| !c.is_control()),
             "{what}: single-line message: {:?}",
-            d.msg
+            d.message
         );
     }
 }
@@ -71,12 +71,12 @@ fn unicode_escape_causes_are_exact_and_backslash_anchored() {
         let (_, diags) = lex(src);
         let d = diags
             .iter()
-            .find(|d| d.msg.contains("invalid \\u{...} escape"))
+            .find(|d| d.message.contains("invalid \\u{...} escape"))
             .unwrap_or_else(|| panic!("{src}: {diags:?}"));
         assert!(
-            d.msg.contains(cause),
+            d.message.contains(cause),
             "{src}: message {:?} names {cause:?}",
-            d.msg
+            d.message
         );
         let bs = src.find('\\').unwrap() as u32;
         let end = src.find('}').unwrap() as u32 + 1;
@@ -90,14 +90,14 @@ fn unicode_escape_causes_are_exact_and_backslash_anchored() {
     let (_, diags) = lex("\"\\u41\"");
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("expected `{` after \\u"))
+        .find(|d| d.message.contains("expected `{` after \\u"))
         .unwrap_or_else(|| panic!("{diags:?}"));
     assert_eq!(d.span.lo, 1);
     let src = "\"\\u{41\"";
     let (_, diags) = lex(src);
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("unterminated \\u{...} escape"))
+        .find(|d| d.message.contains("unterminated \\u{...} escape"))
         .unwrap_or_else(|| panic!("{diags:?}"));
     assert_eq!(d.span.lo, src.find('\\').unwrap() as u32);
 }
@@ -113,7 +113,7 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
     ] {
         let (toks, diags) = lex(src);
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
-        assert_eq!(diags[0].msg, msg, "{src:?}");
+        assert_eq!(diags[0].message, msg, "{src:?}");
         assert_eq!(diags[0].span.lo, 0, "anchored at the opener");
         assert!(
             toks.iter()
@@ -127,7 +127,7 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
     let (toks, diags) = lex(src);
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("unknown escape"))
+        .find(|d| d.message.contains("unknown escape"))
         .unwrap_or_else(|| panic!("{diags:?}"));
     let bs = src.find('\\').unwrap() as u32;
     assert_eq!(
@@ -135,11 +135,11 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
         (bs, bs + 2),
         "the escape spans the backslash and the newline"
     );
-    assert!(d.msg.contains("\\n"), "{:?}", d.msg);
+    assert!(d.message.contains("\\n"), "{:?}", d.message);
     assert!(
-        d.msg.chars().all(|c| !c.is_control()),
+        d.message.chars().all(|c| !c.is_control()),
         "single-line message: {:?}",
-        d.msg
+        d.message
     );
     assert!(
         lit_chunks(&toks).iter().any(|s| s.contains("a\nb")),
@@ -152,7 +152,7 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
 fn single_quoted_character_is_one_hint_everywhere() {
     for src in ["let c = 'x';", "f\"{'x'}\""] {
         let (_, diags) = lex(src);
-        let chars: Vec<_> = diags.iter().filter(|d| d.msg == CHAR_MSG).collect();
+        let chars: Vec<_> = diags.iter().filter(|d| d.message == CHAR_MSG).collect();
         assert_eq!(chars.len(), 1, "{src:?}: one character hint: {diags:?}");
         let q = src.find('\'').unwrap() as u32;
         assert_eq!(
@@ -163,7 +163,7 @@ fn single_quoted_character_is_one_hint_everywhere() {
         assert_eq!(
             diags
                 .iter()
-                .filter(|d| d.msg.contains("unexpected character"))
+                .filter(|d| d.message.contains("unexpected character"))
                 .count(),
             0,
             "{src:?}: never a second unexpected-character row: {diags:?}"
@@ -186,7 +186,7 @@ fn level0_newline_rule_holds_across_literal_interpolation_and_comment() {
         let (_, diags) = lex(src);
         assert_eq!(diags.len(), 1, "{src:?}: one row: {diags:?}");
         assert_eq!(
-            diags[0].msg, "unterminated format string",
+            diags[0].message, "unterminated format string",
             "{src:?}: the owning literal's row: {diags:?}"
         );
         assert_eq!(
@@ -197,7 +197,7 @@ fn level0_newline_rule_holds_across_literal_interpolation_and_comment() {
     // plain literal newline is its own opener message
     let (_, diags) = lex("\"a\nlet b = 2;");
     assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].msg, "unterminated string literal");
+    assert_eq!(diags[0].message, "unterminated string literal");
     // level >= 1 accepts newlines in body, interpolation, nested string
     // and comment alike
     for src in [
@@ -217,7 +217,7 @@ fn raw_literal_level_rules_and_escapes() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("unterminated raw string")),
+            .any(|d| d.message.contains("unterminated raw string")),
         "{diags:?}"
     );
     let (_, diags) = lex("r#\"a\nb\"#");

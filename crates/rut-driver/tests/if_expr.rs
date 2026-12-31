@@ -18,11 +18,11 @@ fn one_diag(src: &str) -> String {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     };
-    let msgs: Vec<String> = d.diags.iter().map(|d| d.msg.clone()).collect();
+    let msgs: Vec<String> = d.diags.iter().map(|d| d.message.clone()).collect();
     assert_eq!(
         msgs.len(),
         1,
@@ -58,12 +58,12 @@ fn run_main(src: &str) -> i32 {
 fn branch_selection_both_ways() {
     let v = run_main(
         r#"
-function pick(c: bool) -> i32 {
+function pick(c: boolean) -> int32 {
     let a = if (c) { 10 } else { 20 };
     a
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     pick(true) * 100 + pick(false)
 }
 "#,
@@ -77,7 +77,7 @@ fn arms_compute_and_scope_like_blocks() {
     // lifetime law, in expression arms)
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = 4 > 3;
     let x = if (c) { let t = 40; t + 2 } else { 0 };
     x
@@ -91,12 +91,12 @@ offer function main() -> i32 {
 fn else_if_chain_selects_through_the_links() {
     let v = run_main(
         r#"
-function grade(n: i32) -> i32 {
+function grade(n: int32) -> int32 {
     let g = if (n > 90) { 4 } else if (n > 80) { 3 } else if (n > 70) { 2 } else { 1 };
     g
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     grade(95) * 100 + grade(85) * 10 + grade(50)
 }
 "#,
@@ -111,12 +111,12 @@ fn diverging_arm_reads_as_the_other_value() {
     // of phase 1's statement-tail law)
     let v = run_main(
         r#"
-function f(c: bool) -> i32 {
+function f(c: boolean) -> int32 {
     let x = if (c) { return 10; } else { 20 };
     x
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(true) + f(false)
 }
 "#,
@@ -128,9 +128,9 @@ offer function main() -> i32 {
 fn if_expression_in_call_argument() {
     let v = run_main(
         r#"
-function twice(v: i32) -> i32 { return v + v; }
+function twice(v: int32) -> int32 { return v + v; }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     twice(if (2 > 1) { 5 } else { 50 })
 }
 "#,
@@ -142,7 +142,7 @@ offer function main() -> i32 {
 fn binary_operand_if_expression() {
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = true;
     1 + if (c) { 2 } else { 300 }
 }
@@ -155,7 +155,7 @@ offer function main() -> i32 {
 fn nested_if_atoms() {
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a = true;
     let b = false;
     let x = if (a) { let y = if (b) { 1 } else { 2 }; y } else { 3 };
@@ -170,7 +170,7 @@ offer function main() -> i32 {
 fn if_and_when_nest_both_ways() {
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = 4 > 3;
     // if ATOM as the when scrutinee
     let w = when (if (c) { 1 } else { 0 }) {
@@ -193,11 +193,11 @@ fn both_routes_in_one_program() {
     // if (the label) — the routes stay independent
     let v = run_main(
         r#"
-function fact(n: i32) -> i32 {
+function fact(n: int32) -> int32 {
     if (n <= 1) { 1 } else { n * fact(n - 1) }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let label = if (fact(3) == 6) { 100 } else { 200 };
     fact(5) + label
 }
@@ -212,7 +212,7 @@ fn statement_if_with_trailing_semicolon_discards() {
     // any) are nobody's; the ASSIGNMENTS are the effect
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let t = 1;
     if (3 > 2) { t = 10; } else { t = 20; };
     t
@@ -230,7 +230,7 @@ fn no_else_produces_nil_and_runs_the_arm() {
     // (the assignment) is the observable
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = 3 > 2;
     let t = 0;
     let n = if (c) { t = 5; };
@@ -253,11 +253,11 @@ fn capture_inside_if_arms() {
     // with a width error); each arm observed once
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a = 7;
     let b = 0 - 9;
-    let g = function () -> i32 { let y = if (a > 3) { a } else { 0 - a }; y };
-    let h = function () -> i32 { let z = if (b > 3) { b } else { 0 - b }; z };
+    let g = function () -> int32 { let y = if (a > 3) { a } else { 0 - a }; y };
+    let h = function () -> int32 { let z = if (b > 3) { b } else { 0 - b }; z };
     g() * 10 + h()
 }
 "#,
@@ -272,11 +272,11 @@ fn captured_and_reassigned_binding_promotes_through_an_arm() {
     // the NEW value
     let v = run_main(
         r#"
-struct Box2 { inner: i32; public function new(v: i32) -> Self { return Self { inner: v }; } public function get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: int32; public function new(v: int32) -> Self { return Self { inner: v }; } public function get(self) -> int32 { return self.inner; } }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let b = Box2::new(1);
-    let g = function () -> i32 { let r = if (true) { b } else { Box2::new(0 - 1) }; r.get() };
+    let g = function () -> int32 { let r = if (true) { b } else { Box2::new(0 - 1) }; r.get() };
     b = Box2::new(2);
     g()
 }
@@ -291,9 +291,9 @@ fn ref_typed_arms_merge_through_the_shared_slot() {
     // out-register with the ref repr (MovRef)
     let v = run_main(
         r#"
-struct Box2 { inner: i32; public function new(v: i32) -> Self { return Self { inner: v }; } public function get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: int32; public function new(v: int32) -> Self { return Self { inner: v }; } public function get(self) -> int32 { return self.inner; } }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a = Box2::new(30);
     let b = Box2::new(12);
     let c = true;
@@ -313,7 +313,7 @@ fn break_inside_an_arm_binds_to_the_loop() {
     // cross it or `while_never_falls_through` would misread the loop
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 0;
     while (n < 10) {
         n = n + 1;
@@ -334,14 +334,14 @@ fn break_through_an_arm_keeps_the_missing_return_law() {
     // `return` stops being diagnosed
     let msg = one_diag(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     while (true) {
         let x = if (true) { break; } else { 3 };
         x;
     }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -355,14 +355,14 @@ offer function main() -> i32 {
 fn reject_disagreeing_arms() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let x = if (true) { 1 } else { "s" };
     x
 }
 "#,
     );
     assert!(msg.contains("`if` arms must agree"), "got: {msg}");
-    assert!(msg.contains("`i32` vs `str`"), "got: {msg}");
+    assert!(msg.contains("`int32` vs `string`"), "got: {msg}");
 }
 
 #[test]
@@ -370,7 +370,7 @@ fn reject_producing_then_without_else() {
     // no `else` types the whole `nil` — a producing then arm disagrees
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = true;
     let x = if (c) { 1 };
     x
@@ -378,7 +378,7 @@ offer function main() -> i32 {
 "#,
     );
     assert!(msg.contains("`if` arms must agree"), "got: {msg}");
-    assert!(msg.contains("`i32` vs `nil`"), "got: {msg}");
+    assert!(msg.contains("`int32` vs `nil`"), "got: {msg}");
 }
 
 #[test]
@@ -387,11 +387,11 @@ fn no_else_statement_form_still_needs_the_return() {
     // phase-1 law — the body can fall through
     let msg = one_diag(
         r#"
-function f(c: bool) -> i32 {
+function f(c: boolean) -> int32 {
     if (c) { 1 }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(true)
 }
 "#,

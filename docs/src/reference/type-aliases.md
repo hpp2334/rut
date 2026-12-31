@@ -14,11 +14,11 @@ typealias := 'export'? '(' 'pkg' ')'? 'type' Ident '=' Type ';'
 ```rut
 import { Logger } from "ink";
 
-type Meters = i64;
-type Km = Meters;             // chains expand: Km is Meters is i64
-type Row = [i32];
+type Meters = int64;
+type Km = Meters;             // chains expand: Km is Meters is int64
+type Row = [int32];
 
-const trip: Km = 1500;          // Km is Meters is i64 — all one type
+const trip: Km = 1500;          // Km is Meters is int64 — all one type
 
 offer function main() {
     let log = Logger::new("t");
@@ -60,7 +60,7 @@ bound      := Type ('|' Type)*
 ```
 
 ```rut
-type Num = i32 | str;    // legal — here and in requires bounds ONLY
+type Num = int32 | string;    // legal — here and in requires bounds ONLY
 ```
 
 - The union exists only in the type **grammar**; the compiler never
@@ -72,7 +72,7 @@ type Num = i32 | str;    // legal — here and in requires bounds ONLY
 - **Value positions reject unions**: a union (or a union-alias name) in
   a param/field/return/let position is diagnosed as *bound-only*.
 - `|` continues a completed type as a union only where unions are legal
-  — the alias target and `requires` bounds — so `x as u32 | y` keeps
+  — the alias target and `requires` bounds — so `x as uint32 | y` keeps
   spelling the binary operator.
 - Union aliases are **module-local**: never exported; a cross-module
   use fails as an unknown type.
@@ -86,19 +86,19 @@ gparam := Ident ('requires' bound)?
 ```rut
 import { Logger } from "ink";
 
-interface Labeled { function label(self) -> str; }
-struct Ridge implement Labeled { depth: i32; 
- public function label(self) -> str { return "ridge"; } }
-struct Trench { depth: i32; 
- public function label(self) -> str { return "trench"; } }
+interface Labeled { function label(self) -> string; }
+struct Ridge implement Labeled { depth: int32;
+ public function label(self) -> string { return "ridge"; } }
+struct Trench { depth: int32;
+ public function label(self) -> string { return "trench"; } }
 
 
-function name<T requires Labeled>(x: T) -> str {
+function name<T requires Labeled>(x: T) -> string {
     let w: Labeled = x;      // the widening compiles BECAUSE the bound holds
     return w.label();
 }
 
-function kind<T requires Ridge | Trench>(x: T) -> str { return "geo"; }
+function kind<T requires Ridge | Trench>(x: T) -> string { return "geo"; }
 
 offer function main() {
     let log = Logger::new("t");
@@ -118,7 +118,7 @@ ridge geo
 - **Enforcement at every substitution-completing site**: free-function calls,
   direct and instance method instantiation, and method enqueue. A
   failing union instantiation diagnoses with the bound spelled out:
-  "`bool` does not satisfy `T` requires `i32 | str` — no matching type
+  "`boolean` does not satisfy `T` requires `int32 | string` — no matching type
   in the bound". A single interface bound fails at the declaration:
   "`X` does not implement `Labeled`".
 - **Interface-typed values satisfy nothing**: instantiating `T` at an
@@ -145,7 +145,7 @@ ridge geo
 - **Struct generics take bounds; struct/interface/surface generics do not**:
 
   ```rut
-  export struct Slot<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64> { .. }
+  export struct Slot<K requires int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64> { .. }
   ```
 
   The bound records on the struct descriptor and admits every

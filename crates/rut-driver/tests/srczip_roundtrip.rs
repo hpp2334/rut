@@ -24,7 +24,7 @@ fn round_trip_and_determinism() {
         ("src/index.rut", "offer function main() {}\n"),
         (
             "src/util/index.rut",
-            "export function one() -> i64 { return 1; }\n",
+            "export function one() -> int64 { return 1; }\n",
         ),
         ("deps/gen@e3b0c44298fc1c14/rut.jsonc", "{\"name\": \"gen\"}"),
         (
@@ -181,7 +181,7 @@ fn rust_provider_manifest_round_trips_and_survives_the_publication_rewrite() {
         ("rut.jsonc", manifest),
         (
             "src/index.rut",
-            "export host function ping(x: i32) -> i32;\n",
+            "export host function ping(x: int32) -> int32;\n",
         ),
     ]);
     let zip = write_srczip(&entries).unwrap();
@@ -224,7 +224,7 @@ fn wasi_p3_provider_manifest_round_trips_and_refuses_preview1() {
 }"#;
     let entries = stage(&[
         ("rut.jsonc", manifest),
-        ("src/index.rut", "export host function f() -> i32;\n"),
+        ("src/index.rut", "export host function f() -> int32;\n"),
         ("host/wasi/wasm32-wasip3/p.wasi.wasm", "component"),
     ]);
     let zip = write_srczip(&entries).unwrap();

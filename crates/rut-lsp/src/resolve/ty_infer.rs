@@ -4,7 +4,7 @@
 //! literals, string literals) extend to what the survey §4.1 names:
 //! field reads, unique fn-call results, chained method calls via ret
 //! types, indexing, casts, and the literal defaults (unsuffixed ints
-//! are `i32`, unsuffixed floats take the `f32` default). Names resolve
+//! are `int32`, unsuffixed floats take the `float32` default). Names resolve
 //! through `Doc::bindings()` (read internally — callers never run the
 //! pass); an un-annotated binding's type consults its recorded init.
 //! A miss is `None` — never wrong text.
@@ -76,13 +76,13 @@ fn expr_ty_at<'a>(
     match e {
         // the literal defaults are the engine's own law
         ExprRef::Lit(h) => match &h.get(ast).lit {
-            Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named_wk("str")),
-            Lit::Bool(_) => Some(Ty::named_wk("bool")),
-            Lit::Int(_, sfx) => Some(Ty::named_wk(sfx.map(int_suffix).unwrap_or("i32"))),
-            Lit::Float(_, sfx) => Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("f32"))),
+            Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named_wk("string")),
+            Lit::Bool(_) => Some(Ty::named_wk("boolean")),
+            Lit::Int(_, sfx) => Some(Ty::named_wk(sfx.map(int_suffix).unwrap_or("int32"))),
+            Lit::Float(_, sfx) => Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("float32"))),
             Lit::Nil => None,
         },
-        ExprRef::FStr(_) => Some(Ty::named_wk("str")),
+        ExprRef::FStr(_) => Some(Ty::named_wk("string")),
         // `self` — the receiver: the enclosing type (the walk's own
         // law), HOME-scoped — the only file whose spans index the
         // token's offsets
@@ -202,7 +202,7 @@ fn expr_ty_at<'a>(
                 | BinOp::Le
                 | BinOp::Ge
                 | BinOp::And
-                | BinOp::Or => Some(Ty::named_wk("bool")),
+                | BinOp::Or => Some(Ty::named_wk("boolean")),
                 // same-type arithmetic; the left operand decides
                 _ => expr_ty_at(home, idxs, d.lhs, qual, depth + 1)
                     .or_else(|| expr_ty_at(home, idxs, d.rhs, qual, depth + 1)),
@@ -465,7 +465,7 @@ fn call_ty<'a>(
         if segs.len() == 2 {
             // `Type::new(..)` — the two-seg shape IS the head's type;
             // the args ride whichever seg the tree recorded them on
-            // (the head, in the `HashMap::<i32, str>::new(..)` spelling
+            // (the head, in the `HashMap::<int32, string>::new(..)` spelling
             // the parser's PathGen staging builds)
             if home.doc.text(segs[1].name.span) == "new" {
                 return Some(
@@ -546,7 +546,7 @@ fn call_ty<'a>(
 /// the constructor-call type for `name::<args>` — the head name beside
 /// each argument as the OWNING doc's verbatim slice (`Doc::text` over
 /// the arg's span, trimmed) joined `, `; the shape is the tree's, so
-/// the substitution can still see through it. Nested args (`Box<str>`)
+/// the substitution can still see through it. Nested args (`Box<string>`)
 /// ride their own spans by construction
 fn written_arg_ty(home: &File, ast: &Ast, name: rut_ast::Name, args: &[TyRef]) -> Ty {
     let rendered: Vec<String> = args
@@ -572,8 +572,8 @@ fn written_arg_ty(home: &File, ast: &Ast, name: rut_ast::Name, args: &[TyRef]) -
 /// resolved — and the substitution machinery over the `FnView` wrap),
 /// an owner-matched method by [`call_ret`] (the substitution, then
 /// the async wrap). The receiver canonicalizes aliases first (a
-/// `type Ages = map<str, i32>` receiver is the table), and its
-/// generic arguments feed the signature env (`map::<str, i32>::put`
+/// `type Ages = map<string, int32>` receiver is the table), and its
+/// generic arguments feed the signature env (`map::<string, int32>::put`
 /// binds the primitive's `K`/`V`). The door's answer is FINAL over the
 /// member sweep — never a same-named method from another file leaks
 /// through.
@@ -635,7 +635,7 @@ fn member_ret<'a>(
 
 /// the receiver's generic binding — the declaring type's declared
 /// parameters zipped with the receiver's spelled arguments
-/// (`map<str, i32>` + `K, V` → `K := str`, `V := i32`). A receiver
+/// (`map<string, int32>` + `K, V` → `K := string`, `V := int32`). A receiver
 /// with no arguments or a kind declaring no parameters binds nothing.
 /// The variables are the declared generics' ids (the ids compare).
 fn receiver_env(
@@ -696,7 +696,7 @@ fn member_value_ty(
 }
 
 /// does the head type spell generic parameters? Its concrete arguments
-/// would be the head's (`Box::<i32>::get`); without a substitution here
+/// would be the head's (`Box::<int32>::get`); without a substitution here
 /// the unresolved binder would be wrong text. The generic `map`
 /// primitive counts too.
 fn head_is_generic(idxs: &[&File], ty_id: rut_ast::IdentId) -> bool {
@@ -710,12 +710,12 @@ fn head_is_generic(idxs: &[&File], ty_id: rut_ast::IdentId) -> bool {
 /// display. First-order substitution over the call site:
 ///
 /// (a) the spelled call-site generics zip the decl's parameters
-///     (`make::<i32>()` names `T := i32`);
+///     (`make::<int32>()` names `T := int32`);
 /// (b) each declared param whose type mentions a variable
 ///     structurally matches the arg's inferred type — heads equal,
 ///     generic arity equal, non-var text equal (`Future<T>` vs
-///     `Future<str>` → `T := str`; `[Future<T>]` vs `[Future<str>]` →
-///     `T := str`; `?X` peels like `[X]`).
+///     `Future<string>` → `T := string`; `[Future<T>]` vs `[Future<string>]` →
+///     `T := string`; `?X` peels like `[X]`).
 ///
 /// The ret substitutes under the map, then the RESIDUAL rule: a
 /// variable still standing is silence — never `: T` text. Last the
@@ -933,11 +933,13 @@ where
                 .map(|l| match l.annotated() {
                     Some(t) => Some(t),
                     None => {
-                        // a const's unannotated float initializer is f64
+                        // a const's unannotated float initializer is float64
                         let init = l.init();
                         let ast = f.doc.ast();
                         match float_literal_suffix(ast, init, depth + 1) {
-                            Some(sfx) => Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("f64"))),
+                            Some(sfx) => {
+                                Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("float64")))
+                            }
                             None => expr_ty_at(f, &[f], init, &|_, _| None, depth + 1),
                         }
                     }
@@ -981,20 +983,20 @@ fn alias_target_in(idxs: &[&File], id: rut_ast::IdentId) -> Option<Ty> {
 
 fn int_suffix(sfx: IntSuffix) -> &'static str {
     match sfx {
-        IntSuffix::U8 => "u8",
-        IntSuffix::U16 => "u16",
-        IntSuffix::U32 => "u32",
-        IntSuffix::U64 => "u64",
-        IntSuffix::I8 => "i8",
-        IntSuffix::I16 => "i16",
-        IntSuffix::I32 => "i32",
-        IntSuffix::I64 => "i64",
+        IntSuffix::U8 => "uint8",
+        IntSuffix::U16 => "uint16",
+        IntSuffix::U32 => "uint32",
+        IntSuffix::U64 => "uint64",
+        IntSuffix::I8 => "int8",
+        IntSuffix::I16 => "int16",
+        IntSuffix::I32 => "int32",
+        IntSuffix::I64 => "int64",
     }
 }
 
 fn float_suffix(sfx: crate::doc::FloatSuffix) -> &'static str {
     match sfx {
-        crate::doc::FloatSuffix::F32 => "f32",
-        crate::doc::FloatSuffix::F64 => "f64",
+        crate::doc::FloatSuffix::F32 => "float32",
+        crate::doc::FloatSuffix::F64 => "float64",
     }
 }

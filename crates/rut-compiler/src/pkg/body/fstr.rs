@@ -102,7 +102,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(true)
     }
 
-    /// Typecheck f-string parts: a literal is already `str`; an
+    /// Typecheck f-string parts: a literal is already `string`; an
     /// interpolation's target reference is compiled and checked (must be
     /// formattable; the pop demand applies at the target span). A
     /// fenced `Error` target was already diagnosed by the parser and is
@@ -140,7 +140,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             TyKind::Prim(_) | TyKind::Str | TyKind::Enum { .. } => Ok(()),
             _ => {
                 self.compile.build.err(sp, format!(
-                    "`{}` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first",
+                    "`{}` is not formattable inside f\"...\" — write a `to_string() -> string` method on the type and call it in the interpolation, or bind a `string` first",
                     self.ty_name(ty)
                 ));
                 Err(())

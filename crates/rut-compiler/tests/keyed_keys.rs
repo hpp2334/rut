@@ -294,15 +294,15 @@ fn every_local_creation_door_mints_a_binding() {
 #[test]
 fn optional_i32_keeps_its_boot_row_and_label() {
     let src = r#"
-export function maybe(flag: bool) -> ?i32 {
+export function maybe(flag: boolean) -> ?int32 {
     if (flag) {
         return 7;
     }
     return nil;
 }
 
-offer function main() -> i64 {
-    let x: ?i32 = maybe(true);
+offer function main() -> int64 {
+    let x: ?int32 = maybe(true);
     return 0;
 }
 "#;
@@ -312,7 +312,7 @@ offer function main() -> i64 {
     assert!(
         out.diags().is_empty(),
         "the fixture compiles: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emit_wasm().expect("the fixture emits");
     assert_eq!(emitted.offers.len(), 1);
@@ -320,7 +320,7 @@ offer function main() -> i64 {
     // The boot `?i32` row's shape crosses unchanged on an offer boundary.
     assert!(
         emitted.offers[0].params.is_empty()
-            && emitted.offers[0].ret == rut_abi::shape::Shape::elem(rut_abi::shape::TY_I64),
-        "offer main crosses as () -> i64"
+            && emitted.offers[0].ret == rut_abi::shape::Shape::elem(rut_abi::shape::TY_INT64),
+        "offer main crosses as () -> int64"
     );
 }

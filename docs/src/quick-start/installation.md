@@ -85,7 +85,7 @@ booted in the wasmtime engine, and called from Rust — the
 use rut_host::{HostEngine, Limits, ProviderPolicy};
 use rut_wasmtime::Engine;
 
-const SRC: &str = "offer function answer() -> i32 { return 6 * 7; }";
+const SRC: &str = "offer function answer() -> int32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
     // 1. compose and compile the module — the builtin surface is offered

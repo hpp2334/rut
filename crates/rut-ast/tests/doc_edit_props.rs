@@ -99,7 +99,7 @@ const FRAGMENTS: &[&str] = &[
     "123",
     "0xFF",
     "1.5e3",
-    "u32",
+    "uint32",
     "->",
     "::",
     "é",
@@ -330,7 +330,7 @@ let lone = f"a}b";
 /* block comment
    spanning lines
    with " and { inside */
-let nums = [0xFF, 1_000, 1.5e3, 3f64, 7u32];
+let nums = [0xFF, 1_000, 1.5e3, 3float64, 7uint32];
 let broken = "unterminated
 let tail = 1;
 "###;

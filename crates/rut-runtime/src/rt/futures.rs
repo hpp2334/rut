@@ -864,7 +864,7 @@ pub fn abort(fut_handle: i32) -> i32 {
 
 pub fn sleep(ms: i64) -> i32 {
     if ms < 0 || ms > u32::MAX as i64 {
-        cells::raise_fault(TrapKind::Invalid, "sleep: ms out of u32 range");
+        cells::raise_fault(TrapKind::Invalid, "sleep: ms out of uint32 range");
         return 0;
     }
     let add = ms.max(1) as u64;

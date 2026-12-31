@@ -138,7 +138,7 @@ pub(crate) fn render_candidates(many: &[Candidate]) -> String {
 }
 
 impl Candidate<'_> {
-    /// one bullet: `` `export function mk(n: i32) -> i32` — function —
+    /// one bullet: `` `export function mk(n: int32) -> int32` — function —
     /// via `import { mk } from "…"` — file:///ws/app/src/m/index.rut:13 ``
     fn line(&self) -> String {
         let (src, kind, provenance) = match &self.row {
@@ -223,40 +223,44 @@ pub(crate) fn binding_markdown(b: &Binding, name: &str, ty: Option<Ty>) -> Strin
     out
 }
 
-/// M7 — the numeric/bool primitives have no surface decl to index
-/// (`str`/`bytes`/`opaque` do, through builtin's `primitive`
+/// M7 — the numeric/boolean primitives have no surface decl to index
+/// (`string`/`bytes`/`opaque` do, through builtin's `primitive`
 /// statements, and those keep their rich hover): synthesize the static
 /// blurb from rut-builtin's documented surface. Truthful constants only;
 /// `None` for names this table doesn't own
 pub(crate) fn render_primitive(name: &str) -> Option<String> {
     let body = match name {
-        "bool" => {
+        "string" => format!(
+            "{}\n\nUTF-8 text — the string members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); `string(x)` is the formatting conversion",
+            code_block("string")
+        ),
+        "boolean" => {
             return Some(format!(
                 "{}\n\nthe two booleans — `true` / `false`",
-                code_block("bool")
+                code_block("boolean")
             ));
         }
-        "f32" => format!(
-            "{}\n\nIEEE-754 binary32 — the unsuffixed float default\n\nliterals `1.0`, `1.0f32`; the float math members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); the constants are `builtin::math::{{ .. }}`",
-            code_block("f32")
+        "float32" => format!(
+            "{}\n\nIEEE-754 binary32 — the unsuffixed float default\n\nliterals `1.0`, `1.0float32`; the float math members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); the constants are `builtin::math::{{ .. }}`",
+            code_block("float32")
         ),
-        "f64" => format!(
-            "{}\n\nIEEE-754 binary64 — double precision\n\nliterals `1.0f64`; the float math members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); the constants are `builtin::math::{{ .. }}`",
-            code_block("f64")
+        "float64" => format!(
+            "{}\n\nIEEE-754 binary64 — double precision\n\nliterals `1.0float64`; the float math members are compiler-lowered (declared on the primitive's own body in builtin's `primitives.rut`); the constants are `builtin::math::{{ .. }}`",
+            code_block("float64")
         ),
-        "i8" => prim_line(name, "signed", 8, "-128 ..= 127"),
-        "i16" => prim_line(name, "signed", 16, "-32768 ..= 32767"),
-        "i32" => prim_line(name, "signed", 32, "-2147483648 ..= 2147483647"),
-        "i64" => prim_line(
+        "int8" => prim_line(name, "signed", 8, "-128 ..= 127"),
+        "int16" => prim_line(name, "signed", 16, "-32768 ..= 32767"),
+        "int32" => prim_line(name, "signed", 32, "-2147483648 ..= 2147483647"),
+        "int64" => prim_line(
             name,
             "signed",
             64,
             "-9223372036854775808 ..= 9223372036854775807",
         ),
-        "u8" => prim_line(name, "unsigned", 8, "0 ..= 255"),
-        "u16" => prim_line(name, "unsigned", 16, "0 ..= 65535"),
-        "u32" => prim_line(name, "unsigned", 32, "0 ..= 4294967295"),
-        "u64" => prim_line(name, "unsigned", 64, "0 ..= 18446744073709551615"),
+        "uint8" => prim_line(name, "unsigned", 8, "0 ..= 255"),
+        "uint16" => prim_line(name, "unsigned", 16, "0 ..= 65535"),
+        "uint32" => prim_line(name, "unsigned", 32, "0 ..= 4294967295"),
+        "uint64" => prim_line(name, "unsigned", 64, "0 ..= 18446744073709551615"),
         _ => return None,
     };
     Some(body)
@@ -656,7 +660,7 @@ fn render_name(
         if let Some(ty) = crate::resolve::type_decl(w, file, n.ident) {
             return Some(render_ty(&ty));
         }
-        // M7 — the numeric/bool primitives have no surface decl to
+        // M7 — the numeric/boolean primitives have no surface decl to
         // index; the static blurb is the answer
         if let Some(md) = render_primitive(name) {
             return Some(md);

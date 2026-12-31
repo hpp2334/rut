@@ -22,7 +22,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -39,7 +39,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -65,13 +65,17 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> common::GraphOutput {
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+    compile(src)
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect()
 }
 
 #[test]
 fn alias_is_transparent_in_params_fields_and_lets() {
     let out = compile(
-        "type Meters = i64;\n         struct Trip { public dist: Meters }\n         function walk(m: Meters) -> Meters { return m; }\n         offer function main() -> i32 {\n             let d: Meters = 42;\n             let t: Trip = Trip { dist: d };\n             let n = walk(t.dist);\n             return n as i32;\n         }\n",
+        "type Meters = int64;\n         struct Trip { public dist: Meters }\n         function walk(m: Meters) -> Meters { return m; }\n         offer function main() -> int32 {\n             let d: Meters = 42;\n             let t: Trip = Trip { dist: d };\n             let n = walk(t.dist);\n             return n as int32;\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -96,8 +100,8 @@ fn alias_chain_source(n: usize) -> String {
     for i in 0..n - 1 {
         src.push_str(&format!("type T{i} = T{};\n", i + 1));
     }
-    src.push_str(&format!("type T{} = i32;\n", n - 1));
-    src.push_str("offer function main() -> i32 { let v: T0 = 42; return v; }\n");
+    src.push_str(&format!("type T{} = int32;\n", n - 1));
+    src.push_str("offer function main() -> int32 { let v: T0 = 42; return v; }\n");
     src
 }
 
@@ -106,9 +110,9 @@ fn alias_chains_expand() {
     let out = compile(
         "type A = B;\n\
          type B = C;\n\
-         type C = i64;\n\
+         type C = int64;\n\
          function f(x: A) -> C { return x; }\n\
-         offer function main() -> i32 { let v: A = 7; return f(v) as i32; }\n",
+         offer function main() -> int32 { let v: A = 7; return f(v) as int32; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     for n in [800usize, 1000] {
@@ -121,8 +125,8 @@ fn forward_referenced_alias_is_legal() {
     // pass 1b validates targets after pass 1a declared every name
     let out = compile(
         "function f(x: Later) -> Later { return x; }\n\
-         type Later = i64;\n\
-         offer function main() -> i32 { let v: Later = 3; return f(v) as i32; }\n",
+         type Later = int64;\n\
+         offer function main() -> int32 { let v: Later = 3; return f(v) as int32; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -132,7 +136,7 @@ fn recursive_alias_diagnoses() {
     let ds = diags_of(
         "type A = B;\n\
          type B = A;\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("recursive type alias")),
@@ -144,7 +148,7 @@ fn recursive_alias_diagnoses() {
 fn self_alias_diagnoses() {
     let ds = diags_of(
         "type A = A;\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("recursive type alias")),
@@ -157,9 +161,9 @@ fn unions_are_bound_only() {
     // a union alias in a value position errors (`pub` so the signature
     // is compiled — the library surface)
     let ds = diags_of(
-        "type Num = i32 | str;\n\
-         export function f(x: Num) -> i32 { return 0; }\n\
-         offer function main() -> i32 { return 0; }\n",
+        "type Num = int32 | string;\n\
+         export function f(x: Num) -> int32 { return 0; }\n\
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("bound-only")),
@@ -168,8 +172,8 @@ fn unions_are_bound_only() {
     // so does an inline union type — a param list is a value position,
     // so `|` is not even valid type syntax there
     let ds = diags_of(
-        "export function g(x: i32 | str) -> i32 { return 0; }\n\
-         offer function main() -> i32 { return 0; }\n",
+        "export function g(x: int32 | string) -> int32 { return 0; }\n\
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         !ds.is_empty(),
@@ -180,8 +184,8 @@ fn unions_are_bound_only() {
 #[test]
 fn bound_admits_each_union_member_and_fails_outside() {
     let src = "\
-function tag<T requires i32 | str>(x: T) -> i32 { return 0; }\n\
-offer function main() -> i32 {\n\
+function tag<T requires int32 | string>(x: T) -> int32 { return 0; }\n\
+offer function main() -> int32 {\n\
     let a = tag(5);\n\
     let b = tag(\"s\");\n\
     return a + b;\n\
@@ -190,24 +194,24 @@ offer function main() -> i32 {\n\
     let out = compile(src);
     assert!(
         out.diags.is_empty(),
-        "i32 and str both satisfy: {:?}",
+        "int32 and string both satisfy: {:?}",
         out.diags
     );
 
     let ds = diags_of(
-        "function tag<T requires i32 | str>(x: T) -> i32 { return 0; }\n\
-         offer function main() -> i32 { return tag(true); }\n",
+        "function tag<T requires int32 | string>(x: T) -> int32 { return 0; }\n\
+         offer function main() -> int32 { return tag(true); }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("does not satisfy") && d.contains("i32 | str")),
+            .any(|d| d.contains("does not satisfy") && d.contains("int32 | string")),
         "the failure names the bound: {ds:?}"
     );
 }
 
 #[test]
 fn iface_member_bound_via_declared_conformance() {
-    let src = "interface Enc { function enc(self) -> bytes; }\nstruct Token implement Enc { v: i32; \n    public function new() -> Self { return Token { v: 1 }; }\n    public function enc(self) -> bytes { return bytes(0); }\n}\nfunction seal<T requires Enc>(x: T) -> i32 {\n    let e: Enc = x;\n    return e.enc().len();\n}\noffer function main() -> i32 { let t: Token = Token::new(); return seal(t); }\n";
+    let src = "interface Enc { function enc(self) -> bytes; }\nstruct Token implement Enc { v: int32; \n    public function new() -> Self { return Token { v: 1 }; }\n    public function enc(self) -> bytes { return bytes(0); }\n}\nfunction seal<T requires Enc>(x: T) -> int32 {\n    let e: Enc = x;\n    return e.enc().length();\n}\noffer function main() -> int32 { let t: Token = Token::new(); return seal(t); }\n";
     let out = compile(src);
     assert!(
         out.diags.is_empty(),
@@ -217,11 +221,11 @@ fn iface_member_bound_via_declared_conformance() {
 
     // str has no members — the bound names it
     let ds = diags_of(
-        "interface Enc { function enc(self) -> bytes; }\n         struct Token implement Enc { v: i32; \n\n             public function new() -> Self { return Token { v: 1 }; }\n             public function enc(self) -> bytes { return bytes(0); }\n         }\n         function seal<T requires Enc>(x: T) -> i32 { return 0; }\n         offer function main() -> i32 { return seal(\"nope\"); }\n",
+        "interface Enc { function enc(self) -> bytes; }\n         struct Token implement Enc { v: int32; \n\n             public function new() -> Self { return Token { v: 1 }; }\n             public function enc(self) -> bytes { return bytes(0); }\n         }\n         function seal<T requires Enc>(x: T) -> int32 { return 0; }\n         offer function main() -> int32 { return seal(\"nope\"); }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("`str` does not implement") && d.contains("Enc")),
+            .any(|d| d.contains("`string` does not implement") && d.contains("Enc")),
         "no satisfaction for str: {ds:?}"
     );
 }
@@ -231,7 +235,7 @@ fn iface_object_implements_nothing() {
     // an interface-object value satisfies no bound —
     // only a concrete type with the members does
     let ds = diags_of(
-        "interface Enc { function enc(self) -> bytes; }\n         struct Token implement Enc { v: i32; \n\n             public function new() -> Self { return Token { v: 1 }; }\n             public function enc(self) -> bytes { return bytes(0); }\n         }\n         function seal<T requires Enc>(x: T) -> i32 { return 0; }\n         offer function main() -> i32 {\n             let w: Enc = Token::new();\n             return seal(w);\n         }\n",
+        "interface Enc { function enc(self) -> bytes; }\n         struct Token implement Enc { v: int32; \n\n             public function new() -> Self { return Token { v: 1 }; }\n             public function enc(self) -> bytes { return bytes(0); }\n         }\n         function seal<T requires Enc>(x: T) -> int32 { return 0; }\n         offer function main() -> int32 {\n             let w: Enc = Token::new();\n             return seal(w);\n         }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("does not implement")),
@@ -243,25 +247,25 @@ fn iface_object_implements_nothing() {
 fn bound_may_reference_another_generic() {
     // `U requires [T]` — resolved under the call-site substitution
     let out = compile(
-        "         function hold<T, U requires [T]>(x: U) -> i32 { return 0; }\n\
-         offer function main() -> i32 {\n\
+        "         function hold<T, U requires [T]>(x: U) -> int32 { return 0; }\n\
+         offer function main() -> int32 {\n\
              let a = [0; 2];\n\
-             return hold::<i32, [i32]>(a);\n\
+             return hold::<int32, [int32]>(a);\n\
          }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 
     // U = [str] does not satisfy `U requires [i32]`
     let ds = diags_of(
-        "         function hold<T, U requires [T]>(x: U) -> i32 { return 0; }\n\
-         offer function main() -> i32 {\n\
+        "         function hold<T, U requires [T]>(x: U) -> int32 { return 0; }\n\
+         offer function main() -> int32 {\n\
              let s = [\"\", \"\"];\n\
-             return hold::<i32, [str]>(s);\n\
+             return hold::<int32, [string]>(s);\n\
          }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("does not satisfy")),
-        "[str] ≠ [i32]: {ds:?}"
+        "[string] ≠ [int32]: {ds:?}"
     );
 }
 
@@ -270,7 +274,7 @@ fn method_bounds_parse_and_collect() {
     // a bounded method parses, collects, and compiles when uncalled —
     // the bound rides the method declaration
     let out = compile(
-        "interface Enc { function enc(self) -> bytes; }\n         struct Token implement Enc { v: i32; \n public function enc(self) -> bytes { return bytes(0); } }\n         struct W { v: i32; \n\n             function new() -> Self { return Self { v: 0 }; }\n             function wrap<T requires Enc>(self, x: T) -> i32 { return 0; }\n         }\n         offer function main() -> i32 { let w: W = W::new(); return w.v; }\n",
+        "interface Enc { function enc(self) -> bytes; }\n         struct Token implement Enc { v: int32; \n public function enc(self) -> bytes { return bytes(0); } }\n         struct W { v: int32; \n\n             function new() -> Self { return Self { v: 0 }; }\n             function wrap<T requires Enc>(self, x: T) -> int32 { return 0; }\n         }\n         offer function main() -> int32 { let w: W = W::new(); return w.v; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -282,8 +286,8 @@ fn alias_exports_transparently_across_modules() {
     // compiles clean as its own root first.
     let units = compiled(
         "units",
-        "export type Meters = i64;\n\
-         type Mix = i32 | str;\n\
+        "export type Meters = int64;\n\
+         type Mix = int32 | string;\n\
          export function m(v: Meters) -> Meters { return v; }\n",
     );
     assert!(units.diags.is_empty(), "{:?}", units.diags);
@@ -295,14 +299,14 @@ fn alias_exports_transparently_across_modules() {
     let out = world(
         "app",
         "import { Meters, m } from \"units\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let d: Meters = 9;\n\
-             return m(d) as i32;\n\
+             return m(d) as int32;\n\
          }\n",
         &[(
             "units",
-            "export type Meters = i64;\n\
-             type Mix = i32 | str;\n\
+            "export type Meters = int64;\n\
+             type Mix = int32 | string;\n\
              export function m(v: Meters) -> Meters { return v; }\n",
         )],
     );
@@ -315,15 +319,15 @@ fn alias_exports_transparently_across_modules() {
     // ... but the union alias's name never crossed — using it diagnoses
     let ds = world(
         "app",
-        "import { Mix } from \"units\";\noffer function main() -> i32 { let x: Mix = 0; return 0; }\n",
+        "import { Mix } from \"units\";\noffer function main() -> int32 { let x: Mix = 0; return 0; }\n",
         &[(
             "units",
-            "type Mix = i32 | str;\noffer function main() -> i32 { return 0; }\n",
+            "type Mix = int32 | string;\noffer function main() -> int32 { return 0; }\n",
         )],
     )
     .diags
     .iter()
-    .map(|d| d.msg.clone())
+    .map(|d| d.message.clone())
     .collect::<Vec<_>>();
     assert!(
         ds.iter().any(|d| d.contains("Mix")),
@@ -337,7 +341,7 @@ fn alias_shadows_nothing_and_duplicate_names_diagnose() {
     // (the one-name law, per file): the second spelling errors,
     // citing the first's kind
     let ds = diags_of(
-        "struct S { public v: i32 }\n         type S = i64;\n         offer function main() -> i32 { return 0; }\n",
+        "struct S { public v: int32 }\n         type S = int64;\n         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `S`")
@@ -360,8 +364,8 @@ fn alias_head_params_are_a_parse_error_again() {
     // the row grammar's head seam reverts: `type Name<K, ..>` never
     // reaches the checker — the parser expects `=` after the name
     let ds = diags_of(
-        "type HashMap<K, i64> = i64;\n\
-         offer function main() -> i32 { return 0; }\n",
+        "type HashMap<K, int64> = int64;\n\
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter()
@@ -370,8 +374,8 @@ fn alias_head_params_are_a_parse_error_again() {
     );
     // the empty head died with the same seam
     let ds = diags_of(
-        "type Foo<> = i64;\n\
-         offer function main() -> i32 { return 0; }\n",
+        "type Foo<> = int64;\n\
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("expected `=`")),
@@ -386,8 +390,8 @@ fn one_name_one_decl_diagnoses_in_both_orders() {
     // now; a PLAIN alias colliding with a struct diagnoses both ways,
     // each order citing the OTHER decl's kind
     for src in [
-        "struct C { }\n type C = i64;\n offer function main() -> i32 { return 0; }\n",
-        "type C = i64;\n struct C { }\n offer function main() -> i32 { return 0; }\n",
+        "struct C { }\n type C = int64;\n offer function main() -> int32 { return 0; }\n",
+        "type C = int64;\n struct C { }\n offer function main() -> int32 { return 0; }\n",
     ] {
         let ds = diags_of(src);
         assert!(
@@ -399,8 +403,8 @@ fn one_name_one_decl_diagnoses_in_both_orders() {
     }
     // alias-vs-generic-struct, both orders (the lifted leg-2 shape)
     for src in [
-        "struct W<T> { public v: T }\n type W = i64;\n offer function main() -> i32 { return 0; }\n",
-        "type W = i64;\n struct W<T> { public v: T }\n offer function main() -> i32 { return 0; }\n",
+        "struct W<T> { public v: T }\n type W = int64;\n offer function main() -> int32 { return 0; }\n",
+        "type W = int64;\n struct W<T> { public v: T }\n offer function main() -> int32 { return 0; }\n",
     ] {
         let ds = diags_of(src);
         assert!(
@@ -411,8 +415,9 @@ fn one_name_one_decl_diagnoses_in_both_orders() {
         );
     }
     // alias-vs-alias (the row-vs-row family shape — two decls, one name)
-    let ds =
-        diags_of("type A = i64;\n type A = str;\n offer function main() -> i32 { return 0; }\n");
+    let ds = diags_of(
+        "type A = int64;\n type A = string;\n offer function main() -> int32 { return 0; }\n",
+    );
     assert!(
         ds.iter().any(
             |d| d.contains("duplicate name `A`") && d.contains("the alias already declares it")
@@ -421,15 +426,16 @@ fn one_name_one_decl_diagnoses_in_both_orders() {
     );
     // alias-vs-enum and alias-vs-interface (the legs that never had a lift)
     let ds =
-        diags_of("enum E { M }\n type E = i64;\n offer function main() -> i32 { return 0; }\n");
+        diags_of("enum E { M }\n type E = int64;\n offer function main() -> int32 { return 0; }\n");
     assert!(
         ds.iter().any(
             |d| d.contains("duplicate name `E`") && d.contains("the enum already declares it")
         ),
         "{ds:?}"
     );
-    let ds =
-        diags_of("interface T { }\n type T = i64;\n offer function main() -> i32 { return 0; }\n");
+    let ds = diags_of(
+        "interface T { }\n type T = int64;\n offer function main() -> int32 { return 0; }\n",
+    );
     assert!(
         ds.iter()
             .any(|d| d.contains("duplicate name `T`")
@@ -445,7 +451,7 @@ fn alias_target_resolves_at_declaration_used_or_not() {
     // diagnoses with nothing ever expanding it
     let ds = diags_of(
         "type Foo = NotAType;\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("unknown type `NotAType`")),
@@ -454,8 +460,8 @@ fn alias_target_resolves_at_declaration_used_or_not() {
     // and the arity of a parameterized target is checked at the decl
     // too (a plain alias takes no arguments)
     let ds = diags_of(
-        "type Bar = Missing<i64>;\n\
-         offer function main() -> i32 { return 0; }\n",
+        "type Bar = Missing<int64>;\n\
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("unknown type `Missing`")),

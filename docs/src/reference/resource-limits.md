@@ -94,7 +94,7 @@ fuel is checkpoint units; positive `heapBytes` passes through (values >
 | | |
 |---|---|
 | **What counts** | every runtime heap allocation: its charged size = per-allocation header reservation + requested payload size, rounded up to 16 bytes |
-| **What does not** | guest static data (immutable `str` literals + metadata), host-side Rust state, provider memory |
+| **What does not** | guest static data (immutable `string` literals + metadata), host-side Rust state, provider memory |
 | **Check points** | every allocation route, through the one explicit pinned `Heap`/`HeapAlloc`: cell mint, array/map growth, string/bytes concat, future/task/state records, decode/copy cells, temp/packet buffers, teardown worklist |
 | **On failure** | direct terminal `OutOfMemory` (`TrapKind::OutOfMemory`) — the live-budget check (`used + charge <= limit`), overflow/pointer checks, and the region/engine-memory bounds run **before** handing the allocation to the backend or writing payload bytes; there is no `Option`/null result, no partial allocation, and no cleanup, rollback, or error-return path |
 | **Pages** | initial pages = `ceil((heap_start + 256 KiB)/64 KiB)`; max = `max(initial, ceil((heap_start + heap_limit)/64 KiB))` saturating, capped at 2 GiB/32768 pages (`0` uncapped ⇒ 2 GiB); `heap_start = align_up(static_end, 16)`; limits clamp to `i64::MAX` |
@@ -191,8 +191,8 @@ with source metadata. Terminal trap readback runs from fixed
 allocation (the engine may set `__fuel = -1`), so
 `OutOfFuel`/`OutOfMemory` cannot re-trap during readback; the v2 packet
 carries the primary site and frames, and CLI `rut run` renders
-`trap: Kind — message`, `  --> module:line:col`, the source line/caret
-when available, and one `  at module:line:col` per frame
+`trap: Kind — message`, `  --> module:line:column`, the source line/caret
+when available, and one `  at module:line:column` per frame
 ([Diagnostics](diagnostics.md)).
 
 ## Hang detection

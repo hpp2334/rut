@@ -1,15 +1,15 @@
 import { Logger } from "ink";
 
-// nmapset-int — the `map<K, V>` primitive's i32 churn row (formerly the
+// nmapset-int — the `map<K, V>` primitive's int32 churn row (formerly the
 // HOST-backed twin of the removed `hashmap-int` mapset row; the pin
-// lives on in expected.json). The identical i32 churn over the VM's own
-// ambient `map<i32, i32>` — no package, no host crossing. The JS twin
+// lives on in expected.json). The identical int32 churn over the VM's own
+// ambient `map<int32, int32>` — no package, no host crossing. The JS twin
 // (../nmapset-int.js) runs the identical algorithm on `new Map()`; the
 // checksum must equal the pinned 734932704 (same mix64 hash values,
 // same value-derived sum). Scale: n = 100000 entries.
 
-function churn(n: i32) -> i32 {
-    let m: map<i32, i32> = map::<i32, i32>::new();
+function churn(n: int32) -> int32 {
+    let m: map<int32, int32> = map::<int32, int32>::new();
     // build — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {
@@ -70,7 +70,7 @@ function churn(n: i32) -> i32 {
     c = c.wrapping_add(removed.wrapping_mul(47));
     c = c.wrapping_add(present.wrapping_mul(53));
     c = c.wrapping_add(added2.wrapping_mul(59));
-    c = c.wrapping_add(m.len().wrapping_mul(61));
+    c = c.wrapping_add(m.length().wrapping_mul(61));
     return c;
 }
 

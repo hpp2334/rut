@@ -41,14 +41,14 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
-    ds.iter().map(|d| d.msg.clone()).collect()
+    ds.iter().map(|d| d.message.clone()).collect()
 }
 
 /// THE CONNECTOR SHAPE (`let resp: Bogus = await r.send();`-shaped):
@@ -60,7 +60,7 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 #[test]
 fn failing_annotation_mints_the_poison_not_the_i32_lie() {
     let src = "struct Response {\n\
-               \x20   code: i32 = 200;\n\
+               \x20   code: int32 = 200;\n\
                }\n\
                offer function main() {\n\
                \x20   let resp: Bogus = Response {};\n\
@@ -87,7 +87,7 @@ fn failing_annotation_mints_the_poison_not_the_i32_lie() {
 #[test]
 fn genuine_mismatch_still_fires() {
     let src = "offer function main() {\n\
-               \x20   let n: i32 = \"s\";\n\
+               \x20   let n: int32 = \"s\";\n\
                }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
@@ -109,7 +109,7 @@ fn genuine_mismatch_still_fires() {
 #[test]
 fn poisoned_binding_field_read_is_silent() {
     let src = "struct Response {\n\
-               \x20   code: i32 = 200;\n\
+               \x20   code: int32 = 200;\n\
                }\n\
                offer function main() {\n\
                \x20   let resp: Bogus = Response {};\n\
@@ -127,7 +127,7 @@ fn poisoned_binding_field_read_is_silent() {
 #[test]
 fn poisoned_binding_method_call_is_silent() {
     let src = "struct Response {\n\
-               \x20   code: i32 = 200;\n\
+               \x20   code: int32 = 200;\n\
                }\n\
                offer function main() {\n\
                \x20   let resp: Bogus = Response {};\n\
@@ -167,7 +167,7 @@ fn poisoned_closure_param_is_quiet() {
 fn poisoned_cast_is_quiet() {
     let src = "offer function main() {\n\
                \x20   let x: Bogus = 5;\n\
-               \x20   let n = x as i32;\n\
+               \x20   let n = x as int32;\n\
                }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
@@ -197,7 +197,7 @@ fn poisoned_cast_want_is_quiet() {
 fn poisoned_is_same_type_test_is_quiet() {
     let src = "import { is_same_type } from \"builtin\";\n\
                offer function main() {\n\
-               \x20   if (is_same_type::<Bogus, i32>()) {\n\
+               \x20   if (is_same_type::<Bogus, int32>()) {\n\
                \x20       let y = 1;\n\
                \x20   }\n\
                }\n";
@@ -228,7 +228,7 @@ fn poisoned_offer_signature_skips_the_crossing_verdict() {
 /// guard never silences an honest refusal).
 #[test]
 fn real_offer_signature_still_refuses_the_crossing() {
-    let src = "struct Wob { n: i32 }\n\
+    let src = "struct Wob { n: int32 }\n\
                offer function main(w: Wob) {\n\
                }\n";
     let ds = compile(src).diags;
@@ -244,7 +244,7 @@ fn real_offer_signature_still_refuses_the_crossing() {
 /// quiet audit never over-silences. No `<err>` text anywhere.
 #[test]
 fn real_type_field_and_method_misses_still_fire() {
-    let src = "struct Wob { n: i32; \n public function get(self) -> i32 { return self.n; } }\n               offer function main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
+    let src = "struct Wob { n: int32; \n public function get(self) -> int32 { return self.n; } }\n               offer function main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
@@ -337,7 +337,7 @@ fn poisoned_destructuring_takes_the_initializer_shape() {
 /// honest, the argument's poison widens quietly (no false mismatch).
 #[test]
 fn real_method_with_poison_arg_stays_honest() {
-    let src = "struct Wob { n: i32; \n public function get(self, k: i32) -> i32 { return self.n + k; } }\n               offer function main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
+    let src = "struct Wob { n: int32; \n public function get(self, k: int32) -> int32 { return self.n + k; } }\n               offer function main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the arg widens quietly: {ms:?}");
@@ -403,7 +403,7 @@ fn connector_composite_stays_quiet() {
 /// "`<err>` does not satisfy".
 #[test]
 fn bounded_binder_defers_admission_on_a_poison_arg() {
-    let src = "interface Hash { function hash(self) -> u64; }\n               struct Token implement Hash { v: i32; \n public function hash(self) -> u64 { return 9; } }\n               function p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               offer function main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
+    let src = "interface Hash { function hash(self) -> uint64; }\n               struct Token implement Hash { v: int32; \n public function hash(self) -> uint64 { return 9; } }\n               function p<T requires Hash>(x: T) -> uint64 { return x.hash(); }\n               offer function main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "admission defers on `<err>`: {ms:?}");
@@ -414,12 +414,12 @@ fn bounded_binder_defers_admission_on_a_poison_arg() {
 /// deferral never over-silences.
 #[test]
 fn bounded_binder_still_rejects_a_real_non_satisfier() {
-    let src = "interface Hash { function hash(self) -> u64; }\n               struct Token implement Hash { v: i32; \n public function hash(self) -> u64 { return 9; } }\n               function p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               offer function main() {\n               \x20   let q = p(\"s\");\n               }\n";
+    let src = "interface Hash { function hash(self) -> uint64; }\n               struct Token implement Hash { v: int32; \n public function hash(self) -> uint64 { return 9; } }\n               function p<T requires Hash>(x: T) -> uint64 { return x.hash(); }\n               offer function main() {\n               \x20   let q = p(\"s\");\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
         ms.iter()
-            .any(|m| m.contains("`str` does not implement `Hash`")),
+            .any(|m| m.contains("`string` does not implement `Hash`")),
         "the honest bound rejection fires: {ms:?}"
     );
 }
@@ -462,7 +462,7 @@ fn unknown_fn_ret_annotation_mints_no_tail_follow_on() {
 /// unknown-type diag, no poison text anywhere.
 #[test]
 fn poisoned_tuple_expr_still_destructures() {
-    let src = "offer function main() -> i64 {\n\
+    let src = "offer function main() -> int64 {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let t = (x, 2);\n\
                \x20   let (a, b) = t;\n\
@@ -530,12 +530,12 @@ fn compile_reports_a_diag_carrying_unit() {
         common::GraphOutput::from_compiled(out.clone())
             .diags
             .iter()
-            .any(|d| d.msg.contains("unknown type `Bogus`")),
+            .any(|d| d.message.contains("unknown type `Bogus`")),
         "the compile names the unit's diag: {:?}",
         common::GraphOutput::from_compiled(out.clone())
             .diags
             .iter()
-            .map(|d| &d.msg)
+            .map(|d| &d.message)
             .collect::<Vec<_>>()
     );
 }

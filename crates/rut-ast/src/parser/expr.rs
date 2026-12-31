@@ -590,7 +590,7 @@ enum AtomStage {
         /// the keyword's own span — the anchored parse error's extent
         lo: Span,
     },
-    /// generic args on the HEAD segment (`Vec::<u32>::from(..)`)
+    /// generic args on the HEAD segment (`Vec::<uint32>::from(..)`)
     PathGen {
         segs: Vec<PathSeg>,
         args: Vec<crate::TyRef>,
@@ -872,7 +872,7 @@ impl AtomFrame {
             generics: Vec::new(),
         };
         let segs = vec![first];
-        // turbofish generic args on the head segment: `Vec::<f32>(1024)`
+        // turbofish generic args on the head segment: `Vec::<float32>(1024)`
         if let Some(lt) = p.eat_turbofish() {
             self.generic_open = lt;
             self.generic_depth = Depth::ZERO;

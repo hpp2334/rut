@@ -27,7 +27,7 @@ fn graph_of(src: &str, reflect: bool) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -52,7 +52,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
 
 const GATE_SRC: &str = r#"
 import { reflect } from "builtin";
-offer function main() -> i32 { return 0; }
+offer function main() -> int32 { return 0; }
 "#;
 
 #[test]
@@ -61,7 +61,7 @@ fn reflect_import_requires_the_manifest_flag() {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.message == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the gate names the manifest fix: {:?}",
         out.diags
     );
@@ -78,8 +78,8 @@ fn reflect_import_compiles_with_the_flag_declared() {
 fn reflect_qualified_and_module_spellings_gate_alike() {
     let qualified = r#"
 import { reflect } from "builtin";
-offer function main() -> i32 {
-    let v: reflect::Value = reflect::Value::of::<i32>(5);
+offer function main() -> int32 {
+    let v: reflect::Value = reflect::Value::of::<int32>(5);
     return 0;
 }
 "#;
@@ -87,14 +87,14 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`builtin`'s `reflect` is gated")),
+            .any(|d| d.message.contains("`builtin`'s `reflect` is gated")),
         "the qualified spelling gates too: {:?}",
         out.diags
     );
     let module = r#"
 import * as builtin from "builtin";
-offer function main() -> i32 {
-    let v: builtin::reflect::Value = builtin::reflect::Value::of::<i32>(5);
+offer function main() -> int32 {
+    let v: builtin::reflect::Value = builtin::reflect::Value::of::<int32>(5);
     return 0;
 }
 "#;
@@ -102,7 +102,7 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`builtin`'s `reflect` is gated")),
+            .any(|d| d.message.contains("`builtin`'s `reflect` is gated")),
         "the module-leaf spelling gates too: {:?}",
         out.diags
     );
@@ -120,12 +120,12 @@ offer function main() -> i32 {
 fn the_flat_spelling_refuses_at_the_use_line() {
     let src = r#"
 import { Value } from "builtin";
-offer function main() -> i32 { return 0; }
+offer function main() -> int32 { return 0; }
 "#;
     let out = graph_of(src, false);
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
     assert_eq!(
-        out.diags[0].msg, "`Value` is not exported by `builtin`",
+        out.diags[0].message, "`Value` is not exported by `builtin`",
         "the flat spelling is the plain name-resolution miss: {:?}",
         out.diags
     );
@@ -142,7 +142,7 @@ offer function main() -> i32 { return 0; }
         declared.diags
     );
     assert_eq!(
-        declared.diags[0].msg,
+        declared.diags[0].message,
         "`Value` is not exported by `builtin`"
     );
 }
@@ -153,8 +153,8 @@ fn is_same_type_needs_no_manifest() {
     // compile time, no table read, no declaration
     let src = r#"
 import { is_same_type } from "builtin";
-offer function main() -> i32 {
-    if (is_same_type::<i32, i32>()) { return 1; }
+offer function main() -> int32 {
+    if (is_same_type::<int32, int32>()) { return 1; }
     return 0;
 }
 "#;
@@ -170,8 +170,8 @@ offer function main() -> i32 {
 fn qualified_call_heads_gate_like_use_lines() {
     let src = r#"
 import { reflect } from "builtin";
-offer function main() -> i32 {
-    let t = reflect::type_of::<i32>();
+offer function main() -> int32 {
+    let t = reflect::type_of::<int32>();
     return 0;
 }
 "#;
@@ -179,7 +179,7 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.message == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the qualified spelling answers the gate: {:?}",
         out.diags
     );
@@ -192,7 +192,7 @@ offer function main() -> i32 {
 fn qualified_value_heads_gate_like_use_lines() {
     let src = r#"
 import { reflect } from "builtin";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let f = reflect::type_of;
     return 0;
 }
@@ -201,7 +201,7 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.message == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the qualified value spelling answers the gate: {:?}",
         out.diags
     );
@@ -215,9 +215,9 @@ fn qualified_call_heads_compile_and_answer_with_the_flag() {
     let mut vm = vm_for(
         r#"
 import { reflect } from "builtin";
-offer function main() -> i32 {
-    let t = reflect::type_of::<i32>();
-    if (t.name() != "i32") { return 1; }
+offer function main() -> int32 {
+    let t = reflect::type_of::<int32>();
+    if (t.name() != "int32") { return 1; }
     return 0;
 }
 "#,
@@ -232,8 +232,8 @@ offer function main() -> i32 {
 #[test]
 fn the_builtin_namespace_rejects_spellings_outside_core() {
     let src = r#"
-offer function main() -> u32 {
-    let x = __builtin_typeof i32;
+offer function main() -> uint32 {
+    let x = __builtin_typeof int32;
     return x;
 }
 "#;
@@ -241,7 +241,8 @@ offer function main() -> u32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`__builtin_*` is a compiler builtin — only `builtin` may spell it"),
+            .any(|d| d.message
+                == "`__builtin_*` is a compiler builtin — only `builtin` may spell it"),
         "the namespace law's diagnostic: {:?}",
         out.diags
     );
@@ -280,12 +281,12 @@ fn the_value_doors_round_trip_a_struct() {
 import { reflect } from "builtin";
 
 export struct Point {
-    public x: i32;
-    public y: i32;
-    public function new(x: i32, y: i32) -> Point { return Point { x: x, y: y }; }
+    public x: int32;
+    public y: int32;
+    public function new(x: int32, y: int32) -> Point { return Point { x: x, y: y }; }
 }
 
-function kind_name(v: reflect::Value) -> str {
+function kind_name(v: reflect::Value) -> string {
     return when (v.kind()) {
         reflect::Kind::Struct -> "struct",
         reflect::Kind::I32 -> "i32",
@@ -293,21 +294,21 @@ function kind_name(v: reflect::Value) -> str {
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let v = reflect::Value::of::<Point>(Point::new(7, 9));
     if (kind_name(v) != "struct") { return 1; }
-    let t = v.ty();
+    let t = v.type_of();
     if (t.field_count() != 2) { return 2; }
     if (t.field_name(0) != "x") { return 3; }
     let fx = v.field(0)!;
-    if (fx.get::<i32>()! != 7) { return 4; }
+    if (fx.get::<int32>()! != 7) { return 4; }
     let moved = reflect::Value::of::<Point>(Point::new(1, 2));
-    if (!moved.set_field(0, reflect::Value::of::<i32>(5))) { return 5; }
-    if (moved.field(0)!.get::<i32>()! != 5) { return 6; }
-    let nine = reflect::Value::of::<i32>(9);
+    if (!moved.set_field(0, reflect::Value::of::<int32>(5))) { return 5; }
+    if (moved.field(0)!.get::<int32>()! != 5) { return 6; }
+    let nine = reflect::Value::of::<int32>(9);
     if (kind_name(nine) != "i32") { return 7; }
-    if (nine.get::<i64>() != nil) { return 8; }
-    if (nine.get::<i32>()! != 9) { return 9; }
+    if (nine.get::<int64>() != nil) { return 8; }
+    if (nine.get::<int32>()! != 9) { return 9; }
     if (reflect::type_of::<Point>().name() != "Point") { return 10; }
     return 0;
 }
@@ -328,18 +329,18 @@ fn negative_indices_answer_the_miss_never_field_zero() {
 import { reflect } from "builtin";
 
 export interface Start {
-    function begin() -> i32;
+    function begin() -> int32;
 }
 
 export struct Widget implement Start {
-    public x: i32;
-    public function begin() -> i32 { return 42; }
-    public function new(x: i32) -> Widget { return Widget { x: x }; }
+    public x: int32;
+    public function begin() -> int32 { return 42; }
+    public function new(x: int32) -> Widget { return Widget { x: x }; }
 }
 
 export enum Color { Red, Green }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let t = reflect::type_of::<Widget>();
     // field_name(-1) is "" — field 0's name would be "x"
     if (t.field_name(-1) != "") { return 1; }
@@ -354,13 +355,13 @@ offer function main() -> i32 {
     // dispatch at m < 0 is the undeclared nil — method 0 is live and
     // would answer 42
     let v = reflect::Value::of::<Widget>(Widget::new(1));
-    let d = v.ty().dispatch(reflect::type_of::<Start>(), -1, []);
+    let d = v.type_of().dispatch(reflect::type_of::<Start>(), -1, []);
     if (d != nil) { return 5; }
     // the control: method 0 at the SAME type answers — the nil above
     // is the miss, not a dead lane
-    let d0 = v.ty().dispatch(reflect::type_of::<Start>(), 0, []);
+    let d0 = v.type_of().dispatch(reflect::type_of::<Start>(), 0, []);
     if (d0 == nil) { return 6; }
-    if (d0!.get::<i32>()! != 42) { return 7; }
+    if (d0!.get::<int32>()! != 42) { return 7; }
     return 0;
 }
 "#,
@@ -375,25 +376,25 @@ fn containers_and_opts_round_trip() {
         r#"
 import { reflect } from "builtin";
 
-offer function main() -> i32 {
-    let xs: [i32] = [1, 2, 3];
-    let v = reflect::Value::of::<[i32]>(xs);
+offer function main() -> int32 {
+    let xs: [int32] = [1, 2, 3];
+    let v = reflect::Value::of::<[int32]>(xs);
     if (v.kind() != reflect::Kind::Array) { return 1; }
-    if (v.len()! != 3) { return 2; }
-    if (v.at(1)!.get::<i32>()! != 2) { return 3; }
+    if (v.length()! != 3) { return 2; }
+    if (v.at(1)!.get::<int32>()! != 2) { return 3; }
 
-    let ages: map<str, i32> = map::<str, i32>{ "apple": 1, "pear": 2 };
-    let m = reflect::Value::of::<map<str, i32>>(ages);
+    let ages: map<string, int32> = map::<string, int32>{ "apple": 1, "pear": 2 };
+    let m = reflect::Value::of::<map<string, int32>>(ages);
     if (m.kind() != reflect::Kind::Map) { return 4; }
-    if (m.len()! != 2) { return 5; }
+    if (m.length()! != 2) { return 5; }
     let pairs = m.entries()!;
-    if (pairs.len() != 2) { return 5; }
+    if (pairs.length() != 2) { return 5; }
     let apple_ok = false;
     let pear_ok = false;
     let pi = 0;
-    while (pi < pairs.len()) {
-        let k = pairs[pi].0.get::<str>()!;
-        let val = pairs[pi].1.get::<i32>()!;
+    while (pi < pairs.length()) {
+        let k = pairs[pi].0.get::<string>()!;
+        let val = pairs[pi].1.get::<int32>()!;
         if (k == "apple" && val == 1) { apple_ok = true; }
         if (k == "pear" && val == 2) { pear_ok = true; }
         pi = pi + 1;
@@ -401,20 +402,20 @@ offer function main() -> i32 {
     if (!apple_ok) { return 6; }
     if (!pear_ok) { return 7; }
 
-    let built = reflect::Value::of_map(reflect::type_of::<map<str, i32>>(), [
-        (reflect::Value::of::<str>("pear"), reflect::Value::of::<i32>(2)),
-        (reflect::Value::of::<str>("fig"), reflect::Value::of::<i32>(3)),
-        (reflect::Value::of::<str>("pear"), reflect::Value::of::<i32>(9)),
+    let built = reflect::Value::of_map(reflect::type_of::<map<string, int32>>(), [
+        (reflect::Value::of::<string>("pear"), reflect::Value::of::<int32>(2)),
+        (reflect::Value::of::<string>("fig"), reflect::Value::of::<int32>(3)),
+        (reflect::Value::of::<string>("pear"), reflect::Value::of::<int32>(9)),
     ])!;
-    if (built.len()! != 2) { return 8; }
+    if (built.length()! != 2) { return 8; }
     let back = built.entries()!;
-    if (back.len() != 2) { return 8; }
+    if (back.length() != 2) { return 8; }
     let pear_nine = false;
     let fig_three = false;
     let bi = 0;
-    while (bi < back.len()) {
-        let k = back[bi].0.get::<str>()!;
-        let val = back[bi].1.get::<i32>()!;
+    while (bi < back.length()) {
+        let k = back[bi].0.get::<string>()!;
+        let val = back[bi].1.get::<int32>()!;
         if (k == "pear" && val == 9) { pear_nine = true; }
         if (k == "fig" && val == 3) { fig_three = true; }
         bi = bi + 1;
@@ -435,11 +436,11 @@ const REEXPORT_DEP_SRC: &str = "export { reflect } from \"builtin\";\n";
 const REEXPORT_ROOT_SRC: &str = r#"
 import { reflect } from "probe_dep";
 
-offer function main() -> i32 {
-    let v = reflect::Value::of::<i32>(5);
-    let t = reflect::type_of::<i32>();
-    if (v.get::<i32>()! != 5) { return 1; }
-    if (t.name() != "i32") { return 2; }
+offer function main() -> int32 {
+    let v = reflect::Value::of::<int32>(5);
+    let t = reflect::type_of::<int32>();
+    if (v.get::<int32>()! != 5) { return 1; }
+    if (t.name() != "int32") { return 2; }
     return 0;
 }
 "#;
@@ -482,7 +483,7 @@ fn graph_of_world(world: rut_driver::Bundle) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -498,7 +499,7 @@ fn reexport_of_the_capability_refuses_at_the_undeclared_importer() {
     ));
     assert!(
         out.diags.iter().all(|d| {
-            d.msg
+            d.message
             == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"
         }),
         "the re-export rows answer the gate at the importer's use line: {:?}",
@@ -549,7 +550,7 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
     ));
     assert!(
         out.diags.iter().any(|d| {
-            d.msg
+            d.message
             == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"
         }),
         "the dep's own compile refuses first: {:?}",
@@ -565,11 +566,11 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
 #[test]
 fn the_chained_reexport_refuses_once_at_the_use_line() {
     let root_src =
-        "import { reflect } from \"probe_dep\";\n\noffer function main() -> i32 { return 0; }\n";
+        "import { reflect } from \"probe_dep\";\n\noffer function main() -> int32 { return 0; }\n";
     let out = graph_of_world(reexport_world(root_src, REEXPORT_DEP_SRC, true, false));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
     assert_eq!(
-        out.diags[0].msg,
+        out.diags[0].message,
         "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"
     );
 
@@ -577,9 +578,9 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
     // serves the doors end to end
     let allowed = reexport_world(
         "import { reflect } from \"probe_dep\";\n\n\
-         offer function main() -> i32 {\n\
-         \x20   let v = reflect::Value::of::<i32>(5);\n\
-         \x20   if (v.get::<i32>()! != 5) { return 1; }\n\
+         offer function main() -> int32 {\n\
+         \x20   let v = reflect::Value::of::<int32>(5);\n\
+         \x20   if (v.get::<int32>()! != 5) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
         REEXPORT_DEP_SRC,
@@ -652,7 +653,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             .pkg(
                 rut_driver::Pkg::builder(
                     "thatlib",
-                    "export * as gated from \"./gated\";\nexport function ping() -> i32 { return 1; }\n",
+                    "export * as gated from \"./gated\";\nexport function ping() -> int32 { return 1; }\n",
                 )
                 .children(children)
                 .manifest(dep_manifest)
@@ -661,12 +662,12 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             .build()
     };
     let out = graph_of_world(leak_world(
-        "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of::<i32>();\n    return 0;\n}\n",
+        "import * as thatlib from \"thatlib\";\noffer function main() -> int32 {\n    let t = thatlib::gated::reflect::type_of::<int32>();\n    return 0;\n}\n",
         false,
     ));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
     assert_eq!(
-        out.diags[0].msg,
+        out.diags[0].message,
         "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc",
         "the tombstoned child answers the qualified walk with the gate message: {:?}",
         out.diags
@@ -677,7 +678,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     // compiles clean
     let c = rut_driver::Session::builder()
         .bundle(leak_world(
-            "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of::<i32>();\n    return 0;\n}\n",
+            "import * as thatlib from \"thatlib\";\noffer function main() -> int32 {\n    let t = thatlib::gated::reflect::type_of::<int32>();\n    return 0;\n}\n",
             true,
         ))
         .build()
@@ -735,7 +736,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
             rut_driver::Pkg::builder(
                 "consumer",
                 "import { reflect } from \"probe_dep\";\n\n\
-                 offer function go() -> i32 {\n\
+                 offer function go() -> int32 {\n\
                  \x20   return 0;\n\
                  }\n",
             )
@@ -749,7 +750,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .compile();
     let diags = match g {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()).diags,
-        Err(e) => vec![common::test_diag(e.msg)],
+        Err(e) => vec![common::test_diag(e.message)],
     };
     assert_eq!(
         diags.len(),
@@ -758,7 +759,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     );
     assert!(
         !diags.is_empty()
-            && diags.iter().all(|d| d.msg
+            && diags.iter().all(|d| d.message
                 == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the compiled dep's re-export refuses with the gate message alone: {diags:?}"
     );
@@ -775,11 +776,11 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
             rut_driver::Pkg::builder(
                 "consumer",
                 "import { reflect } from \"probe_dep\";\n\n\
-                 offer function go() -> i32 {\n\
-                 \x20   let v = reflect::Value::of::<i32>(5);\n\
-                 \x20   let t = reflect::type_of::<i32>();\n\
-                 \x20   if (v.get::<i32>()! != 5) { return 1; }\n\
-                 \x20   if (t.name() != \"i32\") { return 2; }\n\
+                 offer function go() -> int32 {\n\
+                 \x20   let v = reflect::Value::of::<int32>(5);\n\
+                 \x20   let t = reflect::type_of::<int32>();\n\
+                 \x20   if (v.get::<int32>()! != 5) { return 1; }\n\
+                 \x20   if (t.name() != \"int32\") { return 2; }\n\
                  \x20   return 0;\n\
                  }\n",
             )
@@ -834,11 +835,11 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
 #[test]
 fn a_users_own_reflect_named_fn_is_ordinary() {
     let src = r#"
-function reflect_helper(v: i32) -> i32 {
+function reflect_helper(v: int32) -> int32 {
     return v * 2;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     return reflect_helper(21);
 }
 "#;

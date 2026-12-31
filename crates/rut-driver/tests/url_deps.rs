@@ -80,7 +80,7 @@ fn leaf_world(tag: &str, name: &str, body: &str) -> rut_testkit::Scratch {
     root
 }
 
-const UTIL_BODY: &str = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const UTIL_BODY: &str = "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n";
 
 /// The store's ONE entry dir under `<home>/deps` — DISCOVERED from
 /// the store itself (every fixture store here holds exactly one),
@@ -99,11 +99,11 @@ fn the_entry(home: &Home) -> std::path::PathBuf {
 /// A deep util tree: the root declares `pub mod layout;`, layout
 /// declares `pub mod grid;` — two levels of declared children — and
 /// the consumer walks `use util::layout::grid::{deep}` to the leaf.
-const DEEP_ROOT: &str = "export * as layout from \"./layout\";\nexport function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const DEEP_ROOT: &str = "export * as layout from \"./layout\";\nexport function twice(v: int64) -> int64 {\n    return v * 2;\n}\n";
 const DEEP_LAYOUT: &str =
-    "export * as grid from \"./grid\";\nexport function span() -> i64 { return 5; }\n";
-const DEEP_GRID: &str = "export function deep() -> i64 { return 6; }\n";
-const DEEP_APP: &str = "import { layout } from \"util\";\nimport { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21) + layout::grid::deep();\n}\n";
+    "export * as grid from \"./grid\";\nexport function span() -> int64 { return 5; }\n";
+const DEEP_GRID: &str = "export function deep() -> int64 { return 6; }\n";
+const DEEP_APP: &str = "import { layout } from \"util\";\nimport { twice } from \"util\";\noffer function go() -> int64 {\n    return twice(21) + layout::grid::deep();\n}\n";
 
 /// Rewrite one source-zip entry (the manifest, say) and re-seal — the
 /// doctored-closure fixtures.
@@ -136,7 +136,7 @@ fn linked_program(loaded: &rut_driver::Bundle) -> common::TestProgram {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -165,7 +165,7 @@ fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) ->
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -207,7 +207,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -237,7 +237,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     write(
         &twin,
         "src/index.rut",
-        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
     let dir_loaded = load(&twin, &empty()).expect("dir load");
     assert_eq!(
@@ -280,7 +280,7 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -340,7 +340,7 @@ fn a_source_zip_stays_closed_no_fetch_at_load() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), doctored);
@@ -373,7 +373,7 @@ fn embedder_mount_outranks_the_url_dep() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
 
     let mut program = rut_driver::Bundle::builder()
@@ -428,7 +428,7 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     // the store entry: primed where install publishes — through the
@@ -512,7 +512,7 @@ fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     let home = Home::new("ziptmp"); // a COLD depot — no entry for util
@@ -549,15 +549,19 @@ fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
     let d = compiled
         .diags()
         .iter()
-        .find(|d| d.msg.contains("util") && d.msg.contains("cannot resolve"))
+        .find(|d| d.message.contains("util") && d.message.contains("cannot resolve"))
         .unwrap_or_else(|| {
             panic!(
                 "the use head miss is diagnosed: {:?}",
-                compiled.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+                compiled
+                    .diags()
+                    .iter()
+                    .map(|d| &d.message)
+                    .collect::<Vec<_>>()
             )
         });
     assert_eq!(d.file, "app");
-    assert!(d.msg.contains("deps"), "{}", d.msg);
+    assert!(d.message.contains("deps"), "{}", d.message);
     assert!(
         !app.join(".rut").exists(),
         "the refusal never writes the project"
@@ -589,7 +593,7 @@ fn a_gutted_depot_tree_refuses_loudly() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     // the store entry: the manifest rides, `src/` does not — primed
@@ -740,7 +744,7 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     assert!(common::GraphOutput::from_compiled(compiled.clone())
         .program
         .is_none());
-    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].message;
     assert!(err.contains("grid"), "{err}");
     assert!(
         !app.join(".rut").exists(),
@@ -878,7 +882,7 @@ fn sync_wrapper_records_url_dep_miss() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
 
     // the lock pins the url (install's ledger); the depot is empty
@@ -924,7 +928,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     let mut map = BTreeMap::new();
@@ -1003,7 +1007,7 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     // the store: primed through the depot's own `put` — exactly the
@@ -1096,7 +1100,7 @@ fn an_unpinned_url_row_records_no_pin_and_never_reads_the_depot() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
 
     let (_, missing) = load_packed(&app, &Table::new().depot())
@@ -1147,7 +1151,7 @@ fn a_lock_pin_mismatch_names_both_hashes() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -1187,7 +1191,7 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
     write(
         &app,
@@ -1225,7 +1229,7 @@ fn the_computed_pins_validate_through_the_served_lock() {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
 
     let mut map = BTreeMap::new();
@@ -1280,7 +1284,7 @@ fn lock_world(tag: &str) -> (rut_testkit::Scratch, std::path::PathBuf) {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
     (root, app)
 }
@@ -1344,7 +1348,7 @@ fn a_lock_row_package_mismatch_refuses_naming_both_names() {
     write(
         &app,
         "src/index.rut",
-        "offer function go() -> i64 {\n    return 1;\n}\n",
+        "offer function go() -> int64 {\n    return 1;\n}\n",
     );
     std::fs::write(
         app.join("rut.lock"),

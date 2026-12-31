@@ -5,7 +5,7 @@
 // (an `opaque` box — the one cell an embedder may keep), and
 // drives CRUD through the `offer function` surface below. All data — the
 // container, the lists, every row — lives in rut; only primitives,
-// `str`/`bytes`, and the container handle cross.
+// `string`/`bytes`, and the container handle cross.
 //
 // `offer function` marks the host-callable surface; the checker
 // enforces the crossing rule on those signatures at compile time. Plain
@@ -13,15 +13,15 @@
 // carries no such limit — `public struct TodoList` stays fully typed.
 
 struct Todo {
-    id: i32;
-    title: str;
-    done: bool = false; // field initializer — `done` may be omitted
+    id: int32;
+    title: string;
+    done: boolean = false; // field initializer — `done` may be omitted
 }
 
 // The type body declares fields first, then methods.
 export struct TodoList {
     items: [Todo]; // unannotated members = module-private
-    next_id: i32; // (the struct's own business)
+    next_id: int32; // (the struct's own business)
 
     public function new() -> Self {
         return Self { items: [], next_id: 1 };
@@ -29,7 +29,7 @@ export struct TodoList {
 
     // ---- CREATE ----
 
-    public function add(self, title: str) -> i32 {
+    public function add(self, title: string) -> int32 {
         let id = self.next_id;
         self.items.push(Todo { id: id, title: title });
         self.next_id += 1;
@@ -38,13 +38,13 @@ export struct TodoList {
 
     // ---- READ ----
 
-    public function len(self) -> i32 {
-        return self.items.len();
+    public function len(self) -> int32 {
+        return self.items.length();
     }
 
     /// First title matching `id`, or the empty string — check `has_title`
     /// first when absence matters (no `?.` sugar).
-    public function title_of(self, id: i32) -> str {
+    public function title_of(self, id: int32) -> string {
         for (let t of self.items) {
             if (t.id == id) {
                 return t.title;
@@ -53,7 +53,7 @@ export struct TodoList {
         return "";
     }
 
-    public function has_title(self, id: i32) -> bool {
+    public function has_title(self, id: int32) -> boolean {
         for (let t of self.items) {
             if (t.id == id) {
                 return true;
@@ -63,7 +63,7 @@ export struct TodoList {
     }
 
     /// The boxed listing the embedder prints.
-    public function render(self) -> str {
+    public function render(self) -> string {
         let v = self.len(); let out = f"TodoList[{v}]";
         for (let t of self.items) {
             let mark =
@@ -78,8 +78,8 @@ export struct TodoList {
 
     // ---- UPDATE ----
 
-    public function set_done(self, id: i32, done: bool) -> bool {
-        for (let i = 0; i < self.items.len(); i += 1) {
+    public function set_done(self, id: int32, done: boolean) -> boolean {
+        for (let i = 0; i < self.items.length(); i += 1) {
             if (self.items[i].id == id) {
                 self.items[i].done = done;
                 return true;
@@ -90,7 +90,7 @@ export struct TodoList {
 
     // ---- DELETE ----
 
-    public function remove(self, id: i32) -> bool {
+    public function remove(self, id: int32) -> boolean {
         let kept: [Todo] = [];
         let removed = false;
         for (let t of self.items) {
@@ -111,7 +111,7 @@ export struct TodoList {
 // The embedder-facing offers cross plain values only (opaque erasure boxes
 // stay package-internal; the host boundary admits only provider-owned
 // opaque handles). The demo drives one self-contained CRUD session.
-offer function demo() -> str {
+offer function demo() -> string {
     let list = TodoList::new();
     let rfc = list.add("write the RFC");
     let vmf = list.add("implement the VM");

@@ -1,23 +1,23 @@
 import { Logger } from "ink";
 // fasta — LCG-driven nucleotide string building (the benchmark-game
-// string churn). The result accumulates into one `str`: `out =
+// string churn). The result accumulates into one `string`: `out =
 // f"{out}{piece}"` lowers to a concat whose destination is the accumulator,
 // so the engine appends into the uniquely-owned cell — amortized O(n),
 // not a copy of the growing prefix per piece.
 // Scale: n = 10000.
 
-function fasta(n: i32) -> str {
+function fasta(n: int32) -> string {
     let out = "";
     let letters = "ACGT";
-    let x: u32 = 42;
+    let x: uint32 = 42;
     let checksum = 0;
     for (let i = 0; i < n; i += 1) {
         x = (x.wrapping_mul(1103515245)).wrapping_add(12345);
-        let idx = ((x >> 16) % 4) as i32;
+        let idx = ((x >> 16) % 4) as int32;
         let v = letters[idx]; out = f"{out}{v}";
         checksum += idx;
     }
-    let v2 = out.len(); return f"{checksum}:{v2}";
+    let v2 = out.length(); return f"{checksum}:{v2}";
 }
 
 offer function main() -> nil {

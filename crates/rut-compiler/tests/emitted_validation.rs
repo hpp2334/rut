@@ -29,7 +29,7 @@ fn a_clean_single_module_guest_validates() {
     let pkg = TestPkg::new(
         "app",
         0,
-        "offer function main() -> i64 {\n    return 40 + 2;\n}\n",
+        "offer function main() -> int64 {\n    return 40 + 2;\n}\n",
     );
     let compiled = common::compile(&[pkg], &key("app"));
     let emitted = emit_ok(&compiled);
@@ -41,18 +41,18 @@ fn a_clean_single_module_guest_validates() {
 fn a_multi_module_async_host_row_guest_validates() {
     let root = "\
 import * as child from \"@/child\";
-export host function ping(x: i64) -> i64;
-export async function job() -> i64 {
+export host function ping(x: int64) -> int64;
+export async function job() -> int64 {
     return child::value();
 }
-offer function main() -> i64 {
+offer function main() -> int64 {
     return ping(child::value());
 }
 ";
     let mut app = TestPkg::new("app", 0, root);
     app = app.with_file(
         "child.rut",
-        "export function value() -> i64 {\n    return 2;\n}\n",
+        "export function value() -> int64 {\n    return 2;\n}\n",
     );
     let compiled = common::compile(&[app], &key("app"));
     let emitted = emit_ok(&compiled);
@@ -64,13 +64,13 @@ offer function main() -> i64 {
 #[test]
 fn a_generic_and_interface_guest_validates() {
     let src = "\
-interface I { function m(self) -> i32; }
+interface I { function m(self) -> int32; }
 struct S implement I {
-    x: i32;
-    public function m(self) -> i32 { return self.x; }
+    x: int32;
+    public function m(self) -> int32 { return self.x; }
 }
 function id<T>(v: T) -> T { return v; }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a: I = S { x: 3 };
     return id(a.m());
 }

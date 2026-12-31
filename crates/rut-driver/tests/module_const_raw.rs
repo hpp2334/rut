@@ -13,14 +13,14 @@ fn compile(src: &str) -> rut_driver::CompiledRun {
 }
 
 fn msgs(c: &rut_driver::CompiledRun) -> Vec<String> {
-    c.diags().iter().map(|d| d.msg.clone()).collect()
+    c.diags().iter().map(|d| d.message.clone()).collect()
 }
 
 #[test]
 fn raw_string_module_consts_compile_and_run() {
-    let src = r##"const A: str = r"x";
-const B: str = r#"y"#;
-offer function main() -> i32 {
+    let src = r##"const A: string = r"x";
+const B: string = r#"y"#;
+offer function main() -> int32 {
     if (A == "x" && B == "y") { return 42; }
     return 0;
 }
@@ -39,10 +39,10 @@ offer function main() -> i32 {
 #[test]
 fn non_literal_module_consts_keep_the_load_time_refusal() {
     for src in [
-        "function f() -> str { return \"x\"; }\n\
-         const C: str = f();\n\
+        "function f() -> string { return \"x\"; }\n\
+         const C: string = f();\n\
          offer function main() -> nil {}\n",
-        "const C: i32 = 1 + 2;\n\
+        "const C: int32 = 1 + 2;\n\
          offer function main() -> nil {}\n",
     ] {
         let compiled = compile(src);

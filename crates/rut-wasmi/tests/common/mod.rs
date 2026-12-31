@@ -246,8 +246,8 @@ pub fn oom_guest() -> Vec<u8> {
 }
 
 pub fn fixture_demands(hash: u64) -> Vec<EngineDemand> {
-    use rut_abi::shape::{TY_BYTES, TY_I32, TY_OPAQUE, TY_STR, TY_U32};
-    let i32s = Shape::elem(TY_I32);
+    use rut_abi::shape::{TY_BYTES, TY_INT32, TY_OPAQUE, TY_STRING, TY_UINT32};
+    let i32s = Shape::elem(TY_INT32);
     let mut out = Vec::new();
     for (module, leaf, tp, params, ret, is_async) in [
         ("index.rut", "ping", 0u32, vec![i32s], i32s, false),
@@ -255,8 +255,8 @@ pub fn fixture_demands(hash: u64) -> Vec<EngineDemand> {
             "index.rut",
             "echo_str",
             0,
-            vec![Shape::elem(TY_STR)],
-            Shape::elem(TY_STR),
+            vec![Shape::elem(TY_STRING)],
+            Shape::elem(TY_STRING),
             false,
         ),
         (
@@ -290,7 +290,7 @@ pub fn fixture_demands(hash: u64) -> Vec<EngineDemand> {
             "net/index.rut",
             "pick",
             1,
-            vec![Shape::elem(TY_U32), i32s],
+            vec![Shape::elem(TY_UINT32), i32s],
             i32s,
             false,
         ),
@@ -565,8 +565,8 @@ pub fn log_guest(field: &str) -> Vec<u8> {
 }
 
 pub fn console_demands(hash: u64) -> Vec<EngineDemand> {
-    use rut_abi::shape::{TY_I32, TY_NIL, TY_STR};
-    let str_shape = Shape::elem(TY_STR);
+    use rut_abi::shape::{TY_INT32, TY_NIL, TY_STRING};
+    let str_shape = Shape::elem(TY_STRING);
     let say_rh = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
         package_name: "console_fixture",
         module_path: "index.rut",
@@ -591,7 +591,7 @@ pub fn console_demands(hash: u64) -> Vec<EngineDemand> {
         leaf: "probe_fetch",
         type_params: 0,
         params: &[],
-        ret: Shape::elem(TY_I32),
+        ret: Shape::elem(TY_INT32),
         is_async: false,
     });
     vec![
@@ -628,7 +628,7 @@ pub fn console_demands(hash: u64) -> Vec<EngineDemand> {
             binding_id: rut_abi::provider::host_binding_id(hash, probe_rh),
             type_params: 0,
             params: Vec::new(),
-            ret: Shape::elem(TY_I32),
+            ret: Shape::elem(TY_INT32),
             is_async: false,
         },
     ]

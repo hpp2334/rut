@@ -7,7 +7,7 @@ use rut_ast::Interner;
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
-    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].message))
 }
 
 fn assert_clean_and_idempotent(src: &str, out: &str) {
@@ -22,7 +22,7 @@ fn assert_clean_and_idempotent(src: &str, out: &str) {
 }
 
 const COMMENTBUG: &str = "\
-function f(x: i32) -> i32 {
+function f(x: int32) -> int32 {
     when (x) {
         0 -> { // [zero open]
             // [zero body]
@@ -67,7 +67,7 @@ fn commentbug_arm_comments_stay_in_the_zero_arm() {
 
 const COMMENTS2: &str = "\
 // [c1] top
-function f(a: i32) -> i32 {
+function f(a: int32) -> int32 {
     // [c2] before let
     let x = a /* [c3] inline after a */ + 1; // [c4] trailing let
     if (x > 0) { // [c5] after open brace
@@ -157,7 +157,7 @@ fn comments2_all_sixteen_markers_stay_in_their_source_containers() {
 
 #[test]
 fn comment_after_arm_comma_stays_at_arm_list_level() {
-    let src = "function f(x: i32) -> i32 {\n    when (x) {\n        0 -> { 0 },\n        // before one\n        1 -> { 1 }, // after one\n        2 -> { 2 },\n    }\n}\n";
+    let src = "function f(x: int32) -> int32 {\n    when (x) {\n        0 -> { 0 },\n        // before one\n        1 -> { 1 }, // after one\n        2 -> { 2 },\n    }\n}\n";
     let out = fmt(src);
     let before_one = out.find("// before one").unwrap();
     let one = out.find("1 ->").unwrap();

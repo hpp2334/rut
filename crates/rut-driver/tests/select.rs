@@ -70,12 +70,12 @@ fn select2_answers_the_first_ready() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep, select2, Either2 } from "builtin";
 
-async function slow(log: opaque) -> str {
+async function slow(log: opaque) -> string {
     await sleep(500);
     return "slow";
 }
 
-async function quick(log: opaque) -> str {
+async function quick(log: opaque) -> string {
     await sleep(5);
     return "quick";
 }
@@ -111,7 +111,7 @@ fn select2_types_the_two_sides_distinctly() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep, select2, Either2 } from "builtin";
 
-async function fetch(log: opaque) -> str {
+async function fetch(log: opaque) -> string {
     await sleep(500);
     return "payload";
 }
@@ -144,7 +144,7 @@ fn select2_cancels_the_loser_before_its_continuation() {
 import { launch_future, sleep, select2, Either2 } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function loser(log: opaque, n: i32) -> nil {
+async function loser(log: opaque, n: int32) -> nil {
     await sleep(60_000);
     logger_log(log, 2, f"loser finished {n}");   // must never run
 }
@@ -194,12 +194,12 @@ fn select2_over_select2_composes_the_composite() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep, select2, Either2 } from "builtin";
 
-async function slow(log: opaque) -> str {
+async function slow(log: opaque) -> string {
     await sleep(50);
     return "a";
 }
 
-async function quick(log: opaque) -> u32 {
+async function quick(log: opaque) -> uint32 {
     await sleep(10);
     return 7;
 }
@@ -250,7 +250,7 @@ fn select2_races_a_dep_unit_future() {
     const DEP: &str = r#"
 import { sleep } from "builtin";
 
-export async function dep_fetch() -> str {
+export async function dep_fetch() -> string {
     await sleep(5);
     return "payload";
 }
@@ -295,13 +295,13 @@ fn select_all_answers_the_winner_index_and_value() {
 import { Future, launch_future, sleep, select_all } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function worker(log: opaque, ms: u32, tag: str) -> str {
+async function worker(log: opaque, ms: uint32, tag: string) -> string {
     await sleep(ms);
     return tag;
 }
 
 async function raced(log: opaque) -> nil {
-    let workers: [Future<str>] = [worker(log, 300, "a"), worker(log, 10, "b"), worker(log, 200, "c")];
+    let workers: [Future<string>] = [worker(log, 300, "a"), worker(log, 10, "b"), worker(log, 200, "c")];
     let (i, v) = await select_all(workers);
     logger_log(log, 2, f"winner {i}:{v}");
 }
@@ -332,12 +332,12 @@ fn completer_resolves_a_parked_awaiter() {
 import { Future, launch_future, sleep, completer, Completer } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function waiter(log: opaque, f: Future<str>) -> nil {
+async function waiter(log: opaque, f: Future<string>) -> nil {
     let v = await f;
     logger_log(log, 2, f"got {v}");
 }
 
-async function settle_later(log: opaque, done: Completer<str>) -> nil {
+async function settle_later(log: opaque, done: Completer<string>) -> nil {
     await sleep(10);
     let first = done.resolve("settled");
     let second = done.resolve("again");
@@ -346,7 +346,7 @@ async function settle_later(log: opaque, done: Completer<str>) -> nil {
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer::<str>();
+    let (f, done) = completer::<string>();
     launch_future(waiter(log, f));
     launch_future(settle_later(log, done));
 }
@@ -367,7 +367,7 @@ fn completer_answers_before_the_await() {
 import { Future, launch_future, completer, Completer } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil {
+async function waiter(log: opaque, f: Future<uint32>, done: Completer<uint32>) -> nil {
     done.resolve(41);
     let v = await f;
     logger_log(log, 2, f"answer {v}");
@@ -375,7 +375,7 @@ async function waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil 
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer::<u32>();
+    let (f, done) = completer::<uint32>();
     launch_future(waiter(log, f, done));
 }
 "#;
@@ -394,13 +394,13 @@ import { Future, launch_future, sleep, select2, completer, Completer, Either2 } 
 import { create_logger, logger_log } from "ink";
 
 // the callback side: settle the future when the "response" arrives
-function fake_fetch(tag: str) -> Future<str> {
-    let (f, done) = completer::<str>();
+function fake_fetch(tag: string) -> Future<string> {
+    let (f, done) = completer::<string>();
     launch_future(settle_later(done, tag));
     return f;
 }
 
-async function settle_later(done: Completer<str>, tag: str) -> nil {
+async function settle_later(done: Completer<string>, tag: string) -> nil {
     await sleep(10);
     done.resolve(tag);
 }

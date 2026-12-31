@@ -10,7 +10,7 @@ use rut_ast::{AstPrinter, ItemRef};
 
 #[test]
 fn struct_body_methods_attach() {
-    let src = "struct C { n: i32; function bump(self) -> i32 { self.n += 1; return self.n; } }";
+    let src = "struct C { n: int32; function bump(self) -> int32 { self.n += 1; return self.n; } }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -23,7 +23,7 @@ fn struct_body_methods_attach() {
 
 #[test]
 fn struct_body_methods_attach_and_pub_is_legal_on_them() {
-    let src = "struct S { public x: i32; public function get(self) -> i32 { return self.x; } }";
+    let src = "struct S { public x: int32; public function get(self) -> int32 { return self.x; } }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -36,15 +36,17 @@ fn struct_body_methods_attach_and_pub_is_legal_on_them() {
 
 #[test]
 fn pub_on_a_struct_field_is_legal() {
-    let (_, diags) = parse("struct S { public x: i32; }");
+    let (_, diags) = parse("struct S { public x: int32; }");
     assert!(diags.is_empty(), "{diags:?}");
 }
 
 #[test]
 fn fields_after_methods_diagnose() {
-    let (_, diags) = parse("struct C { function m(self) { } n: i32; }");
+    let (_, diags) = parse("struct C { function m(self) { } n: int32; }");
     assert!(
-        diags.iter().any(|d| d.msg.contains("fields come first")),
+        diags
+            .iter()
+            .any(|d| d.message.contains("fields come first")),
         "{diags:?}"
     );
 }
@@ -60,7 +62,7 @@ fn bracket_marker_syntax_is_not_grammar() {
         assert!(
             diags
                 .iter()
-                .all(|d| !d.msg.contains("bracket marker comes first")),
+                .all(|d| !d.message.contains("bracket marker comes first")),
             "the retired marker diagnostic must not appear: {diags:?}"
         );
     }
@@ -85,7 +87,7 @@ fn one_field_body_takes_fields_then_methods_and_impl_does_not() {
     // a one-field braced body is an ordinary struct body: fields
     // first, then methods (the "methods only" mode is gone)
     let (doc, diags) =
-        parse("struct M { inner: i64; function get(self) -> i64 { return self.inner; } }");
+        parse("struct M { inner: int64; function get(self) -> int64 { return self.inner; } }");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(h) = ast.root().items(ast)[0] else {
@@ -94,17 +96,17 @@ fn one_field_body_takes_fields_then_methods_and_impl_does_not() {
     assert_eq!(h.get(ast).fields.len(), 1);
     assert_eq!(h.get(ast).methods.len(), 1);
 
-    let (_, diags) = parse("impl M { fn get(self) -> i64 { return 0; } }");
+    let (_, diags) = parse("impl M { fn get(self) -> int64 { return 0; } }");
     assert!(!diags.is_empty(), "`impl` is not an item any more");
 }
 
 #[test]
 fn the_positional_spelling_refuses() {
-    let (_, diags) = parse("struct M(i64) { n: i32; }");
+    let (_, diags) = parse("struct M(int64) { n: int32; }");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("declares its fields in a braced body")),
+            .any(|d| d.message.contains("declares its fields in a braced body")),
         "{diags:?}"
     );
 }
@@ -119,13 +121,13 @@ fn an_enum_body_is_variants_only() {
 #[test]
 fn enum_payloads_are_one_focused_row_and_balanced() {
     for (src, opener) in [
-        ("enum E { A, Move { x: i32, y: i32 }, Quit }\n", '{'),
-        ("enum E { A, Move(i32, i32), Quit }\n", '('),
+        ("enum E { A, Move { x: int32, y: int32 }, Quit }\n", '{'),
+        ("enum E { A, Move(int32, int32), Quit }\n", '('),
     ] {
         let (doc, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src:?}: one payload row: {diags:?}");
         assert_eq!(
-            diags[0].msg, "enums declare variants only — no data payloads",
+            diags[0].message, "enums declare variants only — no data payloads",
             "the focused payload sentence"
         );
         let move_at = src.find("Move").unwrap() as u32;
@@ -155,10 +157,10 @@ fn enum_payloads_are_one_focused_row_and_balanced() {
 
 #[test]
 fn empty_enum_is_one_row_and_closes() {
-    let src = "enum E { }\nfunction after() -> i32 { return 1; }\n";
+    let src = "enum E { }\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one empty-enum row: {diags:?}");
-    assert_eq!(diags[0].msg, "an enum needs at least one member");
+    assert_eq!(diags[0].message, "an enum needs at least one member");
     let close = src.find('}').unwrap() as u32;
     assert_eq!(diags[0].span.lo, close);
     let ast = doc.ast();

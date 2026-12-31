@@ -103,7 +103,7 @@ SDK's `AsyncPoll::Poll(continuation)` (see [providers](providers.md#async-contin
 3. The provider's continuation polls through
    `rut_provider::fetch::poll_fetch(id)`: `Pending` keeps the stored
    continuation; `Response { status, body, .. }` returns `Ready` with the
-   response; `Failed(msg)` / `Cancelled` / `Invalid` map to a response
+   response; `Failed(message)` / `Cancelled` / `Invalid` map to a response
    with status 0 and the error text (`"fetch cancelled"` /
    `"invalid fetch id"` for the fixed cases). A terminal poll consumes
    and releases the fetch id once.
@@ -158,7 +158,7 @@ class RutEngine {
     packages); `null` when the root package itself has more than one
     module or the compile refused.
   - `Diag { file: string, start: number, end: number, kind: string,
-    msg: string }` — package-keyed diagnostics delegated from driver
+    message: string }` — package-keyed diagnostics delegated from driver
     `CompiledRun::diags()`: `file` is the module/package label (`""` for a
     browser/graph-level refusal), `start`/`end` are byte offsets in that
     canonical source, `kind` is `"error"` (or `"emit"` for an emission

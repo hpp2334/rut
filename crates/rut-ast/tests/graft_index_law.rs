@@ -267,8 +267,8 @@ fn observe_close_ahead_decision(src: &str) -> bool {
     let items = ast.root().items(ast);
     let refused = diags
         .iter()
-        .any(|d| d.msg.contains("cannot appear inside a body"));
-    let unclosed = diags.iter().any(|d| d.msg.contains("unclosed `{`"));
+        .any(|d| d.message.contains("cannot appear inside a body"));
+    let unclosed = diags.iter().any(|d| d.message.contains("unclosed `{`"));
     if refused && !unclosed {
         assert_eq!(
             items.len(),
@@ -304,7 +304,7 @@ fn closes_at_own_level_ahead_matches_the_reference_scan() {
             "function inner() -> nil { /* } */ return; }",
             "function inner",
         ),
-        ("struct Inner { x: i32; }", "struct Inner"),
+        ("struct Inner { x: int32; }", "struct Inner"),
     ];
     let tails = [("\n}\n", "balanced"), ("\n", "unclosed")];
     for (snippet, needle) in snippets {
@@ -424,7 +424,7 @@ fn parse_corpus_stays_clean() {
                 "{}:{}: {}",
                 path.display(),
                 first.span.lo,
-                first.msg
+                first.message
             ));
         }
     }

@@ -93,7 +93,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
         "src/index.rut",
         "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\noffer function main() {}\n",
     );
-    write(&dir, "src/imp.rut", "struct Task { public id: i64; }\n");
+    write(&dir, "src/imp.rut", "struct Task { public id: int64; }\n");
     names(&run("single-vis", &dir), "imp.rut", "imp/index.rut");
 
     // the checker's not-declared hint (a qualified value path): the
@@ -105,17 +105,17 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     write(
         &dir,
         "src/index.rut",
-        "\nimport * as imp from \"@/imp\";\nimport * as other from \"@/other\";\noffer function main() -> i64 { return other::yes(); }\n",
+        "\nimport * as imp from \"@/imp\";\nimport * as other from \"@/other\";\noffer function main() -> int64 { return other::yes(); }\n",
     );
     write(
         &dir,
         "src/imp.rut",
-        "export function yes() -> i64 { return 1; }\n",
+        "export function yes() -> int64 { return 1; }\n",
     );
     write(
         &dir,
         "src/other.rut",
-        "export function other_fn() -> i64 { return 2; }\n",
+        "export function other_fn() -> int64 { return 2; }\n",
     );
     names(
         &run("single-check", &dir),
@@ -131,7 +131,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     write(
         &dir,
         "src/imp.rut",
-        "\nexport function f() -> i64 { return 1; }\n",
+        "\nexport function f() -> int64 { return 1; }\n",
     );
     names(&pack("single-mount", &dir), "src/imp.rut", "imp/index.rut");
 }
@@ -151,7 +151,7 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     );
     write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
     write(&dir, "src/m/a/index.rut", "export * as b from \"./b\";\n");
-    write(&dir, "src/m/a/b.rut", "struct Task { public id: i64; }\n");
+    write(&dir, "src/m/a/b.rut", "struct Task { public id: int64; }\n");
     names(&run("nested-vis", &dir), "m/a/b.rut", "m/a/b/index.rut");
 
     let root = scratch("nested-check");
@@ -160,14 +160,14 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     write(
         &dir,
         "src/index.rut",
-        "\nimport * as m from \"@/m\";\noffer function main() -> i64 { return m::a::yes(); }\n",
+        "\nimport * as m from \"@/m\";\noffer function main() -> int64 { return m::a::yes(); }\n",
     );
     write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
     write(&dir, "src/m/a/index.rut", "export * as b from \"./b\";\n");
     write(
         &dir,
         "src/m/a/b.rut",
-        "export function yes() -> i64 { return 1; }\n",
+        "export function yes() -> int64 { return 1; }\n",
     );
     names(
         &run("nested-check", &dir),
@@ -187,12 +187,12 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     write(
         &dir,
         "src/m/a/index.rut",
-        "export function f() -> i64 { return 1; }\n",
+        "export function f() -> int64 { return 1; }\n",
     );
     write(
         &dir,
         "src/m/a/b.rut",
-        "\nexport function g() -> i64 { return 1; }\n",
+        "\nexport function g() -> int64 { return 1; }\n",
     );
     names(
         &pack("nested-mount", &dir),
@@ -217,7 +217,7 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     );
     write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
     write(&dir, "src/m/a.rut", "export * as b from \"./b\";\n");
-    write(&dir, "src/m/b.rut", "struct Task { public id: i64; }\n");
+    write(&dir, "src/m/b.rut", "struct Task { public id: int64; }\n");
     names(&run("child-vis", &dir), "m/b.rut", "m/a/b.rut");
 
     let root = scratch("child-check");
@@ -226,14 +226,14 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     write(
         &dir,
         "src/index.rut",
-        "\nimport * as m from \"@/m\";\noffer function main() -> i64 { return m::a::yes(); }\n",
+        "\nimport * as m from \"@/m\";\noffer function main() -> int64 { return m::a::yes(); }\n",
     );
     write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
     write(&dir, "src/m/a.rut", "export * as b from \"./b\";\n");
     write(
         &dir,
         "src/m/b.rut",
-        "export function yes() -> i64 { return 1; }\n",
+        "export function yes() -> int64 { return 1; }\n",
     );
     names(
         &run("child-check", &dir),
@@ -253,12 +253,12 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     write(
         &dir,
         "src/m/a.rut",
-        "export function f() -> i64 { return 1; }\n",
+        "export function f() -> int64 { return 1; }\n",
     );
     write(
         &dir,
         "src/m/b.rut",
-        "\nexport function g() -> i64 { return 1; }\n",
+        "\nexport function g() -> int64 { return 1; }\n",
     );
     names(&pack("child-mount", &dir), "src/m/b.rut", "m/a/b/index.rut");
 }
@@ -279,7 +279,7 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
     write(
         &dep,
         "src/math.rut",
-        "export function deg() -> i64 { return 1; }\n",
+        "export function deg() -> int64 { return 1; }\n",
     );
     write(
         &dir,
@@ -292,7 +292,7 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
     write(
         &dir,
         "src/index.rut",
-        "import { math } from \"widget\";\noffer function main() -> i64 { return math::nope(); }\n",
+        "import { math } from \"widget\";\noffer function main() -> int64 { return math::nope(); }\n",
     );
     names(
         &run("dep-lane", &dir),

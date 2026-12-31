@@ -17,7 +17,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -50,7 +50,7 @@ fn run_main(src: &str) -> i32 {
 #[test]
 fn append_after_a_slice_leaves_the_slice_alone() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a = "ab";
     let s = f"{a}{a}";
     let w = s.slice(0, 2);
@@ -60,8 +60,8 @@ offer function main() -> i32 {
     if (w != "ab") { return -1; }
     if (w2 != "ba") { return -2; }
     if (s != "ababcd") { return -3; }
-    if (w.len() != 2) { return -4; }
-    if (w2.len() != 2) { return -5; }
+    if (w.length() != 2) { return -4; }
+    if (w2.length() != 2) { return -5; }
     return 1;
 }
 "#;
@@ -71,25 +71,25 @@ offer function main() -> i32 {
 #[test]
 fn a_slice_outlives_its_parent() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a = "xy";
     let s = f"{a}{a}";
     let w = s.slice(2, 4);
     s = "other";
     if (w != "xy") { return -1; }
-    return w.len();
+    return w.length();
 }
 "#;
     assert_eq!(run_main(src), 2);
 }
 
 fn doubling_program(extra: &str) -> String {
-    let mut src = String::from("offer function main() -> i32 {\n    let s = \"x\";\n");
+    let mut src = String::from("offer function main() -> int32 {\n    let s = \"x\";\n");
     for _ in 0..20 {
         src.push_str("    s = f\"{s}{s}\";\n");
     }
     src.push_str(extra);
-    src.push_str("    return s.len();\n}\n");
+    src.push_str("    return s.length();\n}\n");
     src
 }
 
@@ -100,11 +100,11 @@ fn slices_stay_independent_after_a_write() {
 
     let slicing = doubling_program(
         r#"
-    let parts: [str] = [];
+    let parts: [string] = [];
     for (let i = 0; i < 1000; i += 1) {
         parts.push(s.slice(i * 1000, i * 1000 + 500));
     }
-    if (parts.len() != 1000) { return -1; }
+    if (parts.length() != 1000) { return -1; }
     if (parts[0] != s.slice(0, 500)) { return -2; }
     if (parts[999] != s.slice(999000, 999500)) { return -3; }
 "#,
@@ -113,13 +113,13 @@ fn slices_stay_independent_after_a_write() {
 
     let writing = doubling_program(
         r#"
-    let parts: [str] = [];
+    let parts: [string] = [];
     for (let i = 0; i < 1000; i += 1) {
         parts.push(s.slice(i * 1000, i * 1000 + 500));
     }
-    if (parts.len() != 1000) { return -1; }
+    if (parts.length() != 1000) { return -1; }
     s = f"{s}!";
-    if (s.len() != 1048577) { return -2; }
+    if (s.length() != 1048577) { return -2; }
     if (parts[0] != s.slice(0, 500)) { return -3; }
     if (parts[999] != s.slice(999000, 999500)) { return -4; }
 "#,

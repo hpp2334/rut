@@ -220,7 +220,7 @@ fn leaf_zip(name: &str, body: &str) -> Vec<u8> {
         .to_vec()
 }
 
-const UTIL_BODY: &str = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const UTIL_BODY: &str = "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n";
 
 fn app_world(tag: &str, registry: &str, dep_request: &str) -> (rut_testkit::Scratch, PathBuf) {
     let root = scratch(tag);
@@ -326,7 +326,7 @@ fn duplicate_registry_aliases_pin_one_url_row() {
     write(
         &sub,
         "src/index.rut",
-        "export function sub_tag() -> i64 {\n    return 7;\n}\n",
+        "export function sub_tag() -> int64 {\n    return 7;\n}\n",
     );
     let app = root.join("app");
     write(
@@ -473,7 +473,7 @@ fn rerun_after_a_newer_patch_resolves_and_changes_the_pin() {
     let old_zip = leaf_zip("util", UTIL_BODY);
     let new_zip = leaf_zip(
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v + v;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v + v;\n}\n",
     );
     let old_sha = rut_driver::EntryMeta::sha256_of(&old_zip);
     let new_sha = rut_driver::EntryMeta::sha256_of(&new_zip);
@@ -552,7 +552,7 @@ fn locked_succeeds_with_pinned_satisfying_version_and_never_requests_metadata() 
                 "1.2.4".to_string(),
                 VersionFixture::new(leaf_zip(
                     "util",
-                    "export function twice(v: i64) -> i64 {\n    return v + v;\n}\n",
+                    "export function twice(v: int64) -> int64 {\n    return v + v;\n}\n",
                 )),
             ),
         ]),
@@ -711,7 +711,7 @@ fn direct_url_dep_keeps_its_row_and_mixed_closure_pins_both_kinds() {
     let util_zip = leaf_zip("util", UTIL_BODY);
     let extra_zip = leaf_zip(
         "extra",
-        "export function quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
+        "export function quad(v: int64) -> int64 {\n    return v * 4;\n}\n",
     );
     registry.state.lock().unwrap().packages.insert(
         "util".into(),

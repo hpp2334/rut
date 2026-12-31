@@ -7,7 +7,7 @@ use common::TestPkg;
 use rut_compiler::{Compilation, Spec};
 
 const BUILTIN_SRC: &str = "export intrinsic struct Future<T> {}\n\
-export intrinsic function sleep(ms: u32) -> Future<nil>;\n";
+export intrinsic function sleep(ms: uint32) -> Future<nil>;\n";
 
 fn spec(name: &str, hash: u64) -> Spec {
     Spec::new(name, hash)
@@ -27,7 +27,7 @@ fn compile(src: &str) -> Compilation {
     assert!(
         out.diags().is_empty(),
         "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out
 }
@@ -35,7 +35,7 @@ fn compile(src: &str) -> Compilation {
 fn live_strings_src(n: usize) -> String {
     let mut src = String::from(
         "import { Future, sleep } from \"builtin\";\n\
-         async function job() -> i32 {\n",
+         async function job() -> int32 {\n",
     );
     for i in 0..n {
         src.push_str(&format!("    let a{i} = \"s{i}\";\n"));
@@ -47,7 +47,7 @@ fn live_strings_src(n: usize) -> String {
     src.push_str(
         "    return 0;\n\
          }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     src
 }
@@ -248,7 +248,7 @@ fn live_string_locals_across_await_emit_at_boundary_and_scale() {
         let out = compile(&live_strings_src(n));
         let emitted = out
             .emit_wasm()
-            .unwrap_or_else(|e| panic!("{n} live str locals should emit: {e}"));
+            .unwrap_or_else(|e| panic!("{n} live string locals should emit: {e}"));
         let (release_idx, rel) = release_func(&emitted.module);
         let (calls, ands) = count_calls_and_ands(&rel.code, release_idx);
         assert!(
@@ -263,8 +263,8 @@ fn live_string_locals_across_await_emit_at_boundary_and_scale() {
 fn dead_pre_await_expression_temps_stay_per_poll_locals() {
     let mut src = String::from(
         "import { Future, sleep } from \"builtin\";\n\
-         function discard(s: str) -> nil { }\n\
-         async function job() -> i32 {\n\
+         function discard(s: string) -> nil { }\n\
+         async function job() -> int32 {\n\
              let live = \"keep\";\n",
     );
     for i in 0..160 {
@@ -275,7 +275,7 @@ fn dead_pre_await_expression_temps_stay_per_poll_locals() {
              let _ = live;\n\
              return 0;\n\
          }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     let out = compile(&src);
     let emitted = out.emit_wasm().expect("dead temps must not enter state");
@@ -291,8 +291,8 @@ fn dead_pre_await_expression_temps_stay_per_poll_locals() {
 #[test]
 fn conditional_ref_across_await_tracks_init_bits() {
     let src = "import { Future, sleep } from \"builtin\";\n\
-         async function cond(c: bool) -> ?str {\n\
-             let p: ?str = if (c) {\n\
+         async function cond(c: boolean) -> ?string {\n\
+             let p: ?string = if (c) {\n\
                  let _ = await sleep(5);\n\
                  \"yes\"\n\
              } else {\n\
@@ -300,7 +300,7 @@ fn conditional_ref_across_await_tracks_init_bits() {
              };\n\
              return p;\n\
          }\n\
-         offer function main() -> i32 { return 0; }\n";
+         offer function main() -> int32 { return 0; }\n";
     let out = compile(src);
     let emitted = out.emit_wasm().expect("conditional ref across await emits");
     let (release_idx, rel) = release_func(&emitted.module);

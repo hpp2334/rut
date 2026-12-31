@@ -244,7 +244,7 @@ pub(super) struct P<'a> {
     passed: u32,
     /// trailing-drain ceiling for the current body: a comment run
     /// at/after this byte belongs to the enclosing element, not the
-    /// last member (the one-line `struct A { x: i32; } // note` case)
+    /// last member (the one-line `struct A { x: int32; } // note` case)
     drain_hi: u32,
     out: String,
     /// current indent level (times `indent_width` spaces on fresh lines)
@@ -1850,7 +1850,7 @@ impl<'a> P<'a> {
                 // `(xs[i])(a)`), a composite literal leaves the atom
                 // frame (`(P { a: 1 })(a)`), and a prefixed, awaited or
                 // operator expression re-binds (`(-a)(1)`,
-                // `(b as u64)(x)`)
+                // `(b as uint64)(x)`)
                 ExprRef::Field(_)
                 | ExprRef::Index(_)
                 | ExprRef::Record(_)
@@ -1889,7 +1889,7 @@ impl<'a> P<'a> {
                 // (`(P { a: 1 }).a = b;`), a prefixed or awaited
                 // expression re-nests (`(-a).x`, `(await f()).x`), and
                 // an operator expression re-nests
-                // (`(h ^ b as u32).wrapping_mul(..)`)
+                // (`(h ^ b as uint32).wrapping_mul(..)`)
                 ExprRef::Record(_)
                 | ExprRef::Tuple(_)
                 | ExprRef::ArrayLit(_)
@@ -1932,11 +1932,11 @@ impl<'a> P<'a> {
                     || (child == L_CMP && parent == L_CMP)
                     // in type position `<` opens generic arguments, so a
                     // cast's bare spelling on the left of `<` feeds the
-                    // type parse (`(a as i64) < b`)
+                    // type parse (`(a as int64) < b`)
                     || (child == L_CAST && side == Side::Lhs && op == BinOp::Lt)
                     // the same type-grammar rule for `__builtin_typeof`:
                     // its TYPE operand would eat `< 1` as generic
-                    // arguments (`(__builtin_typeof i64) < b`)
+                    // arguments (`(__builtin_typeof int64) < b`)
                     || (side == Side::Lhs
                         && op == BinOp::Lt
                         && matches!(h, ExprRef::Typeid(_)))
@@ -2498,7 +2498,7 @@ impl<'a> P<'a> {
     }
 
     /// the closure's block body: inline-flat attempt (the corpus's
-    /// `function (x: i32) -> i32 { return x + 1; }` shape), broken
+    /// `function (x: int32) -> int32 { return x + 1; }` shape), broken
     /// fallback. The tail rides the flat attempt without the `;`.
     fn lambda_block(&mut self, body: ExprRef) {
         let ExprRef::Block(b) = body else {
@@ -2536,7 +2536,7 @@ impl<'a> P<'a> {
 
     /// a literal's source slice — the span×src join. The AST stores
     /// literal VALUES (semantics — the compiler consumes the decoded
-    /// strings, the u64 values, the f64 bits), but every `LitNode`
+    /// strings, the uint64 values, the float64 bits), but every `LitNode`
     /// carries its exact token span, so fmt reprints the SPELLING from
     /// the source: radix, underscores, exponent shapes, escape
     /// spellings, and raw-string hash levels survive byte-exact.

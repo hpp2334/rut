@@ -27,7 +27,7 @@ fn fmt(src: &str) -> String {
     let out = format(src, &Style::default()).unwrap_or_else(|ds| {
         panic!(
             "fmt refused {src:?}: {}",
-            ds.first().map(|d| d.msg.as_str()).unwrap_or("")
+            ds.first().map(|d| d.message.as_str()).unwrap_or("")
         )
     });
     let in_doc = parse_clean(src);
@@ -39,7 +39,7 @@ fn fmt(src: &str) -> String {
         "tree changed under formatting: {src:?} -> {out:?}"
     );
     let again = format(&out, &Style::default())
-        .unwrap_or_else(|ds| panic!("fmt(fmt) refused: {}", ds[0].msg));
+        .unwrap_or_else(|ds| panic!("fmt(fmt) refused: {}", ds[0].message));
     assert_eq!(again, out, "not idempotent: {src:?}");
     out
 }
@@ -90,7 +90,7 @@ fn no_layout_newline_inserted_inside_interpolation() {
     // an interpolation wider than the line keeps its source bytes; the
     // enclosing statement breaks instead
     let comment = "c".repeat(90);
-    let src = format!("function f(a: i32) -> i32 {{ let s = f\"{{a /* {comment} */}}\"; s }}");
+    let src = format!("function f(a: int32) -> int32 {{ let s = f\"{{a /* {comment} */}}\"; s }}");
     let out = fmt(&src);
     assert!(
         out.contains(&format!("f\"{{a /* {comment} */}}\"")),

@@ -3,7 +3,7 @@
 //! A pkg root carrying `host fn` rows dumps like any module (the one
 //! grammar — `host` is a legal modifier everywhere), an ordinary `.rut`
 //! still dumps, and both parse and compile diags land on the input
-//! path's line/column (`--> <path>:line:col`) — never the bare mounted
+//! path's line/column (`--> <path>:line:column`) — never the bare mounted
 //! module label or a file-less arrow.
 
 use std::path::{Path, PathBuf};
@@ -80,7 +80,7 @@ fn an_impl_module_still_dumps_ast_and_wasm_summary() {
     let file = write(
         &dir,
         "good.rut",
-        "offer function main() -> i32 {\n    return 0;\n}\n",
+        "offer function main() -> int32 {\n    return 0;\n}\n",
     );
     let out = dump(&file);
     let rendered = text(&out);
@@ -179,8 +179,9 @@ fn a_deep_malformed_file_exits_one_without_an_ast_or_a_crash() {
 fn a_deep_field_chain_does_not_abort_dump() {
     let dir = scratch("deep-field");
     let chain = ".field".repeat(3000);
-    let src =
-        format!("offer function main() -> i64 {{\n    let x: i64 = 0;\n    return x{chain};\n}}\n");
+    let src = format!(
+        "offer function main() -> int64 {{\n    let x: int64 = 0;\n    return x{chain};\n}}\n"
+    );
     let file = write(&dir, "deep-field.rut", &src);
     let out = dump(&file);
     let rendered = text(&out);
@@ -235,7 +236,7 @@ fn a_package_with_a_path_dep_compiles_through_the_package_world() {
     write(
         &dep,
         "src/index.rut",
-        "export function answer() -> i32 {\n    return 42;\n}\n",
+        "export function answer() -> int32 {\n    return 42;\n}\n",
     );
     let app = root.join("app");
     write(
@@ -246,7 +247,7 @@ fn a_package_with_a_path_dep_compiles_through_the_package_world() {
     write(
         &app,
         "src/index.rut",
-        "import { answer } from \"dep\";\n\nfunction helper() -> i32 {\n    return answer();\n}\n\noffer function main() -> i32 {\n    return helper();\n}\n",
+        "import { answer } from \"dep\";\n\nfunction helper() -> int32 {\n    return answer();\n}\n\noffer function main() -> int32 {\n    return helper();\n}\n",
     );
     let out = dump(&app.join("src/index.rut"));
     let rendered = text(&out);

@@ -7,28 +7,28 @@ import { Logger } from "ink";
 // hashmap". The harness workloads take no stdin, so this is the
 // fasta-style ADAPTATION: the sequence is generated with fasta's LCG
 // (identically on both sides), then 12-mers fill the map (get-or-
-// insert churn over long str keys), 1-/2-mers fill two small maps, and
+// insert churn over long string keys), 1-/2-mers fill two small maps, and
 // 100 generated 12-mer fragments are probed. Checksum = distinct
 // 12-mers + the fragment-count sum + the 1-/2-mer totals + the 12-mer
-// total, all in i32 — it must equal the pinned 2198604 (same FNV-1a
+// total, all in int32 — it must equal the pinned 2198604 (same FNV-1a
 // hash values). Scale: seq = 200000 letters.
 
-function lcg_seq(n: i32) -> str {
+function lcg_seq(n: int32) -> string {
     let letters = "ACGT";
-    let x: u32 = 42;
+    let x: uint32 = 42;
     let seq = "";
     for (let i = 0; i < n; i += 1) {
         x = x.wrapping_mul(1103515245).wrapping_add(12345);
-        let idx = ((x >> 16) % 4) as i32;
+        let idx = ((x >> 16) % 4) as int32;
         let v = letters[idx]; seq = f"{seq}{v}";
     }
     return seq;
 }
 
 // get-or-insert one k-mer count — a miss hashes the key twice (get +
-// put), a hit once for the read plus the put's re-probe; the str
+// put), a hit once for the read plus the put's re-probe; the string
 // hashing/box churn is what this workload measures.
-function count12(m: map<str, i32>, seq: str, n: i32) -> i32 {
+function count12(m: map<string, int32>, seq: string, n: int32) -> int32 {
     for (let i = 0; i < n - 11; i += 1) {
         let kmer = seq.slice(i, i + 12);
         let p = m[kmer];
@@ -50,12 +50,12 @@ function count12(m: map<str, i32>, seq: str, n: i32) -> i32 {
     return frag_sum;
 }
 
-function main_checksum(n: i32) -> i32 {
+function main_checksum(n: int32) -> int32 {
     let seq = lcg_seq(n);
-    let m: map<str, i32> = map::<str, i32>::new();
+    let m: map<string, int32> = map::<string, int32>::new();
     let frag_sum = count12(m, seq, n);
     // 1-mers: four keys, total n
-    let m1: map<str, i32> = map::<str, i32>::new();
+    let m1: map<string, int32> = map::<string, int32>::new();
     for (let i = 0; i < n; i += 1) {
         let kmer = seq.slice(i, i + 1);
         let p = m1[kmer];
@@ -66,7 +66,7 @@ function main_checksum(n: i32) -> i32 {
         }
     }
     // 2-mers: sixteen keys, total n - 1
-    let m2: map<str, i32> = map::<str, i32>::new();
+    let m2: map<string, int32> = map::<string, int32>::new();
     for (let i = 0; i < n - 1; i += 1) {
         let kmer = seq.slice(i, i + 2);
         let p = m2[kmer];
@@ -93,7 +93,7 @@ function main_checksum(n: i32) -> i32 {
             }
         }
     }
-    let c = m.len();
+    let c = m.length();
     c = c.wrapping_add(frag_sum);
     c = c.wrapping_add(sum1.wrapping_mul(2));
     c = c.wrapping_add(sum2.wrapping_mul(3));

@@ -54,7 +54,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -108,8 +108,8 @@ fn compile_diags(src: &str) -> Vec<String> {
 }
 
 const TILE: &str = r#"
-struct Tile { public n: i32;
-    function new(n: i32) -> Self { return Self { n: n }; }
+struct Tile { public n: int32;
+    function new(n: int32) -> Self { return Self { n: n }; }
 }
 "#;
 
@@ -120,7 +120,7 @@ fn upgrade_round_trips_while_alive() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(41);
     let w = Weak::new(t);
     let b = w.upgrade();
@@ -139,7 +139,7 @@ fn death_answers_nil_forever() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(7);
     let w = Weak::new(t);
     t = Tile::new(99);       // the old cell loses its last strong handle: it dies NOW
@@ -161,12 +161,12 @@ fn the_cache_shape_probes_live_and_dead_entries() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-function alive_n(w: Weak<Tile>) -> i32 {{
+function alive_n(w: Weak<Tile>) -> int32 {{
     let b = w.upgrade();
     if (b == nil) {{ return 0; }}
     return b!.n;
 }}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let a = Tile::new(10);
     let retired = Tile::new(20);
     let fresh = Tile::new(30);
@@ -194,11 +194,11 @@ fn weak_back_pointer_breaks_the_cycle() {
     let src = r#"
 import { Weak } from "builtin";
 struct Node {
-    name: str;
+    name: string;
     other: ?Node = nil;            // the STRONG edge (parent -> child)
     back: ?Weak<?Node> = nil;      // the WEAK edge (child -> parent): the cycle cannot close
 
-    function new(name: str) -> Self { return Self { name: name, other: nil, back: nil }; }
+    function new(name: string) -> Self { return Self { name: name, other: nil, back: nil }; }
 }
 function build() -> (?Node, ?Weak<?Node>) {
     let p: ?Node = Node::new("p");
@@ -209,13 +209,13 @@ function build() -> (?Node, ?Weak<?Node>) {
     c!.back = wp;                   // the WEAK edge — the cycle cannot close
     return (p, wp);                // the parent handle crosses; the child rides p.other
 }
-function probe(w: ?Weak<?Node>) -> i32 {
+function probe(w: ?Weak<?Node>) -> int32 {
     if (w == nil) { return 2; }
     let b = w!.upgrade();
     if (b == nil) { return 42; }
     return 1;
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let (parent, wp) = build();
     parent = nil;                  // sever: the whole shape must free
     return probe(wp);
@@ -235,7 +235,7 @@ fn weak_over_immortal_enum_member_upgrades_forever() {
     let src = r#"
 import { Weak } from "builtin";
 enum E { A, B }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let e = E::A;              // the immortal singleton cell
     let w = Weak::new(e);          // never dies: the list is never nulled
     let b = w.upgrade();
@@ -262,7 +262,7 @@ import {{ Weak }} from "builtin";
 function probe_ot(w: Weak<?Tile>) -> ??Tile {{
     return w.upgrade();        // MakeOpt wraps the box — the sticky-? law
 }}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let ot: ?Tile = Tile::new(5);   // the OPT BOX is the referent
     let w = Weak::new(ot);              // Weak<?Tile>: legal (D2)
     ot = nil;                          // the box loses its only strong handle: it dies
@@ -288,12 +288,12 @@ fn weak_over_user_opaque_box_dies_with_the_entry() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-function probe_o(w: Weak<opaque>) -> i32 {{
+function probe_o(w: Weak<opaque>) -> int32 {{
     let b = w.upgrade();
     if (b == nil) {{ return 42; }}
     return 0;
 }}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(8);
     let o = opaque(t);      // a Rut store entry — the TAGGED-word referent
     let w = Weak::new(o);
@@ -310,12 +310,12 @@ fn weak_over_host_box_dies_with_the_entry() {
     let src = r#"
 import { Weak } from "builtin";
 import { make_box } from "weak_host";
-function probe_o(w: Weak<opaque>) -> i32 {
+function probe_o(w: Weak<opaque>) -> int32 {
     let b = w.upgrade();
     if (b == nil) { return 42; }
     return 0;
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let b = make_box(41);
     let w = Weak::new(b);
     b = make_box(42);      // the first host box is released: the weak goes dead
@@ -352,7 +352,7 @@ import {{ Weak }} from "builtin";
 function watch<T>(v: T) -> Weak<T> {{
     return Weak::new(v);
 }}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(3);
     let w = watch(t);          // Weak<Tile> at this instantiation
     let b = w.upgrade();
@@ -371,7 +371,7 @@ fn weak_boxes_share_one_referent() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w1 = Weak::new(t);
     let w2 = Weak::new(t);      // a SECOND box over the same referent
@@ -392,16 +392,19 @@ fn weak_of_a_primitive_compiles_and_traps_at_the_instantiation() {
     // the no-bound law: `Weak<i32>` type-checks; the engine's
     // `builtin::weak_new` traps on a non-reference referent
     let src = r#"import { Weak } from "builtin";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let w = Weak::new(5);
     return 0;
 }
 "#;
     let t = run_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
-    assert_eq!(t.msg, "Weak::new needs a reference type — `i32` is not one");
-    assert!(t.msg.contains("needs a reference type"));
-    assert!(!t.msg.contains("nil"));
+    assert_eq!(
+        t.message,
+        "Weak::new needs a reference type — `int32` is not one"
+    );
+    assert!(t.message.contains("needs a reference type"));
+    assert!(!t.message.contains("nil"));
 }
 
 #[test]
@@ -409,8 +412,8 @@ fn weak_of_a_fn_value_compiles_and_traps() {
     // fn values are the one non-prim non-cell; the runtime row refuses
     // them with the same law
     let src = r#"import { Weak } from "builtin";
-offer function main() -> i32 {
-    let f: function(i32) -> i32 = function (x: i32) -> i32 { return x + 1; };
+offer function main() -> int32 {
+    let f: function(int32) -> int32 = function (x: int32) -> int32 { return x + 1; };
     let w = Weak::new(f);
     return 0;
 }
@@ -418,11 +421,11 @@ offer function main() -> i32 {
     let t = run_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
     assert_eq!(
-        t.msg,
-        "Weak::new needs a reference type — `function(i32) -> i32` is not one"
+        t.message,
+        "Weak::new needs a reference type — `function(int32) -> int32` is not one"
     );
-    assert!(t.msg.contains("needs a reference type"));
-    assert!(!t.msg.contains("nil"));
+    assert!(t.message.contains("needs a reference type"));
+    assert!(!t.message.contains("nil"));
 }
 
 #[test]
@@ -430,7 +433,7 @@ fn weak_on_nil_traps() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t: ?Tile = nil;
     let w = Weak::new(t);      // no cell to point at: the loud trap
     return 0;
@@ -439,8 +442,8 @@ offer function main() -> i32 {{
     );
     let t = run_trap(&src);
     assert_eq!(t.kind, rut_vm::TrapKind::Invalid);
-    assert_eq!(t.msg, "Weak::new: nil has no cell to watch");
-    assert!(t.msg.contains("nil has no cell to watch"));
+    assert_eq!(t.message, "Weak::new: nil has no cell to watch");
+    assert!(t.message.contains("nil has no cell to watch"));
 }
 
 #[test]
@@ -456,7 +459,7 @@ fn upgrade_on_a_non_weak_traps() {
 fn construction_and_type_position_arity_diagnose() {
     let diags = compile_diags(
         r#"import { Weak } from "builtin";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a = 1;
     let w = Weak::new(a, a);
     return 0;
@@ -472,7 +475,7 @@ offer function main() -> i32 {
     );
     let diags = compile_diags(
         r#"import { Weak } from "builtin";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let w = Weak::new();
     return 0;
 }
@@ -487,8 +490,8 @@ offer function main() -> i32 {
     );
     let diags = compile_diags(
         r#"import { Weak } from "builtin";
-offer function main() -> i32 {
-    let w: Weak<i32, i32> = Weak::new(5);
+offer function main() -> int32 {
+    let w: Weak<int32, int32> = Weak::new(5);
     return 0;
 }
 "#,
@@ -506,7 +509,7 @@ fn the_retired_type_call_spell_names_the_struct_method_fix() {
     // naming the fix.
     let diags = compile_diags(
         r#"import { Weak } from "builtin";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s = "x";
     let w = Weak(s);
     return 0;
@@ -533,10 +536,10 @@ fn weak_new_consumes_the_argument_temporary() {
     // answering a handle past the rebind.
     let src = r#"
 import { Weak } from "builtin";
-struct Gad { n: i32;
-    function make(n: i32) -> Self { return Self { n: n }; }
+struct Gad { n: int32;
+    function make(n: int32) -> Self { return Self { n: n }; }
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let v = Gad::make(9);
     let w = Weak::new(v);            // the mint consumes the temporary
     v = Gad::make(10);               // the binding dies: the old referent with it
@@ -557,7 +560,7 @@ fn weak_has_no_other_members() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w = Weak::new(t);
     let b = w.sniff();
@@ -584,8 +587,8 @@ offer function main() -> i32 {{
 fn weak_requires_the_import() {
     // no use: the value-position miss names the fix
     let diags = compile_diags(
-        r#"struct Tile { public n: i32; }
-offer function main() -> i32 {
+        r#"struct Tile { public n: int32; }
+offer function main() -> int32 {
     let t = Tile { n: 1 };
     let w = Weak::new(t);
     return 0;
@@ -602,9 +605,9 @@ offer function main() -> i32 {
     // the type-position twin: same gate, same fix (the call forces the
     // signature's resolution, the ambient.rs shape)
     let diags = compile_diags(
-        r#"struct Tile { public n: i32; }
-function f(w: Weak<Tile>) -> i32 { return 0; }
-offer function main() -> i32 { return f(nil); }
+        r#"struct Tile { public n: int32; }
+function f(w: Weak<Tile>) -> int32 { return 0; }
+offer function main() -> int32 { return f(nil); }
 "#,
     );
     assert!(
@@ -622,7 +625,7 @@ fn heap_usage_returns_to_baseline_after_a_weak_churn() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let live = 0;
     for (let i = 0; i < 50; i += 1) {{
         let t = Tile::new(i);
@@ -665,7 +668,7 @@ fn oom_at_the_weak_mint_traps_before_registration() {
     let src = format!(
         r#"{TILE}
 import {{ Weak }} from "builtin";
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let t = Tile::new(1);
     let w = Weak::new(t);
     return 0;
@@ -703,16 +706,16 @@ fn user_struct_named_weak_is_an_ordinary_call() {
     let wk = rut_driver::Pkg::builder(
         "wk",
         "export struct Weak {\n\
-         \x20   n: i32;\n\
-         \x20   public function new(v: i32) -> Weak { return Weak { n: v }; }\n\
-         \x20   public function get(self) -> i32 { return self.n; }\n\
+         \x20   n: int32;\n\
+         \x20   public function new(v: int32) -> Weak { return Weak { n: v }; }\n\
+         \x20   public function get(self) -> int32 { return self.n; }\n\
          }\n",
     )
     .build();
     let app = rut_driver::Pkg::builder(
         "app_main",
         "import { Weak } from \"wk\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let w = Weak::new(3);\n\
              return w.get();\n\
          }\n",

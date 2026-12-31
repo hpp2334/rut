@@ -250,7 +250,7 @@ pub fn zip_pkgs(name: &str) -> Vec<rut_driver::Pkg> {
 fn to_ast_diag(d: &rut_driver::Diag) -> rut_ast::lexer::diag::Diag {
     let mut out = rut_ast::lexer::diag::Diag::new(
         rut_ast::lexer::span::Span::new(d.start, d.end),
-        d.msg.clone(),
+        d.message.clone(),
     );
     if !d.file.is_empty() {
         out.file = Some(d.file.clone());
@@ -345,7 +345,7 @@ pub fn fixture_vm(
 ) -> Result<TestVm, TestTrap> {
     let loaded = load(dir, &empty()).map_err(|e| TestTrap {
         kind: rut_host::TrapKind::Invalid,
-        msg: e.msg,
+        message: e.message,
         site: None,
         frames: Vec::new(),
         truncated: false,
@@ -366,7 +366,7 @@ pub fn fixture_vm(
         .compile()
         .map_err(|e| TestTrap {
             kind: rut_host::TrapKind::Invalid,
-            msg: e.msg,
+            message: e.message,
             site: None,
             frames: Vec::new(),
             truncated: false,
@@ -375,7 +375,7 @@ pub fn fixture_vm(
     if !output.diags.is_empty() {
         return Err(TestTrap {
             kind: rut_host::TrapKind::Invalid,
-            msg: compiled.render_diags(),
+            message: compiled.render_diags(),
             site: None,
             frames: Vec::new(),
             truncated: false,
@@ -410,7 +410,7 @@ impl Limits {
 #[derive(Debug, Clone)]
 pub struct TestTrap {
     pub kind: rut_host::TrapKind,
-    pub msg: String,
+    pub message: String,
     pub site: Option<rut_host::TrapSite>,
     pub frames: Vec<rut_host::TrapFrame>,
     pub truncated: bool,
@@ -424,14 +424,14 @@ impl TestTrap {
 
 impl std::fmt::Display for TestTrap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}: {}", self.kind, self.msg)
+        write!(f, "{:?}: {}", self.kind, self.message)
     }
 }
 
 fn map_trap(t: rut_host::Trap) -> TestTrap {
     TestTrap {
         kind: t.kind,
-        msg: t.message,
+        message: t.message,
         site: t.site,
         frames: t.frames,
         truncated: t.truncated,
@@ -444,7 +444,7 @@ pub fn test_diag(msg: impl Into<String>) -> rut_driver::Diag {
         start: 0,
         end: 0,
         kind: "error".into(),
-        msg: msg.into(),
+        message: msg.into(),
     }
 }
 pub use test_diag as TestDiagFromMessage;
@@ -490,7 +490,7 @@ impl GraphOutput {
                 .clone()
                 .into_engine_input()
                 .err()
-                .map(|e| e.msg)
+                .map(|e| e.message)
                 .unwrap_or_else(|| "no emitted artifact".to_string());
             diags.push(test_diag(format!("emit: {msg}")));
             program = None;
@@ -499,7 +499,7 @@ impl GraphOutput {
     }
     pub fn from_err(e: rut_driver::RunError) -> GraphOutput {
         GraphOutput {
-            diags: vec![test_diag(e.msg)],
+            diags: vec![test_diag(e.message)],
             program: None,
         }
     }
@@ -632,7 +632,7 @@ impl TestVm {
             rut_host::DriveOutcome::Blocked { .. } => Ok(Idle::WouldBlock),
             rut_host::DriveOutcome::Unwakeable => Err(TestTrap {
                 kind: rut_host::TrapKind::UnwakeablePending,
-                msg: "unwakeable pending".into(),
+                message: "unwakeable pending".into(),
                 site: None,
                 frames: Vec::new(),
                 truncated: false,
@@ -712,7 +712,7 @@ impl VmBuilder {
         } else {
             return Err(TestTrap {
                 kind: rut_host::TrapKind::Invalid,
-                msg: "no program".into(),
+                message: "no program".into(),
                 site: None,
                 frames: Vec::new(),
                 truncated: false,
@@ -721,7 +721,7 @@ impl VmBuilder {
         if !compiled.diags().is_empty() {
             return Err(TestTrap {
                 kind: rut_host::TrapKind::Invalid,
-                msg: compiled.render_diags(),
+                message: compiled.render_diags(),
                 site: None,
                 frames: Vec::new(),
                 truncated: false,
@@ -729,7 +729,7 @@ impl VmBuilder {
         }
         let input = compiled.into_engine_input().map_err(|e| TestTrap {
             kind: rut_host::TrapKind::Invalid,
-            msg: e.msg,
+            message: e.message,
             site: None,
             frames: Vec::new(),
             truncated: false,

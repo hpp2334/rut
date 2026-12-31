@@ -11,7 +11,7 @@ use rut_ast::{ExprRef, ItemRef, Linkage, StmtRef};
 
 #[test]
 fn struct_parses() {
-    let src = "struct Point {\n    public x: i32;\n    public y: i32;\n}\n";
+    let src = "struct Point {\n    public x: int32;\n    public y: int32;\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -32,13 +32,13 @@ fn class_is_an_ordinary_identifier() {
 
     // at module scope one tailored row names `struct`; the balanced body
     // is consumed and the following item parses clean
-    let (doc, diags) = parse("class Foo { x: i32 }\nfunction after() -> i32 { return 1; }\n");
+    let (doc, diags) = parse("class Foo { x: int32 }\nfunction after() -> int32 { return 1; }\n");
     assert_eq!(diags.len(), 1, "one class row: {diags:?}");
     assert!(
         diags[0]
-            .msg
+            .message
             .contains("expected a declaration, found `class`")
-            && diags[0].msg.contains("struct"),
+            && diags[0].message.contains("struct"),
         "module-scope `class` names the record spelling: {diags:?}"
     );
     let ast = doc.ast();
@@ -48,11 +48,11 @@ fn class_is_an_ordinary_identifier() {
     assert!(matches!(items[1], ItemRef::Fn(_)));
 
     // a companion refused head (`impl`) is one row too
-    let (_, diags) = parse("impl M { fn get(self) -> i64 { return 0; } }\n");
+    let (_, diags) = parse("impl M { fn get(self) -> int64 { return 0; } }\n");
     assert_eq!(diags.len(), 1, "one impl row: {diags:?}");
     assert!(
         diags[0]
-            .msg
+            .message
             .contains("expected a declaration, found `impl`"),
         "generic refused-head row: {diags:?}"
     );
@@ -60,7 +60,7 @@ fn class_is_an_ordinary_identifier() {
 
 #[test]
 fn record_literal_is_expr_ref_record() {
-    let src = "struct Point {\n    public x: i32;\n    public y: i32;\n}\n\
+    let src = "struct Point {\n    public x: int32;\n    public y: int32;\n}\n\
                function f() -> Point { let p = Point { x: 1, y: 2 }; p }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
@@ -74,7 +74,7 @@ fn record_literal_is_expr_ref_record() {
 
 #[test]
 fn self_literal_is_a_record() {
-    let src = "struct P {\n    public x: i32;\n    function mk(x: i32) -> Self { let p = Self { x: x }; return p; }\n}\n";
+    let src = "struct P {\n    public x: int32;\n    function mk(x: int32) -> Self { let p = Self { x: x }; return p; }\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -96,8 +96,9 @@ fn self_literal_is_a_record() {
 fn intrinsic_struct_is_a_linked_struct_node() {
     // the intrinsic linkage rides the modifier chain the same way — one
     // node per kind; it carries no fields and keeps the spelled vis
-    let (doc, diags) =
-        parse("export intrinsic struct Future<T> {\n    public function poll(self) -> bool;\n}\n");
+    let (doc, diags) = parse(
+        "export intrinsic struct Future<T> {\n    public function poll(self) -> boolean;\n}\n",
+    );
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(h) = ast.root().items(ast)[0] else {

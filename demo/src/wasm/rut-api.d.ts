@@ -12,7 +12,7 @@ export interface Diag {
   start: number;
   end: number;
   kind: string;
-  msg: string;
+  message: string;
 }
 
 // ---- the AST tree (one TS shape per the printer's kind word, 1:1) ----
@@ -156,13 +156,13 @@ export interface RunResult {
   trap: string | null;
   /** a RETURNED (?T, err) non-empty error string, distinct from trap */
   err: string | null;
-  /** cumulative u64 decimal string */
+  /** cumulative uint64 decimal string */
   fuelUsed: string;
-  /** current live runtime heap bytes, u64 decimal string */
+  /** current live runtime heap bytes, uint64 decimal string */
   heapBytes: string;
   /** true when timer/host work remains for `resume()` */
   pending: boolean;
-  /** absolute Date.now() epoch ms u64 decimal string, else null */
+  /** absolute Date.now() epoch ms uint64 decimal string, else null */
   nextDeadline: string | null;
 }
 

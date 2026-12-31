@@ -88,7 +88,7 @@ impl<'a> Build<'a> {
     /// `nesting too deep` row survives past the cap, and a marker row
     /// records overflow; the flat canonicalization runs in `take_diags`.
     fn record_diag(&mut self, pkg: Spec, diag: Diag) {
-        if diag.msg == DIAG_SUMMARY {
+        if diag.message == DIAG_SUMMARY {
             return;
         }
         if self.diags.iter().any(|o| o.diag == diag) {
@@ -97,15 +97,18 @@ impl<'a> Build<'a> {
         let real = self
             .diags
             .iter()
-            .filter(|o| o.diag.msg != DIAG_SUMMARY)
+            .filter(|o| o.diag.message != DIAG_SUMMARY)
             .count();
-        let is_nest = diag.msg == "nesting too deep";
-        let has_nest = self.diags.iter().any(|o| o.diag.msg == "nesting too deep");
+        let is_nest = diag.message == "nesting too deep";
+        let has_nest = self
+            .diags
+            .iter()
+            .any(|o| o.diag.message == "nesting too deep");
         if real < DIAG_MAX || (is_nest && !has_nest) {
             self.diags.push(OwnedDiag { pkg, diag });
             return;
         }
-        if !self.diags.iter().any(|o| o.diag.msg == DIAG_SUMMARY) {
+        if !self.diags.iter().any(|o| o.diag.message == DIAG_SUMMARY) {
             self.diags.push(OwnedDiag {
                 pkg: self.pkg_spec.clone(),
                 diag: Diag::new(Span::new(0, 0), DIAG_SUMMARY),

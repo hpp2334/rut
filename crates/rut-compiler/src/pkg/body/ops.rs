@@ -300,7 +300,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.compile.build.err(
                 sp,
                 format!(
-                    "`&&`/`||` need `bool` operands, found `{}`",
+                    "`&&`/`||` need `boolean` operands, found `{}`",
                     self.ty_name(lt)
                 ),
             );
@@ -310,7 +310,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.compile.build.err(
                 sp,
                 format!(
-                    "`&&`/`||` need `bool` operands, found `{}`",
+                    "`&&`/`||` need `boolean` operands, found `{}`",
                     self.ty_name(rt_)
                 ),
             );

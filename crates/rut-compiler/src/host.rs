@@ -33,7 +33,7 @@ use crate::module_tree::ModuleId;
 use crate::session::{HostBindingId, HostBindings, HostKey, HostRow, PackageTable};
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
-/// the primitives, `str`/`bytes`, and `opaque`. A qualified/generic
+/// the primitives, `string`/`bytes`, and `opaque`. A qualified/generic
 /// name is `None` — everything else a host signature may spell as a
 /// leaf is a row error.
 fn crossing_ty_id(id: rut_ast::sym::IdentId) -> Option<shape::TypeId> {
@@ -46,7 +46,7 @@ fn crossing_ty_id(id: rut_ast::sym::IdentId) -> Option<shape::TypeId> {
 
 /// True when the identifier names an admitted map key — the same set
 /// `Shape::map` const-enforces and the compiler's `Types::map_key_ok`
-/// admits: the integer primitives, `bool`, `str`, and `bytes`.
+/// admits: the integer primitives, `boolean`, `string`, and `bytes`.
 fn admitted_map_key(id: rut_ast::sym::IdentId) -> bool {
     if id == rut_ast::sym::STR || id == rut_ast::sym::BYTES {
         return true;
@@ -149,7 +149,7 @@ fn annotation_shape(
                 if !key_admitted {
                     return Err(format!(
                         "host function `{fname}`: `{tyname}` — map keys are the integer primitives, \
-                         `bool`, `str`, and `bytes` — `{keyname}` has no stable equality contract; \
+                         `boolean`, `string`, and `bytes` — `{keyname}` has no stable equality contract; \
                          encode a custom key canonically to `bytes`."
                     ));
                 }
@@ -229,7 +229,7 @@ fn annotation_shape(
 fn crossing_refusal(fname: &str, tyname: &str) -> String {
     format!(
         "host function `{fname}`: `{tyname}` is not a crossing type — host signatures are concrete \
-         over primitives, `str`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and \
+         over primitives, `string`, `boolean`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and \
          tuples of them"
     )
 }
@@ -373,7 +373,7 @@ pub(crate) fn row_of(
     // unchanged). A type parameter named in the value signature is
     // the ordinary non-crossing refusal above.
     let type_params = sf.generics.len();
-    let mut ptys = vec![Shape::elem(shape::TY_U32); type_params];
+    let mut ptys = vec![Shape::elem(shape::TY_UINT32); type_params];
     ptys.extend(ptys_value);
     Ok(HostRow {
         key: HostKey::for_decl(spec, file, &fname, engine_builtin),

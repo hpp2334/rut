@@ -12,8 +12,8 @@ use rut_driver::{Bundle, BundleBuilder, Session};
 use std::collections::BTreeMap;
 
 const APP: &str =
-    "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n";
-const UTIL: &str = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+    "import { twice } from \"util\";\n\noffer function go() -> int64 {\n    return twice(21);\n}\n";
+const UTIL: &str = "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n";
 
 #[test]
 fn a_bare_module_composes_and_compiles() {
@@ -21,7 +21,8 @@ fn a_bare_module_composes_and_compiles() {
     // whole program, its name the root — the core prelude auto-rides
     let compiled = Session::builder()
         .bundle(
-            BundleBuilder::module("app", "offer function go() -> i64 { return 6 * 7; }\n").build(),
+            BundleBuilder::module("app", "offer function go() -> int64 { return 6 * 7; }\n")
+                .build(),
         )
         .build()
         .compile()
@@ -31,7 +32,11 @@ fn a_bare_module_composes_and_compiles() {
             .diags
             .is_empty(),
         "{:?}",
-        compiled.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        compiled
+            .diags()
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -60,7 +65,11 @@ fn a_dep_pair_composes_through_pkgs_and_the_reads_answer() {
             .diags
             .is_empty(),
         "{:?}",
-        compiled.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        compiled
+            .diags()
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -128,7 +137,7 @@ fn hand_built_child_records_name_the_same_child_file() {
         BTreeMap::from([(
             key.to_string(),
             rut_driver::bundle::ModuleText {
-                text: "export function x() -> i64 { return 1; }\n".to_string(),
+                text: "export function x() -> int64 { return 1; }\n".to_string(),
                 module_path: file.to_string(),
             },
         )])
@@ -147,10 +156,10 @@ fn a_host_row_pkg_composes_and_answers_the_demand_side() {
     // a host row rides any pkg's source: the compose door takes the
     // text, the demand side derives the row from it
     let program =
-        BundleBuilder::module("host", "export host function ping(x: i32) -> i32;\n").build();
+        BundleBuilder::module("host", "export host function ping(x: int32) -> int32;\n").build();
     let app = BundleBuilder::module(
         "app",
-        "import { ping } from \"host\";\noffer function main() -> i32 { return ping(1); }\n",
+        "import { ping } from \"host\";\noffer function main() -> int32 { return ping(1); }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["host"]))
     .build();
@@ -185,7 +194,7 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "host"}"#).unwrap();
     std::fs::write(
         dir.join("src/index.rut"),
-        "export host function ping(x: i32) -> i32;\n",
+        "export host function ping(x: int32) -> int32;\n",
     )
     .unwrap();
     let bytes = pack_zip(&dir, &empty()).expect("pack the pkg");
@@ -195,11 +204,11 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     assert_eq!(program.pkgs()[0].name(), "host");
     assert_eq!(
         program.pkgs()[0].src(),
-        "export host function ping(x: i32) -> i32;\n"
+        "export host function ping(x: int32) -> int32;\n"
     );
     let app = BundleBuilder::module(
         "app",
-        "import { ping } from \"host\";\noffer function main() -> i32 { return ping(1); }\n",
+        "import { ping } from \"host\";\noffer function main() -> int32 { return ping(1); }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["host"]))
     .build();
@@ -233,7 +242,7 @@ fn the_run_chain_compiles_a_parsed_program() {
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "app"}"#).unwrap();
     std::fs::write(
         dir.join("src/index.rut"),
-        "offer function go() -> i64 { return 42; }\n",
+        "offer function go() -> int64 { return 42; }\n",
     )
     .unwrap();
     let bytes = pack_zip(&dir, &empty()).expect("pack the app");

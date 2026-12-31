@@ -19,17 +19,17 @@
 //
 // The crossings: `c` is the client handle (the `HttpClient` face
 // carries it; the lanes own their client state, so it passes through
-// untouched); `method` is the canonical verb str
+// untouched); `method` is the canonical verb string
 // ("GET"/"POST"/"PUT"/"PATCH"/"DELETE"); `headers` is "\n"-joined
 // `Name: value` lines ("" = none); request `body` bytes with empty =
 // none (the empty-vs-none merge at the crossing is disclosed).
 
-export host async function http_send(c: opaque, method: str, url: str, headers: str, body: bytes) -> opaque;
+export host async function http_send(c: opaque, method: string, url: string, headers: string, body: bytes) -> opaque;
 
-export host function http_status(r: opaque) -> i32; // 0 = transport failure
+export host function http_status(r: opaque) -> int32; // 0 = transport failure
 
-export host function http_err(r: opaque) -> ?str; // nil unless status 0
+export host function http_err(r: opaque) -> ?string; // nil unless status 0
 
-export host function http_read_err(r: opaque) -> ?str; // sticky mid-read failure
+export host function http_read_err(r: opaque) -> ?string; // sticky mid-read failure
 
 export host function http_resp_stream(r: opaque) -> opaque; // the reader mint

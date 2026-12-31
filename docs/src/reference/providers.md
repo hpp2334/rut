@@ -88,7 +88,7 @@ Rules:
 - Manifest text uses the one located JSONC grammar: `//` and `/* */`
   comments and trailing commas after a member/value are legal (`{,}` and
   `[,]` refuse); duplicate object keys are refused everywhere at the
-  second key span with `path:line:col` (`duplicate key \`key\` in ...`) —
+  second key span with `path:line:column` (`duplicate key \`key\` in ...`) —
   no last-wins or first-wins policy exists. Value errors are
   path-targeted and carry the manifest path when read from a file.
 
@@ -166,7 +166,7 @@ unknown, or ungranted import fails provider boot before execution.
   `src/` (`index.rut`, `a/b.rut`, `a/b/index.rut`), the same value
   `ModuleTree::module_path` spells. `ret` is the answer-only inner `T`
   (never `Future<…>`); generic rows prepend `type_params` type-id leaves
-  encoded as `Shape::elem(TY_U32)` to `params` and to the hash. One
+  encoded as `Shape::elem(TY_UINT32)` to `params` and to the hash. One
   shared encoder (`rut_abi::provider::{encode_descriptor, row_hash}`) is
   used by both the compiler's demand generation and the SDK metadata —
   no second implementation.
@@ -224,14 +224,14 @@ use rut_provider::{provider, sync_row, async_row, opaque, RowOutcome};
 
 provider!(package = "myhost", rows = [
     // module = module file path under src/ (root "index.rut")
-    sync_row!(module = "index.rut", ping: (i32) -> i32),
+    sync_row!(module = "index.rut", ping: (int32) -> int32),
     sync_row!(module = "index.rut", store_new: () -> opaque),
-    sync_row!(module = "index.rut", opt_name: (i32) -> ?str),
-    async_row!(module = "net/index.rut", fetch: (str) -> str),
-    // generic row: type_params n prepends n TY_U32 type-id leaves to
+    sync_row!(module = "index.rut", opt_name: (int32) -> ?string),
+    async_row!(module = "net/index.rut", fetch: (string) -> string),
+    // generic row: type_params n prepends n TY_UINT32 type-id leaves to
     // params/hash; handler takes concrete args only
     sync_row!(module = "net/index.rut", type_params = 1,
-              pick: (u32, i32) -> i32),
+              pick: (uint32, int32) -> int32),
 ]);
 ```
 
@@ -257,13 +257,13 @@ using `current_fut_id()` or hands the SDK a re-poll continuation with
 null) dropped through `opaque_drop` (component `opaque-drop`).
 
 Row parameter and return types share one SDK grammar: the scalar
-primitives (`i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64`,
-`bool`), `str` (→ `RutStrHandle`), `bytes` (→ `RutBytesHandle`), `[T]`
+primitives (`int8`/`int16`/`int32`/`int64`, `uint8`/`uint16`/`uint32`/`uint64`,
+`float32`/`float64`, `boolean`), `string` (→ `RutStringHandle`), `bytes` (→ `RutBytesHandle`), `[T]`
 (→ `RutArrayHandle<T>`), `map<K, V>` (→ `RutMapHandle<K, V>`), `opaque`,
 `()`, tuples of 1–8, and `?T`/`Option<T>` in either position (both
 normalize to Rust `Option<T>` and `Shape::opt`; nested options and
 unsupported types are clear `compile_error!`s at the macro site). Map
-keys are restricted to integer primitives, `bool`, `str`, and `bytes`.
+keys are restricted to integer primitives, `boolean`, `string`, and `bytes`.
 Handlers receive shared handles over the provider-local payload backing
 (`Rc`-backed, single-thread, `!Send`/`!Sync`); `as_str`/`as_slice`/
 `slice`/`iter` borrow or share the backing and `.to_string()`/`.to_vec()`
@@ -409,7 +409,7 @@ Contract:
 - `call` handles `is_async = false` rows; `args`/`outcome.payload` use
   the existing shared value codec — the WIT contract and payload framing
   are unchanged; the codec now also carries `[T]`/`map<K, V>` shapes and
-  decodes `str`/`bytes` as handles over the provider-local args buffer;
+  decodes `string`/`bytes` as handles over the provider-local args buffer;
   `outcome.refs` are provider-local opaque handles translated through the
   existing `OpaqueTable` rules.
 - `call-async` handles `is_async = true` rows. The `ProviderDriver`
@@ -496,7 +496,7 @@ payload_len: u64}`; payload follows at +16. `ProviderResultStatus`:
 `OK=0`, `FAILED=1`, `CANCELLED=2`. The payload is self-contained:
 
 - `OK` → raw row-shape bytes (no shape tags; field order from the row
-  declaration; scalars little-endian, `str`/`bytes` as `len:u32 + bytes`,
+  declaration; scalars little-endian, `string`/`bytes` as `len:u32 + bytes`,
   option as `present:u8 + payload`, tuple/array as `len:u32 + elements`,
   map as `len:u32 + (key, value)*`, opaque as a provider-local handle);
 - `FAILED` → a `TrapPacket`;
@@ -632,7 +632,7 @@ guest remains single-threaded on its one engine thread with one linear
 memory, one funcref table, one runtime stack, and cooperative futures;
 host worker threads never read or write guest cells or linear memory and
 cross only through host-future records, wake callbacks, result tokens,
-and the engine's driving thread. Boundary handles (`RutStrHandle`,
+and the engine's driving thread. Boundary handles (`RutStringHandle`,
 `RutBytesHandle`, `RutArrayHandle`, `RutMapHandle`) are `Rc`-backed
 `!Send`/`!Sync` and never cross a thread: a provider or host that wants a
 worker copies to owned `String`/`Vec` data first and moves only that

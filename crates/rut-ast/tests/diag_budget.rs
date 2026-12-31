@@ -14,7 +14,7 @@ fn parse(src: &str) -> Doc {
 }
 
 fn is_summary(d: &Diag) -> bool {
-    d.msg == DIAG_SUMMARY
+    d.message == DIAG_SUMMARY
 }
 
 fn assert_capped(doc: &Doc) {
@@ -36,11 +36,11 @@ fn assert_capped(doc: &Doc) {
     assert!(is_summary(last), "summary is last: {errors:?}");
     assert_eq!(last.file, None, "summary has no file");
     assert_eq!(last.span, Span::new(0, 0), "summary has the zero span");
-    // exact duplicate (file, span, msg) keys never repeat
+    // exact duplicate (file, span, message) keys never repeat
     for (i, a) in errors.iter().enumerate() {
         for b in &errors[i + 1..] {
             assert!(
-                a.file != b.file || a.span != b.span || a.msg != b.msg,
+                a.file != b.file || a.span != b.span || a.message != b.message,
                 "duplicate panel rows: {a:?} == {b:?}"
             );
         }
@@ -56,7 +56,7 @@ fn a_hundred_lex_errors_cap_to_32_plus_summary() {
         doc.ast()
             .errors()
             .iter()
-            .all(|d| is_summary(d) || d.msg.starts_with("unexpected character")),
+            .all(|d| is_summary(d) || d.message.starts_with("unexpected character")),
         "the kept rows are the first lex errors: {:?}",
         doc.ast().errors()
     );
@@ -87,7 +87,10 @@ fn exact_duplicates_dedup_and_no_summary_when_under_budget() {
     let rows = Doc::canonical_panel(vec![dup.clone(), dup.clone(), other.clone()]);
     assert_eq!(rows, vec![dup.clone(), other]);
     // the exact duplicate missing-`)` row is kept once
-    assert_eq!(rows.iter().filter(|d| d.msg == "expected `)`").count(), 1);
+    assert_eq!(
+        rows.iter().filter(|d| d.message == "expected `)`").count(),
+        1
+    );
 }
 
 #[test]
@@ -96,13 +99,13 @@ fn a_duplicate_missing_paren_row_appears_once_in_a_parse_panel() {
     let doc = parse(src);
     let rows = doc.ast().errors();
     assert!(
-        rows.iter().any(|d| d.msg.contains("expected `)`")),
+        rows.iter().any(|d| d.message.contains("expected `)`")),
         "the missing-`)` row exists: {rows:?}"
     );
     for (i, a) in rows.iter().enumerate() {
         for b in &rows[i + 1..] {
             assert!(
-                a.file != b.file || a.span != b.span || a.msg != b.msg,
+                a.file != b.file || a.span != b.span || a.message != b.message,
                 "exact duplicate row: {a:?} == {b:?}"
             );
         }
@@ -118,7 +121,9 @@ fn nesting_too_deep_is_retained_even_as_the_33rd_row() {
     let out = Doc::canonical_panel(rows);
     assert_eq!(out.len(), DIAG_MAX + 1, "{out:?}");
     assert_eq!(
-        out.iter().filter(|d| d.msg == "nesting too deep").count(),
+        out.iter()
+            .filter(|d| d.message == "nesting too deep")
+            .count(),
         1,
         "the root cause survives: {out:?}"
     );
@@ -136,7 +141,7 @@ fn a_parse_depth_row_survives_past_a_full_lex_panel() {
     let doc = parse(&src);
     let errors = doc.ast().errors();
     assert!(
-        errors.iter().any(|d| d.msg == "nesting too deep"),
+        errors.iter().any(|d| d.message == "nesting too deep"),
         "the depth row survives the budget: {errors:?}"
     );
     assert!(

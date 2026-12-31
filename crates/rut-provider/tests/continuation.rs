@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rut_abi::packet::{ProviderResultStatus, ResultBlockHeader, RESULT_BLOCK_HEADER_BYTES};
 use rut_abi::provider::{row_hash, RowSpec};
-use rut_abi::shape::{Shape, TY_I32, TY_STR};
+use rut_abi::shape::{Shape, TY_INT32, TY_STRING};
 use rut_provider::{
-    async_row, provider, resolve_async, AsyncPoll, Cursor, RowOutcome, RutStrHandle, Wire,
+    async_row, provider, resolve_async, AsyncPoll, Cursor, RowOutcome, RutStringHandle, Wire,
 };
 
 struct DropCounter(&'static AtomicUsize);
@@ -104,12 +104,12 @@ fn poll_wake(x: i32) -> AsyncPoll<i32> {
 
 static HANDLE_POLLS: AtomicUsize = AtomicUsize::new(0);
 
-fn poll_handle(s: RutStrHandle) -> AsyncPoll<RutStrHandle> {
+fn poll_handle(s: RutStringHandle) -> AsyncPoll<RutStringHandle> {
     // The continuation captures a !Send handle over the argument cursor's
     // shared backing; it must outlive the cursor and store without `Send`.
     AsyncPoll::Poll(Box::new(move || {
         HANDLE_POLLS.fetch_add(1, Ordering::SeqCst);
-        AsyncPoll::Ready(RowOutcome::Ok(RutStrHandle::from(format!(
+        AsyncPoll::Ready(RowOutcome::Ok(RutStringHandle::from(format!(
             "r:{}",
             s.as_str()
         ))))
@@ -119,14 +119,14 @@ fn poll_handle(s: RutStrHandle) -> AsyncPoll<RutStrHandle> {
 provider!(
     package = "continuation_test",
     rows = [
-        async_row!(module = "index.rut", poll_ready: (i32) -> i32),
-        async_row!(module = "index.rut", poll_pending_then_ready: (i32) -> i32),
-        async_row!(module = "index.rut", poll_nested: (i32) -> i32),
-        async_row!(module = "index.rut", poll_unwakeable: (i32) -> i32),
-        async_row!(module = "index.rut", poll_cancel: (i32) -> i32),
-        async_row!(module = "index.rut", poll_resolve: (i32) -> i32),
-        async_row!(module = "index.rut", poll_wake: (i32) -> i32),
-        async_row!(module = "index.rut", poll_handle: (str) -> str),
+        async_row!(module = "index.rut", poll_ready: (int32) -> int32),
+        async_row!(module = "index.rut", poll_pending_then_ready: (int32) -> int32),
+        async_row!(module = "index.rut", poll_nested: (int32) -> int32),
+        async_row!(module = "index.rut", poll_unwakeable: (int32) -> int32),
+        async_row!(module = "index.rut", poll_cancel: (int32) -> int32),
+        async_row!(module = "index.rut", poll_resolve: (int32) -> int32),
+        async_row!(module = "index.rut", poll_wake: (int32) -> int32),
+        async_row!(module = "index.rut", poll_handle: (string) -> string),
     ]
 );
 
@@ -138,8 +138,8 @@ fn row_hash_for(leaf: &str) -> u64 {
         module_path: "index.rut",
         leaf,
         type_params: 0,
-        params: &[Shape::elem(TY_I32)],
-        ret: Shape::elem(TY_I32),
+        params: &[Shape::elem(TY_INT32)],
+        ret: Shape::elem(TY_INT32),
         is_async: true,
     })
 }
@@ -314,17 +314,17 @@ fn cross_thread_resolve_updates_shared_state_and_drops_local_continuation() {
         module_path: "index.rut",
         leaf: "poll_handle",
         type_params: 0,
-        params: &[Shape::elem(TY_STR)],
-        ret: Shape::elem(TY_STR),
+        params: &[Shape::elem(TY_STRING)],
+        ret: Shape::elem(TY_STRING),
         is_async: true,
     });
     let mut args = Vec::new();
-    RutStrHandle::from("yo").encode(&mut args);
+    RutStringHandle::from("yo").encode(&mut args);
     assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, PACKAGE, rh, &args, 110).is_ok());
     let worker = std::thread::spawn(|| {
         // The handle is constructed and encoded entirely on the worker
         // thread; only the encoded payload reaches shared SDK state.
-        let value = RutStrHandle::from("from-worker");
+        let value = RutStringHandle::from("from-worker");
         assert!(resolve_async(110, RowOutcome::Ok(value)));
     });
     worker.join().unwrap();
@@ -333,7 +333,7 @@ fn cross_thread_resolve_updates_shared_state_and_drops_local_continuation() {
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let mut cur = Cursor::new(&payload);
-    let value = RutStrHandle::decode(&mut cur).unwrap();
+    let value = RutStringHandle::decode(&mut cur).unwrap();
     cur.finish().unwrap();
     assert_eq!(value.as_str(), "from-worker");
     assert_eq!(rut_provider::free_result_block(out), 0);
@@ -346,12 +346,12 @@ fn non_send_handle_continuation_survives_argument_cursor() {
         module_path: "index.rut",
         leaf: "poll_handle",
         type_params: 0,
-        params: &[Shape::elem(TY_STR)],
-        ret: Shape::elem(TY_STR),
+        params: &[Shape::elem(TY_STRING)],
+        ret: Shape::elem(TY_STRING),
         is_async: true,
     });
     let mut args = Vec::new();
-    RutStrHandle::from("hi").encode(&mut args);
+    RutStringHandle::from("hi").encode(&mut args);
     assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, PACKAGE, rh, &args, 108).is_ok());
     assert_eq!(HANDLE_POLLS.load(Ordering::SeqCst), 0);
     let out = rut_provider::poll_result_block(108);
@@ -359,7 +359,7 @@ fn non_send_handle_continuation_survives_argument_cursor() {
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let mut cur = Cursor::new(&payload);
-    let value = RutStrHandle::decode(&mut cur).unwrap();
+    let value = RutStringHandle::decode(&mut cur).unwrap();
     cur.finish().unwrap();
     assert_eq!(value.as_str(), "r:hi");
     assert_eq!(HANDLE_POLLS.load(Ordering::SeqCst), 1);

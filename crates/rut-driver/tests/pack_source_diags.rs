@@ -1,6 +1,6 @@
 //! Pack source diagnostics precede the tree gates: parse errors, doubled
 //! module spellings and own-package specifier refusals are Source-class
-//! (exit 1) diagnostics rendered with file:line:col; the orphan gate
+//! (exit 1) diagnostics rendered with file:line:column; the orphan gate
 //! runs only on a clean source tree (input refusal, exit 2).
 
 use std::path::Path;
@@ -37,11 +37,11 @@ fn a_parse_error_with_a_sibling_reports_the_parse_diagnostic_not_the_orphan() {
         &[
             (
                 "src/index.rut",
-                "offer function main() -> i32 {\n    let x = 1\n    return x;\n}\n",
+                "offer function main() -> int32 {\n    let x = 1\n    return x;\n}\n",
             ),
             (
                 "src/util.rut",
-                "export function helper() -> i32 { return 1; }\n",
+                "export function helper() -> int32 { return 1; }\n",
             ),
         ],
     );
@@ -56,7 +56,7 @@ fn a_parse_error_with_a_sibling_reports_the_parse_diagnostic_not_the_orphan() {
     assert!(text.contains("error:"), "{text}");
     assert!(
         text.contains("src/index.rut:") && text.contains("-->"),
-        "the diagnostic names the broken file and line:col: {text}"
+        "the diagnostic names the broken file and line:column: {text}"
     );
     assert!(
         !text.contains("nothing imports this module"),
@@ -71,11 +71,11 @@ fn an_import_typo_reports_the_specifier_diagnostic_at_the_import_line() {
         &[
             (
                 "src/index.rut",
-                "import { helper } from \"./fmt/txt\";\noffer function main() -> i32 { return 0; }\n",
+                "import { helper } from \"./fmt/txt\";\noffer function main() -> int32 { return 0; }\n",
             ),
             (
                 "src/fmt/text.rut",
-                "export function helper() -> i32 { return 1; }\n",
+                "export function helper() -> int32 { return 1; }\n",
             ),
         ],
     );
@@ -108,12 +108,12 @@ fn a_doubled_module_spelling_refuses_naming_both_paths() {
         &[
             (
                 "src/index.rut",
-                "offer function main() -> i32 { return 0; }\n",
+                "offer function main() -> int32 { return 0; }\n",
             ),
-            ("src/a.rut", "export function a() -> i32 { return 1; }\n"),
+            ("src/a.rut", "export function a() -> int32 { return 1; }\n"),
             (
                 "src/a/index.rut",
-                "export function a() -> i32 { return 2; }\n",
+                "export function a() -> int32 { return 2; }\n",
             ),
         ],
     );
@@ -138,11 +138,11 @@ fn an_orphan_refuses_only_when_the_source_tree_is_clean() {
         &[
             (
                 "src/index.rut",
-                "offer function main() -> i32 { return 0; }\n",
+                "offer function main() -> int32 { return 0; }\n",
             ),
             (
                 "src/orphan.rut",
-                "export function unused() -> i32 { return 1; }\n",
+                "export function unused() -> int32 { return 1; }\n",
             ),
         ],
     );
@@ -167,15 +167,15 @@ fn a_file_import_cycle_reports_a_source_diagnostic_at_the_closing_import() {
         &[
             (
                 "src/index.rut",
-                "import { total } from \"@/a\";\noffer function main() -> i32 { return total(); }\n",
+                "import { total } from \"@/a\";\noffer function main() -> int32 { return total(); }\n",
             ),
             (
                 "src/a.rut",
-                "import { one } from \"@/b\";\nexport function total() -> i32 { return one() + 1; }\n",
+                "import { one } from \"@/b\";\nexport function total() -> int32 { return one() + 1; }\n",
             ),
             (
                 "src/b.rut",
-                "import { total } from \"@/a\";\nexport function one() -> i32 { if (false) { return total(); } return 1; }\n",
+                "import { total } from \"@/a\";\nexport function one() -> int32 { if (false) { return total(); } return 1; }\n",
             ),
         ],
     );
@@ -193,13 +193,13 @@ fn a_file_import_cycle_reports_a_source_diagnostic_at_the_closing_import() {
     );
     assert!(
         text.contains("src/b.rut:1:"),
-        "the diagnostic renders at the closing edge's file and line:col: {text}"
+        "the diagnostic renders at the closing edge's file and line:column: {text}"
     );
 }
 
 #[test]
 fn crlf_and_bom_source_diagnostics_keep_canonical_line_and_column() {
-    let src = "\u{feff}offer function main() -> i32 {\r\n    let x = 1;\r\n    let = 7;\r\n    return x;\r\n}\r\n";
+    let src = "\u{feff}offer function main() -> int32 {\r\n    let x = 1;\r\n    let = 7;\r\n    return x;\r\n}\r\n";
     let (_ws, dir) = package("crlf-bom", &[("src/index.rut", src)]);
     let err = pack_zip(&dir, &empty())
         .map(|_| ())

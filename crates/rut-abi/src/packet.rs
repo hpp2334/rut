@@ -10,11 +10,11 @@
 //!
 //! A trap packet is the bounded v2 schema:
 //! `{ kind:u32, flags:u32, site_present:u32, site_module:u32,
-//!    site_span_start:u32, site_span_end:u32, site_line:u32, site_col:u32,
+//!    site_span_start:u32, site_span_end:u32, site_line:u32, site_column:u32,
 //!    message_len:u32, module_count:u32, module_bytes_len:u32,
 //!    frame_count:u32 }` followed by the module table
 //! `[{ off:u32, len:u32 }]`, module bytes, the message bytes and the frames
-//! `[{ module_idx:u32, line:u32, col:u32 }]`. The bounds are at most 16 KiB
+//! `[{ module_idx:u32, line:u32, column:u32 }]`. The bounds are at most 16 KiB
 //! message (truncated on a UTF-8 boundary), 64 frames (keep first 64, drop
 //! trailing), 512 B module paths, and 64 KiB total encoded size.
 
@@ -323,7 +323,7 @@ pub struct TrapSiteRef<'a> {
     pub span_start: u32,
     pub span_end: u32,
     pub line: u32,
-    pub col: u32,
+    pub column: u32,
 }
 
 /// A decoded trap call-stack frame (borrowed module bytes).
@@ -331,7 +331,7 @@ pub struct TrapSiteRef<'a> {
 pub struct TrapFrameRef<'a> {
     pub module: &'a [u8],
     pub line: u32,
-    pub col: u32,
+    pub column: u32,
 }
 
 /// Decoded view of a bounded trap packet (data is exposed through accessor
@@ -347,7 +347,7 @@ pub struct TrapPacket<'a> {
     site_span_start: u32,
     site_span_end: u32,
     site_line: u32,
-    site_col: u32,
+    site_column: u32,
     message_start: usize,
     message_len: usize,
     module_table_start: usize,
@@ -399,7 +399,7 @@ impl<'a> TrapPacket<'a> {
             span_start: self.site_span_start,
             span_end: self.site_span_end,
             line: self.site_line,
-            col: self.site_col,
+            column: self.site_column,
         })
     }
 
@@ -416,7 +416,7 @@ impl<'a> TrapPacket<'a> {
         Some(TrapFrameRef {
             module: self.module(module_idx)?,
             line: u32_at(self.bytes, at + 4)?,
-            col: u32_at(self.bytes, at + 8)?,
+            column: u32_at(self.bytes, at + 8)?,
         })
     }
 
@@ -441,7 +441,7 @@ impl<'a> TrapPacket<'a> {
         let site_span_start = u32_at(bytes, 16)?;
         let site_span_end = u32_at(bytes, 20)?;
         let site_line = u32_at(bytes, 24)?;
-        let site_col = u32_at(bytes, 28)?;
+        let site_column = u32_at(bytes, 28)?;
         let message_len = u32_at(bytes, 32)? as usize;
         let module_count = u32_at(bytes, 36)? as usize;
         let module_bytes_len = u32_at(bytes, 40)? as usize;
@@ -493,7 +493,7 @@ impl<'a> TrapPacket<'a> {
             if module_idx >= module_count {
                 return None;
             }
-            // validate line/col are present (bounds checked by total length)
+            // validate line/column are present (bounds checked by total length)
             let _ = u32_at(bytes, at + 4)?;
             let _ = u32_at(bytes, at + 8)?;
         }
@@ -507,7 +507,7 @@ impl<'a> TrapPacket<'a> {
             site_span_start,
             site_span_end,
             site_line,
-            site_col,
+            site_column,
             message_start,
             message_len,
             module_table_start,
@@ -576,12 +576,12 @@ pub fn encode_trap_packet<'a>(
     let mut truncated = already_truncated;
     let mut site_present = site.is_some();
     let mut site_module: &'a [u8] = &[];
-    let (site_span_start, site_span_end, site_line, site_col) = match site {
+    let (site_span_start, site_span_end, site_line, site_column) = match site {
         Some(s) => {
             let (module, cut) = clamp_utf8(s.module, MAX_TRAP_MODULE_BYTES);
             site_module = module;
             truncated |= cut;
-            (s.span_start, s.span_end, s.line, s.col)
+            (s.span_start, s.span_end, s.line, s.column)
         }
         None => (0, 0, 0, 0),
     };
@@ -638,7 +638,7 @@ pub fn encode_trap_packet<'a>(
         put_u32(out, 16, site_span_start)?;
         put_u32(out, 20, site_span_end)?;
         put_u32(out, 24, site_line)?;
-        put_u32(out, 28, site_col)?;
+        put_u32(out, 28, site_column)?;
         put_u32(out, 32, message.len() as u32)?;
         put_u32(out, 36, modules.count as u32)?;
         put_u32(out, 40, module_bytes_len as u32)?;
@@ -660,7 +660,7 @@ pub fn encode_trap_packet<'a>(
         for i in 0..frame_count {
             put_u32(out, at, frame_modules[i])?;
             put_u32(out, at + 4, frames[i].line)?;
-            put_u32(out, at + 8, frames[i].col)?;
+            put_u32(out, at + 8, frames[i].column)?;
             at += TRAP_FRAME_BYTES;
         }
         return Some((total, truncated));

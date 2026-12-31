@@ -130,7 +130,7 @@ fn an_unterminated_block_comment_collects_and_diagnoses() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("unterminated block comment")),
+            .any(|d| d.message.contains("unterminated block comment")),
         "{diags:?}"
     );
     // the span still collects (to EOF) — printable trivia beats lost bytes

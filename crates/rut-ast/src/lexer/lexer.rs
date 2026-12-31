@@ -335,9 +335,9 @@ impl<'a> Lexer<'a> {
         if self.diags.iter().any(|d| d == &diag) {
             return;
         }
-        let is_nest = diag.msg == "nesting too deep";
+        let is_nest = diag.message == "nesting too deep";
         if self.diag_overflow {
-            if is_nest && !self.diags.iter().any(|d| d.msg == "nesting too deep") {
+            if is_nest && !self.diags.iter().any(|d| d.message == "nesting too deep") {
                 self.diags.push(diag);
             }
             return;
@@ -346,7 +346,7 @@ impl<'a> Lexer<'a> {
             self.diags.push(diag);
             return;
         }
-        if is_nest && !self.diags.iter().any(|d| d.msg == "nesting too deep") {
+        if is_nest && !self.diags.iter().any(|d| d.message == "nesting too deep") {
             self.diags.push(diag);
         }
         self.diag_overflow = true;
@@ -1204,7 +1204,7 @@ impl<'a> Lexer<'a> {
     /// carrying the quoted text so the parser does not pile on a second
     /// missing-expression row.
     fn scan_char_literal(&mut self) -> Option<Tok> {
-        const MSG: &str = "character literals do not exist — write a double-quoted string \"x\" or str::from_code(n)";
+        const MSG: &str = "character literals do not exist — write a double-quoted string \"x\" or string::from_code(n)";
         let lo = self.pos;
         let mut j = lo + 1;
         while j < self.src.len() && self.src[j] != b'\n' {
@@ -1411,18 +1411,32 @@ impl<'a> Lexer<'a> {
         matches!(self.current_char(), Some((c, _)) if is_ident_continue_char(c))
     }
 
+    /// Does `text` match at `self.pos` and finish on an identifier boundary?
+    /// A suffix only matches its full name: `10uint8x` is an invalid suffix,
+    /// never `10uint8` plus a stray `x` token.
+    fn suffix_matches(&self, text: &str) -> bool {
+        if !self.src[self.pos..].starts_with(text.as_bytes()) {
+            return false;
+        }
+        let end = self.pos + text.len();
+        !matches!(
+            decode_char_at(self.src, end),
+            Some((c, _)) if is_ident_continue_char(c)
+        )
+    }
+
     fn try_int_suffix(&mut self) -> Option<IntSuffix> {
         for (text, sfx) in [
-            ("u8", IntSuffix::U8),
-            ("u16", IntSuffix::U16),
-            ("u32", IntSuffix::U32),
-            ("u64", IntSuffix::U64),
-            ("i8", IntSuffix::I8),
-            ("i16", IntSuffix::I16),
-            ("i32", IntSuffix::I32),
-            ("i64", IntSuffix::I64),
+            ("uint8", IntSuffix::U8),
+            ("uint16", IntSuffix::U16),
+            ("uint32", IntSuffix::U32),
+            ("uint64", IntSuffix::U64),
+            ("int8", IntSuffix::I8),
+            ("int16", IntSuffix::I16),
+            ("int32", IntSuffix::I32),
+            ("int64", IntSuffix::I64),
         ] {
-            if self.src[self.pos..].starts_with(text.as_bytes()) {
+            if self.suffix_matches(text) {
                 self.pos += text.len();
                 return Some(sfx);
             }
@@ -1431,8 +1445,8 @@ impl<'a> Lexer<'a> {
     }
 
     fn try_float_suffix(&mut self) -> Option<FloatSuffix> {
-        for (text, sfx) in [("f32", FloatSuffix::F32), ("f64", FloatSuffix::F64)] {
-            if self.src[self.pos..].starts_with(text.as_bytes()) {
+        for (text, sfx) in [("float32", FloatSuffix::F32), ("float64", FloatSuffix::F64)] {
+            if self.suffix_matches(text) {
                 self.pos += text.len();
                 return Some(sfx);
             }

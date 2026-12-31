@@ -3,9 +3,9 @@
 // through the compiler's intrinsic lowering.
 export intrinsic struct StackTrace {
     public function capture() -> StackTrace;
-    public function len(self) -> i32;
-    public function name(self, i: i32) -> str;
-    public function line(self, i: i32) -> i32;
-    public function col(self, i: i32) -> i32;
-    public function render(self) -> str;
+    public function length(self) -> int32;
+    public function name(self, i: int32) -> string;
+    public function line(self, i: int32) -> int32;
+    public function column(self, i: int32) -> int32;
+    public function render(self) -> string;
 }

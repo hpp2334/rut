@@ -38,14 +38,14 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
     write(
         &app,
         "src/index.rut",
-        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function go() -> int64 {\n    return twice(21);\n}\n",
     );
     let util = root.join("util");
     write(&util, "rut.jsonc", r#"{"name": "util"}"#);
     write(
         &util,
         "src/index.rut",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     root
 }
@@ -124,7 +124,7 @@ fn pkg_host_offers_the_host_bodies() {
         .pkg(
             rut_driver::Pkg::builder(
                 "app",
-                "import { legacy_ping } from \"myhost\";\noffer function go() -> i64 { if (legacy_ping()) { return 1; } return 0; }\n",
+                "import { legacy_ping } from \"myhost\";\noffer function go() -> int64 { if (legacy_ping()) { return 1; } return 0; }\n",
             )
             .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
             .build(),
@@ -151,7 +151,7 @@ fn pkg_host_offers_the_host_bodies() {
 /// mounted data (the data door).
 #[test]
 fn a_built_bundle_assembles_and_the_run_compiles() {
-    let src = "offer function go() -> i64 {\n    return 6 * 7;\n}\n";
+    let src = "offer function go() -> int64 {\n    return 6 * 7;\n}\n";
     let inline = rut_driver::BundleBuilder::module("app", src).build();
     // assembly, never compilation: the handle carries text, not bytes
     let via_handle = rut_driver::Session::builder()

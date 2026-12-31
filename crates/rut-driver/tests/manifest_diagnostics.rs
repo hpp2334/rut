@@ -33,7 +33,7 @@ fn malformed_json_names_the_manifest_path_line_and_column() {
     );
 
     // the unnamed in-memory door keeps its pure-text contract: no
-    // path, located line:col only
+    // path, located line:column only
     let err = parse_manifest(missing_root_close).unwrap_err();
     assert_eq!(err.path, None);
     assert_eq!(err.to_string(), "3:1: EOF while parsing an object");

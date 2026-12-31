@@ -1,8 +1,8 @@
 # Reified types and layouts
 
 Types in rut are not a compile-time fiction. Every value's exact type is
-available at runtime — generics included: a `Cache<i32>` and a
-`Cache<str>` are *different types* to the runtime, with distinct identities
+available at runtime — generics included: a `Cache<int32>` and a
+`Cache<string>` are *different types* to the runtime, with distinct identities
 and distinct method sets. This chapter explains where that reified
 reality lives, what it is used for, and how values are actually laid
 out.
@@ -37,7 +37,7 @@ The reason rut can check everything cheaply is that the runtime type is
 always reachable:
 
 1. **The host boundary needs no coercion code.** A host row declares
-   `(opaque, str, str) -> nil` once; the provider driver validates the
+   `(opaque, string, string) -> nil` once; the provider driver validates the
    packed args packet's shapes at the crossing. There is no bridge-side
    "re-parse-and-pray" layer, because a wrong-shaped call fails loudly
    at the boundary.
@@ -46,8 +46,8 @@ always reachable:
    always — the only way back to the payload is the checked recovery.
    Erasure without reification would be `any`; with reification it is a
    sealed box.
-3. **Two distinct instantiations are distinct types.** `[f32]` and
-   `[f64]` are different types everywhere — in the type table, in method
+3. **Two distinct instantiations are distinct types.** `[float32]` and
+   `[float64]` are different types everywhere — in the type table, in method
    resolution, at the host boundary. Nothing about a generic's type
    argument is erased.
 
@@ -62,12 +62,12 @@ slot offset with no runtime tag:
   (sign/zero-extended; floats canonical 64-bit width).
 - **Composite fields** hold a cell handle (a `u32` index into the runtime
   heap).
-- **Primitive-element buffers** (`[f32]`, `[i32]`) are flat packed runs
+- **Primitive-element buffers** (`[float32]`, `[int32]`) are flat packed runs
   at machine width; composite-element buffers (`[Point]`) hold one handle
   per element; `[?prim]` stores the raw payload plus a one-byte nil tag.
 
 The tagged world — `HostValue`, packets, `HostOpaque`, and the shared
-`RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` handles —
+`RutStringHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` handles —
 exists only at the host boundary and in the provider/tooling codecs,
 where Rust receives checked values.
 
@@ -80,7 +80,7 @@ untagged slot per field, in declaration order**.
   payload depends only on the field list.
 - Field access is by index; there are no hidden members and no
   inheritance, so there is no base-class prefix and nothing to walk.
-- Arrays of primitives (`[f32]`) keep their elements **flat and
+- Arrays of primitives (`[float32]`) keep their elements **flat and
   packed** at machine width — the one place values live inline. The
   array grows in place; its length is runtime state.
 

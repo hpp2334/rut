@@ -53,7 +53,7 @@ fn empty_map_literal_parses_as_the_record_literal() {
 
 #[test]
 fn map_entries_carry_expression_keys_and_colons() {
-    let (doc, e) = init(r#"function f() { let t = map::<str, i32>{ "a": 1, "b": 2, }; }"#);
+    let (doc, e) = init(r#"function f() { let t = map::<string, int32>{ "a": 1, "b": 2, }; }"#);
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
     assert_eq!(fs.len(), 2, "the trailing comma adds no entry");
@@ -104,7 +104,7 @@ fn path_head_records_carry_every_segment_and_generic() {
     assert_eq!(names, ["dep", "Rec"]);
     assert_eq!(struct_fields(ast, e).len(), 1);
 
-    let (doc, e) = init("function f() { let r = a::Box::<i32> { v: 1 }; }");
+    let (doc, e) = init("function f() { let r = a::Box::<int32> { v: 1 }; }");
     let ast = doc.ast();
     let ExprRef::Record(h) = e else {
         panic!("expected a generic path-head record literal");
@@ -125,7 +125,7 @@ fn path_head_records_carry_every_segment_and_generic() {
     let TyRef::Path(g) = segs[1].generics[0] else {
         panic!("expected a path type argument");
     };
-    assert_eq!(doc.text(g.get(ast).segs[0].name.span), "i32");
+    assert_eq!(doc.text(g.get(ast).segs[0].name.span), "int32");
     assert_eq!(struct_fields(ast, e).len(), 1);
 }
 
@@ -140,8 +140,8 @@ fn nested_literal_is_a_record_value() {
 #[test]
 fn data_shorthand_spells_no_colon_and_keeps_the_field() {
     let (doc, e) = init(
-        "struct P { x: i32; }\n\
-         function f(x: i32) -> P { let p = P { x }; p }",
+        "struct P { x: int32; }\n\
+         function f(x: int32) -> P { let p = P { x }; p }",
     );
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
@@ -155,8 +155,8 @@ fn data_shorthand_spells_no_colon_and_keeps_the_field() {
 #[test]
 fn printer_exposes_key_field_colon_and_value() {
     let (doc, _) = init(
-        "struct P { x: i32; }\n\
-         function f(x: i32) -> P { let p = P { x, y: 1 }; p }",
+        "struct P { x: int32; }\n\
+         function f(x: int32) -> P { let p = P { x, y: 1 }; p }",
     );
     let json = AstPrinter::json_of(&doc);
     let _: serde_json::Value =
@@ -172,7 +172,7 @@ fn printer_exposes_key_field_colon_and_value() {
 
 #[test]
 fn for_of_destructures_like_a_let() {
-    let (doc, diags) = parse("function f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
+    let (doc, diags) = parse("function f(m: int32) { for (const (k, v) of m) { let _x = k; } }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -194,7 +194,7 @@ fn for_of_destructures_like_a_let() {
 
 #[test]
 fn plain_for_of_keeps_an_absent_pattern() {
-    let (doc, diags) = parse("function f(m: i32) { for (const p of m) { let _x = p; } }");
+    let (doc, diags) = parse("function f(m: int32) { for (const p of m) { let _x = p; } }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -208,7 +208,7 @@ fn plain_for_of_keeps_an_absent_pattern() {
 
 #[test]
 fn binding_pass_registers_every_destructured_loop_name() {
-    let (doc, diags) = parse("function f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
+    let (doc, diags) = parse("function f(m: int32) { for (const (k, v) of m) { let _x = k; } }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let names: Vec<&str> = doc
         .bindings()
@@ -224,7 +224,7 @@ fn an_unterminated_record_literal_still_returns() {
     // the recovery loop must make progress at EOF: an interpolation
     // followed by an open record-literal token and never closed used to
     // spin the struct frame forever
-    let (doc, diags) = parse("function f() { let x = f\"CHECKSUM {sint {\n");
+    let (doc, diags) = parse("function f() { let x = f\"CHECKSUM {sint {\n}");
     assert!(!diags.is_empty(), "the incomplete text reports its gap");
     assert!(!doc.is_empty());
     let (doc2, diags2) = parse("function f() { let x = Point {\n");
@@ -234,7 +234,7 @@ fn an_unterminated_record_literal_still_returns() {
 
 #[test]
 fn primitive_map_declaration_is_an_item() {
-    let (doc, diags) = parse("intrinsic primitive map<K, V> { function len(self) -> i32; }");
+    let (doc, diags) = parse("intrinsic primitive map<K, V> { function length(self) -> int32; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Primitive(h) = ast.root().items(ast)[0] else {

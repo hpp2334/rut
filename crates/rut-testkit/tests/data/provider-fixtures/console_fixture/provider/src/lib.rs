@@ -1,16 +1,16 @@
 //! Standalone sync-only fixture provider with a browser console capability
 //! row (web-wasm artifact imports `rut:console.log`).
 
-use rut_provider::{console, fetch, provider, sync_row, RowOutcome, RutStrHandle};
+use rut_provider::{console, fetch, provider, sync_row, RowOutcome, RutStringHandle};
 
-pub fn say(s: RutStrHandle) -> RowOutcome<RutStrHandle> {
+pub fn say(s: RutStringHandle) -> RowOutcome<RutStringHandle> {
     console::log(s.as_str());
     let mut out = String::from("say:");
     out.push_str(s.as_str());
-    RowOutcome::Ok(RutStrHandle::from(out))
+    RowOutcome::Ok(RutStringHandle::from(out))
 }
 
-pub fn log(s: RutStrHandle) -> RowOutcome<()> {
+pub fn log(s: RutStringHandle) -> RowOutcome<()> {
     #[cfg(target_os = "wasi")]
     {
         use std::io::Write;
@@ -31,8 +31,8 @@ pub fn probe_fetch() -> RowOutcome<i32> {
 provider!(
     package = "console_fixture",
     rows = [
-        sync_row!(module = "index.rut", say: (str) -> str),
-        sync_row!(module = "index.rut", log: (str) -> ()),
-        sync_row!(module = "index.rut", probe_fetch: () -> i32),
+        sync_row!(module = "index.rut", say: (string) -> string),
+        sync_row!(module = "index.rut", log: (string) -> ()),
+        sync_row!(module = "index.rut", probe_fetch: () -> int32),
     ]
 );

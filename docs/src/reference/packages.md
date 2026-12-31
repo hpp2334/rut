@@ -97,11 +97,11 @@ production user packages.
 | `builtin` | engine surface (rut source) | the primitives, the two intrinsic structs (`StackTrace`, `Weak<T>`) beside the engine's `Future<T>` and its typed async surface (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`, `select2`, `select_all`, `Completer`, `completer`), the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
 
 The **name prelude is exactly the primitive items**: `intrinsic
-primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
+primitive string`, `intrinsic primitive bytes`, `intrinsic primitive
 opaque`, and the integer and float widths' bodies are top-level items
 in builtin's source, ambient by kind, in scope in every package
 compile with no `import` needed — their member contracts included. (`__builtin_typeof T`
-and `str(x)` are compiler syntax folded before name resolution — not
+and `string(x)` are compiler syntax folded before name resolution — not
 prelude names.) Everything a program *calls* is builtin's exported
 surface and resolves only through `import { .. } from "builtin"` — the
 import-gated spellings: `panic`, the codec family
@@ -124,45 +124,45 @@ All import-gated — `import { .. } from "builtin"` names them:
 
 | signature | meaning |
 |---|---|
-| `panic(msg: str) -> nil` | abort with the message |
-| `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
-| `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` where `i` is the 0-based first offending octet — exactly one leg non-nil |
-| `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD; the only U+FFFD substitution lane |
-| `str::from_code(n: u32) -> str` | the 1-codepoint string for a Unicode scalar value (`0..=D7FF`, `E000..=10FFFF`); any other value faults `Invalid` with `str::from_code: not a Unicode scalar value: 0x{hex}` (lowercase hex), never U+FFFD |
+| `panic(message: string) -> nil` | abort with the message |
+| `encode_utf8(s: string) -> bytes` | the UTF-8 octets of `s` |
+| `decode_utf8(b: bytes) -> (?string, ?string)` | STRICT decode: success `(string, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` where `i` is the 0-based first offending octet — exactly one leg non-nil |
+| `decode_utf8_lossy(b: bytes) -> string` | the lossy decode — invalid bytes yield U+FFFD; the only U+FFFD substitution lane |
+| `string::from_code(n: uint32) -> string` | the 1-codepoint string for a Unicode scalar value (`0..=D7FF`, `E000..=10FFFF`); any other value faults `Invalid` with `string::from_code: not a Unicode scalar value: 0x{hex}` (lowercase hex), never U+FFFD |
 
 `StackTrace::capture() -> StackTrace` is the `StackTrace` struct's own
 capture entry — import the struct (`import { StackTrace } from "builtin"`) and
 call the associated function: raw frames only, symbols resolved lazily per
 access (see [Builtin intrinsic structs](#builtin-intrinsic-structs)).
 
-`str::join(parts: [str]) -> str` is a `str` **type-method** — ambient
+`string::join(parts: [string]) -> string` is a `string` **type-method** — ambient
 with the primitive, no `import` needed — joining the elements in one pass.
 
 ### Primitives and their members
 
 ```rut
-intrinsic primitive str {
-    function len(self) -> i32;                     // codepoints
-    function code_at(self, i: i32) -> u32;         // the codepoint at index i
+intrinsic primitive string {
+    function length(self) -> int32;                  // codepoints
+    function code_at(self, i: int32) -> uint32;         // the codepoint at index i
                                              // (traps out of bounds)
-    function slice(self, from: i32, to: i32) -> str; // O(1) share, codepoint bounds
-    function starts_with(self, head: str) -> bool; // the prefix test; offset cases
+    function slice(self, from: int32, to: int32) -> string; // O(1) share, codepoint bounds
+    function starts_with(self, head: string) -> boolean; // the prefix test; offset cases
                                              // spell `slice(pos, len)` and
                                              // test the window
 }
 
 intrinsic primitive bytes {
-    function len(self) -> i32;                     // octets
-    function slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),
+    function length(self) -> int32;                  // octets
+    function slice(self, from: int32, to: int32) -> bytes; // O(1) view [from, to),
                                              // OCTET bounds — the result is
                                              // an ordinary `bytes` cell
 }
-// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes,
+// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [uint8]) -> bytes,
 // bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join —
 // the ONE materializer: bytes is immutable, no copy member).
-// The str↔bytes conversions are the GATED codec functions:
-// encode_utf8(s) -> bytes, decode_utf8(b) -> (?str, ?str) (strict),
-// decode_utf8_lossy(b) -> str — `import { .. } from "builtin"` resolves them.
+// The string↔bytes conversions are the GATED codec functions:
+// encode_utf8(s) -> bytes, decode_utf8(b) -> (?string, ?string) (strict),
+// decode_utf8_lossy(b) -> string — `import { .. } from "builtin"` resolves them.
 
 intrinsic primitive opaque {
     function downcast<T>(o: Self) -> ?T;           // nil on mismatch; the checked recovery
@@ -186,8 +186,8 @@ so the source shows no field. The engine mints each struct by its type name + sl
 
 | struct | members |
 |---|---|
-| `StackTrace` | `StackTrace::capture()` plus `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated**: `import { StackTrace } from "builtin"` |
-| `Weak<T>` | `Weak::new(v)` checks the reference descriptor before the handle: a non-reference type (primitive, `function`, non-cell — even value `0`) traps `Invalid` with `Weak::new needs a reference type — \`i32\` is not one` (or `a primitive or function value is not a reference type` when the type name is absent); a nil value traps `Weak::new: nil has no cell to watch`; a bogus positive handle traps `Weak::new: invalid value handle`; `upgrade() -> ?T` answers `nil` once the referent died. **import-gated** — `import { Weak } from "builtin"` |
+| `StackTrace` | `StackTrace::capture()` plus `length() -> int32`, `name(i) -> string`, `line(i) -> int32`, `column(i) -> int32`, `render() -> string` — **import-gated**: `import { StackTrace } from "builtin"` |
+| `Weak<T>` | `Weak::new(v)` checks the reference descriptor before the handle: a non-reference type (primitive, `function`, non-cell — even value `0`) traps `Invalid` with `Weak::new needs a reference type — \`int32\` is not one` (or `a primitive or function value is not a reference type` when the type name is absent); a nil value traps `Weak::new: nil has no cell to watch`; a bogus positive handle traps `Weak::new: invalid value handle`; `upgrade() -> ?T` answers `nil` once the referent died. **import-gated** — `import { Weak } from "builtin"` |
 
 ### Engine contracts — the future
 
@@ -202,7 +202,7 @@ The ENGINE runs without any of them — async tasks and the fused
 `for..of` loops never consult user scope: a module that
 imports nothing still iterates the built-in sequences, awaits, and launches.
 
-### Numeric methods (per integer width `i8`–`u64`)
+### Numeric methods (per integer width `int8`–`uint64`)
 
 ```
 wrapping_add/sub/mul/shl   — modular, no trap
@@ -216,11 +216,11 @@ Ambient like the primitives themselves: `x.wrapping_add(y)` needs no
 
 ### Constants
 
-The float constants are builtin's own — ordinary module consts over f64
+The float constants are builtin's own — ordinary module consts over float64
 literals, no second table anywhere. `NAN` rides builtin's root re-export,
 behind `import { NAN } from "builtin"`; the `math` family rides its
 namespace — `import { math } from "builtin"`, then qualified `math::PI`.
-The family is f64-only: the width falls out of the float members
+The family is float64-only: the width falls out of the float members
 (`x.sqrt()`), never the constants (the full list lives in
 [the float math surface](#the-float-math-surface)).
 
@@ -281,10 +281,10 @@ method — construction is a method call.
 
 | method | level passed to `logger_log` |
 |---|---|
-| `debug(msg)` | 1 |
-| `info(msg)` / `log(msg)` | 2 |
-| `warn(msg)` | 3 |
-| `error(msg)` | 4 |
+| `debug(message)` | 1 |
+| `info(message)` / `log(message)` | 2 |
+| `warn(message)` | 3 |
+| `error(message)` | 4 |
 
 `logger_log`'s level is the host's `LogLevel` numeric layout — `0`
 trace, `1` debug, `2` info, `3` warn, `4` error, `5` silent. The
@@ -310,10 +310,10 @@ place ([Built-in generic types](builtin-generic-types.md)).
 | literal `[a, b, c]`, repeat `[v; n]`, empty `let xs: [T] = [];` + `push` | construction; a negative repeat count faults `Invalid` with `array repeat: negative count ({n})`, and `0` is empty |
 | `push(v) -> nil` / `pop() -> T` | append; `pop` returns the removed element and **traps on empty** |
 | `get`/`set` via `v[i]`, `for (let x of v)` | compiler-lowered; element reads/writes are plain `T`, and `for` snapshots the length at entry |
-| `len() -> i32` | the live element count |
+| `length() -> int32` | the live element count |
 | `slice(from, to) -> [T]` | compiler-lowered O(1) share of the receiver's block; a copy paid on first write |
 
-`[u8]` is the mutable byte builder: `bytes::from(a)` shares the array's
+`[uint8]` is the mutable byte builder: `bytes::from(a)` shares the array's
 live window as the immutable `bytes` (the array's first write copies);
 `bytes::zeroed(n)` allocates a zeroed buffer and requires a non-negative
 length — a negative `n` faults `Invalid` with
@@ -323,7 +323,7 @@ interface — `ArrFlow<T>` is its member-bearing sink adapter.
 ### `flow` — the push pipeline
 
 `Flow<E>` chains the push contract: a drive is an `iterate`-shaped
-member (`public function iterate(self, emit: function(E) -> bool)`), and a Flow
+member (`public function iterate(self, emit: function(E) -> boolean)`), and a Flow
 wraps one drive in adapter stages — a closure per STAGE, never per
 element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
@@ -345,21 +345,21 @@ import { Flow, ArrFlow } from "flow";
 import { Logger } from "ink";
 
 function src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(function (emit: function(T) -> bool) -> nil {
+    return Flow::new(function (emit: function(T) -> boolean) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
 offer function main() -> nil {
     let log = Logger::new("flow");
-    let nums: [i32] = [];
+    let nums: [int32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
     // entry → adapters → sink: one drive, stage by stage
-    let picked: Flow<i32> = src(nums)
-        .map(function(x: i32) -> i32 { return x * 10; })
-        .filter(function(x: i32) -> bool { return x > 15; });
-    let arr: [i32] = ArrFlow::<i32>::from_flow(picked).collected();
-    let v = arr.len(); log.info(f"picked={v}");
+    let picked: Flow<int32> = src(nums)
+        .map(function(x: int32) -> int32 { return x * 10; })
+        .filter(function(x: int32) -> boolean { return x > 15; });
+    let arr: [int32] = ArrFlow::<int32>::from_flow(picked).collected();
+    let v = arr.length(); log.info(f"picked={v}");
 }
 ```
 
@@ -369,15 +369,15 @@ picked=3
 
 | surface | meaning |
 |---|---|
-| `Flow::new(drive)` | the raw entry — wrap a push function `function(function(E) -> bool) -> nil` |
+| `Flow::new(drive)` | the raw entry — wrap a push function `function(function(E) -> boolean) -> nil` |
 | `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, a user type carries the member in its own body (and names `IntoFlow<E>` on its head when generic bound code accepts it) |
-| `ArrFlow<T>` | the array sink adapter — `ArrFlow::<T>::from_flow(pipe)` implements `FromFlow<T>`, and `collected()` unwraps `[T]`; arrays, `str`, `bytes`, and maps have no entry adapter |
+| `ArrFlow<T>` | the array sink adapter — `ArrFlow::<T>::from_flow(pipe)` implements `FromFlow<T>`, and `collected()` unwraps `[T]`; arrays, `string`, `bytes`, and maps have no entry adapter |
 | `map<R>(f: function(E) -> R) -> Flow<R>` | transform — introduces a new type variable, so annotate the lambda or spell the type argument; a function path infers |
-| `filter(p: function(E) -> bool) -> Self` | keep the elements the predicate admits |
+| `filter(p: function(E) -> boolean) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |
-| `count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> Flow<(i32, E)>` | the one-drive consumers |
+| `count() -> int32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> Flow<(int32, E)>` | the one-drive consumers |
 | `W::<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; `collected()` unwraps the materialized container |
-| `iterate(emit: function(E) -> bool)` | the raw drive — a plain `public function` member; `emit` returning `false` stops. Not a for-of target: `for..of` takes a sequence only — materialize the `[T]` (`ArrFlow::from_flow(pipe).collected()`) and loop that |
+| `iterate(emit: function(E) -> boolean)` | the raw drive — a plain `public function` member; `emit` returning `false` stops. Not a for-of target: `for..of` takes a sequence only — materialize the `[T]` (`ArrFlow::from_flow(pipe).collected()`) and loop that |
 
 **Import the interfaces you spell and the pipeline type**: `import {
 Flow, IntoFlow, FromFlow } from "flow"` — the edge names each one.
@@ -394,11 +394,11 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let x = 3.0f64;
-    let y = 4.0f64;
+    let x = 3.0float64;
+    let y = 4.0float64;
     let d = (x * x + y * y).sqrt();
     let a = x.abs();
-    let hf = 2.0.sqrt();                   // f32 — unsuffixed literals default f32
+    let hf = 2.0.sqrt();                   // float32 — unsuffixed literals default float32
     log.info(f"{d} {a} {hf}");
 }
 ```
@@ -409,13 +409,13 @@ offer function main() {
 
 Float math is the float primitives' own ambient member surface — there
 is no package, no `import`, and no host row anywhere. The members are
-declared on `intrinsic primitive f32` / `intrinsic primitive f64` in
+declared on `intrinsic primitive float32` / `intrinsic primitive float64` in
 builtin's own source, the compiler lowers every call to a per-width
 runtime helper — the
-width is the RECEIVER's, so `2.0f64.sqrt()` is the f64 row and
-`2.0.sqrt()` the f32 row (unsuffixed literals default f32) — and the
+width is the RECEIVER's, so `2.0float64.sqrt()` is the float64 row and
+`2.0.sqrt()` the float32 row (unsuffixed literals default float32) — and the
 engine executes the row exactly like every other native member
-(`s.len()`'s lane). The members (27 per width): `sqrt`,
+(`s.length()`'s lane). The members (27 per width): `sqrt`,
 `floor`, `ceil`, `round`, `trunc`, `exp`, `ln`, `log2`, `log10`, `sin`,
 `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `pow`,
 `atan2`, `hypot`, `copysign`, `fma`, plus the float helpers `abs`,
@@ -424,9 +424,9 @@ arguments and answer. `atan2`'s receiver is the `y` of `atan2(y, x)`;
 `fma` is the fused multiply-add; `signum` keeps the JS `Math.sign` law
 (`±0` stay `0`, NaN passes through). Constants: the `math` family is
 builtin's, spelled `import { math } from "builtin"` and qualified `math::PI`
-— f64-only, 14 rows (`PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, `LN_10`,
+— float64-only, 14 rows (`PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, `LN_10`,
 `LOG2_E`, `LOG10_E`, `INFINITY`, `NEG_INFINITY`, `EPSILON`, `MAX`,
-`MIN`, `MIN_POSITIVE` — `inf`/`-inf` for the non-finite pair; no f32
+`MIN`, `MIN_POSITIVE` — `inf`/`-inf` for the non-finite pair; no float32
 constants exist). Integer numeric methods are builtin's too — every
 primitive's members live on the primitive's own body.
 
@@ -439,9 +439,9 @@ inherit no reflect gate from using it ([the manifest
 gate](reflect.md#the-manifest-gate)).
 
 ```rut
-export function encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+export function encode_json<T>(v: T) -> (?string, ?EncodeJsonError);
 export function write_json<T>(v: T, w: JsonWriter);
-export function decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+export function decode_json<T>(s: string) -> (?T, ?DecodeJsonError);
 export function decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError);
 export function read_json<T>(r: JsonReader) -> ?T;
 
@@ -451,8 +451,8 @@ export interface OverriddenJsonCodec {
 }
 ```
 
-Bare types ride the walker directly — `encode_json(64 as i64)` and
-`decode_json::<i64>("64")` need no wrapper and no bound. The entries
+Bare types ride the walker directly — `encode_json(64 as int64)` and
+`decode_json::<int64>("64")` need no wrapper and no bound. The entries
 declare no interface bound: `T` is whatever the program passes or asks
 for, and the standard shape is reflection's kind walk (a type with a
 different wire shape opts in through `OverriddenJsonCodec`):
@@ -463,9 +463,9 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (s, e) = encode_json(64 as i64);
+    let (s, e) = encode_json(64 as int64);
     if (e != nil) { return; }
-    let (n, e2) = decode_json::<i64>(s!);
+    let (n, e2) = decode_json::<int64>(s!);
     if (e2 != nil) { return; }
     let v = s!; let v2 = n!; log.info(f"{v} {v2}");
 }
@@ -490,19 +490,19 @@ offer function main() {
   (`WrongType`).
 - **`?T`** encodes `null` when nil; JSON `null` decodes to `nil`.
 - **Arrays `[T]`** encode and decode as JSON arrays. **Maps `map<K, V>`**
-  encode as objects over the legal key shapes (`str`, the integer widths,
-  `bool`) and decode with each key's text parsed per the declared key
+  encode as objects over the legal key shapes (`string`, the integer widths,
+  `boolean`) and decode with each key's text parsed per the declared key
   type; **sets `map<K, nil>`** travel as the keys' JSON array — the only
   shape with no value column. `bytes` keys and `bytes` values have no JSON
   spelling (encode `KeyUnsupported`, decode `WrongType`).
-- **Numbers**: the expected type decides the grammar. `i64` accepts
+- **Numbers**: the expected type decides the grammar. `int64` accepts
   integer lexemes only — a fractional/exponent lexeme or overflow is
   `WrongType` naming the lexeme, never a silent wrap; narrow integer
-  widths (`i8`/`i16`/`i32`/`u8`/`u16`/`u32`) range-check; `u64` accepts
-  the full unsigned range from its decimal lexeme. `f64` parses in two
+  widths (`int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`) range-check; `uint64` accepts
+  the full unsigned range from its decimal lexeme. `float64` parses in two
   tiers: IEEE-exact for mantissas up to 18 digits and exponents within
-  ±22, best-effort ±1 ulp beyond (disclosed); `f32` casts the same parse.
-  Encode renders `i64` decimal and `f64` as `f"{v}"` (the shortest
+  ±22, best-effort ±1 ulp beyond (disclosed); `float32` casts the same parse.
+  Encode renders `int64` decimal and `float64` as `f"{v}"` (the shortest
   round-trip decimal); non-finite floats refuse (`NotFinite`).
 - **Depth** caps at 128 levels in both directions
   (`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`) — a json-pkg limit,
@@ -564,8 +564,8 @@ offer function main() {
 - **Ownership shape**: json owns its readers, writers, error rows, walkers,
   and the `OverriddenJsonCodec` interface, with no plain `deps`
   ([dependency kinds](dependency-kinds.md)). The writer accumulates
-  through a piece list (`[str]`, one piece per append) joined once at
-  `finish()` with `str::join`; the reader rides the builtin
+  through a piece list (`[string]`, one piece per append) joined once at
+  `finish()` with `string::join`; the reader rides the builtin
   `code_at`/`starts_with` primitives and O(1) string views.
 
 ### String accumulation
@@ -574,8 +574,8 @@ No string-builder package or struct is needed. Within one function the
 local accumulator idiom `out = f"{out}{piece}"` is recognized by the
 compiler and appends in place — amortized O(1) per piece, linear in the
 total output ([f-strings](literals-and-inference.md)). Across calls (or
-when a reusable piece list reads better), keep a `[str]` and join once
-with the ambient `str::join(parts)`:
+when a reusable piece list reads better), keep a `[string]` and join once
+with the ambient `string::join(parts)`:
 
 ```rut
 import { Logger } from "ink";
@@ -586,8 +586,8 @@ offer function main() {
     for (let i of [1, 2, 3]) {
         out = f"{out} {i}";
     }
-    let parts: [str] = ["rut", "runs"];
-    let v = str::join(parts); log.info(f"out={out} joined={v}");
+    let parts: [string] = ["rut", "runs"];
+    let v = string::join(parts); log.info(f"out={out} joined={v}");
 }
 ```
 
@@ -617,7 +617,7 @@ out=count: 1 2 3 joined=rutruns
       .build()
       .send();
   if (err != nil) {
-      let why: str = err!.reason;
+      let why: string = err!.reason;
       return 1;
   }
   ```
@@ -686,7 +686,7 @@ out=count: 1 2 3 joined=rutruns
   dispatches); `event` defaults to `"message"`; multi-`data` joins
   with `\n`; an `id:` with a NUL is ignored and an empty value CLEARS
   the carried buffer (no `Last-Event-ID` on the next reconnect);
-  `retry` parses only all-ASCII-digits and saturates at `u32`'s max;
+  `retry` parses only all-ASCII-digits and saturates at `uint32`'s max;
   unknown fields are ignored; a pending frame at stream end is never
   dispatched. **Reconnect is the pkg's — `close()` is your one knob.**
   `EventSource::follow(client, url)` + `.header(name, value)` chains,
@@ -752,5 +752,5 @@ out=count: 1 2 3 joined=rutruns
   row; there is no special compilation lane — every module compiles into
   the one program ([the compiler pipeline](compiler.md)).
 - Generic exports instantiate on their own: instantiation happens where
-  the body lives, consumers request it, and `[i64]` is one type
+  the body lives, consumers request it, and `[int64]` is one type
   program-wide ([the compiler pipeline](compiler.md)).

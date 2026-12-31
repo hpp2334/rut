@@ -21,7 +21,7 @@ fn let_and_const_failed_initializers_fence_once_and_the_next_let_parses_clean() 
         assert_eq!(diags.len(), 1, "{bad}: one row per fault: {diags:?}");
         let semi = src.find(';').unwrap() as u32;
         assert_eq!(diags[0].span, Span::new(semi, semi + 1), "{bad}");
-        assert_eq!(diags[0].msg, msg, "{bad}");
+        assert_eq!(diags[0].message, msg, "{bad}");
 
         let ast = doc.ast();
         let body = first_fn_body(ast);
@@ -56,7 +56,7 @@ fn let_mut_is_one_located_row_naming_the_following_binding() {
     let mut_at = src.find("mut").unwrap() as u32;
     assert_eq!(diags[0].span, Span::new(mut_at, mut_at + 3));
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "`mut` is not a keyword — bindings are mutable by default; write `let count = 0;`"
     );
     let ast = doc.ast();
@@ -92,12 +92,12 @@ fn an_ordinary_binding_named_mut_stays_legal() {
 
 #[test]
 fn for_missing_let_is_one_row_and_the_enclosing_else_survives() {
-    let src = "function f(flag: bool, items: [i32]) {\n    if (flag) {\n        for (e of items) { work(e); }\n    } else {\n        let y = 2;\n    }\n}\n";
+    let src = "function f(flag: boolean, items: [int32]) {\n    if (flag) {\n        for (e of items) { work(e); }\n    } else {\n        let y = 2;\n    }\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one row for the missing `let`: {diags:?}");
     let e_at = src.find("(e of").unwrap() as u32 + 1;
     assert_eq!(diags[0].span, Span::new(e_at, e_at + 1));
-    assert_eq!(diags[0].msg, "expected `let` in a for header");
+    assert_eq!(diags[0].message, "expected `let` in a for header");
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);
@@ -129,10 +129,10 @@ fn nested_declarations_in_a_balanced_body_are_one_error_and_the_block_survives()
         ("function inner() { return 1; }", fn_msg),
         ("async function inner() { return 1; }", fn_msg),
         ("offer function inner() { return 1; }", fn_msg),
-        ("host function inner() -> i32;", fn_msg),
-        ("host async function inner() -> i32;", fn_msg),
+        ("host function inner() -> int32;", fn_msg),
+        ("host async function inner() -> int32;", fn_msg),
         (
-            "struct S { x: i32; }",
+            "struct S { x: int32; }",
             "a `struct` declaration cannot appear inside a body",
         ),
         (
@@ -144,16 +144,16 @@ fn nested_declarations_in_a_balanced_body_are_one_error_and_the_block_survives()
             "an `enum` declaration cannot appear inside a body",
         ),
         (
-            "type T = i32;",
+            "type T = int32;",
             "a `type` declaration cannot appear inside a body",
         ),
         ("intrinsic function inner() -> nil;", fn_msg),
         (
-            "intrinsic struct IS { x: i32; }",
+            "intrinsic struct IS { x: int32; }",
             "a `struct` declaration cannot appear inside a body",
         ),
         (
-            "intrinsic primitive p { function f(self) -> i32; }",
+            "intrinsic primitive p { function f(self) -> int32; }",
             "an `intrinsic primitive` declaration cannot appear inside a body",
         ),
     ];
@@ -170,7 +170,7 @@ fn nested_declarations_in_a_balanced_body_are_one_error_and_the_block_survives()
             Span::new(at, at + head.len() as u32),
             "`{decl}`: the declaration head's own span"
         );
-        assert_eq!(diags[0].msg, msg);
+        assert_eq!(diags[0].message, msg);
         let ast = doc.ast();
         let body = first_fn_body(ast);
         let b = body.get(ast);
@@ -203,7 +203,7 @@ fn an_unclosed_body_still_yields_to_the_next_item_head() {
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one opener row: {diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "unclosed `{` — expected `}` before end of file"
     );
     let opener = src.find('{').unwrap() as u32;
@@ -234,7 +234,7 @@ fn standalone_block_is_one_error_stmt_and_the_next_statement_survives() {
     let brace = src.find("{ let inner").unwrap() as u32;
     assert_eq!(diags[0].span, Span::new(brace, brace + 1));
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "a standalone block is not a statement — blocks belong to if/while/for/function/when"
     );
     let ast = doc.ast();
@@ -266,7 +266,7 @@ fn standalone_block_at_expression_head_is_one_located_row_and_the_let_survives()
     let brace = src.find("{ let inner").unwrap() as u32;
     assert_eq!(diags[0].span, Span::new(brace, brace + 1));
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "a standalone block is not a statement — blocks belong to if/while/for/function/when"
     );
     let ast = doc.ast();
@@ -286,12 +286,12 @@ fn standalone_block_at_expression_head_is_one_located_row_and_the_let_survives()
 
 #[test]
 fn empty_when_arms_are_one_located_row_and_the_next_statement_survives() {
-    let src = "function f(b: bool) {\n    when (b) {}\n    let after = 2;\n}\n";
+    let src = "function f(b: boolean) {\n    when (b) {}\n    let after = 2;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one row for the empty when: {diags:?}");
     let close = src.find("{}").unwrap() as u32 + 1;
     assert_eq!(diags[0].span, Span::new(close, close + 1));
-    assert_eq!(diags[0].msg, "a `when` needs at least one arm");
+    assert_eq!(diags[0].message, "a `when` needs at least one arm");
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);

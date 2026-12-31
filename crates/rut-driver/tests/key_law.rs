@@ -67,7 +67,7 @@ fn packer_packs_equivalent_spellings_identically() {
         .expect("write manifest");
     fake.write(
         &app.resolve("src/index.rut"),
-        b"offer function main() -> i64 { return 0; }\n",
+        b"offer function main() -> int64 { return 0; }\n",
     )
     .expect("write source");
     let depot = rut_native::MemDepot::new();

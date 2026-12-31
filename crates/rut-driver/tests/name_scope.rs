@@ -31,7 +31,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -107,7 +107,7 @@ fn run_offer<R: rut_vm::interp::Ret>(prog: common::TestProgram, offer: &str) -> 
 #[test]
 fn a_qualified_generic_call_binds_at_bind() {
     let out = compile_app(
-        "import { math } from \"calc\";\n\noffer function main() -> i32 {\n    let x = math::id::<i32>(41);\n    return x + 1;\n}\n",
+        "import { math } from \"calc\";\n\noffer function main() -> int32 {\n    let x = math::id::<int32>(41);\n    return x + 1;\n}\n",
         vec![],
         &["calc"],
         &[(
@@ -131,15 +131,15 @@ fn a_qualified_generic_call_binds_at_bind() {
 #[test]
 fn a_local_shadows_a_module_const_and_the_order_is_the_levels() {
     let out = compile_app(
-        "import * as probe from \"probe\";\nconst V: f64 = 20.0;\n\noffer function main() -> f64 {\n    return probe::api::read() * 100.0f64 + read_const() * 10.0f64 + local();\n}\n\nfunction read_const() -> f64 {\n    return V;\n}\n\nfunction local() -> f64 {\n    let V = 3.0f64;\n    return V;\n}\n",
+        "import * as probe from \"probe\";\nconst V: float64 = 20.0;\n\noffer function main() -> float64 {\n    return probe::api::read() * 100.0float64 + read_const() * 10.0float64 + local();\n}\n\nfunction read_const() -> float64 {\n    return V;\n}\n\nfunction local() -> float64 {\n    let V = 3.0float64;\n    return V;\n}\n",
         vec![],
         &["units", "probe"],
         &[
-            ("units", "export const V: f64 = 7.0;\nexport const W: f64 = 9.0;\n", vec![]),
+            ("units", "export const V: float64 = 7.0;\nexport const W: float64 = 9.0;\n", vec![]),
             (
                 "probe",
                 "export * as api from \"./api\";\n",
-                vec![("api.rut", "import { V } from \"units\";\n\nexport function read() -> f64 {\n    return V;\n}\n",
+                vec![("api.rut", "import { V } from \"units\";\n\nexport function read() -> float64 {\n    return V;\n}\n",
                 )],
             ),
         ],
@@ -159,16 +159,20 @@ fn a_local_shadows_a_module_const_and_the_order_is_the_levels() {
 #[test]
 fn a_dep_export_without_a_use_names_the_fix() {
     let out = compile_app(
-        "import { V } from \"units\";\n\noffer function main() -> f64 {\n    return V + W;\n}\n",
+        "import { V } from \"units\";\n\noffer function main() -> float64 {\n    return V + W;\n}\n",
         vec![],
         &["units"],
         &[(
             "units",
-            "export const V: f64 = 7.0;\nexport const W: f64 = 9.0;\n",
+            "export const V: float64 = 7.0;\nexport const W: float64 = 9.0;\n",
             vec![],
         )],
     );
-    let msgs = out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>();
+    let msgs = out
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect::<Vec<_>>();
     assert!(
         msgs.iter()
             .any(|m| m.contains("`W` is not bound — no `import` names it")),

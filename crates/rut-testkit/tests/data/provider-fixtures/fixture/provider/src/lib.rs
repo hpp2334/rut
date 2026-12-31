@@ -9,8 +9,8 @@ use std::sync::{Mutex, OnceLock};
 #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
 use rut_provider::AsyncPoll;
 use rut_provider::{
-    async_row, opaque, provider, sync_row, Opaque, RowOutcome, RutBytesHandle, RutStrHandle, Trap,
-    TrapKind,
+    async_row, opaque, provider, sync_row, Opaque, RowOutcome, RutBytesHandle, RutStringHandle,
+    Trap, TrapKind,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,10 +39,10 @@ pub fn ping(x: i32) -> RowOutcome<i32> {
     RowOutcome::Ok(x + 1)
 }
 
-pub fn echo_str(s: RutStrHandle) -> RowOutcome<RutStrHandle> {
+pub fn echo_str(s: RutStringHandle) -> RowOutcome<RutStringHandle> {
     let mut out = String::from("hi:");
     out.push_str(s.as_str());
-    RowOutcome::Ok(RutStrHandle::from(out))
+    RowOutcome::Ok(RutStringHandle::from(out))
 }
 
 pub fn echo_bytes(b: RutBytesHandle) -> RowOutcome<RutBytesHandle> {
@@ -162,18 +162,18 @@ pub async fn async_fetch(_x: i32) -> RowOutcome<i32> {
 provider!(
     package = "fixture",
     rows = [
-        sync_row!(module = "index.rut", ping: (i32) -> i32),
-        sync_row!(module = "index.rut", echo_str: (str) -> str),
+        sync_row!(module = "index.rut", ping: (int32) -> int32),
+        sync_row!(module = "index.rut", echo_str: (string) -> string),
         sync_row!(module = "index.rut", echo_bytes: (bytes) -> bytes),
         sync_row!(module = "index.rut", opaque_new: () -> opaque),
         sync_row!(module = "index.rut", opaque_echo: (opaque) -> opaque),
-        sync_row!(module = "index.rut", boom: (i32) -> i32),
-        sync_row!(module = "index.rut", cancelled: () -> i32),
-        sync_row!(module = "net/index.rut", net_ping: (i32) -> i32),
-        sync_row!(module = "net/index.rut", type_params = 1, pick: (u32, i32) -> i32),
-        async_row!(module = "index.rut", async_ready: (i32) -> i32),
-        async_row!(module = "index.rut", async_pending: (i32) -> i32),
-        async_row!(module = "index.rut", async_cancel: (i32) -> i32),
-        async_row!(module = "index.rut", async_fetch: (i32) -> i32),
+        sync_row!(module = "index.rut", boom: (int32) -> int32),
+        sync_row!(module = "index.rut", cancelled: () -> int32),
+        sync_row!(module = "net/index.rut", net_ping: (int32) -> int32),
+        sync_row!(module = "net/index.rut", type_params = 1, pick: (uint32, int32) -> int32),
+        async_row!(module = "index.rut", async_ready: (int32) -> int32),
+        async_row!(module = "index.rut", async_pending: (int32) -> int32),
+        async_row!(module = "index.rut", async_cancel: (int32) -> int32),
+        async_row!(module = "index.rut", async_fetch: (int32) -> int32),
     ]
 );

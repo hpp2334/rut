@@ -5,7 +5,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 use std::rc::Rc;
 
 fn run_main(src: &str) -> String {
@@ -16,7 +16,7 @@ fn run_main(src: &str) -> String {
     let out = match out {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     };
@@ -32,7 +32,7 @@ fn run_main(src: &str) -> String {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, RutStrHandle>("main", ())
+    vm.call::<_, RutStringHandle>("main", ())
         .expect("run")
         .to_string()
 }
@@ -40,20 +40,20 @@ fn run_main(src: &str) -> String {
 #[test]
 fn f64_render_band_and_scientific_spellings() {
     let src = r#"
-offer function main() -> str {
-    let a: f64 = 3.5f64;
-    let b: f64 = 0.1f64;
-    let c: f64 = 1e20f64;
-    let d: f64 = 1e22f64;
-    let e: f64 = 1e300f64;
-    let f: f64 = 1e-300f64;
-    let g: f64 = 1e-22f64;
-    let h: f64 = -0.0f64;
-    let i: f64 = nan;
-    let j: f64 = inf;
-    let k: f64 = -inf;
-    let l: f64 = 0.000001f64;
-    let m: f64 = 0.0000001f64;
+offer function main() -> string {
+    let a: float64 = 3.5float64;
+    let b: float64 = 0.1float64;
+    let c: float64 = 1e20float64;
+    let d: float64 = 1e22float64;
+    let e: float64 = 1e300float64;
+    let f: float64 = 1e-300float64;
+    let g: float64 = 1e-22float64;
+    let h: float64 = -0.0float64;
+    let i: float64 = nan;
+    let j: float64 = inf;
+    let k: float64 = -inf;
+    let l: float64 = 0.000001float64;
+    let m: float64 = 0.0000001float64;
     return f"{a}|{b}|{c}|{d}|{e}|{f}|{g}|{h}|{i}|{j}|{k}|{l}|{m}";
 }
 "#;
@@ -66,14 +66,14 @@ offer function main() -> str {
 #[test]
 fn f32_extremes_use_the_same_rule() {
     let src = r#"
-offer function main() -> str {
-    let a: f32 = 3.5f64 as f32;
-    let b: f32 = 1e22f64 as f32;
-    let c: f32 = 3.4028235e38f64 as f32;
-    let d: f32 = 1.1754944e-38f64 as f32;
-    let e: f32 = 1e-45f64 as f32;
-    let f: f32 = 1e20f64 as f32;
-    let g: f32 = -0.0f64 as f32;
+offer function main() -> string {
+    let a: float32 = 3.5float64 as float32;
+    let b: float32 = 1e22float64 as float32;
+    let c: float32 = 3.4028235e38float64 as float32;
+    let d: float32 = 1.1754944e-38float64 as float32;
+    let e: float32 = 1e-45float64 as float32;
+    let f: float32 = 1e20float64 as float32;
+    let g: float32 = -0.0float64 as float32;
     return f"{a}|{b}|{c}|{d}|{e}|{f}|{g}";
 }
 "#;

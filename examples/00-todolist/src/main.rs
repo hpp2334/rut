@@ -6,7 +6,7 @@
 //! opaque container and the list handles, and every call crosses with
 //! plain values only.
 
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle};
 use std::path::Path;
 
 /// The embedder's ENTIRE load half — the pack+parse door over the two
@@ -57,7 +57,7 @@ fn main() {
         .limits(limits)
         .build()
         .expect("build engine");
-    let rendered: RutStrHandle = engine.call_offer("demo", ()).expect("demo");
+    let rendered: RutStringHandle = engine.call_offer("demo", ()).expect("demo");
     println!("{rendered}");
     let fuel: u64 = engine.fuel_used();
     println!("fuel used: {fuel} of 1000000");

@@ -10,15 +10,15 @@ use rut_driver::{Bundle, Manifest, Pkg, Session};
 
 /// A root that declares two children and calls into the first.
 const ROOT: &str =
-    "\n\nimport * as a from \"@/a\";\nexport function root_fn() -> i64 {\n    return a::ok();\n}\n";
+    "\n\nimport * as a from \"@/a\";\nexport function root_fn() -> int64 {\n    return a::ok();\n}\n";
 
 /// A clean child: `ok` answers `1`.
-const A: &str = "export function ok() -> i64 {\n    return 1;\n}\n";
+const A: &str = "export function ok() -> int64 {\n    return 1;\n}\n";
 
 /// A second child with one unknown name on its line 2 (column 13).
 /// (Another name than `a`'s: two same-named fns in different modules
 /// of one package refuse — the cross-module gate.)
-const BAD_B: &str = "export function helper() -> i64 {\n    let q = undefined_name;\n}\n";
+const BAD_B: &str = "export function helper() -> int64 {\n    let q = undefined_name;\n}\n";
 
 /// `app` over [`ROOT`] and the children `(mod path, text)`, each
 /// recorded as `<path>.rut`.
@@ -74,7 +74,7 @@ fn a_child_diag_renders_in_its_own_file() {
 fn a_root_diag_renders_under_its_spec() {
     let root = Pkg::builder(
         "app",
-        "export function root_fn() -> i64 {\n    let q = undefined_name;\n}\n",
+        "export function root_fn() -> int64 {\n    let q = undefined_name;\n}\n",
     )
     .build();
     let compiled = compile(Bundle::builder().pkg(root).root("app").build());
@@ -92,7 +92,8 @@ fn a_root_diag_renders_under_its_spec() {
 /// later file's decls into the CRLF file's module).
 #[test]
 fn a_crlf_sibling_does_not_move_the_rendered_line() {
-    let crlf_a = "export function ok() -> i64 {\r\n    let x: i64 = 1;\r\n    return x;\r\n}\r\n";
+    let crlf_a =
+        "export function ok() -> int64 {\r\n    let x: int64 = 1;\r\n    return x;\r\n}\r\n";
     let compiled = compile(world(&[("a", crlf_a), ("b", BAD_B)]));
     assert!(
         common::GraphOutput::from_compiled(compiled.clone())
@@ -114,7 +115,7 @@ fn a_crlf_sibling_does_not_move_the_rendered_line() {
 #[test]
 fn a_long_line_diag_renders_bounded_and_labeled() {
     let long = format!(
-        "export function helper() -> i64 {{\n    let q = {}undefined_name;\n}}\n",
+        "export function helper() -> int64 {{\n    let q = {}undefined_name;\n}}\n",
         " ".repeat(300_000)
     );
     let compiled = compile(world(&[("a", A), ("b", &long)]));
@@ -136,7 +137,7 @@ fn duplicate_grouped_rows_render_once_with_file_labels() {
         start: 8,
         end: 11,
         kind: "name".to_string(),
-        msg: "unknown name".to_string(),
+        message: "unknown name".to_string(),
     };
     let text = common::render_diags_grouped(&[d.clone(), d], &sources, None);
     assert_eq!(text.matches("error: ").count(), 1, "{text}");
@@ -150,12 +151,12 @@ fn duplicate_grouped_rows_render_once_with_file_labels() {
 fn an_owned_bundle_still_composes() {
     let lib = Pkg::builder(
         "lib",
-        "export function twice(x: i64) -> i64 {\n    return x + x;\n}\n",
+        "export function twice(x: int64) -> int64 {\n    return x + x;\n}\n",
     )
     .build();
     let app = Pkg::builder(
         "app",
-        "import { twice } from \"lib\";\n\noffer function main() -> i64 {\n    return twice(21);\n}\n",
+        "import { twice } from \"lib\";\n\noffer function main() -> int64 {\n    return twice(21);\n}\n",
     )
     .manifest(Manifest::lib("app", &["lib"]))
     .build();

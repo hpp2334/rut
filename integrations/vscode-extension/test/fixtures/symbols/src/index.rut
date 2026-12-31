@@ -8,16 +8,16 @@
 enum Color { Red, Green, Blue }
 
 struct Point {
-    public x: i32;
-    public y: i32;
+    public x: int32;
+    public y: int32;
 }
 
 struct Circle {
     center: Point;
-    radius: i32;
+    radius: int32;
     color: Color;
 
-    function area(self) -> f64 {
+    function area(self) -> float64 {
         return 3.14;
     }
 }
@@ -28,21 +28,21 @@ interface Drawable {
 
 // RFC 0043: a transparent alias to a nullable (RFC 0044) — the e2e
 // gate hovers `Maybe` and expects the target to render (`type
-// Maybe = ?i32;`, the pre-align builds printed `type Maybe = ;`).
-type Maybe = ?i32;
+// Maybe = ?int32;`, the pre-align builds printed `type Maybe = ;`).
+type Maybe = ?int32;
 
 // RFC 0009 v1.1 struct + RFC 0044 nullable field
 struct Slot {
     public item: ?Circle;
 }
 
-// RFC 0004 v1.1: str and bytes are primitives (the dead `string` is not)
-function tag(s: str, b: bytes) -> str {
+// RFC 0004 v1.1: string and bytes are primitives
+function tag(s: string, b: bytes) -> string {
     return s;
 }
 
 // RFC 0043: inline union bound (admission-only)
-function kind<T requires Circle | Point>(x: T) -> i32 {
+function kind<T requires Circle | Point>(x: T) -> int32 {
     return 0;
 }
 

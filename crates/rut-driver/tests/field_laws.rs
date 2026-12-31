@@ -24,14 +24,18 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+    compile(src)
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect()
 }
 
 fn one_diag(src: &str) -> String {
@@ -67,7 +71,7 @@ fn omitted_field_without_an_initializer_diagnoses() {
     // value — the literal must cover it or the field must declare an
     // initializer
     let msg = one_diag(
-        "struct P { public a: i32; public b: str; }\n         offer function main() -> i32 {\n             let p = P { a: 1 };\n             return p.a;\n         }\n",
+        "struct P { public a: int32; public b: string; }\n         offer function main() -> int32 {\n             let p = P { a: 1 };\n             return p.a;\n         }\n",
     );
     assert!(
         msg.contains("missing field `b` in the `P` literal (the every-field-covered law)"),
@@ -81,8 +85,8 @@ fn missing_struct_literal_field_names_the_field_and_type() {
     // uncovered
     // field and the literal's type
     let msg = one_diag(
-        "struct Tagged { x: i32; tag: str; }\n\
-         offer function main() -> i32 {\n\
+        "struct Tagged { x: int32; tag: string; }\n\
+         offer function main() -> int32 {\n\
              let t = Tagged { x: 1 };\n\
              return t.x;\n\
          }\n",
@@ -98,7 +102,7 @@ fn omitted_field_with_a_declared_initializer_takes_it() {
     // the legal omission: the field's initializer covers it — `p.b`
     // observes `"hi"`, not the zero string
     let n = run_main(
-        "struct P { public a: i32; public b: str = \"hi\"; }\n         offer function main() -> i32 {\n             let p = P { a: 1 };\n             if (p.b == \"hi\") { return p.a + 10; }\n             return -1;\n         }\n",
+        "struct P { public a: int32; public b: string = \"hi\"; }\n         offer function main() -> int32 {\n             let p = P { a: 1 };\n             if (p.b == \"hi\") { return p.a + 10; }\n             return -1;\n         }\n",
     );
     assert_eq!(n, 11);
 }
@@ -109,8 +113,8 @@ fn struct_literal_omission_takes_the_declared_initializer() {
     // declared an initializer, so the empty spelling is legal — and
     // the initializer's value is what runs
     let n = run_main(
-        "struct C { n: i32 = 42; }\n\
-         offer function main() -> i32 {\n\
+        "struct C { n: int32 = 42; }\n\
+         offer function main() -> int32 {\n\
              let c = C { };\n\
              return c.n;\n\
          }\n",
@@ -122,23 +126,23 @@ fn struct_literal_omission_takes_the_declared_initializer() {
 fn omitted_field_initializer_in_a_generic_body_uses_its_own_inst() {
     // The initializer body belongs to the STRUCT's substitution, not
     // the enclosing generic body's: one slot, one body, the right value.
-    let src = "struct C { n: i32 = 40; }\n\
-               struct G<T> { v: T; n: i32 = 2; }\n\
+    let src = "struct C { n: int32 = 40; }\n\
+               struct G<T> { v: T; n: int32 = 2; }\n\
                function make<T>(t: T) -> T {\n\
                    let c = C { };\n\
                    if (c.n == 40) { return t; }\n\
                    return t;\n\
                }\n\
-               offer function main() -> i32 {\n\
+               offer function main() -> int32 {\n\
                    let c = C { };\n\
-                   let g = G::<i32> { v: 1 };\n\
-                   return make::<i32>(2) + c.n + g.v + g.n;\n\
+                   let g = G::<int32> { v: 1 };\n\
+                   return make::<int32>(2) + c.n + g.v + g.n;\n\
                }\n";
     let out = compile(src);
     assert!(
         out.diags.is_empty(),
         "the generic literal compiles: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let _p = out.program.expect("program");
     assert_eq!(run_main(src), 45);
@@ -150,7 +154,7 @@ fn omitted_field_initializer_in_a_generic_body_uses_its_own_inst() {
 fn duplicate_record_literal_field_diagnoses() {
     // last-wins is gone: the second spelling of a field is a duplicate
     let msg = one_diag(
-        "struct P { public a: i32; }\n         offer function main() -> i32 {\n             let p = P { a: 1, a: 2 };\n             return p.a;\n         }\n",
+        "struct P { public a: int32; }\n         offer function main() -> int32 {\n             let p = P { a: 1, a: 2 };\n             return p.a;\n         }\n",
     );
     assert!(
         msg.contains("duplicate field `a` in the `P` literal"),
@@ -163,8 +167,8 @@ fn duplicate_struct_literal_field_diagnoses() {
     // one record path: the struct literal refuses the
     // second spelling too
     let msg = one_diag(
-        "struct Dup { a: i32; }\n\
-         offer function main() -> i32 {\n\
+        "struct Dup { a: int32; }\n\
+         offer function main() -> int32 {\n\
              let d = Dup { a: 1, a: 2 };\n\
              return d.a;\n\
          }\n",
@@ -225,7 +229,7 @@ fn pkg_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         .expect("compile carries the diags")
         .diags()
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect()
 }
 
@@ -236,9 +240,9 @@ const MSG: &str = "a `const` field is not reassignable";
 #[test]
 fn const_field_compound_assign_refuses() {
     let msg = one_diag(
-        "struct Counter { public const step: i32 = 1; public hits: i32 = 0;\n\
+        "struct Counter { public const step: int32 = 1; public hits: int32 = 0;\n\
          \x20   public function bump(self) -> Self { self.step += 1; return self; } }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         msg.contains(&format!("cannot reassign `Counter.step` — {MSG}")),
@@ -251,17 +255,17 @@ fn const_field_compound_assign_refuses() {
 #[test]
 fn const_field_direct_assign_refuses() {
     let msg = one_diag(
-        "struct Counter { public const step: i32 = 1; public hits: i32 = 0;\n\
+        "struct Counter { public const step: int32 = 1; public hits: int32 = 0;\n\
          \x20   public function bump(self) -> Self { self.step = 5; return self; } }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         msg.contains(&format!("cannot reassign `Counter.step` — {MSG}")),
         "got: {msg}"
     );
     let msg = one_diag(
-        "struct Counter { public const step: i32 = 1; public hits: i32 = 0; }\n\
-         offer function main() -> i32 {\n\
+        "struct Counter { public const step: int32 = 1; public hits: int32 = 0; }\n\
+         offer function main() -> int32 {\n\
          \x20   let c = Counter { };\n\
          \x20   c.step = 5;\n\
          \x20   return c.step;\n\
@@ -280,9 +284,9 @@ fn const_field_direct_assign_refuses() {
 #[test]
 fn const_field_construction_stays_legal() {
     let n = run_main(
-        "struct Counter { public const step: i32 = 1; public hits: i32 = 0;\n\
+        "struct Counter { public const step: int32 = 1; public hits: int32 = 0;\n\
          \x20   public function bump(self) -> Self { self.hits += self.step; return self; } }\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
          \x20   let c = Counter { };\n\
          \x20   c.hits = 10;\n\
          \x20   return c.bump().hits;\n\
@@ -297,15 +301,15 @@ fn const_field_construction_stays_legal() {
 #[test]
 fn const_field_write_through_stays_legal() {
     let n = run_main(
-        "struct Log { public const lines: [str];\n\
-         \x20   public function add(self, s: str) -> Self { self.lines.push(s); return self; } }\n\
-         struct Cells { public const xs: [i32]; }\n\
-         offer function main() -> i32 {\n\
+        "struct Log { public const lines: [string];\n\
+         \x20   public function add(self, s: string) -> Self { self.lines.push(s); return self; } }\n\
+         struct Cells { public const xs: [int32]; }\n\
+         offer function main() -> int32 {\n\
          \x20   let log = Log { lines: [] };\n\
          \x20   let log = log.add(\"a\").add(\"b\");\n\
          \x20   let cells = Cells { xs: [1, 2] };\n\
          \x20   cells.xs[0] = 9;\n\
-         \x20   return log.lines.len() * 10 + cells.xs[0];\n\
+         \x20   return log.lines.length() * 10 + cells.xs[0];\n\
          }\n",
     );
     assert_eq!(n, 29);
@@ -316,9 +320,9 @@ fn const_field_write_through_stays_legal() {
 #[test]
 fn const_field_read_is_ordinary() {
     let n = run_main(
-        "struct Counter { public const step: i32 = 7; public hits: i32 = 0;\n\
+        "struct Counter { public const step: int32 = 7; public hits: int32 = 0;\n\
          \x20   public function bump(self) -> Self { self.hits += self.step; return self; } }\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
          \x20   let c = Counter { };\n\
          \x20   return c.bump().hits;\n\
          }\n",
@@ -333,11 +337,11 @@ fn const_field_foreign_package_refuses() {
     let dep = modpkg(
         "dep",
         "export * as a from \"./a\";\nexport { C } from \"./a\";\n",
-        vec![("a.rut", "export struct C { public const x: i32; }\n")],
+        vec![("a.rut", "export struct C { public const x: int32; }\n")],
     );
     let app = modpkg(
         "app",
-        "import { C } from \"dep\";\noffer function main() -> i32 {\n    let c = C { x: 1 };\n    c.x = 2;\n    return c.x;\n}\n",
+        "import { C } from \"dep\";\noffer function main() -> int32 {\n    let c = C { x: 1 };\n    c.x = 2;\n    return c.x;\n}\n",
         vec![],
     );
     let ds = pkg_diags(&[dep, app], "app");
@@ -354,14 +358,14 @@ fn const_field_foreign_package_refuses() {
 fn const_field_generic_instantiation_refuses() {
     let msg = one_diag(
         "struct Box<T> { const inner: T; }\n\
-         offer function main() -> i32 {\n\
-         \x20   let b: Box<i32> = Box { inner: 1 };\n\
+         offer function main() -> int32 {\n\
+         \x20   let b: Box<int32> = Box { inner: 1 };\n\
          \x20   b.inner = 2;\n\
          \x20   return b.inner;\n\
          }\n",
     );
     assert!(
-        msg.contains("`Box<i32>.inner` — ") && msg.contains(MSG),
+        msg.contains("`Box<int32>.inner` — ") && msg.contains(MSG),
         "got: {msg}"
     );
 }

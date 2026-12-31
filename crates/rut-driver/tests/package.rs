@@ -24,7 +24,7 @@ fn make_box_app() -> rut_driver::Bundle {
         "app_main",
         r#"
 import { make_box, effect } from "weak_host";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let b = make_box(41);
     let got = effect();
     if (got != 41) { return 1; }
@@ -66,9 +66,9 @@ fn a_package_never_claims_the_entrypoint() {
         .compile()
         .expect_err("a package never claims the entrypoint");
     assert!(
-        err.msg.contains("no entrypoint"),
+        err.message.contains("no entrypoint"),
         "the refusal names the missing entrypoint: {}",
-        err.msg
+        err.message
     );
 }
 
@@ -78,7 +78,7 @@ fn the_programs_own_closure_outranks_a_package() {
         "app_main",
         r#"
 import { answer } from "weak_host";
-offer function main() -> i32 {
+offer function main() -> int32 {
     return answer();
 }
 "#,
@@ -87,7 +87,7 @@ offer function main() -> i32 {
     .pkg(
         rut_driver::Pkg::builder(
             "weak_host",
-            "export function answer() -> i32 { return 41; }\n",
+            "export function answer() -> int32 { return 41; }\n",
         )
         .build(),
     )
@@ -120,5 +120,5 @@ fn a_zip_that_does_not_parse_is_the_loud_error() {
         .build()
         .compile()
         .expect_err("bytes that do not parse are the loud error");
-    assert!(!err.msg.is_empty(), "{}", err.msg);
+    assert!(!err.message.is_empty(), "{}", err.message);
 }

@@ -1,6 +1,6 @@
 //! Trap rendering through `rut run`: every trap prints the kind+message
-//! line, the primary source site (`--> label:line:col`) with its loaded
-//! source line and caret, and the `at label:line:col` frame lines.
+//! line, the primary source site (`--> label:line:column`) with its loaded
+//! source line and caret, and the `at label:line:column` frame lines.
 
 use std::path::Path;
 use std::process::Command;
@@ -35,7 +35,7 @@ fn run_trap(tag: &str, src: &str) -> String {
 
 #[test]
 fn panic_renders_kind_message_site_source_caret_and_frame() {
-    let src = "import { panic } from \"builtin\";\noffer function main() -> i32 {\n    panic(\"boom\");\n    return 0;\n}\n";
+    let src = "import { panic } from \"builtin\";\noffer function main() -> int32 {\n    panic(\"boom\");\n    return 0;\n}\n";
     let stderr = run_trap("panic", src);
     let want = concat!(
         "trap: Panic — boom\n",
@@ -50,7 +50,7 @@ fn panic_renders_kind_message_site_source_caret_and_frame() {
 
 #[test]
 fn nil_deref_renders_kind_message_site_source_caret_and_frame() {
-    let src = "offer function main() -> i32 {\n    let x: ?i32 = nil;\n    let y = x!;\n    return y;\n}\n";
+    let src = "offer function main() -> int32 {\n    let x: ?int32 = nil;\n    let y = x!;\n    return y;\n}\n";
     let stderr = run_trap("nil", src);
     let want = concat!(
         "trap: NilDeref — nil dereference\n",
@@ -65,7 +65,8 @@ fn nil_deref_renders_kind_message_site_source_caret_and_frame() {
 
 #[test]
 fn oob_index_renders_kind_message_site_source_caret_and_frame() {
-    let src = "offer function main() -> i32 {\n    let a: [i32] = [1, 2];\n    return a[5];\n}\n";
+    let src =
+        "offer function main() -> int32 {\n    let a: [int32] = [1, 2];\n    return a[5];\n}\n";
     let stderr = run_trap("oob", src);
     let want = concat!(
         "trap: IndexOutOfBounds — array.get: index 5 out of bounds (len 2)\n",
@@ -80,7 +81,7 @@ fn oob_index_renders_kind_message_site_source_caret_and_frame() {
 
 #[test]
 fn div_by_zero_renders_kind_message_site_source_caret_and_frame() {
-    let src = "offer function main() -> i64 {\n    let z: i64 = 0;\n    return 10 / z;\n}\n";
+    let src = "offer function main() -> int64 {\n    let z: int64 = 0;\n    return 10 / z;\n}\n";
     let stderr = run_trap("divzero", src);
     let want = concat!(
         "trap: DivByZero — division by zero\n",

@@ -59,16 +59,16 @@ offer function main() {
         &dir,
         "src/imp/index.rut",
         r#"export struct Task {
-    public id: i64;
-    public title: str;
-    public done: bool;
+    public id: int64;
+    public title: string;
+    public done: boolean;
 }
 
 export struct TodoList {
-    public count: i64;
+    public count: int64;
     public last: Task;
 
-    public function add(self, title: str) {
+    public function add(self, title: string) {
         self.count += 1;
         self.last = Task { id: self.count, title: title, done: false };
     }
@@ -134,7 +134,7 @@ fn a_private_own_member_refuses_at_the_use_line() {
     write(
         &dir,
         "src/imp/index.rut",
-        "struct Task { public id: i64; }\n",
+        "struct Task { public id: int64; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -167,7 +167,7 @@ fn the_single_file_private_refusal_spells_the_file() {
         "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\n\
          offer function main() {}\n",
     );
-    write(&dir, "src/imp.rut", "struct Task { public id: i64; }\n");
+    write(&dir, "src/imp.rut", "struct Task { public id: int64; }\n");
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
@@ -206,9 +206,9 @@ offer function main() {
         &dir,
         "src/imp.rut",
         r#"export struct Task {
-    public id: i64;
-    public title: str;
-    public done: bool;
+    public id: int64;
+    public title: string;
+    public done: boolean;
 }
 "#,
     );
@@ -236,12 +236,12 @@ fn both_child_spellings_are_the_loud_stray_file() {
     write(
         &dir,
         "src/imp/index.rut",
-        "export function one() -> i64 { return 1; }\n",
+        "export function one() -> int64 { return 1; }\n",
     );
     write(
         &dir,
         "src/imp.rut",
-        "export function two() -> i64 { return 2; }\n",
+        "export function two() -> int64 { return 2; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])

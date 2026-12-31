@@ -33,11 +33,11 @@ fn run_main(modules: &[(&str, &str)]) -> i64 {
 }
 
 const PLAIN: &str = "\
-interface Mark { function tag(self) -> u32; }
-struct S implement Mark { n: u32;
-    public function tag(self) -> u32 { return self.n; }
+interface Mark { function tag(self) -> uint32; }
+struct S implement Mark { n: uint32;
+    public function tag(self) -> uint32 { return self.n; }
 }
-offer function main() -> u32 {
+offer function main() -> uint32 {
     let s = S { n: 7 };
     return s.tag();
 }
@@ -49,26 +49,26 @@ struct Flow<T> implement IntoFlow<T> { inner: T;
     public function new(v: T) -> Self { return Self { inner: v }; }
     public function into(self) -> T { return self.inner; }
 }
-offer function main() -> u32 {
-    let f = Flow::<u32>::new(9);
+offer function main() -> uint32 {
+    let f = Flow::<uint32>::new(9);
     return f.into();
 }
 ";
 
 const EXPORTER: &str = "\
-export interface Read2<T> { function peek(self) -> u32; }
-export struct Src<T> implement Read2<T> { id: u32;
-    public function new(v: u32) -> Self { return Self { id: v }; }
-    public function peek(self) -> u32 { return self.id; }
+export interface Read2<T> { function peek(self) -> uint32; }
+export struct Src<T> implement Read2<T> { id: uint32;
+    public function new(v: uint32) -> Self { return Self { id: v }; }
+    public function peek(self) -> uint32 { return self.id; }
 }
-export function make(v: u32) -> Src<i32> { return Src::<i32>::new(v); }
+export function make(v: uint32) -> Src<int32> { return Src::<int32>::new(v); }
 ";
 
 const CONSUMER: &str = "\
 import { Src, make } from \"exporter\";
-offer function main() -> i32 {
-    let s: Src<i32> = make(4);
-    return s.peek() as i32;
+offer function main() -> int32 {
+    let s: Src<int32> = make(4);
+    return s.peek() as int32;
 }
 ";
 
@@ -88,13 +88,13 @@ fn a_field_spelled_instantiation_fills_before_the_decl_validates() {
         run_main(&[(
             "app",
             "\
-interface Read3<T> { function peek(self) -> u32; }
-struct Src<T> implement Read3<T> { id: u32;
-    public function peek(self) -> u32 { return self.id; }
+interface Read3<T> { function peek(self) -> uint32; }
+struct Src<T> implement Read3<T> { id: uint32;
+    public function peek(self) -> uint32 { return self.id; }
 }
-struct Store { s: Src<i32>; }
-offer function main() -> u32 {
-    let st = Store { s: Src::<i32> { id: 3 } };
+struct Store { s: Src<int32>; }
+offer function main() -> uint32 {
+    let st = Store { s: Src::<int32> { id: 3 } };
     return st.s.peek();
 }
 "

@@ -21,7 +21,7 @@ import { Logger } from "ink";
 import { decode_json } from "json";
 offer function main() -> nil {
     let log = Logger::new("envelope");
-    let (n, e) = decode_json::<i64>("42");
+    let (n, e) = decode_json::<int64>("42");
     if (e == nil) {
         let v = n!; log.info(f"n={v}");
     }
@@ -106,6 +106,8 @@ fn manifest_lane_d5_outside_declaration_and_parse_refusal() {
     assert!(env.contains("\"start\":0,\"end\":0"), "{env}");
     assert!(env.contains("\"file\":\"\""), "{env}");
     assert!(env.contains("\"kind\":\"error\""), "{env}");
+    assert!(env.contains("\"message\":"), "{env}");
+    assert!(!env.contains("\"msg\":"), "{env}");
 }
 
 #[test]

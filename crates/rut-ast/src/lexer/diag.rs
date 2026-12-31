@@ -1,4 +1,4 @@
-//! Diagnostics — `Diag { span, msg, file }`, one renderer for
+//! Diagnostics — `Diag { span, message, file }`, one renderer for
 //! lexer/parser/resolve/typecheck, byte offsets.
 
 use super::span::Span;
@@ -21,7 +21,7 @@ const TRUNCATION_MARKER: &str = "\n… output truncated\n";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diag {
     pub span: Span,
-    pub msg: String,
+    pub message: String,
     /// The file the span indexes, as the producer's module name — a pkg
     /// spec, `spec/mod-path`, or a formatter's real path; never a
     /// filesystem path (loaded pkgs deliberately carry none). Between
@@ -33,10 +33,10 @@ pub struct Diag {
 }
 
 impl Diag {
-    pub fn new(span: Span, msg: impl Into<String>) -> Diag {
+    pub fn new(span: Span, message: impl Into<String>) -> Diag {
         Diag {
             span,
-            msg: msg.into(),
+            message: message.into(),
             file: None,
         }
     }
@@ -83,7 +83,7 @@ pub fn render_diags_grouped(
             .cmp(label_of(b, default_label))
             .then(a.span.lo.cmp(&b.span.lo))
             .then(a.span.hi.cmp(&b.span.hi))
-            .then(a.msg.cmp(&b.msg))
+            .then(a.message.cmp(&b.message))
     };
     // A canonical panel carries its own overflow marker: skip it as an
     // ordinary row, remember that rows were dropped, and print exactly
@@ -91,7 +91,7 @@ pub fn render_diags_grouped(
     let mut dropped = false;
     let mut sorted: Vec<&Diag> = Vec::with_capacity(diags.len());
     for d in diags {
-        if d.msg == DIAG_SUMMARY {
+        if d.message == DIAG_SUMMARY {
             dropped = true;
         } else {
             sorted.push(d);
@@ -102,14 +102,14 @@ pub fn render_diags_grouped(
         label_of(a, default_label) == label_of(b, default_label)
             && a.span.lo == b.span.lo
             && a.span.hi == b.span.hi
-            && a.msg == b.msg
+            && a.message == b.message
     });
     if sorted.len() > DIAG_MAX {
         dropped = true;
     }
     if dropped {
         // the first root-cause depth refusal always survives the cap
-        if let Some(nest_idx) = sorted.iter().position(|d| d.msg == "nesting too deep") {
+        if let Some(nest_idx) = sorted.iter().position(|d| d.message == "nesting too deep") {
             if nest_idx >= DIAG_MAX {
                 let keeper = sorted[nest_idx];
                 sorted.truncate(DIAG_MAX - 1);
@@ -135,7 +135,7 @@ pub fn render_diags_grouped(
     for d in sorted {
         let file = label_of(d, default_label);
         let mut row = String::new();
-        let msg = render_message(&d.msg);
+        let msg = render_message(&d.message);
         row.push_str("error: ");
         row.push_str(&msg);
         row.push('\n');

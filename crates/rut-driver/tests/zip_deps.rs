@@ -12,7 +12,7 @@ use std::path::Path;
 
 use common::{empty, load, load_packed, pack_zip, Table};
 use rut_driver::Spec;
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -36,7 +36,7 @@ fn lib_pkg(dir: &Path, name: &str) {
         dir,
         "src/index.rut",
         &format!(
-            "export function answer() -> i64 {{ return {name}_answer(); }}\nfunction {name}_answer() -> i64 {{ return 42; }}\n"
+            "export function answer() -> int64 {{ return {name}_answer(); }}\nfunction {name}_answer() -> int64 {{ return 42; }}\n"
         ),
     );
 }
@@ -48,7 +48,7 @@ fn host_row_pkg(dir: &Path, name: &str) {
     write(
         dir,
         "src/index.rut",
-        "export host function ping(x: i32) -> i32;\n",
+        "export host function ping(x: int32) -> int32;\n",
     );
 }
 
@@ -71,7 +71,7 @@ fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) ->
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -124,7 +124,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     write(
         &app,
         "src/index.rut",
-        "import { answer } from \"util\";\noffer function go() -> i64 { return answer(); }\n",
+        "import { answer } from \"util\";\noffer function go() -> int64 { return answer(); }\n",
     );
     let zip_sha = rut_driver::EntryMeta::of("util", url, &zip)
         .sha256()
@@ -165,7 +165,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     write(
         &ink,
         "src/index.rut",
-        "export function tag() -> str { return \"ink\"; }\n",
+        "export function tag() -> string { return \"ink\"; }\n",
     );
     let zip = pack_zip(&ink, &empty()).expect("pack");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
@@ -203,7 +203,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     write(
         &app,
         "src/index.rut",
-        "import { tag } from \"ink\";\noffer function go() -> str { return tag(); }\n",
+        "import { tag } from \"ink\";\noffer function go() -> string { return tag(); }\n",
     );
     let zip_sha = rut_driver::EntryMeta::of("ink", url, &zip)
         .sha256()
@@ -218,7 +218,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount");
-    let tag: RutStrHandle = run_offer(loaded, "go");
+    let tag: RutStringHandle = run_offer(loaded, "go");
     assert_eq!(tag.as_str(), "ink");
 }
 
@@ -254,7 +254,7 @@ fn a_stale_pin_misses_at_the_depot_door() {
     write(
         &app,
         "src/index.rut",
-        "offer function main() -> i64 { return 1; }\n",
+        "offer function main() -> int64 { return 1; }\n",
     );
     write(
         &app,
@@ -314,7 +314,7 @@ fn an_undeclared_nested_stray_refuses() {
     write(
         &lib,
         "src/tool/index.rut",
-        "export function tool() -> i64 { return 1; }\n",
+        "export function tool() -> int64 { return 1; }\n",
     );
     // the clean tree packs
     pack_zip(&lib, &empty()).expect("clean tree packs");

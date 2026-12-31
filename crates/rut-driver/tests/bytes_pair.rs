@@ -12,7 +12,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
@@ -27,7 +27,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -62,7 +62,7 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
 
 fn run_main(src: &str) -> String {
     make_vm(src)
-        .call::<_, RutStrHandle>("main", ())
+        .call::<_, RutStringHandle>("main", ())
         .expect("run")
         .to_string()
 }
@@ -85,14 +85,14 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 fn unknown_members_still_diagnose_and_list_slice() {
     let ds: Vec<String> = compile_program(
         "import { encode_utf8 } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let b = encode_utf8(\"ab\");\n\
              return b.nope();\n\
          }\n",
     )
     .diags()
     .iter()
-    .map(|d| d.msg.clone())
+    .map(|d| d.message.clone())
     .collect();
     assert!(
         ds.iter()
@@ -109,16 +109,16 @@ fn unknown_members_still_diagnose_and_list_slice() {
 fn index_and_iteration_disclosed() {
     let v = run_main(
         "import { encode_utf8 } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let b = encode_utf8(\"ab\");\n\
              let sum = 0;\n\
-             for (let c of b) { sum += c as i32; }\n\
+             for (let c of b) { sum += c as int32; }\n\
              let w = b.slice(0, 2);\n\
              let wsum = 0;\n\
-             for (let c of w) { wsum += c as i32; }\n\
-             let b0 = b[0] as i32;\n\
-             let b1 = b[1] as i32;\n\
-             let w0 = w[0] as i32;\n\
+             for (let c of w) { wsum += c as int32; }\n\
+             let b0 = b[0] as int32;\n\
+             let b1 = b[1] as int32;\n\
+             let w0 = w[0] as int32;\n\
              return f\"{b0},{b1},{sum}|{w0},{wsum}\";\n\
          }\n",
     );
@@ -139,7 +139,7 @@ fn slice_reads_through() {
          function win(b: bytes) -> bytes {\n\
              return b.slice(1, 5);\n\
          }\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let b = encode_utf8(\"abcdefgh\");\n\
              let w = win(b);\n\
              let deep = b.slice(0, 5).slice(1, 3);\n\
@@ -148,10 +148,10 @@ fn slice_reads_through() {
              let eq_parent = w == b;\n\
              let (wt, wte) = decode_utf8(w);\n\
              let (dt, dte) = decode_utf8(deep);\n\
-             let wlen = w.len();\n\
-             let w0 = w[0] as i32;\n\
+             let wlen = w.length();\n\
+             let w0 = w[0] as int32;\n\
              let wtv = wt!;\n\
-             let dlen = deep.len();\n\
+             let dlen = deep.length();\n\
              let dtv = dt!;\n\
              return f\"{wlen}:{w0}:{wtv}:{dlen}:{dtv}:{eq_owned}:{eq_view}:{eq_parent}\";\n\
          }\n",
@@ -170,23 +170,23 @@ fn slice_reads_through() {
 fn slice_bounds_trap() {
     let t = run_main_trap(
         "import { encode_utf8 } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(0, 99);\n\
-             return w.len();\n\
+             return w.length();\n\
          }\n",
     );
-    assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds, "{}", t.msg);
+    assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds, "{}", t.message);
 
     let t = run_main_trap(
         "import { encode_utf8 } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(2, 1);\n\
-             return w.len();\n\
+             return w.length();\n\
          }\n",
     );
-    assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds, "{}", t.msg);
+    assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds, "{}", t.message);
 }
 
 // ---- the concat law ----
@@ -198,7 +198,7 @@ fn slice_bounds_trap() {
 fn concat_materializes() {
     let v = run_main(
         "import { decode_utf8, encode_utf8 } from \"builtin\";\n\
-         offer function main() -> str {\n\
+         offer function main() -> string {\n\
              let b = encode_utf8(\"abcdef\");\n\
              let j = bytes::concat(b.slice(0, 2), b.slice(2, 4));\n\
              let flat = bytes::concat(b.slice(0, 3).slice(1, 2), b.slice(4, 6));\n\
@@ -206,12 +206,12 @@ fn concat_materializes() {
              let (jt, jte) = decode_utf8(j);\n\
              let (ft, fte) = decode_utf8(flat);\n\
              let (bt, bte) = decode_utf8(b);\n\
-             let jlen = j.len();\n\
+             let jlen = j.length();\n\
              let jtv = jt!;\n\
              let ftv = ft!;\n\
-             let elen = empty.len();\n\
+             let elen = empty.length();\n\
              let btv = bt!;\n\
-             let blen = b.len();\n\
+             let blen = b.length();\n\
              return f\"{jlen}:{jtv}:{ftv}:{elen}:{btv}:{blen}\";\n\
          }\n",
     );
@@ -228,13 +228,13 @@ fn concat_materializes() {
 fn concat_yields_a_fresh_cell() {
     let v = run_main_i32(
         "import { decode_utf8, encode_utf8 } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let b = encode_utf8(\"ab\");\n\
              let j = bytes::concat(b, b);\n\
              if (j != encode_utf8(\"abab\")) { return 1; }\n\
              let (bt, e) = decode_utf8(b);\n\
              if (e != nil || bt! != \"ab\") { return 2; }\n\
-             return b.len() * 100 + j.len();\n\
+             return b.length() * 100 + j.length();\n\
          }\n",
     );
     assert_eq!(v, 204, "2 octets joined twice = 4; the operand stayed 2");

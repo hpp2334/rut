@@ -22,8 +22,8 @@ fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> rut_compiler::Compilat
     common::compile(&packages, &spec(root, 0))
 }
 
-const LIB: &str = "export struct P { public a: i32; public b: i32 }\nexport function mk() -> P { return P { a: 1, b: 2 }; }\n";
-const APP: &str = "import { mk } from \"lib\";\nstruct Q { public b: str; public a: str }\noffer function main() -> i32 { let p = mk(); let q = Q { a: \"x\", b: \"y\" }; return p.a + p.b + q.a.len() + q.b.len(); }\n";
+const LIB: &str = "export struct P { public a: int32; public b: int32 }\nexport function mk() -> P { return P { a: 1, b: 2 }; }\n";
+const APP: &str = "import { mk } from \"lib\";\nstruct Q { public b: string; public a: string }\noffer function main() -> int32 { let p = mk(); let q = Q { a: \"x\", b: \"y\" }; return p.a + p.b + q.a.length() + q.b.length(); }\n";
 
 #[test]
 fn a_dep_member_spelled_like_an_own_member_resolves_to_the_dep() {

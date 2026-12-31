@@ -17,7 +17,7 @@ call, an `async { }` block, `sleep`, the race/completer mints). `await`
 is the in-body suspension point, and it consumes the future:
 
 ```rut
-async function countdown(log: Logger, n: u32) {
+async function countdown(log: Logger, n: uint32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");
@@ -142,7 +142,7 @@ import { HttpClient } from "http";
 let client = HttpClient::new();
 let (resp, err) = await client.get(url).build().send();
 if (err != nil) {
-    let why: str = err!.reason;   // the transport failure's text
+    let why: string = err!.reason;   // the transport failure's text
     return 1;
 }
 ```
@@ -175,11 +175,11 @@ A complete request handler from the repository's GitHub-viewer example —
 send, then drain:
 
 ```rut
-async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
+async function do_list(client: HttpClient, owner: string, repo: string, rf: string) -> int32 {
     let url = f"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}";
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let why: str = err!.reason;
+        let why: string = err!.reason;
         eprint(f"rgh: network error: {why}");
         return 1;
     }
@@ -212,7 +212,7 @@ while (true) {
         break;                            // clean end of stream
     }
     let chunk: bytes = c!;
-    total += chunk.len();
+    total += chunk.length();
 }
 ```
 
@@ -257,7 +257,7 @@ engine thread). rut defines no surface for sharing guest cells.
 import { launch_future, sleep } from "builtin";
 import { Logger } from "ink";
 
-async function countdown(log: Logger, n: u32) {
+async function countdown(log: Logger, n: uint32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");

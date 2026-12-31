@@ -27,7 +27,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -135,7 +135,7 @@ const CELLS_SRC: &str = "export struct Cell<T> {\n    public v: T;\n}\n";
 const MAKER_SRC: &str = "\
 import { Cell } from \"cells\";
 
-export function make() -> Cell<i64> {
+export function make() -> Cell<int64> {
     return Cell { v: 7 };
 }
 ";
@@ -145,13 +145,13 @@ import { Cell } from \"cells\";
 import { make } from \"maker\";
 import { is_same_type } from \"builtin\";
 
-offer function go() -> i64 {
+offer function go() -> int64 {
     let made = make();
-    let mine: Cell<i64> = Cell { v: 1 };
-    // the identity law: the lib's `Cell<i64>` and the consumer's ARE one
+    let mine: Cell<int64> = Cell { v: 1 };
+    // the identity law: the lib's `Cell<int64>` and the consumer's ARE one
     // type — assignment flows both ways and the type question agrees
     mine = made;
-    if (is_same_type::<Cell<i64>, Cell<i64>>()) {
+    if (is_same_type::<Cell<int64>, Cell<int64>>()) {
         return mine.v;
     }
     return -1;
@@ -180,47 +180,47 @@ const TYPEID_APP_SRC: &str = "\
 import { Cell } from \"cells\";
 import { is_same_type } from \"builtin\";
 
-offer function go() -> u32 {
-    let mine: Cell<i64> = Cell { v: 1 };
+offer function go() -> uint32 {
+    let mine: Cell<int64> = Cell { v: 1 };
     // the identity law through the vocabulary: the used type's
     // instantiation and the consumer's spelling ARE one type, so the
     // call folds true
-    if (is_same_type::<Cell<i64>, Cell<i64>>()) {
+    if (is_same_type::<Cell<int64>, Cell<int64>>()) {
         return 1;
     }
     return 0;
 }
 
 // every instantiation is its own identity: map<K,V> spellings differ
-offer function shapes() -> u32 {
-    if (is_same_type::<map<str, i32>, map<str, bool>>()) {
+offer function shapes() -> uint32 {
+    if (is_same_type::<map<string, int32>, map<string, boolean>>()) {
         return 0;
     }
     return 1;
 }
 
 // the fold substitutes per instantiation inside a generic body
-export function which<T>() -> u32 {
-    if (is_same_type::<T, i32>()) {
+export function which<T>() -> uint32 {
+    if (is_same_type::<T, int32>()) {
         return 32;
     }
-    if (is_same_type::<T, i64>()) {
+    if (is_same_type::<T, int64>()) {
         return 64;
     }
     return 0;
 }
 
-offer function generic() -> u32 {
-    return which::<i32>() + which::<i64>();
+offer function generic() -> uint32 {
+    return which::<int32>() + which::<int64>();
 }
 
 // a function VALUE carries its own signature type — the value and the function
 // are one type
-function probe(x: i64) -> i64 {
+function probe(x: int64) -> int64 {
     return x;
 }
 
-offer function fn_value_is_the_fns_type() -> i64 {
+offer function fn_value_is_the_fns_type() -> int64 {
     let f = probe;
     return f(7);
 }
@@ -244,12 +244,12 @@ fn one_instantiation_row_and_one_body_set_program_wide() {
     let consumer2 = "\
 import { Cell } from \"cells\";
 
-export function touch(c: Cell<i64>) -> i64 {
-    let c2: Cell<i64> = c;
+export function touch(c: Cell<int64>) -> int64 {
+    let c2: Cell<int64> = c;
     return c2.v;
 }
 
-offer function go2() -> i64 {
+offer function go2() -> int64 {
     return touch(Cell { v: 9 });
 }
 ";

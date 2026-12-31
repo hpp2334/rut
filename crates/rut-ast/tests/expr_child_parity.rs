@@ -16,9 +16,9 @@ use rut_ast::{
 
 const SAMPLE: &str = r#"
 enum Color { Red }
-struct P { x: i32 }
+struct P { x: int32 }
 struct C {
-    x: i32;
+    x: int32;
     function m(self) -> nil {
         let e_self_expr = self;
         let e_field_self = self.x;
@@ -26,7 +26,7 @@ struct C {
         let e_fstr_path = f"{Color::Red}";
     }
 }
-function sample(a: i32, b: i32, xs: [i32], p: P, fut: Future<i32>, flag: bool) -> nil {
+function sample(a: int32, b: int32, xs: [int32], p: P, fut: Future<int32>, flag: boolean) -> nil {
     let e_lit = 1;
     let e_path = a;
     let e_call = foo(a);
@@ -36,7 +36,7 @@ function sample(a: i32, b: i32, xs: [i32], p: P, fut: Future<i32>, flag: bool) -
     let e_assert = a!;
     let e_unary = -a;
     let e_binary = a + b;
-    let e_lambda = function (x: i32) -> i32 { x };
+    let e_lambda = function (x: int32) -> int32 { x };
     let e_fstr = f"{a} {Color::Red}";
     let e_record = P { x: 1 };
     let e_tuple = (1, 2);
@@ -47,7 +47,7 @@ function sample(a: i32, b: i32, xs: [i32], p: P, fut: Future<i32>, flag: bool) -
     let e_await = await fut;
     let e_async = async { 1 };
     let e_typeid = __builtin_typeof i32;
-    let e_cast = a as i64;
+    let e_cast = a as int64;
     a = b;
 }
 "#;

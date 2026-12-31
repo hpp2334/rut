@@ -164,7 +164,7 @@ for (const c of all) {
   check(
     compiled.diags.length === 0,
     `${c.id}: compiles clean`,
-    JSON.stringify(compiled.diags?.map((d) => d.msg)),
+    JSON.stringify(compiled.diags?.map((d) => d.message)),
   );
   check(Boolean(compiled.runnable), `${c.id}: program emitted`, JSON.stringify(compiled.error));
   check(compiled.error === null, `${c.id}: no compile error field`, JSON.stringify(compiled.error));
@@ -226,7 +226,7 @@ console.log('\n[2b] fuel off by default: bounded work with no hidden cap');
   check(
     compiled.diags.length === 0,
     'the burn source compiles clean',
-    JSON.stringify(compiled.diags?.map((d) => d.msg)),
+    JSON.stringify(compiled.diags?.map((d) => d.message)),
   );
   const res = runner.run({ fuel: 0, heapBytes: api.DEFAULT_BUDGET.heapBytes });
   check(
@@ -429,14 +429,14 @@ console.log('\n[4] a non-rut source gets real diagnostics — no fake clean comp
 {
   await runner.abandon();
   const bad = runner.compile('this is not rut at all');
-  check(bad.diags.length > 0, 'diagnostics are real', JSON.stringify(bad.diags?.map((d) => d.msg)));
+  check(bad.diags.length > 0, 'diagnostics are real', JSON.stringify(bad.diags?.map((d) => d.message)));
   check(bad.runnable === false && bad.error === null, 'no program for a source that does not parse');
   check(
     typeof bad.diags[0]?.file === 'string' &&
       typeof bad.diags[0]?.start === 'number' &&
       typeof bad.diags[0]?.end === 'number' &&
       typeof bad.diags[0]?.kind === 'string',
-    'Diag carries file/start/end/kind/msg',
+    'Diag carries file/start/end/kind/message',
     JSON.stringify(bad.diags?.[0]),
   );
 }
@@ -451,7 +451,7 @@ console.log('\n[5] the grep gate: no dead-surface shapes anywhere under demo/src
   // that teaches a dead spelling is the same dishonesty as code that
   // uses it. `mapset` is word-bounded so unrelated identifiers do not
   // trip it; the postfix-`?` shape matches only
-  // type position (`i32?`, `Node?)` — word char/`]`, then `?`, then a
+  // type position (`int32?`, `Node?)` — word char/`]`, then `?`, then a
   // type follower — so prefix `?T`, optional chaining, and ternaries
   // never trip it. A row may carry a third element — a rel-path filter —
   // scoping it where prose could collide (the inline `mod` block:
@@ -599,30 +599,30 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['fuel-demo', /while \(true\) \{/, 'while', 'keyword'],
     ['fuel-demo', /while \(true\) \{/, 'true', 'keyword'],
     ['ex-type-aliases', /^interface Labeled \{/, 'interface', 'keyword'],
-    ['ex-type-aliases', /function label\(self\) -> str;/, 'self', 'keyword'],
+    ['ex-type-aliases', /function label\(self\) -> string;/, 'self', 'keyword'],
     ['ex-structs', /^struct Rect \{/, 'struct', 'keyword'],
     // primitives (contextual type names — the `type` class in type position)
-    ['hello-format', /^function describe\(/, 'str', 'type'],
-    ['values-and-pointers', /^struct Point \{/, 'f32', 'type'],
-    ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
-    ['tuple-errors', /^function parse_u8\(s: str\) -> \(i32, str\) \{/, 'str', 'type'],
-    ['ex-type-aliases', /^type Meters = i64;/, 'i64', 'type'],
+    ['hello-format', /^function describe\(/, 'string', 'type'],
+    ['values-and-pointers', /^struct Point \{/, 'float32', 'type'],
+    ['sieve', /^function sieve\(limit: int32\) -> \[int32\] \{/, 'int32', 'type'],
+    ['tuple-errors', /^function parse_u8\(s: string\) -> \(int32, string\) \{/, 'string', 'type'],
+    ['ex-type-aliases', /^type Meters = int64;/, 'int64', 'type'],
     // types
     ['opaque', /opaque::downcast::<Point>\(box1\);/, 'Point', 'type'],
-    ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
-    ['ex-type-aliases', /^type Meters = i64;/, 'Meters', 'type'],
-    ['ex-closures-generics', /function sum\(xs: \[i32\]\) -> i32 \{/, 'i32', 'type'],
+    ['sieve', /^function sieve\(limit: int32\) -> \[int32\] \{/, 'int32', 'type'],
+    ['ex-type-aliases', /^type Meters = int64;/, 'Meters', 'type'],
+    ['ex-closures-generics', /function sum\(xs: \[int32\]\) -> int32 \{/, 'int32', 'type'],
     // function names
     ['hello-format', /^function describe\(/, 'describe', 'function'],
-    ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'sieve', 'function'],
-    ['tuple-errors', /^function parse_u8\(s: str\) -> \(i32, str\) \{/, 'parse_u8', 'function'],
+    ['sieve', /^function sieve\(limit: int32\) -> \[int32\] \{/, 'sieve', 'function'],
+    ['tuple-errors', /^function parse_u8\(s: string\) -> \(int32, string\) \{/, 'parse_u8', 'function'],
     ['closures-generics', /^function map<T, U>\(v: \[T\], f: function\(T\) -> U\) -> \[U\] \{/, 'map', 'function'],
-    ['ex-closures-generics', /function sum\(xs: \[i32\]\) -> i32 \{/, 'sum', 'function'],
+    ['ex-closures-generics', /function sum\(xs: \[int32\]\) -> int32 \{/, 'sum', 'function'],
     // the import edges: a braced import name rides the capitalization
-    // law — `math` (lowercase) classifies `function`, exactly the tier
-    // the old dotted-path row pinned for the path segment; `panic` is
-    // the same lowercase-braced tier as before
-    ['ex-records', /^import \{ math \} from "builtin";/, 'math', 'function'],
+    // law — lowercase `encode_utf8` classifies `function`, exactly the
+    // tier the old dotted-path row pinned for the path segment; `panic`
+    // is the same lowercase-braced tier as before
+    ['ex-bytes', /^import \{ decode_utf8, encode_utf8 \} from "builtin";/, 'encode_utf8', 'function'],
     ['ex-structs', /^import \{ panic \} from "builtin";/, 'panic', 'function'],
     // strings
     ['hello-format', /let name = "rut";/, '"rut"', 'string'],
@@ -633,7 +633,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['when-exhaustive', /Color::Red\s+-> "red\+red",/, 'Red', 'enumMember'],
     ['hello-format', /let name = "rut";/, 'name', 'variable'],
     ['ex-type-aliases', /^interface Labeled \{/, 'Labeled', 'interface'],
-    ['ex-type-aliases', /function label\(self\) -> str;/, 'label', 'method'],
+    ['ex-type-aliases', /function label\(self\) -> string;/, 'label', 'method'],
   ];
 
   // [line, character] (0-based) of the needle on the first line
@@ -753,7 +753,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     const atParen = slotOf(await sigAt(mixSrc, callLine, call.indexOf('mix(') + 'mix('.length));
     check(
       atParen !== null &&
-        atParen.label === 'function mix(a: Color, b: Color) -> str' &&
+        atParen.label === 'function mix(a: Color, b: Color) -> string' &&
         atParen.active === 0,
       'the call head answers the VERBATIM label with slot 0',
       JSON.stringify(atParen),
@@ -761,7 +761,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     const atComma = slotOf(await sigAt(mixSrc, callLine, call.indexOf(',') + 1));
     check(
       atComma !== null &&
-        atComma.label === 'function mix(a: Color, b: Color) -> str' &&
+        atComma.label === 'function mix(a: Color, b: Color) -> string' &&
         atComma.active === 1,
       'the comma advances the slot to 1',
       JSON.stringify(atComma),
@@ -779,7 +779,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     // a buffer: `mix(Red,` -> slot 1, `mix(Red,)` -> slot 1 KEPT
     // through the trailing comma + closer (the src rides every call —
     // the stored doc never saw these parens)
-    const head = 'enum Color { Red, Green, Blue }\n\nfunction mix(a: Color, b: Color) -> str {\n    return \"x\";\n}\n\noffer function main() {\n    mix(';
+    const head = 'enum Color { Red, Green, Blue }\n\nfunction mix(a: Color, b: Color) -> string {\n    return \"x\";\n}\n\noffer function main() {\n    mix(';
     const typed = (tail) => head + tail;
     const lastLine = (src) => src.split('\n').length - 1;
     const inFlight = slotOf(await sigAt(typed('Color::Red,'), lastLine(typed('Color::Red,')), typed('Color::Red,').length));
@@ -791,7 +791,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     const kept = slotOf(await sigAt(typed('Color::Red,)'), lastLine(typed('Color::Red,)')), typed('Color::Red,)').length));
     check(
       kept !== null &&
-        kept.label === 'function mix(a: Color, b: Color) -> str' &&
+        kept.label === 'function mix(a: Color, b: Color) -> string' &&
         kept.active === 1,
       'the `)` KEEPS the slot through the closer (the after-closer window)',
       JSON.stringify(kept),
@@ -799,11 +799,11 @@ if (!existsSync(LSP_ARTIFACT)) {
 
     // the zero-param call: the bare label, NO slot (the bubble renders
     // no bold piece)
-    const zeroSrc = 'function mk() -> i32 {\n    return 1;\n}\noffer function main() {\n    let v = mk()';
+    const zeroSrc = 'function mk() -> int32 {\n    return 1;\n}\noffer function main() {\n    let v = mk()';
     const zero = slotOf(await lsp.signatureHelp('file:///smoke/zero.rut', 4, zeroSrc.length, zeroSrc));
     check(
       zero !== null &&
-        zero.label === 'function mk() -> i32' &&
+        zero.label === 'function mk() -> int32' &&
         zero.active === null,
       'the zero-param call answers the bare label with NO active slot',
       JSON.stringify(zero),
@@ -817,8 +817,8 @@ if (!existsSync(LSP_ARTIFACT)) {
 // ONE prime door (`installDep` — the resolved rows land in the wasm
 // face's store; no layout is derived in TS) — over the SHIPPED
 // public/rut-lsp.wasm, offline: flow is packed live from `pkgs/flow/rut`
-// through the one CLI packer and myhost comes from the relocated
-// `crates/rut-lsp/tests/fixtures/myhost.zip` fixture. ----
+// and myhost from the provider-fixtures source tree through the one CLI
+// packer. ----
 
 console.log('\n[7] the dep lane: live-packed boot over the primed store (offline fixture)');
 
@@ -826,34 +826,41 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
   const REPO = join(DEMO, '..');
   const flowTmp = mkdtempSync(join(tmpdir(), 'rut-smoke-flow-'));
   let flowBytes;
+  let myhostZipBytes;
   try {
+    const pack = (dir, out) =>
+      execFileSync(
+        'cargo',
+        [
+          'run',
+          '--quiet',
+          '--manifest-path',
+          join(REPO, 'Cargo.toml'),
+          '-p',
+          'rut-cli',
+          '--bin',
+          'rut',
+          '--',
+          'pack',
+          dir,
+          '-o',
+          out,
+        ],
+        { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] },
+      );
     const flowZip = join(flowTmp, 'flow.zip');
-    execFileSync(
-      'cargo',
-      [
-        'run',
-        '--quiet',
-        '--manifest-path',
-        join(REPO, 'Cargo.toml'),
-        '-p',
-        'rut-cli',
-        '--bin',
-        'rut',
-        '--',
-        'pack',
-        join(REPO, 'pkgs', 'flow', 'rut'),
-        '-o',
-        flowZip,
-      ],
-      { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] },
-    );
+    pack(join(REPO, 'pkgs', 'flow', 'rut'), flowZip);
     flowBytes = exactAB(readFileSync(flowZip));
+    const myhostZip = join(flowTmp, 'myhost.zip');
+    pack(
+      join(REPO, 'crates', 'rut-testkit', 'tests', 'data', 'provider-fixtures', 'myhost'),
+      myhostZip,
+    );
+    myhostZipBytes = exactAB(readFileSync(myhostZip));
   } finally {
     rmSync(flowTmp, { recursive: true, force: true });
   }
-  const myhostZipPath = join(REPO, 'crates', 'rut-lsp', 'tests', 'fixtures', 'myhost.zip');
-  const readZip = (n) =>
-    n === 'flow' ? flowBytes : exactAB(readFileSync(myhostZipPath));
+  const readZip = (n) => (n === 'flow' ? flowBytes : myhostZipBytes);
 
   // the browser boot, offline: the lsp boots FIRST (the prime door is
   // an ABI call), then flow (a pin-table row) + myhost (the custom-dep
@@ -975,14 +982,14 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
   const bad = 'import { Flow } from \"flow\";\noffer function main() {\n    let x = 1 + \"nope\";\n}\n';
   const a = await dep.analyze(api.PLAYGROUND_DOC, bad);
   check(
-    a.diags.some((d) => d.message.includes('operands must have equal width')),
+    a.diags.some((d) => d.message.includes('needs numbers')),
     'the doc compiles against the mounted world — a type error squiggles',
     JSON.stringify(a.diags.map((d) => d.message)),
   );
   // and the happy path: the same doc over a clean use carries NO check diag
   const clean = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'import { Flow } from \"flow\";\noffer function main() {\n    let f: Flow<i32> = Flow::new(function (emit: function(i32) -> bool) -> nil { });\n}\n',
+    'import { Flow } from \"flow\";\noffer function main() {\n    let f: Flow<int32> = Flow::new(function (emit: function(int32) -> boolean) -> nil { });\n}\n',
   );
   check(
     clean.diags.length === 0,

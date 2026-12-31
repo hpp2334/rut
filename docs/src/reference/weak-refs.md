@@ -40,11 +40,11 @@ import { Weak } from "builtin";
 import { Logger } from "ink";
 
 struct Node {
-    value: u32;
+    value: uint32;
     next: ?Node;          // strong — keeps the tail alive
 
 
-    public function new(value: u32) -> Self { return Self { value: value, next: nil }; }
+    public function new(value: uint32) -> Self { return Self { value: value, next: nil }; }
 }
 
 
@@ -70,14 +70,14 @@ node 1
 ### Construction — `Weak::new(v)`
 
 - Construction is a **struct method**; there is no type bound. `T` may
-  be any type — `Weak<i32>` compiles — and validation checks the
+  be any type — `Weak<int32>` compiles — and validation checks the
   descriptor before the handle: a non-reference descriptor (a primitive,
   a `function` value, a non-cell type — even for value `0`) traps
   `Invalid` with
-  ``Weak::new needs a reference type — `i32` is not one`` (naming the
+  ``Weak::new needs a reference type — `int32` is not one`` (naming the
   type); a nil value traps `Weak::new: nil has no cell to watch`; a
   bogus positive handle traps `Weak::new: invalid value handle`.
-- Works over **any cell**: a struct, `[T]`, enum, `str`,
+- Works over **any cell**: a struct, `[T]`, enum, `string`,
   `bytes`, a user `opaque` box, or a host box.
 - `Weak::new(nil)` traps `Invalid` with `Weak::new: nil has no cell to watch`.
 - **`Weak::new(v)` consumes the argument's temporary** and nulls its
@@ -91,7 +91,7 @@ node 1
   import { Weak } from "builtin";
   import { Logger } from "ink";
 
-  struct Payload { public n: i32; }
+  struct Payload { public n: int32; }
 
   function make() -> Payload { return Payload { n: 1 }; }
 
@@ -142,7 +142,7 @@ caches, observers, and back-pointers.
 - **rc discipline** is asserted in debug builds: retain/release pairing,
   no underflow, no double destruction.
 - **Static data is immortal and unweakable**: a `Weak` observing a static
-  address (a `str` literal cell) yields `nil`. Composite/bytes literals
+  address (a `string` literal cell) yields `nil`. Composite/bytes literals
   allocate fresh heap cells and behave like any other cell.
 - **Session teardown**: a terminal reset drops and recreates the guest
   Store/Memory/Table, so the whole runtime heap — cycles included — dies

@@ -4,25 +4,25 @@
 // The members are lowered by rut-compiler; the checker validates each
 // declared member against that lowering table.
 //
-// `bool`/`nil` declare no member body; the float primitives declare
+// `boolean`/`nil` declare no member body; the float primitives declare
 // the float math surface (`sqrt`..`signum`), engine-executed — the
 // checker validates each member against the per-width lowering table.
 // The math CONSTANTS live one module down (`math.rut`).
 
-intrinsic primitive str {
-    function len(self) -> i32; // codepoints
-    function code_at(self, i: i32) -> u32; // the codepoint at codepoint index i
-    function slice(self, from: i32, to: i32) -> str; // O(1) view [from, to)
-    function starts_with(self, head: str) -> bool;
-    function from_code(n: u32) -> str; // type-method: the 1-codepoint str
-    function join(parts: [str]) -> str; // type-method: join in one pass
+intrinsic primitive string {
+    function length(self) -> int32; // codepoints
+    function code_at(self, i: int32) -> uint32; // the codepoint at codepoint index i
+    function slice(self, from: int32, to: int32) -> string; // O(1) view [from, to)
+    function starts_with(self, head: string) -> boolean;
+    function from_code(n: uint32) -> string; // type-method: the 1-codepoint string
+    function join(parts: [string]) -> string; // type-method: join in one pass
 }
 
 intrinsic primitive bytes {
-    function len(self) -> i32; // octets
-    function slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to)
-    function zeroed(n: i32) -> bytes; // type-method
-    function from(a: [u8]) -> bytes; // type-method
+    function length(self) -> int32; // octets
+    function slice(self, from: int32, to: int32) -> bytes; // O(1) view [from, to)
+    function zeroed(n: int32) -> bytes; // type-method
+    function from(a: [uint8]) -> bytes; // type-method
     function concat(a: bytes, b: bytes) -> bytes; // type-method
 }
 
@@ -30,172 +30,172 @@ intrinsic primitive opaque {
     function downcast<T>(o: Self) -> ?T;
 }
 
-intrinsic primitive i8 {
-    function wrapping_add(self, y: i8) -> i8;
-    function wrapping_sub(self, y: i8) -> i8;
-    function wrapping_mul(self, y: i8) -> i8;
-    function wrapping_shl(self, n: i8) -> i8;
-    function saturating_add(self, y: i8) -> i8;
-    function saturating_sub(self, y: i8) -> i8;
-    function saturating_mul(self, y: i8) -> i8;
-    function checked_add(self, y: i8) -> (i8, bool);
-    function checked_sub(self, y: i8) -> (i8, bool);
-    function checked_mul(self, y: i8) -> (i8, bool);
+intrinsic primitive int8 {
+    function wrapping_add(self, y: int8) -> int8;
+    function wrapping_sub(self, y: int8) -> int8;
+    function wrapping_mul(self, y: int8) -> int8;
+    function wrapping_shl(self, n: int8) -> int8;
+    function saturating_add(self, y: int8) -> int8;
+    function saturating_sub(self, y: int8) -> int8;
+    function saturating_mul(self, y: int8) -> int8;
+    function checked_add(self, y: int8) -> (int8, boolean);
+    function checked_sub(self, y: int8) -> (int8, boolean);
+    function checked_mul(self, y: int8) -> (int8, boolean);
 }
 
-intrinsic primitive i16 {
-    function wrapping_add(self, y: i16) -> i16;
-    function wrapping_sub(self, y: i16) -> i16;
-    function wrapping_mul(self, y: i16) -> i16;
-    function wrapping_shl(self, n: i16) -> i16;
-    function saturating_add(self, y: i16) -> i16;
-    function saturating_sub(self, y: i16) -> i16;
-    function saturating_mul(self, y: i16) -> i16;
-    function checked_add(self, y: i16) -> (i16, bool);
-    function checked_sub(self, y: i16) -> (i16, bool);
-    function checked_mul(self, y: i16) -> (i16, bool);
+intrinsic primitive int16 {
+    function wrapping_add(self, y: int16) -> int16;
+    function wrapping_sub(self, y: int16) -> int16;
+    function wrapping_mul(self, y: int16) -> int16;
+    function wrapping_shl(self, n: int16) -> int16;
+    function saturating_add(self, y: int16) -> int16;
+    function saturating_sub(self, y: int16) -> int16;
+    function saturating_mul(self, y: int16) -> int16;
+    function checked_add(self, y: int16) -> (int16, boolean);
+    function checked_sub(self, y: int16) -> (int16, boolean);
+    function checked_mul(self, y: int16) -> (int16, boolean);
 }
 
-intrinsic primitive i32 {
-    function wrapping_add(self, y: i32) -> i32;
-    function wrapping_sub(self, y: i32) -> i32;
-    function wrapping_mul(self, y: i32) -> i32;
-    function wrapping_shl(self, n: i32) -> i32;
-    function saturating_add(self, y: i32) -> i32;
-    function saturating_sub(self, y: i32) -> i32;
-    function saturating_mul(self, y: i32) -> i32;
-    function checked_add(self, y: i32) -> (i32, bool);
-    function checked_sub(self, y: i32) -> (i32, bool);
-    function checked_mul(self, y: i32) -> (i32, bool);
+intrinsic primitive int32 {
+    function wrapping_add(self, y: int32) -> int32;
+    function wrapping_sub(self, y: int32) -> int32;
+    function wrapping_mul(self, y: int32) -> int32;
+    function wrapping_shl(self, n: int32) -> int32;
+    function saturating_add(self, y: int32) -> int32;
+    function saturating_sub(self, y: int32) -> int32;
+    function saturating_mul(self, y: int32) -> int32;
+    function checked_add(self, y: int32) -> (int32, boolean);
+    function checked_sub(self, y: int32) -> (int32, boolean);
+    function checked_mul(self, y: int32) -> (int32, boolean);
 }
 
-intrinsic primitive i64 {
-    function wrapping_add(self, y: i64) -> i64;
-    function wrapping_sub(self, y: i64) -> i64;
-    function wrapping_mul(self, y: i64) -> i64;
-    function wrapping_shl(self, n: i64) -> i64;
-    function saturating_add(self, y: i64) -> i64;
-    function saturating_sub(self, y: i64) -> i64;
-    function saturating_mul(self, y: i64) -> i64;
-    function checked_add(self, y: i64) -> (i64, bool);
-    function checked_sub(self, y: i64) -> (i64, bool);
-    function checked_mul(self, y: i64) -> (i64, bool);
+intrinsic primitive int64 {
+    function wrapping_add(self, y: int64) -> int64;
+    function wrapping_sub(self, y: int64) -> int64;
+    function wrapping_mul(self, y: int64) -> int64;
+    function wrapping_shl(self, n: int64) -> int64;
+    function saturating_add(self, y: int64) -> int64;
+    function saturating_sub(self, y: int64) -> int64;
+    function saturating_mul(self, y: int64) -> int64;
+    function checked_add(self, y: int64) -> (int64, boolean);
+    function checked_sub(self, y: int64) -> (int64, boolean);
+    function checked_mul(self, y: int64) -> (int64, boolean);
 }
 
-intrinsic primitive u8 {
-    function wrapping_add(self, y: u8) -> u8;
-    function wrapping_sub(self, y: u8) -> u8;
-    function wrapping_mul(self, y: u8) -> u8;
-    function wrapping_shl(self, n: u8) -> u8;
-    function saturating_add(self, y: u8) -> u8;
-    function saturating_sub(self, y: u8) -> u8;
-    function saturating_mul(self, y: u8) -> u8;
-    function checked_add(self, y: u8) -> (u8, bool);
-    function checked_sub(self, y: u8) -> (u8, bool);
-    function checked_mul(self, y: u8) -> (u8, bool);
+intrinsic primitive uint8 {
+    function wrapping_add(self, y: uint8) -> uint8;
+    function wrapping_sub(self, y: uint8) -> uint8;
+    function wrapping_mul(self, y: uint8) -> uint8;
+    function wrapping_shl(self, n: uint8) -> uint8;
+    function saturating_add(self, y: uint8) -> uint8;
+    function saturating_sub(self, y: uint8) -> uint8;
+    function saturating_mul(self, y: uint8) -> uint8;
+    function checked_add(self, y: uint8) -> (uint8, boolean);
+    function checked_sub(self, y: uint8) -> (uint8, boolean);
+    function checked_mul(self, y: uint8) -> (uint8, boolean);
 }
 
-intrinsic primitive u16 {
-    function wrapping_add(self, y: u16) -> u16;
-    function wrapping_sub(self, y: u16) -> u16;
-    function wrapping_mul(self, y: u16) -> u16;
-    function wrapping_shl(self, n: u16) -> u16;
-    function saturating_add(self, y: u16) -> u16;
-    function saturating_sub(self, y: u16) -> u16;
-    function saturating_mul(self, y: u16) -> u16;
-    function checked_add(self, y: u16) -> (u16, bool);
-    function checked_sub(self, y: u16) -> (u16, bool);
-    function checked_mul(self, y: u16) -> (u16, bool);
+intrinsic primitive uint16 {
+    function wrapping_add(self, y: uint16) -> uint16;
+    function wrapping_sub(self, y: uint16) -> uint16;
+    function wrapping_mul(self, y: uint16) -> uint16;
+    function wrapping_shl(self, n: uint16) -> uint16;
+    function saturating_add(self, y: uint16) -> uint16;
+    function saturating_sub(self, y: uint16) -> uint16;
+    function saturating_mul(self, y: uint16) -> uint16;
+    function checked_add(self, y: uint16) -> (uint16, boolean);
+    function checked_sub(self, y: uint16) -> (uint16, boolean);
+    function checked_mul(self, y: uint16) -> (uint16, boolean);
 }
 
-intrinsic primitive u32 {
-    function wrapping_add(self, y: u32) -> u32;
-    function wrapping_sub(self, y: u32) -> u32;
-    function wrapping_mul(self, y: u32) -> u32;
-    function wrapping_shl(self, n: u32) -> u32;
-    function saturating_add(self, y: u32) -> u32;
-    function saturating_sub(self, y: u32) -> u32;
-    function saturating_mul(self, y: u32) -> u32;
-    function checked_add(self, y: u32) -> (u32, bool);
-    function checked_sub(self, y: u32) -> (u32, bool);
-    function checked_mul(self, y: u32) -> (u32, bool);
+intrinsic primitive uint32 {
+    function wrapping_add(self, y: uint32) -> uint32;
+    function wrapping_sub(self, y: uint32) -> uint32;
+    function wrapping_mul(self, y: uint32) -> uint32;
+    function wrapping_shl(self, n: uint32) -> uint32;
+    function saturating_add(self, y: uint32) -> uint32;
+    function saturating_sub(self, y: uint32) -> uint32;
+    function saturating_mul(self, y: uint32) -> uint32;
+    function checked_add(self, y: uint32) -> (uint32, boolean);
+    function checked_sub(self, y: uint32) -> (uint32, boolean);
+    function checked_mul(self, y: uint32) -> (uint32, boolean);
 }
 
-intrinsic primitive u64 {
-    function wrapping_add(self, y: u64) -> u64;
-    function wrapping_sub(self, y: u64) -> u64;
-    function wrapping_mul(self, y: u64) -> u64;
-    function wrapping_shl(self, n: u64) -> u64;
-    function saturating_add(self, y: u64) -> u64;
-    function saturating_sub(self, y: u64) -> u64;
-    function saturating_mul(self, y: u64) -> u64;
-    function checked_add(self, y: u64) -> (u64, bool);
-    function checked_sub(self, y: u64) -> (u64, bool);
-    function checked_mul(self, y: u64) -> (u64, bool);
+intrinsic primitive uint64 {
+    function wrapping_add(self, y: uint64) -> uint64;
+    function wrapping_sub(self, y: uint64) -> uint64;
+    function wrapping_mul(self, y: uint64) -> uint64;
+    function wrapping_shl(self, n: uint64) -> uint64;
+    function saturating_add(self, y: uint64) -> uint64;
+    function saturating_sub(self, y: uint64) -> uint64;
+    function saturating_mul(self, y: uint64) -> uint64;
+    function checked_add(self, y: uint64) -> (uint64, boolean);
+    function checked_sub(self, y: uint64) -> (uint64, boolean);
+    function checked_mul(self, y: uint64) -> (uint64, boolean);
 }
 
 // The float math surface: ambient by kind like every primitive member —
 // `x.sqrt()` needs no `use`, the width is the receiver's. `atan2`'s
 // receiver is the `y` of `atan2(y, x)`; `fma` is `mul_add`; `signum`
 // keeps the JS `Math.sign` law (±0 stay 0, NaN passes through).
-intrinsic primitive f64 {
-    function sqrt(self) -> f64;
-    function floor(self) -> f64;
-    function ceil(self) -> f64;
-    function round(self) -> f64;
-    function trunc(self) -> f64;
-    function exp(self) -> f64;
-    function ln(self) -> f64;
-    function log2(self) -> f64;
-    function log10(self) -> f64;
-    function sin(self) -> f64;
-    function cos(self) -> f64;
-    function tan(self) -> f64;
-    function asin(self) -> f64;
-    function acos(self) -> f64;
-    function atan(self) -> f64;
-    function sinh(self) -> f64;
-    function cosh(self) -> f64;
-    function tanh(self) -> f64;
-    function pow(self, y: f64) -> f64;
-    function atan2(self, x: f64) -> f64;
-    function hypot(self, y: f64) -> f64;
-    function copysign(self, y: f64) -> f64;
-    function fma(self, y: f64, z: f64) -> f64;
-    function abs(self) -> f64;
-    function min(self, y: f64) -> f64;
-    function max(self, y: f64) -> f64;
-    function signum(self) -> f64;
+intrinsic primitive float64 {
+    function sqrt(self) -> float64;
+    function floor(self) -> float64;
+    function ceil(self) -> float64;
+    function round(self) -> float64;
+    function trunc(self) -> float64;
+    function exp(self) -> float64;
+    function ln(self) -> float64;
+    function log2(self) -> float64;
+    function log10(self) -> float64;
+    function sin(self) -> float64;
+    function cos(self) -> float64;
+    function tan(self) -> float64;
+    function asin(self) -> float64;
+    function acos(self) -> float64;
+    function atan(self) -> float64;
+    function sinh(self) -> float64;
+    function cosh(self) -> float64;
+    function tanh(self) -> float64;
+    function pow(self, y: float64) -> float64;
+    function atan2(self, x: float64) -> float64;
+    function hypot(self, y: float64) -> float64;
+    function copysign(self, y: float64) -> float64;
+    function fma(self, y: float64, z: float64) -> float64;
+    function abs(self) -> float64;
+    function min(self, y: float64) -> float64;
+    function max(self, y: float64) -> float64;
+    function signum(self) -> float64;
 }
 
-intrinsic primitive f32 {
-    function sqrt(self) -> f32;
-    function floor(self) -> f32;
-    function ceil(self) -> f32;
-    function round(self) -> f32;
-    function trunc(self) -> f32;
-    function exp(self) -> f32;
-    function ln(self) -> f32;
-    function log2(self) -> f32;
-    function log10(self) -> f32;
-    function sin(self) -> f32;
-    function cos(self) -> f32;
-    function tan(self) -> f32;
-    function asin(self) -> f32;
-    function acos(self) -> f32;
-    function atan(self) -> f32;
-    function sinh(self) -> f32;
-    function cosh(self) -> f32;
-    function tanh(self) -> f32;
-    function pow(self, y: f32) -> f32;
-    function atan2(self, x: f32) -> f32;
-    function hypot(self, y: f32) -> f32;
-    function copysign(self, y: f32) -> f32;
-    function fma(self, y: f32, z: f32) -> f32;
-    function abs(self) -> f32;
-    function min(self, y: f32) -> f32;
-    function max(self, y: f32) -> f32;
-    function signum(self) -> f32;
+intrinsic primitive float32 {
+    function sqrt(self) -> float32;
+    function floor(self) -> float32;
+    function ceil(self) -> float32;
+    function round(self) -> float32;
+    function trunc(self) -> float32;
+    function exp(self) -> float32;
+    function ln(self) -> float32;
+    function log2(self) -> float32;
+    function log10(self) -> float32;
+    function sin(self) -> float32;
+    function cos(self) -> float32;
+    function tan(self) -> float32;
+    function asin(self) -> float32;
+    function acos(self) -> float32;
+    function atan(self) -> float32;
+    function sinh(self) -> float32;
+    function cosh(self) -> float32;
+    function tanh(self) -> float32;
+    function pow(self, y: float32) -> float32;
+    function atan2(self, x: float32) -> float32;
+    function hypot(self, y: float32) -> float32;
+    function copysign(self, y: float32) -> float32;
+    function fma(self, y: float32, z: float32) -> float32;
+    function abs(self) -> float32;
+    function min(self, y: float32) -> float32;
+    function max(self, y: float32) -> float32;
+    function signum(self) -> float32;
 }
 
 // The keyed table: the language's one ambient map. A set is the unit map
@@ -204,10 +204,10 @@ intrinsic primitive f32 {
 // members.
 intrinsic primitive map<K, V> {
     function new() -> Self;
-    function with_capacity(n: i32) -> Self;
-    function put(self, k: K, v: V) -> bool;
+    function with_capacity(n: int32) -> Self;
+    function put(self, k: K, v: V) -> boolean;
     function get(self, k: K) -> ?V;
-    function has(self, k: K) -> bool;
-    function remove(self, k: K) -> bool;
-    function len(self) -> i32;
+    function has(self, k: K) -> boolean;
+    function remove(self, k: K) -> boolean;
+    function length(self) -> int32;
 }

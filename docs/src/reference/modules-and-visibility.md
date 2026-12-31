@@ -221,13 +221,13 @@ at the package line, and a plain `import` re-exports nothing
   re-export binds through it like any of the exporter's own exported
   names, and a chain of re-exports collapses to the original
   declaration. A module constant rides the same edge only when its
-  type is `f64` and its value is a float — the row lands on the
+  type is `float64` and its value is a float — the row lands on the
   re-exporting file's exports (builtin's `export { NAN } from
   "@/codec"` is the shape; `import { NAN } from "builtin"` resolves
   through it). Every other module const is package-local: re-exporting
   one across packages is refused at the re-export edge with the one
   const-crossing diagnostic —
-  `` `MAX` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function ``.
+  `` `MAX` is a module const — it does not cross packages; only an `float64` float module const crosses — bind it inside its own package or expose it through a function ``.
 - **A namespace may ride the edge.** `export * as ns from "./ns"`
   publishes the namespace itself (see [Namespaces](#namespaces)); a
   cross-package re-export of a dep's namespace carries its origin with
@@ -390,10 +390,10 @@ by name``.
 
 The engine's own names split by the ambient-vocabulary law. The
 **ambient** set is the name prelude — exactly the primitive items:
-`intrinsic primitive str`/`bytes`/`opaque` and the integer and float
-widths, with their member sets (`str::join`/`str::from_code`, the
+`intrinsic primitive string`/`bytes`/`opaque` and the integer and float
+widths, with their member sets (`string::join`/`string::from_code`, the
 numeric `wrapping_*`/`saturating_*`/`checked_*` rows included): no
-import is needed for them. `__builtin_typeof T` and `str(x)` are compiler syntax
+import is needed for them. `__builtin_typeof T` and `string(x)` are compiler syntax
 folded before name resolution — not prelude names. Everything a
 program *calls* is `builtin`'s exported surface and resolves only
 through an edge from `"builtin"`: the gated names — `panic`, the codec
@@ -460,9 +460,9 @@ error: module `const` initializers must be load-time expressions — literals on
 ```
 
 ```rut
-const KIND_ADD: i64 = 1;                 // fine: an Int literal
-const NAME: str = "app";                 // fine: a Str literal
-const BANNER: str = r"a\b";              // fine: a raw string is a Str literal
+const KIND_ADD: int64 = 1;                 // fine: an Int literal
+const NAME: string = "app";                 // fine: a Str literal
+const BANNER: string = r"a\b";              // fine: a raw string is a Str literal
 ```
 
 There is no mutable module state: program state is constructed in
@@ -519,12 +519,12 @@ declaration head, and `let` is not a module-scope item.
 > head*: inside a body, `const x = e;` is the shallow reassignment
 > opt-out; at module scope, the same keyword declares the load-time
 > constant. A dependency's module consts cross packages only when the
-> type is `f64` and the value is a float: an import names one
+> type is `float64` and the value is a float: an import names one
 > (builtin's `import { NAN } from "builtin"`), and a re-export of one is
 > an export row on the exporter's exports. Every other module const is
 > package-local — bind it inside its own package or expose it through a
 > function, or the import/re-export edge refuses it with
-> `` `MAX` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function ``.
+> `` `MAX` is a module const — it does not cross packages; only an `float64` float module const crosses — bind it inside its own package or expose it through a function ``.
 > There is no separate const spelling on a host row:
 > constants live beside the rows as ordinary module consts, and a host
 > row is a function row ([Host

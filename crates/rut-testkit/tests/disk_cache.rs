@@ -12,7 +12,7 @@ use rut_testkit::{DiskModuleCache, Scratch};
 use rut_wasmtime::module_cache_api::WasmModule;
 use rut_wasmtime::{Engine, ModuleCache};
 
-const SRC: &str = "offer function main() -> i32 { return 42; }\n";
+const SRC: &str = "offer function main() -> int32 { return 42; }\n";
 
 fn engine_input() -> EngineInput {
     let pkg = rut_driver::Pkg::builder("app", SRC)

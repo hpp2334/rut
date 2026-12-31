@@ -1,5 +1,5 @@
 {
-  // checked-arith/ — wrapping_* wraps two's-complement, checked_* answers the (T, bool) tuple.
+  // checked-arith/ — wrapping_* wraps two's-complement, checked_* answers the (T, boolean) tuple.
   "name": "checked_arith",
     "deps": {
     "ink": {

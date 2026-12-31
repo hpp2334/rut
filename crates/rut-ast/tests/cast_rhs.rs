@@ -39,11 +39,14 @@ fn cast_init(src: &str) -> String {
 #[test]
 fn as_accepts_any_type_on_the_right() {
     for (src, want) in [
-        ("function f() { let x = 3 as str; }", "str"),
-        ("function f() { let y = 1 as bool; }", "bool"),
+        ("function f() { let x = 3 as string; }", "string"),
+        ("function f() { let y = 1 as boolean; }", "boolean"),
         ("function f(b: bytes) { let z = b as bytes; }", "bytes"),
-        ("function f(x: i32) { let w = x as MyType; }", "MyType"),
-        ("function f(x: i32) { let v = x as i32 as f64; }", "f64"),
+        ("function f(x: int32) { let w = x as MyType; }", "MyType"),
+        (
+            "function f(x: int32) { let v = x as int32 as float64; }",
+            "float64",
+        ),
     ] {
         assert_eq!(cast_init(src), want, "source: {src}");
     }
@@ -51,22 +54,23 @@ fn as_accepts_any_type_on_the_right() {
 
 #[test]
 fn cast_chains_are_left_associative() {
-    let (doc, body) = fn_body("function f(x: i32) { let v = x as i32 as f64; }");
+    let (doc, body) = fn_body("function f(x: int32) { let v = x as int32 as float64; }");
     let ast = doc.ast();
     let ExprRef::Cast(outer) = let_init(ast, body) else {
         panic!("expected the outer cast");
     };
-    assert_eq!(rhs_name(&doc, outer.get(ast).ty), "f64");
+    assert_eq!(rhs_name(&doc, outer.get(ast).ty), "float64");
     let ExprRef::Cast(inner) = outer.get(ast).expr else {
         panic!("expected the inner cast");
     };
-    assert_eq!(rhs_name(&doc, inner.get(ast).ty), "i32");
+    assert_eq!(rhs_name(&doc, inner.get(ast).ty), "int32");
     assert!(matches!(inner.get(ast).expr, ExprRef::Path(_)));
 }
 
 #[test]
 fn cast_binds_tighter_than_additive_operators() {
-    let (doc, body) = fn_body("function f(x: i32) { let a = x as i32 + 1; let b = 1 + x as f64; }");
+    let (doc, body) =
+        fn_body("function f(x: int32) { let a = x as int32 + 1; let b = 1 + x as float64; }");
     let ast = doc.ast();
     let b = body.get(ast);
 
@@ -74,7 +78,7 @@ fn cast_binds_tighter_than_additive_operators() {
         panic!("expected the `a` let");
     };
     let ExprRef::Binary(ab) = ah.get(ast).init else {
-        panic!("expected `x as i32 + 1` to be a binary");
+        panic!("expected `x as int32 + 1` to be a binary");
     };
     let a = ab.get(ast);
     assert_eq!(a.op, BinOp::Add);
@@ -88,7 +92,7 @@ fn cast_binds_tighter_than_additive_operators() {
         panic!("expected the `b` let");
     };
     let ExprRef::Binary(bb) = bh.get(ast).init else {
-        panic!("expected `1 + x as f64` to be a binary");
+        panic!("expected `1 + x as float64` to be a binary");
     };
     let bin = bb.get(ast);
     assert_eq!(bin.op, BinOp::Add);

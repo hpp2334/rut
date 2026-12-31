@@ -46,14 +46,18 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+    compile(src)
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect()
 }
 
 /// compile + run: the offer function hands an i32 back through the typed
@@ -64,7 +68,7 @@ fn run_returns(src: &str) -> Result<i64, String> {
         return Err(out
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; "));
     }
@@ -131,7 +135,7 @@ fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         .build()
         .compile()
         .expect("compile carries the diags");
-    c.diags().iter().map(|d| d.msg.clone()).collect()
+    c.diags().iter().map(|d| d.message.clone()).collect()
 }
 
 fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
@@ -189,7 +193,7 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
         ("struct X { }", "struct"),
         ("enum X { M }", "enum"),
         ("interface X { function m(self); }", "interface"),
-        ("type X = i64;", "alias"),
+        ("type X = int64;", "alias"),
     ] {
         // fn spelled FIRST still errors AT the fn (pass order)
         let ds = diags_of(&format!(
@@ -230,7 +234,7 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
             && d.contains("the module const already declares it in this file")),
         "const x function: {ds:?}"
     );
-    let ds = diags_of("struct V { public v: i32 }\nconst V = 1;\noffer function main() { }\n");
+    let ds = diags_of("struct V { public v: int32 }\nconst V = 1;\noffer function main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the struct already declares it in this file")),
@@ -246,17 +250,17 @@ fn decl_vs_use_refuses_with_the_use_citation() {
     // (a pub fn Foo); the colliding decl kind varies.
     for decl in [
         "struct Foo { }",
-        "struct Foo { public v: i32 }",
+        "struct Foo { public v: int32 }",
         "enum Foo { M }",
         "interface Foo { }",
-        "type Foo = i64;",
+        "type Foo = int64;",
         "function Foo() { }",
         "const Foo = 1;",
     ] {
         let pkgs = vec![
             modpkg(
                 "pkga",
-                "export function Foo() -> i32 { return 1; }\n",
+                "export function Foo() -> int32 { return 1; }\n",
                 vec![],
             ),
             modpkg(
@@ -277,7 +281,7 @@ fn decl_vs_use_refuses_with_the_use_citation() {
         let pkgs = vec![
             modpkg(
                 "pkga",
-                "export function Foo() -> i32 { return 1; }\n",
+                "export function Foo() -> int32 { return 1; }\n",
                 vec![],
             ),
             modpkg(
@@ -304,11 +308,11 @@ fn the_abc_illustration_siblings_bind_freely_the_third_file_collides() {
     // meet); c's two use leaves collide AT THE SECOND LEAF, citing
     // the first (`use pkga::{ Foo }` already binds it in this file)
     let pkgs = vec![
-        modpkg("pkga", "export function Foo() -> i32 { return 1; }\n", vec![]),
-        modpkg("pkgb", "export function Foo() -> i32 { return 2; }\n", vec![]),
+        modpkg("pkga", "export function Foo() -> int32 { return 1; }\n", vec![]),
+        modpkg("pkgb", "export function Foo() -> int32 { return 2; }\n", vec![]),
         modpkg(
             "app",
-            "import { Foo } from \"pkga\";\nimport { Foo } from \"pkgb\";\noffer function main() -> i32 { return Foo(); }\n",
+            "import { Foo } from \"pkga\";\nimport { Foo } from \"pkgb\";\noffer function main() -> int32 { return Foo(); }\n",
             vec![],
         ),
     ];
@@ -325,12 +329,12 @@ fn the_abc_illustration_siblings_bind_freely_the_third_file_collides() {
     let ok = vec![
         modpkg(
             "pkga",
-            "export function Foo() -> i32 { return 1; }\n",
+            "export function Foo() -> int32 { return 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { Foo } from \"pkga\";\noffer function main() -> i32 { return Foo(); }\n",
+            "import { Foo } from \"pkga\";\noffer function main() -> int32 { return Foo(); }\n",
             vec![],
         ),
     ];
@@ -342,11 +346,11 @@ fn use_in_a_third_file_binds_one_of_the_siblings() {
     // a and b both spell `mk`; the third file's `use a::{ mk }` binds
     // A's — the bare call resolves through the file's own binding
     let pkgs = vec![
-        modpkg("a", "export function mk() -> i32 { return 3; }\n", vec![]),
-        modpkg("b", "export function mk() -> i32 { return 4; }\n", vec![]),
+        modpkg("a", "export function mk() -> int32 { return 3; }\n", vec![]),
+        modpkg("b", "export function mk() -> int32 { return 4; }\n", vec![]),
         modpkg(
             "app",
-            "import { mk } from \"a\";\noffer function main() -> i32 { return mk(); }\n",
+            "import { mk } from \"a\";\noffer function main() -> int32 { return mk(); }\n",
             vec![],
         ),
     ];
@@ -360,14 +364,14 @@ fn fn_vs_type_in_sibling_modules_is_legal_each_file_resolves_its_own() {
     // a's `Config` is the struct, b's `Config` is the fn — the
     // file scopes never meet, and every file resolves its own
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
+            "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> int32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
             vec![
-                ("a.rut", "export struct Config { public n: i32 }\nexport function mk(n: i32) -> Config { return Config { n: n }; }\n",
+                ("a.rut", "export struct Config { public n: int32 }\nexport function mk(n: int32) -> Config { return Config { n: n }; }\n",
                 ),
-                ("b.rut", "export function Config(tag: i32) -> i32 { return tag; }\n",
+                ("b.rut", "export function Config(tag: int32) -> int32 { return tag; }\n",
                 ),
             ],
         ),
@@ -380,10 +384,10 @@ fn consts_share_names_across_siblings() {
     // a's `LIMIT` is 3, b's is 5 — the value lane resolves per file
     // (const_in), the qualified spellings never blur
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
+            "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> int32 { return a::LIMIT + b::LIMIT; }\n",
             vec![
                 ("a.rut", "export const LIMIT = 3;\n"),
                 ("b.rut", "export const LIMIT = 5;\n"),
@@ -426,15 +430,15 @@ fn fn_fn_across_siblings_still_refuses_conservatively() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg(
             "pkg",
-            "\noffer function main() -> i32 { return 0; }\n",
+            "\noffer function main() -> int32 { return 0; }\n",
             vec![
-                ("a.rut", "export function dup() -> i32 { return 1; }\n"),
-                ("b.rut", "export function dup() -> i32 { return 2; }\n"),
+                ("a.rut", "export function dup() -> int32 { return 1; }\n"),
+                ("b.rut", "export function dup() -> int32 { return 2; }\n"),
             ],
         ),
     ];
@@ -458,15 +462,15 @@ fn offer_fn_twice_in_sibling_modules_refuses() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg(
             "pkg",
-            "\noffer function main() -> i32 { return 0; }\n",
+            "\noffer function main() -> int32 { return 0; }\n",
             vec![
-                ("a.rut", "offer function main() -> i32 { return 1; }\n"),
-                ("b.rut", "offer function main() -> i32 { return 2; }\n"),
+                ("a.rut", "offer function main() -> int32 { return 1; }\n"),
+                ("b.rut", "offer function main() -> int32 { return 2; }\n"),
             ],
         ),
     ];
@@ -484,15 +488,15 @@ fn offer_fn_twice_in_sibling_modules_refuses() {
     let ok = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg(
             "pkg",
-            "\noffer function main() -> i32 { return 0; }\n",
+            "\noffer function main() -> int32 { return 0; }\n",
             vec![
-                ("a.rut", "offer function aux() -> i32 { return 1; }\n"),
-                ("b.rut", "offer function zip() -> i32 { return 2; }\n"),
+                ("a.rut", "offer function aux() -> int32 { return 1; }\n"),
+                ("b.rut", "offer function zip() -> int32 { return 2; }\n"),
             ],
         ),
     ];
@@ -509,8 +513,8 @@ fn a_user_fn_named_like_an_engine_name_is_legal_and_wins() {
     // layer is ever consulted (the local rung comes first).
     assert_eq!(
         run_returns(
-            "function panic(code: i32) -> i32 { return code + 1; }\n\
-             offer function main() -> i32 { return panic(41); }\n",
+            "function panic(code: int32) -> int32 { return code + 1; }\n\
+             offer function main() -> int32 { return panic(41); }\n",
         )
         .expect("the file's own panic answers"),
         42

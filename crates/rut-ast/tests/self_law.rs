@@ -31,7 +31,7 @@ fn value_position_self_is_one_located_diagnostic() {
         let src = format!("function f() -> nil {{\n    let x = {expr};\n    let after = 1;\n}}");
         let (doc, diags) = parse(&src);
         assert_eq!(diags.len(), 1, "{expr}: one diagnostic: {diags:?}");
-        assert_eq!(diags[0].msg, SELF_TYPE_ONLY, "{expr}: {diags:?}");
+        assert_eq!(diags[0].message, SELF_TYPE_ONLY, "{expr}: {diags:?}");
         let at = src.find("Self").unwrap() as u32;
         assert_eq!(
             (diags[0].span.lo, diags[0].span.hi),
@@ -59,7 +59,7 @@ fn value_position_self_is_one_located_diagnostic() {
 #[test]
 fn self_record_literal_is_the_self_ty_head() {
     let src =
-        "struct C { r: i32; function m(self) -> Self { let x = Self { r: 1 }; return x; } }\n";
+        "struct C { r: int32; function m(self) -> Self { let x = Self { r: 1 }; return x; } }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "record literal parses clean: {diags:?}");
     let ast = doc.ast();
@@ -84,7 +84,7 @@ fn self_record_literal_is_the_self_ty_head() {
 
 #[test]
 fn self_in_type_positions_is_self_ty() {
-    let src = "struct C { r: i32; function m(self) -> Self { return self; } }\n\
+    let src = "struct C { r: int32; function m(self) -> Self { return self; } }\n\
                function a(p: ?Self) -> nil { }\n\
                function b(p: [Self]) -> nil { }\n";
     let (doc, diags) = parse(src);
@@ -138,7 +138,7 @@ fn self_in_type_positions_is_self_ty() {
 
 #[test]
 fn self_node_is_the_receiver_spelling_only() {
-    let src = "struct C { r: i32; function m(self) -> i32 { let x = self.r; return x; } }\n";
+    let src = "struct C { r: int32; function m(self) -> int32 { let x = self.r; return x; } }\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();

@@ -36,7 +36,7 @@ pub enum TyForm {
     Interface,
     Enum,
     /// `intrinsic primitive <name> { .. }` — a boot primitive's surface
-    /// statement (`str`/`bytes`/`opaque`); members are compiler-lowered
+    /// statement (`string`/`bytes`/`opaque`); members are compiler-lowered
     Primitive,
     /// `type X = A;` — a transparent alias
     Alias,
@@ -52,7 +52,7 @@ pub(crate) struct Ty {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Shape {
-    /// `i32`, `str`, `m::Bag<T>` — the segments' interner ids (the ids
+    /// `int32`, `string`, `m::Bag<T>` — the segments' interner ids (the ids
     /// compare; the world's one table makes a spelling's id global)
     /// beside the spellings rendered at mint (the one way interner law:
     /// the id compares, the text speaks — the substitution's
@@ -144,7 +144,7 @@ impl Ty {
     }
 
     /// the lookup head — what member/type lookup keys on: the bare
-    /// head's interner id (`?Bag<i32>` → `Bag`). A multi-segment path
+    /// head's interner id (`?Bag<int32>` → `Bag`). A multi-segment path
     /// is no bare name (no decl answers its joined spelling), and a
     /// fn type, a wrapper, or a damaged slot keys nothing — `None`
     /// answers a miss, never a wrong key.
@@ -180,7 +180,7 @@ impl Ty {
     /// the map spelling's key/value (`map<K, V>` → `(K, V)`) — the
     /// builtin generic head's decomposition, keyed on the well-known
     /// `map` id. Callers canonicalize aliases first (`type Ages =
-    /// map<str, i32>` is a map too).
+    /// map<string, int32>` is a map too).
     pub(crate) fn map_pair(&self) -> Option<(&Ty, &Ty)> {
         let Shape::Named { segs, args, .. } = &self.shape else {
             return None;
@@ -189,7 +189,7 @@ impl Ty {
     }
 
     /// the head's generic arguments — the receiver-side substitution
-    /// env (`map::<str, i32>::put` binds the primitive's `K`/`V`)
+    /// env (`map::<string, int32>::put` binds the primitive's `K`/`V`)
     pub(crate) fn args(&self) -> &[Ty] {
         match &self.shape {
             Shape::Named { args, .. } => args,
@@ -197,7 +197,7 @@ impl Ty {
         }
     }
 
-    /// expand transparent aliases: `type Ages = map<str, i32>;` reads
+    /// expand transparent aliases: `type Ages = map<string, int32>;` reads
     /// as its target. `lookup` answers a bare name's alias target by
     /// id in the caller's scope (the world's `file_scope` for the
     /// member lanes, the inference window for display pricing) —
@@ -532,13 +532,13 @@ fn render(file: &File, t: TyRef) -> String {
                 .unwrap_or_default();
             render_named(&texts, &args)
         }
-        // the prefix spelling renders with its payload: `?i32`, `??str`
+        // the prefix spelling renders with its payload: `?int32`, `??string`
         // (matches symbols.rs's `ty_text` — the memo all three renderers
         // must carry)
         TyRef::Opt(h) => format!("?{}", render(file, h.get(ast).inner)),
         TyRef::Array(h) => format!("[{}]", render(file, h.get(ast).elem)),
         // a written tuple annotation renders as written — `-> (opaque,
-        // str)` used to render empty, which leaked `: `-style hints and
+        // string)` used to render empty, which leaked `: `-style hints and
         // hovers (the inlay phase's find)
         TyRef::Tuple(h) => render_joined(
             &h.get(ast)

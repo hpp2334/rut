@@ -75,7 +75,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
                 failures.push(format!(
                     "{}: fmt refused: {}",
                     f.display(),
-                    ds.first().map(|d| d.msg.clone()).unwrap_or_default()
+                    ds.first().map(|d| d.message.clone()).unwrap_or_default()
                 ));
                 continue;
             }
@@ -85,7 +85,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
             failures.push(format!(
                 "{}: FORMATTED text does not reparse: {}",
                 f.display(),
-                reparsed.ast().errors()[0].msg
+                reparsed.ast().errors()[0].message
             ));
             continue;
         }
@@ -95,7 +95,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
                 failures.push(format!(
                     "{}: fmt(fmt) refused: {}",
                     f.display(),
-                    ds.first().map(|d| d.msg.clone()).unwrap_or_default()
+                    ds.first().map(|d| d.message.clone()).unwrap_or_default()
                 ));
                 continue;
             }
@@ -165,7 +165,7 @@ fn corpus_dump_trees_match_through_format() {
 fn interface_and_body_methods_round_trip() {
     let src = "\
 export interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
 interface Wrap<T> {
@@ -173,9 +173,9 @@ interface Wrap<T> {
 }
 
 struct Circle {
-    r: f64;
+    r: float64;
 
-    public function area(self) -> f64 { return self.r * 3.0; }
+    public function area(self) -> float64 { return self.r * 3.0; }
 }
 ";
     let p = parse_with_recover(src.to_string(), &mut Interner::new());
@@ -191,7 +191,7 @@ struct Circle {
     );
     assert!(out.contains("interface Wrap<T> {"), "generics print: {out}");
     assert!(
-        out.contains("struct Circle {") && out.contains("public function area(self) -> f64"),
+        out.contains("struct Circle {") && out.contains("public function area(self) -> float64"),
         "the body method prints in the type body: {out}"
     );
     assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
@@ -211,15 +211,18 @@ struct Circle {
 #[test]
 fn one_field_body_prints_fields_then_methods() {
     let with_body =
-        "struct Meters {\n    inner: f64;\n    public function get(self) -> f64 { return self.inner; }\n}\n";
+        "struct Meters {\n    inner: float64;\n    public function get(self) -> float64 { return self.inner; }\n}\n";
     let out = rut_fmt::format(with_body, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct Meters {"), "{out}");
-    assert!(out.contains("inner: f64;"), "{out}");
-    assert!(out.contains("public function get(self) -> f64"), "{out}");
-    let bare = "struct JsonI64 { inner: i64; }\n";
+    assert!(out.contains("inner: float64;"), "{out}");
+    assert!(
+        out.contains("public function get(self) -> float64"),
+        "{out}"
+    );
+    let bare = "struct JsonI64 { inner: int64; }\n";
     let out = rut_fmt::format(bare, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct JsonI64 {"), "{out}");
-    assert!(out.contains("inner: i64;"), "{out}");
+    assert!(out.contains("inner: int64;"), "{out}");
 }
 
 /// a struct head prints its `requires` bounds.
@@ -235,7 +238,7 @@ fn struct_requires_prints() {
 /// skipped).
 #[test]
 fn one_field_body_trailing_comment_stays_on_the_decl() {
-    let src = "struct M { inner: i64; function f(self) -> i64 { return self.inner; }\n} // trailing note\nfunction g() { }\n";
+    let src = "struct M { inner: int64; function f(self) -> int64 { return self.inner; }\n} // trailing note\nfunction g() { }\n";
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(
@@ -246,11 +249,11 @@ fn one_field_body_trailing_comment_stays_on_the_decl() {
 
 #[test]
 fn fields_only_body_trailing_comment_stays_on_the_decl() {
-    let src = "struct A { public x: i32; } // trailing note\nfunction g() { }\n";
+    let src = "struct A { public x: int32; } // trailing note\nfunction g() { }\n";
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(
-        !out.contains("x: i32; // trailing note"),
+        !out.contains("x: int32; // trailing note"),
         "the comment belongs to the decl, not the last field: {out}"
     );
     assert!(
@@ -270,7 +273,7 @@ fn import_edges_round_trip_and_a_bare_star_is_refused() {
         .expect_err("a bare star is refused");
     assert_eq!(err.len(), 1, "exactly one diag: {err:?}");
     assert_eq!(
-        err[0].msg,
+        err[0].message,
         "a `*` names a namespace — `import * as name from \"…\"`"
     );
     // the top-level law reaches the formatter the same way: an import
@@ -282,7 +285,7 @@ fn import_edges_round_trip_and_a_bare_star_is_refused() {
     .expect_err("an import inside a body is refused");
     assert_eq!(err.len(), 1, "exactly one diag: {err:?}");
     assert_eq!(
-        err[0].msg,
+        err[0].message,
         "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
     );
     let p = |src: &str| {

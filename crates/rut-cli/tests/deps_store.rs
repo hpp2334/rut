@@ -17,7 +17,7 @@ fn depot_at(fs: &mut rut_native::Disk) -> rut_driver::FileDepot<'_> {
 fn store_publish_lays_out_the_dir_and_hit_answers() {
     let _home = Home::new("publish");
     let url = "https://x/util.zip";
-    let body = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+    let body = "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n";
     let bytes = leaf_zip("publish leaf", "util", body);
     // the pin IS the bytes' hash — the door derives it (the entry
     // stays internally truthful by construction)
@@ -89,7 +89,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     let bytes = leaf_zip(
         "idempotent leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
     let project = locked_project("idempotent-lock", &[("util", url, &pin)]);
@@ -219,12 +219,12 @@ fn eviction_removes_only_the_poisoned_url() {
     let util = leaf_zip(
         "evict leaf util",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let gen = leaf_zip(
         "evict leaf gen",
         "gen",
-        "export function seven() -> i64 { return 7; }\n",
+        "export function seven() -> int64 { return 7; }\n",
     );
     // the pins are the bytes' real hashes — the lock rows name the
     // entries the depot laid

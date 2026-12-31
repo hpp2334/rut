@@ -387,7 +387,7 @@ fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             }
             classify_ty(doc, d.ty, out);
         }
-        // `::` value paths (`Color::Red`, `layout::mk`, `i32::abs`) —
+        // `::` value paths (`Color::Red`, `layout::mk`, `int32::abs`) —
         // the name-resolution law: interior segments are module/type
         // heads, the leaf is the member. Value access after `.` rides
         // Field/Method instead, so a `::` path never colors a property
@@ -453,7 +453,7 @@ fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
     }
     rut_ast::expr_children(ast, e, &mut |c| classify_expr(doc, c, out));
     // a bare call `name(args)` colors its callee as a function (free
-    // fns and fn-typed locals read alike); casts `x as i32` keep their
+    // fns and fn-typed locals read alike); casts `x as int32` keep their
     // type color via the primitive guard. The callee walks FIRST — its
     // lone-seg path pushes `variable` at the same start, and the call's
     // `function` push must land last to win the equal-start tie
@@ -529,8 +529,8 @@ fn classify_path_segs(
 /// colors — that would read `.` value access into name resolution.
 fn value_seg_class(s: &str, i: usize, n: usize) -> TokenType {
     // primitives stay types at every position — the cast family
-    // `x as i32` reads as a type operation, the associated-fn head
-    // `i32::abs` as a type's member lane
+    // `x as int32` reads as a type operation, the associated-fn head
+    // `int32::abs` as a type's member lane
     if is_primitive_ty(s) {
         return TokenType::Type;
     }

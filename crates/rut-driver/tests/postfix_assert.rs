@@ -33,7 +33,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -42,10 +42,10 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
 const HEAD: &str = "\
 struct Foo {
     function mk() -> Foo { return Foo {}; }
-    function x(self) -> i32 { return 42; }
+    function x(self) -> int32 { return 42; }
 }
 
-function maybe(v: i32) -> ?Foo {
+function maybe(v: int32) -> ?Foo {
     if (v > 0) { return Foo::mk(); }
     return nil;
 }
@@ -59,7 +59,7 @@ fn run_main(src: &str) -> i32 {
         "{}",
         out.diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -114,7 +114,7 @@ fn compile_diags(src: &str) -> Vec<String> {
 fn the_assert_peels_one_layer_and_the_plain_receiver_runs() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = maybe(1);\n\
     let t = f!;\n\
     return t.x();\n\
@@ -130,7 +130,7 @@ offer function main() -> i32 {{\n\
 fn nil_traps_nilderef_at_the_asserts_own_site() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = maybe(0);\n\
     let t = f!;\n\
     return t.x();\n\
@@ -143,7 +143,7 @@ offer function main() -> i32 {{\n\
 /// plan's message family, one diagnostic.
 #[test]
 fn the_assert_on_a_non_nullable_diagnoses() {
-    let src = "offer function main() -> i32 {\n\
+    let src = "offer function main() -> int32 {\n\
                let x = 5;\n\
                let y = x!;\n\
                return y;\n\
@@ -161,8 +161,8 @@ fn the_assert_on_a_non_nullable_diagnoses() {
 /// not an assignable target (the validation family's law).
 #[test]
 fn an_assert_is_not_an_assign_target() {
-    let src = "offer function main() -> i32 {\n\
-               let f: ?i32 = nil;\n\
+    let src = "offer function main() -> int32 {\n\
+               let f: ?int32 = nil;\n\
                let v = 3;\n\
                f! = v;\n\
                return 0;\n\
@@ -184,7 +184,7 @@ fn an_assert_is_not_an_assign_target() {
 fn the_nullable_receiver_dispatch_demands_the_assert() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = Foo::mk();\n\
     return f.x();\n\
 }}\n"
@@ -199,7 +199,7 @@ offer function main() -> i32 {{\n\
     // the honest spelling runs
     let ok = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = Foo::mk();\n\
     return f!.x();\n\
 }}\n"
@@ -214,7 +214,7 @@ offer function main() -> i32 {{\n\
 fn the_nil_guard_idiom_runs() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = maybe(1);\n\
     if (f != nil) {{\n\
         let t = f!;\n\
@@ -234,7 +234,7 @@ offer function main() -> i32 {{\n\
 fn the_mixed_compare_demands_the_assert() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = Foo::mk();\n\
     let t = Foo::mk();\n\
     if (f == t) {{ return 1; }}\n\
@@ -257,7 +257,7 @@ offer function main() -> i32 {{\n\
 fn the_nullable_compare_stays_green() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = Foo::mk();\n\
     let other = f;\n\
     if (f == other) {{ return 1; }}\n\
@@ -272,8 +272,8 @@ offer function main() -> i32 {{\n\
 /// `let v = f!; f"{v}"` formats and a nil traps at the user's `!`).
 #[test]
 fn the_fstring_interpolation_demands_the_assert() {
-    let src = "offer function main() -> i32 {\n\
-               let f: ?i32 = 7;\n\
+    let src = "offer function main() -> int32 {\n\
+               let f: ?int32 = 7;\n\
                let s = f\"{f}\";\n\
                return 0;\n\
                }\n";
@@ -281,7 +281,7 @@ fn the_fstring_interpolation_demands_the_assert() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("`?i32` derefs only through `!`")),
+            .any(|d| d.contains("`?int32` derefs only through `!`")),
         "{diags:?}"
     );
 }
@@ -293,7 +293,7 @@ fn the_fstring_interpolation_demands_the_assert() {
 fn the_value_position_demands_the_assert() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = Foo::mk();\n\
     let a: Foo = f;\n\
     return a.x();\n\
@@ -309,7 +309,7 @@ offer function main() -> i32 {{\n\
 
     let ok = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = Foo::mk();\n\
     let a: Foo = f!;\n\
     return a.x();\n\
@@ -320,7 +320,7 @@ offer function main() -> i32 {{\n\
     // nil: the trap is AT the `!`'s own line (the author's mark)
     let nil = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let f: ?Foo = maybe(0);\n\
     let a: Foo = f!;\n\
     return a.x();\n\
@@ -333,8 +333,8 @@ offer function main() -> i32 {{\n\
 /// demand error; `f!.x = 4` writes the shared record.
 #[test]
 fn the_field_write_demands_the_assert() {
-    let src = "struct P { public x: i32; }\n\
-               offer function main() -> i32 {\n\
+    let src = "struct P { public x: int32; }\n\
+               offer function main() -> int32 {\n\
                let f: ?P = P { x: 0 };\n\
                f.x = 4;\n\
                return 0;\n\
@@ -347,8 +347,8 @@ fn the_field_write_demands_the_assert() {
         "{diags:?}"
     );
 
-    let ok = "struct P { public x: i32; }\n\
-             offer function main() -> i32 {\n\
+    let ok = "struct P { public x: int32; }\n\
+             offer function main() -> int32 {\n\
              let f: ?P = P { x: 0 };\n\
              f!.x = 4;\n\
              return f!.x;\n\
@@ -360,8 +360,8 @@ fn the_field_write_demands_the_assert() {
 /// demand error (`f!.x` reads the payload).
 #[test]
 fn the_field_read_demands_the_assert() {
-    let src = "struct P { public x: i32; }\n\
-               offer function main() -> i32 {\n\
+    let src = "struct P { public x: int32; }\n\
+               offer function main() -> int32 {\n\
                let f: ?P = P { x: 7 };\n\
                return f.x;\n\
                }\n";
@@ -378,20 +378,20 @@ fn the_field_read_demands_the_assert() {
 /// (`m! + 1` computes at the payload).
 #[test]
 fn arithmetic_demands_the_assert() {
-    let src = "offer function main() -> i32 {\n\
-               let m: ?i32 = 7;\n\
+    let src = "offer function main() -> int32 {\n\
+               let m: ?int32 = 7;\n\
                return m + 1;\n\
                }\n";
     let diags = compile_diags(src);
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("`?i32` derefs only through `!`")),
+            .any(|d| d.contains("`?int32` derefs only through `!`")),
         "{diags:?}"
     );
 
-    let ok = "offer function main() -> i32 {\n\
-              let m: ?i32 = 7;\n\
+    let ok = "offer function main() -> int32 {\n\
+              let m: ?int32 = 7;\n\
               return m! + 1;\n\
               }\n";
     assert_eq!(run_main(ok), 8);
@@ -401,21 +401,21 @@ fn arithmetic_demands_the_assert() {
 /// `m: ?i32` is the demand error (`m! as i64` casts the payload).
 #[test]
 fn the_cast_operand_demands_the_assert() {
-    let src = "offer function main() -> i64 {\n\
-               let m: ?i32 = 7;\n\
-               return m as i64;\n\
+    let src = "offer function main() -> int64 {\n\
+               let m: ?int32 = 7;\n\
+               return m as int64;\n\
                }\n";
     let diags = compile_diags(src);
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("`?i32` derefs only through `!`")),
+            .any(|d| d.contains("`?int32` derefs only through `!`")),
         "{diags:?}"
     );
 
-    let ok = "offer function main() -> i64 {\n\
-              let m: ?i32 = 7;\n\
-              return m! as i64;\n\
+    let ok = "offer function main() -> int64 {\n\
+              let m: ?int32 = 7;\n\
+              return m! as int64;\n\
               }\n";
     let out = compiled("app_main", ok);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -427,8 +427,8 @@ fn the_cast_operand_demands_the_assert() {
 /// yields the optional, no peel (the keep half beside it).
 #[test]
 fn the_for_of_iterable_demands_the_assert() {
-    let src = "offer function main() -> i32 {\n\
-               let f: ?[i32] = [1, 2, 3];\n\
+    let src = "offer function main() -> int32 {\n\
+               let f: ?[int32] = [1, 2, 3];\n\
                let sum = 0;\n\
                for (let x of f) { sum += x; }\n\
                return sum;\n\
@@ -437,12 +437,12 @@ fn the_for_of_iterable_demands_the_assert() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("derefs only through `!`") && d.contains("?Array<i32>")),
+            .any(|d| d.contains("derefs only through `!`") && d.contains("?Array<int32>")),
         "{diags:?}"
     );
 
-    let ok = "offer function main() -> i32 {\n\
-              let f: ?[i32] = [1, 2, 3];\n\
+    let ok = "offer function main() -> int32 {\n\
+              let f: ?[int32] = [1, 2, 3];\n\
               let sum = 0;\n\
               for (let x of f!) { sum += x; }\n\
               return sum;\n\
@@ -451,8 +451,8 @@ fn the_for_of_iterable_demands_the_assert() {
 
     // the mirror shape: `[?i32]` elements load as `?i32` — the guard
     // + assert idiom is the honest read (the keep list's last bullet)
-    let elems = "offer function main() -> i32 {\n\
-                 let xs: [?i32] = [nil; 3];\n\
+    let elems = "offer function main() -> int32 {\n\
+                 let xs: [?int32] = [nil; 3];\n\
                  xs[0] = 5;\n\
                  xs[1] = 7;\n\
                  let sum = 0;\n\
@@ -468,20 +468,20 @@ fn the_for_of_iterable_demands_the_assert() {
 /// demand error; `t![0]` reads the payload (and `t![0] = 9` writes it).
 #[test]
 fn the_indexee_demands_the_assert() {
-    let src = "offer function main() -> i32 {\n\
-               let t: ?[i32] = [1, 2, 3];\n\
+    let src = "offer function main() -> int32 {\n\
+               let t: ?[int32] = [1, 2, 3];\n\
                return t[0];\n\
                }\n";
     let diags = compile_diags(src);
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("derefs only through `!`") && d.contains("?Array<i32>")),
+            .any(|d| d.contains("derefs only through `!`") && d.contains("?Array<int32>")),
         "{diags:?}"
     );
 
-    let ok = "offer function main() -> i32 {\n\
-              let t: ?[i32] = [1, 2, 3];\n\
+    let ok = "offer function main() -> int32 {\n\
+              let t: ?[int32] = [1, 2, 3];\n\
               t![0] = 9;\n\
               return t![0];\n\
               }\n";
@@ -495,7 +495,7 @@ fn the_indexee_demands_the_assert() {
 fn boxing_stays_implicit() {
     let src = format!(
         "{HEAD}\n\
-offer function main() -> i32 {{\n\
+offer function main() -> int32 {{\n\
     let s: ?Foo = Foo::mk();\n\
     if (s == nil) {{ return 0; }}\n\
     return 1;\n\

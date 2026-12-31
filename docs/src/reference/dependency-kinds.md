@@ -32,8 +32,8 @@ the strict-keys law refuses any other top-level key as an unknown key
 - Keys are bare package names — the same `[a-zA-Z0-9_]+` law as `name`;
   a dep-table key outside it is a path-targeted manifest error.
 - Manifest and lock text use one located JSONC grammar: duplicate object
-  keys are refused everywhere at the second key span (`path:line:col:
-  duplicate key \`key\` in deps`, or `line:col:` on the unnamed in-memory
+  keys are refused everywhere at the second key span (`path:line:column:
+  duplicate key \`key\` in deps`, or `line:column:` on the unnamed in-memory
   door), trailing commas are legal only after a member/value
   (`{,}`/`[,]`/`{"a":1,,}` refuse), and value errors stay path-targeted
   (`deps.gen: unknown key 'feats'`).
@@ -297,8 +297,8 @@ it. Cross-package visibility is static: an `export`/`export(pkg)` item
 crosses by its item tier, while a member crosses a package boundary only
 when it is spelled `public` (`public(pkg)` and private members refuse
 naming the declaring package). A module `const` crosses a package
-boundary only when its type is `f64` and its value is a float; every
-other const is package-local and refuses with the f64 exception sentence
+boundary only when its type is `float64` and its value is a float; every
+other const is package-local and refuses with the float64 exception sentence
 (bind it inside its package or expose it through a function). The full
 leaf law, with every diagnostic, is
 [Uses](modules-and-visibility.md).

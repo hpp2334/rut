@@ -98,14 +98,14 @@ Contextual words — ordinary identifiers elsewhere:
 | `self` | the explicit receiver, first parameter of an instance method |
 | `Self` | the enclosing type in type positions (`-> Self`, `?Self`, `[Self]`) and the head of the `Self { .. }` record literal only; a value-position `Self` is rejected at parse — use `self` or the struct's own name |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
-| `as` | the numeric cast (`x as u32`) — numeric primitives on both sides, with the right-hand side a type-naming position (the typechecker rejects non-numeric types) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
+| `as` | the numeric cast (`x as uint32`) — numeric primitives on both sides, with the right-hand side a type-naming position (the typechecker rejects non-numeric types) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
 | `from` | the edge's specifier word (`import { A } from "x"`) — an ordinary identifier everywhere else (spell `let from = …` freely) |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
 | `intrinsic` | the engine's linkage — `intrinsic function` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host functions](host-fns.md)) |
 | `implement` | the head's interface clause — `struct C implement I, J { .. }` / `struct S implement I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host functions](host-fns.md)) |
 
-`panic(msg)` is an import-gated builtin function —
+`panic(message)` is an import-gated builtin function —
 `import { panic } from "builtin";` resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is
@@ -122,12 +122,17 @@ line that still spells a retired introducer — `mod` or `use` at an
 item head — eats the ordinary "expected a declaration" error naming
 the word, and `let function = 1;` eats "expected a binding name" —
 `function`, like `import`, `export` and `public`, is reserved.
+The retired scalar spellings are ordinary identifiers too: `str`, `bool`,
+`i8`..`i64`, `u8`..`u64`, `f32` and `f64` name nothing as primitive types —
+the primitive type names are `string`, `boolean`, `int8`/`int16`/`int32`/
+`int64`, `uint8`/`uint16`/`uint32`/`uint64`, `float32`/`float64` — and
+`let str = 1; let bool = 2; let i32 = 3; let f64 = 4.0;` are legal.
 `implement` is
 head-contextual: the parser claims it only in a struct head's
 clause position (`struct C implement I`); off the head it stays an
 ordinary identifier — `let implement = 1;`, `let impl = 2;`,
 `function implement()`,
-`implement: i32` are all legal,
+`implement: int32` are all legal,
 and a module-scope `implement` is not an item. `trait` is an ordinary
 identifier too (name your pet snake `trait` if you like). The
 parser-table words above (`const` included —
@@ -184,8 +189,8 @@ PascalCase or lower_snake_case — `function Upper`, `struct lower`, and
 - **Types are PascalCase** — user types and parameterized types:
   `ArrFlow<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
   `Point`, `Drawable`.
-  Scalars and simple buffers stay lowercase: `i32`, `u8`, `f32`, `bool`,
-  `str`, `bytes`.
+  Scalars and simple buffers stay lowercase: `int32`, `uint8`, `float32`, `boolean`,
+  `string`, `bytes`.
 - **Functions and methods are lower_snake_case** — `unwrap_or(d)`,
   `push(v)`, `checked_add(y)`, `string_len(s)`.
 - **Construction is the record literal or a struct-method call; no

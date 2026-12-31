@@ -562,7 +562,7 @@ impl Types {
     // stays sound. A shape is DESCRIBED (`TypeComposing`), then interned.
 
     /// The map's one key-admission predicate: the integer primitives,
-    /// `bool`, `str`, and `bytes` have a stable equality contract; a
+    /// `boolean`, `string`, and `bytes` have a stable equality contract; a
     /// float, record, or any other kind does not. The poison type and
     /// a placeholder pass silently (their own lane already diagnosed /
     /// has not yet substituted) — the placeholder rides the one
@@ -591,7 +591,7 @@ impl Types {
     /// The key-admission diagnostic's one spelling.
     pub(crate) fn map_key_err(&self, key: TypeId) -> String {
         format!(
-            "map keys are the integer primitives, `bool`, `str`, and `bytes` — `{}` has no stable equality contract; encode a custom key canonically to `bytes`.",
+            "map keys are the integer primitives, `boolean`, `string`, and `bytes` — `{}` has no stable equality contract; encode a custom key canonically to `bytes`.",
             self.table().type_at(key).name.text
         )
     }
@@ -765,7 +765,7 @@ impl Compile<'_> {
             .build
             .diags()
             .iter()
-            .any(|d| d.diag.msg == "nesting too deep")
+            .any(|d| d.diag.message == "nesting too deep")
         {
             return;
         }
@@ -1179,7 +1179,7 @@ impl Compile<'_> {
                         self.build.err(
                             sp,
                             format!(
-                                "generic interface `{shown}` needs type arguments (e.g. `{shown}<i32>`)"
+                                "generic interface `{shown}` needs type arguments (e.g. `{shown}<int32>`)"
                             ),
                         );
                         return TY_ERR;
@@ -1716,7 +1716,7 @@ impl Compile<'_> {
                         if seg.generics.is_empty() {
                             if tid == u32::MAX {
                                 self.build.err(sp, format!(
-                                        "generic interface `{}` needs type arguments (e.g. `{}<i32>`)",
+                                        "generic interface `{}` needs type arguments (e.g. `{}<int32>`)",
                                         self.scope.spelling(m, seg.name),
                                         self.scope.spelling(m, seg.name)
                                     ));
@@ -1768,7 +1768,7 @@ impl Compile<'_> {
                                 self.build.err(
                                     sp,
                                     format!(
-                                    "generic interface `{}` needs type arguments (e.g. `{}<i32>`)",
+                                    "generic interface `{}` needs type arguments (e.g. `{}<int32>`)",
                                     self.scope.spelling(m, seg.name),
                                     self.scope.spelling(m, seg.name)
                                 ),

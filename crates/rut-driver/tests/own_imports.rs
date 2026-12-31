@@ -43,7 +43,7 @@ function boot() -> TodoList {
     return list;
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let list = boot();
     let t: Task = list.last;
     return list.count + t.id;
@@ -55,16 +55,16 @@ offer function main() -> i64 {
         mod_source(
             "imp.rut",
             r#"export struct Task {
-    public id: i64;
-    public title: str;
-    public done: bool;
+    public id: int64;
+    public title: string;
+    public done: boolean;
 }
 
 export struct TodoList {
-    public count: i64;
+    public count: int64;
     public last: Task;
 
-    public function add(self, title: str) {
+    public function add(self, title: string) {
         self.count += 1;
         self.last = Task { id: self.count, title: title, done: false };
     }
@@ -126,14 +126,14 @@ fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn msgs(g: &common::GraphOutput) -> Vec<String> {
-    g.diags.iter().map(|d| d.msg.clone()).collect()
+    g.diags.iter().map(|d| d.message.clone()).collect()
 }
 
 /// The rendered arrow for a root-file diag: the diag's file is the
@@ -180,9 +180,9 @@ fn a_child_root_back_edge_refuses_g7() {
         r#"
 
 import * as sub from "@/sub";
-export function helper() -> i64 { return 4; }
+export function helper() -> int64 { return 4; }
 
-offer function main() -> i64 { return sub::use_helper(); }
+offer function main() -> int64 { return sub::use_helper(); }
 "#,
     );
     app.mods.insert(
@@ -191,7 +191,7 @@ offer function main() -> i64 { return sub::use_helper(); }
             "sub.rut",
             r#"import { helper } from "@";
 
-export function use_helper() -> i64 { return helper() + 1; }
+export function use_helper() -> int64 { return helper() + 1; }
 "#,
         ),
     );
@@ -203,7 +203,7 @@ export function use_helper() -> i64 { return helper() + 1; }
         msgs(&g)
     );
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "cyclic import: `index.rut` is already being resolved"
     );
     assert_eq!(g.diags[0].file, "app/sub");
@@ -220,7 +220,7 @@ fn interior_segments_walk_the_own_tree() {
         r#"import { Cell } from "@/imp/grid";
 
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let c = Cell { x: 3 };
     return c.x;
 }
@@ -230,12 +230,12 @@ offer function main() -> i64 {
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "\nexport function ignored() -> i64 { return 0; }\n",
+            "\nexport function ignored() -> int64 { return 0; }\n",
         ),
     );
     app.mods.insert(
         "imp/grid".to_string(),
-        mod_source("imp/grid.rut", "export struct Cell { public x: i64; }\n"),
+        mod_source("imp/grid.rut", "export struct Cell { public x: int64; }\n"),
     );
     let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 3);
@@ -249,12 +249,12 @@ fn the_pkg_name_head_walks_interior_segments_too() {
         "app",
         r#"import { go } from "@/sub";
 
-offer function main() -> i64 { return go(); }
+offer function main() -> int64 { return go(); }
 "#,
     );
     app.mods.insert(
         "sub".to_string(),
-        mod_source("sub.rut", "export function go() -> i64 { return 7; }\n"),
+        mod_source("sub.rut", "export function go() -> int64 { return 7; }\n"),
     );
     let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 7);
@@ -273,16 +273,16 @@ fn a_flat_packages_own_name_is_refused() {
         "flat",
         r#"import { x } from "flat";
 
-export function x() -> i32 { return 1; }
+export function x() -> int32 { return 1; }
 
-offer function main() -> i32 { return x(); }
+offer function main() -> int32 { return x(); }
 "#,
     );
     let g = graph_of(vec![flat.freeze()], "flat");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(g.diags[0].file, "flat");
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "cannot resolve `flat` — `flat` is in this program (offered by the host) \
          but `flat` does not declare it; declare it in the pkg's manifest — \
          `Manifest::lib(\"flat\", &[\"flat\"])` or a `\"deps\"` row through `parse_manifest(..)`"
@@ -297,22 +297,22 @@ fn a_private_leaf_is_not_importable() {
     let mut app = source_pkg(
         "app",
         "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "struct Task { public id: i64; }\nexport function ignored() -> i64 { return 0; }\n",
+            "struct Task { public id: int64; }\nexport function ignored() -> int64 { return 0; }\n",
         ),
     );
     let src = "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-               offer function main() -> i32 { return 0; }\n";
+               offer function main() -> int32 { return 0; }\n";
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     let d = &g.diags[0];
     assert_eq!(
-        d.msg,
+        d.message,
         "`Task` is not exported by `imp.rut` — mark it `export(pkg)` there"
     );
     assert_eq!(d.file, "app");
@@ -330,19 +330,19 @@ fn a_private_leaf_spells_the_single_file_mount() {
     let mut app = source_pkg(
         "app",
         "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "struct Task { public id: i64; }\nexport function ignored() -> i64 { return 0; }\n",
+            "struct Task { public id: int64; }\nexport function ignored() -> int64 { return 0; }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "`Task` is not exported by `imp.rut` — mark it `export(pkg)` there"
     );
 }
@@ -354,18 +354,21 @@ fn a_missing_leaf_is_the_unknown_import() {
     let mut app = source_pkg(
         "app",
         "import { Ghost } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "export function ignored() -> i64 { return 0; }\n",
+            "export function ignored() -> int64 { return 0; }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].msg, "`imp.rut` has no `Ghost` — unknown import");
+    assert_eq!(
+        g.diags[0].message,
+        "`imp.rut` has no `Ghost` — unknown import"
+    );
 }
 
 #[test]
@@ -376,23 +379,23 @@ fn a_missing_leaf_hint_names_the_module_it_lives_in() {
     let mut app = source_pkg(
         "app",
         "import { TodoList } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "\nexport function ignored() -> i64 { return 0; }\n",
+            "\nexport function ignored() -> int64 { return 0; }\n",
         ),
     );
     app.mods.insert(
         "imp/grid".to_string(),
-        mod_source("imp/grid.rut", "export struct TodoList { n: i64; }\n"),
+        mod_source("imp/grid.rut", "export struct TodoList { n: int64; }\n"),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "`imp.rut` has no `TodoList` — unknown import (declared in `imp/grid.rut`)"
     );
 }
@@ -406,30 +409,30 @@ fn a_bare_call_to_a_sibling_modules_name_names_the_module() {
     let mut app = source_pkg(
         "app",
         "import { triple } from \"@/helpers\";\nimport * as helpers from \"@/helpers\";\n\
-         offer function main() -> i32 { return triple(3) + twice(3); }\n",
+         offer function main() -> int32 { return triple(3) + twice(3); }\n",
     );
     app.mods.insert(
         "helpers".to_string(),
         mod_source(
             "helpers.rut",
-            "\nexport function twice(x: i32) -> i32 { return x * 2; }\n",
+            "\nexport function twice(x: int32) -> int32 { return x * 2; }\n",
         ),
     );
     app.mods.insert(
         "helpers/deep".to_string(),
         mod_source(
             "helpers/deep.rut",
-            "export function triple(x: i32) -> i32 { return x * 3; }\n",
+            "export function triple(x: int32) -> int32 { return x * 3; }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
-        g.diags[0].msg.contains(
+        g.diags[0].message.contains(
             "`helpers.rut` has no `triple` — unknown import (declared in `helpers/deep.rut`)"
         ),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
 }
 
@@ -439,25 +442,28 @@ fn a_deep_walk_miss_reads_the_walked_module() {
     let mut app = source_pkg(
         "app",
         "import { Tool } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "\nexport function ignored() -> i64 { return 0; }\n",
+            "\nexport function ignored() -> int64 { return 0; }\n",
         ),
     );
     app.mods.insert(
         "imp/grid".to_string(),
         mod_source(
             "imp/grid.rut",
-            "export function ignored() -> i64 { return 0; }\n",
+            "export function ignored() -> int64 { return 0; }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].msg, "`imp.rut` has no `Tool` — unknown import");
+    assert_eq!(
+        g.diags[0].message,
+        "`imp.rut` has no `Tool` — unknown import"
+    );
 }
 
 #[test]
@@ -469,7 +475,7 @@ fn a_pub_pkg_leaf_imports_within_the_package() {
 import * as imp from "@/imp";
 
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let c = Counter { n: 40 };
     c.bump();
     return c.n;
@@ -481,7 +487,7 @@ offer function main() -> i64 {
         mod_source(
             "imp.rut",
             r#"export(pkg) struct Counter {
-    public(pkg) n: i64;
+    public(pkg) n: int64;
 
 
     public function bump(self) {
@@ -503,16 +509,19 @@ fn a_dep_and_own_specifier_are_distinct() {
     let mut app = source_pkg(
         "app",
         "import { half } from \"util\";\nimport * as own from \"@/util\";\n\
-         offer function main() -> i64 { return half(8) + own::extra(); }\n",
+         offer function main() -> int64 { return half(8) + own::extra(); }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["util"]));
     app.mods.insert(
         "util".to_string(),
-        mod_source("util.rut", "export function extra() -> i64 { return 1; }\n"),
+        mod_source(
+            "util.rut",
+            "export function extra() -> int64 { return 1; }\n",
+        ),
     );
     let dep = source_pkg(
         "util",
-        "export function half(x: i64) -> i64 { return x / 2; }\n",
+        "export function half(x: int64) -> int64 { return x / 2; }\n",
     );
     let g = graph_of(vec![dep.freeze(), app.freeze()], "app");
     run_main(g, 5);
@@ -530,28 +539,31 @@ import * as imp from "@/imp";
 import * as sub from "@/sub";
 
 
-offer function main() -> i64 { return sub::go(); }
+offer function main() -> int64 { return sub::go(); }
 "#,
     );
     app.mods.insert(
         "imp".to_string(),
-        mod_source("imp.rut", "export function helper() -> i64 { return 4; }\n"),
+        mod_source(
+            "imp.rut",
+            "export function helper() -> int64 { return 4; }\n",
+        ),
     );
     app.mods.insert(
         "sub".to_string(),
         mod_source(
             "sub.rut",
-            "export function go() -> i64 { return helper(); }\n",
+            "export function go() -> int64 { return helper(); }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
-        g.diags[0].msg.contains(
+        g.diags[0].message.contains(
             "`helper` is bound by an `import` in the root file (imported there from `@/imp`) — write the `import` in this file"
         ),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
 }
 
@@ -564,12 +576,15 @@ fn a_child_module_binds_with_its_own_use() {
         r#"
 
 import * as sub from "@/sub";
-offer function main() -> i64 { return sub::go(); }
+offer function main() -> int64 { return sub::go(); }
 "#,
     );
     app.mods.insert(
         "imp".to_string(),
-        mod_source("imp.rut", "export function helper() -> i64 { return 4; }\n"),
+        mod_source(
+            "imp.rut",
+            "export function helper() -> int64 { return 4; }\n",
+        ),
     );
     app.mods.insert(
         "sub".to_string(),
@@ -577,7 +592,7 @@ offer function main() -> i64 { return sub::go(); }
             "sub.rut",
             r#"import { helper } from "@/imp";
 
-export function go() -> i64 { return helper() + 1; }
+export function go() -> int64 { return helper() + 1; }
 "#,
         ),
     );
@@ -592,25 +607,28 @@ fn a_module_name_is_not_an_import() {
     let mut app = source_pkg(
         "app",
         "import { grid } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "\nexport function ignored() -> i64 { return 0; }\n",
+            "\nexport function ignored() -> int64 { return 0; }\n",
         ),
     );
     app.mods.insert(
         "imp/grid".to_string(),
         mod_source(
             "imp/grid.rut",
-            "export function ignored() -> i64 { return 0; }\n",
+            "export function ignored() -> int64 { return 0; }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].msg, "`imp.rut` has no `grid` — unknown import");
+    assert_eq!(
+        g.diags[0].message,
+        "`imp.rut` has no `grid` — unknown import"
+    );
 }
 
 #[test]
@@ -620,23 +638,23 @@ fn a_true_miss_keeps_todays_text() {
     let mut app = source_pkg(
         "app",
         "import { x } from \"nope\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     app.mods.insert(
         "imp".to_string(),
         mod_source(
             "imp.rut",
-            "export function ignored() -> i64 { return 0; }\n",
+            "export function ignored() -> int64 { return 0; }\n",
         ),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
-            .msg
+            .message
             .contains("cannot resolve `nope` — no package of that name is loaded; declare it in your `rut.jsonc` `deps`"),
         "got: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
 }
 
@@ -651,13 +669,13 @@ fn the_own_lanes_bare_names_resolve_everywhere() {
 import * as imp from "@/imp";
 
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let c = Color::Green;
-    let n: i64 = when (c) {
+    let n: int64 = when (c) {
         Color::Red -> 1,
         Color::Green -> 2,
     };
-    let f: function(i64) -> i64 = bump;
+    let f: function(int64) -> int64 = bump;
     let b = Boxed { v: MAX };
     return f(b.v) + n;
 }
@@ -669,11 +687,11 @@ offer function main() -> i64 {
             "imp.rut",
             r#"export enum Color { Red, Green }
 
-export const MAX: i64 = 10;
+export const MAX: int64 = 10;
 
-export function bump(x: i64) -> i64 { return x + 1; }
+export function bump(x: int64) -> int64 { return x + 1; }
 
-export struct Boxed { public v: i64; }
+export struct Boxed { public v: int64; }
 "#,
         ),
     );
@@ -685,13 +703,13 @@ export struct Boxed { public v: i64; }
 fn a_host_dep_keeps_the_d_rut_spelling() {
     // the DEP lanes keep their flavor: a host-row pkg's walk misses
     // name `index.rut` — the file that exists
-    let root = "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n";
+    let root = "export * as net from \"./net\";\nexport host function legacy_ping() -> boolean;\n";
     let mut children = BTreeMap::new();
     children.insert(
         "net".to_string(),
         mod_source(
             "net.rut",
-            "export host function connect(url: str) -> i64;\n",
+            "export host function connect(url: string) -> int64;\n",
         ),
     );
     let host = rut_driver::Pkg::builder("myhost", root)
@@ -700,7 +718,7 @@ fn a_host_dep_keeps_the_d_rut_spelling() {
     let app = source_pkg(
         "app",
         "import { x } from \"myhost\";\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
     .freeze();
@@ -708,10 +726,10 @@ fn a_host_dep_keeps_the_d_rut_spelling() {
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
-            .msg
+            .message
             .contains("`myhost` has no `x` — unknown import"),
         "the miss names the file the mount laid down: {}",
-        g.diags[0].msg
+        g.diags[0].message
     );
 }
 
@@ -721,30 +739,30 @@ fn a_qualified_fn_value_resolves() {
     // position is the fn the path walked to — the binding, the
     // higher-order argument, and the nested module's fn all resolve
     // (the private fn and the type keep their refusals)
-    let m_src = r#"export struct Color { public r: i32; }
+    let m_src = r#"export struct Color { public r: int32; }
 
-export function f(x: i32) -> i32 { return x + 1; }
+export function f(x: int32) -> int32 { return x + 1; }
 
-function secret() -> i32 { return 0; }
+function secret() -> int32 { return 0; }
 
-const hidden: i32 = 3;
+const hidden: int32 = 3;
 
 enum Dim { Low }
 
 export * as deep from "./m/deep";
 "#;
-    let deep_src = "export function twice(x: i32) -> i32 { return x * 2; }\n";
+    let deep_src = "export function twice(x: int32) -> int32 { return x * 2; }\n";
     let mut app = source_pkg(
         "app",
         r#"
 
 import * as m from "@/m";
-function apply(g: function(i32) -> i32, v: i32) -> i32 { return g(v); }
+function apply(g: function(int32) -> int32, v: int32) -> int32 { return g(v); }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let g = m::f;
     let h = m::deep::twice;
-    return (g(1) + apply(m::f, 2) + h(5)) as i64;
+    return (g(1) + apply(m::f, 2) + h(5)) as int64;
 }
 "#,
     );
@@ -763,7 +781,7 @@ offer function main() -> i64 {
         r#"
 
 import * as m from "@/m";
-offer function main() -> i64 {
+offer function main() -> int64 {
     let g = m::secret;
     let c = m::Color;
     let h = m::hidden;
@@ -802,7 +820,7 @@ fn named_own_import_supports_static_member_record_annotation_and_enum() {
         "app",
         r#"import { Item, Mode, ONE, bump } from "@/model";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let a = Item::new(2);
     let b: Item = Item { id: a.id };
     let m = Mode::Fast;
@@ -810,11 +828,11 @@ offer function main() -> i64 {
         Mode::Fast -> 1,
         Mode::Slow -> 2,
     };
-    let f: function(i32) -> i32 = bump;
-    let g: function() -> i32 = Item::zero;
+    let f: function(int32) -> int32 = bump;
+    let g: function() -> int32 = Item::zero;
     let h = Item::new;
     let c = h(4);
-    return (b.id + f(ONE) + g() + n + c.id) as i64;
+    return (b.id + f(ONE) + g() + n + c.id) as int64;
 }
 "#,
     );
@@ -823,13 +841,13 @@ offer function main() -> i64 {
         mod_source(
             "model.rut",
             r#"export struct Item {
-    public id: i32;
-    public function new(id: i32) -> Self { return Self { id: id }; }
-    public function zero() -> i32 { return 7; }
+    public id: int32;
+    public function new(id: int32) -> Self { return Self { id: id }; }
+    public function zero() -> int32 { return 7; }
 }
 export enum Mode { Fast, Slow }
-export const ONE: i32 = 3;
-export function bump(x: i32) -> i32 { return x + 10; }
+export const ONE: int32 = 3;
+export function bump(x: int32) -> int32 { return x + 10; }
 "#,
         ),
     );
@@ -844,20 +862,20 @@ fn own_aliases_resolve_types_static_calls_values_consts_and_generics() {
         "app",
         r#"import { Thing as T2, Box as B, Color as C, helper as h, ONE as O } from "@/model";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let t = T2 { x: 1 };
     let n: T2 = t;
     let b = T2::new(2);
-    let bx: B<i32> = B::new(3);
-    let bx2: B<i32> = B { v: 4 };
+    let bx: B<int32> = B::new(3);
+    let bx2: B<int32> = B { v: 4 };
     let c = C::Blue;
     let p = when (c) {
         C::Blue -> 1,
         C::Red -> 2,
     };
     let v = h() + O;
-    let g: function() -> i32 = h;
-    return (n.x + b.get() + bx.v + bx2.v + p + v + g()) as i64;
+    let g: function() -> int32 = h;
+    return (n.x + b.get() + bx.v + bx2.v + p + v + g()) as int64;
 }
 "#,
     );
@@ -866,17 +884,17 @@ offer function main() -> i64 {
         mod_source(
             "model.rut",
             r#"export struct Thing {
-    public x: i32;
-    public function new(x: i32) -> Self { return Self { x: x }; }
-    public function get(self) -> i32 { return self.x; }
+    public x: int32;
+    public function new(x: int32) -> Self { return Self { x: x }; }
+    public function get(self) -> int32 { return self.x; }
 }
 export struct Box<T> {
     public v: T;
     public function new(v: T) -> Self { return Self { v: v }; }
 }
 export enum Color { Red, Blue }
-export function helper() -> i32 { return 7; }
-export const ONE: i32 = 1;
+export function helper() -> int32 { return 7; }
+export const ONE: int32 = 1;
 "#,
         ),
     );
@@ -892,7 +910,7 @@ fn own_child_index_import_and_namespace_forms_both_work() {
         r#"import { Box, Mode } from "@/lib";
 import * as lib from "@/lib";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let b = Box::new(3);
     let m = Mode::Fast;
     let n = when (m) {
@@ -905,7 +923,7 @@ offer function main() -> i64 {
         Mode::Fast -> 10,
         Mode::Slow -> 20,
     };
-    return (b.n + n + nb.n + w) as i64;
+    return (b.n + n + nb.n + w) as int64;
 }
 "#,
     );
@@ -914,8 +932,8 @@ offer function main() -> i64 {
         mod_source(
             "lib/index.rut",
             r#"export struct Box {
-    public n: i32;
-    public function new(n: i32) -> Self { return Self { n: n }; }
+    public n: int32;
+    public function new(n: int32) -> Self { return Self { n: n }; }
 }
 export enum Mode { Fast, Slow }
 "#,
@@ -928,20 +946,20 @@ export enum Mode { Fast, Slow }
 #[test]
 fn own_import_public_pkg_crosses_and_private_method_refuses() {
     let model = r#"export(pkg) struct Vault {
-    public(pkg) n: i32;
-    public function new(n: i32) -> Self { return Self { n: n }; }
-    public(pkg) function pkg_m(self) -> i32 { return self.n + 1; }
-    function secret(self) -> i32 { return self.n + 2; }
-    function hidden() -> i32 { return 9; }
+    public(pkg) n: int32;
+    public function new(n: int32) -> Self { return Self { n: n }; }
+    public(pkg) function pkg_m(self) -> int32 { return self.n + 1; }
+    function secret(self) -> int32 { return self.n + 2; }
+    function hidden() -> int32 { return 9; }
 }
 "#;
     let mut app = source_pkg(
         "app",
         r#"import { Vault } from "@/vault";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let v = Vault::new(40);
-    return (v.pkg_m() + v.n) as i64;
+    return (v.pkg_m() + v.n) as int64;
 }
 "#,
     );
@@ -953,11 +971,11 @@ offer function main() -> i64 {
         "app",
         r#"import { Vault } from "@/vault";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let v = Vault::new(1);
     let a = v.secret();
     let b = Vault::hidden();
-    return (a + b) as i64;
+    return (a + b) as int64;
 }
 "#,
     );
@@ -984,7 +1002,7 @@ fn own_import_unknown_variant_and_unimported_hint_controls() {
         "app",
         r#"import { JobKind } from "@/jobs";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let m = JobKind::Retry;
     return 0;
 }
@@ -1002,7 +1020,7 @@ offer function main() -> i64 {
 
     let mut app = source_pkg(
         "app",
-        r#"offer function main() -> i64 {
+        r#"offer function main() -> int64 {
     let x = Item::new(1);
     return 0;
 }
@@ -1013,8 +1031,8 @@ offer function main() -> i64 {
         mod_source(
             "model.rut",
             r#"export struct Item {
-    public id: i32;
-    public function new(id: i32) -> Self { return Self { id: id }; }
+    public id: int32;
+    public function new(id: int32) -> Self { return Self { id: id }; }
 }
 "#,
         ),

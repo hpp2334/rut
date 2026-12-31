@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rut_abi::shape::{Node, Shape, TY_STR};
+use rut_abi::shape::{Node, Shape, TY_STRING};
 use rut_driver::{parse_manifest, Spec};
 use rut_driver::{Bundle, BundleBuilder, Diag, Manifest, Pkg, ProviderKind, Session, BUILTIN_PKG};
 use rut_host::{CapabilityHost, EngineInput, HostValue, Limits, ProviderPolicy};
@@ -23,7 +23,7 @@ fn same_content(a: &Pkg, b: &Pkg) -> bool {
 
 /// Parse one source zip into its root key + driver package rows.
 pub fn packages_from_zip(bytes: &[u8]) -> Result<(Spec, Vec<Pkg>), String> {
-    let bundle = Bundle::parse(bytes).map_err(|e| e.msg)?;
+    let bundle = Bundle::parse(bytes).map_err(|e| e.message)?;
     let root = bundle
         .root_spec()
         .cloned()
@@ -137,7 +137,7 @@ fn span_zero_diag(msg: impl Into<String>) -> Diag {
         start: 0,
         end: 0,
         kind: "error".to_string(),
-        msg: msg.into(),
+        message: msg.into(),
     }
 }
 
@@ -172,7 +172,7 @@ fn is_err_pair_shape(shape: &Shape) -> bool {
     let Some(second) = shape_len(nodes, 1) else {
         return false;
     };
-    second + 1 == nodes.len() && nodes.get(second) == Some(&Node::Elem(TY_STR))
+    second + 1 == nodes.len() && nodes.get(second) == Some(&Node::Elem(TY_STRING))
 }
 
 fn decode_main_err(is_pair_shape: bool, value: &HostValue) -> Option<String> {
@@ -181,7 +181,7 @@ fn decode_main_err(is_pair_shape: bool, value: &HostValue) -> Option<String> {
     }
     if let HostValue::Tuple(parts) = value {
         if parts.len() == 2 {
-            if let HostValue::Str(err) = &parts[1] {
+            if let HostValue::String(err) = &parts[1] {
                 let text = err.as_str();
                 if !text.is_empty() {
                     return Some(text.to_string());
@@ -282,7 +282,7 @@ pub fn compile_world(
 
     let compiled = match Session::builder().bundle(bundle).build().compile() {
         Ok(c) => c,
-        Err(e) => return refusal(e.msg, None, String::new()),
+        Err(e) => return refusal(e.message, None, String::new()),
     };
     let mut diags: Vec<Diag> = compiled.diags().to_vec();
     let ast_json = compiled.ast_json().map(str::to_owned);
@@ -324,7 +324,7 @@ pub fn compile_world(
     let input = match compiled.into_engine_input() {
         Ok(input) => input,
         Err(e) => {
-            let msg = e.msg;
+            let msg = e.message;
             diags.push(span_zero_diag(msg.clone()));
             return CompileOutcome {
                 diags,

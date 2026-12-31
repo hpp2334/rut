@@ -11,13 +11,13 @@ use rut_abi::packet::{
 use rut_abi::provider::{
     encode_descriptor, host_binding_id, DescriptorRow, ProviderKind, RowSpec, WEB_WASM_TARGET,
 };
-use rut_abi::shape::{Shape, TY_I32};
+use rut_abi::shape::{Shape, TY_INT32};
 use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustRow, RustWake};
 use rut_host::{
     EngineDemand, EngineInput, HostOpaque, HostValue, ProviderAsyncPoll, ProviderAsyncStart,
     ProviderDriver, ProviderFactory, ProviderInstance, ProviderLoadInfo, ProviderOutcome,
     ProviderPolicy, ProviderRecord, RustProviderDecl, RustProviderRegistration, RutArrayHandle,
-    RutMapHandle, RutStrHandle, Trap,
+    RutMapHandle, RutStringHandle, Trap,
 };
 
 const H1: u64 = 0x1111_2222_3333_4444;
@@ -255,7 +255,7 @@ impl RustFuture for GateFuture {
         self.polls.fetch_add(1, Ordering::SeqCst);
         *self.saved_wake.lock().unwrap() = Some(wake.clone());
         if self.ready.load(Ordering::SeqCst) {
-            RustPoll::Ready(Ok(HostValue::I32(self.value)))
+            RustPoll::Ready(Ok(HostValue::Int32(self.value)))
         } else {
             RustPoll::Pending { wakeable: true }
         }
@@ -717,7 +717,7 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
             &format!("{:016x}", sum.row_hash()),
             "type_params 0",
             "is_async false",
-            "params [i32, i32], ret i32",
+            "params [int32, int32], ret int32",
         ],
     );
 
@@ -773,14 +773,14 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
             &format!("{:016x}", sum.row_hash()),
             "type_params 0",
             "is_async false",
-            "params [i32, i32], ret i32",
+            "params [int32, int32], ret int32",
         ],
     );
 
     // Shape mismatch: same locator, different parameter/return shapes.
     let wrong_shape = RustProvider::new("p")
-        .sync_row::<(i32,), RutStrHandle, _>("index.rut", "ping", |(x,)| {
-            Ok(RutStrHandle::from(x.to_string()))
+        .sync_row::<(i32,), RutStringHandle, _>("index.rut", "ping", |(x,)| {
+            Ok(RutStringHandle::from(x.to_string()))
         })
         .build()
         .unwrap();
@@ -796,15 +796,15 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
             "package `p`",
             &spec,
             &format!("{:016x}", ping.row_hash()),
-            "params [i32], ret str",
-            "params [i32], ret i32",
+            "params [int32], ret string",
+            "params [int32], ret int32",
         ],
     );
 
     // Async mismatch: same locator/shapes but sync vs async differs.
     let async_ping = RustProvider::new("p")
         .async_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| {
-            Box::new(ReadyFuture::ok(HostValue::I32(x + 1)))
+            Box::new(ReadyFuture::ok(HostValue::Int32(x + 1)))
         })
         .build()
         .unwrap();
@@ -857,12 +857,12 @@ fn sync_rows_normalize_ok_trap_and_panic_results() {
             span_start: 3,
             span_end: 9,
             line: 0,
-            col: 0,
+            column: 0,
         }),
         frames: vec![rut_host::TrapFrame {
             module: String::new(),
             line: 1,
-            col: 2,
+            column: 2,
         }],
         truncated: true,
     };
@@ -905,7 +905,7 @@ fn sync_rows_normalize_ok_trap_and_panic_results() {
 fn async_rows_eager_poll_settle_and_start_errors_are_host_futures() {
     let provider = RustProvider::new("p")
         .async_row::<(i32,), i32, _>("index.rut", "ready", |(x,)| {
-            Box::new(ReadyFuture::ok(HostValue::I32(x + 1)))
+            Box::new(ReadyFuture::ok(HostValue::Int32(x + 1)))
         })
         .async_row::<(i32,), i32, _>("index.rut", "trap", |_| {
             Box::new(ReadyFuture::err(Trap::new(
@@ -1342,7 +1342,7 @@ fn external_provider_row_set_reports_every_missing_extra_and_mismatch_row() {
         &[
             &format!("{header} missing/extra rows:"),
             &format!(
-                "missing row at net/index.rut/sum (row_hash {:016x}, type_params 0, is_async false, params [i32, i32], ret i32)",
+                "missing row at net/index.rut/sum (row_hash {:016x}, type_params 0, is_async false, params [int32, int32], ret int32)",
                 sum.row_hash()
             ),
             &format!(
@@ -1370,7 +1370,7 @@ fn external_provider_row_set_reports_every_missing_extra_and_mismatch_row() {
         &[
             &format!("{header} missing rows:"),
             &format!(
-                "missing row at net/index.rut/sum (row_hash {:016x}, type_params 0, is_async false, params [i32, i32], ret i32)",
+                "missing row at net/index.rut/sum (row_hash {:016x}, type_params 0, is_async false, params [int32, int32], ret int32)",
                 sum.row_hash()
             ),
         ],
@@ -1430,7 +1430,7 @@ fn external_provider_row_set_reports_every_missing_extra_and_mismatch_row() {
         &[
             &format!("{header} shape/async mismatch at index.rut/ping"),
             &format!(
-                "descriptor row_hash {:016x}, type_params 0, is_async true, params [i32], ret i32; demand row_hash {:016x}, type_params 0, is_async false, params [i32], ret i32",
+                "descriptor row_hash {:016x}, type_params 0, is_async true, params [int32], ret int32; demand row_hash {:016x}, type_params 0, is_async false, params [int32], ret int32",
                 ping.row_hash(),
                 ping.row_hash()
             ),
@@ -1475,8 +1475,11 @@ fn row_hash_includes_locator_and_generic_shapes_bind_exactly() {
         module_path: "net/index.rut",
         leaf: "pick",
         type_params: 1,
-        params: &[Shape::elem(rut_abi::shape::TY_U32), Shape::elem(TY_I32)],
-        ret: Shape::elem(TY_I32),
+        params: &[
+            Shape::elem(rut_abi::shape::TY_UINT32),
+            Shape::elem(TY_INT32),
+        ],
+        ret: Shape::elem(TY_INT32),
         is_async: false,
     });
     assert_eq!(row.row_hash(), expected);
@@ -1495,13 +1498,13 @@ fn row_hash_includes_locator_and_generic_shapes_bind_exactly() {
 fn array_and_map_rows_round_trip_normalized_packets() {
     let provider = RustProvider::new("p")
         .sync_row::<(RutArrayHandle<i32>,), i32, _>("index.rut", "sum", |(xs,)| Ok(xs.iter().sum()))
-        .sync_row::<(), RutMapHandle<RutStrHandle, i32>, _>("index.rut", "scores", |()| {
+        .sync_row::<(), RutMapHandle<RutStringHandle, i32>, _>("index.rut", "scores", |()| {
             Ok(RutMapHandle::from_entries(vec![
-                (RutStrHandle::from("a"), 3),
-                (RutStrHandle::from("b"), 5),
+                (RutStringHandle::from("a"), 3),
+                (RutStringHandle::from("b"), 5),
             ]))
         })
-        .sync_row::<(RutMapHandle<RutStrHandle, i32>,), i32, _>("index.rut", "total", |(m,)| {
+        .sync_row::<(RutMapHandle<RutStringHandle, i32>,), i32, _>("index.rut", "total", |(m,)| {
             Ok(m.iter().map(|(_, v)| v).sum())
         })
         .build()

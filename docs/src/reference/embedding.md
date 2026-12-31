@@ -39,7 +39,7 @@ filesystem/wire half (packer seam, depot, `pack_dir`/`embed_zip`,
 `dir_pkgs`); `rut-host` owns the boundary records, provider driver,
 policy, `HostEngine` trait, and the `rut_host::rust` in-process provider
 API (`RustProvider`/`RustFuture`/`HostShape`/`HostOpaque` payloads and the
-`RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` shared
+`RutStringHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` shared
 handles);
 `rut-wasmtime` is the native engine; `rut-ast`/`rut-provider` are needed
 only for frontend/external-provider-authoring work. A host that mounts
@@ -203,7 +203,7 @@ let answer: i32 = engine.call_offer("ping_offer", (41,))?;
   cancel/settle through the shared host-future record, and panic
   confinement to `TrapKind::Panic` ([host functions](host-fns.md),
   [the host futures bridge](host-futures.md)). Rust rows cross directly
-  over `HostValue` with the shared handles (`str` → `RutStrHandle`,
+  over `HostValue` with the shared handles (`string` → `RutStringHandle`,
   `bytes` → `RutBytesHandle`, `[T]` → `RutArrayHandle<T>`,
   `map<K, V>` → `RutMapHandle<K, V>`) and `HostOpaque`; handles are
   `Rc`-backed single-thread (`!Send`/`!Sync`) receiver-side snapshots,
@@ -345,7 +345,7 @@ zip](source-zip.md).
 |---|---|
 | `Session::builder()` | the compose lane: `.bundle(program)` consumes the frozen program into the run (mounts in order, duplicate row keys dedup; the last rooted bundle claims the entrypoint), `.build()`, `.compile()` |
 | `CompiledRun` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `rust_provider_targets() -> &[RustProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
-| `Diag { file, start, end, kind, msg }` | the public package-keyed diagnostic record |
+| `Diag { file, start, end, kind, message }` | the public package-keyed diagnostic record |
 | `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | external provider policy authoring data for one declared artifact target (`wasi`/`web-wasm`); no rust row |
 | `RustProviderTarget { package_name, package_hash, row_count }` | exact-`Spec` in-process Rust provider registration target from a `kind: "rust"` declaration (no artifact path/sha) |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip once (placement grammar, dep/provider identity); clones across runs |
@@ -578,8 +578,8 @@ symbolication](diagnostics.md); the soft-fail `(?T, err)` two-channel
 rule is:
 
 - A returned `err` string in a `(?T, err)` offer answer is **data**: it
-  crosses in the tuple as a `RutStrHandle`;
-  `call_offer::<_, (Option<T>, RutStrHandle)>` reads it. `err.is_empty()`
+  crosses in the tuple as a `RutStringHandle`;
+  `call_offer::<_, (Option<T>, RutStringHandle)>` reads it. `err.is_empty()`
   and `err.as_str()` work directly on the handle; an owned `String` is
   obtained only by the explicit `err.to_string()`.
 - A trap is **drift**: an `Err(Trap)` from the engine, never merged into

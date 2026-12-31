@@ -30,7 +30,7 @@ pub mod static_data;
 pub mod thunks;
 
 #[cfg(feature = "alloc")]
-pub use refs::{RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle};
+pub use refs::{RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStringHandle};
 
 pub use packet::{
     encode_trap_packet, PacketHeader, ProviderResultStatus, ResultBlockHeader, RutPacketStatus,
@@ -48,10 +48,10 @@ pub use provider::{
     RUT_PROVIDER_API_EXPORT, RUT_PROVIDER_API_EXPORT_VERSIONED, RUT_PROVIDER_WIT,
 };
 pub use shape::{
-    LeafId, Node, Shape, TypeId, CROSSING_ELEMS, OPT_ROWS, SHAPE_CAP, TY_BOOL, TY_BYTES, TY_ERR,
-    TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE, TY_OPT_BOOL, TY_OPT_BYTES,
-    TY_OPT_F32, TY_OPT_F64, TY_OPT_I16, TY_OPT_I32, TY_OPT_I64, TY_OPT_I8, TY_OPT_OPAQUE,
-    TY_OPT_STR, TY_OPT_U16, TY_OPT_U32, TY_OPT_U64, TY_OPT_U8, TY_STR, TY_U16, TY_U32, TY_U64,
-    TY_U8,
+    LeafId, Node, Shape, TypeId, CROSSING_ELEMS, OPT_ROWS, SHAPE_CAP, TY_BOOLEAN, TY_BYTES, TY_ERR,
+    TY_FLOAT32, TY_FLOAT64, TY_INT16, TY_INT32, TY_INT64, TY_INT8, TY_NIL, TY_OPAQUE,
+    TY_OPT_BOOLEAN, TY_OPT_BYTES, TY_OPT_FLOAT32, TY_OPT_FLOAT64, TY_OPT_INT16, TY_OPT_INT32,
+    TY_OPT_INT64, TY_OPT_INT8, TY_OPT_OPAQUE, TY_OPT_STRING, TY_OPT_UINT16, TY_OPT_UINT32,
+    TY_OPT_UINT64, TY_OPT_UINT8, TY_STRING, TY_UINT16, TY_UINT32, TY_UINT64, TY_UINT8,
 };
 pub use sig::{Sig, Val};

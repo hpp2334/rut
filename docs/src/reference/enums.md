@@ -62,7 +62,7 @@ true
 
 `when` over an enum must be **exhaustive**: cover every member (then
 `else` is optional) or add an explicit `else` arm — a partial `when` is
-a compile error. Enums and `bool` are the only enumerable scrutinee
+a compile error. Enums and `boolean` are the only enumerable scrutinee
 types; every other type requires `else`. See
 [Control flow and when](control-flow.md).
 
@@ -145,7 +145,7 @@ enum Light { Green, Yellow, Red }
 struct LightCycle {
     cur: Light;
 
-    public function iterate(self, emit: function(Light) -> bool) {
+    public function iterate(self, emit: function(Light) -> boolean) {
         let cur = self.cur;
         for (let i = 0; i < 3; i += 1) {
             if (!emit(cur)) { return; }
@@ -161,7 +161,7 @@ struct LightCycle {
 offer function main() {
     let log = Logger::new("t");
     let cyc = LightCycle { cur: Light::Red };
-    cyc.iterate(function(l: Light) -> bool {
+    cyc.iterate(function(l: Light) -> boolean {
         log.info(f"{l}");
         return true;
     });

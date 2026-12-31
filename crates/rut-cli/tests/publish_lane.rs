@@ -160,7 +160,7 @@ fn package(root: &Path, name: &str, version: &str) -> PathBuf {
     write(
         &dir,
         "src/index.rut",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     dir
 }

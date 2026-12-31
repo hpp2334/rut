@@ -53,14 +53,14 @@ And the corollaries that keep the model honest:
 import { Logger } from "ink";
 
 export interface Area {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
 struct Point implement Area {
-    x: f64;
-    y: f64;
+    x: float64;
+    y: float64;
 
-    public function area(self) -> f64 { return self.x * self.y; }
+    public function area(self) -> float64 { return self.x * self.y; }
 }
 
 offer function main() {
@@ -99,25 +99,25 @@ object-type keyword:
 import { Logger } from "ink";
 
 export interface Area {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
 struct Circle implement Area {
-    r: f64;
+    r: float64;
 
-    public function area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
+    public function area(self) -> float64 { return 3.14159265358979 * self.r * self.r; }
 }
 
 struct UnitSquare implement Area {
-    side: f64;
+    side: float64;
 
-    public function area(self) -> f64 { return self.side * self.side; }
+    public function area(self) -> float64 { return self.side * self.side; }
 }
 
 struct Canvas {
     log: Logger;
 
-    public function render(self, a: f64) { self.log.info(f"blitted a shape of area {a}"); }
+    public function render(self, a: float64) { self.log.info(f"blitted a shape of area {a}"); }
 }
 
 function blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Area
@@ -206,16 +206,16 @@ never meaning).
 ## Iteration: sequences, then members
 
 `for..of` takes a **sequence** only — `[T]`, `map<K, V>` (the entry
-pair), `str`, `bytes` — and those four loops are fused. Anything else
+pair), `string`, `bytes` — and those four loops are fused. Anything else
 refuses; a user type drives its own walk through a member it exposes:
 
 ```rut
 import { Logger } from "ink";
 
 struct CountUp {
-    n: i32;
+    n: int32;
 
-    public function iterate(self, emit: function(i32) -> bool) {
+    public function iterate(self, emit: function(int32) -> boolean) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
@@ -225,7 +225,7 @@ struct CountUp {
 offer function main() {
     let log = Logger::new("iter");
     let ups = CountUp { n: 3 };
-    ups.iterate(function(v: i32) -> bool {
+    ups.iterate(function(v: int32) -> boolean {
         log.info(f"tick {v}");
         return true;
     });
@@ -262,7 +262,7 @@ and [the Rc heap](../reference/rc-heap.md).
 ## Equality is not an interface
 
 `==` is built-in and cannot be opted into or out of: primitives compare
-by value, `str`/`bytes` by content, everything else — records included
+by value, `string`/`bytes` by content, everything else — records included
 — by cell identity, and an optional `?T` is exactly `T | nil`. The
 field-wise contract is an interface-shaped story of your own — a member
 you spell, or the map packages' own key rules. See

@@ -7,7 +7,7 @@ mod common;
 
 use common::*;
 use rut_abi::provider::ProviderKind;
-use rut_abi::shape::{Shape, TY_I32};
+use rut_abi::shape::{Shape, TY_INT32};
 use rut_host::{rust_declaration_from_record, EngineInput, ProviderRecord, RustProviderDecl};
 
 const HASH: u64 = 0x0123_4567_89ab_cdef;
@@ -52,8 +52,8 @@ fn engine_input_carries_rust_declaration_alongside_web_wasm_artifact() {
             "index.rut",
             "ping",
             0,
-            &[Shape::elem(TY_I32)],
-            Shape::elem(TY_I32),
+            &[Shape::elem(TY_INT32)],
+            Shape::elem(TY_INT32),
             false,
         )],
         vec![web_record()],

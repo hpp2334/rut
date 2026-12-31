@@ -4,12 +4,12 @@ import { Logger } from "ink";
 // Canonical reference: 2_000_000^2 wrapped = 1385447424.
 
 struct Point {
-    public x: i32,
-    public y: i32,
+    public x: int32,
+    public y: int32,
 }
 
 offer function main() -> nil {
-    let s: i32 = 0;
+    let s: int32 = 0;
     for (let i = 0; i < 2000000; i += 1) {
         let p = Point { x: i, y: i.wrapping_add(1) };
         s = (s.wrapping_add(p.x)).wrapping_add(p.y);

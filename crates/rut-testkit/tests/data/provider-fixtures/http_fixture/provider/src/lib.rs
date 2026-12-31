@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use rut_abi::shape::TY_I32;
+use rut_abi::shape::TY_INT32;
 use rut_provider::{
     encode_outcome, opaque, provider, sync_row, Cursor, Opaque, RowDef, RowOutcome, RutBytesHandle,
-    RutStrHandle, Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STR,
+    RutStringHandle, Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STRING,
 };
 
 #[derive(Clone, Default)]
@@ -254,9 +254,9 @@ fn script(url: &str, count: i32, headers: &str) -> Scripted {
 }
 
 fn send(
-    method: RutStrHandle,
-    url: RutStrHandle,
-    headers: RutStrHandle,
+    method: RutStringHandle,
+    url: RutStringHandle,
+    headers: RutStringHandle,
     body: RutBytesHandle,
 ) -> RowOutcome<Opaque> {
     ensure_reset_hook();
@@ -405,9 +405,9 @@ fn next_chunk(s: Opaque) -> Option<Vec<u8>> {
 
 pub fn http_send(
     _c: Opaque,
-    method: RutStrHandle,
-    url: RutStrHandle,
-    headers: RutStrHandle,
+    method: RutStringHandle,
+    url: RutStringHandle,
+    headers: RutStringHandle,
     body: RutBytesHandle,
 ) -> RowOutcome<Opaque> {
     send(method, url, headers, body)
@@ -421,17 +421,17 @@ pub fn http_stream_next(s: Opaque) -> RowOutcome<Option<RutBytesHandle>> {
 pub fn http_status(r: Opaque) -> RowOutcome<i32> {
     RowOutcome::Ok(status_of(r))
 }
-pub fn http_err(r: Opaque) -> RowOutcome<Option<RutStrHandle>> {
-    RowOutcome::Ok(err_of(r).map(RutStrHandle::from))
+pub fn http_err(r: Opaque) -> RowOutcome<Option<RutStringHandle>> {
+    RowOutcome::Ok(err_of(r).map(RutStringHandle::from))
 }
-pub fn http_read_err(r: Opaque) -> RowOutcome<Option<RutStrHandle>> {
-    RowOutcome::Ok(read_err_of(r).map(RutStrHandle::from))
+pub fn http_read_err(r: Opaque) -> RowOutcome<Option<RutStringHandle>> {
+    RowOutcome::Ok(read_err_of(r).map(RutStringHandle::from))
 }
 pub fn http_resp_stream(r: Opaque) -> RowOutcome<Opaque> {
     RowOutcome::Ok(mint_stream(r))
 }
-pub fn fixture_request(url: RutStrHandle) -> RowOutcome<RutStrHandle> {
-    RowOutcome::Ok(RutStrHandle::from(
+pub fn fixture_request(url: RutStringHandle) -> RowOutcome<RutStringHandle> {
+    RowOutcome::Ok(RutStringHandle::from(
         requests()
             .lock()
             .unwrap()
@@ -440,7 +440,7 @@ pub fn fixture_request(url: RutStrHandle) -> RowOutcome<RutStrHandle> {
             .unwrap_or_default(),
     ))
 }
-pub fn fixture_calls(url: RutStrHandle) -> RowOutcome<i32> {
+pub fn fixture_calls(url: RutStringHandle) -> RowOutcome<i32> {
     RowOutcome::Ok(
         calls()
             .lock()
@@ -453,22 +453,22 @@ pub fn fixture_calls(url: RutStrHandle) -> RowOutcome<i32> {
 
 fn call_sync_opt(
     bytes: &[u8],
-    f: fn(Opaque) -> RowOutcome<Option<RutStrHandle>>,
+    f: fn(Opaque) -> RowOutcome<Option<RutStringHandle>>,
 ) -> rut_provider::RowCallResult {
     let mut cur = Cursor::new(bytes);
     let Ok(r) = <Opaque as Wire>::decode(&mut cur) else {
-        return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(Trap::new(
+        return encode_outcome::<Option<RutStringHandle>>(RowOutcome::Failed(Trap::new(
             TrapKind::Invalid,
             "bad args",
         )));
     };
     if cur.finish().is_err() {
-        return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(Trap::new(
+        return encode_outcome::<Option<RutStringHandle>>(RowOutcome::Failed(Trap::new(
             TrapKind::Invalid,
             "trailing row args",
         )));
     }
-    encode_outcome::<Option<RutStrHandle>>(f(r))
+    encode_outcome::<Option<RutStringHandle>>(f(r))
 }
 fn call_status(bytes: &[u8]) -> rut_provider::RowCallResult {
     let mut cur = Cursor::new(bytes);
@@ -508,9 +508,9 @@ fn call_send_sync(_bytes: &[u8]) -> rut_provider::RowCallResult {
 fn call_send_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
     let mut cur = Cursor::new(bytes);
     let c = <Opaque as Wire>::decode(&mut cur)?;
-    let method = <RutStrHandle as Wire>::decode(&mut cur)?;
-    let url = <RutStrHandle as Wire>::decode(&mut cur)?;
-    let headers = <RutStrHandle as Wire>::decode(&mut cur)?;
+    let method = <RutStringHandle as Wire>::decode(&mut cur)?;
+    let url = <RutStringHandle as Wire>::decode(&mut cur)?;
+    let headers = <RutStringHandle as Wire>::decode(&mut cur)?;
     let body = <RutBytesHandle as Wire>::decode(&mut cur)?;
     if cur.finish().is_err() {
         return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
@@ -564,9 +564,9 @@ fn call_send_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFutur
         let mut cur = Cursor::from_vec(bytes);
         let decoded = (|| -> Result<RowOutcome<Opaque>, Trap> {
             let c = <Opaque as Wire>::decode(&mut cur)?;
-            let method = <RutStrHandle as Wire>::decode(&mut cur)?;
-            let url = <RutStrHandle as Wire>::decode(&mut cur)?;
-            let headers = <RutStrHandle as Wire>::decode(&mut cur)?;
+            let method = <RutStringHandle as Wire>::decode(&mut cur)?;
+            let url = <RutStringHandle as Wire>::decode(&mut cur)?;
+            let headers = <RutStringHandle as Wire>::decode(&mut cur)?;
             let body = <RutBytesHandle as Wire>::decode(&mut cur)?;
             cur.finish()?;
             Ok(http_send(c, method, url, headers, body))
@@ -611,7 +611,7 @@ fn opt_bytes_shape() -> Shape {
     Shape::opt(Shape::elem(TY_BYTES))
 }
 fn opt_str_shape() -> Shape {
-    Shape::opt(Shape::elem(TY_STR))
+    Shape::opt(Shape::elem(TY_STRING))
 }
 
 provider!(
@@ -624,9 +624,9 @@ provider!(
             is_async: true,
             params_shape: || vec![
                 Shape::elem(TY_OPAQUE),
-                Shape::elem(TY_STR),
-                Shape::elem(TY_STR),
-                Shape::elem(TY_STR),
+                Shape::elem(TY_STRING),
+                Shape::elem(TY_STRING),
+                Shape::elem(TY_STRING),
                 Shape::elem(TY_BYTES),
             ],
             ret_shape: || Shape::elem(TY_OPAQUE),
@@ -641,7 +641,7 @@ provider!(
             type_params: 0,
             is_async: false,
             params_shape: || vec![Shape::elem(TY_OPAQUE)],
-            ret_shape: || Shape::elem(TY_I32),
+            ret_shape: || Shape::elem(TY_INT32),
             call_sync: call_status,
             call_async: sync_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -707,7 +707,7 @@ provider!(
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
             call_async_p3: call_stream_async_p3,
         },
-        sync_row!(module = "index.rut", fixture_request: (str) -> str),
-        sync_row!(module = "index.rut", fixture_calls: (str) -> i32),
+        sync_row!(module = "index.rut", fixture_request: (string) -> string),
+        sync_row!(module = "index.rut", fixture_calls: (string) -> int32),
     ]
 );

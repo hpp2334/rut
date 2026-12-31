@@ -162,7 +162,7 @@ fn rust_provider_declaration_enters_the_spec_by_manifest_bytes_only() {
     use rut_driver::{pkg_fp, pkg_fp_with_providers};
     let src = [(
         "src/index.rut".to_string(),
-        b"export host function f() -> i32;\n".to_vec(),
+        b"export host function f() -> int32;\n".to_vec(),
     )];
     let plain = br#"{"name":"pkg"}"#;
     let rust = br#"{"name":"pkg","host":{"providers":[{"kind":"rust","abi":1}]}}"#;

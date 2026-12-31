@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use common::{Harness, StaticBuilder};
 use rut_abi::packet::*;
-use rut_abi::shape::{TY_I32, TY_STR};
+use rut_abi::shape::{TY_INT32, TY_STRING};
 use rut_abi::static_data::*;
 
 fn descs() -> StaticBuilder {
@@ -269,12 +269,12 @@ fn failed_packet() -> Vec<u8> {
         span_start: 1,
         span_end: 2,
         line: 0,
-        col: 0,
+        column: 0,
     });
     let frames = [TrapFrameRef {
         module: b"",
         line: 3,
-        col: 4,
+        column: 4,
     }];
     let (n, _) = encode_trap_packet(
         TrapKind::Invalid as u32,
@@ -568,18 +568,18 @@ fn resolve_first_wins_on_settled_and_ownership() {
     let mut h = Harness::new(&sd, None);
     let f = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_INT32.0 as i32))
             .unwrap(),
         1
     );
     // settle-once: later resolves return 0 and leave the stored answer alone
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 99, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 99, TY_INT32.0 as i32))
             .unwrap(),
         0
     );
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_I32.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_INT32.0 as i32))
             .unwrap(),
         42
     );
@@ -608,8 +608,11 @@ fn resolve_first_wins_on_settled_and_ownership() {
     let timer = h.call::<(i64,), i32>("rut_runtime_sleep", (10,)).unwrap();
     let used_before = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (timer, s as i64, TY_STR.0 as i32))
-            .unwrap(),
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_resolve",
+            (timer, s as i64, TY_STRING.0 as i32)
+        )
+        .unwrap(),
         0
     );
     assert_eq!(
@@ -628,7 +631,7 @@ fn resolve_first_wins_on_settled_and_ownership() {
     let used_before = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     h.call::<(i32, i64, i32), ()>(
         "rut_runtime_future_resolve",
-        (0, s2 as i64, TY_STR.0 as i32),
+        (0, s2 as i64, TY_STRING.0 as i32),
     )
     .unwrap();
     assert!(h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap() < used_before);
@@ -705,8 +708,11 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
         .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200000, 5))
         .unwrap();
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, s as i64, TY_STR.0 as i32))
-            .unwrap(),
+        h.call::<(i32, i64, i32), i32>(
+            "rut_runtime_resolve",
+            (child, s as i64, TY_STRING.0 as i32)
+        )
+        .unwrap(),
         1
     );
     // resolve borrows the caller's value: release our own reference now.
@@ -729,10 +735,10 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
     );
     // each waiter gets its own cloned str cell
     let c1 = h
-        .call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_STR.0 as i32))
+        .call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_STRING.0 as i32))
         .unwrap() as i32;
     let c2 = h
-        .call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_STR.0 as i32))
+        .call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_STRING.0 as i32))
         .unwrap() as i32;
     assert!(c1 > 0 && c2 > 0 && c1 != c2);
     for c in [c1, c2] {
@@ -1582,12 +1588,12 @@ fn externally_minted_child_is_a_join_and_stays_resolvable() {
         0
     );
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, 123, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, 123, TY_INT32.0 as i32))
             .unwrap(),
         1
     );
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_I32.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_INT32.0 as i32))
             .unwrap(),
         123
     );
@@ -1617,7 +1623,7 @@ fn task_answer_future_transfers_ownership_and_is_not_cancelled() {
     // The parent task settles its own answer with the child future.
     h.call::<(i32, i64, i32), ()>(
         "rut_runtime_future_resolve",
-        (pfut, child as i64, TY_STR.0 as i32),
+        (pfut, child as i64, TY_STRING.0 as i32),
     )
     .unwrap();
     assert_eq!(
@@ -1636,12 +1642,12 @@ fn task_answer_future_transfers_ownership_and_is_not_cancelled() {
         0
     );
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, 9, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (child, 9, TY_INT32.0 as i32))
             .unwrap(),
         1
     );
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_I32.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (child, TY_INT32.0 as i32))
             .unwrap(),
         9
     );
@@ -1686,13 +1692,13 @@ fn abort_is_one_shot_on_repeat_and_after_settle() {
     // Settled future: abort is false and leaves the answer intact.
     let f = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_INT32.0 as i32))
             .unwrap(),
         1
     );
     assert_eq!(h.call::<(i32,), i32>("rut_runtime_abort", (f,)).unwrap(), 0);
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_I32.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_INT32.0 as i32))
             .unwrap(),
         42
     );
@@ -1741,7 +1747,7 @@ fn resolve_borrows_caller_value_and_owns_answer_copy() {
         .unwrap();
     let f = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, s as i64, TY_STR.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, s as i64, TY_STRING.0 as i32))
             .unwrap(),
         1
     );
@@ -1750,10 +1756,10 @@ fn resolve_borrows_caller_value_and_owns_answer_copy() {
     h.call::<(i32,), ()>("rut_runtime_value_release", (s,))
         .unwrap();
     let c1 = h
-        .call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_STR.0 as i32))
+        .call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_STRING.0 as i32))
         .unwrap() as i32;
     let c2 = h
-        .call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_STR.0 as i32))
+        .call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_STRING.0 as i32))
         .unwrap() as i32;
     assert!(c1 > 0 && c2 > 0 && c1 != c2);
     for c in [c1, c2] {

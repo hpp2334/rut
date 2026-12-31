@@ -4,7 +4,7 @@
 
 import { Logger } from "ink";
 
-function classify(n: i32) -> str {
+function classify(n: int32) -> string {
     // the trailing `if` statement IS the body's tail: the arms
     // produce the value, no `return` spelled
     if (n > 90) {
@@ -16,7 +16,7 @@ function classify(n: i32) -> str {
     }
 }
 
-function fact(n: i32) -> i32 {
+function fact(n: int32) -> int32 {
     // recursion through a tail-if
     if (n <= 1) {
         1
@@ -25,7 +25,7 @@ function fact(n: i32) -> i32 {
     }
 }
 
-function grade(n: i32) -> i32 {
+function grade(n: int32) -> int32 {
     // the if ATOM in expression positions: a `let` initializer, then
     // a binary operand
     let band = if (n > 50) { 2 } else { 1 };

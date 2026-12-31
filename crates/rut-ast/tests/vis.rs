@@ -15,16 +15,16 @@ use rut_ast::{AstPrinter, FieldRef, ItemRef, Linkage, MethodRef, Vis};
 fn member_pub_scopes_parse() {
     let src = "\
 struct Widget {
-    public w: f32;
-    public(pkg) g: f32;
-    public(pkg) spare: i32;
-    plain: i32;                       // unannotated = the module-private default
+    public w: float32;
+    public(pkg) g: float32;
+    public(pkg) spare: int32;
+    plain: int32;                       // unannotated = the module-private default
 
     public function new() -> Self { return Self { w: 0, g: 0, spare: 0, plain: 0 }; }
-    public function size(self) -> f32 { return self.w * self.g; }
+    public function size(self) -> float32 { return self.w * self.g; }
     public(pkg) function reset(self) -> nil { self.plain = 0; }
-    public(pkg) function tint(self) -> i32 { return self.spare; }
-    function secret(self) -> i32 { return self.plain; }
+    public(pkg) function tint(self) -> int32 { return self.spare; }
+    function secret(self) -> int32 { return self.plain; }
 }
 ";
     let (doc, diags) = parse(src);
@@ -64,12 +64,12 @@ fn member_pub_mod_self_are_the_ordinary_scope_error() {
     // the paren spellings are repealed — each draws the ordinary
     // scope error, and the member still parses (the default)
     // so the tail stays sane
-    let (_, diags) = parse("struct C { public(mod) n: i32; public(self) m: i32; }");
+    let (_, diags) = parse("struct C { public(mod) n: int32; public(self) m: int32; }");
     assert_eq!(diags.len(), 2, "one diag per repealed spelling: {diags:?}");
     assert!(
         diags
             .iter()
-            .all(|d| d.msg == "expected `pkg` in public(..)"),
+            .all(|d| d.message == "expected `pkg` in public(..)"),
         "each diag is the ordinary scope error: {diags:?}"
     );
 }
@@ -80,7 +80,7 @@ fn member_pub_combines_with_modifiers() {
     // checker owns the "no static fields" diagnostic)
     let src = "\
 struct Sink {
-    public static CAP: i32 = 4;
+    public static CAP: int32 = 4;
 
     public async function later(self) -> nil { }
 }
@@ -114,7 +114,7 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // order (the flags a checker asks for are the node's own derived
     // accessors)
     let src =
-        "struct C { public static ready: bool;\n    public async function drop_it(self) { }\n}\n";
+        "struct C { public static ready: boolean;\n    public async function drop_it(self) { }\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -177,7 +177,7 @@ fn member_const_field_parses_beside_pub() {
     // the const field law's grammar seat: `const` rides the field's
     // modifier chain in source order — a spanned child beside `public` —
     // and the accessor derives from the nodes, never stored
-    let src = "struct P { public const x: i32; }";
+    let src = "struct P { public const x: int32; }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -210,7 +210,7 @@ fn member_const_field_parses_beside_pub() {
 fn member_const_field_carries_its_initializer() {
     // the declared initializer is the const field's one writer — it
     // rides the node unchanged, exactly as on an ordinary field
-    let src = "struct P { const x: i32 = 1; }";
+    let src = "struct P { const x: int32 = 1; }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -231,11 +231,11 @@ fn member_const_field_carries_its_initializer() {
 fn const_fn_in_a_type_body_is_diagnosed() {
     // methods may not carry `const` — there is no `const fn`; the
     // refusal mirrors the `static fn` family
-    let (_, diags) = parse("struct C { const function f(self) -> i32 { return 0; } }");
+    let (_, diags) = parse("struct C { const function f(self) -> int32 { return 0; } }");
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     assert!(
         diags[0]
-            .msg
+            .message
             .contains("there is no `const function` — const rides fields, not methods"),
         "{diags:?}"
     );
@@ -264,7 +264,7 @@ fn const_field_without_a_name_recovers_as_a_field_error() {
 #[test]
 fn const_field_dump_carries_the_const_flag() {
     // the dump exposes the const dial beside the static flag
-    let (doc, diags) = parse("struct P { static cap: i32 = 2; public const x: i32 = 1; }");
+    let (doc, diags) = parse("struct P { static cap: int32 = 2; public const x: int32 = 1; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let json = AstPrinter::json_of(&doc);
     assert!(json.contains("\"const\":true"), "{json}");
@@ -292,7 +292,7 @@ fn pub_scope_rejects_unknown_scope() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg == "expected `pkg` in public(..)"),
+            .any(|d| d.message == "expected `pkg` in public(..)"),
         "unknown scope must be diagnosed: {diags:?}"
     );
 }
@@ -315,11 +315,11 @@ fn implement_is_not_an_item() {
     // one tailored row names the struct-head fix, and the line is
     // fenced without a cascade
     let src =
-        "struct T { public x: i32 } implement I for T;\nfunction after() -> i32 { return 1; }\n";
+        "struct T { public x: int32 } implement I for T;\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "exactly one `implement` row: {diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "`implement` is not a declaration — attach it to the struct head: `struct T implement I`",
         "the tailored implement sentence"
     );
@@ -337,11 +337,11 @@ fn interface_default_body_is_one_row_and_does_not_cascade() {
     // interfaces declare signatures only: a default body is one row at
     // its `{`, the balanced body is swallowed, the interface survives
     // bodiless, and the following item parses clean
-    let src = "interface Shape { function area(self) -> i32 { return 1; } function name(self) -> str; }\nfunction after() -> i32 { return 2; }\n";
+    let src = "interface Shape { function area(self) -> int32 { return 1; } function name(self) -> string; }\nfunction after() -> int32 { return 2; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one default-body row: {diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "interfaces declare method signatures — no body/default implementations"
     );
     let body_brace =
@@ -367,11 +367,11 @@ fn interface_default_body_is_one_row_and_does_not_cascade() {
 
 #[test]
 fn free_function_marker_is_one_row_and_fences_the_decorated_decl() {
-    let src = "[disposal] function close(self, cx: DisposalContext) { }\nfunction after() -> i32 { return 3; }\n";
+    let src = "[disposal] function close(self, cx: DisposalContext) { }\nfunction after() -> int32 { return 3; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one free-marker row: {diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "`[disposal]` marks an inherent member — engine contracts are declared on a struct's own body, never a free function"
     );
     let marker_lo = src.find("[disposal]").unwrap() as u32;
@@ -391,9 +391,9 @@ fn free_function_marker_is_one_row_and_fences_the_decorated_decl() {
 #[test]
 fn interface_bodies_accept_async_and_no_self_sigs() {
     let src = "interface T {\n\
-        function area(self) -> f64;\n\
-        async function poll(self) -> bool;\n\
-        function yield_now(cx: u32);\n\
+        function area(self) -> float64;\n\
+        async function poll(self) -> boolean;\n\
+        function yield_now(cx: uint32);\n\
     }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -415,7 +415,7 @@ fn interface_bodies_accept_async_and_no_self_sigs() {
 
 #[test]
 fn struct_body_methods_attach() {
-    let src = "struct P { public x: i32; function new(x: i32) -> Self { return Self { x: x }; } }         interface Show { function show(self) -> str; }         struct Q { public y: i32; function show(self) -> str { return \"\"; } }";
+    let src = "struct P { public x: int32; function new(x: int32) -> Self { return Self { x: x }; } }         interface Show { function show(self) -> string; }         struct Q { public y: int32; function show(self) -> string { return \"\"; } }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -431,7 +431,7 @@ fn struct_body_methods_attach() {
 fn interface_vis_parses_into_the_item() {
     // the interface carries its own visibility — members carry none
     let src = "export interface Show {\n\
-        function show(self) -> str;\n\
+        function show(self) -> string;\n\
     }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -453,7 +453,7 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // keyword otherwise — and every modifier rides the node as a
     // spanned child in source order (the flags a checker asks for are
     // the node's own derived accessors)
-    let src = "export async function tick() -> bool { return true; }\n\
+    let src = "export async function tick() -> boolean { return true; }\n\
                offer function main() -> nil { }\n\
                export(pkg) { A } from \"ink\";\n\
                export * as net from \"./net\";\n\
@@ -536,12 +536,12 @@ fn entry_is_an_ordinary_identifier_and_offer_is_contextual() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `entry`")),
+            .any(|d| d.message.contains("expected a declaration, found `entry`")),
         "`entry fn` no longer parses: {diags:?}"
     );
 
     let src = "\
-function entry() -> i32 {
+function entry() -> int32 {
     let entry = 1;
     let offer = entry;
     return offer;
@@ -598,18 +598,18 @@ fn intrinsic_keeps_the_spelled_vis_dial() {
 fn interface_member_pub_is_diagnosed() {
     // the interface's visibility rules govern — members take neither
     // `public` nor `export` (P10)
-    let (_, diags) = parse("interface Show { public function show(self) -> str; }");
+    let (_, diags) = parse("interface Show { public function show(self) -> string; }");
     assert!(
         diags.iter().any(|d| {
-            d.msg
+            d.message
             == "interface members carry no `public` or `export` — the interface's visibility rules"
         }),
         "member `public` must diagnose: {diags:?}"
     );
-    let (_, diags) = parse("interface Show { export function show(self) -> str; }");
+    let (_, diags) = parse("interface Show { export function show(self) -> string; }");
     assert!(
         diags.iter().any(|d| {
-            d.msg
+            d.message
             == "interface members carry no `public` or `export` — the interface's visibility rules"
         }),
         "member `export` must diagnose: {diags:?}"
@@ -620,7 +620,7 @@ fn interface_member_pub_is_diagnosed() {
 fn interface_bracket_marker_is_an_ordinary_syntax_error() {
     // `[word]` is no member marker at all — the interface body refuses it
     // as an ordinary syntax error, never an inherent-member diagnostic
-    let (_, diags) = parse("interface I { [disposal] function it(self) -> i32; }");
+    let (_, diags) = parse("interface I { [disposal] function it(self) -> int32; }");
     assert!(
         !diags.is_empty(),
         "a bracket marker must be a parse error: {diags:?}"
@@ -628,7 +628,7 @@ fn interface_bracket_marker_is_an_ordinary_syntax_error() {
     assert!(
         diags
             .iter()
-            .all(|d| !d.msg.contains("marks an inherent member")),
+            .all(|d| !d.message.contains("marks an inherent member")),
         "the retired marker diagnostic must not appear: {diags:?}"
     );
 }
@@ -636,12 +636,12 @@ fn interface_bracket_marker_is_an_ordinary_syntax_error() {
 #[test]
 fn interface_non_fn_member_is_diagnosed() {
     // interfaces declare method signatures — nothing else
-    let (_, diags) = parse("interface I { x: i32; }");
+    let (_, diags) = parse("interface I { x: int32; }");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("interfaces declare method signatures")
-                && d.msg.contains("expected `function`")),
+        diags.iter().any(
+            |d| d.message.contains("interfaces declare method signatures")
+                && d.message.contains("expected `function`")
+        ),
         "a non-fn member must diagnose: {diags:?}"
     );
 }
@@ -651,12 +651,12 @@ fn interface_const_member_is_diagnosed() {
     // `const` rides fields, not interfaces — no new refusal code: the
     // word breaks the member loop and the terminal `— expected `fn``
     // refusal answers
-    let (_, diags) = parse("interface I { const x: i32; }");
+    let (_, diags) = parse("interface I { const x: int32; }");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("interfaces declare method signatures")
-                && d.msg.contains("expected `function`")),
+        diags.iter().any(
+            |d| d.message.contains("interfaces declare method signatures")
+                && d.message.contains("expected `function`")
+        ),
         "an interface `const` member must diagnose: {diags:?}"
     );
 }

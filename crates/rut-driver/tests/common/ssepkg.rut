@@ -6,29 +6,29 @@
 //   a dispatched event    ->  `EV:<event>|<data>|<id or ->`
 //   the sticky facts      ->  the id / the retry hint, `-` when nil
 //
-// Entries drive SseParser directly with `encode_utf8` str feeds or
+// Entries drive SseParser directly with `encode_utf8` string feeds or
 // `bytes::from` octet feeds; the traces pin the plan's test names one
 // to one.
 
 import { encode_utf8 } from "builtin";
 import { SseParser, SseEvent } from "sse";
 
-function ev_text(e: ?SseEvent) -> str {
+function ev_text(e: ?SseEvent) -> string {
     if (e == nil) { return "N"; }
     let v: SseEvent = e!;
-    let id: str = "-";
+    let id: string = "-";
     if (v.id != nil) { id = v.id!; }
     let event2 = v.event; let data2 = v.data; return f"EV:{event2}|{data2}|{id}";
 }
 
-function id_text(v: ?str) -> str {
+function id_text(v: ?string) -> string {
     if (v == nil) { return "-"; }
     return v!;
 }
 
-function retry_text(v: ?u32) -> str {
+function retry_text(v: ?uint32) -> string {
     if (v == nil) { return "-"; }
-    let n: u32 = v!;
+    let n: uint32 = v!;
     return f"{n}";
 }
 
@@ -38,7 +38,7 @@ function retry_text(v: ?u32) -> str {
 // first feed parks the scan cursor ON its CR (next() is nil), the
 // second feed's "\n" folds the pair (no spurious blank line), the
 // third completes the frame.
-offer function split_feeds() -> str {
+offer function split_feeds() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("event: a\r"));
     let a = ev_text(p.next());
@@ -52,7 +52,7 @@ offer function split_feeds() -> str {
 // lone CRs are terminators too — "\r\r" ends the data line, then the
 // undecided trailing CR waits for one more octet ("\n" pairs with it
 // into the blank line). The mixed "\r\n" run dispatches exactly once.
-offer function lone_cr() -> str {
+offer function lone_cr() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("data: x\r\r"));
     let a = ev_text(p.next());
@@ -68,7 +68,7 @@ offer function lone_cr() -> str {
 
 // a codepoint split across feeds reassembles: the line decodes only
 // once COMPLETE, so the CJK lead + continuation octets survive.
-offer function multibyte() -> str {
+offer function multibyte() -> string {
     // the "data: " prefix rides the first feed so the reassembled
     // codepoint lands in the data payload (a bare CJK line is an
     // unknown-field line — the ignored_fields entry pins that path)
@@ -87,7 +87,7 @@ offer function multibyte() -> str {
 
 // one leading BOM stripped (whole, and split across feeds); a
 // mid-stream BOM is data.
-offer function bom() -> str {
+offer function bom() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("\u{FEFF}data: a\n\n"));
     let a = ev_text(p.next());
@@ -106,7 +106,7 @@ offer function bom() -> str {
 
 // ---- comments and the dispatch law --------------------------------------
 
-offer function comments() -> str {
+offer function comments() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8(": keepalive\n\n"));
     let a = ev_text(p.next());
@@ -117,7 +117,7 @@ offer function comments() -> str {
 
 // multi-data joins "\n"; an empty data value (with or without the
 // colon) still dispatches.
-offer function multi_data() -> str {
+offer function multi_data() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("data: a\ndata: b\n\n"));
     let a = ev_text(p.next());
@@ -132,7 +132,7 @@ offer function multi_data() -> str {
 
 // ---- the fields and the sticky facts -------------------------------------
 
-offer function fields() -> str {
+offer function fields() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("event: tick\nid: 7\nretry: 250\ndata: 1\n\n"));
     let a = ev_text(p.next());
@@ -142,14 +142,14 @@ offer function fields() -> str {
 // id-only / retry-only frames set the line-time facts but dispatch
 // nothing; the data frame dispatches alone (its id reset by the first
 // blank line).
-offer function fact_only() -> str {
+offer function fact_only() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("id: 9\n\nretry: 100\n\ndata: x\n\n"));
     let a = ev_text(p.next());
     let v5 = id_text(p.last_event_id()); let v6 = retry_text(p.retry_hint()); return f"{a};{v5};{v6}";
 }
 
-offer function nul_id() -> str {
+offer function nul_id() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("id: a\u{0}b\n\ndata: x\n\n"));
     let a = ev_text(p.next());
@@ -158,7 +158,7 @@ offer function nul_id() -> str {
 
 // the spec's reset: a bare `id:` clears the fact — no Last-Event-ID
 // on the next reconnect.
-offer function empty_id_clears() -> str {
+offer function empty_id_clears() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("id: 1\ndata: a\n\n"));
     let a = ev_text(p.next());
@@ -169,14 +169,14 @@ offer function empty_id_clears() -> str {
     return f"{a};{i1};{b};{i2}";
 }
 
-offer function ignored_fields() -> str {
+offer function ignored_fields() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("retry: fast\ncustom: v\ndata: 1\n\n"));
     let a = ev_text(p.next());
     let v8 = retry_text(p.retry_hint()); return f"{a};{v8}";
 }
 
-offer function retry_saturates() -> str {
+offer function retry_saturates() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("retry: 99999999999999999999\ndata: x\n\n"));
     let a = ev_text(p.next());
@@ -187,7 +187,7 @@ offer function retry_saturates() -> str {
 
 // a pending frame without its blank line never dispatches — no event
 // on any number of next() calls after.
-offer function eof_discards() -> str {
+offer function eof_discards() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("data: half"));
     let a = ev_text(p.next());
@@ -196,7 +196,7 @@ offer function eof_discards() -> str {
 }
 
 // buffered frames answer one per call, then nil.
-offer function buffered() -> str {
+offer function buffered() -> string {
     let p = SseParser::new();
     p.feed(encode_utf8("data: 1\n\ndata: 2\n\n"));
     let a = ev_text(p.next());

@@ -64,8 +64,9 @@ fn first_method_let(ast: &rut_ast::Ast, methods: &[rut_ast::MethodRef]) -> Optio
 
 #[test]
 fn self_is_its_own_expr_kind_not_a_path() {
-    let (doc, init) =
-        let_init_of("struct C { r: i32; function m(self) -> i32 { let x = self.r; return x; } }\n");
+    let (doc, init) = let_init_of(
+        "struct C { r: int32; function m(self) -> int32 { let x = self.r; return x; } }\n",
+    );
     let ast = doc.ast();
     let ExprRef::Field(f) = init else {
         panic!("field access expected")
@@ -82,7 +83,7 @@ fn self_is_its_own_expr_kind_not_a_path() {
 #[test]
 fn self_ty_is_its_own_type_kind() {
     let (doc, _) = let_init_of(
-        "struct C { r: i32; function m(self) -> Self { let x = self.r; return x; } }\n",
+        "struct C { r: int32; function m(self) -> Self { let x = self.r; return x; } }\n",
     );
     let ast = doc.ast();
     for i in ast.root().items(ast) {
@@ -107,7 +108,7 @@ fn self_ty_is_its_own_type_kind() {
 #[test]
 fn self_literal_head_is_the_self_ty_kind() {
     let (doc, init) = let_init_of(
-        "struct C { r: i32; function m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
+        "struct C { r: int32; function m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
     );
     let ast = doc.ast();
     let ExprRef::Record(s) = init else {
@@ -123,10 +124,10 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
     // `let x = obj.` — the member is being typed: the tree keeps the
     // METHOD shape with an absent member, the span covers the partial
     // region, and one diag still reports the gap
-    let src = "function f(obj: C) -> i32 { let x = obj.; return 0; }\n";
+    let src = "function f(obj: C) -> int32 { let x = obj.; return 0; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "the member gap is still one diag");
-    assert!(diags[0].msg.contains("member name"), "{:?}", diags);
+    assert!(diags[0].message.contains("member name"), "{:?}", diags);
     let ast = doc.ast();
     for i in ast.root().items(ast) {
         if let ItemRef::Fn(h) = *i {
@@ -194,11 +195,12 @@ fn a_reserved_head_after_a_trailing_dot_is_the_rung_and_the_follower_parses_whol
     // a reserved word never names a member) and the follower keeps its
     // head. The old grammar swallowed `const` as the member name and
     // re-shaped the statement below into an Assign
-    let src = "function f(obj: C) -> i32 {\n    let x = obj.\n    const y = 1;\n    return x;\n}\n";
+    let src =
+        "function f(obj: C) -> int32 {\n    let x = obj.\n    const y = 1;\n    return x;\n}\n";
     let (doc, diags, _) = trailing_dot_rung(src, "obj.");
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(
-        diags[0].msg, "expected a member name, found `const`",
+        diags[0].message, "expected a member name, found `const`",
         "the reserved refusal, spanned at the keyword"
     );
     let kw = src.find("const").unwrap() as u32;
@@ -208,7 +210,7 @@ fn a_reserved_head_after_a_trailing_dot_is_the_rung_and_the_follower_parses_whol
         "the reserved refusal, spanned at the keyword"
     );
     assert_eq!(
-        diags[1].msg, "expected `;`, found `const`",
+        diags[1].message, "expected `;`, found `const`",
         "the honest `;` gap of the statement being typed"
     );
     // the follower statement parsed whole: a `const` binding, then the
@@ -238,7 +240,7 @@ fn an_ident_led_follower_after_a_trailing_dot_is_the_rung_named_at_the_dot() {
     // names the law, SPANNED AT THE DOT — the old grammar swallowed
     // `log` cleanly (zero diags, still no completion)
     let src =
-        "function f(obj: C) -> i32 {\n    let x = obj.\n    log.info(\"hi\");\n    return x;\n}\n";
+        "function f(obj: C) -> int32 {\n    let x = obj.\n    log.info(\"hi\");\n    return x;\n}\n";
     let (doc, diags, dot) = trailing_dot_rung(src, "obj.");
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(
@@ -246,7 +248,10 @@ fn an_ident_led_follower_after_a_trailing_dot_is_the_rung_named_at_the_dot() {
         Span::new(dot, dot + 1),
         "the diag sits at the dot"
     );
-    assert_eq!(diags[0].msg, "a member name must stay on its '.''s line");
+    assert_eq!(
+        diags[0].message,
+        "a member name must stay on its '.''s line"
+    );
     // the follower statement parsed whole — the member call with its
     // head AND its member
     let ast = doc.ast();
@@ -277,7 +282,7 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
     // receiver on an earlier line is NOT the mid-typing edge — the
     // predicate compares the member to its DOT, never to the receiver
     let (doc, diags) = parse(
-        "function f(obj: C) -> i32 {\n    let a = obj.field;\n    let b = obj\n        .method();\n    return a;\n}\n",
+        "function f(obj: C) -> int32 {\n    let a = obj.field;\n    let b = obj\n        .method();\n    return a;\n}\n",
     );
     assert!(diags.is_empty(), "same-line members parse clean: {diags:?}");
     let ast = doc.ast();
@@ -315,7 +320,7 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
 fn the_tuple_index_rides_the_same_line_predicate() {
     // `.0` on its dot's line parses exactly as before the law …
     let (doc, diags) =
-        parse("function f(t: (i32, i32)) -> i32 {\n    let a = t.0;\n    return a;\n}\n");
+        parse("function f(t: (int32, int32)) -> int32 {\n    let a = t.0;\n    return a;\n}\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let stmts = &ast
@@ -342,7 +347,7 @@ fn the_tuple_index_rides_the_same_line_predicate() {
     // the written digits — `007` stays `007` where the interner used
     // to re-render the decoded integer as `7`
     let (doc, diags) =
-        parse("function f(t: (i32, i32)) -> i32 {\n    let a = t.007;\n    return a;\n}\n");
+        parse("function f(t: (int32, int32)) -> int32 {\n    let a = t.007;\n    return a;\n}\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ExprRef::Field(field) = (match &ast
@@ -370,11 +375,15 @@ fn the_tuple_index_rides_the_same_line_predicate() {
 
     // … and a later-line index is the same mid-typing shape: the rung,
     // the index never swallowed, the diag at the dot
-    let src = "function f(t: (i32, i32)) -> i32 {\n    let a = t.\n    0;\n    return a;\n}\n";
+    let src =
+        "function f(t: (int32, int32)) -> int32 {\n    let a = t.\n    0;\n    return a;\n}\n";
     let (doc, diags, dot) = trailing_dot_rung(src, "t.");
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(diags[0].span, Span::new(dot, dot + 1));
-    assert_eq!(diags[0].msg, "a member name must stay on its '.''s line");
+    assert_eq!(
+        diags[0].message,
+        "a member name must stay on its '.''s line"
+    );
     let ast = doc.ast();
     let stmts = &ast
         .root()
@@ -397,12 +406,13 @@ fn the_tuple_index_rides_the_same_line_predicate() {
 
 #[test]
 fn a_missing_generic_close_is_the_lt_opener_row_and_the_next_let_survives() {
-    let src = "function f() {\n    let m = map::<str, i32;\n    let y = 2;\n    return y;\n}\n";
+    let src =
+        "function f() {\n    let m = map::<string, int32;\n    let y = 2;\n    return y;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one located row: {diags:?}");
     let lt = src.find("::<").unwrap() as u32 + 2;
     assert_eq!(diags[0].span, Span::new(lt, lt + 1));
-    assert_eq!(diags[0].msg, "expected '>' to close type arguments");
+    assert_eq!(diags[0].message, "expected '>' to close type arguments");
     let ast = doc.ast();
     let body = ast
         .root()
@@ -423,7 +433,7 @@ fn a_missing_generic_close_is_the_lt_opener_row_and_the_next_let_survives() {
 
 #[test]
 fn an_unclosed_call_records_the_absent_rparen() {
-    let src = "function f(g: function(i32) -> i32) -> i32 { let x = g(1; return 0; }\n";
+    let src = "function f(g: function(int32) -> int32) -> int32 { let x = g(1; return 0; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "the missing `)` is still one diag");
     let ast = doc.ast();
@@ -447,8 +457,9 @@ fn an_unclosed_call_records_the_absent_rparen() {
 
 #[test]
 fn a_closed_call_is_complete_with_the_rparen_span() {
-    let (doc, init) =
-        let_init_of("function f(g: function(i32) -> i32) -> i32 { let x = g(1); return x; }\n");
+    let (doc, init) = let_init_of(
+        "function f(g: function(int32) -> int32) -> int32 { let x = g(1); return x; }\n",
+    );
     let ast = doc.ast();
     let ExprRef::Call(c) = init else {
         panic!("call expected")
@@ -463,7 +474,7 @@ fn a_closed_call_is_complete_with_the_rparen_span() {
 fn a_member_call_keeps_its_member_when_only_the_args_fail() {
     // `obj.m(` — the member parsed, the args never will: the partial
     // METHOD shape carries the member for the resolver doors
-    let src = "function f(obj: C) -> i32 { let x = obj.m(; return 0; }\n";
+    let src = "function f(obj: C) -> int32 { let x = obj.m(; return 0; }\n";
     let (doc, diags) = parse(src);
     assert!(!diags.is_empty(), "the arg gap is diagnosed");
     let ast = doc.ast();
@@ -589,8 +600,9 @@ fn a_refused_star_is_the_partial_rung() {
 
 #[test]
 fn complete_kinds_answer_not_incomplete() {
-    let (doc, _) =
-        let_init_of("function f(g: function(i32) -> i32) -> i32 { let x = g(1); return x; }\n");
+    let (doc, _) = let_init_of(
+        "function f(g: function(int32) -> int32) -> int32 { let x = g(1); return x; }\n",
+    );
     let ast = doc.ast();
     // the module spine: nothing incomplete in a clean tree
     let h: AnyHandle = ast.root().any();
@@ -611,10 +623,10 @@ fn assert_unclosed_diag(src: &str, opener: u32) {
     assert!(!diags.is_empty(), "{src:?}: must diagnose");
     let row = diags
         .iter()
-        .find(|d| d.msg == UNCLOSED_BRACE_MSG)
+        .find(|d| d.message == UNCLOSED_BRACE_MSG)
         .unwrap_or_else(|| panic!("{src:?}: missing unclosed-brace row: {diags:?}"));
-    assert!(row.msg.contains('}'), "{row:?}");
-    assert!(row.msg.contains("end of file"), "{row:?}");
+    assert!(row.message.contains('}'), "{row:?}");
+    assert!(row.message.contains("end of file"), "{row:?}");
     assert_eq!(
         (row.span.lo, row.span.hi),
         (opener, opener + 1),
@@ -648,7 +660,7 @@ fn an_unclosed_block_at_eof_is_diagnosed_and_still_incomplete() {
 
 #[test]
 fn an_unclosed_struct_body_at_eof_is_diagnosed_and_still_incomplete() {
-    let src = "struct S {\n    x: i32;\n";
+    let src = "struct S {\n    x: int32;\n";
     let opener = src.find('{').unwrap() as u32;
     assert_unclosed_diag(src, opener);
 
@@ -661,7 +673,7 @@ fn an_unclosed_struct_body_at_eof_is_diagnosed_and_still_incomplete() {
     assert!(!h.get(ast).closed, "EOF did not close the body");
     assert!(ast.is_incomplete(h.any()));
 
-    let closed = "struct S {\n    x: i32;\n}\n";
+    let closed = "struct S {\n    x: int32;\n}\n";
     let (_, diags) = parse(closed);
     assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
 }
@@ -688,7 +700,7 @@ fn an_unclosed_interface_body_at_eof_is_diagnosed_and_still_incomplete() {
 
 #[test]
 fn an_unclosed_intrinsic_struct_body_at_eof_is_diagnosed_and_still_incomplete() {
-    let src = "intrinsic struct S {\n    function m(self) -> i32;\n";
+    let src = "intrinsic struct S {\n    function m(self) -> int32;\n";
     let opener = src.find('{').unwrap() as u32;
     assert_unclosed_diag(src, opener);
 
@@ -701,14 +713,14 @@ fn an_unclosed_intrinsic_struct_body_at_eof_is_diagnosed_and_still_incomplete() 
     assert!(!h.get(ast).closed, "EOF did not close the body");
     assert!(ast.is_incomplete(h.any()));
 
-    let closed = "intrinsic struct S {\n    function m(self) -> i32;\n}\n";
+    let closed = "intrinsic struct S {\n    function m(self) -> int32;\n}\n";
     let (_, diags) = parse(closed);
     assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
 }
 
 #[test]
 fn an_unclosed_intrinsic_primitive_body_at_eof_is_diagnosed_and_still_incomplete() {
-    let src = "intrinsic primitive map<K, V> {\n    function len(self) -> i32;\n";
+    let src = "intrinsic primitive map<K, V> {\n    function length(self) -> int32;\n";
     let opener = src.find('{').unwrap() as u32;
     assert_unclosed_diag(src, opener);
 
@@ -721,7 +733,7 @@ fn an_unclosed_intrinsic_primitive_body_at_eof_is_diagnosed_and_still_incomplete
     assert!(!h.get(ast).closed, "EOF did not close the body");
     assert!(ast.is_incomplete(h.any()));
 
-    let closed = "intrinsic primitive map<K, V> {\n    function len(self) -> i32;\n}\n";
+    let closed = "intrinsic primitive map<K, V> {\n    function length(self) -> int32;\n}\n";
     let (_, diags) = parse(closed);
     assert!(diags.is_empty(), "closed counterpart clean: {diags:?}");
 }
@@ -732,7 +744,7 @@ fn nested_unclosed_if_yields_one_diagnostic_per_opener() {
     let (doc, diags) = parse(src);
     let unclosed: Vec<_> = diags
         .iter()
-        .filter(|d| d.msg == UNCLOSED_BRACE_MSG)
+        .filter(|d| d.message == UNCLOSED_BRACE_MSG)
         .collect();
     assert_eq!(unclosed.len(), 2, "one row per opener: {diags:?}");
     let openers: Vec<u32> = src.match_indices('{').map(|(i, _)| i as u32).collect();

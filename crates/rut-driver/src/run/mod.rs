@@ -40,18 +40,20 @@ pub(crate) struct Walk {
 /// are NOT here: they live on [`CompiledRun::diags`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunError {
-    pub msg: String,
+    pub message: String,
 }
 
 impl RunError {
     pub fn law(msg: impl Into<String>) -> RunError {
-        RunError { msg: msg.into() }
+        RunError {
+            message: msg.into(),
+        }
     }
 }
 
 impl std::fmt::Display for RunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.msg)
+        f.write_str(&self.message)
     }
 }
 
@@ -64,7 +66,7 @@ pub struct Diag {
     pub start: u32,
     pub end: u32,
     pub kind: String,
-    pub msg: String,
+    pub message: String,
 }
 
 #[derive(Clone)]
@@ -125,7 +127,7 @@ impl CompiledRun {
 
     /// Render a trap block against the loaded sources: kind+message, the
     /// primary site with its source line/caret when that module is loaded,
-    /// and one `at module:line:col` line per frame (unknown modules render
+    /// and one `at module:line:column` line per frame (unknown modules render
     /// as `?`; site/frames are never dropped).
     pub fn render_trap(&self, trap: &rut_host::Trap) -> String {
         let mut out = format!("trap: {} — {}", trap.kind.name(), trap.message);
@@ -135,7 +137,7 @@ impl CompiledRun {
             } else {
                 "?"
             };
-            out.push_str(&format!("\n  --> {label}:{}:{}", site.line, site.col));
+            out.push_str(&format!("\n  --> {label}:{}:{}", site.line, site.column));
             if let Some(src) = self.sources.get(&site.module) {
                 if site.line > 0 {
                     if let Some(line_text) = src.lines().nth((site.line - 1) as usize) {
@@ -146,7 +148,7 @@ impl CompiledRun {
                             "\n {site_line} | {line_text}",
                             site_line = site.line
                         ));
-                        let col0 = site.col.max(1).saturating_sub(1) as usize;
+                        let col0 = site.column.max(1).saturating_sub(1) as usize;
                         out.push_str(&format!("\n{gutter}| {}{}", " ".repeat(col0), "^"));
                     }
                 }
@@ -158,7 +160,7 @@ impl CompiledRun {
             } else {
                 "?"
             };
-            out.push_str(&format!("\n  at {label}:{}:{}", frame.line, frame.col));
+            out.push_str(&format!("\n  at {label}:{}:{}", frame.line, frame.column));
         }
         out
     }
@@ -425,7 +427,7 @@ impl RutRun {
                 start: d.start,
                 end: d.end,
                 kind: d.kind.clone(),
-                msg: d.msg.clone(),
+                message: d.message.clone(),
             })
             .collect();
         let mut rendered_diags = diag::render(compilation.diags(), &sources);
@@ -468,14 +470,14 @@ impl RutRun {
                             start: span.lo,
                             end: span.hi,
                             kind: "emit".into(),
-                            msg: d.msg.clone(),
+                            message: d.message.clone(),
                         };
                         diags.push(Diag {
                             file,
                             start: span.lo,
                             end: span.hi,
                             kind: "emit".into(),
-                            msg: d.msg,
+                            message: d.message,
                         });
                         let rendered = diag::render(std::slice::from_ref(&row), &sources);
                         if !rendered.is_empty() {
@@ -493,7 +495,7 @@ impl RutRun {
                             start: 0,
                             end: 0,
                             kind: "emit".into(),
-                            msg: msg.clone(),
+                            message: msg.clone(),
                         });
                         if !rendered_diags.is_empty() && !rendered_diags.ends_with('\n') {
                             rendered_diags.push('\n');

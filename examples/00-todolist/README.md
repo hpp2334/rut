@@ -8,7 +8,7 @@ The split:
 
 | file | role |
 |---|---|
-| `src/index.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) plus the `offer function demo() -> str` the host calls. No `main` — it's a library |
+| `src/index.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) plus the `offer function demo() -> string` the host calls. No `main` — it's a library |
 | `src/main.rs` | **the Rust part** — the embedder: pack the directory, compile it to one guest core-wasm module + metadata, convert to `EngineInput`, build the native wasmtime engine, call `demo` |
 | `tests/session.rs` | asserts the whole CRUD run and a wrong-shape trap; runs with `cargo nextest run -p todolist` |
 
@@ -41,7 +41,7 @@ fuel used: <checkpoints> of 1000000
    `ProviderPolicy::new()` and explicit `Limits` (`fuel`,
    `cancel_fuel`, `heap_limit_bytes`).
 3. `engine.call_offer("demo", ())` crosses plain values only —
-   `str`/`i32`/`bool` — no `opaque` handle and no `TodoList` instance
+   `string`/`int32`/`boolean` — no `opaque` handle and no `TodoList` instance
    ever leaves the guest. The `offer function` surface is checked
    against the crossing rule at compile time.
 

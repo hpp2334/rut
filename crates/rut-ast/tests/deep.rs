@@ -21,7 +21,7 @@ fn assert_one_depth_no_cascade(src: &str) {
     let (_, diags) = parse(src);
     let depth: Vec<_> = diags
         .iter()
-        .filter(|d| d.msg == "nesting too deep")
+        .filter(|d| d.message == "nesting too deep")
         .collect();
     assert_eq!(
         depth.len(),
@@ -31,7 +31,7 @@ fn assert_one_depth_no_cascade(src: &str) {
     assert!(
         !diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "no `expected an expression` cascade, got: {diags:?}"
     );
     assert_eq!(
@@ -59,14 +59,17 @@ fn unary_chain_is_one_diag() {
     let src = in_fn(&format!("let x = {}1;", "!".repeat(100_000)));
     let (_, diags) = parse(&src);
     assert_eq!(
-        diags.iter().filter(|d| d.msg == "nesting too deep").count(),
+        diags
+            .iter()
+            .filter(|d| d.message == "nesting too deep")
+            .count(),
         1,
         "want one nesting diag, got: {diags:?}"
     );
     assert!(
         !diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "no cascade, got: {diags:?}"
     );
 }
@@ -174,10 +177,10 @@ fn left_assoc_binary_and_postfix_chains_are_bounded() {
 
 #[test]
 fn cast_chains_are_bounded() {
-    let src = format!("const x = 1{};\n", " as i64".repeat(300));
+    let src = format!("const x = 1{};\n", " as int64".repeat(300));
     assert_one_depth_no_cascade(&src);
 
-    let mixed = format!("const x = {}1{};\n", "!".repeat(40), " as i64".repeat(40));
+    let mixed = format!("const x = {}1{};\n", "!".repeat(40), " as int64".repeat(40));
     assert_one_depth_no_cascade(&mixed);
 }
 
@@ -192,7 +195,7 @@ fn expression_depth_combines_across_structural_wraps() {
     assert_one_depth_no_cascade(&fields_asserts);
 
     // Prefixes + cast chain combine past the cap.
-    let prefixes_casts = format!("const x = {}1{};\n", "!".repeat(40), " as i64".repeat(40));
+    let prefixes_casts = format!("const x = {}1{};\n", "!".repeat(40), " as int64".repeat(40));
     assert_one_depth_no_cascade(&prefixes_casts);
 
     // Container children contribute their depth through the wrapper.
@@ -247,7 +250,7 @@ fn expression_depth_combines_across_structural_wraps() {
 
 #[test]
 fn generic_postfix_method_chain_skims_its_angles() {
-    let src = format!("const x = a{};\n", ".b::<i64>()".repeat(80));
+    let src = format!("const x = a{};\n", ".b::<int64>()".repeat(80));
     assert_one_depth_no_cascade(&src);
 }
 
@@ -308,14 +311,14 @@ fn statement_depth_is_counted_and_fenced() {
 fn type_depth_combines_at_expression_wraps() {
     // Review repro: 62 nested `?` types in a cast + 60 `+ 1` operations.
     let cast_ops = format!(
-        "const x = 1 as {}i64{};\n",
+        "const x = 1 as {}int64{};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
     assert_one_depth_no_cascade(&cast_ops);
 
     let typeid_ops = format!(
-        "const x = __builtin_typeof {}i64{};\n",
+        "const x = __builtin_typeof {}int64{};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
@@ -324,7 +327,7 @@ fn type_depth_combines_at_expression_wraps() {
     // Lambda parameter type depth flows into the lambda node (+1) and
     // then into the surrounding expression operations.
     let lambda_param = format!(
-        "const f = (function (x: {}i64) {{ x }}){};\n",
+        "const f = (function (x: {}int64) {{ x }}){};\n",
         "?".repeat(60),
         " + 1".repeat(5)
     );
@@ -332,7 +335,7 @@ fn type_depth_combines_at_expression_wraps() {
 
     // Pattern-arm generic type depth flows into the when expression.
     let pattern_arm = format!(
-        "const x = when (1) {{ Pt<{}i64>::X -> 1 }}{};\n",
+        "const x = when (1) {{ Pt<{}int64>::X -> 1 }}{};\n",
         "?".repeat(60),
         " + 1".repeat(4)
     );
@@ -346,27 +349,27 @@ fn expression_generic_type_depth_combines_with_wrappers() {
     // type argument through the expression wrapper and following ops.
     let cases = [
         format!(
-            "const x = Foo::<{}i64>(1){};\n",
+            "const x = Foo::<{}int64>(1){};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = Foo::<{}i64>::X{};\n",
+            "const x = Foo::<{}int64>::X{};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = Foo::Bar::<{}i64>(1){};\n",
+            "const x = Foo::Bar::<{}int64>(1){};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = a.b::<{}i64>(){};\n",
+            "const x = a.b::<{}int64>(){};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = Foo::<{}i64> {{ y: 1 }}{};\n",
+            "const x = Foo::<{}int64> {{ y: 1 }}{};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
@@ -378,7 +381,7 @@ fn expression_generic_type_depth_combines_with_wrappers() {
     // The same shape with the type depth in a call argument still
     // carries through the enclosing call and following ops.
     let method_arg = format!(
-        "const x = a.b(Foo::<{}i64>(1)){};\n",
+        "const x = a.b(Foo::<{}int64>(1)){};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
@@ -403,45 +406,53 @@ fn break_and_continue_statements_are_counted() {
 #[test]
 fn deep_types_are_bounded() {
     let generic = format!(
-        "const x: {}i64{} = 0;\n",
+        "const x: {}int64{} = 0;\n",
         "Vec<".repeat(200),
         ">".repeat(200)
     );
     assert_one_depth_no_cascade(&generic);
 
     let map = format!(
-        "const x: {}i64, i64{} = 0;\n",
+        "const x: {}int64, int64{} = 0;\n",
         "map<".repeat(200),
         ">".repeat(200)
     );
     assert_one_depth_no_cascade(&map);
 
-    let nullable = format!("const x: {}i64 = 0;\n", "?".repeat(200));
+    let nullable = format!("const x: {}int64 = 0;\n", "?".repeat(200));
     assert_one_depth_no_cascade(&nullable);
 
-    let array = format!("const x: {}i64{} = 0;\n", "[".repeat(200), "]".repeat(200));
+    let array = format!(
+        "const x: {}int64{} = 0;\n",
+        "[".repeat(200),
+        "]".repeat(200)
+    );
     assert_one_depth_no_cascade(&array);
 
-    let tuple = format!("const x: {}i64{} = 0;\n", "(".repeat(200), ")".repeat(200));
+    let tuple = format!(
+        "const x: {}int64{} = 0;\n",
+        "(".repeat(200),
+        ")".repeat(200)
+    );
     assert_one_depth_no_cascade(&tuple);
 
     let real_tuple = format!(
-        "const x: {}i64{} = 0;\n",
-        "(i64, ".repeat(200),
+        "const x: {}int64{} = 0;\n",
+        "(int64, ".repeat(200),
         ")".repeat(200)
     );
     assert_one_depth_no_cascade(&real_tuple);
 
     let fn_ty = format!(
-        "const x: {}i64{} = 0;\n",
+        "const x: {}int64{} = 0;\n",
         "function(".repeat(200),
         ")".repeat(200)
     );
     assert_one_depth_no_cascade(&fn_ty);
 
     let fn_ret = format!(
-        "const x: {}i64{} = 0;\n",
-        "function(i64) -> function(".repeat(200),
+        "const x: {}int64{} = 0;\n",
+        "function(int64) -> function(".repeat(200),
         ")".repeat(200)
     );
     assert_one_depth_no_cascade(&fn_ret);
@@ -473,7 +484,7 @@ fn deep_fstrings_are_bounded() {
     assert!(
         diags
             .iter()
-            .all(|d| !d.msg.contains("format-string") && !d.msg.contains("placeholder")),
+            .all(|d| !d.message.contains("format-string") && !d.message.contains("placeholder")),
         "no superseded interpolation vocabulary: {diags:?}"
     );
 }
@@ -524,7 +535,7 @@ fn malformed_input_terminates() {
         "function f() -> nil { let ",
         "function f() -> nil { let x = (1, }",
         "function f() -> nil { for (let x }",
-        "function f() -> nil { let x = f\"{;",
+        "function f() -> nil { let x = f\"{;}",
         "$",
         "function f() -> nil { ] }",
         "export(pkg) function",

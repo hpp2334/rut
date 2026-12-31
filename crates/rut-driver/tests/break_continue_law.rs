@@ -11,16 +11,16 @@ fn diags(src: &str) -> Vec<Diag> {
         .compile()
     {
         Ok(c) => c.diags().to_vec(),
-        Err(e) => vec![common::test_diag(e.msg)],
+        Err(e) => vec![common::test_diag(e.message)],
     }
 }
 
 fn one_outside(src: &str, word: &str, at_src: &str) -> Diag {
     let ds = diags(src);
-    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    let ms: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
     assert_eq!(ds.len(), 1, "expected one diagnostic, got {ms:?}");
     let d = ds.into_iter().next().expect("one diag");
-    assert_eq!(d.msg, format!("`{word}` outside a loop"));
+    assert_eq!(d.message, format!("`{word}` outside a loop"));
     let at = src.find(at_src).expect("offending token") as u32;
     assert_eq!((d.start, d.end), (at, at + at_src.len() as u32), "span");
     d

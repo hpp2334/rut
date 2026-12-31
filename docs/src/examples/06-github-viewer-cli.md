@@ -9,7 +9,7 @@ local package closure, compile it to one guest module + metadata,
 convert to `EngineInput`, boot the wasmtime engine under the default
 provider policy, register the example-local `rgh_host` in-process Rust
 provider by exact package `Spec` hash, launch the brain, ride the
-driving loop to idle, exit with the brain's i32 (`0` ok, `1` runtime
+driving loop to idle, exit with the brain's int32 (`0` ok, `1` runtime
 error, `2` usage). This is the worked example for the `http` package —
 `HttpClient`, builder-style construction, and async-only send with true
 streaming, implemented by its portable WASI 0.3 component (`wasi:http`)
@@ -49,14 +49,14 @@ stdout/stderr and exits with the brain's code.
 ### The brain is async; the host launches and the engine drives
 
 `src/index.rut` — the offer surface is one `boot` function: the host crosses argv
-in as a single `\n`-joined `str` handle (`args.as_str()` borrows the
-receiver-side snapshot; a `[str]` argument would also cross as a
+in as a single `\n`-joined `string` handle (`args.as_str()` borrows the
+receiver-side snapshot; a `[string]` argument would also cross as a
 `RutArrayHandle`, but the example keeps one joined string),
 and `boot` launches the brain with the standard launcher
 ([launched futures](../reference/launched-futures.md)):
 
 ```rut
-offer function boot(args: str) -> nil {
+offer function boot(args: string) -> nil {
     launch_future(rgh_main(args));
 }
 ```
@@ -70,7 +70,7 @@ contract](../reference/embedding.md#the-embedders-driving-contract)).
 `src/main.rs` is:
 
 ```rust
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle, Wait};
 
 let program = world::load_project()?;
 let compiled = rut_driver::Session::builder()
@@ -97,7 +97,7 @@ let mut engine = rut_wasmtime::Engine::builder(input)
     .rust_provider_for(target.package_hash, rgh::provider())
     .limits(limits)
     .build()?;
-if let Err(t) = engine.call_offer::<_, ()>("boot", (RutStrHandle::from(args),)) {
+if let Err(t) = engine.call_offer::<_, ()>("boot", (RutStringHandle::from(args),)) {
     eprintln!("rgh: boot function: {:?} — {}", t.kind, t.message);
     std::process::exit(1);
 }
@@ -132,17 +132,17 @@ headers** — the wire body stays unread
 ([the async model](../core-concepts/async-model.md)):
 
 ```rut
-async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
+async function do_list(client: HttpClient, owner: string, repo: string, rf: string) -> int32 {
     let url = f"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}";
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let why: str = err!.reason;
+        let why: string = err!.reason;
         eprint(f"rgh: network error: {why}");
         return 1;
     }
     let err = map_response(resp!, "no such repo or ref", "data.jsdelivr.com");
     if (err != nil) {
-        let why: str = err!;
+        let why: string = err!;
         eprint(why);
         return 1;
     }
@@ -171,27 +171,27 @@ tail into a fresh download:
 
 ```rut
     let stream = resp.byte_stream();
-    let total: i32 = 0;
+    let total: int32 = 0;
     while (true) {
         let c = await stream.next();
         if (c == nil) {
             // EOF — or a mid-read failure? the sticky error names it
             let rerr = stream.error();
             if (rerr != nil) {
-                let why: str = rerr;
+                let why: string = rerr;
                 eprint(f"rgh: {dest}: {why}");
                 return 1;
             }
             break;
         }
         let chunk: bytes = c;
-        let werr: ?str = append_file(dest, chunk);
+        let werr: ?string = append_file(dest, chunk);
         if (werr != nil) {
-            let why: str = werr;
+            let why: string = werr;
             eprint(f"rgh: {dest}: {why}");
             return 1;
         }
-        total += chunk.len();
+        total += chunk.length();
     }
 ```
 
@@ -211,14 +211,14 @@ response exists:
 
 ```rut
 struct Response {
-    public function status(self) -> i32 { return http_status(self.r); }
+    public function status(self) -> int32 { return http_status(self.r); }
 
-    public function ok(self) -> bool {
+    public function ok(self) -> boolean {
         let s = self.status();
         return s >= 200 && s < 300;
     }
 
-    public function read_error(self) -> ?str { return http_read_err(self.r); }
+    public function read_error(self) -> ?string { return http_read_err(self.r); }
 ```
 
 ### The embedder's provider setup

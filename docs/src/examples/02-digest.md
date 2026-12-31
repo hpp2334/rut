@@ -53,7 +53,7 @@ fuel used: <n> of 50000000
 
 ### The integer surface is enough for real algorithms
 
-`index.rut` runs on hex literals, `u32`/`u64`, the wrapping family,
+`index.rut` runs on hex literals, `uint32`/`uint64`, the wrapping family,
 and signedness-correct shifts. CRC-32 is the compact showcase —
 table-free, bitwise, and exactly the textbook loop. The offer surface is pure
 rut — no host, no manifest — so it runs on its own, here checked
@@ -63,25 +63,25 @@ against the algorithm's canonical test value:
 import { encode_utf8 } from "builtin";
 import { Logger } from "ink";
 
-offer function crc32(data: bytes) -> u32 {
-    let crc: u32 = 0xFFFFFFFFu32;
+offer function crc32(data: bytes) -> uint32 {
+    let crc: uint32 = 0xFFFFFFFFuint32;
     for (let b of data) {
-        crc = crc ^ b as u32;
+        crc = crc ^ b as uint32;
         for (let k = 0; k < 8; k += 1) {
             if ((crc & 1) == 1) {
-                crc = (crc >> 1) ^ 0xEDB88320u32;
+                crc = (crc >> 1) ^ 0xEDB88320uint32;
             } else {
                 crc = crc >> 1;
             }
         }
     }
-    return crc ^ 0xFFFFFFFFu32;
+    return crc ^ 0xFFFFFFFFuint32;
 }
 
 offer function main() {
     let log = Logger::new("crc");
     let vector = encode_utf8("123456789");   // the canonical CRC-32 test vector
-    let v = crc32(vector); let v2 = crc32(vector) == 0xCBF43926u32; log.info(f"crc32(vector) = {v} — check value 0xCBF43926: {v2}");
+    let v = crc32(vector); let v2 = crc32(vector) == 0xCBF43926uint32; log.info(f"crc32(vector) = {v} — check value 0xCBF43926: {v2}");
 }
 ```
 
@@ -90,7 +90,7 @@ crc32(vector) = 3421780262 — check value 0xCBF43926: true
 ```
 
 SHA-512 is the demanding one: its 64-bit rotations need `>>` to be a
-*logical* shift on `u64` and `wrapping_shl` to truncate to the operand
+*logical* shift on `uint64` and `wrapping_shl` to truncate to the operand
 width. The FNV/djb2/sdbm trio, by contrast, deliberately never shifts
 a 64-bit word — `wrapping_mul`, `wrapping_add`, and `^` carry them,
 showing how far the primitive surface alone goes.
@@ -98,7 +98,7 @@ showing how far the primitive surface alone goes.
 ### `bytes` crosses directly; `opaque` appears exactly once
 
 Byte payloads need no wrapper — `bytes` is in the crossing set, so
-`offer function hex_enc(data: bytes) -> str` takes a host byte slice
+`offer function hex_enc(data: bytes) -> string` takes a host byte slice
 head-on ([primitive types](../reference/primitive-types.md)). The one
 erasure in the file is the JSON tree's child slots: enums carry no data,
 so the tree is a tagged union by hand, and this example **chooses** to
@@ -113,10 +113,10 @@ enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
 struct Json {
     tag:  JTag;
-    num: str;          // verbatim lexeme — exact round-trips, no
-    str: str;          // float formatting anywhere in this file
+    num: string;          // verbatim lexeme — exact round-trips, no
+    string: string;          // float formatting anywhere in this file
     arr:  [opaque];
-    keys: [str];
+    keys: [string];
     vals: [opaque];
 }
 ```
@@ -143,10 +143,10 @@ enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
 struct Json {
     tag: JTag;
-    num: str;
-    str: str;
+    num: string;
+    string: string;
     arr: [opaque];
-    keys: [str];
+    keys: [string];
     vals: [opaque];
 
     public function encode(self, w: JsonWriter) -> nil {
@@ -155,10 +155,10 @@ struct Json {
             JTag::False -> { w.boolean(false); },
             JTag::True -> { w.boolean(true); },
             JTag::Num -> { w.number(self.num); },
-            JTag::Str -> { w.string(self.str); },
+            JTag::Str -> { w.string(self.string); },
             JTag::Arr -> {
                 w.begin_array();
-                for (let i = 0; i < self.arr.len(); i += 1) {
+                for (let i = 0; i < self.arr.length(); i += 1) {
                     let ae: Json = opaque::downcast::<Json>(self.arr[i])!;
                     ae.encode(w);
                 }
@@ -166,7 +166,7 @@ struct Json {
             },
             JTag::Obj -> {
                 w.begin_object();
-                for (let i = 0; i < self.keys.len(); i += 1) {
+                for (let i = 0; i < self.keys.length(); i += 1) {
                     w.key(self.keys[i]);
                     let ve: Json = opaque::downcast::<Json>(self.vals[i])!;
                     ve.encode(w);
@@ -183,7 +183,7 @@ offer function main() {
     let doc = Json {
         tag: JTag::Num,
         num: "-3e2",
-        str: "",
+        string: "",
         arr: [],
         keys: [],
         vals: [],
@@ -239,7 +239,7 @@ carries no provider artifacts because it has no host rows.
 
 ## Takeaways
 
-- The integer surface (hex literals, `u32`/`u64`, wrapping ops,
+- The integer surface (hex literals, `uint32`/`uint64`, wrapping ops,
   logical shifts) is enough for MD5-through-SHA-512 — verified, not
   asserted, against independent Rust.
 - `bytes` crosses the boundary directly; `opaque` is this example's

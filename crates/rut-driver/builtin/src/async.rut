@@ -24,7 +24,7 @@ export struct LaunchedFutureHandle<T> {
     // checkpoint (its locals release in reverse declaration order), a
     // running one dies at its next park. `false` when the future already
     // settled — a repeat abort is stable (and harmless).
-    public function abort(self) -> bool {
+    public function abort(self) -> boolean {
         let f = self.f;
         if (f == nil) {
             return false;
@@ -42,7 +42,7 @@ export function launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T> {
 
 // The one in-tree pender: a Future<nil> that parks its awaiter until `ms`
 // elapses on the VM's clock. `sleep(0)` is `sleep(1)` — a real yield.
-export function sleep(ms: u32) -> Future<nil> {
+export function sleep(ms: uint32) -> Future<nil> {
     return launcher::sleep(ms);
 }
 
@@ -56,8 +56,8 @@ export struct Either2<A, B> {
 
     public function a(v: A) -> Self { return Either2 { left: v, right: nil }; }
     public function b(v: B) -> Self { return Either2 { left: nil, right: v }; }
-    public function is_a(self) -> bool { return self.left != nil; }
-    public function is_b(self) -> bool { return self.right != nil; }
+    public function is_a(self) -> boolean { return self.left != nil; }
+    public function is_b(self) -> boolean { return self.right != nil; }
     public function a_value(self) -> A { return self.left!; }
     public function b_value(self) -> B { return self.right!; }
 }
@@ -77,10 +77,10 @@ export function select2<T, U>(a: Future<T>, b: Future<U>) -> Future<Either2<T, U
 
 // First-ready over a cohort: the answer is `(i, v)` — the winner's index
 // and value. Homogeneous: every element answers the same `T`.
-export function select_all<T>(futs: [Future<T>]) -> Future<(u32, T)> {
+export function select_all<T>(futs: [Future<T>]) -> Future<(uint32, T)> {
     return async {
         let i = await launcher::race_all(futs);
-        return (i, await futs[i as i32]);
+        return (i, await futs[i as int32]);
     };
 }
 
@@ -93,7 +93,7 @@ export struct Completer<T> {
 
     // Settle the future with its answer and wake its waiter. `false` when
     // the future already settled — resolved or cancelled. ONE resolve.
-    public function resolve(self, v: T) -> bool {
+    public function resolve(self, v: T) -> boolean {
         let f = self.f;
         if (f == nil) {
             return false;

@@ -17,14 +17,14 @@ implementations, no fields:
 
 ```rut
 export interface Shape {
-    function area(self) -> f64;
-    function name(self) -> str;
+    function area(self) -> float64;
+    function name(self) -> string;
 }
 ```
 
 Methods spell their receiver `self` explicitly, like every rut method.
 Anything that looks like a property is a method: declare `function
-count(self) -> i32;`, not a field. `Self` and generics are legal in
+count(self) -> int32;`, not a field. `Self` and generics are legal in
 signatures; interface members carry no dial — no `public`, no `export` — they are as visible as
 the interface — and the interface itself takes no bounds and embeds
 nothing: a flat member set, compose by declaring the members.
@@ -39,14 +39,14 @@ the whole contract once, where the type is declared:
 import { Logger } from "ink";
 
 export interface Shape {
-    function area(self) -> f64;
-    function name(self) -> str;
+    function area(self) -> float64;
+    function name(self) -> string;
 }
 
-struct Circle implement Shape { r: f64; 
+struct Circle implement Shape { r: float64;
 
-    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    public function name(self) -> str { return "circle"; }
+    public function area(self) -> float64 { return 3.14159 * self.r * self.r; }
+    public function name(self) -> string { return "circle"; }
 }
 
 
@@ -76,7 +76,7 @@ Rules worth knowing:
   package-local (`public(pkg)`) member set backs a conformance
   that lives inside its own package.
 - **Members live in the type's own body**, where the type is declared.
-  `public function area(self) -> f64 { .. }` inside `struct Circle { .. }` is
+  `public function area(self) -> float64 { .. }` inside `struct Circle { .. }` is
   where the members come from; the clause is not a second member home.
 - **Only the type's own members count.** A used package's type
   implements through the members its own module spells; you cannot add
@@ -98,10 +98,10 @@ body method its `T`; `requires` bounds ride the head too.
 import { Logger } from "ink";
 
 struct Circle {
-    r: f64;
+    r: float64;
 
 
-    public function new(r: f64) -> Self {
+    public function new(r: float64) -> Self {
         return Self { r: r };
     }
 }
@@ -133,24 +133,24 @@ the function once, call it with each concrete type:
 import { Logger } from "ink";
 
 export interface Shape {
-    function area(self) -> f64;
-    function name(self) -> str;
+    function area(self) -> float64;
+    function name(self) -> string;
 }
 
-struct Circle implement Shape { r: f64; 
+struct Circle implement Shape { r: float64;
 
-    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    public function name(self) -> str { return "circle"; }
+    public function area(self) -> float64 { return 3.14159 * self.r * self.r; }
+    public function name(self) -> string { return "circle"; }
 }
-struct Square implement Shape { side: f64; 
+struct Square implement Shape { side: float64;
 
-    public function area(self) -> f64 { return self.side * self.side; }
-    public function name(self) -> str { return "square"; }
+    public function area(self) -> float64 { return self.side * self.side; }
+    public function name(self) -> string { return "square"; }
 }
 
 
 
-function describe(s: Shape) -> str {
+function describe(s: Shape) -> string {
     let v = s.name(); let v2 = s.area(); return f"{v}={v2}";
 }
 
@@ -173,10 +173,10 @@ fix the declaration:
 
 ```rut
 export interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
-struct Point { x: i32; y: i32; }
+struct Point { x: int32; y: int32; }
 
 function admit(p: Shape) -> nil { }
 function call_it() { admit(Point { x: 1, y: 2 }); }
@@ -193,12 +193,12 @@ whether the declaration names the interface:
 import { Logger } from "ink";
 
 export interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
-struct Square implement Shape { side: f64; 
+struct Square implement Shape { side: float64;
 
-    public function area(self) -> f64 { return self.side * self.side; }
+    public function area(self) -> float64 { return self.side * self.side; }
 }
 
 
@@ -222,16 +222,16 @@ compiler picks, and mis-guessing costs one hop, never wrong behavior:
 import { Logger } from "ink";
 
 export interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
-struct Circle implement Shape { r: f64; 
+struct Circle implement Shape { r: float64;
 
-    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
+    public function area(self) -> float64 { return 3.14159 * self.r * self.r; }
 }
-struct Square implement Shape { side: f64; 
+struct Square implement Shape { side: float64;
 
-    public function area(self) -> f64 { return self.side * self.side; }
+    public function area(self) -> float64 { return self.side * self.side; }
 }
 
 
@@ -241,11 +241,11 @@ offer function main() {
     let shapes: [Shape] = [];   // each push reads the declaration
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
-    let total: f64 = 0.0;
+    let total: float64 = 0.0;
     for (let s of shapes) {
         total += s.area();       // dispatches per element
     }
-    let v = shapes.len(); log.info(f"total={total} n={v}");
+    let v = shapes.length(); log.info(f"total={total} n={v}");
 }
 ```
 
@@ -265,18 +265,18 @@ constructor method:
 import { Logger } from "ink";
 
 export interface Show {
-    function show(self) -> str;
+    function show(self) -> string;
 }
 
 struct NumI64 implement Show {
-    inner: i64;
+    inner: int64;
 
-    public function new(v: i64) -> Self { return Self { inner: v }; }
-    public function show(self) -> str { return str(self.inner); }
+    public function new(v: int64) -> Self { return Self { inner: v }; }
+    public function show(self) -> string { return string(self.inner); }
 }
 
 
-function print_it(x: Show) -> str { return x.show(); }
+function print_it(x: Show) -> string { return x.show(); }
 
 offer function main() {
     let log = Logger::new("interfaces");
@@ -328,7 +328,7 @@ makes interface use legal inside the body: `let w: Labeled = x;`.
 
 ## Driving your type's iteration
 
-`for..of` takes a sequence only (`[T]`, `map`, `str`, `bytes`); your
+`for..of` takes a sequence only (`[T]`, `map`, `string`, `bytes`); your
 type drives its own walk by exposing a member that takes an `emit`
 closure — `emit` returning `false` stops, and the element type is the
 `emit` parameter's own:
@@ -336,9 +336,9 @@ closure — `emit` returning `false` stops, and the element type is the
 ```rut
 import { Logger } from "ink";
 
-struct CountUp { n: i32; 
+struct CountUp { n: int32;
 
-    public function iterate(self, emit: function(i32) -> bool) {
+    public function iterate(self, emit: function(int32) -> boolean) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }   // false = stop
         }
@@ -349,12 +349,12 @@ struct CountUp { n: i32;
 offer function main() {
     let log = Logger::new("iter");
     let ups = CountUp { n: 4 };
-    let got: [i32] = [];   // shared: survives the closure's captures
-    ups.iterate(function(v: i32) -> bool {
+    let got: [int32] = [];   // shared: survives the closure's captures
+    ups.iterate(function(v: int32) -> boolean {
         got.push(v);
         return true;
     });
-    let v2 = got.len(); let v3 = got[0]; let v4 = got[got.len()-1]; log.info(f"n={v2} first={v3} last={v4}");
+    let v2 = got.length(); let v3 = got[0]; let v4 = got[got.length()-1]; log.info(f"n={v2} first={v3} last={v4}");
 }
 ```
 
@@ -373,7 +373,7 @@ The `flow` package's `Flow<E>` packages exactly this shape with the adapters
 chained on — `pipe.filter(..).for_each(..)`, `pipe.fold(0, ..)` (see
 [the packages tour](packages.md)).
 
-The built-in sequences (`[T]`, `map`, `str`, `bytes`) iterate without
+The built-in sequences (`[T]`, `map`, `string`, `bytes`) iterate without
 any of this — their loops are fused, never a per-element call.
 
 ## Put it together
@@ -382,24 +382,24 @@ any of this — their loops are fused, never a per-element call.
 import { Logger } from "ink";
 
 export interface Shape {
-    function area(self) -> f64;
-    function name(self) -> str;
+    function area(self) -> float64;
+    function name(self) -> string;
 }
 
-struct Circle implement Shape { r: f64; 
+struct Circle implement Shape { r: float64;
 
-    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    public function name(self) -> str { return "circle"; }
+    public function area(self) -> float64 { return 3.14159 * self.r * self.r; }
+    public function name(self) -> string { return "circle"; }
 }
-struct Square implement Shape { side: f64; 
+struct Square implement Shape { side: float64;
 
-    public function area(self) -> f64 { return self.side * self.side; }
-    public function name(self) -> str { return "square"; }
+    public function area(self) -> float64 { return self.side * self.side; }
+    public function name(self) -> string { return "square"; }
 }
 
 
 
-function describe(s: Shape) -> str {
+function describe(s: Shape) -> string {
     let v = s.name(); let v2 = s.area(); return f"{v}={v2}";
 }
 
@@ -414,11 +414,11 @@ offer function main() {
     let shapes: [Shape] = [];   // heterogeneous storage
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
-    let total: f64 = 0.0;
+    let total: float64 = 0.0;
     for (let s of shapes) {
         total += s.area();                     // itable per element
     }
-    let v3 = shapes.len(); log.info(f"total={total} n={v3}");
+    let v3 = shapes.length(); log.info(f"total={total} n={v3}");
 }
 ```
 

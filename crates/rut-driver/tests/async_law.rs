@@ -99,7 +99,7 @@ async function report(log: opaque) -> nil {
     }
     src.push_str("    await sleep(5);\n    let sum = 0;\n");
     for i in 0..n {
-        src.push_str(&format!("    sum += a{i}.len();\n"));
+        src.push_str(&format!("    sum += a{i}.length();\n"));
     }
     src.push_str(
         "    logger_log(log, 2, f\"sum={sum}\");\n}\n\n\
@@ -124,7 +124,7 @@ fn many_dead_pre_await_temporaries_are_not_promoted_or_leaked() {
         r#"import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
 
-function size(s: str) -> i32 { return s.len(); }
+function size(s: string) -> int32 { return s.length(); }
 
 async function job(log: opaque) -> nil {
     let acc = 0;
@@ -175,9 +175,9 @@ fn parent_abort_cancels_retained_child_and_observers_see_cancelled() {
 import { Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-struct Slot { public f: ?Future<i32>; }
+struct Slot { public f: ?Future<int32>; }
 
-async function child(log: opaque) -> i32 {
+async function child(log: opaque) -> int32 {
     logger_log(log, 2, "child:start");
     await sleep(60);
     logger_log(log, 2, "child:end");
@@ -192,7 +192,7 @@ async function parent(log: opaque, seen: Slot) -> nil {
     logger_log(log, 2, f"parent:got {v}");
 }
 
-async function joiner(log: opaque, f: Future<i32>, tag: str) -> nil {
+async function joiner(log: opaque, f: Future<int32>, tag: string) -> nil {
     logger_log(log, 2, f"joiner:wait:{tag}");
     let v = await f;
     logger_log(log, 2, f"joiner:got:{tag}:{v}");
@@ -200,13 +200,13 @@ async function joiner(log: opaque, f: Future<i32>, tag: str) -> nil {
 
 async function killer(log: opaque, h: LaunchedFutureHandle<nil>, seen: Slot) -> nil {
     await sleep(2);
-    let pre: Future<i32> = seen.f!;
+    let pre: Future<int32> = seen.f!;
     launch_future(joiner(log, pre, "pre"));
     await sleep(8);
     let ok = h.abort();
     if (ok) { logger_log(log, 2, "aborted"); }
     await sleep(5);
-    let post: Future<i32> = seen.f!;
+    let post: Future<int32> = seen.f!;
     launch_future(joiner(log, post, "post"));
     await sleep(5);
     logger_log(log, 2, "killer:done");
@@ -240,13 +240,13 @@ fn externally_minted_completer_survives_awaiter_abort() {
 import { Future, launch_future, sleep, completer, Completer, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function awaiter(log: opaque, f: Future<i32>) -> nil {
+async function awaiter(log: opaque, f: Future<int32>) -> nil {
     logger_log(log, 2, "awaiter:wait");
     let v = await f;
     logger_log(log, 2, f"awaiter:got {v}");
 }
 
-async function killer(log: opaque, h: LaunchedFutureHandle<nil>, done: Completer<i32>) -> nil {
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>, done: Completer<int32>) -> nil {
     await sleep(10);
     let ok = h.abort();
     if (ok) { logger_log(log, 2, "aborted"); }
@@ -257,7 +257,7 @@ async function killer(log: opaque, h: LaunchedFutureHandle<nil>, done: Completer
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer::<i32>();
+    let (f, done) = completer::<int32>();
     let h = launch_future(awaiter(log, f));
     launch_future(killer(log, h, done));
 }
@@ -282,7 +282,7 @@ fn child_handed_to_launch_future_survives_parent_abort() {
 import { Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function child(log: opaque) -> str {
+async function child(log: opaque) -> string {
     logger_log(log, 2, "child:start");
     await sleep(40);
     logger_log(log, 2, "child:end");
@@ -290,7 +290,7 @@ async function child(log: opaque) -> str {
 }
 
 async function parent(log: opaque) -> nil {
-    let f: Future<str> = child(log);
+    let f: Future<string> = child(log);
     let _h = launch_future(f);
     logger_log(log, 2, "parent:join");
     let v = await f;
@@ -325,10 +325,10 @@ fn completer_minted_inside_parent_is_cancelled_with_parent() {
 import { launch_future, sleep, completer, Completer, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-struct CBox { public done: ?Completer<str>; }
+struct CBox { public done: ?Completer<string>; }
 
 async function parent(log: opaque, box: CBox) -> nil {
-    let (f, done) = completer::<str>();
+    let (f, done) = completer::<string>();
     box.done = done;
     logger_log(log, 2, "parent:minted");
     let v = await f;
@@ -340,7 +340,7 @@ async function killer(log: opaque, h: LaunchedFutureHandle<nil>, box: CBox) -> n
     let ok = h.abort();
     if (ok) { logger_log(log, 2, "aborted"); }
     await sleep(5);
-    let done: Completer<str> = box.done!;
+    let done: Completer<string> = box.done!;
     let r = done.resolve("late");
     logger_log(log, 2, f"resolve={r}");
 }
@@ -372,12 +372,12 @@ fn completer_answer_lifetime_survives_producer_drop_and_stays_clean() {
 import { Future, launch_future, sleep, completer, Completer } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function consumer(log: opaque, f: Future<str>, tag: str) -> nil {
+async function consumer(log: opaque, f: Future<string>, tag: string) -> nil {
     let v = await f;
-    let v2 = v.len(); logger_log(log, 2, f"{tag}:got={v} len={v2}");
+    let v2 = v.length(); logger_log(log, 2, f"{tag}:got={v} len={v2}");
 }
 
-async function producer_heap(log: opaque, done: Completer<str>, tag: str) -> nil {
+async function producer_heap(log: opaque, done: Completer<string>, tag: string) -> nil {
     await sleep(3);
     let s = f"heap:{tag}";
     let r1 = done.resolve(s);
@@ -385,14 +385,14 @@ async function producer_heap(log: opaque, done: Completer<str>, tag: str) -> nil
     logger_log(log, 2, f"heap:resolve={r1},{r2}");
 }
 
-async function producer_direct(log: opaque, done: Completer<str>, n: i32) -> nil {
+async function producer_direct(log: opaque, done: Completer<string>, n: int32) -> nil {
     await sleep(4);
     let r1 = done.resolve(f"direct:{n}");
     let r2 = done.resolve("corrupt");
     logger_log(log, 2, f"direct:resolve={r1},{r2}");
 }
 
-async function producer_static(log: opaque, done: Completer<str>) -> nil {
+async function producer_static(log: opaque, done: Completer<string>) -> nil {
     await sleep(5);
     let r1 = done.resolve("static:lit");
     let r2 = done.resolve("corrupt");
@@ -401,13 +401,13 @@ async function producer_static(log: opaque, done: Completer<str>) -> nil {
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (fh, dh) = completer::<str>();
+    let (fh, dh) = completer::<string>();
     launch_future(consumer(log, fh, "heap"));
     launch_future(producer_heap(log, dh, "d1"));
-    let (fd, dd) = completer::<str>();
+    let (fd, dd) = completer::<string>();
     launch_future(consumer(log, fd, "direct"));
     launch_future(producer_direct(log, dd, 42));
-    let (fs, ds) = completer::<str>();
+    let (fs, ds) = completer::<string>();
     launch_future(consumer(log, fs, "static"));
     launch_future(producer_static(log, ds));
 }
@@ -539,7 +539,7 @@ fn inline_cold_child_runs_before_an_unrelated_launched_sibling() {
 import { launch_future } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function child(log: opaque) -> str {
+async function child(log: opaque) -> string {
     logger_log(log, 2, "inline child ran");
     return "ok";
 }
@@ -590,11 +590,14 @@ offer function main() -> nil { let _ = sleep(-5); }
     assert_eq!(diags.len(), 1, "one compile diagnostic: {diags:?}");
     let d = &diags[0];
     assert!(
-        d.msg.contains("does not fit `u32`"),
+        d.message.contains("does not fit `uint32`"),
         "the sign-range diagnostic: {}",
-        d.msg
+        d.message
     );
-    assert!(!d.msg.contains("Overflow"), "never a runtime Overflow trap");
+    assert!(
+        !d.message.contains("Overflow"),
+        "never a runtime Overflow trap"
+    );
     assert!(!d.file.is_empty(), "the diagnostic names its file: {d:?}");
     assert!(
         d.end > d.start,

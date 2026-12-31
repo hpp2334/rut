@@ -62,7 +62,7 @@ fn a_stale_decl_root_is_an_undeclared_file_the_pack_names() {
             ("rut.jsonc", r#"{"name": "s"}"#),
             (
                 "src/index.rut",
-                "export function f() -> i64 { return 1; }\n",
+                "export function f() -> int64 { return 1; }\n",
             ),
             ("src/x.d.rut", "export host function g();\n"),
         ],

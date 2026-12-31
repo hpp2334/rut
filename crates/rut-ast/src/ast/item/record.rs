@@ -305,7 +305,7 @@ slot_alloc!(InterfaceNode, ItemRef::Interface);
 slot_alloc!(PrimitiveNode, ItemRef::Primitive);
 
 /// `intrinsic primitive <boot> { .. }` — a boot primitive's surface
-/// statement (`str`/`bytes`/`opaque`): NOT a struct. Ambient by kind:
+/// statement (`string`/`bytes`/`opaque`): NOT a struct. Ambient by kind:
 /// the grammar takes no visibility and no modifiers; `intrinsic` is the
 /// one linkage spelling.
 #[derive(Clone, Debug)]

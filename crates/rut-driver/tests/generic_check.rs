@@ -17,7 +17,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -50,7 +50,7 @@ fn a_body_the_old_lane_could_not_emit_is_not_refused() {
          \x20   v: ?T;\n\
          \x20   public function unwrap(self) -> T { return self.v!; }\n\
          }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -71,11 +71,11 @@ fn a_placeholder_kind_verdict_defers_to_the_instantiating_compile() {
     // that cannot perform the operation still diagnoses it
     let ok = compile(
         "export function addg<A>(a: A, b: A) -> A { return a + b; }\n\
-         export function castg<A>(a: A) -> u64 { return a as u64; }\n\
-         offer function main() -> i32 {\n\
-         \x20   let x = addg::<i64>(2, 3);\n\
-         \x20   let y = castg::<i64>(5);\n\
-         \x20   if (x == 5 && y == 5u64) { return 0; }\n\
+         export function castg<A>(a: A) -> uint64 { return a as uint64; }\n\
+         offer function main() -> int32 {\n\
+         \x20   let x = addg::<int64>(2, 3);\n\
+         \x20   let y = castg::<int64>(5);\n\
+         \x20   if (x == 5 && y == 5uint64) { return 0; }\n\
          \x20   return 1;\n\
          }\n",
     );
@@ -85,16 +85,16 @@ fn a_placeholder_kind_verdict_defers_to_the_instantiating_compile() {
         ok.diags
     );
     let bad = compile(
-        "export function castg<A>(a: A) -> u64 { return a as u64; }\n\
-         offer function main() -> i32 {\n\
-         \x20   let y = castg::<str>(\"nope\");\n\
+        "export function castg<A>(a: A) -> uint64 { return a as uint64; }\n\
+         offer function main() -> int32 {\n\
+         \x20   let y = castg::<string>(\"nope\");\n\
          \x20   return 0;\n\
          }\n",
     );
     assert!(
-        bad.diags
-            .iter()
-            .any(|d| d.msg.contains("`as` converts between numeric primitives")),
+        bad.diags.iter().any(|d| d
+            .message
+            .contains("`as` converts between numeric primitives")),
         "the concrete instantiation still diagnoses the cast: {:?}",
         bad.diags
     );
@@ -114,7 +114,7 @@ fn a_well_typed_exported_generic_uncalled_compiles_clean() {
          \x20   public function snd(self) -> B { return self.b; }\n\
          }\n\
          export function first_of<A, B>(p: Pair<A, B>) -> A { return p.fst(); }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -133,19 +133,19 @@ fn a_private_generic_called_from_an_exported_generic_is_checked() {
     // generic calling a private generic helper must reach the helper's
     // body and report its error.
     let out = compile(
-        "struct Wob { public x: i64; }\n\
+        "struct Wob { public x: int64; }\n\
          function helper<T>(t: T) -> T {\n\
          \x20   let wob = Wob { x: 1 };\n\
          \x20   wob.add2(2);\n\
          \x20   return t;\n\
          }\n\
          export function outer<T>(t: T) -> T { return helper::<T>(t); }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
-        out.diags.iter().any(|d| d.msg.contains("add2")),
+        out.diags.iter().any(|d| d.message.contains("add2")),
         "the helper's body is drained and checked: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 }
 
@@ -155,23 +155,23 @@ fn a_type_member_call_from_an_exported_generic_is_checked() {
     // still reaches the typecheck-only queue, so the method body is
     // drained and its error is reported.
     let out = compile(
-        "struct Wob { public x: i64; }\n\
+        "struct Wob { public x: int64; }\n\
          struct Box<T> {\n\
          \x20   public v: T;\n\
-         \x20   function bad(self) -> i64 {\n\
+         \x20   function bad(self) -> int64 {\n\
          \x20       let w = Wob { x: 1 };\n\
          \x20       w.add2(2);\n\
          \x20       return 1;\n\
          \x20   }\n\
          }\n\
-         export function outer<T>(b: Box<T>) -> i64 {\n\
+         export function outer<T>(b: Box<T>) -> int64 {\n\
          \x20   return Box::<T>::bad(b);\n\
          }\n\
-         offer function main() -> i32 { return 0; }\n",
+         offer function main() -> int32 { return 0; }\n",
     );
     assert!(
-        out.diags.iter().any(|d| d.msg.contains("add2")),
+        out.diags.iter().any(|d| d.message.contains("add2")),
         "the projected generic method's body is drained and checked: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 }

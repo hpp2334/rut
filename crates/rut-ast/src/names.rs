@@ -393,7 +393,7 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>, dept
             }
         }
         ExprRef::Cast(h) => ty_names(ast, h.get(ast).ty, out, depth + 1),
-        // the type operand's own names (`__builtin_typeof map<str, i32>`
+        // the type operand's own names (`__builtin_typeof map<string, int32>`
         // spells none, `__builtin_typeof Vec<T>` spells T)
         ExprRef::Typeid(h) => ty_names(ast, h.get(ast).ty, out, depth + 1),
         // the receiver spellings and the literals carry no name slots

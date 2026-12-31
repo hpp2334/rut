@@ -23,7 +23,7 @@ fn emitted_module(src: &str, what: &str) -> Vec<u8> {
     assert!(
         out.diags().is_empty(),
         "{what} diagnostics: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out.emit_wasm()
         .unwrap_or_else(|e| panic!("{what} emits: {e}"))
@@ -42,7 +42,7 @@ fn emitted_module_with_builtin(builtin_src: &str, app_src: &str, what: &str) -> 
     assert!(
         out.diags().is_empty(),
         "{what} diagnostics: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out.emit_wasm()
         .unwrap_or_else(|e| panic!("{what} emits: {e}"))
@@ -298,7 +298,7 @@ fn assert_pure_runtime_call(body: &BodyCalls, names: &[String], wanted: &str) ->
 /// statement: two statements and one expression per iteration, no fallible
 /// operation of any kind.
 fn pure_source(pairs: usize) -> String {
-    let mut src = String::from("function pure() -> i32 {\n");
+    let mut src = String::from("function pure() -> int32 {\n");
     for i in 0..pairs {
         src.push_str(&format!("    let v{i} = {i};\n"));
         src.push_str(&format!("    v{i};\n"));
@@ -309,7 +309,7 @@ fn pure_source(pairs: usize) -> String {
 
 #[test]
 fn pure_statements_emit_no_per_statement_guards_and_grow_linearly() {
-    let minimal = emitted_module("function pure() -> i32 { return 0; }\n", "minimal");
+    let minimal = emitted_module("function pure() -> int32 { return 0; }\n", "minimal");
     let hundred = emitted_module(&pure_source(100), "100 pure pairs");
     let two_hundred = emitted_module(&pure_source(200), "200 pure pairs");
 
@@ -352,8 +352,8 @@ fn pure_statements_emit_no_per_statement_guards_and_grow_linearly() {
 
 #[test]
 fn pure_field_read_write_and_capture_reads_emit_no_guard_or_fault_branch() {
-    let read_src = "struct Point { public x: i32; }\n\
-function read_field(p: Point) -> i32 {\n\
+    let read_src = "struct Point { public x: int32; }\n\
+function read_field(p: Point) -> int32 {\n\
     return p.x;\n\
 }\n";
     let module = emitted_module(read_src, "field read");
@@ -378,8 +378,8 @@ function read_field(p: Point) -> i32 {\n\
         "the field-read selector stays distinct from the field-write fixture"
     );
 
-    let write_src = "struct Point { public x: i32; }\n\
-function write_field(p: Point, v: i32) -> i32 {\n\
+    let write_src = "struct Point { public x: int32; }\n\
+function write_field(p: Point, v: int32) -> int32 {\n\
     p.x = v;\n\
     return p.x;\n\
 }\n";
@@ -400,9 +400,9 @@ function write_field(p: Point, v: i32) -> i32 {\n\
         "pure field write must have no fault branch"
     );
 
-    let capture_src = "function capture_reader() -> str {\n\
+    let capture_src = "function capture_reader() -> string {\n\
     let x = \"captured\";\n\
-    let f = function() -> str { return x; };\n\
+    let f = function() -> string { return x; };\n\
     return f();\n\
 }\n";
     let module = emitted_module(capture_src, "captured local read");
@@ -426,17 +426,17 @@ function write_field(p: Point, v: i32) -> i32 {\n\
 #[test]
 fn pure_lengths_and_enum_member_emit_no_guard_or_fault_branch() {
     let src = "enum Color { Red, Blue }\n\
-function pure_lens(s: str, a: [i32], m: map<i32, i32>) -> i32 {\n\
-    let n = s.len();\n\
-    a.len();\n\
-    m.len();\n\
+function pure_lens(s: string, a: [int32], m: map<int32, int32>) -> int32 {\n\
+    let n = s.length();\n\
+    a.length();\n\
+    m.length();\n\
     return n;\n\
 }\n\
-function pure_str_iter(s: str) -> i32 {\n\
+function pure_str_iter(s: string) -> int32 {\n\
     for (const ch of s) { return 1; }\n\
     return 0;\n\
 }\n\
-function pick(c: Color) -> i32 {\n\
+function pick(c: Color) -> int32 {\n\
     return when (c) {\n\
         Color::Red -> 1,\n\
         Color::Blue -> 2,\n\
@@ -452,17 +452,17 @@ function pick(c: Color) -> i32 {\n\
     assert_pure_runtime_call(lens, &names, "rut_runtime_value_map_len");
     assert_eq!(
         lens.site_sets, 1,
-        "pure str/array/map len must have only the entry fuel-tick guard"
+        "pure string/array/map length must have only the entry fuel-tick guard"
     );
     assert_eq!(
         lens.fault_pending, 0,
-        "pure str/array/map len must have no fault branch"
+        "pure string/array/map length must have no fault branch"
     );
 
     let str_iter = bodies
         .iter()
         .find(|b| b.calls(&names).contains(&"rut_runtime_value_str_len"))
-        .expect("str for-of body");
+        .expect("string for-of body");
     assert_pure_runtime_call(str_iter, &names, "rut_runtime_value_str_len");
 
     let pick = bodies
@@ -488,32 +488,32 @@ fn pure_weak_stacktrace_and_reflect_exports_emit_no_guard_or_fault_branch() {
 }\n\
 export intrinsic struct StackTrace {\n\
     public function capture() -> StackTrace;\n\
-    public function len(self) -> i32;\n\
+    public function length(self) -> int32;\n\
 }\n\
-intrinsic function reflect_value_ty(v: opaque) -> u32;\n\
-export function pure_value_ty(v: opaque) -> u32 { return reflect_value_ty(v); }\n\
-intrinsic function reflect_value_kind(v: opaque) -> i32;\n\
-export function pure_value_kind(v: opaque) -> i32 { return reflect_value_kind(v); }\n\
-intrinsic function reflect_value_is_nil(v: opaque) -> bool;\n\
-export function pure_value_is_nil(v: opaque) -> bool { return reflect_value_is_nil(v); }\n\
-intrinsic function reflect_value_set_field(v: opaque, i: i32, x: opaque) -> bool;\n\
-export function pure_value_set_field(v: opaque, i: i32, x: opaque) -> bool { return reflect_value_set_field(v, i, x); }\n\
-intrinsic function reflect_type_kind(t: u32) -> i32;\n\
-export function pure_type_kind(t: u32) -> i32 { return reflect_type_kind(t); }\n\
-intrinsic function reflect_type_field_count(t: u32) -> i32;\n\
-export function pure_type_field_count(t: u32) -> i32 { return reflect_type_field_count(t); }\n\
-intrinsic function reflect_type_field_visible(t: u32, i: i32) -> bool;\n\
-export function pure_type_field_visible(t: u32, i: i32) -> bool { return reflect_type_field_visible(t, i); }\n\
-intrinsic function reflect_type_member_count(t: u32) -> i32;\n\
-export function pure_type_member_count(t: u32) -> i32 { return reflect_type_member_count(t); }\n";
+intrinsic function reflect_value_type(v: opaque) -> uint32;\n\
+export function pure_value_ty(v: opaque) -> uint32 { return reflect_value_type(v); }\n\
+intrinsic function reflect_value_kind(v: opaque) -> int32;\n\
+export function pure_value_kind(v: opaque) -> int32 { return reflect_value_kind(v); }\n\
+intrinsic function reflect_value_is_nil(v: opaque) -> boolean;\n\
+export function pure_value_is_nil(v: opaque) -> boolean { return reflect_value_is_nil(v); }\n\
+intrinsic function reflect_value_set_field(v: opaque, i: int32, x: opaque) -> boolean;\n\
+export function pure_value_set_field(v: opaque, i: int32, x: opaque) -> boolean { return reflect_value_set_field(v, i, x); }\n\
+intrinsic function reflect_type_kind(t: uint32) -> int32;\n\
+export function pure_type_kind(t: uint32) -> int32 { return reflect_type_kind(t); }\n\
+intrinsic function reflect_type_field_count(t: uint32) -> int32;\n\
+export function pure_type_field_count(t: uint32) -> int32 { return reflect_type_field_count(t); }\n\
+intrinsic function reflect_type_field_visible(t: uint32, i: int32) -> boolean;\n\
+export function pure_type_field_visible(t: uint32, i: int32) -> boolean { return reflect_type_field_visible(t, i); }\n\
+intrinsic function reflect_type_member_count(t: uint32) -> int32;\n\
+export function pure_type_member_count(t: uint32) -> int32 { return reflect_type_member_count(t); }\n";
     let app_src = "import { Weak, StackTrace, pure_value_ty, pure_value_kind, pure_value_is_nil, pure_value_set_field, pure_type_kind, pure_type_field_count, pure_type_field_visible, pure_type_member_count } from \"builtin\";\n\
-function upgrade_only(w: Weak<str>) -> ?str {\n\
+function upgrade_only(w: Weak<string>) -> ?string {\n\
     return w.upgrade();\n\
 }\n\
-function trace_len_only(t: StackTrace) -> i32 {\n\
-    return t.len();\n\
+function trace_len_only(t: StackTrace) -> int32 {\n\
+    return t.length();\n\
 }\n\
-function pure_reflect(v: opaque, t: u32) -> i32 {\n\
+function pure_reflect(v: opaque, t: uint32) -> int32 {\n\
     pure_value_ty(v);\n\
     pure_value_kind(v);\n\
     pure_value_is_nil(v);\n\
@@ -539,9 +539,9 @@ function pure_reflect(v: opaque, t: u32) -> i32 {\n\
 
     let trace_len = bodies
         .iter()
-        .find(|b| b.calls(&names).contains(&"rut_runtime_stack_trace_len"))
-        .expect("stack trace len body");
-    assert_pure_runtime_call(trace_len, &names, "rut_runtime_stack_trace_len");
+        .find(|b| b.calls(&names).contains(&"rut_runtime_stack_trace_length"))
+        .expect("stack trace length body");
+    assert_pure_runtime_call(trace_len, &names, "rut_runtime_stack_trace_length");
     assert_eq!(
         trace_len.site_sets, 1,
         "pure stack_trace_len must have only the entry fuel-tick guard"
@@ -552,7 +552,7 @@ function pure_reflect(v: opaque, t: u32) -> i32 {\n\
     );
 
     for pure in [
-        "rut_runtime_reflect_value_ty",
+        "rut_runtime_reflect_value_type",
         "rut_runtime_reflect_value_kind",
         "rut_runtime_reflect_value_is_nil",
         "rut_runtime_reflect_value_set_field",
@@ -576,13 +576,13 @@ function pure_reflect(v: opaque, t: u32) -> i32 {\n\
 
 #[test]
 fn capture_prologue_allocations_carry_a_nonzero_source_site() {
-    let src = "function capture_local() -> i32 {\n\
+    let src = "function capture_local() -> int32 {\n\
     let x = 7;\n\
-    let f = function() -> i32 { return x; };\n\
+    let f = function() -> int32 { return x; };\n\
     return f();\n\
 }\n\
-function capture_param(x: i32) -> i32 {\n\
-    let f = function() -> i32 { return x; };\n\
+function capture_param(x: int32) -> int32 {\n\
+    let f = function() -> int32 { return x; };\n\
     return f();\n\
 }\n";
     let module = emitted_module(src, "capture prologue");
@@ -638,23 +638,25 @@ function capture_param(x: i32) -> i32 {\n\
 
 #[test]
 fn nil_deref_guard_carries_the_operation_span_and_trace_position() {
-    let src = "offer function main() -> i32 {\n    let x: ?i32 = nil;\n    let y = x!;\n    return y;\n}\n";
+    let src = "offer function main() -> int32 {\n    let x: ?int32 = nil;\n    let y = x!;\n    return y;\n}\n";
     let module = emitted_module(src, "nil deref fixture");
     let static_bytes = static_image(&module);
     let sites = trace_sites(&static_bytes);
     let (names, bodies) = parse_bodies(&module);
 
-    // The deref operation `x!` spans bytes 66..68 on line 3, column 13.
+    // The deref operation `x!` sits on line 3, column 13.
+    let deref = src.find("x!").expect("deref site") as i32;
+    let deref_end = deref + 2;
     let body = bodies
         .iter()
         .find(|b| {
             b.guard_triples
                 .iter()
-                .any(|&(start, end, _)| start == 66 && end == 68)
+                .any(|&(start, end, _)| start == deref && end == deref_end)
         })
         .unwrap_or_else(|| {
             panic!(
-                "no GuardSite with the deref span 66..68; bodies: {:?}",
+                "no GuardSite with the deref span {deref}..{deref_end}; bodies: {:?}",
                 bodies.iter().map(|b| &b.guard_triples).collect::<Vec<_>>()
             )
         });
@@ -662,7 +664,7 @@ fn nil_deref_guard_carries_the_operation_span_and_trace_position() {
         .guard_triples
         .iter()
         .copied()
-        .find(|&(start, end, _)| start == 66 && end == 68)
+        .find(|&(start, end, _)| start == deref && end == deref_end)
         .unwrap();
     let trace_meta = triple.2;
     assert!(trace_meta > 0, "the deref guard carries a trace meta id");
@@ -674,7 +676,8 @@ fn nil_deref_guard_carries_the_operation_span_and_trace_position() {
 
     // Ordering: the deref GuardSite's trace-site tail is followed directly
     // by the nil-deref fault branch (`fault_new`), with no intervening call.
-    let pos = guard_site_set_pos(body, &names, 66, 68).expect("deref guard site_set call");
+    let pos =
+        guard_site_set_pos(body, &names, deref, deref_end).expect("deref guard site_set call");
     let trace_site_idx = names
         .iter()
         .position(|n| n == "rut_runtime_trace_site")
@@ -701,13 +704,13 @@ fn nil_deref_guard_carries_the_operation_span_and_trace_position() {
 
 #[test]
 fn invalid_from_code_guard_and_check_fault_carry_the_call_position() {
-    let src = "function decode() -> i32 {\n    let s = str::from_code(0xD800u32);\n    return s.len();\n}\n";
+    let src = "function decode() -> int32 {\n    let s = string::from_code(0xD800uint32);\n    return s.length();\n}\n";
     let module = emitted_module(src, "from_code fixture");
     let static_bytes = static_image(&module);
     let sites = trace_sites(&static_bytes);
     let (names, bodies) = parse_bodies(&module);
 
-    let call_start = src.find("str::from_code").expect("call start") as i32;
+    let call_start = src.find("string::from_code").expect("call start") as i32;
     let call_end = src[call_start as usize..]
         .find(')')
         .map(|d| call_start + d as i32 + 1)

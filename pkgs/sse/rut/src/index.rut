@@ -8,7 +8,7 @@
 // data: line was seen (an empty data value still dispatches); event
 // defaults to "message"; data lines join "\n" with no trailing
 // newline; id with a NUL is ignored; retry parses only all-digits and
-// SATURATES at u32's max (a hint past ~49 days is "never"); unknown
+// SATURATES at uint32's max (a hint past ~49 days is "never"); unknown
 // fields are ignored; a pending frame never dispatches without its
 // blank line (EOF discards it — the caller's EOF simply stops the
 // calls). Line bytes decode only once COMPLETE, so every decode is
@@ -19,22 +19,22 @@ import { HttpClient, RequestBuilder } from "http";
 
 /// one dispatched event
 export struct SseEvent {
-    public event: str; // the event: field, "message" when the frame had none
-    public data: str; // the data: lines joined "\n" (no trailing newline)
-    public id: ?str; // this frame's id: field, nil when the frame had none
+    public event: string; // the event: field, "message" when the frame had none
+    public data: string; // the data: lines joined "\n" (no trailing newline)
+    public id: ?string; // this frame's id: field, nil when the frame had none
 }
 
 export struct SseParser {
     buf: bytes; // the unconsumed raw octets (consumed prefix is sliced off)
-    scan: i32; // the buf prefix already scanned terminator-less; an
+    scan: int32; // the buf prefix already scanned terminator-less; an
     // UNDECIDED trailing "\r" keeps the cursor ON itself
-    bom: i32; // BOM prefix matched so far (0..3); 4 = decided
-    last_event_id: ?str; // the id: line's sticky fact (updated at line time)
-    retry: ?u32; // the last retry: seen — the reconnection hint
-    ev_name: str; // the pending frame's event: field ("" = none yet)
-    data: ?str; // the pending frame's data join (nil = no data lines)
-    frame_id: ?str; // the pending frame's id: field
-    saw_id: bool; // THIS stream touched the id fact (set or clear) —
+    bom: int32; // BOM prefix matched so far (0..3); 4 = decided
+    last_event_id: ?string; // the id: line's sticky fact (updated at line time)
+    retry: ?uint32; // the last retry: seen — the reconnection hint
+    ev_name: string; // the pending frame's event: field ("" = none yet)
+    data: ?string; // the pending frame's data join (nil = no data lines)
+    frame_id: ?string; // the pending frame's id: field
+    saw_id: boolean; // THIS stream touched the id fact (set or clear) —
     // the sync key that lets a consumer carry the buffer
     // across id-less connections AND still honor the
     // empty-id reset (nil alone cannot tell the two apart)
@@ -68,10 +68,10 @@ export struct SseParser {
     public function next(self) -> ?SseEvent {
         // 1. the BOM gate: one leading U+FEFF stripped at stream start
         while (self.bom < 4) {
-            let n = self.buf.len();
+            let n = self.buf.length();
             if (n >= 3) {
-                if (self.buf[0] as i32 == 0xEF && self.buf[1] as i32 == 0xBB &&
-                    self.buf[2] as i32 == 0xBF) {
+                if (self.buf[0] as int32 == 0xEF && self.buf[1] as int32 == 0xBB &&
+                    self.buf[2] as int32 == 0xBF) {
                     self.buf = self.buf.slice(3, n);
                 }
                 // else: no strip — mid-stream BOMs are data
@@ -80,10 +80,10 @@ export struct SseParser {
                 // a strict prefix of the BOM is undecidable — wait for
                 // more octets; anything else decides "no strip" now
                 let pef = true;
-                if (n >= 1 && self.buf[0] as i32 != 0xEF) {
+                if (n >= 1 && self.buf[0] as int32 != 0xEF) {
                     pef = false;
                 }
-                if (n >= 2 && self.buf[1] as i32 != 0xBB) {
+                if (n >= 2 && self.buf[1] as int32 != 0xBB) {
                     pef = false;
                 }
                 if (!pef) {
@@ -115,7 +115,7 @@ export struct SseParser {
                     if (ev == "") {
                         ev = "message";
                     }
-                    let d: str = self.data!;
+                    let d: string = self.data!;
                     let e = SseEvent { event: ev, data: d, id: self.frame_id };
                     self.ev_name = "";
                     self.data = nil;
@@ -126,7 +126,7 @@ export struct SseParser {
                 self.consume(le, term);
                 continue;
             }
-            if (self.buf[0] as i32 == 0x3A) {
+            if (self.buf[0] as int32 == 0x3A) {
                 // a comment line — dropped
                 self.consume(le, term);
                 continue;
@@ -143,37 +143,37 @@ export struct SseParser {
     }
 
     /// the id: line's sticky fact — the Last-Event-ID a reconnect sends
-    public function last_event_id(self) -> ?str {
+    public function last_event_id(self) -> ?string {
         return self.last_event_id;
     }
 
     /// the server's reconnection hint (the last retry: seen) — a fact
     /// the consumer MAY honor; the parser never sleeps for you
-    public function retry_hint(self) -> ?u32 {
+    public function retry_hint(self) -> ?uint32 {
         return self.retry;
     }
 
     /// whether THIS stream set or cleared the id fact — the consumer's
     /// sync key (an id-less connection must carry the old buffer; an
     /// empty `id:` must clear it)
-    function saw_id(self) -> bool {
+    function saw_id(self) -> boolean {
         return self.saw_id;
     }
 
     /// the next terminator from the scan cursor: `(line_end, term)`;
     /// `(-1, 0)` — no terminator (the cursor parked at the end);
     /// `(-2, 0)` — the undecided trailing CR (the cursor parked ON it)
-    function find_line(self) -> (i32, i32) {
-        let n = self.buf.len();
+    function find_line(self) -> (int32, int32) {
+        let n = self.buf.length();
         let i = self.scan;
         while (i < n) {
-            let c = self.buf[i] as i32;
+            let c = self.buf[i] as int32;
             if (c == 0x0A) {
                 return (i, 1);
             }
             if (c == 0x0D) {
                 if (i + 1 < n) {
-                    if (self.buf[i + 1] as i32 == 0x0A) {
+                    if (self.buf[i + 1] as int32 == 0x0A) {
                         return (i, 2);
                     }
                     return (i, 1);
@@ -191,39 +191,39 @@ export struct SseParser {
 
     /// drop the consumed line (the sliced-off prefix keeps the feed's
     /// join cost at the unframed tail) and restart the scan
-    function consume(self, le: i32, term: i32) {
-        self.buf = self.buf.slice(le + term, self.buf.len());
+    function consume(self, le: int32, term: int32) {
+        self.buf = self.buf.slice(le + term, self.buf.length());
         self.scan = 0;
     }
 
     /// one decoded line — the field dispatch (the json idioms)
-    function field(self, line: str) {
-        let n = line.len();
+    function field(self, line: string) {
+        let n = line.length();
         // the first colon — none means the whole line is the field name
-        let c: i32 = -1;
-        let i: i32 = 0;
+        let c: int32 = -1;
+        let i: int32 = 0;
         while (i < n) {
-            if (line.code_at(i) as i32 == 0x3A) {
+            if (line.code_at(i) as int32 == 0x3A) {
                 c = i;
                 break;
             }
             i += 1;
         }
-        let name: str = line;
-        let value: str = "";
+        let name: string = line;
+        let value: string = "";
         if (c >= 0) {
             name = line.slice(0, c);
             value = line.slice(c + 1, n);
         }
         // strip ONE leading space
-        if (value.len() > 0 && value.code_at(0) as i32 == 0x20) {
-            value = value.slice(1, value.len());
+        if (value.length() > 0 && value.code_at(0) as int32 == 0x20) {
+            value = value.slice(1, value.length());
         }
         if (name == "data") {
             if (self.data == nil) {
                 self.data = value;
             } else {
-                let d: str = self.data!;
+                let d: string = self.data!;
                 self.data = f"{d}\n{value}";
             }
             return;
@@ -242,9 +242,9 @@ export struct SseParser {
                 return;
             }
             // a NUL anywhere ignores the line entirely
-            let j: i32 = 0;
-            while (j < value.len()) {
-                if (value.code_at(j) as i32 == 0) {
+            let j: int32 = 0;
+            while (j < value.length()) {
+                if (value.code_at(j) as int32 == 0) {
                     return;
                 }
                 j += 1;
@@ -262,21 +262,21 @@ export struct SseParser {
     }
 
     /// the reconnection hint: all-ASCII-digits only, SATURATING at
-    /// u32's max. The fold guards the RESULT's fit (integer overflow
+    /// uint32's max. The fold guards the RESULT's fit (integer overflow
     /// traps — the guard keeps every server value trap-free); a run
     /// past the bound stops folding and the answer saturates.
-    function parse_retry(self, v: str) {
-        let n = v.len();
-        let acc: i64 = 0;
+    function parse_retry(self, v: string) {
+        let n = v.length();
+        let acc: int64 = 0;
         let sat = false;
-        let i: i32 = 0;
+        let i: int32 = 0;
         while (i < n) {
-            let c = v.code_at(i) as i32;
+            let c = v.code_at(i) as int32;
             if (c < 0x30 || c > 0x39) {
                 return; // not all digits — ignored
             }
-            let d: i64 = (c - 0x30) as i64;
-            if (acc > (4294967295i64 - d) / 10i64) {
+            let d: int64 = (c - 0x30) as int64;
+            if (acc > (4294967295int64 - d) / 10int64) {
                 sat = true;
             } else {
                 acc = acc * 10 + d;
@@ -284,9 +284,9 @@ export struct SseParser {
             i += 1;
         }
         if (sat) {
-            self.retry = 4294967295u32;
+            self.retry = 4294967295uint32;
         } else {
-            self.retry = acc as u32;
+            self.retry = acc as uint32;
         }
     }
 }
@@ -300,7 +300,7 @@ export struct SseParser {
 struct SseStream {
     f: function() -> Future<?bytes>; // the chunk source
     p: SseParser; // the grammar engine
-    ended: bool; // the source answered nil once
+    ended: boolean; // the source answered nil once
 
     function over(f: function() -> Future<?bytes>) -> Self {
         return Self { f: f, p: SseParser::new(), ended: false };
@@ -333,13 +333,13 @@ struct SseStream {
     }
 
     /// the parser's sticky facts, forwarded
-    function last_event_id(self) -> ?str {
+    function last_event_id(self) -> ?string {
         return self.p.last_event_id();
     }
-    function retry_hint(self) -> ?u32 {
+    function retry_hint(self) -> ?uint32 {
         return self.p.retry_hint();
     }
-    function saw_id(self) -> bool {
+    function saw_id(self) -> boolean {
         return self.p.saw_id();
     }
 }
@@ -358,14 +358,14 @@ struct SseStream {
 /// cancel law — abort the future if the socket must die now).
 export struct EventSource {
     client: HttpClient;
-    url: str;
-    headers: str; // "\n"-joined "Name: value" lines ("" = none)
-    closed: bool; // the consumer's stop
+    url: string;
+    headers: string; // "\n"-joined "Name: value" lines ("" = none)
+    closed: boolean; // the consumer's stop
     conn: ?SseStream; // the current connection (nil = connect)
-    last_event_id: ?str; // the spec's buffer, carried across connects
-    retry: ?u32; // the spec's reconnection time (sticky)
+    last_event_id: ?string; // the spec's buffer, carried across connects
+    retry: ?uint32; // the spec's reconnection time (sticky)
 
-    public function follow(client: HttpClient, url: str) -> Self {
+    public function follow(client: HttpClient, url: string) -> Self {
         return
             Self {
                 client: client,
@@ -379,7 +379,7 @@ export struct EventSource {
     }
 
     /// a request header every connection carries (repeatable)
-    public function header(self, name: str, value: str) -> Self {
+    public function header(self, name: string, value: string) -> Self {
         if (self.headers == "") {
             self.headers = f"{name}: {value}";
         } else {
@@ -391,7 +391,7 @@ export struct EventSource {
     /// the stop — future next() calls answer nil; false when already
     /// closed. A PARKED next() applies when its task resumes at the
     /// park.
-    public function close(self) -> bool {
+    public function close(self) -> boolean {
         if (self.closed) {
             return false;
         }
@@ -415,7 +415,7 @@ export struct EventSource {
                         let b = self.client.get(self.url);
                         b = replay_headers(b, self.headers);
                         if (self.last_event_id != nil) {
-                            let id: str = self.last_event_id!;
+                            let id: string = self.last_event_id!;
                             b = b.header("Last-Event-ID", id);
                         }
                         let (resp, err) = await b.build().send();
@@ -463,8 +463,8 @@ export struct EventSource {
     }
 
     // the delay: the last retry: seen, else the 3000 ms default
-    function delay(self) -> u32 {
-        let ms: u32 = 3000;
+    function delay(self) -> uint32 {
+        let ms: uint32 = 3000;
         if (self.retry != nil) {
             ms = self.retry!;
         }
@@ -473,10 +473,10 @@ export struct EventSource {
 
     /// the observable facts — the spec's buffer and the sticky
     /// reconnection time (readbacks, never composition inputs)
-    public function last_event_id(self) -> ?str {
+    public function last_event_id(self) -> ?string {
         return self.last_event_id;
     }
-    public function retry_hint(self) -> ?u32 {
+    public function retry_hint(self) -> ?uint32 {
         return self.retry;
     }
 }
@@ -484,20 +484,20 @@ export struct EventSource {
 /// replay a "\n"-joined "Name: value" header block onto a fresh
 /// builder — the connect branch's template walk (the parser's own
 /// line idioms); an empty block answers the builder unchanged
-function replay_headers(b: RequestBuilder, block: str) -> RequestBuilder {
-    let n = block.len();
-    let i: i32 = 0;
-    let start: i32 = 0;
+function replay_headers(b: RequestBuilder, block: string) -> RequestBuilder {
+    let n = block.length();
+    let i: int32 = 0;
+    let start: int32 = 0;
     while (i <= n) {
-        if (i == n || block.code_at(i) as i32 == 0x0A) {
+        if (i == n || block.code_at(i) as int32 == 0x0A) {
             if (i > start) {
                 let line = block.slice(start, i);
                 // the first ": " — the split point
-                let ln = line.len();
-                let at: i32 = -1;
-                let j: i32 = 1;
+                let ln = line.length();
+                let at: int32 = -1;
+                let j: int32 = 1;
                 while (j < ln) {
-                    if (line.code_at(j) as i32 == 0x20 && line.code_at(j - 1) as i32 == 0x3A) {
+                    if (line.code_at(j) as int32 == 0x20 && line.code_at(j - 1) as int32 == 0x3A) {
                         at = j - 1;
                         break;
                     }

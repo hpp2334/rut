@@ -1,13 +1,13 @@
-/// The float math natives reached through the `primitive f32`/`f64`
+/// The float math natives reached through the `primitive float32`/`float64`
 /// member tables: one variant per member and width. The width rides the
-/// variant (the f32 slot is widened at rest); the lowering table is
+/// variant (the float32 slot is widened at rest); the lowering table is
 /// `crate::vocab::primitives::float_member`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Nat {
     /// `x.sqrt()` through `x.signum()` — the f64 rows: the Rust method
     /// on the widened slot (`pow` → `powf`, `fma` → `mul_add`,
     /// `signum` keeps the JS `Math.sign` law). recv = the receiver,
-    /// args = the member's operand tail, `dst` is the f64 answer.
+    /// args = the member's operand tail, `dst` is the float64 answer.
     F64Sqrt,
     F64Floor,
     F64Ceil,
@@ -40,8 +40,8 @@ pub(crate) enum Nat {
     F64Max,
     /// JS `Math.sign` law: ±0 stay 0, NaN passes through
     F64Signum,
-    /// the f32 twins: the same members, computed through the `f32`
-    /// method and stored WIDENED (read the slot, round through `f32`,
+    /// the float32 twins: the same members, computed through the `float32`
+    /// method and stored WIDENED (read the slot, round through `float32`,
     /// `Slot::float` the widened answer — the arithmetic law)
     F32Sqrt,
     F32Floor,

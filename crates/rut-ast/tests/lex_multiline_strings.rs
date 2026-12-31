@@ -149,7 +149,7 @@ fn raw_multiline_eof_diagnoses_at_opener() {
     let src = "let x = r#\"abc\ndef";
     let (toks, diags) = lex(src);
     assert_eq!(diags.len(), 1);
-    assert!(diags[0].msg.contains("unterminated raw string"));
+    assert!(diags[0].message.contains("unterminated raw string"));
     // the partial literal still tokens (same law as level 0), its span
     // — and the diag's — anchored at the OPENING quote even though the
     // body swallowed the rest of the file
@@ -165,10 +165,10 @@ fn raw_multiline_eof_diagnoses_at_opener() {
 fn hashes_without_quote_diagnose() {
     let (_, diags) = lex("let x = r#abc");
     assert_eq!(diags.len(), 1);
-    assert!(diags[0].msg.contains("expected `\"` after `r#`"));
+    assert!(diags[0].message.contains("expected `\"` after `r#`"));
     let (_, diags) = lex("let x = f## y");
     assert_eq!(diags.len(), 1);
-    assert!(diags[0].msg.contains("expected `\"` after `f##`"));
+    assert!(diags[0].message.contains("expected `\"` after `f##`"));
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn surplus_hashes_after_close_are_stray() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("unexpected character `#`")),
+            .any(|d| d.message.contains("unexpected character `#`")),
         "surplus `#` after the close must be a stray-character diag"
     );
 }
@@ -226,7 +226,7 @@ fn fstr_level0_newline_in_interpolation_unterminates() {
     for src in ["f\"a {\nx}", "f\"a {x /* c\nd */}"] {
         let (_, diags) = lex(src);
         assert_eq!(diags.len(), 1, "{src:?}: one row: {diags:?}");
-        assert_eq!(diags[0].msg, "unterminated format string", "{src:?}");
+        assert_eq!(diags[0].message, "unterminated format string", "{src:?}");
         assert_eq!(diags[0].span.lo, 0, "{src:?}: anchored at the opener");
     }
 }
@@ -258,7 +258,7 @@ fn fstr_lone_brace_is_refused_but_doubled_is_literal() {
     let (_, diags) = lex("f\"a}b\"");
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "unmatched `}` in format string — write `}}` for a literal brace"
     );
     assert_eq!(diags[0].span.lo, 3);
@@ -325,12 +325,15 @@ fn malformed_deep_fstrings_are_bounded() {
     let src = "f\"{".repeat(1000);
     let (_, diags) = lex(&src);
     assert_eq!(
-        diags.iter().filter(|d| d.msg == "nesting too deep").count(),
+        diags
+            .iter()
+            .filter(|d| d.message == "nesting too deep")
+            .count(),
         1,
         "one root-cause row: {diags:?}"
     );
     assert!(
-        !diags.iter().any(|d| d.msg.contains("unterminated")),
+        !diags.iter().any(|d| d.message.contains("unterminated")),
         "no per-level unterminated rows: {diags:?}"
     );
     assert!(diags.len() <= 2, "bounded diagnostics: {diags:?}");
@@ -339,7 +342,7 @@ fn malformed_deep_fstrings_are_bounded() {
     let noisy = format!("{}const x = {};", "@".repeat(50), "f\"{".repeat(1000));
     let (_, diags) = lex(&noisy);
     assert!(
-        diags.iter().any(|d| d.msg == "nesting too deep"),
+        diags.iter().any(|d| d.message == "nesting too deep"),
         "the root cause is in the panel: {diags:?}"
     );
     let rendered = render_diags(&noisy, &diags);
@@ -355,7 +358,7 @@ fn malformed_deep_fstrings_are_bounded() {
 fn fstr1_eof_diagnoses() {
     let (_, diags) = lex("f#\"abc\ndef");
     assert_eq!(diags.len(), 1);
-    assert!(diags[0].msg.contains("unterminated format string"));
+    assert!(diags[0].message.contains("unterminated format string"));
 }
 
 #[test]
@@ -368,7 +371,7 @@ fn raw_and_format_still_do_not_combine() {
     assert_eq!(
         diags
             .iter()
-            .filter(|d| d.msg.contains("unexpected character `#`"))
+            .filter(|d| d.message.contains("unexpected character `#`"))
             .count(),
         2
     );

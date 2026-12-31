@@ -27,11 +27,11 @@ export function use_maker<T>(v: T) -> inner::Box<T> {
 
 const UI_INNER: &str = r#"
 export interface Has {
-    function id(self) -> u32;
+    function id(self) -> uint32;
 }
 
 export struct Maker {
-    public(pkg) seed: str;
+    public(pkg) seed: string;
     public function make<T>(self, v: T) -> Box<T> {
         return Box { v: v };
     }
@@ -39,7 +39,7 @@ export struct Maker {
 
 export struct Box<T> implement Has {
     v: T;
-    public(pkg) function id(self) -> u32 {
+    public(pkg) function id(self) -> uint32 {
         return 7;
     }
 }
@@ -49,7 +49,7 @@ const BIZ_ROOT: &str = r#"
 import { use_maker, Box } from "ui";
 
 export struct Holder {
-    b: Box<str>;
+    b: Box<string>;
 }
 
 offer function main() -> nil {

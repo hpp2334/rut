@@ -108,7 +108,7 @@ pub fn is_primitive_ty(s: &str) -> bool {
 }
 
 /// A word the token layer already owns by text (the keywords) — never
-/// a name position. Primitives (`str`, `bytes`, …) are contextual type
+/// a name position. Primitives (`string`, `bytes`, …) are contextual type
 /// names, NOT reserved: a field or param may legally carry one, and the
 /// AST pass then overrides the token layer's `type` struct. (`nil` is
 /// reserved, so it never needs that rescue.) The receiver `self` rides

@@ -4,7 +4,7 @@ import { Logger } from "ink";
 // Scale: 5_000_000 iterations. Canonical reference: 628038624.
 
 offer function main() -> nil {
-    let s: i32 = 0;
+    let s: int32 = 0;
     for (let i = 0; i < 5000000; i += 1) {
         s = (s.wrapping_add(i.wrapping_mul(3))).wrapping_sub(1);
     }

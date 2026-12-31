@@ -91,7 +91,7 @@ fn fat_arrow_is_not_a_token() {
 #[test]
 fn closures_are_keyword_headed_and_block_bodied() {
     for (expr, want_params) in [
-        ("function (x: i32) -> i32 { x + 1 }", 1),
+        ("function (x: int32) -> int32 { x + 1 }", 1),
         ("function () -> nil { nil }", 0),
     ] {
         let (doc, e) = clean_expr(expr);
@@ -111,7 +111,7 @@ fn closures_are_keyword_headed_and_block_bodied() {
 
 #[test]
 fn arrow_spelling_is_ordinary_syntax_never_a_lambda() {
-    for expr in ["(x: i32) => x", "x => x", "(x: i32) => { x }"] {
+    for expr in ["(x: int32) => x", "x => x", "(x: int32) => { x }"] {
         let (doc, _, diags) = expr_of(expr);
         assert!(!diags.is_empty(), "`{expr}` must diagnose: clean parse");
         assert!(no_lambda(&doc), "`{expr}` must not build a LambdaNode");
@@ -130,7 +130,7 @@ fn parens_are_grouping_and_tuple_never_lambda() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "() is the ordinary expression error: {diags:?}"
     );
     assert!(no_lambda(&doc), "() never builds a LambdaNode");
@@ -138,7 +138,7 @@ fn parens_are_grouping_and_tuple_never_lambda() {
 
 #[test]
 fn turbofish_head_call_pins_head_generics() {
-    let (doc, e) = clean_expr("Box::<i32>(1)");
+    let (doc, e) = clean_expr("Box::<int32>(1)");
     let ast = doc.ast();
     let ExprRef::Call(ch) = e else {
         panic!("expected a call, got {e:?}");
@@ -149,7 +149,7 @@ fn turbofish_head_call_pins_head_generics() {
     let segs = &ph.get(ast).segs;
     assert_eq!(segs.len(), 1);
     assert_eq!(doc.text(segs[0].name.span), "Box");
-    assert_eq!(seg_generics(&doc, &segs[0]), ["i32"]);
+    assert_eq!(seg_generics(&doc, &segs[0]), ["int32"]);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn turbofish_array_generic_argument() {
 
 #[test]
 fn turbofish_later_path_segment() {
-    let (doc, e) = clean_expr("reflect::Value::of::<i32>(5)");
+    let (doc, e) = clean_expr("reflect::Value::of::<int32>(5)");
     let ast = doc.ast();
     let ExprRef::Call(ch) = e else {
         panic!("expected a call, got {e:?}");
@@ -185,12 +185,12 @@ fn turbofish_later_path_segment() {
     assert_eq!(names, ["reflect", "Value", "of"]);
     assert!(seg_generics(&doc, &segs[0]).is_empty());
     assert!(seg_generics(&doc, &segs[1]).is_empty());
-    assert_eq!(seg_generics(&doc, &segs[2]), ["i32"]);
+    assert_eq!(seg_generics(&doc, &segs[2]), ["int32"]);
 }
 
 #[test]
 fn turbofish_method_generics() {
-    let (doc, e) = clean_expr("v.get::<i32>()");
+    let (doc, e) = clean_expr("v.get::<int32>()");
     let ast = doc.ast();
     let ExprRef::Method(mh) = e else {
         panic!("expected a method call, got {e:?}");
@@ -201,13 +201,13 @@ fn turbofish_method_generics() {
         Some("get".to_string())
     );
     let gens: Vec<String> = m.generics.iter().map(|&g| ty_label(&doc, g)).collect();
-    assert_eq!(gens, ["i32"]);
+    assert_eq!(gens, ["int32"]);
     assert!(m.args.is_empty());
 }
 
 #[test]
 fn turbofish_record_literal_head() {
-    let (doc, e) = clean_expr(r#"map::<str, i32>{ "a": 1 }"#);
+    let (doc, e) = clean_expr(r#"map::<string, int32>{ "a": 1 }"#);
     let ast = doc.ast();
     let ExprRef::Record(rh) = e else {
         panic!("expected a record literal, got {e:?}");
@@ -217,7 +217,7 @@ fn turbofish_record_literal_head() {
     };
     let segs = &th.get(ast).segs;
     assert_eq!(doc.text(segs[0].name.span), "map");
-    assert_eq!(seg_generics(&doc, &segs[0]), ["str", "i32"]);
+    assert_eq!(seg_generics(&doc, &segs[0]), ["string", "int32"]);
     assert_eq!(rh.get(ast).fields.len(), 1);
 }
 
@@ -241,7 +241,7 @@ fn turbofish_head_and_later_segment_together() {
 
 #[test]
 fn turbofish_nested_angle_closers_split() {
-    let (doc, e) = clean_expr("Box::<Box<i32>>(x)");
+    let (doc, e) = clean_expr("Box::<Box<int32>>(x)");
     let ast = doc.ast();
     let ExprRef::Call(ch) = e else {
         panic!("expected a call, got {e:?}");
@@ -251,21 +251,21 @@ fn turbofish_nested_angle_closers_split() {
     };
     let segs = &ph.get(ast).segs;
     assert_eq!(doc.text(segs[0].name.span), "Box");
-    assert_eq!(seg_generics(&doc, &segs[0]), ["Box<i32>"]);
+    assert_eq!(seg_generics(&doc, &segs[0]), ["Box<int32>"]);
 }
 
 #[test]
 fn old_value_generic_spelling_is_a_comparison_not_generics() {
-    // `Box<i32>(1)` has no `::<` marker: `Box < i32` is a comparison
+    // `Box<int32>(1)` has no `::<` marker: `Box < int32` is a comparison
     // expression and no generic metadata lands on the value path. The
     // relational operator stays non-associative, so the following `>`
     // is the ordinary syntax error, never a generic closer.
-    let (doc, e, diags) = expr_of("Box<i32>(1)");
+    let (doc, e, diags) = expr_of("Box<int32>(1)");
     assert!(!diags.is_empty(), "the old spelling diagnoses: {diags:?}");
-    assert!(no_generics(&doc), "no generic metadata for Box<i32>(1)");
+    assert!(no_generics(&doc), "no generic metadata for Box<int32>(1)");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = e else {
-        panic!("Box<i32>(1) must parse as a binary comparison, got {e:?}");
+        panic!("Box<int32>(1) must parse as a binary comparison, got {e:?}");
     };
     let b = bh.get(ast);
     assert_eq!(b.op, rut_ast::BinOp::Lt);
@@ -276,36 +276,36 @@ fn old_value_generic_spelling_is_a_comparison_not_generics() {
     assert_eq!(doc.text(lhs_segs[0].name.span), "Box");
     assert!(lhs_segs.iter().all(|s| s.generics.is_empty()));
     let ExprRef::Path(rh) = b.rhs else {
-        panic!("the comparison's right operand is the i32 path");
+        panic!("the comparison's right operand is the int32 path");
     };
     let rhs_segs = &rh.get(ast).segs;
-    assert_eq!(doc.text(rhs_segs[0].name.span), "i32");
+    assert_eq!(doc.text(rhs_segs[0].name.span), "int32");
     assert!(rhs_segs.iter().all(|s| s.generics.is_empty()));
 }
 
 #[test]
 fn old_method_generic_spelling_records_no_generics() {
-    let (doc, e, diags) = expr_of("v.get<i32>()");
+    let (doc, e, diags) = expr_of("v.get<int32>()");
     assert!(
         !diags.is_empty() || matches!(e, ExprRef::Binary(_) | ExprRef::Method(_)),
-        "v.get<i32>() is ordinary syntax: {e:?} / {diags:?}"
+        "v.get<int32>() is ordinary syntax: {e:?} / {diags:?}"
     );
     assert!(
         no_generics(&doc),
-        "v.get<i32>() must record no MethodNode/path generics"
+        "v.get<int32>() must record no MethodNode/path generics"
     );
 }
 
 #[test]
 fn old_record_generic_spelling_records_no_generics() {
-    let (doc, e, diags) = expr_of(r#"map<str, i32>{ "a": 1 }"#);
+    let (doc, e, diags) = expr_of(r#"map<string, int32>{ "a": 1 }"#);
     assert!(
         !diags.is_empty() || !matches!(e, ExprRef::Record(_)),
-        "map<str, i32>{{..}} is no generic record literal: {e:?} / {diags:?}"
+        "map<string, int32>{{..}} is no generic record literal: {e:?} / {diags:?}"
     );
     assert!(
         no_generics(&doc),
-        "map<str, i32>{{..}} must record no head generics"
+        "map<string, int32>{{..}} must record no head generics"
     );
 }
 
@@ -353,9 +353,9 @@ fn type_and_pattern_positions_keep_direct_angle_generics() {
 
 #[test]
 fn malformed_turbofish_reports_expected_gt() {
-    let (_, diags) = parse("const x = Box::<i32");
+    let (_, diags) = parse("const x = Box::<int32");
     assert!(
-        diags.iter().any(|d| d.msg.contains("expected `>`")),
+        diags.iter().any(|d| d.message.contains("expected `>`")),
         "want the ordinary `expected `>`` diagnostic: {diags:?}"
     );
 }
@@ -363,11 +363,11 @@ fn malformed_turbofish_reports_expected_gt() {
 #[test]
 fn explicit_generic_value_calls_still_parse_clean_across_shapes() {
     for src in [
-        "Box::<i32>(1)",
-        "Option::<i32>::Some(1)",
-        "v.get::<i32>()",
-        "map::<str, i32>{ \"a\": 1 }",
-        "Box::<Box<i32>>(1)",
+        "Box::<int32>(1)",
+        "Option::<int32>::Some(1)",
+        "v.get::<int32>()",
+        "map::<string, int32>{ \"a\": 1 }",
+        "Box::<Box<int32>>(1)",
     ] {
         let (_, _, diags) = expr_of(src);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
@@ -379,7 +379,7 @@ fn ast_type_surface_has_no_generic_recovery_metadata_for_old_spelling() {
     // A bare `Ident<...>` in value position is not a generic suffix: the
     // parsed tree's value paths stay generic-free even when the rest of
     // the statement diagnoses.
-    let (doc, _, _) = expr_of("Box<i32>(1)");
+    let (doc, _, _) = expr_of("Box<int32>(1)");
     let ast: &Ast = doc.ast();
     let body = first_fn_body(ast);
     let StmtRef::Let(lh) = body.get(ast).stmts[0] else {
@@ -390,7 +390,7 @@ fn ast_type_surface_has_no_generic_recovery_metadata_for_old_spelling() {
         if let ExprRef::Path(ph) = e {
             assert!(
                 ph.get(ast).segs.iter().all(|s| s.generics.is_empty()),
-                "a value path in `Box<i32>(1)` carries no generics"
+                "a value path in `Box<int32>(1)` carries no generics"
             );
         }
         rut_ast::expr_children(ast, e, &mut |child| stack.push(child));

@@ -314,7 +314,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 /// unchanged.
 fn value_path_label(label: &str) -> String {
     match label.find('<') {
-        Some(at) => format!("{}::{}", &label[..at], &label[at..]),
+        Some(at) => format!("{}{}{}", &label[..at], "::", &label[at..]),
         None => label.to_string(),
     }
 }

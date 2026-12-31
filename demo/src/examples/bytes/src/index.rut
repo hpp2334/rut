@@ -1,9 +1,9 @@
-// bytes — the binary primitive: a flat u8 buffer.
+// bytes — the binary primitive: a flat uint8 buffer.
 // `encode_utf8(s)` mints one from text, `decode_utf8(b)` reads it back
-// STRICTLY (success `(str, nil)`, failure `(nil, error)` — exactly one
+// STRICTLY (success `(string, nil)`, failure `(nil, error)` — exactly one
 // leg non-nil; `decode_utf8_lossy` is the U+FFFD variant), and the
 // type-methods build one directly (`bytes::from`
-// over a [u8], `bytes::zeroed(n)`). Bindings SHARE the buffer like every
+// over a [uint8], `bytes::zeroed(n)`). Bindings SHARE the buffer like every
 // cell — assignment never copies — and bytes is immutable in the
 // language: no copy member exists (concatenation is the one
 // materializer). `==` on bytes is CONTENT equality.
@@ -18,13 +18,13 @@ offer function main() {
     let s = "rut runs";
     let b = encode_utf8(s);
     let (back, derr) = decode_utf8(b);
-    let v = back! == s && derr == nil; let v2 = b.len(); let v3 = s.len(); log.info(f"round={v} octets={v2} chars={v3}");
+    let v = back! == s && derr == nil; let v2 = b.length(); let v3 = s.length(); log.info(f"round={v} octets={v2} chars={v3}");
 
-    // building buffers directly: from a [u8], or zeroed to a length
+    // building buffers directly: from a [uint8], or zeroed to a length
     let header = bytes::from([82, 85, 84]);
     let scratch = bytes::zeroed(16);
     let (hdr, herr) = decode_utf8(header);
-    let v4 = hdr!; let v5 = scratch.len(); log.info(f"header={v4} scratch.len={v5}");
+    let v4 = hdr!; let v5 = scratch.length(); log.info(f"header={v4} scratch.length={v5}");
 
     // the sharing law: assignment aliases — one buffer, two names
     let alias = header;
@@ -32,8 +32,8 @@ offer function main() {
 
     // bytes is a first-struct value: it shares into records and lanes
     // like any cell (a map key lane takes it DIRECTLY — the host hashes
-    // the octets), and `len` counts octets, not codepoints
+    // the octets), and `length` counts octets, not codepoints
     let multi = encode_utf8("héllo");
     let (mtxt, merr) = decode_utf8(multi);
-    let v7 = multi.len(); let v8 = mtxt!.len(); log.info(f"octets={v7} chars={v8}");
+    let v7 = multi.length(); let v8 = mtxt!.length(); log.info(f"octets={v7} chars={v8}");
 }

@@ -106,15 +106,15 @@ fn child(file: &str, text: &str) -> (String, ModuleText) {
 /// flat — one package, one file: a struct, a fn, a call.
 const FLAT_SRC: &str = r#"
 export struct Pt {
-    public x: i64;
-    public y: i64;
+    public x: int64;
+    public y: int64;
 }
 
-export function add(a: i64, b: i64) -> i64 {
+export function add(a: int64, b: int64) -> int64 {
     return a + b;
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let p = Pt { x: 2, y: 3 };
     return add(p.x, p.y);
 }
@@ -131,7 +131,7 @@ export { Widget } from "@/util";
 import { helper } from "@/util";
 import * as util from "@/util";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let w = Widget { id: 3 };
     return w.id + helper();
 }
@@ -139,10 +139,10 @@ offer function main() -> i64 {
 
 const TREE_UTIL: &str = r#"
 export struct Widget {
-    public id: i64;
+    public id: int64;
 }
 
-export function helper() -> i64 {
+export function helper() -> int64 {
     return 4;
 }
 "#;
@@ -166,10 +166,10 @@ export { Counter } from "@/util";
 
 const PAIR_LIB_UTIL: &str = r#"
 export struct Counter {
-    public n: i64;
+    public n: int64;
 }
 
-export function tick(c: Counter) -> i64 {
+export function tick(c: Counter) -> int64 {
     return c.n + 1;
 }
 "#;
@@ -178,7 +178,7 @@ const PAIR_APP_SRC: &str = r#"
 import { Counter } from "lib";
 import { tick } from "lib";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let c = Counter { n: 41 };
     return tick(c);
 }
@@ -214,9 +214,9 @@ export struct Pair<A, B> {
     public snd: B;
 }
 
-offer function main() -> i64 {
-    let c = Cell::<i64> { v: 7 };
-    let p = c.pair_with::<i64>(5);
+offer function main() -> int64 {
+    let c = Cell::<int64> { v: 7 };
+    let p = c.pair_with::<int64>(5);
     return c.get() + p.fst + p.snd;
 }
 "#;
@@ -233,19 +233,19 @@ export function pick<T>(a: T, b: T) -> T {
 }
 
 struct Bag {
-    n: i64 = 0;
+    n: int64 = 0;
 
-    function first_arg<T>(self, a: T) -> i64 {
+    function first_arg<T>(self, a: T) -> int64 {
         let _ = a;
         return self.n;
     }
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let b = Bag {};
-    let i: i64 = pick::<i64>(5, 6);
-    let s: str = pick("a", "b");
-    let g: i64 = b.first_arg::<i32>(9);
+    let i: int64 = pick::<int64>(5, 6);
+    let s: string = pick("a", "b");
+    let g: int64 = b.first_arg::<int32>(9);
     let _ = s;
     return i + g;
 }
@@ -258,10 +258,10 @@ fn generic_fns() -> Bundle {
 /// a host-row package — declared `host fn` rows beside ordinary
 /// source (the rows ride the compile; no host is installed).
 const HOST_ROWS_SRC: &str = r#"
-export host function log(line: str);
-export host function answer(x: i64) -> i64;
+export host function log(line: string);
+export host function answer(x: int64) -> int64;
 
-export function shout(line: str) -> str {
+export function shout(line: string) -> string {
     return line;
 }
 "#;
@@ -275,11 +275,11 @@ fn host_rows() -> Bundle {
 /// names only through `builtin::launcher`, and this source spells
 /// none; a plain async fn compiles beside the source).
 const ASYNC_FN_SRC: &str = r#"
-export async function work(cx: i32) -> i32 {
+export async function work(cx: int32) -> int32 {
     return cx + 1;
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     return 3;
 }
 "#;
@@ -305,8 +305,8 @@ export struct Pair<A, B> {
 const CROSS_CONSUMER_SRC: &str = r#"
 import { Pair } from "pairz";
 
-offer function main() -> i64 {
-    let p = Pair::<i64, str> { fst: 40, snd: "x" };
+offer function main() -> int64 {
+    let p = Pair::<int64, string> { fst: 40, snd: "x" };
     return p.first() + 2;
 }
 "#;

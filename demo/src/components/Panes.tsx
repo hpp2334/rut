@@ -60,7 +60,7 @@ export const Panes = memo(function Panes(props: {
               {props.data.diags
                 .map(
                   (d) =>
-                    `  ✗ ${d.file ? `${d.file}: ` : ""}${d.msg} (at ${d.start}..${d.end})`,
+                    `  ✗ ${d.file ? `${d.file}: ` : ""}${d.message} (at ${d.start}..${d.end})`,
                 )
                 .join("\n")}
             </pre>

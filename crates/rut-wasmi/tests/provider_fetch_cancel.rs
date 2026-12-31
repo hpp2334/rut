@@ -10,7 +10,7 @@ use common::*;
 use rut_abi::capabilities::{RutFetchStatus, RutFetchTakeStatus};
 use rut_abi::packet::{ProviderResultStatus, ResultBlockHeader};
 use rut_abi::provider::{encode_descriptor, DescriptorRow, ProviderKind};
-use rut_abi::shape::{Shape, TY_I32};
+use rut_abi::shape::{Shape, TY_INT32};
 use rut_host::{CapabilityHost, ClockMode, DriveOutcome, HostEngine, Wait};
 use rut_wasmi::Engine;
 
@@ -105,7 +105,7 @@ fn result_block(payload: &[u8]) -> Vec<u8> {
 }
 
 fn inline_fetch_provider(poll: InlinePoll) -> Vec<u8> {
-    let i32s = Shape::elem(TY_I32);
+    let i32s = Shape::elem(TY_INT32);
     let row_hash = row_hash("index.rut", "async_fetch", 0, &[i32s], i32s, true);
     let rows = [DescriptorRow {
         row_hash,
@@ -176,7 +176,7 @@ fn inline_fetch_record(package_hash: u64, bytes: Vec<u8>) -> rut_host::ProviderR
 }
 
 fn inline_fetch_demands(package_hash: u64) -> Vec<rut_host::EngineDemand> {
-    let i32s = Shape::elem(TY_I32);
+    let i32s = Shape::elem(TY_INT32);
     vec![demand(
         package_hash,
         "index.rut",
@@ -196,8 +196,8 @@ fn task_input(
     let mut input = base_input(
         async_task_guest(field, 4),
         vec![
-            offer("start_task", "start_task", vec![], Shape::elem(TY_I32)),
-            offer("read_value", "read_value", vec![], Shape::elem(TY_I32)),
+            offer("start_task", "start_task", vec![], Shape::elem(TY_INT32)),
+            offer("read_value", "read_value", vec![], Shape::elem(TY_INT32)),
         ],
         demands,
         vec![record],

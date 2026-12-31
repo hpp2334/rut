@@ -184,16 +184,17 @@ fn a_primitive_member_answers_every_door() {
     let (mut s, _io) = mirrored();
 
     // hover renders the row
-    let src = "offer function main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
+    let src =
+        "offer function main() -> nil {\n    const x: int32 = 1;\n    x.wrapping_add(2);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".wrapping_add", 1, 2));
     assert!(
-        md.contains("function wrapping_add(self, y: i32) -> i32"),
+        md.contains("function wrapping_add(self, y: int32) -> int32"),
         "the verbatim row: {md}"
     );
-    assert!(md.contains("in `i32`"), "the owning primitive: {md}");
+    assert!(md.contains("in `int32`"), "the owning primitive: {md}");
 
     // completion offers the members
-    let src = "offer function main() -> nil {\n    const x: i32 = 1;\n    x.\n}\n";
+    let src = "offer function main() -> nil {\n    const x: int32 = 1;\n    x.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "x.", 1);
     assert!(
         offers(&items, "wrapping_add") && offers(&items, "checked_add"),
@@ -202,11 +203,12 @@ fn a_primitive_member_answers_every_door() {
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "offer function main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
+    let src =
+        "offer function main() -> nil {\n    const x: int32 = 1;\n    x.wrapping_add(2);\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".wrapping_add", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
-    // the range is the member's name in the REAL source (i32's block:
+    // the range is the member's name in the REAL source (int32's block:
     // the third `wrapping_add` spelling)
     let real = PRIMITIVES.replace("\r\n", "\n");
     let want = byte_of(&real, "function wrapping_add", 3) + "function ".len() as u32;
@@ -217,23 +219,23 @@ fn a_primitive_member_answers_every_door() {
     );
 }
 
-/// THE HEALING-FLIP PIN: a core struct member (`StackTrace`'s `len`)
+/// THE HEALING-FLIP PIN: a core struct member (`StackTrace`'s `length`)
 /// answers every door from a USER file — hover renders the verbatim row,
 /// completion offers the member, definition and typeDefinition land. The
 /// struct is an intrinsic declaration whose layout is the engine's (its
 /// call form is gone — v31 — the binding rides the compiler's
 /// `StackTrace::capture` lowering), so the member-vis law reads its
-/// spelled `pub`, and the typeDefinition of `-> i32` lands on the
+/// spelled `pub`, and the typeDefinition of `-> int32` lands on the
 /// primitive's own body.
 #[test]
 fn a_core_struct_member_answers_every_door_from_a_user_file() {
     let (mut s, _io) = mirrored();
 
     // hover renders the member row
-    let src = "import { StackTrace } from \"builtin\";\noffer function main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
-    let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
+    let src = "import { StackTrace } from \"builtin\";\noffer function main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.length();\n}\n";
+    let md = markdown(s.hover_in("file:///t/main.rut", src, ".length", 1, 2));
     assert!(
-        md.contains("function len(self) -> i32"),
+        md.contains("function length(self) -> int32"),
         "the verbatim row: {md}"
     );
     assert!(md.contains("in `StackTrace`"), "the owning struct: {md}");
@@ -242,35 +244,35 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     let src = "import { StackTrace } from \"builtin\";\noffer function main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
     assert!(
-        offers(&items, "len"),
+        offers(&items, "length") && offers(&items, "column"),
         "the core struct's members complete: {:?}",
         labels(&items)
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "import { StackTrace } from \"builtin\";\noffer function main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.len();\n}\n";
-    let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
+    let src = "import { StackTrace } from \"builtin\";\noffer function main() -> nil {\n    let t: StackTrace = StackTrace::capture();\n    t.length();\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, ".length", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/stacktrace.rut");
     let real = STACKTRACE.replace("\r\n", "\n");
-    let want = byte_of(&real, "function len", 1) + "function ".len() as u32;
+    let want = byte_of(&real, "function length", 1) + "function ".len() as u32;
     assert_eq!(
         span_of(&real, &hits[0]),
-        (want as usize, want as usize + "len".len()),
+        (want as usize, want as usize + "length".len()),
         "{hits:?}"
     );
 
-    // typeDefinition on the member prices its declared type (`-> i32`
+    // typeDefinition on the member prices its declared type (`-> int32`
     // — the typeDefinition law: a member position resolves the
     // member's DECLARED type)
-    let hits = s.typedef_in("file:///t/main.rut", src, ".len", 1, 2);
+    let hits = s.typedef_in("file:///t/main.rut", src, ".length", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
     let real = PRIMITIVES.replace("\r\n", "\n");
-    let want = byte_of(&real, "primitive i32 {", 1) + "primitive ".len() as u32;
+    let want = byte_of(&real, "primitive int32 {", 1) + "primitive ".len() as u32;
     assert_eq!(
         span_of(&real, &hits[0]),
-        (want as usize, want as usize + "i32".len()),
+        (want as usize, want as usize + "int32".len()),
         "{hits:?}"
     );
 
@@ -302,11 +304,11 @@ fn a_host_mod_tree_dep_mounts_through_the_walk() {
     io.put("/ws/myhost/rut.jsonc", "{\n  \"name\": \"myhost\"\n}\n");
     io.put(
         "/ws/myhost/src/index.rut",
-        "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
+        "export * as net from \"./net\";\nexport host function legacy_ping() -> boolean;\n",
     );
     io.put(
         "/ws/myhost/src/net/index.rut",
-        "export host function connect(url: str) -> opaque;\n",
+        "export host function connect(url: string) -> opaque;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",

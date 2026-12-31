@@ -68,7 +68,7 @@ fn multiline_fstr_parts_keep_the_newlines() {
 #[test]
 fn raw_string_pattern_matches_in_when() {
     let src = concat!(
-        "function pick(k: str) -> str {\n",
+        "function pick(k: string) -> string {\n",
         "    return when (k) {\n",
         "        r##\"the \"# key\"## -> \"hash\",\n",
         "        else -> \"plain\",\n",
@@ -88,7 +88,7 @@ fn level0_still_diagnoses_newlines() {
     ] {
         let (_, diags) = parse(src);
         assert!(
-            diags.iter().any(|d| d.msg.contains("unterminated")),
+            diags.iter().any(|d| d.message.contains("unterminated")),
             "{src:?}: expected an unterminated-literal diag"
         );
     }

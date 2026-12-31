@@ -49,7 +49,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if !self.widens(t, TY_U32) && !self.compile.types.is_err(t) {
                     self.compile.build.err(
                         sp,
-                        format!("sleep takes a `u32` — found `{}`", self.ty_name(t)),
+                        format!("sleep takes a `uint32` — found `{}`", self.ty_name(t)),
                     );
                     return Err(());
                 }

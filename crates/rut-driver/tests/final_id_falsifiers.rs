@@ -58,7 +58,7 @@ fn run_main(p: common::TestProgram) -> i64 {
 
 /// `lib` declares the spellings `tag`, `pick` and `Cart`.
 const LIB: &str = "\
-export function tag() -> i64 {
+export function tag() -> int64 {
     return 1;
 }
 
@@ -67,9 +67,9 @@ export function pick<T>(a: T, b: T) -> T {
 }
 
 export struct Cart {
-    public n: i64;
+    public n: int64;
 
-    public function get(self) -> i64 {
+    public function get(self) -> int64 {
         return self.n + 10;
     }
 }
@@ -79,16 +79,16 @@ export struct Cart {
 const MID: &str = "\
 import { tag, pick, Cart } from \"lib\";
 
-export function lib_tag() -> i64 {
+export function lib_tag() -> int64 {
     return tag();
 }
 
-export function lib_pick(a: i64, b: i64) -> i64 {
-    let r: i64 = pick::<i64>(a, b);
+export function lib_pick(a: int64, b: int64) -> int64 {
+    let r: int64 = pick::<int64>(a, b);
     return r;
 }
 
-export function lib_cart(n: i64) -> i64 {
+export function lib_cart(n: int64) -> int64 {
     let c = Cart { n: n };
     return c.get();
 }
@@ -100,7 +100,7 @@ export function lib_cart(n: i64) -> i64 {
 const APP: &str = "\
 import { lib_tag, lib_pick, lib_cart } from \"mid\";
 
-function tag() -> i64 {
+function tag() -> int64 {
     return 2;
 }
 
@@ -109,16 +109,16 @@ function pick<T>(a: T, b: T) -> T {
 }
 
 struct Cart {
-    public n: i64;
+    public n: int64;
 
-    function get(self) -> i64 {
+    function get(self) -> int64 {
         return self.n + 20;
     }
 }
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let own = Cart { n: 5 };
-    let mine: i64 = pick::<i64>(1, 2);
+    let mine: int64 = pick::<int64>(1, 2);
     return tag() + lib_tag() + own.get() + lib_cart(3) + mine + lib_pick(1, 2);
 }
 ";
@@ -172,9 +172,9 @@ const WRAP_APP: &str = "\
 import { wrap_a, wrap_b } from \"lib\";
 import { Holder } from \"util\";
 
-offer function main() -> i64 {
-    let a = wrap_a::<i64>(5);
-    let b = wrap_b::<i64>(6);
+offer function main() -> int64 {
+    let a = wrap_a::<int64>(5);
+    let b = wrap_b::<int64>(6);
     return a.item + b.item;
 }
 ";
@@ -196,7 +196,7 @@ fn a_checked_generic_body_leaves_nothing_in_the_program() {
             .program
             .expect("linked program"),
     );
-    assert_eq!(got, 11, "wrap_a::<i64>(5).item + wrap_b::<i64>(6).item");
+    assert_eq!(got, 11, "wrap_a::<int64>(5).item + wrap_b::<int64>(6).item");
 }
 
 // ---- falsifier 3: one body per instantiation, program-wide ----------------
@@ -212,8 +212,8 @@ export struct Pair<A, B> {
     }
 }
 
-export function own_first() -> i64 {
-    let p = Pair::<i64, str> { fst: 40, snd: \"x\" };
+export function own_first() -> int64 {
+    let p = Pair::<int64, string> { fst: 40, snd: \"x\" };
     return p.first();
 }
 ";
@@ -222,8 +222,8 @@ export function own_first() -> i64 {
 const PAIR_APP: &str = "\
 import { Pair } from \"pairz\";
 
-offer function main() -> i64 {
-    let p = Pair::<i64, str> { fst: 40, snd: \"x\" };
+offer function main() -> int64 {
+    let p = Pair::<int64, string> { fst: 40, snd: \"x\" };
     return p.first() + 2;
 }
 ";

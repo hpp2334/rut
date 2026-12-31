@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use rust_embed_host::{compile, limits, provider, Sink};
-use rut_host::{HostEngine, RutStrHandle, Wait};
+use rut_host::{HostEngine, RutStringHandle, Wait};
 
 #[test]
 fn rust_provider_example_compiles_and_runs_sync_async_and_opaque() {
@@ -42,7 +42,7 @@ fn rust_provider_example_compiles_and_runs_sync_async_and_opaque() {
         "opaque box_new/box_get round-trips through the shared opaque table"
     );
     engine
-        .call_offer::<_, ()>("boot", (RutStrHandle::from("demo"),))
+        .call_offer::<_, ()>("boot", (RutStringHandle::from("demo"),))
         .expect("boot async load job");
     for _ in 0..100 {
         let _ = engine.drive(Wait::NonBlock).expect("drive");

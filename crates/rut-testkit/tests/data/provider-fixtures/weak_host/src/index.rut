@@ -1,2 +1,2 @@
-export host function make_box(n: i64) -> opaque;
-export host function effect() -> i64;
+export host function make_box(n: int64) -> opaque;
+export host function effect() -> int64;

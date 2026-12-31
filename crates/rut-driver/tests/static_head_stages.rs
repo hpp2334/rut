@@ -22,7 +22,7 @@ fn compile(src: &str) -> rut_driver::CompiledRun {
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
-    ds.iter().map(|d| d.msg.clone()).collect()
+    ds.iter().map(|d| d.message.clone()).collect()
 }
 
 /// THE ITCH: a qualified call whose head binds nothing. The head
@@ -68,7 +68,7 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
 /// the kind, at the member segment.
 #[test]
 fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
-    let src = "struct C { x: i32 ;\n\n               \x20   public function present() -> i32 { return 1; }\n               }\n                              offer function main() {\n               \x20   let v = C::missing();\n               }\n";
+    let src = "struct C { x: int32 ;\n\n               \x20   public function present() -> int32 { return 1; }\n               }\n                              offer function main() {\n               \x20   let v = C::missing();\n               }\n";
     let ds = compile(src).diags().to_vec();
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");

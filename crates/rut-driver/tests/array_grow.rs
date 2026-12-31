@@ -19,7 +19,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -57,12 +57,12 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 #[test]
 fn push_pop_len_grows() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [1, 2];
+offer function main() -> int32 {
+    let a: [int32] = [1, 2];
     a.push(3);
-    let before = a.len();
+    let before = a.length();
     let x = a.pop();
-    let after = a.len();
+    let after = a.length();
     return before * 100 + x * 10 + after;
 }
 ";
@@ -73,16 +73,16 @@ offer function main() -> i32 {
 #[test]
 fn push_grows_past_capacity() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [];
+offer function main() -> int32 {
+    let a: [int32] = [];
     for (let i = 0; i < 1000; i += 1) {
         a.push(i);
     }
-    if (a.len() != 1000) { return -1; }
+    if (a.length() != 1000) { return -1; }
     for (let i = 0; i < 1000; i += 1) {
         if (a[i] != i) { return -2; }
     }
-    return a.len();
+    return a.length();
 }
 ";
     assert_eq!(run_main(src), 1000);
@@ -91,28 +91,28 @@ offer function main() -> i32 {
 #[test]
 fn pop_empty_traps() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [];
+offer function main() -> int32 {
+    let a: [int32] = [];
     return a.pop();
 }
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array.pop: empty array (len 0)", "{}", t.msg);
+    assert_eq!(t.message, "array.pop: empty array (len 0)", "{}", t.message);
 }
 
 #[test]
 fn slice_push_pop_grow_the_slice_only() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [1, 2, 3];
+offer function main() -> int32 {
+    let a: [int32] = [1, 2, 3];
     let w = a.slice(0, 2);
     w.push(9);
-    if (w.len() != 3) { return -1; }
-    if (a.len() != 3) { return -2; }
+    if (w.length() != 3) { return -1; }
+    if (a.length() != 3) { return -2; }
     let x = w.pop();
     if (x != 9) { return -3; }
-    if (w.len() != 2) { return -4; }
+    if (w.length() != 2) { return -4; }
     if (a[2] != 3) { return -5; }
     return 1;
 }
@@ -123,13 +123,13 @@ offer function main() -> i32 {
 #[test]
 fn parent_growth_leaves_the_slice_alone() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [1, 2];
+offer function main() -> int32 {
+    let a: [int32] = [1, 2];
     let w = a.slice(0, 2);
     a.push(9);
     if (w[0] != 1) { return -1; }
-    if (w.len() != 2) { return -2; }
-    if (a.len() != 3) { return -3; }
+    if (w.length() != 2) { return -2; }
+    if (a.length() != 3) { return -3; }
     w[0] = 40;
     if (a[0] != 1) { return -4; }
     return 1;
@@ -141,8 +141,8 @@ offer function main() -> i32 {
 #[test]
 fn for_snapshots_length() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [1, 2];
+offer function main() -> int32 {
+    let a: [int32] = [1, 2];
     let n = 0;
     let sum = 0;
     for (let x of a) {
@@ -151,7 +151,7 @@ offer function main() -> i32 {
         sum += x;
     }
     if (n != 2) { return -1; }
-    if (a.len() != 4) { return -2; }
+    if (a.length() != 4) { return -2; }
     if (sum != 3) { return -3; }
     return n;
 }
@@ -162,17 +162,17 @@ offer function main() -> i32 {
 #[test]
 fn generic_push_pop() {
     let src = "\
-function grow<T>(xs: [T], v: T) -> i32 {
+function grow<T>(xs: [T], v: T) -> int32 {
     xs.push(v);
-    return xs.len();
+    return xs.length();
 }
-offer function main() -> i32 {
-    let a: [i32] = [1, 2];
-    let n = grow::<i32>(a, 3);
-    let b: [str] = [\"x\"];
-    let m = grow::<str>(b, \"y\");
+offer function main() -> int32 {
+    let a: [int32] = [1, 2];
+    let n = grow::<int32>(a, 3);
+    let b: [string] = [\"x\"];
+    let m = grow::<string>(b, \"y\");
     let popped = b.pop();
-    if (a.len() != 3) { return -1; }
+    if (a.length() != 3) { return -1; }
     if (n != 3) { return -2; }
     if (m != 2) { return -3; }
     if (popped != \"y\") { return -4; }
@@ -190,13 +190,13 @@ fn ref_retain_and_transfer() {
     let src = r#"
 import { Weak } from "builtin";
 struct A {
-    n: i32 = 0;
+    n: int32 = 0;
 }
-function alive(w: Weak<A>) -> bool {
+function alive(w: Weak<A>) -> boolean {
     let b = w.upgrade();
     return b != nil;
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let a: [A] = [];
     let x = A { n: 1 };
     let w = Weak::new(x);
@@ -205,7 +205,7 @@ offer function main() -> i32 {
     if (!alive(w)) { return -1; }
     let y = a.pop();
     if (y.n != 1) { return -2; }
-    if (a.len() != 0) { return -3; }
+    if (a.length() != 0) { return -3; }
     y = A { n: 3 };
     if (alive(w)) { return -4; }
     return 0;
@@ -217,11 +217,11 @@ offer function main() -> i32 {
 #[test]
 fn opt_prim_round_trip() {
     let src = "\
-offer function main() -> i32 {
-    let a: [?i64] = [];
+offer function main() -> int32 {
+    let a: [?int64] = [];
     a.push(5);
     a.push(nil);
-    if (a.len() != 2) { return -1; }
+    if (a.length() != 2) { return -1; }
     let x = a[0];
     let y = a[1];
     if (x == nil) { return -2; }
@@ -231,7 +231,7 @@ offer function main() -> i32 {
     if (p != nil) { return -4; }
     if (q == nil) { return -5; }
     if (q! != 5) { return -6; }
-    if (a.len() != 0) { return -7; }
+    if (a.length() != 0) { return -7; }
     return 1;
 }
 ";
@@ -243,16 +243,16 @@ fn bytes_from_array_copies_live_length() {
     // bytes::from is a share of the live window (the array's first write
     // copies, leaving the bytes unchanged).
     let src = "\
-offer function main() -> i32 {
-    let a: [u8] = [];
+offer function main() -> int32 {
+    let a: [uint8] = [];
     for (let i = 0; i < 10; i += 1) {
-        a.push(i as u8);
+        a.push(i as uint8);
     }
     let b = bytes::from(a);
-    if (b.len() != 10) { return -1; }
-    if (b[0] != 0u8) { return -2; }
-    if (b[9] != 9u8) { return -3; }
-    return b.len();
+    if (b.length() != 10) { return -1; }
+    if (b[0] != 0uint8) { return -2; }
+    if (b[9] != 9uint8) { return -3; }
+    return b.length();
 }
 ";
     assert_eq!(run_main(src), 10);
@@ -261,8 +261,8 @@ offer function main() -> i32 {
 #[test]
 fn push_wrong_arity_and_type_diagnose() {
     let arity = "\
-offer function main() -> i32 {
-    let a: [i32] = [];
+offer function main() -> int32 {
+    let a: [int32] = [];
     a.push();
     return 0;
 }
@@ -271,23 +271,23 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`push` takes one argument") && d.msg.contains("got 0")),
+            .any(|d| d.message.contains("`push` takes one argument") && d.message.contains("got 0")),
         "wrong arity names the arity: {:?}",
         out.diags
     );
 
     let ty = "\
-offer function main() -> i32 {
-    let a: [i32] = [];
+offer function main() -> int32 {
+    let a: [int32] = [];
     a.push(\"x\");
     return 0;
 }
 ";
     let out = compile(ty);
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("argument 1 is `str`, `i32` expected")),
+        out.diags.iter().any(|d| d
+            .message
+            .contains("argument 1 is `string`, `int32` expected")),
         "wrong element type is diagnosed: {:?}",
         out.diags
     );
@@ -296,7 +296,7 @@ offer function main() -> i32 {
 #[test]
 fn str_bytes_reject_push() {
     let str_src = "\
-offer function main() -> i32 {
+offer function main() -> int32 {
     \"x\".push(1);
     return 0;
 }
@@ -305,14 +305,14 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`str` has no method `push`")),
+            .any(|d| d.message.contains("`string` has no method `push`")),
         "str keeps its no-member message: {:?}",
         out.diags
     );
 
     let bytes_src = "\
-offer function main() -> i32 {
-    let b = bytes::from([1u8]);
+offer function main() -> int32 {
+    let b = bytes::from([1uint8]);
     b.push(1);
     return 0;
 }
@@ -321,7 +321,7 @@ offer function main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`bytes` has no method `push`")),
+            .any(|d| d.message.contains("`bytes` has no method `push`")),
         "bytes keeps its no-member message: {:?}",
         out.diags
     );

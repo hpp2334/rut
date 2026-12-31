@@ -20,7 +20,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -73,26 +73,26 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 #[test]
 fn in_bounds_get_set_all_elem_kinds_match_reference() {
     let src = "\
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 400;
-    let a: [i32] = [0; n];
-    let b: [u8] = [0; n];
-    let c: [u64] = [0; n];
-    let f: [bool] = [false; n];
+    let a: [int32] = [0; n];
+    let b: [uint8] = [0; n];
+    let c: [uint64] = [0; n];
+    let f: [boolean] = [false; n];
     for (let i = 0; i < n; i += 1) {
         a[i] = i * 3 + 1;
-        b[i] = (i % 251) as u8;
-        c[i] = (i as u64).wrapping_mul(11400714819323198485u64);
+        b[i] = (i % 251) as uint8;
+        c[i] = (i as uint64).wrapping_mul(11400714819323198485uint64);
         f[i] = i % 2 == 0;
     }
-    let h: u64 = 14695981039346656037u64;
+    let h: uint64 = 14695981039346656037uint64;
     for (let i = 0; i < n; i += 1) {
-        h = (h ^ (a[i] as u64)).wrapping_mul(1099511628211u64);
-        h = (h ^ (b[i] as u64)).wrapping_mul(1099511628211u64);
-        h = (h ^ c[i]).wrapping_mul(1099511628211u64);
-        if (f[i]) { h = (h ^ 255u64).wrapping_mul(1099511628211u64); }
+        h = (h ^ (a[i] as uint64)).wrapping_mul(1099511628211uint64);
+        h = (h ^ (b[i] as uint64)).wrapping_mul(1099511628211uint64);
+        h = (h ^ c[i]).wrapping_mul(1099511628211uint64);
+        if (f[i]) { h = (h ^ 255uint64).wrapping_mul(1099511628211uint64); }
     }
-    return h as i32;
+    return h as int32;
 }
 ";
     let n: i64 = 400;
@@ -116,9 +116,9 @@ offer function main() -> i32 {
 #[test]
 fn pointer_array_get_set_matches_reference() {
     let src = "\
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 64;
-    let p: [?i32] = [nil; n];
+    let p: [?int32] = [nil; n];
     for (let i = 0; i < n; i += 1) {
         p[i] = i * 10 + 3;
     }
@@ -147,8 +147,8 @@ offer function main() -> i32 {
 #[test]
 fn negative_get_traps_with_negative_i() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [7, 8, 9];
+offer function main() -> int32 {
+    let a: [int32] = [7, 8, 9];
     let i = 0 - 3;
     return a[i];
 }
@@ -156,9 +156,9 @@ offer function main() -> i32 {
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.get: index -3 out of bounds (len 3)",
+        t.message, "array.get: index -3 out of bounds (len 3)",
         "{}",
-        t.msg
+        t.message
     );
 }
 
@@ -166,8 +166,8 @@ offer function main() -> i32 {
 #[test]
 fn negative_set_traps_with_negative_i() {
     let src = "\
-offer function main() -> i32 {
-    let a: [i32] = [7, 8, 9];
+offer function main() -> int32 {
+    let a: [int32] = [7, 8, 9];
     let i = 0 - 3;
     a[i] = 1;
     return 0;
@@ -176,9 +176,9 @@ offer function main() -> i32 {
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.set: index -3 out of bounds (len 3)",
+        t.message, "array.set: index -3 out of bounds (len 3)",
         "{}",
-        t.msg
+        t.message
     );
 }
 
@@ -187,22 +187,22 @@ offer function main() -> i32 {
 #[test]
 fn overflow_get_set_trap() {
     let get = "\
-offer function main() -> i32 {
-    let a: [i32] = [7, 8, 9];
+offer function main() -> int32 {
+    let a: [int32] = [7, 8, 9];
     return a[3];
 }
 ";
     let t = run_main_trap(get);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.get: index 3 out of bounds (len 3)",
+        t.message, "array.get: index 3 out of bounds (len 3)",
         "{}",
-        t.msg
+        t.message
     );
 
     let set = "\
-offer function main() -> i32 {
-    let a: [i32] = [7, 8, 9];
+offer function main() -> int32 {
+    let a: [int32] = [7, 8, 9];
     a[3] = 1;
     return 0;
 }
@@ -210,14 +210,14 @@ offer function main() -> i32 {
     let t = run_main_trap(set);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.set: index 3 out of bounds (len 3)",
+        t.message, "array.set: index 3 out of bounds (len 3)",
         "{}",
-        t.msg
+        t.message
     );
 
     let huge = "\
-offer function main() -> i32 {
-    let a: [i32] = [7, 8, 9];
+offer function main() -> int32 {
+    let a: [int32] = [7, 8, 9];
     let i = 2147483647;
     return a[i];
 }
@@ -225,9 +225,9 @@ offer function main() -> i32 {
     let t = run_main_trap(huge);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.get: index 2147483647 out of bounds (len 3)",
+        t.message, "array.get: index 2147483647 out of bounds (len 3)",
         "{}",
-        t.msg
+        t.message
     );
 }
 
@@ -238,8 +238,8 @@ offer function main() -> i32 {
 #[test]
 fn slice_get_set_are_independent() {
     let src = "\
-offer function main() -> i32 {
-    let v: [i32] = [];
+offer function main() -> int32 {
+    let v: [int32] = [];
     v.push(1); v.push(2); v.push(3);
     let w = v.slice(1, 3);
     let x = w[0] + w[1];
@@ -254,8 +254,8 @@ offer function main() -> i32 {
 #[test]
 fn slice_bounds_trap_with_the_array_text() {
     let src = "\
-offer function main() -> i32 {
-    let v: [i32] = [];
+offer function main() -> int32 {
+    let v: [int32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
     return w[5];
@@ -264,18 +264,18 @@ offer function main() -> i32 {
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.get: index 5 out of bounds (len 2)",
+        t.message, "array.get: index 5 out of bounds (len 2)",
         "{}",
-        t.msg
+        t.message
     );
 
     let neg = src.replace("w[5]", "w[0 - 1]");
     let t = run_main_trap(&neg);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(
-        t.msg, "array.get: index -1 out of bounds (len 2)",
+        t.message, "array.get: index -1 out of bounds (len 2)",
         "{}",
-        t.msg
+        t.message
     );
 }
 
@@ -288,13 +288,13 @@ offer function main() -> i32 {
 #[test]
 fn sieve_shape_over_field_arrays_checksums() {
     let src = "\
-struct Marks { m: [u8]; }
-offer function main() -> i32 {
-    let limit: i32 = 10_000;
-    let marks = Marks { m: [0u8; limit + 1] };
+struct Marks { m: [uint8]; }
+offer function main() -> int32 {
+    let limit: int32 = 10_000;
+    let marks = Marks { m: [0uint8; limit + 1] };
     let count = 0;
     for (let i = 2; i <= limit; i += 1) {
-        if (marks.m[i] == 0u8) {
+        if (marks.m[i] == 0uint8) {
             count += 1;
             if (i <= limit / i) {
                 let m = i * i;
@@ -320,8 +320,8 @@ offer function main() -> i32 {
 #[test]
 fn nullable_array_index_read_write_and_for() {
     let src = "\
-offer function main() -> i32 {
-    let xs: ?[i32] = [1, 2, 3];
+offer function main() -> int32 {
+    let xs: ?[int32] = [1, 2, 3];
     let first = xs![0];
     xs![1] = 20;
     let sum = 0;
@@ -338,9 +338,9 @@ offer function main() -> i32 {
 #[test]
 fn nullable_element_nullable_array_index() {
     let src = "\
-offer function main() -> i32 {
-    let inner: [?i32] = [nil; 3];
-    let xs: ?[?i32] = inner;
+offer function main() -> int32 {
+    let inner: [?int32] = [nil; 3];
+    let xs: ?[?int32] = inner;
     xs![1] = 7;
     let a = xs![1];
     let count = 0;
@@ -361,9 +361,9 @@ offer function main() -> i32 {
 #[test]
 fn hot_index_loop_uncapped_matches_fuel_chunked() {
     let src = "\
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 3000;
-    let a: [i32] = [0; n];
+    let a: [int32] = [0; n];
     for (let i = 0; i < n; i += 1) { a[i] = i; }
     let acc = 0;
     for (let k = 0; k < 60; k += 1) {

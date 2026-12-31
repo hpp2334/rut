@@ -623,8 +623,8 @@ pub extern "C" fn rut_runtime_stack_trace_capture() -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_stack_trace_len(handle: i32) -> i32 {
-    builtins::stack_trace_len(handle)
+pub extern "C" fn rut_runtime_stack_trace_length(handle: i32) -> i32 {
+    builtins::stack_trace_length(handle)
 }
 
 #[no_mangle]
@@ -638,8 +638,8 @@ pub extern "C" fn rut_runtime_stack_trace_line(handle: i32, i: i32) -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_stack_trace_col(handle: i32, i: i32) -> i32 {
-    builtins::stack_trace_col(handle, i)
+pub extern "C" fn rut_runtime_stack_trace_column(handle: i32, i: i32) -> i32 {
+    builtins::stack_trace_column(handle, i)
 }
 
 #[no_mangle]
@@ -705,7 +705,7 @@ pub extern "C" fn rut_runtime_codec_base64_decode(b: i32) -> i32 {
 // ---- reflect builtins ----
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_reflect_value_ty(h: i32) -> i32 {
+pub extern "C" fn rut_runtime_reflect_value_type(h: i32) -> i32 {
     reflect::value_ty(h) as i32
 }
 
@@ -740,7 +740,7 @@ pub extern "C" fn rut_runtime_reflect_value_enum_member(h: i32) -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_reflect_value_len(h: i32) -> i32 {
+pub extern "C" fn rut_runtime_reflect_value_length(h: i32) -> i32 {
     reflect::value_len(h)
 }
 
@@ -780,8 +780,8 @@ pub extern "C" fn rut_runtime_reflect_enum_member(t: i32, i: i32) -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_reflect_opt(t: i32, has: i32, inner: i32) -> i32 {
-    reflect::reflect_opt(t as u32, has, inner)
+pub extern "C" fn rut_runtime_reflect_option(t: i32, has: i32, inner: i32) -> i32 {
+    reflect::reflect_option(t as u32, has, inner)
 }
 
 #[no_mangle]
@@ -825,8 +825,8 @@ pub extern "C" fn rut_runtime_reflect_type_member_name(t: i32, i: i32) -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_reflect_type_elem(t: i32) -> i32 {
-    reflect::reflect_type_elem(t as u32)
+pub extern "C" fn rut_runtime_reflect_type_element(t: i32) -> i32 {
+    reflect::reflect_type_element(t as u32)
 }
 
 #[no_mangle]
@@ -835,8 +835,8 @@ pub extern "C" fn rut_runtime_reflect_type_key_type(t: i32) -> i32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rut_runtime_reflect_type_val_type(t: i32) -> i32 {
-    reflect::reflect_type_val_type(t as u32)
+pub extern "C" fn rut_runtime_reflect_type_value_type(t: i32) -> i32 {
+    reflect::reflect_type_value_type(t as u32)
 }
 
 #[no_mangle]

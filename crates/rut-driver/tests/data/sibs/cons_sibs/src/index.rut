@@ -4,7 +4,7 @@
 import { Slot } from "sib_a";
 import { Crate } from "sib_b";
 
-offer function main() -> i64 {
+offer function main() -> int64 {
     let a = Slot::make(7);
     let b = Crate::make(9);
     return a.first() + b.rest();

@@ -14,9 +14,10 @@
 //! [`AsyncPoll::Poll`] with a wasm-safe re-poll continuation.
 //!
 //! Row parameter and return types share one grammar (`?T` / `Option<T>`,
-//! scalars, `str`, `bytes`, `[T]`, `map<K, V>`, `opaque`, `()` and tuples of
-//! 1-8); `str`/`bytes`/`[T]`/`map<K, V>` map to the shared
-//! [`RutStrHandle`]/[`RutBytesHandle`]/[`RutArrayHandle`]/[`RutMapHandle`]
+//! scalars (`boolean`, `int8`..`int64`, `uint8`..`uint64`, `float32`/`float64`),
+//! `string`, `bytes`, `[T]`, `map<K, V>`, `opaque`, `()` and tuples of 1-8);
+//! `string`/`bytes`/`[T]`/`map<K, V>` map to the shared
+//! [`RutStringHandle`]/[`RutBytesHandle`]/[`RutArrayHandle`]/[`RutMapHandle`]
 //! handles, and rows accept 0-8 arguments on the core sync/async lanes and
 //! the WASI 0.3 component async lane. [`on_reset`] registers reset hooks and
 //! [`on_opaque_drop`] registers per-handle opaque-drop hooks. On wasm32 a
@@ -44,9 +45,9 @@ pub use rut_abi::provider::{
     PROVIDER_API_MODULE, WAKE_IMPORT,
 };
 pub use rut_abi::refs::{
-    RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle,
+    RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStringHandle,
 };
-pub use rut_abi::shape::{Shape, TY_BOOL, TY_BYTES, TY_OPAQUE, TY_STR};
+pub use rut_abi::shape::{Shape, TY_BOOLEAN, TY_BYTES, TY_OPAQUE, TY_STRING};
 pub use rut_abi::TrapKind;
 
 #[doc(hidden)]
@@ -186,7 +187,7 @@ impl RowCallResult {
                 span_start: trap.span_start,
                 span_end: trap.span_end,
                 line: 0,
-                col: 0,
+                column: 0,
             })
         } else {
             None
@@ -194,10 +195,10 @@ impl RowCallResult {
         let frames: Vec<TrapFrameRef<'_>> = trap
             .trace
             .iter()
-            .map(|&(line, col)| TrapFrameRef {
+            .map(|&(line, column)| TrapFrameRef {
                 module: b"",
                 line,
-                col,
+                column,
             })
             .collect();
         let (n, _) = encode_trap_packet(
@@ -1023,12 +1024,14 @@ pub fn free_result_block(ptr: *mut u8) -> i32 {
 // ---- type-token helpers used by the row macros ----
 
 /// The one provider row type grammar shared by params and returns: base
-/// scalars (`i8`/`i16`/`i32`/`i64`/`u8`/`u16`/`u32`/`u64`/`f32`/`f64`/`bool`),
-/// `str` (`RutStrHandle`), `bytes` (`RutBytesHandle`), `opaque`, `[T]`
+/// scalars (`boolean`, `int8`/`int16`/`int32`/`int64`,
+/// `uint8`/`uint16`/`uint32`/`uint64`, `float32`/`float64`), `string`
+/// (`RutStringHandle`), `bytes` (`RutBytesHandle`), `opaque`, `[T]`
 /// (`RutArrayHandle<T>`), `map<K, V>` (`RutMapHandle<K, V>`), `()`, tuples of
 /// 1-8 elements, and `?T` / `Option<T>` (both normalize to Rust `Option<T>`
-/// and `Shape::opt`). Map keys are restricted to integer primitives, `bool`,
-/// `str`, or `bytes`; nested options are rejected at compile time.
+/// and `Shape::opt`). Map keys are restricted to scalar primitives,
+/// `boolean`, `string`, or `bytes`; nested options are rejected at compile
+/// time.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __rut_type {
@@ -1107,22 +1110,24 @@ macro_rules! __rut_start_nil {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __rut_map_key_type {
-    (i8) => { i8 };
-    (i16) => { i16 };
-    (i32) => { i32 };
-    (i64) => { i64 };
-    (u8) => { u8 };
-    (u16) => { u16 };
-    (u32) => { u32 };
-    (u64) => { u64 };
-    (bool) => { bool };
-    (str) => { $crate::RutStrHandle };
+    (int8) => { i8 };
+    (int16) => { i16 };
+    (int32) => { i32 };
+    (int64) => { i64 };
+    (uint8) => { u8 };
+    (uint16) => { u16 };
+    (uint32) => { u32 };
+    (uint64) => { u64 };
+    (float32) => { f32 };
+    (float64) => { f64 };
+    (boolean) => { bool };
+    (string) => { $crate::RutStringHandle };
     (bytes) => { $crate::RutBytesHandle };
     ($($other:tt)*) => {
         compile_error!(concat!(
             "unsupported map key type `",
             stringify!($($other)*),
-            "` (map keys are integer primitives, bool, str, or bytes)"
+            "` (map keys are int8, int16, int32, int64, uint8, uint16, uint32, uint64, float32, float64, boolean, string, or bytes)"
         ))
     };
 }
@@ -1134,41 +1139,41 @@ macro_rules! __rut_parse {
     (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] []) => {
         compile_error!("expected a provider row type")
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i8 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [int8 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i8] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i16 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [int16 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i16] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i32 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [int32 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i32] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i64 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [int64 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i64] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u8 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [uint8 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u8] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u16 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [uint16 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u16] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u32 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [uint32 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u32] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u64 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [uint64 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u64] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [f32 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [float32 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* f32] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [f64 $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [float64 $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* f64] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [bool $($rest:tt)*]) => {
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [boolean $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* bool] [$($groups)*] [$($rest)*])
     };
-    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [str $($rest:tt)*]) => {
-        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* $crate::RutStrHandle] [$($groups)*] [$($rest)*])
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [string $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* $crate::RutStringHandle] [$($groups)*] [$($rest)*])
     };
     (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [bytes $($rest:tt)*]) => {
         $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* $crate::RutBytesHandle] [$($groups)*] [$($rest)*])
@@ -1204,7 +1209,7 @@ macro_rules! __rut_parse {
         compile_error!(concat!(
             "unsupported provider row type `",
             stringify!($t $($rest)*),
-            "` (supported: i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, bool, str, bytes, opaque, [T], map<K, V>, (), tuples of 1-8, ?T, Option<T>)"
+            "` (supported: int8, int16, int32, int64, uint8, uint16, uint32, uint64, float32, float64, boolean, string, bytes, opaque, [T], map<K, V>, (), tuples of 1-8, ?T, Option<T>)"
         ))
     };
 
@@ -1442,7 +1447,8 @@ macro_rules! __rut_sync_call {
 }
 
 /// Declare a synchronous provider row. Params and return use the shared row
-/// type grammar: scalars, `str` (`RutStrHandle`), `bytes`
+/// type grammar: scalars (`boolean`, `int8`..`int64`, `uint8`..`uint64`,
+/// `float32`/`float64`), `string` (`RutStringHandle`), `bytes`
 /// (`RutBytesHandle`), `[T]` (`RutArrayHandle<T>`), `map<K, V>`
 /// (`RutMapHandle<K, V>`), `opaque`, `()`, tuples of 1-8, `?T`, and
 /// `Option<T>`; rows accept 0-8 arguments (`type_params` counts leading
@@ -1520,7 +1526,8 @@ macro_rules! __rut_async_ready {
 
 /// Declare an asynchronous provider row (core `AsyncPoll` lane and WASI 0.3
 /// component async lane). Params and return use the shared row type grammar:
-/// scalars, `str` (`RutStrHandle`), `bytes` (`RutBytesHandle`), `[T]`
+/// scalars (`boolean`, `int8`..`int64`, `uint8`..`uint64`, `float32`/`float64`),
+/// `string` (`RutStringHandle`), `bytes` (`RutBytesHandle`), `[T]`
 /// (`RutArrayHandle<T>`), `map<K, V>` (`RutMapHandle<K, V>`), `opaque`,
 /// `()`, tuples of 1-8, `?T`, and `Option<T>`; rows accept 0-8 arguments
 /// (`type_params` counts leading generic type-id leaves).
@@ -1612,10 +1619,12 @@ macro_rules! async_row {
 }
 
 /// Declare a provider package and its complete ABI v1 export surface. Rows
-/// follow the shared type grammar (`?T`/`Option<T>`, scalars, `str`, `bytes`,
-/// `[T]`, `map<K, V>`, `opaque`, `()`, tuples of 1-8) and 0-8 argument arity
-/// on all lanes. `str`/`bytes`/`[T]`/`map<K, V>` cross as the shared
-/// `RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` handles.
+/// follow the shared type grammar (`?T`/`Option<T>`, scalars (`boolean`,
+/// `int8`..`int64`, `uint8`..`uint64`, `float32`/`float64`), `string`,
+/// `bytes`, `[T]`, `map<K, V>`, `opaque`, `()`, tuples of 1-8) and 0-8
+/// argument arity on all lanes. `string`/`bytes`/`[T]`/`map<K, V>` cross as
+/// the shared `RutStringHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle`
+/// handles.
 /// The macro expands exports for the core wasm ABI v1 (`wasm32` core module)
 /// and the `rut:provider/api` component ABI (`wasm32-wasip3`) only; on
 /// non-wasm targets it defines only the row statics (`RUT_PROVIDER_PACKAGE`,

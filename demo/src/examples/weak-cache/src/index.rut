@@ -6,21 +6,21 @@
 import { Logger } from "ink";
 
 struct Tile {
-    n: i32;
+    n: int32;
 
-    function new(n: i32) -> Self {
+    function new(n: int32) -> Self {
         return Self { n: n };
     }
 
-    function id(self) -> i32 {
+    function id(self) -> int32 {
         return self.n;
     }
 }
 
 // the cache's whole job today: hold entries, evict on demand.
 // The hit returns the STORED cell — it shares the cache's element.
-function evict(cache: [Tile], id: i32) -> ?Tile {
-    for (let i = 0; i < cache.len(); i += 1) {
+function evict(cache: [Tile], id: int32) -> ?Tile {
+    for (let i = 0; i < cache.length(); i += 1) {
         if (cache[i].id() == id) {
             return cache[i];
         }

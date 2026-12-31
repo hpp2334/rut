@@ -67,7 +67,7 @@ pub struct TimerEntry {
 }
 
 /// The runtime trap-site register: the last expression guard site the
-/// compiler installed (module path, span and resolved line/col).
+/// compiler installed (module path, span and resolved line/column).
 #[derive(Clone, Copy)]
 pub struct TrapSiteState {
     pub present: bool,
@@ -75,7 +75,7 @@ pub struct TrapSiteState {
     pub span_start: u32,
     pub span_end: u32,
     pub line: u32,
-    pub col: u32,
+    pub column: u32,
 }
 
 impl TrapSiteState {
@@ -86,7 +86,7 @@ impl TrapSiteState {
             span_start: 0,
             span_end: 0,
             line: 0,
-            col: 0,
+            column: 0,
         }
     }
 }

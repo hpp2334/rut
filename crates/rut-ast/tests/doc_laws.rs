@@ -35,7 +35,7 @@ fn assert_edit_cold(doc: &mut Doc, old: &str, new: &str) {
 }
 
 const TWO_FNS: &str = "\
-function area(w: i32, h: i32) -> i32 {
+function area(w: int32, h: int32) -> int32 {
     w * h
 }
 
@@ -164,14 +164,14 @@ fn the_eof_whitespace_corner_moves_only_the_module_span() {
 
 #[test]
 fn doc_chains_regraft_after_an_edit_above() {
-    let mut d = doc("/// adds one\n/// and two\nfunction inc(x: i64) -> i64 { x + 1 }\n");
+    let mut d = doc("/// adds one\n/// and two\nfunction inc(x: int64) -> int64 { x + 1 }\n");
     let old = d.text(d.span()).to_string();
     // the head changed above the chain: the fresh fn must carry the
     // chain, verbatim, at its shifted offsets
     assert_edit_cold(
         &mut d,
         &old,
-        "const above = 1;\n/// adds one\n/// and two\nfunction inc(x: i64) -> i64 { x * 2 }\n",
+        "const above = 1;\n/// adds one\n/// and two\nfunction inc(x: int64) -> int64 { x * 2 }\n",
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -269,7 +269,7 @@ fn the_nesting_verdict_stays_the_global_first_site() {
     assert_eq!(
         errors
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "the first parse trips the budget once: {errors:?}"
@@ -299,7 +299,7 @@ fn the_nesting_verdict_stays_the_global_first_site() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one nesting row across the whole panel, not one per parse"
@@ -318,7 +318,7 @@ fn editing_inside_a_budget_fenced_deep_construct_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row before the edit"
@@ -329,7 +329,7 @@ fn editing_inside_a_budget_fenced_deep_construct_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row after the edit"
@@ -360,7 +360,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row before the statement edit"
@@ -371,7 +371,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row after the statement edit"
@@ -398,7 +398,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
     // A type-in-expression fence (cast type depth + following ops)
     // edits cold too.
     let old_ty = format!(
-        "const x = 1 as {}i64{};\n",
+        "const x = 1 as {}int64{};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
@@ -407,13 +407,13 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row before the type edit"
     );
     let new_ty = format!(
-        "const x = 2 as {}i64{};\n",
+        "const x = 2 as {}int64{};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
@@ -422,7 +422,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row after the type edit"
@@ -446,7 +446,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
 fn editing_inside_generic_and_break_budget_fences_stays_cold() {
     // Generic-argument depth in an expression path fences cold.
     let old = format!(
-        "const x = Foo::<{}i64>(1){};\n",
+        "const x = Foo::<{}int64>(1){};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
@@ -456,7 +456,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row before the generic edit"
@@ -466,7 +466,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row after the generic edit"
@@ -498,7 +498,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row before the break edit"
@@ -508,7 +508,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
         d.ast()
             .errors()
             .iter()
-            .filter(|e| e.msg == "nesting too deep")
+            .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
         "one depth row after the break edit"
@@ -538,12 +538,12 @@ fn host_row_edits_reparse_cold_equal() {
     // a host-row document: the rows ride ordinary files — the edit
     // lane reparses them ≡ cold like any other item
     let mut d = Doc::parse(
-        "export host function f(x: i64) -> i64;\n".to_string(),
+        "export host function f(x: int64) -> int64;\n".to_string(),
         &mut Interner::new(),
     );
     assert!(d.ast().is_clean(), "{:?}", d.ast().errors());
     let old = d.text(d.span()).to_string();
-    let new = "export host function g(y: i64) -> i64;\n".to_string();
+    let new = "export host function g(y: int64) -> int64;\n".to_string();
     d.edit(Edit::between(&old, &new), &mut Interner::new());
     let cold = Doc::parse(new.clone(), &mut Interner::new());
     assert_eq!(
@@ -581,17 +581,17 @@ fn a_surviving_fn_body_ends_at_its_own_brace() {
 fn an_append_at_eof_after_a_fn_is_cold_equal() {
     // ground truth 9: the fn is still open at EOF — not a survivor;
     // the append must reparse it, not bolt a row onto the tail
-    let mut d = doc("function a() -> i32 {\n    let x = 1;\n");
+    let mut d = doc("function a() -> int32 {\n    let x = 1;\n");
     assert!(
         d.ast()
             .errors()
             .iter()
-            .any(|e| e.msg.contains("unclosed `{`") && e.msg.contains("end of file")),
+            .any(|e| e.message.contains("unclosed `{`") && e.message.contains("end of file")),
         "the open fn carries the missing-closer row: {:?}",
         d.ast().errors()
     );
     let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "function a() -> i32 {\n    let x = 1;\n}\n");
+    assert_edit_cold(&mut d, &old, "function a() -> int32 {\n    let x = 1;\n}\n");
 }
 
 #[test]
@@ -599,7 +599,7 @@ fn typing_a_closing_brace_at_eof_closes_the_open_fn() {
     // ground truth 9, typed one keystroke at a time: `}` first
     // (a true append at EOF — the M4 shape), then the newline —
     // every step ≡ cold
-    let mut d = doc("function a() -> i32 {\n    let x = 1;\n");
+    let mut d = doc("function a() -> int32 {\n    let x = 1;\n");
     assert!(!d.ast().is_clean(), "the open fn is diagnosed");
     let old = d.text(d.span()).to_string();
     assert_edit_cold(&mut d, &old, &format!("{old}}}"));
@@ -632,11 +632,11 @@ fn an_open_item_at_eof_is_not_a_survivor() {
     // bolted-on tail items, no stale rows, ≡ cold. The open parse
     // now carries the missing-closer diagnostic (opener-owns-closer).
     let cases = [
-        ("struct S {\n    public x: i32,\n", "}\n"),
-        ("struct C {\n    x: i32,\n", "}\n"),
+        ("struct S {\n    public x: int32,\n", "}\n"),
+        ("struct C {\n    x: int32,\n", "}\n"),
         ("enum E {\n    A,\n", "}\n"),
         ("interface I {\n    function m(self);\n", "}\n"),
-        ("struct S {\n    function m(self) -> i32 {\n", "}\n}\n"),
+        ("struct S {\n    function m(self) -> int32 {\n", "}\n}\n"),
         ("import { a,\n", "};\n"),
     ];
     for (src, tail) in cases {
@@ -650,21 +650,21 @@ fn an_open_item_at_eof_is_not_a_survivor() {
             assert!(
                 errors
                     .iter()
-                    .any(|e| e.msg.contains("expected an imported name")),
+                    .any(|e| e.message.contains("expected an imported name")),
                 "{src:?}: {errors:?}"
             );
         } else if src.starts_with("enum") {
             assert!(
                 errors
                     .iter()
-                    .any(|e| e.msg.contains("expected an enum member")),
+                    .any(|e| e.message.contains("expected an enum member")),
                 "{src:?}: {errors:?}"
             );
         } else {
             assert!(
-                errors
-                    .iter()
-                    .any(|e| e.msg.contains("unclosed `{`") && e.msg.contains("end of file")),
+                errors.iter().any(
+                    |e| e.message.contains("unclosed `{`") && e.message.contains("end of file")
+                ),
                 "{src:?}: {errors:?}"
             );
         }
@@ -681,7 +681,7 @@ fn a_damaged_last_semi_item_is_not_a_survivor() {
     // whole instead of keeping the stale row and bolting a fence
     // on (each spelling watched red at 859ed547)
     let cases = [
-        ("type A = i32\n", ";\n"),
+        ("type A = int32\n", ";\n"),
         ("let a = 1\n", ";\n"),
         ("import { A } from \"p\"\n", ";\n"),
         ("host function f()\n", ";\n"),

@@ -65,7 +65,7 @@ a `rut.jsonc` naming the package, or run its packed source zip.
 
 Manifest and lock read/grammar errors (including duplicate JSONC keys and
 `{,}`/`[,]` syntax) are usage refusals (exit 2) that name the
-manifest/lock path with `line:col` under the single `run: ` prefix.
+manifest/lock path with `line:column` under the single `run: ` prefix.
 Source diagnostics (parse, doubled module spelling, own-package
 specifier, import cycle) render once through the shared Doc renderer
 without a command prefix and exit 1. A permission-denied input is an IO
@@ -119,8 +119,8 @@ to bind ([host functions](host-fns.md)).
 
 A trap exits `1` with the shared rendering: the first line is
 `trap: <Kind> — <message>`, then the primary site
-`  --> <label>:<line>:<col>` with the source line and caret when that
-module's text is loaded, then one `  at <label>:<line>:<col>` per
+`  --> <label>:<line>:<column>` with the source line and caret when that
+module's text is loaded, then one `  at <label>:<line>:<column>` per
 frame, innermost first; a trap with no source site prints only the
 kind+message line ([diagnostics, traces, and
 symbolication](diagnostics.md#runtime-traces)).
@@ -227,7 +227,7 @@ every lane (`install`, `install --locked`, `run`, `pack`, and `dump`'s
 pre-gate) — a directory lock is never "no lock". Lock JSONC uses the same
 located grammar as the manifest: duplicate object keys are refused at the
 second key span as well as duplicate URLs, and syntax/duplicate errors
-carry `path:line:col`.
+carry `path:line:column`.
 
 A source zip argument is refused (exit 2): a packed archive is closed —
 there is nothing to install; install from the project directory that
@@ -401,7 +401,7 @@ precede the tree gates: every `src/**/*.rut` is parsed through the
 recovering parser, doubled module spellings (`a.rut` and `a/index.rut`,
 naming both module paths) and unresolved own-package specifiers (at the
 import span) are reported, and private import cycles refuse; that block
-renders once with `path:line:col` through the shared Doc renderer and
+renders once with `path:line:column` through the shared Doc renderer and
 exits 1. Only clean sources reach the tree gates (a `.rut` outside
 `src/`, an unreached `src/**.rut`) and the manifest/lock/graph refusals,
 which are exit-2 `pack: ...` refusals.
@@ -508,8 +508,8 @@ fails as a compile diagnostic (exit 1).
 
 Cleanliness is checked **before** the AST is printed: a file with a parse
 diagnostic prints no `== AST ==` section and exits 1. Diagnostics render
-through the shared Doc renderer with the input path and `line:col`
-(`--> <path>:line:col`) plus the source snippet and caret, over canonical
+through the shared Doc renderer with the input path and `line:column`
+(`--> <path>:line:column`) plus the source snippet and caret, over canonical
 (BOM-normalized) text — never a file-less arrow or the mounted module
 label `main`. Read/input/gate errors (permission denied, EISDIR, invalid
 UTF-8, missing url dep, invalid manifest) exit 2 with the one `dump: `

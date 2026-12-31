@@ -7,13 +7,22 @@ fn well_known_consts_match_the_table() {
         ("self", SELF),
         ("Self", SELF_TY),
         ("nil", NIL),
-        ("len", LEN),
+        ("length", LEN),
         ("new", NEW),
         ("slice", SLICE),
-        ("str", STR),
+        ("boolean", BOOL),
+        ("string", STR),
         ("bytes", BYTES),
-        ("f32", F32),
-        ("f64", F64),
+        ("float32", F32),
+        ("float64", F64),
+        ("int8", I8),
+        ("int16", I16),
+        ("int32", I32),
+        ("int64", I64),
+        ("uint8", U8),
+        ("uint16", U16),
+        ("uint32", U32),
+        ("uint64", U64),
         ("opaque", OPAQUE),
         ("Iterable", ITERABLE),
         ("downcast", DOWNCAST),
@@ -41,7 +50,22 @@ fn well_known_consts_match_the_table() {
         ("unopaque", UNOPAQUE),
         // the bytes pair's fresh owned join
         ("concat", CONCAT),
-        ("?str", OPT_STR),
+        ("?string", OPT_STR),
+        ("?bytes", OPT_BYTES),
+        ("?opaque", OPT_OPAQUE),
+        ("?uint8", OPT_U8),
+        ("?uint16", OPT_U16),
+        ("?uint32", OPT_U32),
+        ("?uint64", OPT_U64),
+        ("?int8", OPT_I8),
+        ("?int16", OPT_I16),
+        ("?int32", OPT_I32),
+        ("?int64", OPT_I64),
+        ("?float32", OPT_F32),
+        ("?float64", OPT_F64),
+        ("?boolean", OPT_BOOL),
+        ("column", COL),
+        ("StackTrace", STACK_TRACE),
         ("pop", POP),
         ("map", MAP),
         ("put", PUT),
@@ -90,6 +114,21 @@ fn interning_is_content_addressed_and_append_only() {
     assert_eq!(i.lookup("Point"), Some(a));
     assert_eq!(i.intern("Point"), a);
     assert!(a > RESOLVE, "user names start after the table");
+}
+
+#[test]
+fn the_retired_abbreviations_are_not_well_known() {
+    let i = Interner::new();
+    for old in [
+        "len", "col", "str", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32",
+        "f64", "?str", "?bool", "?u8", "?i8", "?f32",
+    ] {
+        assert_eq!(i.lookup(old), None, "`{old}` must not be a well-known row");
+    }
+    assert_eq!(i.lookup("length"), Some(LEN));
+    assert_eq!(i.lookup("column"), Some(COL));
+    assert_eq!(i.lookup("string"), Some(STR));
+    assert_eq!(i.lookup("boolean"), Some(BOOL));
 }
 
 #[test]

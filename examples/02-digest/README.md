@@ -5,7 +5,7 @@ A Rust app embedding rut, in the shape of [00-todolist](../00-todolist) and
 embedder — and this time the embedder is also the **oracle**.
 
 The rut side is a byte-level library, everything flowing over `bytes`
-(the immutable binary [primitive](../../docs/src/reference/primitive-types.md)), `str`, and `opaque` —
+(the immutable binary [primitive](../../docs/src/reference/primitive-types.md)), `string`, and `opaque` —
 the shapes the [value boundary](../../docs/src/reference/value-boundary.md) lets cross the host boundary:
 
 - **encodings** — hex (encode/decode, case-insensitive) and base64
@@ -69,10 +69,10 @@ fuel used: <checkpoints> of 50000000
 ## What it demonstrates
 
 - **the integer surface is enough for real algorithms** — hex literals,
-  `u32`/`u64`, the wrapping family `&+ &* &<<`
+  `uint32`/`uint64`, the wrapping family `&+ &* &<<`
   ([primitive types](../../docs/src/reference/primitive-types.md)), and
   signedness-correct `>>`. SHA-512 is the showcase: its 64-bit
-  rotations need `>>` to be a *logical* shift on `u64` and `&<<` to
+  rotations need `>>` to be a *logical* shift on `uint64` and `&<<` to
   truncate to the operand width
 - **`bytes` crosses directly** (the
   [value boundary](../../docs/src/reference/value-boundary.md) and

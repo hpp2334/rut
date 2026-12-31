@@ -21,7 +21,7 @@ fn fn_body(src: &str) -> (Doc, Handle<BlockNode>) {
 #[test]
 fn tail_when_is_a_when_expression() {
     let (doc, body) =
-        fn_body("function f(b: bool) -> str { when (b) { true -> \"y\", else -> \"n\" } }");
+        fn_body("function f(b: boolean) -> string { when (b) { true -> \"y\", else -> \"n\" } }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert!(b.stmts.is_empty(), "the when is the tail, not a statement");
@@ -34,7 +34,7 @@ fn tail_when_is_a_when_expression() {
 #[test]
 fn when_followed_by_semicolon_stays_a_statement() {
     let (doc, diags) =
-        parse("function f(b: bool) -> str { when (b) { true -> \"y\", else -> \"n\" }; }");
+        parse("function f(b: boolean) -> string { when (b) { true -> \"y\", else -> \"n\" }; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let b = last_fn_body(ast).get(ast);
@@ -47,7 +47,8 @@ fn when_followed_by_semicolon_stays_a_statement() {
 
 #[test]
 fn nil_pattern_parses_as_a_one_segment_path() {
-    let (doc, body) = fn_body("function f(v: ?i32) -> i32 { when (v) { nil -> 1, else -> 0 } }");
+    let (doc, body) =
+        fn_body("function f(v: ?int32) -> int32 { when (v) { nil -> 1, else -> 0 } }");
     let ast = doc.ast();
     let ExprRef::WhenExpr(wh) = body.get(ast).tail.expect("the when tail") else {
         panic!("expected a when expression tail");
@@ -63,7 +64,7 @@ fn nil_pattern_parses_as_a_one_segment_path() {
 #[test]
 fn when_in_nested_block_tail_is_an_expression() {
     let (doc, body) = fn_body(
-        "function f(a: bool, b: bool) -> str { if (a) { when (b) { true -> \"y\", else -> \"n\" } } else { \"z\" } }",
+        "function f(a: boolean, b: boolean) -> string { if (a) { when (b) { true -> \"y\", else -> \"n\" } } else { \"z\" } }",
     );
     let ast = doc.ast();
     let StmtRef::If(ih) = body.get(ast).stmts[0] else {
@@ -79,8 +80,9 @@ fn when_in_nested_block_tail_is_an_expression() {
 
 #[test]
 fn return_when_still_parses_as_a_return() {
-    let (doc, body) =
-        fn_body("function f(b: bool) -> str { return when (b) { true -> \"y\", else -> \"n\" }; }");
+    let (doc, body) = fn_body(
+        "function f(b: boolean) -> string { return when (b) { true -> \"y\", else -> \"n\" }; }",
+    );
     let ast = doc.ast();
     let StmtRef::Return(rh) = body.get(ast).stmts[0] else {
         panic!(
@@ -97,7 +99,7 @@ fn return_when_still_parses_as_a_return() {
 #[test]
 fn when_in_a_let_initializer_is_unchanged() {
     let (doc, body) = fn_body(
-        "function f(b: bool) -> str { let w = when (b) { true -> \"y\", else -> \"n\" }; w }",
+        "function f(b: boolean) -> string { let w = when (b) { true -> \"y\", else -> \"n\" }; w }",
     );
     let ast = doc.ast();
     let StmtRef::Let(lh) = body.get(ast).stmts[0] else {
@@ -109,7 +111,7 @@ fn when_in_a_let_initializer_is_unchanged() {
 
 #[test]
 fn empty_when_arms_diagnose_at_the_closing_brace_and_keep_the_next_statement() {
-    let src = "function f(b: bool) { when (b) {} let y = 2; }";
+    let src = "function f(b: boolean) { when (b) {} let y = 2; }";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "{diags:?}");
     let close = src.find("{}").unwrap() as u32 + 1;
@@ -117,7 +119,7 @@ fn empty_when_arms_diagnose_at_the_closing_brace_and_keep_the_next_statement() {
         diags[0].span,
         rut_ast::lexer::span::Span::new(close, close + 1)
     );
-    assert_eq!(diags[0].msg, "a `when` needs at least one arm");
+    assert_eq!(diags[0].message, "a `when` needs at least one arm");
     let ast = doc.ast();
     let body = last_fn_body(ast).get(ast);
     assert_eq!(body.stmts.len(), 2, "{:?}", body.stmts);
@@ -131,7 +133,7 @@ fn empty_when_arms_diagnose_at_the_closing_brace_and_keep_the_next_statement() {
 #[test]
 fn negative_literal_pattern_is_a_negated_literal() {
     let (doc, body) =
-        fn_body("function f(n: i32) -> str { when (n) { -1 -> \"n\", else -> \"p\" } }");
+        fn_body("function f(n: int32) -> string { when (n) { -1 -> \"n\", else -> \"p\" } }");
     let ast = doc.ast();
     let ExprRef::WhenExpr(wh) = body.get(ast).tail.expect("the when tail") else {
         panic!("expected a when expression tail");

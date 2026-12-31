@@ -809,7 +809,7 @@ impl Compile<'_> {
 
     /// Re-check the placeholder-deferred verdicts of a specialized body's
     /// typed IR now that substitution made its types concrete: every
-    /// condition is exact `bool`, every cast is numeric-only, and `%` /
+    /// condition is exact `boolean`, every cast is numeric-only, and `%` /
     /// `%=` are integer-only. Runs in the template declaration's owner
     /// context so a diagnostic carries that owner's file label.
     fn recheck_specialized(
@@ -851,7 +851,7 @@ impl Compile<'_> {
                         self.err(
                             ir.span(cond),
                             format!(
-                                "condition must be `bool` — found `{name}`; there is no truthiness coercion"
+                                "condition must be `boolean` — found `{name}`; there is no truthiness coercion"
                             ),
                         );
                         return Err(());
@@ -1823,7 +1823,7 @@ impl Compile<'_> {
                 self.err(
                     sp,
                     format!(
-                        "`when` over `bool` must cover `true` and `false` — {names} {verb} not covered"
+                        "`when` over `boolean` must cover `true` and `false` — {names} {verb} not covered"
                     ),
                 );
                 Err(())
@@ -1832,7 +1832,7 @@ impl Compile<'_> {
                 self.err(
                     sp,
                     format!(
-                        "`when` over `{}` needs an `else` arm — only enums and `bool` are enumerable",
+                        "`when` over `{}` needs an `else` arm — only enums and `boolean` are enumerable",
                         self.ty_name(st).text
                     ),
                 );

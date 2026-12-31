@@ -238,7 +238,7 @@ fn path_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
     match qualified_scope(w, file, segs, *is_ty) {
         None => {
             // a SINGLE-segment type path is the bare-name lane's
-            // spelling (`let b: Box2<i32>` over the import bound
+            // spelling (`let b: Box2<int32>` over the import bound
             // `Box2` — the rename/edit set answers through the file
             // scope, never nothing)
             if segs.len() == 1 {
@@ -330,7 +330,7 @@ pub(crate) fn name_lane(w: &World, file: FileId, n: rut_ast::Name) -> Vec<Def> {
         if !tys.is_empty() {
             return tys;
         }
-        // a primitive token with no surface decl (i32, bool …) is a
+        // a primitive token with no surface decl (int32, boolean …) is a
         // miss — never a wrong jump
         if crate::doc::is_primitive_ty(name) {
             return Vec::new();

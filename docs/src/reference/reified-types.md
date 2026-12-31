@@ -21,11 +21,11 @@ language-facing contract; the descriptor itself is guest static data
 import { is_same_type } from "builtin";
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 
 offer function main() {
     let log = Logger::new("t");
-    let v = is_same_type::<Point, Point>(); let v2 = is_same_type::<Point, str>(); log.info(f"same={v} other={v2}");
+    let v = is_same_type::<Point, Point>(); let v2 = is_same_type::<Point, string>(); log.info(f"same={v} other={v2}");
 }
 ```
 
@@ -33,14 +33,14 @@ offer function main() {
 same=true other=false
 ```
 
-- `is_same_type::<T, U>() -> bool` is the static type question's one
+- `is_same_type::<T, U>() -> boolean` is the static type question's one
   public spelling. The answer is the **identity of the instantiated
   type**: unique per compiled program, stable across modules, comparable only.
-  `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared. Every
-  instantiation is its own identity: `is_same_type::<map<str, i32>,
-  map<str, bool>>()` is false.
+  `[float32]` ≠ `[float64]`; `Point` = `Point` wherever declared. Every
+  instantiation is its own identity: `is_same_type::<map<string, int32>,
+  map<string, boolean>>()` is false.
 - Both type arguments are type operands — a concrete type, a generic
-  parameter, an interface instantiation, a shape (`map<str, i32>`,
+  parameter, an interface instantiation, a shape (`map<string, int32>`,
   `[T]`), or an alias (expanded first).
 - With both arguments concrete the call **folds at the call site**,
   and the if's dead-arm pruning takes over dispatch; a generic
@@ -54,7 +54,7 @@ same=true other=false
   parenthesized call form on the word: the operand is the type
   grammar itself.
 - The question is **not** accepted in a module-level `const`: those
-  initializers are literals only, so `const SAME: bool =
+  initializers are literals only, so `const SAME: boolean =
   is_same_type::<Point, Point>();` refuses like any other non-literal
   (see [Modules and visibility](modules-and-visibility.md)).
 - Value size and alignment are implementation details, not a language
@@ -74,14 +74,14 @@ header + (vtable, when the type fills interface slots) + the payload.
 - Visibility, generic parameters, and body methods add **nothing** — the
   payload depends only on the field list. Field access is by index;
   heap accounting charges `fields × 8` bytes.
-- Buffers of primitive elements (`[f32]`, `[i32]`) stay **flat**,
+- Buffers of primitive elements (`[float32]`, `[int32]`) stay **flat**,
   packed to the element's machine width; composite elements are one
   handle slot each — `[Point]` stores one handle per element.
 - Enums are tagged cells (a tag slot plus a payload slot); dataless
   enum variants are immortal singleton cells.
 - Nullable `?prim` element storage inside sequence backings is the raw
   payload plus a one-byte nil tag — no per-element cell.
-- `bytes` at the engine level is a `u8` array cell; a `str` is an
+- `bytes` at the engine level is a `uint8` array cell; a `string` is an
   immutable, COW-shared UTF-8 block, and a slice of it is a small view
   cell (see [String slicing and views](string-views.md)).
 
@@ -96,7 +96,7 @@ VTable := { exact type id, interface member slots }
   present, the header otherwise). Every cell is minted at construction
   with its vtable already attached.
 - Interface member ids are assigned **globally per interface
-  instantiation** at compile time (`Box<Point>` ≠ `Box<str>`); a
+  instantiation** at compile time (`Box<Point>` ≠ `Box<string>`); a
   type's vtable fills every slot of every interface its declaration
   names. Fill ≡ declaration: the emitted `(type × interface)` pairs
   drive the fill, so a declared pair answers even when no site ever
@@ -147,7 +147,7 @@ legitimate see-through.
 Storing a value into an erasure box widens by the slot discipline: an
 integer box stores the 64-bit sign/zero-extended value, a float the
 64-bit width. A kind check plus
-`opaque::downcast::<i64>()` / `downcast::<f64>()` / `downcast::<bool>()` /
-`downcast::<str>()` is therefore total in-branch: within the successful
+`opaque::downcast::<int64>()` / `downcast::<float64>()` / `downcast::<boolean>()` /
+`downcast::<string>()` is therefore total in-branch: within the successful
 branch the value's type is the exact concrete type, and everything
 downstream optimizes as if the value had never been erased.

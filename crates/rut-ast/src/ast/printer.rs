@@ -172,7 +172,7 @@ fn error_dump(doc: &Doc, h: Handle<ErrorNode>, next: &mut u32, depth: u32) -> Pr
     }
     let mut fields = Vec::new();
     for d in &e.diags {
-        fields.push(field("diag", PrintVal::Str(d.msg.clone())));
+        fields.push(field("diag", PrintVal::Str(d.message.clone())));
     }
     PrintNode {
         id: take_id(next),

@@ -138,12 +138,17 @@ fn the_no_backward_compatibility_law_holds() {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue; // binary or non-UTF-8 fixture; no source text to police
         };
-        // `wasmtime::WasmFeatures::LEGACY_EXCEPTIONS` is the engine's
-        // feature-off switch (a dependency API name, not a lane here).
-        let masked = text.replace(
-            "WasmFeatures::LEGACY_EXCEPTIONS",
-            "WasmFeatures::               ",
-        );
+        // `wasmtime::WasmFeatures::LEGACY_EXCEPTIONS` (and its config-key
+        // string) is the engine's feature-off switch — a dependency API
+        // name, not a lane here. `legacy/custom` is the provider SDK's
+        // descriptive phrase for its `RowSync` input kinds.
+        let masked = text
+            .replace(
+                "WasmFeatures::LEGACY_EXCEPTIONS",
+                "WasmFeatures::               ",
+            )
+            .replace("\"legacy_exceptions\"", "                   ")
+            .replace("legacy/custom", "             ");
         let lower = masked.to_ascii_lowercase();
         for pattern in FORBIDDEN {
             let mut from = 0;

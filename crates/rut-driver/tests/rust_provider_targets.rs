@@ -39,12 +39,12 @@ fn compile_host_program(
 fn rust_target_answers_exact_spec_and_compiled_demand_count() {
     let (compiled, spec) = compile_host_program(
         "myhost",
-        "export host function ping(x: i32) -> i32;\n\
-         export host function idle(x: i32) -> i32;\n",
+        "export host function ping(x: int32) -> int32;\n\
+         export host function idle(x: int32) -> int32;\n",
         rust_manifest("myhost"),
         Vec::new(),
         "import { ping } from \"myhost\";\n\
-         offer function main() -> i32 { return ping(41); }\n",
+         offer function main() -> int32 { return ping(41); }\n",
     );
     let targets = compiled.rust_provider_targets();
     assert_eq!(targets.len(), 1, "{targets:?}");
@@ -92,14 +92,14 @@ fn mixed_rust_and_web_wasm_keeps_both_lanes() {
     let sha = rut_host::sha256(&bytes);
     let (compiled, spec) = compile_host_program(
         "mixed",
-        "export host function ping(x: i32) -> i32;\n",
+        "export host function ping(x: int32) -> int32;\n",
         manifest,
         vec![ProviderFileRecord {
             path: "host/web-wasm/mixed.web.wasm".to_string(),
             bytes: bytes.clone(),
         }],
         "import { ping } from \"mixed\";\n\
-         offer function main() -> i32 { return ping(1); }\n",
+         offer function main() -> int32 { return ping(1); }\n",
     );
     let rust_targets = compiled.rust_provider_targets();
     assert_eq!(rust_targets.len(), 1);
@@ -133,12 +133,12 @@ fn mixed_rust_and_web_wasm_keeps_both_lanes() {
 fn rust_declaration_without_demands_reports_a_zero_row_target() {
     let host = Pkg::builder(
         "idlehost",
-        "export function helper() -> i32 { return 7; }\n",
+        "export function helper() -> int32 { return 7; }\n",
     )
     .manifest(rust_manifest("idlehost"))
     .build();
     let spec = host.spec().clone();
-    let app = Pkg::builder("app", "offer function main() -> i32 { return 7; }\n")
+    let app = Pkg::builder("app", "offer function main() -> int32 { return 7; }\n")
         .manifest(Manifest::lib("app", &["idlehost"]))
         .build();
     let bundle = Bundle::builder().root("app").pkg(app).pkg(host).build();
@@ -164,7 +164,7 @@ fn rust_declaration_without_demands_reports_a_zero_row_target() {
 
 #[test]
 fn pure_rut_has_no_provider_targets_or_rust_declarations() {
-    let app = Pkg::builder("app", "offer function main() -> i32 { return 7; }\n")
+    let app = Pkg::builder("app", "offer function main() -> int32 { return 7; }\n")
         .manifest(Manifest::lib("app", &[]))
         .build();
     let bundle = Bundle::builder().root("app").pkg(app).build();
@@ -211,14 +211,14 @@ fn wasi_and_web_wasm_provider_targets_stay_artifact_only() {
         let sha = rut_host::sha256(&bytes);
         let (compiled, spec) = compile_host_program(
             "art",
-            "export host function ping(x: i32) -> i32;\n",
+            "export host function ping(x: int32) -> int32;\n",
             manifest,
             vec![ProviderFileRecord {
                 path: artifact.clone(),
                 bytes: bytes.clone(),
             }],
             "import { ping } from \"art\";\n\
-             offer function main() -> i32 { return ping(1); }\n",
+             offer function main() -> int32 { return ping(1); }\n",
         );
         assert!(
             compiled.rust_provider_targets().is_empty(),

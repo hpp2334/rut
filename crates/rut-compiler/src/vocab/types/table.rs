@@ -64,7 +64,7 @@ impl TypeTable {
     }
 
     /// The map-key admission set — the types with a stable equality
-    /// contract: the integer primitives, `bool`, `str`, and `bytes`.
+    /// contract: the integer primitives, `boolean`, `string`, and `bytes`.
     /// This table-side rule is the custody of the map-key kinds the
     /// compiler's `Types::map_key_ok` admits; the two stay in step.
     fn map_key_admitted(&self, key: TypeId) -> bool {
@@ -87,7 +87,7 @@ impl TypeTable {
 
     /// The crossing rule: the value shapes a
     /// host may hold and pass back. `offer fn` is the host-callable surface,
-    /// so **host functions obey the same rule** — primitives, `str`, `nil`,
+    /// so **host functions obey the same rule** — primitives, `string`, `boolean`, `nil`,
     /// `bytes`, `?T` over crossable, anonymous tuples of crossable types,
     /// `[T]` where `T` crosses, `map<K, V>` with an admitted map key and a
     /// crossing `V`, and `opaque`. Named records (user structs/interfaces),

@@ -12,16 +12,16 @@ fn compile(body: &str) -> Compilation {
 }
 
 fn diag_msgs(out: &Compilation) -> Vec<&str> {
-    out.diags().iter().map(|d| d.msg.as_str()).collect()
+    out.diags().iter().map(|d| d.message.as_str()).collect()
 }
 
 /// Equal and distinct `map` shapes compile and emit one validated module.
 #[test]
 fn map_shapes_compile_and_emit() {
     let out = compile(
-        "function a(m: map<str, i32>) {}\n\
-         function b(m: map<str, i32>) {}\n\
-         function c(m: map<bytes, ?i32>) {}\n",
+        "function a(m: map<string, int32>) {}\n\
+         function b(m: map<string, int32>) {}\n\
+         function c(m: map<bytes, ?int32>) {}\n",
     );
     assert!(
         out.diags().is_empty(),
@@ -36,16 +36,16 @@ fn map_shapes_compile_and_emit() {
 /// and the offending type; admitted keys compile clean.
 #[test]
 fn map_key_admission_is_a_spanned_diag() {
-    let out = compile("function keep(m: map<f64, i32>) {}\n");
+    let out = compile("function keep(m: map<float64, int32>) {}\n");
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("map keys are the integer primitives"))
+        .find(|d| d.message.contains("map keys are the integer primitives"))
         .unwrap_or_else(|| panic!("the float key is refused: {:?}", diag_msgs(&out)));
     assert!(
-        diag.msg.contains("`f64`"),
+        diag.message.contains("`float64`"),
         "the refusal names the offending type: {}",
-        diag.msg
+        diag.message
     );
     assert!(
         diag.end > diag.start,
@@ -54,16 +54,16 @@ fn map_key_admission_is_a_spanned_diag() {
         diag.end
     );
 
-    let out = compile("function keep(m: map<nil, i32>) {}\n");
+    let out = compile("function keep(m: map<nil, int32>) {}\n");
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("map keys are the integer primitives"))
+        .find(|d| d.message.contains("map keys are the integer primitives"))
         .unwrap_or_else(|| panic!("the nil key is refused: {:?}", diag_msgs(&out)));
     assert!(
-        diag.msg.contains("`nil`"),
+        diag.message.contains("`nil`"),
         "the refusal names the offending type: {}",
-        diag.msg
+        diag.message
     );
     assert!(
         diag.end > diag.start,
@@ -73,8 +73,8 @@ fn map_key_admission_is_a_spanned_diag() {
     );
 
     for body in [
-        "function keep(m: map<str, i32>) {}\n",
-        "function keep(m: map<u64, i32>) {}\n",
+        "function keep(m: map<string, int32>) {}\n",
+        "function keep(m: map<uint64, int32>) {}\n",
     ] {
         let out = compile(body);
         assert!(

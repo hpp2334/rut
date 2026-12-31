@@ -12,13 +12,13 @@ directly — no `import` names it.
 ```rut
 import { Logger } from "ink";
 
-struct Point { x: i32; y: i32; }
+struct Point { x: int32; y: int32; }
 
 offer function main() {
     let log = Logger::new("t");
-    let xs: [i32] = [1, 2, 3];   // the literal allocates the cell
+    let xs: [int32] = [1, 2, 3];   // the literal allocates the cell
     let ys: [?Point] = [nil; 4]; // the repeat: a VALUE and a count
-    let v = xs.len(); let v2 = ys.len(); log.info(f"{v} {v2}");
+    let v = xs.length(); let v2 = ys.length(); log.info(f"{v} {v2}");
 }
 ```
 
@@ -37,7 +37,7 @@ offer function main() {
 - `[T]` is a cell handle — shared like every non-primitive: assignment
   aliases, mutation is visible through every handle, and growth keeps
   those aliases valid.
-- `a[i]`, `a[i] = x`, `.len()`, and `for (let x of a)` are
+- `a[i]`, `a[i] = x`, `.length()`, and `for (let x of a)` are
   compiler-lowered to the fused array ops — never a per-element call.
   Out-of-bounds traps. Element reads and writes are plain `T`: there is
   no nullable backing, so no `!` is needed (`[?T]` remains the
@@ -45,14 +45,14 @@ offer function main() {
 - `for (let x of a)` reads the length **once at loop entry** (the
   snapshot law). Pushes in the body do not extend the walk; shrinking
   below the walk traps on the out-of-bounds read. The same loop law
-  governs `str` and `bytes`.
+  governs `string` and `bytes`.
 
 | Member | Meaning |
 |---|---|
 | `push(v: T) -> nil` | append; amortized O(1) growth in place |
 | `pop() -> T` | remove and return the last element; **traps on empty** |
 | `a[i]`, `a[i] = x` | element access; out-of-bounds traps |
-| `len() -> i32` | the live element count |
+| `length() -> int32` | the live element count |
 | `for (let x of a)` | snapshot iteration; `x` is the shared element |
 | `slice(from, to) -> [T]` | a copy paid on first write; see [String slicing and views](string-views.md) |
 
@@ -61,7 +61,7 @@ offer function main() {
 - `[T]` has **no declared members**, so it can never satisfy an
   interface. Membership is the sink adapter's job: `ArrFlow<T>` (in
   the `flow` package) is the array sink adapter (see
-  [the packages](packages.md)). `bytes::from(a: [u8])` is the
+  [the packages](packages.md)). `bytes::from(a: [uint8])` is the
   binary freeze.
 
 ## `?T` — the nullable
@@ -116,7 +116,7 @@ diagnoses `` `Weak` is not in scope — `import { Weak } from "builtin"` ``.
 import { Weak } from "builtin";
 import { Logger } from "ink";
 
-struct Tile { v: i32; }
+struct Tile { v: int32; }
 
 offer function main() {
     let log = Logger::new("t");
@@ -131,7 +131,7 @@ offer function main() {
 7
 ```
 
-- There is no type bound: `T` may be any type, so `Weak<i32>` compiles.
+- There is no type bound: `T` may be any type, so `Weak<int32>` compiles.
   Construction validates the descriptor before the handle: a
   non-reference descriptor (a primitive, a `function` value, a non-cell
   type — even for value `0`) traps `Invalid` with
@@ -158,11 +158,11 @@ order is unordered (hash/table order).
 ```rut
 import { Logger } from "ink";
 
-struct Sum { total: i32 = 0; }
+struct Sum { total: int32 = 0; }
 
 offer function main() {
     let log = Logger::new("ages");
-    let ages = map::<str, i32>{ "ada": 36, "grace": 45 };
+    let ages = map::<string, int32>{ "ada": 36, "grace": 45 };
     let ada = "ada";
     ages[ada] += 1;                        // compound: read, assert, store
     // scalars copy in, so the accumulator is a shared record cell
@@ -170,7 +170,7 @@ offer function main() {
     for (const (name, age) of ages) {      // destructured pair: name, age
         acc!.total += age;
     }
-    let v = ages[ada]!; let v2 = acc!.total; let v3 = ages.len(); log.info(f"ada={v} total={v2} count={v3}");
+    let v = ages[ada]!; let v2 = acc!.total; let v3 = ages.length(); log.info(f"ada={v} total={v2} count={v3}");
 }
 ```
 

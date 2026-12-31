@@ -21,11 +21,11 @@ fn minimal_builtin() -> TestPkg {
          }\n\
          export intrinsic struct StackTrace {\n\
          \x20   public function capture() -> StackTrace;\n\
-         \x20   public function len(self) -> i32;\n\
-         \x20   public function name(self, i: i32) -> str;\n\
-         \x20   public function line(self, i: i32) -> i32;\n\
-         \x20   public function col(self, i: i32) -> i32;\n\
-         \x20   public function render(self) -> str;\n\
+         \x20   public function length(self) -> int32;\n\
+         \x20   public function name(self, i: int32) -> string;\n\
+         \x20   public function line(self, i: int32) -> int32;\n\
+         \x20   public function column(self, i: int32) -> int32;\n\
+         \x20   public function render(self) -> string;\n\
          }\n",
     )
     .with_engine(true)
@@ -41,11 +41,11 @@ fn wasm_contains(module: &[u8], needle: &str) -> bool {
     module.windows(needle.len()).any(|w| w == needle.as_bytes())
 }
 
-const TILE: &str = "struct Tile { public n: i32 = 0; }\n";
+const TILE: &str = "struct Tile { public n: int32 = 0; }\n";
 
 #[test]
 fn a_generic_intrinsic_members_stub_resolves_under_its_substitution() {
-    let out = compile("offer function main() -> i32 {\n    return 0;\n}\n");
+    let out = compile("offer function main() -> int32 {\n    return 0;\n}\n");
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("the linked program emits");
     assert!(emitted.offers.iter().any(|o| o.name == "main"));
@@ -59,7 +59,7 @@ fn the_generic_path_instantiates_the_stub_per_concrete_type() {
          function watch<T>(v: T) -> Weak<T> {{\n\
          \x20   return Weak::new(v);\n\
          }}\n\
-         offer function main() -> i32 {{\n\
+         offer function main() -> int32 {{\n\
          \x20   let t = Tile {{ n: 3 }};\n\
          \x20   let w = watch(t);\n\
          \x20   let b = w.upgrade();\n\
@@ -90,16 +90,16 @@ fn the_generic_path_instantiates_the_stub_per_concrete_type() {
 fn the_plain_intrinsic_member_lowers_to_its_engine_native_row() {
     let out = compile(
         "import { StackTrace } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
          \x20   let t = StackTrace::capture();\n\
-         \x20   return t.len();\n\
+         \x20   return t.length();\n\
          }\n",
     );
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("StackTrace lowers and emits");
     assert!(
         wasm_contains(&emitted.module, "rut_runtime_stack_trace_capture")
-            && wasm_contains(&emitted.module, "rut_runtime_stack_trace_len"),
+            && wasm_contains(&emitted.module, "rut_runtime_stack_trace_length"),
         "StackTrace members lower to runtime builtin exports"
     );
     assert!(

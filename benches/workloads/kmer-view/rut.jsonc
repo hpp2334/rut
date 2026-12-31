@@ -1,6 +1,6 @@
 {
   // kmer-view/ — the nmap-knucleotide k-mer counting over the primitive
-  // `map<str, i32>` through the method spellings (`get`/`put`); the
+  // `map<string, int32>` through the method spellings (`get`/`put`); the
   // nmapset pkg's range lanes retired with the consumer phase, so keys
   // are ordinary string slices now. The op sequence, keys, values, and
   // checksum formula are nmap-knucleotide's EXACTLY, so the checksum

@@ -11,11 +11,11 @@ use rut_ast::Interner;
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
-    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].message))
 }
 
 fn fmt_style(src: &str, style: &Style) -> String {
-    format(src, style).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, style).unwrap_or_else(|ds| panic!("refused: {}", ds[0].message))
 }
 
 // ---- comments ----
@@ -114,11 +114,11 @@ fn comment_inside_empty_block_survives() {
 
 #[test]
 fn floats_keep_their_dot_and_suffix() {
-    // `9.0f32` must not come back as `9f32` (that re-lexes as a
+    // `9.0float32` must not come back as `9float32` (that re-lexes as a
     // suffixed INT and refuses to compile) — verbatim guarantees it
     assert_eq!(
-        fmt("function f() {\n    let a = 9.0f32;\n}"),
-        "function f() {\n    let a = 9.0f32;\n}\n"
+        fmt("function f() {\n    let a = 9.0float32;\n}"),
+        "function f() {\n    let a = 9.0float32;\n}\n"
     );
     // non-canonical spellings survive byte-exact
     assert_eq!(
@@ -126,8 +126,8 @@ fn floats_keep_their_dot_and_suffix() {
         "function f() {\n    let a = 2.50;\n}\n"
     );
     assert_eq!(
-        fmt("function f() {\n    let a = 1e10f64;\n}"),
-        "function f() {\n    let a = 1e10f64;\n}\n"
+        fmt("function f() {\n    let a = 1e10float64;\n}"),
+        "function f() {\n    let a = 1e10float64;\n}\n"
     );
 }
 
@@ -158,12 +158,12 @@ fn ints_keep_their_radix_and_underscores() {
     );
     // the reported case: the color literal's hex + suffix survive
     assert_eq!(
-        fmt("export const PAGE_BG: u64 = 0xF8FAFCFFu64;\n"),
-        "export const PAGE_BG: u64 = 0xF8FAFCFFu64;\n"
+        fmt("export const PAGE_BG: uint64 = 0xF8FAFCFFuint64;\n"),
+        "export const PAGE_BG: uint64 = 0xF8FAFCFFuint64;\n"
     );
     assert_eq!(
-        fmt("function f() {\n    let a = 0b1010;\n    let b = 0o777;\n    let c = 1_000_000;\n    let d = 7u64;\n}"),
-        "function f() {\n    let a = 0b1010;\n    let b = 0o777;\n    let c = 1_000_000;\n    let d = 7u64;\n}\n"
+        fmt("function f() {\n    let a = 0b1010;\n    let b = 0o777;\n    let c = 1_000_000;\n    let d = 7uint64;\n}"),
+        "function f() {\n    let a = 0b1010;\n    let b = 0o777;\n    let c = 1_000_000;\n    let d = 7uint64;\n}\n"
     );
 }
 
@@ -197,14 +197,14 @@ fn non_canonical_escapes_stay_as_written() {
     .expect_err("\\' is an unknown escape");
     assert!(
         err.iter()
-            .any(|d| d.msg.contains("unknown escape") && d.msg.contains("\\'")),
+            .any(|d| d.message.contains("unknown escape") && d.message.contains("\\'")),
         "{err:?}"
     );
 }
 
 #[test]
 fn the_reported_repro_formats_to_itself() {
-    let src = "export const PAGE_BG: u64 = 0xF8FAFCFFu64;\n";
+    let src = "export const PAGE_BG: uint64 = 0xF8FAFCFFuint64;\n";
     let once = fmt(src);
     assert_eq!(once, src, "byte-identical");
     assert_eq!(fmt(&once), once, "idempotent");
@@ -321,7 +321,7 @@ fn interpolation_spans_print_verbatim_at_every_level() {
     // a wide interpolation never receives a layout newline: the
     // enclosing let breaks instead, the interpolation stays one line
     let comment = "c".repeat(90);
-    let src = format!("function f(a: i32) -> i32 {{ let s = f\"{{a /* {comment} */}}\"; s }}");
+    let src = format!("function f(a: int32) -> int32 {{ let s = f\"{{a /* {comment} */}}\"; s }}");
     let out = fmt(&src);
     assert!(
         out.contains(&format!("f\"{{a /* {comment} */}}\"")),
@@ -335,7 +335,7 @@ fn multiline_literals_are_idempotent() {
     let once = fmt(src);
     assert_eq!(fmt(&once), once);
     // the verbatim spellings re-lex to themselves — idempotence holds
-    let src = "function f() {\n    let a = 0xF8FAFCFFu64;\n    let b = 2.50;\n    let c = 1e10f64;\n    let d = \"\\u{41}\";\n    let t = f\"{{{x}}}\";\n}";
+    let src = "function f() {\n    let a = 0xF8FAFCFFuint64;\n    let b = 2.50;\n    let c = 1e10float64;\n    let d = \"\\u{41}\";\n    let t = f\"{{{x}}}\";\n}";
     let once = fmt(src);
     assert_eq!(fmt(&once), once);
 }
@@ -379,20 +379,20 @@ fn paren_group_on_a_record_literal_survives_every_postfix_role() {
     // the only way back into the postfix loop — so every postfix role
     // keeps it: the callee, the field, method and index receivers
     assert_eq!(
-        fmt("function f() -> i32 { let x = (P { a: 1 }).a; x }"),
-        "function f() -> i32 {\n    let x = (P { a: 1 }).a;\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (P { a: 1 }).a; x }"),
+        "function f() -> int32 {\n    let x = (P { a: 1 }).a;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let x = (P { a: 1 }).m(); x }"),
-        "function f() -> i32 {\n    let x = (P { a: 1 }).m();\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (P { a: 1 }).m(); x }"),
+        "function f() -> int32 {\n    let x = (P { a: 1 }).m();\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(i: i32) -> i32 { let x = (P { a: 1 })[i]; x }"),
-        "function f(i: i32) -> i32 {\n    let x = (P { a: 1 })[i];\n    x\n}\n"
+        fmt("function f(i: int32) -> int32 { let x = (P { a: 1 })[i]; x }"),
+        "function f(i: int32) -> int32 {\n    let x = (P { a: 1 })[i];\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(a: i32) -> i32 { let x = (P { a: 1 })(a); x }"),
-        "function f(a: i32) -> i32 {\n    let x = (P { a: 1 })(a);\n    x\n}\n"
+        fmt("function f(a: int32) -> int32 { let x = (P { a: 1 })(a); x }"),
+        "function f(a: int32) -> int32 {\n    let x = (P { a: 1 })(a);\n    x\n}\n"
     );
 }
 
@@ -401,20 +401,20 @@ fn paren_group_on_array_repeat_and_tuple_survives() {
     // arrays, repeats and tuples leave the atom frame like a record
     // literal — their groups ride every postfix role
     assert_eq!(
-        fmt("function f(a: i32, b: i32, i: i32) -> i32 { let x = ([a, b])[i]; x }"),
-        "function f(a: i32, b: i32, i: i32) -> i32 {\n    let x = ([a, b])[i];\n    x\n}\n"
+        fmt("function f(a: int32, b: int32, i: int32) -> int32 { let x = ([a, b])[i]; x }"),
+        "function f(a: int32, b: int32, i: int32) -> int32 {\n    let x = ([a, b])[i];\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(a: i32, i: i32) -> i32 { let x = ([a; 2])[i]; x }"),
-        "function f(a: i32, i: i32) -> i32 {\n    let x = ([a; 2])[i];\n    x\n}\n"
+        fmt("function f(a: int32, i: int32) -> int32 { let x = ([a; 2])[i]; x }"),
+        "function f(a: int32, i: int32) -> int32 {\n    let x = ([a; 2])[i];\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(a: i32, b: i32) -> i32 { let x = ([a, b]).len(); x }"),
-        "function f(a: i32, b: i32) -> i32 {\n    let x = ([a, b]).len();\n    x\n}\n"
+        fmt("function f(a: int32, b: int32) -> int32 { let x = ([a, b]).length(); x }"),
+        "function f(a: int32, b: int32) -> int32 {\n    let x = ([a, b]).length();\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(a: i32, b: i32, i: i32) -> i32 { let x = ((a, b))[i]; x }"),
-        "function f(a: i32, b: i32, i: i32) -> i32 {\n    let x = ((a, b))[i];\n    x\n}\n"
+        fmt("function f(a: int32, b: int32, i: int32) -> int32 { let x = ((a, b))[i]; x }"),
+        "function f(a: int32, b: int32, i: int32) -> int32 {\n    let x = ((a, b))[i];\n    x\n}\n"
     );
 }
 
@@ -424,24 +424,24 @@ fn paren_group_on_a_lambda_survives() {
     // swallows the postfix chain or the operator — the group is the
     // lambda's boundary in every constrained position
     assert_eq!(
-        fmt("function f() -> i32 { let x = (function (x: i32) -> i32 { x })(1); x }"),
-        "function f() -> i32 {\n    let x = (function (x: i32) -> i32 { x })(1);\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (function (x: int32) -> int32 { x })(1); x }"),
+        "function f() -> int32 {\n    let x = (function (x: int32) -> int32 { x })(1);\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let x = (function (x: i32) -> i32 { x }).a; x }"),
-        "function f() -> i32 {\n    let x = (function (x: i32) -> i32 { x }).a;\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (function (x: int32) -> int32 { x }).a; x }"),
+        "function f() -> int32 {\n    let x = (function (x: int32) -> int32 { x }).a;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let x = (function (x: i32) -> i32 { x }) + 1; x }"),
-        "function f() -> i32 {\n    let x = (function (x: i32) -> i32 { x }) + 1;\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (function (x: int32) -> int32 { x }) + 1; x }"),
+        "function f() -> int32 {\n    let x = (function (x: int32) -> int32 { x }) + 1;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i64 { let x = (function (a: i32) -> i32 { a }) as i64; x }"),
-        "function f() -> i64 {\n    let x = (function (a: i32) -> i32 { a }) as i64;\n    x\n}\n"
+        fmt("function f() -> int64 { let x = (function (a: int32) -> int32 { a }) as int64; x }"),
+        "function f() -> int64 {\n    let x = (function (a: int32) -> int32 { a }) as int64;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(a: bool, b: bool) -> bool { let x = a < (function (b: bool) -> bool { b }); x }"),
-        "function f(a: bool, b: bool) -> bool {\n    let x = a < (function (b: bool) -> bool { b });\n    x\n}\n"
+        fmt("function f(a: boolean, b: boolean) -> boolean { let x = a < (function (b: boolean) -> boolean { b }); x }"),
+        "function f(a: boolean, b: boolean) -> boolean {\n    let x = a < (function (b: boolean) -> boolean { b });\n    x\n}\n"
     );
 }
 
@@ -451,16 +451,16 @@ fn paren_group_on_unary_and_await_survives() {
     // bare spelling re-nests: `-a.x` is Unary(Field) where `(-a).x`
     // is Field(Unary) — the group is the boundary
     assert_eq!(
-        fmt("function f() -> i32 { let x = (-a).x; x }"),
-        "function f() -> i32 {\n    let x = (-a).x;\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (-a).x; x }"),
+        "function f() -> int32 {\n    let x = (-a).x;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> bool { let x = (!a).x; x }"),
-        "function f() -> bool {\n    let x = (!a).x;\n    x\n}\n"
+        fmt("function f() -> boolean { let x = (!a).x; x }"),
+        "function f() -> boolean {\n    let x = (!a).x;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let x = (await g()).x; x }"),
-        "function f() -> i32 {\n    let x = (await g()).x;\n    x\n}\n"
+        fmt("function f() -> int32 { let x = (await g()).x; x }"),
+        "function f() -> int32 {\n    let x = (await g()).x;\n    x\n}\n"
     );
 }
 
@@ -470,23 +470,23 @@ fn level_six_operator_keeps_its_left_group() {
     // is rejected (`a < b < c`), so a level-6 left operand under a
     // level-6 operator keeps its group — the two pairs
     assert_eq!(
-        fmt("function f() -> bool { let x = (a < b) < c; x }"),
-        "function f() -> bool {\n    let x = (a < b) < c;\n    x\n}\n"
+        fmt("function f() -> boolean { let x = (a < b) < c; x }"),
+        "function f() -> boolean {\n    let x = (a < b) < c;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> bool { let x = (a < b) >= c; x }"),
-        "function f() -> bool {\n    let x = (a < b) >= c;\n    x\n}\n"
+        fmt("function f() -> boolean { let x = (a < b) >= c; x }"),
+        "function f() -> boolean {\n    let x = (a < b) >= c;\n    x\n}\n"
     );
 }
 
 #[test]
 fn cast_keeps_its_group_before_a_less_than() {
     // in type position `<` opens generic arguments, so the bare
-    // `a as i64 < b` feeds `< b` to the cast's type parse and dies —
+    // `a as int64 < b` feeds `< b` to the cast's type parse and dies —
     // the group is load-bearing for the parse itself
     assert_eq!(
-        fmt("function f() -> bool { let x = (a as i64) < b; x }"),
-        "function f() -> bool {\n    let x = (a as i64) < b;\n    x\n}\n"
+        fmt("function f() -> boolean { let x = (a as int64) < b; x }"),
+        "function f() -> boolean {\n    let x = (a as int64) < b;\n    x\n}\n"
     );
 }
 
@@ -497,8 +497,8 @@ fn the_type_vocabulary_prints_its_one_spelling() {
     // ordinary identifier now). The spelling prints back exactly as
     // written.
     assert_eq!(
-        fmt("function f() -> u32 { let x = __builtin_typeof map<str, f64>; x }"),
-        "function f() -> u32 {\n    let x = __builtin_typeof map<str, f64>;\n    x\n}\n"
+        fmt("function f() -> uint32 { let x = __builtin_typeof map<string, float64>; x }"),
+        "function f() -> uint32 {\n    let x = __builtin_typeof map<string, float64>;\n    x\n}\n"
     );
 }
 
@@ -507,22 +507,22 @@ fn a_receiver_paren_is_kept_only_when_it_carries_meaning() {
     // a receiver chain re-associates left: `(q.b).c` and `q.b.c` are
     // the same tree, and so are `(k[i]).m()` and `k[i].m()` — those
     // groups drop. An operator receiver re-nests bare
-    // (`h ^ b as u32 .m()` is not the same chain), so those stay.
+    // (`h ^ b as uint32 .m()` is not the same chain), so those stay.
     assert_eq!(
-        fmt("function f() -> i32 { let y = (q.b).c; y }"),
-        "function f() -> i32 {\n    let y = q.b.c;\n    y\n}\n"
+        fmt("function f() -> int32 { let y = (q.b).c; y }"),
+        "function f() -> int32 {\n    let y = q.b.c;\n    y\n}\n"
     );
     assert_eq!(
-        fmt("function f(x: i64) -> i64 { let y = (k[i]).wrapping_add(x); y }"),
-        "function f(x: i64) -> i64 {\n    let y = k[i].wrapping_add(x);\n    y\n}\n"
+        fmt("function f(x: int64) -> int64 { let y = (k[i]).wrapping_add(x); y }"),
+        "function f(x: int64) -> int64 {\n    let y = k[i].wrapping_add(x);\n    y\n}\n"
     );
     assert_eq!(
-        fmt("function f(x: u64) -> u64 { let y = (b as u64).wrapping_add(x); y }"),
-        "function f(x: u64) -> u64 {\n    let y = (b as u64).wrapping_add(x);\n    y\n}\n"
+        fmt("function f(x: uint64) -> uint64 { let y = (b as uint64).wrapping_add(x); y }"),
+        "function f(x: uint64) -> uint64 {\n    let y = (b as uint64).wrapping_add(x);\n    y\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let y = (n - 11).wrapping_mul(5); y }"),
-        "function f() -> i32 {\n    let y = (n - 11).wrapping_mul(5);\n    y\n}\n"
+        fmt("function f() -> int32 { let y = (n - 11).wrapping_mul(5); y }"),
+        "function f() -> int32 {\n    let y = (n - 11).wrapping_mul(5);\n    y\n}\n"
     );
 }
 
@@ -594,19 +594,64 @@ fn short_stays_flat() {
 // ---- the primitive item ----
 
 #[test]
+fn full_name_primitives_and_suffixes_round_trip() {
+    let src = "\
+struct S {
+    a: string;
+    b: boolean;
+    c: int8;
+    d: int16;
+    e: int32;
+    f: int64;
+    g: uint8;
+    h: uint16;
+    i: uint32;
+    j: uint64;
+    k: float32;
+    l: float64;
+}
+function f() -> (uint8, int8, uint32, float32, float64) {
+    let small = 10uint8;
+    let neg = -128int8;
+    let hex = 0xFF_uint32;
+    let pi = 3.14float32;
+    let big = 1e300float64;
+    (small, neg, hex, pi, big)
+}
+";
+    assert_eq!(fmt(src), src);
+}
+
+#[test]
+fn old_primitive_words_are_ordinary_identifiers() {
+    let src = "\
+function f() -> int32 {
+    let str = 1;
+    let bool = true;
+    let i32 = 3;
+    let f64 = 4.0;
+    let len = 5;
+    let col = 6;
+    str + i32
+}
+";
+    assert_eq!(fmt(src), src);
+}
+
+#[test]
 fn impl_mode_round_trips_a_primitive_int() {
     // a boot primitive is a TOP-LEVEL intrinsic item now — ambient by
     // kind, no visibility or modifier prefix beyond the `intrinsic`
     // linkage; the print re-derives nothing
-    let src = "intrinsic primitive i32 {\n\
-               function wrapping_add(self, y: i32) -> i32;\n\
-               function checked_add(self, y: i32) -> (i32, bool);\n\
-               function from_code(n: u32) -> str;\n\
+    let src = "intrinsic primitive int32 {\n\
+               function wrapping_add(self, y: int32) -> int32;\n\
+               function checked_add(self, y: int32) -> (int32, boolean);\n\
+               function from_code(n: uint32) -> string;\n\
                }\n";
     let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "intrinsic primitive i32 {\n    function wrapping_add(self, y: i32) -> i32;\n    function checked_add(self, y: i32) -> (i32, bool);\n    function from_code(n: u32) -> str;\n}\n"
+        "intrinsic primitive int32 {\n    function wrapping_add(self, y: int32) -> int32;\n    function checked_add(self, y: int32) -> (int32, boolean);\n    function from_code(n: uint32) -> string;\n}\n"
     );
     // the round trip is exact
     assert_eq!(format(&out, &Style::default()).unwrap(), out);
@@ -616,13 +661,13 @@ fn impl_mode_round_trips_a_primitive_int() {
 fn impl_mode_round_trips_a_generic_primitive() {
     // the keyed primitive's head carries its two type parameters
     let src = "intrinsic primitive map<K, V> {\n\
-               function put(self, k: K, v: V) -> bool;\n\
+               function put(self, k: K, v: V) -> boolean;\n\
                function get(self, k: K) -> ?V;\n\
                }\n";
     let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "intrinsic primitive map<K, V> {\n    function put(self, k: K, v: V) -> bool;\n    function get(self, k: K) -> ?V;\n}\n"
+        "intrinsic primitive map<K, V> {\n    function put(self, k: K, v: V) -> boolean;\n    function get(self, k: K) -> ?V;\n}\n"
     );
     assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
@@ -631,17 +676,17 @@ fn impl_mode_round_trips_a_generic_primitive() {
 fn impl_mode_round_trips_a_primitive_float() {
     // the float math surface re-prints verbatim — the bodies are
     // ordinary primitive members (builtin's `primitives.rut` shape)
-    let src = "intrinsic primitive f64 {\n\
-               function sqrt(self) -> f64;\n\
-               function pow(self, y: f64) -> f64;\n\
-               function atan2(self, x: f64) -> f64;\n\
-               function fma(self, y: f64, z: f64) -> f64;\n\
-               function signum(self) -> f64;\n\
+    let src = "intrinsic primitive float64 {\n\
+               function sqrt(self) -> float64;\n\
+               function pow(self, y: float64) -> float64;\n\
+               function atan2(self, x: float64) -> float64;\n\
+               function fma(self, y: float64, z: float64) -> float64;\n\
+               function signum(self) -> float64;\n\
                }\n";
     let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "intrinsic primitive f64 {\n    function sqrt(self) -> f64;\n    function pow(self, y: f64) -> f64;\n    function atan2(self, x: f64) -> f64;\n    function fma(self, y: f64, z: f64) -> f64;\n    function signum(self) -> f64;\n}\n"
+        "intrinsic primitive float64 {\n    function sqrt(self) -> float64;\n    function pow(self, y: float64) -> float64;\n    function atan2(self, x: float64) -> float64;\n    function fma(self, y: float64, z: float64) -> float64;\n    function signum(self) -> float64;\n}\n"
     );
     assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
@@ -650,19 +695,19 @@ fn impl_mode_round_trips_a_primitive_float() {
 fn impl_mode_round_trips_the_intrinsic_surface() {
     // the engine linkage prints on fn/struct/primitive heads; the
     // struct keeps its bodiless members, the primitive its signatures
-    let src = "export intrinsic function panic(msg: str) -> nil;\n\
+    let src = "export intrinsic function panic(message: string) -> nil;\n\
                \n\
                export intrinsic struct StackTrace {\n\
-               public function len(self) -> i32;\n\
+               public function length(self) -> int32;\n\
                }\n\
                \n\
-               intrinsic primitive str {\n\
-               function len(self) -> i32;\n\
+               intrinsic primitive string {\n\
+               function length(self) -> int32;\n\
                }\n";
     let out = format(src, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "export intrinsic function panic(msg: str) -> nil;\n\nexport intrinsic struct StackTrace {\n    public function len(self) -> i32;\n}\n\nintrinsic primitive str {\n    function len(self) -> i32;\n}\n"
+        "export intrinsic function panic(message: string) -> nil;\n\nexport intrinsic struct StackTrace {\n    public function length(self) -> int32;\n}\n\nintrinsic primitive string {\n    function length(self) -> int32;\n}\n"
     );
     assert_eq!(format(&out, &Style::default()).unwrap(), out);
 }
@@ -671,7 +716,7 @@ fn impl_mode_round_trips_the_intrinsic_surface() {
 fn round_trips_a_host_fn_row() {
     // a host row is an ordinary decl in any body file — the printer
     // reprints the bodiless signature with its `;`
-    let src = "export host function string_len(s: str) -> i32;\n";
+    let src = "export host function string_len(s: string) -> int32;\n";
     let out = format(src, &Style::default()).unwrap();
     assert_eq!(out, src);
     assert_eq!(format(&out, &Style::default()).unwrap(), out);
@@ -681,7 +726,7 @@ fn round_trips_a_host_fn_row() {
 fn impl_mode_round_trips_a_bodiless_intrinsic() {
     // a bodiless `pub fn` is core's intrinsic surface — the printer
     // prints the signature with its `;`, never a body
-    let src = "export function panic(msg: str) -> nil;\n";
+    let src = "export function panic(message: string) -> nil;\n";
     let out = format(src, &Style::default()).unwrap();
     assert_eq!(out, src);
     assert_eq!(format(&out, &Style::default()).unwrap(), out);
@@ -692,14 +737,14 @@ fn impl_mode_round_trips_a_bodiless_intrinsic() {
 #[test]
 fn fn_body_tail_prints_without_semicolon() {
     assert_eq!(
-        fmt("function f() -> i32 { 5 }"),
-        "function f() -> i32 {\n    5\n}\n"
+        fmt("function f() -> int32 { 5 }"),
+        "function f() -> int32 {\n    5\n}\n"
     );
 }
 
 #[test]
 fn tail_after_statements_round_trips() {
-    let src = "function f() -> i32 {\n    let a = 1;\n    a + a\n}\n";
+    let src = "function f() -> int32 {\n    let a = 1;\n    a + a\n}\n";
     assert_eq!(fmt(src), src);
 }
 
@@ -707,15 +752,15 @@ fn tail_after_statements_round_trips() {
 fn tail_comments_ride_the_tail_element() {
     // a leading run drains own-line before the tail; a trailing run
     // rides its line — the tail has the statement hooks, minus the `;`
-    let src = "function f() -> i32 {\n    // leading\n    5 // trail\n}\n";
+    let src = "function f() -> int32 {\n    // leading\n    5 // trail\n}\n";
     assert_eq!(fmt(src), src);
 }
 
 #[test]
 fn lambda_block_tail_prints_inline() {
     assert_eq!(
-        fmt("function f() -> i32 { let g: function() -> i32 = function () -> i32 { 4 }; g }"),
-        "function f() -> i32 {\n    let g: function() -> i32 = function () -> i32 { 4 };\n    g\n}\n"
+        fmt("function f() -> int32 { let g: function() -> int32 = function () -> int32 { 4 }; g }"),
+        "function f() -> int32 {\n    let g: function() -> int32 = function () -> int32 { 4 };\n    g\n}\n"
     );
 }
 
@@ -723,16 +768,16 @@ fn lambda_block_tail_prints_inline() {
 fn when_arm_block_tails_print_inline() {
     // the arm blocks' tails stay flat (no `;` inside the arm braces)
     assert_eq!(
-        fmt("function f(x: i32) -> i32 { let w = when (x) { 0 -> { 1 }, else -> { 2 } }; w }"),
-        "function f(x: i32) -> i32 {\n    let w =\n        when (x) {\n            0 -> { 1 },\n            else -> { 2 },\n        };\n    w\n}\n"
+        fmt("function f(x: int32) -> int32 { let w = when (x) { 0 -> { 1 }, else -> { 2 } }; w }"),
+        "function f(x: int32) -> int32 {\n    let w =\n        when (x) {\n            0 -> { 1 },\n            else -> { 2 },\n        };\n    w\n}\n"
     );
 }
 
 #[test]
 fn statement_if_with_tail_arms_prints_multiline() {
     assert_eq!(
-        fmt("function fact(n: i32) -> i32 { if (n <= 1) { 1 } else { n * fact(n - 1) } }"),
-        "function fact(n: i32) -> i32 {\n    if (n <= 1) {\n        1\n    } else {\n        n * fact(n - 1)\n    }\n}\n"
+        fmt("function fact(n: int32) -> int32 { if (n <= 1) { 1 } else { n * fact(n - 1) } }"),
+        "function fact(n: int32) -> int32 {\n    if (n <= 1) {\n        1\n    } else {\n        n * fact(n - 1)\n    }\n}\n"
     );
 }
 
@@ -791,8 +836,8 @@ fn an_async_block_is_idempotent() {
 fn if_expression_in_let_prints_like_the_statement_spelling() {
     // one spelling for both forms; the arms ride the let's flat window
     assert_eq!(
-        fmt("function f(c: bool) -> i32 { let x = if (c) { 1 } else { 2 }; x }"),
-        "function f(c: bool) -> i32 {\n    let x = if (c) { 1 } else { 2 };\n    x\n}\n"
+        fmt("function f(c: boolean) -> int32 { let x = if (c) { 1 } else { 2 }; x }"),
+        "function f(c: boolean) -> int32 {\n    let x = if (c) { 1 } else { 2 };\n    x\n}\n"
     );
 }
 
@@ -800,18 +845,18 @@ fn if_expression_in_let_prints_like_the_statement_spelling() {
 fn if_expression_chain_and_operand_shapes() {
     // the else-if chain keeps the statement grammar's spelling
     assert_eq!(
-        fmt("function f(a: bool, b: bool) -> i32 { let x = if (a) { 1 } else if (b) { 2 } else { 3 }; x }"),
-        "function f(a: bool, b: bool) -> i32 {\n    let x = if (a) { 1 } else if (b) { 2 } else { 3 };\n    x\n}\n"
+        fmt("function f(a: boolean, b: boolean) -> int32 { let x = if (a) { 1 } else if (b) { 2 } else { 3 }; x }"),
+        "function f(a: boolean, b: boolean) -> int32 {\n    let x = if (a) { 1 } else if (b) { 2 } else { 3 };\n    x\n}\n"
     );
     // a binary operand needs no parens (prefix form, no ambiguity)
     assert_eq!(
-        fmt("function f(c: bool) -> i32 { let x = 1 + if (c) { 2 } else { 3 }; x }"),
-        "function f(c: bool) -> i32 {\n    let x = 1 + if (c) { 2 } else { 3 };\n    x\n}\n"
+        fmt("function f(c: boolean) -> int32 { let x = 1 + if (c) { 2 } else { 3 }; x }"),
+        "function f(c: boolean) -> int32 {\n    let x = 1 + if (c) { 2 } else { 3 };\n    x\n}\n"
     );
     // as a call argument the argument list's own break law applies
     assert_eq!(
-        fmt("function g(v: i32) -> i32 { v } function f(c: bool) -> i32 { g(if (c) { 1 } else { 2 }) }"),
-        "function g(v: i32) -> i32 {\n    v\n}\nfunction f(c: bool) -> i32 {\n    g(\n        if (c) {\n            1\n        } else {\n            2\n        },\n    )\n}\n"
+        fmt("function g(v: int32) -> int32 { v } function f(c: boolean) -> int32 { g(if (c) { 1 } else { 2 }) }"),
+        "function g(v: int32) -> int32 {\n    v\n}\nfunction f(c: boolean) -> int32 {\n    g(\n        if (c) {\n            1\n        } else {\n            2\n        },\n    )\n}\n"
     );
 }
 
@@ -819,10 +864,10 @@ fn if_expression_chain_and_operand_shapes() {
 fn statement_if_trailing_semicolon_normalizes_away() {
     // the `;` after the statement form only ever discards; the printer
     // prints statement-ifs without one (round-trip stable)
-    let once = fmt("function f(c: bool) -> i32 { if (c) { 1 } else { 2 }; 0 }");
+    let once = fmt("function f(c: boolean) -> int32 { if (c) { 1 } else { 2 }; 0 }");
     assert_eq!(
         once,
-        "function f(c: bool) -> i32 {\n    if (c) {\n        1\n    } else {\n        2\n    }\n    0\n}\n"
+        "function f(c: boolean) -> int32 {\n    if (c) {\n        1\n    } else {\n        2\n    }\n    0\n}\n"
     );
     assert_eq!(fmt(&once), once, "idempotent");
 }
@@ -838,24 +883,24 @@ fn loop_header_const_survives_parse_fmt_parse() {
     // parenthesized spellings are the same `Assign`, and the group
     // drops), and a write through a const binding prints untouched
     // (shallow by law)
-    let of_once = fmt("function f(xs: Vec<i32>) -> nil { for (const t of xs) { t.x = 1; } }");
+    let of_once = fmt("function f(xs: Vec<int32>) -> nil { for (const t of xs) { t.x = 1; } }");
     assert_eq!(
         of_once,
-        "function f(xs: Vec<i32>) -> nil {\n    for (const t of xs) {\n        t.x = 1;\n    }\n}\n"
+        "function f(xs: Vec<int32>) -> nil {\n    for (const t of xs) {\n        t.x = 1;\n    }\n}\n"
     );
     assert_eq!(fmt(&of_once), of_once, "idempotent");
 
-    let head_once = fmt("function f() -> nil { const x: i32 = 1; x; }");
+    let head_once = fmt("function f() -> nil { const x: int32 = 1; x; }");
     assert_eq!(
         head_once,
-        "function f() -> nil {\n    const x: i32 = 1;\n    x;\n}\n"
+        "function f() -> nil {\n    const x: int32 = 1;\n    x;\n}\n"
     );
     assert_eq!(fmt(&head_once), head_once, "idempotent");
 
-    let c_once = fmt("function f(n: i32) -> nil { for (let i = 0; i < n; i += 1) { } }");
+    let c_once = fmt("function f(n: int32) -> nil { for (let i = 0; i < n; i += 1) { } }");
     assert_eq!(
         c_once,
-        "function f(n: i32) -> nil {\n    for (let i = 0; i < n; i += 1) {\n    }\n}\n"
+        "function f(n: int32) -> nil {\n    for (let i = 0; i < n; i += 1) {\n    }\n}\n"
     );
     assert_eq!(fmt(&c_once), c_once, "idempotent");
 }
@@ -864,12 +909,12 @@ fn loop_header_const_survives_parse_fmt_parse() {
 fn plain_headers_print_exactly_as_before() {
     // the unflagged spellings are byte-identical to the pre-`const` printer
     assert_eq!(
-        fmt("function f(xs: Vec<i32>) -> nil { for (let t of xs) { } }"),
-        "function f(xs: Vec<i32>) -> nil {\n    for (let t of xs) {\n    }\n}\n"
+        fmt("function f(xs: Vec<int32>) -> nil { for (let t of xs) { } }"),
+        "function f(xs: Vec<int32>) -> nil {\n    for (let t of xs) {\n    }\n}\n"
     );
     assert_eq!(
-        fmt("function f(n: i32) -> nil { for (let i = 0; i < n; i += 1) { } }"),
-        "function f(n: i32) -> nil {\n    for (let i = 0; i < n; i += 1) {\n    }\n}\n"
+        fmt("function f(n: int32) -> nil { for (let i = 0; i < n; i += 1) { } }"),
+        "function f(n: int32) -> nil {\n    for (let i = 0; i < n; i += 1) {\n    }\n}\n"
     );
     assert_eq!(
         fmt("function f() -> nil { let x = 1; x; }"),
@@ -886,14 +931,14 @@ fn a_source_with_diags_is_refused_never_guessed() {
     assert!(!err.is_empty(), "the refusal carries diagnostics");
     assert!(
         err.iter()
-            .any(|d| d.msg.contains("unclosed") || d.msg.contains("expected")),
+            .any(|d| d.message.contains("unclosed") || d.message.contains("expected")),
         "the refusal names the parse fault: {err:?}"
     );
     // the unclosed-brace input keeps its bytes: fmt never guesses a closer
     let src = "offer function main() {\n    let x = 1;\n";
     let err = format(src, &Style::default()).expect_err("unclosed brace refused");
     assert!(
-        err.iter().any(|d| d.msg.contains("unclosed `{`")),
+        err.iter().any(|d| d.message.contains("unclosed `{`")),
         "the refusal names the missing `}}`: {err:?}"
     );
 }
@@ -950,8 +995,8 @@ fn postfix_assert_reprints() {
             "function f() -> nil {\n    let v = (-a)!;\n}\n",
         ),
         (
-            "function f() -> nil { let v = (a as i64)!; }",
-            "function f() -> nil {\n    let v = (a as i64)!;\n}\n",
+            "function f() -> nil { let v = (a as int64)!; }",
+            "function f() -> nil {\n    let v = (a as int64)!;\n}\n",
         ),
         (
             "function f() -> nil { let v = (await f())!; }",

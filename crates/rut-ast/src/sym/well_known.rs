@@ -9,26 +9,26 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "Self",               // SELF_TY
     "nil",                // NIL
     "iterate",            // ITERATE
-    "len",                // LEN
+    "length",             // LEN
     "set",                // SET
     "new",                // NEW
     "code",               // CODE
     "encode",             // ENCODE
     "decode",             // DECODE
     "slice",              // SLICE
-    "bool",               // BOOL
-    "str",                // STR
+    "boolean",            // BOOL
+    "string",             // STR
     "bytes",              // BYTES
-    "f32",                // F32
-    "f64",                // F64
-    "i8",                 // I8
-    "i16",                // I16
-    "i32",                // I32
-    "i64",                // I64
-    "u8",                 // U8
-    "u16",                // U16
-    "u32",                // U32
-    "u64",                // U64
+    "float32",            // F32
+    "float64",            // F64
+    "int8",               // I8
+    "int16",              // I16
+    "int32",              // I32
+    "int64",              // I64
+    "uint8",              // U8
+    "uint16",             // U16
+    "uint32",             // U32
+    "uint64",             // U64
     "Array",              // ARRAY
     "opaque",             // OPAQUE
     "Iterable",           // ITERABLE
@@ -55,7 +55,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "StackTrace",         // STACK_TRACE
     "name",               // NAME
     "line",               // LINE
-    "col",                // COL
+    "column",             // COL
     "render",             // RENDER
     "Opt",                // OPT
     "code_at",            // CODE_AT
@@ -94,8 +94,8 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // second materializing op beside `clone`. Appended to the table
     // (the table is dense — a row's position IS its id).
     "concat", // CONCAT
-    // the codec family: the str↔bytes conversions as free fns — the
-    // `str.encode`/`bytes.decode` members' named, import-gated
+    // the codec family: the string↔bytes conversions as free fns — the
+    // `string.encode`/`bytes.decode` members' named, import-gated
     // replacements (the ambient-vocabulary law: `prelude` is
     // vocabulary, gated `pub` is action; a conversion a program CALLS
     // resolves through `use builtin::{ .. }`). Appended to the table
@@ -104,7 +104,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "decode_utf8",       // DECODE_UTF8
     "decode_utf8_lossy", // DECODE_UTF8_LOSSY
     // the boot optionals' row names (the `?` is the spelling)
-    "?str",    // OPT_STR
+    "?string", // OPT_STR
     "?bytes",  // OPT_BYTES
     "?opaque", // OPT_OPAQUE
     // the one-sequence law's removal member: `a.pop()` on the growable
@@ -125,7 +125,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // amendment v3: the raw id word is `__builtin_typeof` now, the
     // type-position `typeof` lane is gone; the rows left the table,
     // the survivors renumbered dense — the v32 deletion precedent.)
-    // the float math surface — the `primitive f32`/`f64` bodies' 27
+    // the float math surface — the `primitive float32`/`float64` bodies' 27
     // member names (the members the engine lowers to the per-width
     // `Nat` rows; `float_member` is the table). Well-known so every
     // interner agrees on the method-table keys, like the integers'
@@ -181,17 +181,17 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // boot `?T` lane of every crossing elem, the `?` part of the
     // spelling like the three answer rows above. Appended to the table
     // (the table is dense — a row's position IS its id).
-    "?u8",   // OPT_U8
-    "?u16",  // OPT_U16
-    "?u32",  // OPT_U32
-    "?u64",  // OPT_U64
-    "?i8",   // OPT_I8
-    "?i16",  // OPT_I16
-    "?i32",  // OPT_I32
-    "?i64",  // OPT_I64
-    "?f32",  // OPT_F32
-    "?f64",  // OPT_F64
-    "?bool", // OPT_BOOL
+    "?uint8",   // OPT_U8
+    "?uint16",  // OPT_U16
+    "?uint32",  // OPT_U32
+    "?uint64",  // OPT_U64
+    "?int8",    // OPT_I8
+    "?int16",   // OPT_I16
+    "?int32",   // OPT_I32
+    "?int64",   // OPT_I64
+    "?float32", // OPT_F32
+    "?float64", // OPT_F64
+    "?boolean", // OPT_BOOL
     // the launcher's surface names (the parked-stack law): `builtin`'s
     // seven package-private launcher rows the typed async surface
     // lowers through — the engine's own async vocabulary
@@ -252,7 +252,7 @@ pub const SATURATING_MUL: IdentId = IdentId(40);
 pub const CHECKED_ADD: IdentId = IdentId(41);
 pub const CHECKED_SUB: IdentId = IdentId(42);
 pub const CHECKED_MUL: IdentId = IdentId(43);
-// the json-perf batch phase 2's general scan/classify surface: the `str`
+// the json-perf batch phase 2's general scan/classify surface: the `string`
 // members `code_at`/`scan`/`starts_with` — well-known so every interner
 // agrees on the surface names (the tokenizer primitives ANY parser
 // wants; the engine never learns json)
@@ -291,7 +291,7 @@ pub const OPT_OPAQUE: IdentId = IdentId(78);
 // (v37 — the `typeid`/`typeof` spellings died with the vocabulary
 // amendment v3; the rows left the table, the survivors renumbered
 // dense.)
-// the float math surface — the `primitive f32`/`f64` bodies' member
+// the float math surface — the `primitive float32`/`float64` bodies' member
 // names (the compiler's primitive float-member table is the one
 // lowering table); the table is dense — a row's position IS its id
 pub const SQRT: IdentId = IdentId(86);

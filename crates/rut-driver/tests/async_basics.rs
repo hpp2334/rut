@@ -98,7 +98,7 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 fn run_loop_err(vm: &mut Vm, cap: usize) -> Option<String> {
     for _ in 0..cap {
         if let Err(t) = vm.run_ready() {
-            return Some(t.msg);
+            return Some(t.message);
         }
         match vm.next_deadline() {
             Some(d) => vm.set_now(d),
@@ -123,7 +123,7 @@ fn launch_runs_to_completion() {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-async function work(log: opaque, n: u32) -> nil {
+async function work(log: opaque, n: uint32) -> nil {
     logger_log(log, 2, "begin");
     logger_log(log, 2, f"n={n}");
     logger_log(log, 2, "end");
@@ -177,7 +177,7 @@ fn nested_awaits() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
 
-async function inner(log: opaque, tag: str) -> nil {
+async function inner(log: opaque, tag: string) -> nil {
     logger_log(log, 2, f"{tag}:enter");
     await sleep(5);
     logger_log(log, 2, f"{tag}:exit");
@@ -218,7 +218,7 @@ import { create_logger, logger_log } from "ink";
 import { launch_future, sleep, LaunchedFutureHandle } from "builtin";
 
 async function victim(log: opaque) -> nil {
-    let buf: ?str = "held";
+    let buf: ?string = "held";
     logger_log(log, 2, "victim:park");
     await sleep(60);
     logger_log(log, 2, "victim:unreachable");
@@ -375,11 +375,11 @@ fn async_local_captured_by_closure_shares_its_slot() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
 
-struct Box2 { public v: i32 }
+struct Box2 { public v: int32 }
 
-async function work(log: opaque, seed: i32) -> nil {
+async function work(log: opaque, seed: int32) -> nil {
     let r = Box2 { v: seed };
-    let touch = function() -> bool { r = Box2 { v: 5 }; return true; };
+    let touch = function() -> boolean { r = Box2 { v: 5 }; return true; };
     await sleep(2);
     touch();
     let v2 = r.v; logger_log(log, 2, f"r={v2}");
@@ -410,7 +410,7 @@ fn a_crossed_async_fn_runs_from_its_consumer() {
     const KIT: &str = r#"
 import { sleep } from "builtin";
 
-export async function fetch(x: i32) -> i32 {
+export async function fetch(x: int32) -> int32 {
     await sleep(3);
     return x + 1;
 }
@@ -466,7 +466,7 @@ fn staging_temp_survives_the_park() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
 
-async function one() -> i32 {
+async function one() -> int32 {
     await sleep(10);
     return 1;
 }
@@ -498,12 +498,12 @@ fn staged_arguments_survive_the_park() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
 
-async function one() -> i32 {
+async function one() -> int32 {
     await sleep(10);
     return 1;
 }
 
-function pair(log: opaque, x: i32, y: i32) -> nil {
+function pair(log: opaque, x: int32, y: int32) -> nil {
     logger_log(log, 2, f"x={x} y={y}");
 }
 
@@ -594,12 +594,12 @@ fn nested_awaits_stage_the_outer_registers() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
 
-async function one() -> i32 {
+async function one() -> int32 {
     await sleep(10);
     return 1;
 }
 
-async function add(x: i32, y: i32) -> i32 {
+async function add(x: int32, y: int32) -> int32 {
     await sleep(10);
     return x + y;
 }
@@ -694,7 +694,7 @@ fn an_async_fn_value_runs() {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-async function job(log: opaque, x: i32) -> nil {
+async function job(log: opaque, x: int32) -> nil {
     logger_log(log, 2, f"v={x}");
 }
 
@@ -715,9 +715,9 @@ fn an_async_method_value_runs() {
     let src = r#"
 import { Future, launch_future, sleep } from "builtin";
 
-struct Cnt { n: u32;
-    public function new(n: u32) -> Self { return Self { n: n }; }
-    public async function tick(self) -> u32 {
+struct Cnt { n: uint32;
+    public function new(n: uint32) -> Self { return Self { n: n }; }
+    public async function tick(self) -> uint32 {
         await sleep(1);
         return self.n;
     }
@@ -725,7 +725,7 @@ struct Cnt { n: u32;
 
 offer function main() -> nil {
     let c = Cnt::new(7);
-    let k: function(Cnt) -> Future<u32> = Cnt::tick;
+    let k: function(Cnt) -> Future<uint32> = Cnt::tick;
     launch_future(k(c));
 }
 "#;
@@ -740,7 +740,7 @@ fn an_imported_async_fn_has_a_value() {
     const KIT: &str = r#"
 import { sleep } from "builtin";
 
-export async function fetch(x: i32) -> i32 {
+export async function fetch(x: int32) -> int32 {
     await sleep(1);
     return x + 1;
 }
@@ -751,7 +751,7 @@ import { Future, launch_future } from "builtin";
 import { fetch } from "kit";
 
 async function go(log: opaque) -> nil {
-    let f: function(i32) -> Future<i32> = fetch;
+    let f: function(int32) -> Future<int32> = fetch;
     let v = await f(41);
     logger_log(log, 2, f"fetched {v}");
 }
@@ -805,7 +805,7 @@ offer function main() -> nil { }
     let msgs: Vec<String> = common::GraphOutput::from_compiled(compiled.clone())
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect();
     assert_eq!(
         msgs,
@@ -821,14 +821,14 @@ fn awaiting_a_launched_future_joins_it() {
 import { Future, launch_future, sleep } from "builtin";
 import { create_logger, logger_log } from "ink";
 
-async function echoed(f: Future<str>, log: opaque) -> str {
+async function echoed(f: Future<string>, log: opaque) -> string {
     let h = launch_future(f);
     let v = await f;
     logger_log(log, 2, f"joined {v}");
     return v;
 }
 
-async function produce(log: opaque) -> str {
+async function produce(log: opaque) -> string {
     await sleep(10);
     return "echo";
 }
@@ -853,12 +853,12 @@ fn launch_future_infers_the_future_element_through_its_carried_wrapper() {
     let src = r#"
 import { Future, launch_future, LaunchedFutureHandle, sleep } from "builtin";
 
-async function produce() -> str {
+async function produce() -> string {
     return "ok";
 }
 
 offer function main() -> nil {
-    let a: LaunchedFutureHandle<str> = launch_future(produce());
+    let a: LaunchedFutureHandle<string> = launch_future(produce());
     let b: LaunchedFutureHandle<nil> = launch_future(sleep(1));
     let _ = a;
     let _ = b;
@@ -948,10 +948,10 @@ fn an_async_method_runs_directly_through_an_interface_and_across_a_package() {
     const KIT: &str = r#"
 import { sleep } from "builtin";
 
-export struct Clock { n: u32;
-    public function new(n: u32) -> Self { return Self { n: n }; }
+export struct Clock { n: uint32;
+    public function new(n: uint32) -> Self { return Self { n: n }; }
 
-    public async function tick(self) -> u32 {
+    public async function tick(self) -> uint32 {
         await sleep(10);
         return self.n;
     }
@@ -963,13 +963,13 @@ import { launch_future, sleep } from "builtin";
 import { Clock } from "kit";
 
 interface Ticker {
-    async function tick(self) -> u32;
+    async function tick(self) -> uint32;
 }
 
 struct KitClock implement Ticker { inner: Clock;
     function new(inner: Clock) -> Self { return Self { inner: inner }; }
 
-    public async function tick(self) -> u32 {
+    public async function tick(self) -> uint32 {
         return await self.inner.tick();
     }
 }
@@ -1021,7 +1021,7 @@ fn an_async_block_in_a_method_sees_self_owner_and_bounds() {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-struct Boxed { public n: i32;
+struct Boxed { public n: int32;
     public async function go(self) -> Self {
         let f = async { let c: Self = self; return c; };
         return await f;
@@ -1053,14 +1053,14 @@ offer function main() -> nil {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-interface Shape { function area(self) -> i32; }
+interface Shape { function area(self) -> int32; }
 
-struct Sq implement Shape { public s: i32;
-    public function area(self) -> i32 { return self.s * self.s; }
+struct Sq implement Shape { public s: int32;
+    public function area(self) -> int32 { return self.s * self.s; }
 }
 
-struct Holder { public k: i32;
-    public async function sum<T requires Shape>(self, x: T) -> i32 {
+struct Holder { public k: int32;
+    public async function sum<T requires Shape>(self, x: T) -> int32 {
         let f = async { return x.area(); };
         return await f;
     }
@@ -1090,7 +1090,7 @@ offer function main() -> nil {
     let src_c = r#"
 import { create_logger, logger_log } from "ink";
 
-struct LamBox { public n: i32;
+struct LamBox { public n: int32;
     public function keep(self) -> Self {
         let g = function (c: Self) -> Self { let d: Self = c; return d; };
         return g(self);

@@ -43,15 +43,15 @@ cleanly fails in CI, not in front of a reader.
 
 | Case | Demonstrates | First line it prints |
 |---|---|---|
-| `sieve` | Sieve of Eratosthenes — flat `[u8]`/`[i32]` primitive buffers | `25 primes up to 100, last=97` |
-| `quicksort` | in-place `[i32]` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
-| `matrix-mul` | flat `[f32]` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
+| `sieve` | Sieve of Eratosthenes — flat `[uint8]`/`[int32]` primitive buffers | `25 primes up to 100, last=97` |
+| `quicksort` | in-place `[int32]` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
+| `matrix-mul` | flat `[float32]` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
 | `structs` | struct-method construction (`new`/`from`), `Self {}`, member `public` + sealing | `count=2 area=12` |
 | `closures-generics` | anonymous functions (block bodies), monomorphized generics, function types, capture | `add=3 area=3.1415927 sum=6` |
 | `records` | reference semantics (sharing by default), `==` on records is cell identity — the field-wise compare is spelled by hand | `len=6.324555320336759 color=16711935 area=6` |
 | `literals` | numeric suffixes, plain/raw/format strings, growable `[T]`, bytes buffers | `a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64` |
-| `checked-arith` | `wrapping_*` wraps two's-complement, `checked_*` answers the `(T, bool)` tuple | `wrap=4 under=255` |
-| `str-views` | O(1) slice views (a slice IS a str), codepoints — `s.code_at` / `str::from_code` | `word=world len=5 eq=true` |
+| `checked-arith` | `wrapping_*` wraps two's-complement, `checked_*` answers the `(T, boolean)` tuple | `wrap=4 under=255` |
+| `string-views` | O(1) slice views (a slice IS a string), codepoints — `s.code_at` / `string::from_code` | `word=world len=5 eq=true` |
 | `bytes` | the binary primitive — the gated codec functions (`encode_utf8`/`decode_utf8`), no copy member | `round=true octets=8 chars=8` |
 | `opaque` | `opaque` / `opaque::downcast::<T> -> ?T` — erasure and checked recovery | `point 1 2` |
 | `when` | `when` pattern expressions over enums, exhaustiveness | `small` |
@@ -76,18 +76,18 @@ action (the sort writes through the caller's vec). Verbatim, so what
 runs here is exactly what the playground edits:
 
 ```rut
-// Quicksort — in-place [i32] mutation (arrays are handles: the
+// Quicksort — in-place [int32] mutation (arrays are handles: the
 // mutation is shared with the caller), recursion, explicit conversions.
 
 import { Logger } from "ink";
 
-function swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [int32], a: int32, b: int32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-function partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+function partition(xs: [int32], lo: int32, hi: int32) -> int32 {
     let pivot = xs[hi];
     let i = lo - 1;
     for (let j = lo; j < hi; j += 1) {
@@ -100,7 +100,7 @@ function partition(xs: [i32], lo: i32, hi: i32) -> i32 {
     return i + 1;
 }
 
-function quicksort(xs: [i32], lo: i32, hi: i32) {
+function quicksort(xs: [int32], lo: int32, hi: int32) {
     if (lo >= hi) { return; }
     let p = partition(xs, lo, hi);
     quicksort(xs, lo, p - 1);
@@ -110,10 +110,10 @@ function quicksort(xs: [i32], lo: i32, hi: i32) {
 offer function main() {
     let log = Logger::new("sort");
     let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // the array literal — growable
-    quicksort(xs, 0, xs.len() - 1);
+    quicksort(xs, 0, xs.length() - 1);
 
     let out = "";
-    for (let i = 0; i < xs.len(); i += 1) {
+    for (let i = 0; i < xs.length(); i += 1) {
         let v = xs[i]; out = f"{out}{v} ";      // rebinding `out`; the f-string form builds in place
     }
     log.info(f"sorted: {out}");
@@ -142,7 +142,7 @@ so it runs in place:
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: f32; public y: f32 }
+struct Point { public x: float32; public y: float32 }
 enum Flavor { Sweet, Sour }
 
 function erase_and_recover() {
@@ -156,9 +156,9 @@ function erase_and_recover() {
         true -> { let v = p!.x; let v2 = p!.y; log.info(f"point {v} {v2}"); },
         else  -> { log.info("point: nil"); },
     }
-    let wrong = opaque::downcast::<i32>(box2);     // wrong type: nil, no trap
+    let wrong = opaque::downcast::<int32>(box2);     // wrong type: nil, no trap
     let v3 = opaque::downcast::<Flavor>(box2) != nil; let v4 = wrong == nil; log.info(f"sour? {v3} wrong? {v4}");
-    let v5 = opaque::downcast::<str>(box3) != nil; log.info(f"str recovers: {v5}");   // the box's payload question is downcast's — check and recovery in one spelling
+    let v5 = opaque::downcast::<string>(box3) != nil; log.info(f"string recovers: {v5}");   // the box's payload question is downcast's — check and recovery in one spelling
 }
 
 offer function main() {
@@ -169,7 +169,7 @@ offer function main() {
 ```text
 point 1 2
 sour? true wrong? true
-str recovers: true
+string recovers: true
 ```
 
 ### How a case is wired

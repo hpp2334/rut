@@ -97,7 +97,7 @@ reserved body; a different-args recursion is an instantiation cycle
 diagnostic labelled with the template owner. One body per key ships
 program-wide: the Linker keeps the earliest copy and renumbers every
 consumer to it. Specialization bodies are named `<decl><args>` (for
-example `first::<i64, str>`).
+example `first::<int64, string>`).
 
 A shape nobody instantiates compiles nowhere. That laziness is what
 keeps a consumer's one-off `ArrFlow<Todo>` out of every other consumer's

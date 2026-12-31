@@ -14,7 +14,7 @@ pub(crate) fn render(diags: &[PackageDiag], sources: &BTreeMap<String, String>) 
     let ast_diags: Vec<AstDiag> = diags
         .iter()
         .map(|d| {
-            let diag = AstDiag::new(Span::new(d.start, d.end), d.msg.clone());
+            let diag = AstDiag::new(Span::new(d.start, d.end), d.message.clone());
             if d.file.is_empty() {
                 diag
             } else {

@@ -17,20 +17,24 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn diags(src: &str) -> Vec<String> {
-    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+    compile(src)
+        .diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect()
 }
 
 fn parse_errors(src: &str) -> Vec<String> {
     let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut rut_ast::Interner::new());
     assert!(!p.ast().is_clean(), "source must be a parse error: {src}");
-    let errors: Vec<String> = p.ast().errors().iter().map(|d| d.msg.clone()).collect();
+    let errors: Vec<String> = p.ast().errors().iter().map(|d| d.message.clone()).collect();
     assert!(
         !errors.is_empty(),
         "parse error must carry a message: {src}"
@@ -43,15 +47,15 @@ fn bracket_disposal_marker_is_a_parse_error_everywhere() {
     let cases = [
         (
             "struct member",
-            "struct C { public n: i32; [disposal] public function release(self) -> i32 { return self.n; } }\noffer function main() -> i32 { return 0; }\n",
+            "struct C { public n: int32; [disposal] public function release(self) -> int32 { return self.n; } }\noffer function main() -> int32 { return 0; }\n",
         ),
         (
             "interface member",
-            "interface I { [disposal] function release(self) -> nil; }\noffer function main() -> i32 { return 0; }\n",
+            "interface I { [disposal] function release(self) -> nil; }\noffer function main() -> int32 { return 0; }\n",
         ),
         (
             "free function",
-            "[disposal] function release() -> nil { }\noffer function main() -> i32 { return 0; }\n",
+            "[disposal] function release() -> nil { }\noffer function main() -> int32 { return 0; }\n",
         ),
     ];
     for (what, src) in cases {
@@ -68,7 +72,7 @@ fn bracket_disposal_marker_is_a_parse_error_everywhere() {
 #[test]
 fn disposal_context_is_not_a_builtin_export_or_an_in_scope_type() {
     let ds = diags(
-        "import { DisposalContext } from \"builtin\";\noffer function main() -> i32 { return 0; }\n",
+        "import { DisposalContext } from \"builtin\";\noffer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter()
@@ -76,7 +80,7 @@ fn disposal_context_is_not_a_builtin_export_or_an_in_scope_type() {
         "importing DisposalContext fails unresolved: {ds:?}"
     );
     let ds = diags(
-        "function f(x: DisposalContext) -> i32 { return 0; }\noffer function main() -> i32 { return 0; }\n",
+        "function f(x: DisposalContext) -> int32 { return 0; }\noffer function main() -> int32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| {
@@ -94,10 +98,10 @@ fn disposal_context_is_not_a_builtin_export_or_an_in_scope_type() {
 #[test]
 fn disposal_is_an_ordinary_unknown_type_with_no_hook_hint() {
     let ds = diags(
-        "function f(x: Disposal) -> i32 { return 0; }\noffer function main() -> i32 { return 0; }\n",
+        "function f(x: Disposal) -> int32 { return 0; }\noffer function main() -> int32 { return 0; }\n",
     );
     let other = diags(
-        "function f(x: NotAType) -> i32 { return 0; }\noffer function main() -> i32 { return 0; }\n",
+        "function f(x: NotAType) -> int32 { return 0; }\noffer function main() -> int32 { return 0; }\n",
     );
     assert_eq!(ds.len(), 1, "{ds:?}");
     assert_eq!(other.len(), 1, "{other:?}");
@@ -116,10 +120,10 @@ fn disposal_is_an_ordinary_unknown_type_with_no_hook_hint() {
 fn ordinary_release_method_compiles_and_calls_normally() {
     let src = r#"
 struct C {
-    public n: i32;
-    public function release(self) -> i32 { return self.n; }
+    public n: int32;
+    public function release(self) -> int32 { return self.n; }
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = C { n: 41 };
     return c.release() + 1;
 }

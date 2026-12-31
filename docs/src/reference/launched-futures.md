@@ -21,7 +21,7 @@ vocabulary ([async and await](async.md)).
 
 ```rut
 export struct LaunchedFutureHandle<T> {
-    public function abort(self) -> bool;
+    public function abort(self) -> boolean;
 }
 ```
 
@@ -131,12 +131,12 @@ before freeing the future/state cell.
 import { Logger } from "ink";
 import { launch_future, sleep, select2, Either2 } from "builtin";
 
-async function slow_fetch() -> str {            // the stand-in for any slow producer
+async function slow_fetch() -> string {            // the stand-in for any slow producer
     await sleep(200);
     return "data";
 }
 
-async function fetch_or_timeout() -> str {
+async function fetch_or_timeout() -> string {
     let winner = await select2(slow_fetch(), sleep(50));
     if (winner.is_a()) {
         return winner.a_value();
@@ -188,13 +188,13 @@ import { Future, completer, Completer, launch_future, sleep } from "builtin";
 import { Logger } from "ink";
 
 // a PLAIN function returning a Future; no async block needed:
-function fetch_like(tag: str) -> Future<str> {
-    let (f, done) = completer::<str>();
+function fetch_like(tag: string) -> Future<string> {
+    let (f, done) = completer::<string>();
     launch_future(settle_later(done, tag));   // the "callback" side
     return f;
 }
 
-async function settle_later(done: Completer<str>, tag: str) -> nil {
+async function settle_later(done: Completer<string>, tag: string) -> nil {
     await sleep(10);
     done.resolve(tag);
 }

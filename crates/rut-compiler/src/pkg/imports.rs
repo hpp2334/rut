@@ -170,7 +170,7 @@ impl<'a> ImportHeads<'a> {
                 let d = ih.get(ast);
                 let span = InFile::new(m, ItemRef::Import(ih).span(ast));
                 if let Err(diag) = self.resolve_head(&module_path, &d.spec.text, span) {
-                    if !diag.msg.is_empty() {
+                    if !diag.message.is_empty() {
                         out.push(diag);
                     }
                 }
@@ -287,7 +287,7 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                 let head = self.heads.resolve_head(&module_path, &d.spec.text, span);
                 match head {
                     Err(diag) => {
-                        if !diag.msg.is_empty() {
+                        if !diag.message.is_empty() {
                             self.diags.push(diag);
                         }
                         self.ok = false;
@@ -703,7 +703,7 @@ enum ForeignTargetErr {
 /// the import leaf and the re-export edge refuse with the same sentence.
 fn const_not_crossable_msg(name: &str) -> String {
     format!(
-        "`{name}` is a module const — it does not cross packages; only an `f64` float module const crosses — bind it inside its own package or expose it through a function"
+        "`{name}` is a module const — it does not cross packages; only a `float64` float module const crosses — bind it inside its own package or expose it through a function"
     )
 }
 

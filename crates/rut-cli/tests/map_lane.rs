@@ -33,22 +33,22 @@ fn a_real_program_runs_the_map_lane() {
         &dir,
         "src/index.rut",
         "// a false check traps at a missing map key (no host import)\n\
-         function check(ok: bool) -> nil {\n\
+         function check(ok: boolean) -> nil {\n\
          \x20   if (ok) { return; }\n\
-         \x20   let e: map<str, i32> = map::<str, i32>{};\n\
+         \x20   let e: map<string, int32> = map::<string, int32>{};\n\
          \x20   let _ = e[\"missing\"]!;\n\
          \x20   return;\n\
          }\n\
          offer function main() -> nil {\n\
-         \x20   let m: map<str, i32> = map::<str, i32>{ \"a\": 1, \"b\": 2 };\n\
+         \x20   let m: map<string, int32> = map::<string, int32>{ \"a\": 1, \"b\": 2 };\n\
          \x20   m[\"a\"] += 4;\n\
          \x20   check(m[\"a\"]! == 5);\n\
          \x20   let t = 0;\n\
          \x20   for (const (k, v) of m) { t += v; }\n\
          \x20   check(t == 7);\n\
-         \x20   let unit = map::<str, nil>{ \"x\": nil };\n\
+         \x20   let unit = map::<string, nil>{ \"x\": nil };\n\
          \x20   unit[\"y\"] = nil;\n\
-         \x20   check(unit.has(\"y\") && unit.len() == 2);\n\
+         \x20   check(unit.has(\"y\") && unit.length() == 2);\n\
          \x20   return;\n\
          }\n",
     );

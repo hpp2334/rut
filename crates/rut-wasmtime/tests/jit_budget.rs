@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use common::*;
-use rut_abi::shape::{Shape, TY_I32};
+use rut_abi::shape::{Shape, TY_INT32};
 use rut_host::HostEngine;
 use rut_wasmtime::Engine;
 
@@ -72,7 +72,7 @@ fn jit_budget_guest() -> Vec<u8> {
 fn jit_budget_one_shot_parallel_compilation() {
     let input = base_input(
         jit_budget_guest(),
-        vec![offer("main", "main", vec![], Shape::elem(TY_I32))],
+        vec![offer("main", "main", vec![], Shape::elem(TY_INT32))],
         vec![],
         vec![],
     );

@@ -39,7 +39,7 @@ fn wasmi_basic_offer_packet_and_static_end() {
             "main",
             "main",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         vec![],
         vec![],
@@ -69,7 +69,7 @@ fn wasmi_provider_sync_ping_roundtrip() {
             "ping",
             "ping",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         demands,
         vec![record],
@@ -89,7 +89,7 @@ fn wasmi_fuel_trap_reset_and_fresh_budget() {
             "fuel",
             "fuel",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         vec![],
         vec![],
@@ -119,8 +119,8 @@ fn wasmi_fatal_out_of_memory_trap_resets_and_recovers() {
     let input = base_input(
         oom_guest(),
         vec![
-            offer("oom", "oom", vec![], Shape::elem(rut_abi::shape::TY_I32)),
-            offer("ok", "ok", vec![], Shape::elem(rut_abi::shape::TY_I32)),
+            offer("oom", "oom", vec![], Shape::elem(rut_abi::shape::TY_INT32)),
+            offer("ok", "ok", vec![], Shape::elem(rut_abi::shape::TY_INT32)),
         ],
         vec![],
         vec![],
@@ -155,7 +155,7 @@ fn wasmi_async_ready_host_future() {
             "async_ready",
             "async_ready",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         demands,
         vec![record],
@@ -190,13 +190,13 @@ fn wasmi_unwakeable_pending_outcome_and_cancel() {
                 "start_task",
                 "start_task",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
             offer(
                 "read_value",
                 "read_value",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
         ],
         demands,
@@ -250,7 +250,7 @@ fn wasmi_web_console_provider_and_str_handoff() {
             "say",
             "say",
             vec![],
-            Shape::elem(rut_abi::shape::TY_STR),
+            Shape::elem(rut_abi::shape::TY_STRING),
         )],
         demands,
         vec![record],
@@ -261,7 +261,7 @@ fn wasmi_web_console_provider_and_str_handoff() {
         .capability_host(mock)
         .build()
         .expect("build");
-    let out: rut_host::RutStrHandle = engine.call_offer("say", ()).expect("say");
+    let out: rut_host::RutStringHandle = engine.call_offer("say", ()).expect("say");
     assert_eq!(out.as_str(), "say:hi");
     assert_eq!(&logs.lock().unwrap()[..], &["hi".to_owned()]);
     assert_eq!(engine.take_output_lines(), vec!["hi".to_owned()]);
@@ -290,7 +290,7 @@ fn wasmi_provider_refusal_paths() {
         "say",
         "say",
         vec![],
-        Shape::elem(rut_abi::shape::TY_STR),
+        Shape::elem(rut_abi::shape::TY_STRING),
     )];
 
     // capability denied by policy
@@ -339,13 +339,13 @@ fn wasmi_timer_and_clock_virtual_drive() {
                 "start_timer",
                 "start_timer",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
             offer(
                 "read_value",
                 "read_value",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
         ],
         vec![],
@@ -514,13 +514,13 @@ fn wasmi_web_fetch_pending_id_is_a_wake_source() {
                 "start_task",
                 "start_task",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
             offer(
                 "read_value",
                 "read_value",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
         ],
         demands,
@@ -565,7 +565,7 @@ fn wasmi_rust_only_declaration_fails_missing_web_wasm() {
             "ping",
             "ping",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         demands,
         vec![],
@@ -609,7 +609,7 @@ fn wasmi_rust_declaration_with_web_wasm_selects_web_wasm() {
             "ping",
             "ping",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         demands,
         vec![record],
@@ -639,7 +639,7 @@ fn wasmi_browser_ignores_wasi_and_rust_declarations() {
         "ping",
         "ping",
         vec![],
-        Shape::elem(rut_abi::shape::TY_I32),
+        Shape::elem(rut_abi::shape::TY_INT32),
     )];
     let wasi = fixture_record(
         ProviderKind::Wasi,

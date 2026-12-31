@@ -158,16 +158,16 @@ const FUEL_COST_CHECK: [u8; 5] = [0x23, 0x00, 0x42, 0x01, 0x53];
 
 fn rich_source() -> (&'static str, &'static str) {
     let builtin_src = "export intrinsic struct Future<T> {}\n\
-export intrinsic function sleep(ms: u32) -> Future<nil>;\n";
+export intrinsic function sleep(ms: uint32) -> Future<nil>;\n";
     let src = "import { Future, sleep } from \"builtin\";\n\
-interface I { function m(self) -> i32; }\n\
-struct S implement I { x: i32; public function m(self) -> i32 { return self.x; } }\n\
-function add(x: i32) -> i32 { return x + 1; }\n\
-async function job() -> i32 { let _ = await sleep(1); return 1; }\n\
-offer function main() -> i32 {\n\
+interface I { function m(self) -> int32; }\n\
+struct S implement I { x: int32; public function m(self) -> int32 { return self.x; } }\n\
+function add(x: int32) -> int32 { return x + 1; }\n\
+async function job() -> int32 { let _ = await sleep(1); return 1; }\n\
+offer function main() -> int32 {\n\
     let a: I = S { x: 1 };\n\
     let f = add;\n\
-    let g = function (v: i32) -> i32 { return v; };\n\
+    let g = function (v: int32) -> int32 { return v; };\n\
     let _ = a.m();\n\
     return f(g(1)) + 2;\n\
 }\n";
@@ -181,7 +181,7 @@ fn every_generated_function_renders_an_entry_fuel_tick() {
     assert!(
         out.diags().is_empty(),
         "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emit_wasm().expect("the rich fixture emits");
     let bodies = code_bodies(&emitted.module);
@@ -215,7 +215,7 @@ fn every_generated_function_renders_an_entry_fuel_tick() {
 
 #[test]
 fn loop_body_entries_place_extra_fuel_ticks() {
-    let simple = compile(None, "offer function main() -> i32 { return 0; }\n");
+    let simple = compile(None, "offer function main() -> int32 { return 0; }\n");
     assert!(simple.diags().is_empty(), "{:?}", simple.diags());
     let simple_emit = simple.emit_wasm().expect("simple emits");
     let simple_ticks: usize = code_bodies(&simple_emit.module)
@@ -224,7 +224,7 @@ fn loop_body_entries_place_extra_fuel_ticks() {
         .sum();
     let looped = compile(
         None,
-        "offer function main() -> i32 {\n\
+        "offer function main() -> int32 {\n\
          let i = 0;\n\
          while (i < 3) { i = i + 1; }\n\
          return i;\n\
@@ -252,15 +252,15 @@ fn loop_body_entries_place_extra_fuel_ticks() {
 #[test]
 fn async_poll_checks_self_cancellation_at_entry_await_and_return() {
     let bsrc = "export intrinsic struct Future<T> {}\n\
-export intrinsic function sleep(ms: u32) -> Future<nil>;\n";
+export intrinsic function sleep(ms: uint32) -> Future<nil>;\n";
     let src = "import { Future, sleep } from \"builtin\";\n\
-async function job() -> i32 { let _ = await sleep(1); return 1; }\n\
-offer function main() -> i32 { return 0; }\n";
+async function job() -> int32 { let _ = await sleep(1); return 1; }\n\
+offer function main() -> int32 { return 0; }\n";
     let out = compile(Some(bsrc), src);
     assert!(
         out.diags().is_empty(),
         "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emit_wasm().expect("async fixture emits");
     let cancelled =
@@ -287,11 +287,11 @@ offer function main() -> i32 { return 0; }\n";
 fn resolve_passes_full_value_bits_and_emits() {
     let bsrc = "export intrinsic struct Future<T> {}\n\
 export intrinsic function completer<T>() -> Future<T>;\n\
-export intrinsic function resolve<T>(f: Future<T>, v: T) -> bool;\n";
+export intrinsic function resolve<T>(f: Future<T>, v: T) -> boolean;\n";
     let src = "import { Future, completer, resolve } from \"builtin\";\n\
-offer function main() -> i32 {\n\
-    let f: Future<i64> = completer::<i64>();\n\
-    let v: i64 = 1234567890123i64;\n\
+offer function main() -> int32 {\n\
+    let f: Future<int64> = completer::<int64>();\n\
+    let v: int64 = 1234567890123int64;\n\
     let ok = resolve(f, v);\n\
     if (ok) { return 1; }\n\
     return 0;\n\
@@ -300,7 +300,7 @@ offer function main() -> i32 {\n\
     assert!(
         out.diags().is_empty(),
         "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emit_wasm().expect("resolve fixture emits");
     assert!(
@@ -312,22 +312,22 @@ offer function main() -> i32 {\n\
             .expect("lower.rs");
     assert!(
         lower.contains("RArg::Bits(v, vty)") && !lower.contains("LowI32"),
-        "resolve passes full value bits, never the low i32 truncation"
+        "resolve passes full value bits, never the low int32 truncation"
     );
 }
 
 #[test]
 fn interface_adapters_allow_static_open_shape_signatures() {
-    let nested = "struct Flow { drive: function(i32) -> bool; n: i32; }\n\
+    let nested = "struct Flow { drive: function(int32) -> boolean; n: int32; }\n\
 interface J { function take(f: Flow) -> Flow; }\n\
 struct S implement J { public function take(f: Flow) -> Flow { return f; } }\n\
-offer function main() -> i32 { return 0; }\n";
-    let async_iface = "interface Ticker { async function tick(self) -> u32; }\n\
-struct C implement Ticker { public async function tick(self) -> u32 { return 1; } }\n\
-offer function main() -> i32 { return 0; }\n";
+offer function main() -> int32 { return 0; }\n";
+    let async_iface = "interface Ticker { async function tick(self) -> uint32; }\n\
+struct C implement Ticker { public async function tick(self) -> uint32 { return 1; } }\n\
+offer function main() -> int32 { return 0; }\n";
     let open_return = "interface I { function pick(self) -> I; }\n\
 struct S implement I { public function pick(self) -> I { return self; } }\n\
-offer function main() -> i32 { return 0; }\n";
+offer function main() -> int32 { return 0; }\n";
     for (label, src) in [
         ("callback-carrying struct", nested),
         ("async interface Future<T> return", async_iface),
@@ -337,7 +337,7 @@ offer function main() -> i32 { return 0; }\n";
         assert!(
             out.diags().is_empty(),
             "{label}: {:?}",
-            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
         );
         assert!(
             out.emit_wasm().is_ok(),
@@ -350,52 +350,53 @@ offer function main() -> i32 { return 0; }\n";
 fn offers_and_host_rows_still_refuse_unsupported_signatures() {
     // Offers and host rows keep the strict packet-shape rule; their
     // declaration/crossing gates refuse a non-crossing shape before emit.
-    let offer = "struct Flow { drive: function(i32) -> bool; n: i32; }\n\
-offer function bad(f: Flow) -> i32 { return 0; }\n";
+    let offer = "struct Flow { drive: function(int32) -> boolean; n: int32; }\n\
+offer function bad(f: Flow) -> int32 { return 0; }\n";
     let out = compile(None, offer);
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("cross the host boundary"))
+        .find(|d| d.message.contains("cross the host boundary"))
         .unwrap_or_else(|| {
             panic!(
                 "{:?}",
-                out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+                out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
             )
         });
     assert!(
-        diag.msg.contains("`[T]`") && diag.msg.contains("`map<K, V>`"),
+        diag.message.contains("`[T]`") && diag.message.contains("`map<K, V>`"),
         "the offer refusal names the whole crossing set: {}",
-        diag.msg
+        diag.message
     );
 
-    let host = "export host function bad(f: function(str) -> bool) -> i32;\noffer function main() -> i32 { return 0; }\n";
+    let host = "export host function bad(f: function(string) -> boolean) -> int32;\noffer function main() -> int32 { return 0; }\n";
     let out = compile(None, host);
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("not a crossing type"))
+        .find(|d| d.message.contains("not a crossing type"))
         .unwrap_or_else(|| {
             panic!(
                 "{:?}",
-                out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+                out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
             )
         });
     assert!(
-        diag.msg.contains("`[T]`") && diag.msg.contains("`map<K, V>`"),
+        diag.message.contains("`[T]`") && diag.message.contains("`map<K, V>`"),
         "the host refusal names the whole crossing set: {}",
-        diag.msg
+        diag.message
     );
 
     // Arrays and maps now cross: an offer carrying them compiles and its
     // packet adapter emits.
-    let ok = "offer function take(xs: [str], m: map<str, i32>) -> [str] { return xs; }\n\
-offer function main() -> i32 { return 0; }\n";
+    let ok =
+        "offer function take(xs: [string], m: map<string, int32>) -> [string] { return xs; }\n\
+offer function main() -> int32 { return 0; }\n";
     let out = compile(None, ok);
     assert!(
         out.diags().is_empty(),
         "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     assert!(out.emit_wasm().is_ok(), "the array/map offer emits");
 }
@@ -404,12 +405,12 @@ offer function main() -> i32 { return 0; }\n";
 fn capture_cell_rows_are_keyed_and_labelled_in_the_emitted_module() {
     let out = compile(
         None,
-        "offer function main() -> i32 { let x = 1; let y = function() -> i32 { return x; }; return y(); }\n",
+        "offer function main() -> int32 { let x = 1; let y = function() -> int32 { return x; }; return y(); }\n",
     );
     assert!(
         out.diags().is_empty(),
         "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emit_wasm().expect("closure fixture emits");
     assert!(

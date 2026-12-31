@@ -149,7 +149,7 @@ impl<'a> MemberView<'a> {
     }
 
     /// does the member take a `self` receiver? The `::` versus `.`
-    /// split: a method without `self` IS a type-method (`str::join`),
+    /// split: a method without `self` IS a type-method (`string::join`),
     /// offered under `T::` and never on a receiver.
     pub(crate) fn takes_self(&self) -> bool {
         let ast = self.ast();

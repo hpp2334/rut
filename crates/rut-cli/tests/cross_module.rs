@@ -62,10 +62,10 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
         .build()
         .compile()
         .expect("compile the graph");
-    g.diags().iter().map(|d| d.msg.clone()).collect()
+    g.diags().iter().map(|d| d.message.clone()).collect()
 }
 
-const SHAPES: &str = "export interface Shape { function area(self) -> f64; }\nexport function describe(s: Shape) -> f64 { return s.area(); }\nexport function pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\nexport struct Point implement Shape { public x: f64;\n    public function area(self) -> f64 { return self.x; }\n}\nexport struct Circle implement Shape { public r: f64;\n    public function area(self) -> f64 { return self.r; }\n}\n";
+const SHAPES: &str = "export interface Shape { function area(self) -> float64; }\nexport function describe(s: Shape) -> float64 { return s.area(); }\nexport function pick(k: boolean) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\nexport struct Point implement Shape { public x: float64;\n    public function area(self) -> float64 { return self.x; }\n}\nexport struct Circle implement Shape { public r: float64;\n    public function area(self) -> float64 { return self.r; }\n}\n";
 
 #[test]
 fn cross_module_member_call_runs_the_foreign_members() {
@@ -75,10 +75,10 @@ fn cross_module_member_call_runs_the_foreign_members() {
             "app",
             "\
 import { Point } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let p = Point { x: 3.0 };
     let a = p.area();
-    return a as i32;
+    return a as int32;
 }
 ",
         ),
@@ -100,10 +100,10 @@ fn cross_module_boxed_dispatch_runs_both_types() {
             "app",
             "\
 import { Shape, pick } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s: Shape = pick(true);
     let a = s.area();
-    return a as i32;
+    return a as int32;
 }
 ",
         ),
@@ -115,10 +115,10 @@ offer function main() -> i32 {
             "app",
             "\
 import { Shape, pick } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s: Shape = pick(false);
     let a = s.area();
-    return a as i32;
+    return a as int32;
 }
 ",
         ),
@@ -138,10 +138,10 @@ fn cross_module_interface_param_boundary_carries_the_box() {
             "app",
             "\
 import { Shape, describe, pick } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s: Shape = pick(true);
     let a = describe(s);
-    return a as i32;
+    return a as int32;
 }
 ",
         ),
@@ -160,14 +160,14 @@ fn cross_module_fn_value_position() {
     let out = run_graph(&[
         (
             "helpers",
-            "export function triple(x: i32) -> i32 { return x * 3; }",
+            "export function triple(x: int32) -> int32 { return x * 3; }",
         ),
         (
             "app",
             "\
 import { triple } from \"helpers\";
-function apply(f: function(i32) -> i32, v: i32) -> i32 { return f(v); }
-offer function main() -> i32 {
+function apply(f: function(int32) -> int32, v: int32) -> int32 { return f(v); }
+offer function main() -> int32 {
     return apply(triple, 4);
 }
 ",
@@ -187,11 +187,11 @@ fn consumer_side_satisfaction_of_a_foreign_interface() {
     // there is no placement to refuse, the member-set match is all
     // there is. The box crosses into the interface's home module as a
     // plain interface value.
-    let extras = "import { Shape } from \"shapes\";\nexport struct Wrap2 implement Shape { public x: f64; \n    public function area(self) -> f64 { return 7.0; }\n}\nexport function log_area(w: Wrap2) -> f64 {\n    let s: Shape = w;\n    return s.area();\n}\n";
+    let extras = "import { Shape } from \"shapes\";\nexport struct Wrap2 implement Shape { public x: float64; \n    public function area(self) -> float64 { return 7.0; }\n}\nexport function log_area(w: Wrap2) -> float64 {\n    let s: Shape = w;\n    return s.area();\n}\n";
     let out = run_graph(&[
-        ("shapes", "export interface Shape { function area(self) -> f64; }\nexport function describe(s: Shape) -> f64 { return s.area(); }\n"),
+        ("shapes", "export interface Shape { function area(self) -> float64; }\nexport function describe(s: Shape) -> float64 { return s.area(); }\n"),
         ("extras", extras),
-        ("app", "import { Shape, describe } from \"shapes\";\nimport { Wrap2, log_area } from \"extras\";\nstruct Point implement Shape { public x: f64; \n    public function area(self) -> f64 { return 42.0; }\n}\noffer function main() -> i32 {\n    let p = Point { x: 5.0 };\n    let a = p.area();            // the concrete member, statically\n    let s: Shape = p;            // consumer-side satisfaction, boxed here\n    let b = s.area();            // ...dispatches through the itable\n    let c = describe(s);         // the box crosses the foreign boundary\n    let d = log_area(Wrap2 { x: 1.0 });  // extras proves its own pair\n    return (a + b + c + d) as i32;\n}\n"),
+        ("app", "import { Shape, describe } from \"shapes\";\nimport { Wrap2, log_area } from \"extras\";\nstruct Point implement Shape { public x: float64; \n    public function area(self) -> float64 { return 42.0; }\n}\noffer function main() -> int32 {\n    let p = Point { x: 5.0 };\n    let a = p.area();            // the concrete member, statically\n    let s: Shape = p;            // consumer-side satisfaction, boxed here\n    let b = s.area();            // ...dispatches through the itable\n    let c = describe(s);         // the box crosses the foreign boundary\n    let d = log_area(Wrap2 { x: 1.0 });  // extras proves its own pair\n    return (a + b + c + d) as int32;\n}\n"),
     ]);
     assert_eq!(
         out, 133,
@@ -210,7 +210,7 @@ fn generic_foreign_interface_satisfied_by_local_type_static_dispatch() {
     // dispatches statically through the monomorphized member, and the
     // foreign generic interface spells in TYPE POSITION (`Wrap<i32>`)
     // exactly like a local one.
-    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make() -> Box2<i32> { return Box2 { v: 7 }; }\nexport function try_get(b: Box2<i32>) -> i32 { return b.unwrap_or(-1); }\n";
+    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make() -> Box2<int32> { return Box2 { v: 7 }; }\nexport function try_get(b: Box2<int32>) -> int32 { return b.unwrap_or(-1); }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),
@@ -219,10 +219,10 @@ fn generic_foreign_interface_satisfied_by_local_type_static_dispatch() {
             "\
 import { Wrap } from \"traits\";
 import { Box2, make, try_get } from \"extras\";
-offer function main() -> i32 {
-    let b: Box2<i32> = make();
+offer function main() -> int32 {
+    let b: Box2<int32> = make();
     if (b.unwrap_or(0) != 7) { return 1; }
-    let w: Wrap<i32> = b;
+    let w: Wrap<int32> = b;
     if (w.unwrap_or(1) != 7) { return 2; }
     return try_get(make());
 }
@@ -241,7 +241,7 @@ fn foreign_generic_interface_param_boundary_carries_the_box() {
     // in param-type position (`fn describe(w: Wrap<i32>)`), the value
     // boxed in the members' unit (its own `Wrap<i32>`-typed local), the
     // box crossing and dispatching in the callee
-    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make() -> Box2<i32> { return Box2 { v: 9 }; }\nexport function boxed() -> Wrap<i32> { let w: Wrap<i32> = make(); return w; }\n";
+    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make() -> Box2<int32> { return Box2 { v: 9 }; }\nexport function boxed() -> Wrap<int32> { let w: Wrap<int32> = make(); return w; }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),
@@ -250,8 +250,8 @@ fn foreign_generic_interface_param_boundary_carries_the_box() {
             "\
 import { Wrap } from \"traits\";
 import { boxed } from \"extras\";
-function describe(w: Wrap<i32>) -> i32 { return w.unwrap_or(0); }
-offer function main() -> i32 {
+function describe(w: Wrap<int32>) -> int32 { return w.unwrap_or(0); }
+offer function main() -> int32 {
     return describe(boxed());
 }
 ",
@@ -269,7 +269,7 @@ fn two_instantiations_of_one_foreign_generic_interface() {
     // off one carried decl — each dispatches to its own instantiation,
     // and a widened local of either dispatches statically (the
     // single-origin mint the registry produced)
-    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make_i() -> Box2<i32> { return Box2 { v: 7 }; }\nexport function make_s() -> Box2<str> { return Box2 { v: \"hi\" }; }\n";
+    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make_i() -> Box2<int32> { return Box2 { v: 7 }; }\nexport function make_s() -> Box2<string> { return Box2 { v: \"hi\" }; }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),
@@ -278,14 +278,14 @@ fn two_instantiations_of_one_foreign_generic_interface() {
             "\
 import { Wrap } from \"traits\";
 import { Box2, make_i, make_s } from \"extras\";
-offer function main() -> i32 {
-    let a: Box2<i32> = make_i();
-    let b: Box2<str> = make_s();
-    let x: i32 = a.unwrap_or(0);
-    let y: str = b.unwrap_or(\"d\");
-    let w: Wrap<i32> = a;
-    let z: i32 = w.unwrap_or(1);
-    return x + z + y.len() as i32;
+offer function main() -> int32 {
+    let a: Box2<int32> = make_i();
+    let b: Box2<string> = make_s();
+    let x: int32 = a.unwrap_or(0);
+    let y: string = b.unwrap_or(\"d\");
+    let w: Wrap<int32> = a;
+    let z: int32 = w.unwrap_or(1);
+    return x + z + y.length() as int32;
 }
 ",
         ),
@@ -304,10 +304,10 @@ fn foreign_owned_concrete_type_boxes_in_the_consumer() {
         (
             "shapes",
             "\
-export interface Shape { function area(self) -> f64; }
-export struct Point implement Shape { public x: f64; 
-  public function of(x: f64) -> Self { return Self { x: x }; }
-  public function area(self) -> f64 { return self.x; }
+export interface Shape { function area(self) -> float64; }
+export struct Point implement Shape { public x: float64; 
+  public function of(x: float64) -> Self { return Self { x: x }; }
+  public function area(self) -> float64 { return self.x; }
 }
 ",
         ),
@@ -315,10 +315,10 @@ export struct Point implement Shape { public x: f64;
             "app",
             "\
 import { Shape, Point } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let p: Point = Point::of(3.0);
     let s: Shape = p;
-    return s.area() as i32;
+    return s.area() as int32;
 }
 ",
         ),
@@ -340,54 +340,54 @@ offer function main() -> i32 {
 // interface slot N on SourceF64`.
 
 const REACTOR_KIT: &str = "\
-export interface Readable<T> { function get(self) -> T; function atom_id(self) -> u64; }
+export interface Readable<T> { function get(self) -> T; function atom_id(self) -> uint64; }
 export interface Writable<T> { function put(self, v: T) -> nil; }
-export struct SourceF64 implement Readable<f64>, Writable<f64> {
-  public v: f64;
-  public atom: u64;
+export struct SourceF64 implement Readable<float64>, Writable<float64> {
+  public v: float64;
+  public atom: uint64;
 
-  public function of(v: f64) -> Self { return Self { v: v, atom: 7 }; }
-  public function get(self) -> f64 { return self.v; }
-  public function put(self, v: f64) -> nil { self.v = v; }
-  public function atom_id(self) -> u64 { return self.atom; }
+  public function of(v: float64) -> Self { return Self { v: v, atom: 7 }; }
+  public function get(self) -> float64 { return self.v; }
+  public function put(self, v: float64) -> nil { self.v = v; }
+  public function atom_id(self) -> uint64 { return self.atom; }
 }
-export struct SourceStr implement Readable<str>, Writable<str> {
-  public v: str;
-  public atom: u64;
+export struct SourceStr implement Readable<string>, Writable<string> {
+  public v: string;
+  public atom: uint64;
 
-  public function of(v: str) -> Self { return Self { v: v, atom: 8 }; }
-  public function get(self) -> str { return self.v; }
-  public function put(self, v: str) -> nil { self.v = v; }
-  public function atom_id(self) -> u64 { return self.atom; }
+  public function of(v: string) -> Self { return Self { v: v, atom: 8 }; }
+  public function get(self) -> string { return self.v; }
+  public function put(self, v: string) -> nil { self.v = v; }
+  public function atom_id(self) -> uint64 { return self.atom; }
 }
-export struct SourceBool implement Readable<bool>, Writable<bool> {
-  public v: bool;
-  public atom: u64;
+export struct SourceBool implement Readable<boolean>, Writable<boolean> {
+  public v: boolean;
+  public atom: uint64;
 
-  public function of(v: bool) -> Self { return Self { v: v, atom: 9 }; }
-  public function get(self) -> bool { return self.v; }
-  public function put(self, v: bool) -> nil { self.v = v; }
-  public function atom_id(self) -> u64 { return self.atom; }
+  public function of(v: boolean) -> Self { return Self { v: v, atom: 9 }; }
+  public function get(self) -> boolean { return self.v; }
+  public function put(self, v: boolean) -> nil { self.v = v; }
+  public function atom_id(self) -> uint64 { return self.atom; }
 }
 // the read-only lane: satisfies Readable only — the write face refuses it
-export struct StaticValue implement Readable<f64> {
-  public v: f64;
+export struct StaticValue implement Readable<float64> {
+  public v: float64;
 
-  public function of(v: f64) -> Self { return Self { v: v }; }
-  public function get(self) -> f64 { return self.v; }
-  public function atom_id(self) -> u64 { return 0; }
+  public function of(v: float64) -> Self { return Self { v: v }; }
+  public function get(self) -> float64 { return self.v; }
+  public function atom_id(self) -> uint64 { return 0; }
 }
 export struct MutationCtx {
-  n: i32;
+  n: int32;
 
-  public function over(n: i32) -> Self { return Self { n: n }; }
+  public function over(n: int32) -> Self { return Self { n: n }; }
   public function get<T>(self, r: Readable<T>) -> T { return r.get(); }
   public function set<T>(self, s: Writable<T>, v: T) -> nil { s.put(v); }
 }
-export function source_f64(v: f64) -> SourceF64 { return SourceF64::of(v); }
-export function source_str(v: str) -> SourceStr { return SourceStr::of(v); }
-export function source_bool(v: bool) -> SourceBool { return SourceBool::of(v); }
-export function static_value(v: f64) -> StaticValue { return StaticValue::of(v); }
+export function source_f64(v: float64) -> SourceF64 { return SourceF64::of(v); }
+export function source_str(v: string) -> SourceStr { return SourceStr::of(v); }
+export function source_bool(v: boolean) -> SourceBool { return SourceBool::of(v); }
+export function static_value(v: float64) -> StaticValue { return StaticValue::of(v); }
 export function mutate_ctx() -> MutationCtx { return MutationCtx::over(0); }
 ";
 
@@ -404,12 +404,12 @@ fn boxed_foreign_sources_dispatch_through_the_generic_ctx() {
             "app",
             "\
 import { Readable, source_f64, mutate_ctx } from \"kit\";
-offer function main() -> i32 {
-    let src: Readable<f64> = source_f64(60.0);
+offer function main() -> int32 {
+    let src: Readable<float64> = source_f64(60.0);
     let ctx = mutate_ctx();
-    ctx.set::<f64>(src, 2.5);
-    let after: f64 = ctx.get::<f64>(src);
-    return after as i32;
+    ctx.set::<float64>(src, 2.5);
+    let after: float64 = ctx.get::<float64>(src);
+    return after as int32;
 }
 ",
         ),
@@ -432,18 +432,18 @@ fn a_consumer_fn_over_boxed_params_refuses_the_cross_interface_pass() {
             "app",
             "\
 import { MutationCtx, Readable, source_f64, source_str, mutate_ctx } from \"kit\";
-function sync(ctx: MutationCtx, remaining: Readable<f64>, pill: Readable<str>) -> f64 {
-    ctx.set::<f64>(remaining, 41.0);
-    ctx.set::<str>(pill, \"Running\");
-    return ctx.get::<f64>(remaining);
+function sync(ctx: MutationCtx, remaining: Readable<float64>, pill: Readable<string>) -> float64 {
+    ctx.set::<float64>(remaining, 41.0);
+    ctx.set::<string>(pill, \"Running\");
+    return ctx.get::<float64>(remaining);
 }
-offer function main() -> i32 {
-    let remaining: Readable<f64> = source_f64(60.0);
-    let pill: Readable<str> = source_str(\"Ready\");
+offer function main() -> int32 {
+    let remaining: Readable<float64> = source_f64(60.0);
+    let pill: Readable<string> = source_str(\"Ready\");
     let out = sync(mutate_ctx(), remaining, pill);
     let probe = mutate_ctx();
-    let after: f64 = probe.get::<f64>(remaining);
-    return (out + after) as i32;
+    let after: float64 = probe.get::<float64>(remaining);
+    return (out + after) as int32;
 }
 ",
         ),
@@ -469,18 +469,18 @@ fn a_mutation_lambda_writes_through_its_captured_sources() {
             "app",
             "\
 import { MutationCtx, source_f64, source_bool, mutate_ctx } from \"kit\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let remaining = source_f64(60.0);
     let running = source_bool(false);
     let f = function (ctx: MutationCtx) {
-        ctx.set::<bool>(running, true);
-        ctx.set::<f64>(remaining, 5.0);
+        ctx.set::<boolean>(running, true);
+        ctx.set::<float64>(remaining, 5.0);
     };
     f(mutate_ctx());
     let probe = mutate_ctx();
-    let r: f64 = probe.get::<f64>(remaining);
-    let b: bool = probe.get::<bool>(running);
-    return r as i32 + b as i32;
+    let r: float64 = probe.get::<float64>(remaining);
+    let b: boolean = probe.get::<boolean>(running);
+    return r as int32 + b as int32;
 }
 ",
         ),
@@ -500,10 +500,10 @@ fn an_untracked_box_refuses_the_cross_interface_pass() {
             "app",
             "\
 import { MutationCtx, Readable, source_f64, mutate_ctx } from \"kit\";
-function fresh() -> Readable<f64> { return source_f64(1.0); }
-offer function main() -> i32 {
+function fresh() -> Readable<float64> { return source_f64(1.0); }
+offer function main() -> int32 {
     let ctx = mutate_ctx();
-    ctx.set::<f64>(fresh(), 2.0);
+    ctx.set::<float64>(fresh(), 2.0);
     return 0;
 }
 ",
@@ -527,10 +527,10 @@ fn the_write_face_refuses_a_read_only_source() {
             "app",
             "\
 import { MutationCtx, Readable, static_value, mutate_ctx } from \"kit\";
-offer function main() -> i32 {
-    let lit: Readable<f64> = static_value(9.0);
+offer function main() -> int32 {
+    let lit: Readable<float64> = static_value(9.0);
     let ctx = mutate_ctx();
-    ctx.set::<f64>(lit, 1.0);
+    ctx.set::<float64>(lit, 1.0);
     return 0;
 }
 ",

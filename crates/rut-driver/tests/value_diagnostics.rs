@@ -14,7 +14,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -24,7 +24,7 @@ fn diags_of(src: &str) -> Vec<String> {
     compile(src)
         .diags
         .into_iter()
-        .map(|d| d.msg)
+        .map(|d| d.message)
         .collect::<Vec<_>>()
 }
 
@@ -49,7 +49,7 @@ fn bytes_and_str_equality_says_same_type() {
         let src = format!("offer function main() -> nil {{ {body} }}");
         let msg = one_diag(&src);
         assert_eq!(
-            msg, "cannot compare `bytes` with `str` — operands must have the same type",
+            msg, "cannot compare `bytes` with `string` — operands must have the same type",
             "operator {op}: {msg}"
         );
     }
@@ -60,11 +60,11 @@ fn mixed_optional_and_required_equality_names_the_optional_compare_fix() {
     for op in ["==", "!="] {
         for (decl, expr) in [
             (
-                "let o: ?i32 = 1; let t: i32 = 1;",
+                "let o: ?int32 = 1; let t: int32 = 1;",
                 format!("let x = o {op} t;"),
             ),
             (
-                "let o: ?i32 = 1; let t: i32 = 1;",
+                "let o: ?int32 = 1; let t: int32 = 1;",
                 format!("let x = t {op} o;"),
             ),
         ] {
@@ -81,17 +81,17 @@ fn mixed_optional_and_required_equality_names_the_optional_compare_fix() {
 #[test]
 fn nested_expected_peel_inside_equality_rhs_keeps_the_assert_demand() {
     let src = "\
-function takes(v: i32) -> i32 { return v; }
+function takes(v: int32) -> int32 { return v; }
 offer function main() -> nil {
-    let x: i32 = 1;
-    let o: ?i32 = 2;
+    let x: int32 = 1;
+    let o: ?int32 = 2;
     let ok = x == takes(o);
 }
 ";
     let msg = one_diag(src);
     assert_eq!(
         msg,
-        "`?i32` derefs only through `!` — spell the assert (`v!`)"
+        "`?int32` derefs only through `!` — spell the assert (`v!`)"
     );
 }
 
@@ -100,15 +100,15 @@ fn non_equality_arithmetic_and_bit_width_wording_is_unchanged() {
     for (op, want) in [
         (
             "+",
-            "operands must have equal width: `i32` vs `u8` — convert first",
+            "operands must have equal width: `int32` vs `uint8` — convert first",
         ),
         (
             "&",
-            "operands must have equal width: `i32` vs `u8` — convert first",
+            "operands must have equal width: `int32` vs `uint8` — convert first",
         ),
     ] {
         let src = format!(
-            "offer function main() -> nil {{ let x: i32 = 1; let y: u8 = 2; let z = x {op} y; }}"
+            "offer function main() -> nil {{ let x: int32 = 1; let y: uint8 = 2; let z = x {op} y; }}"
         );
         let msg = one_diag(&src);
         assert_eq!(msg, want, "operator {op}: {msg}");
@@ -116,6 +116,6 @@ fn non_equality_arithmetic_and_bit_width_wording_is_unchanged() {
     let arithmetic = "offer function main() -> nil { let x = 1 + true; }";
     assert_eq!(
         one_diag(arithmetic),
-        "arithmetic needs numbers — found `bool`"
+        "arithmetic needs numbers — found `boolean`"
     );
 }

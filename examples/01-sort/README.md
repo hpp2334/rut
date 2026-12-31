@@ -34,16 +34,16 @@ fuel used: <checkpoints> of 500000000
 ## The design
 
 **Plain text is the crossing state; the data never leaves rut.**
-`[i32]` cannot cross the host boundary (the [value
+`[int32]` cannot cross the host boundary (the [value
 boundary](../../docs/src/reference/value-boundary.md) — enforced on
 `offer function` signatures at compile time), so the bank is a
-comma-separated `i32` list in a `str`. Results come back three ways:
+comma-separated `int32` list in a `string`. Results come back three ways:
 
-- `serialize(state) -> str` — a JSON array, `[1, 2, 3]`: one string
+- `serialize(state) -> string` — a JSON array, `[1, 2, 3]`: one string
   crosses, so a whole result is one host-side compare
-- `get(state, i) -> i32` — element-by-element, `0` past the end
-  (`has(state, i) -> bool` is the membership probe)
-- `is_sorted(state) -> bool` — the verdict
+- `get(state, i) -> int32` — element-by-element, `0` past the end
+  (`has(state, i) -> boolean` is the membership probe)
+- `is_sorted(state) -> boolean` — the verdict
 
 ## What it demonstrates
 
@@ -52,16 +52,16 @@ comma-separated `i32` list in a `str`. Results come back three ways:
   handle); each call pays a fuel checkpoint
 - **`when` on strings** — `sort(state, algo)` dispatches on the algorithm
   name via string-literal pattern arms; unknown names come back as an
-  ordinary `str` answer (the `"unknown algorithm: …"` message), not a trap
+  ordinary `string` answer (the `"unknown algorithm: …"` message), not a trap
 - **mutable by default; `const` is the opt-out** ([modules and
   visibility](../../docs/src/reference/modules-and-visibility.md)) —
-  every algorithm takes `xs: ?[i32]` and writes through the shared
+  every algorithm takes `xs: ?[int32]` and writes through the shared
   handle: there is no `mut` head to earn, a binding is reassignable and
   writable-through unless spelled `const` (and that opt-out is shallow —
   reassignment only, writes through the binding stay legal)
 - **wrapping escapes** ([primitive
   types](../../docs/src/reference/primitive-types.md)) — `fill`'s LCG
-  runs on `&*`/`&+` so the u32 math never traps (plain `*` — and `<<` —
+  runs on `&*`/`&+` so the uint32 math never traps (plain `*` — and `<<` —
   would)
 - **budgets** ([resource limits and
   fuel](../../docs/src/reference/resource-limits.md)) — the run executes

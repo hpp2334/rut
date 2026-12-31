@@ -8,7 +8,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 
 use rut_driver::{Bundle, Pkg};
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle};
 
 #[path = "../src/rgh.rs"]
 mod rgh;
@@ -140,7 +140,7 @@ fn run_with_sinks(src: &str, args: &[&str], sinks: Sinks) -> Run {
         .build()
         .expect("engine");
     let joined = args.join("\n");
-    let _ = engine.call_offer::<_, ()>("boot", (RutStrHandle::from(joined),));
+    let _ = engine.call_offer::<_, ()>("boot", (RutStringHandle::from(joined),));
     let _ = engine.drive(rut_host::Wait::Block);
     let code = Sinks::code(&sinks.exit).expect("brain exited");
     let out = Sinks::lines(&sinks.out);

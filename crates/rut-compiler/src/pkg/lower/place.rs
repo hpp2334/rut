@@ -693,7 +693,7 @@ impl PlaceError {
 }
 
 /// The builtin member type ladder: the result key of a method on a
-/// builtin receiver (`prim`, `str`, `bytes`, `[T]`, `map<K, V>`), from
+/// builtin receiver (`prim`, `string`, `bytes`, `[T]`, `map<K, V>`), from
 /// the placed `TyKind` — the same table lowering's builtin member
 /// lowering follows.
 impl Compile<'_> {

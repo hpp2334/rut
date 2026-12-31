@@ -34,7 +34,7 @@ fn run(src: &str) -> Result<Vec<String>, String> {
         heap_limit_bytes: Some(64 << 20),
     };
     let mut engine =
-        rut_wasmtime::Engine::builder(compiled.into_engine_input().map_err(|e| e.msg)?)
+        rut_wasmtime::Engine::builder(compiled.into_engine_input().map_err(|e| e.message)?)
             .provider_policy(ProviderPolicy::new())
             .limits(limits)
             .build()
@@ -50,12 +50,12 @@ fn probe(name: &str, src: &str) {
     let want = run(src).unwrap_or_else(|e| panic!("{name}: original does not run: {e}"));
     assert!(!want.is_empty(), "{name}: the probe logged nothing");
     let fmted = rut_fmt::format(src, &rut_fmt::Style::default())
-        .unwrap_or_else(|ds| panic!("{name}: fmt refused: {}", ds[0].msg));
+        .unwrap_or_else(|ds| panic!("{name}: fmt refused: {}", ds[0].message));
     let got = run(&fmted).unwrap_or_else(|e| panic!("{name}: FORMATTED text does not run: {e}"));
     assert_eq!(want, got, "{name}: the VM output changed under formatting");
     // idempotence rides along (cheap here, asserted corpus-wide elsewhere)
     let again = rut_fmt::format(&fmted, &rut_fmt::Style::default())
-        .unwrap_or_else(|ds| panic!("{name}: fmt(fmt) refused: {}", ds[0].msg));
+        .unwrap_or_else(|ds| panic!("{name}: fmt(fmt) refused: {}", ds[0].message));
     assert_eq!(fmted, again, "{name}: fmt(fmt(x)) != fmt(x)");
 }
 
@@ -90,9 +90,9 @@ offer function main() {
     let x = 7;
     let a = -x + -(-x);                 // -7 + 7 = 0
     let b = !(a == 0);                  // false
-    let d = 300 as u8;                   // 44 (truncate)
-    let e = (1 + 2) as i64 * 2;          // 6 — the cast's operand is a GROUP
-    let f = -(d as i32);                 // unary over a cast group: -44
+    let d = 300 as uint8;                   // 44 (truncate)
+    let e = (1 + 2) as int64 * 2;          // 6 — the cast's operand is a GROUP
+    let f = -(d as int32);                 // unary over a cast group: -44
     print(f"{a} {b} {d} {e} {f}");
 }
 "#,
@@ -102,12 +102,12 @@ offer function main() {
 #[test]
 fn bool_ladder_and_type_question_survive_formatting() {
     probe(
-        "bool-type-question",
+        "boolean-type-question",
         r#"
 import { is_same_type } from "builtin";
 import { print } from "print";
 struct Box {
-    v: i32;
+    v: int32;
 }
 offer function main() {
     let bx = Box { v: 9 };
@@ -127,7 +127,7 @@ fn when_arms_trailing_commas_and_else_survive_formatting() {
         r#"
 import { print } from "print";
 offer function main() {
-    let describe = function (n: i32) -> str {
+    let describe = function (n: int32) -> string {
         return when (n) {
             0 -> "zero",
             1, 2, 3 -> "small",
@@ -164,15 +164,15 @@ fn empty_containers_and_struct_literals_survive_formatting() {
         r#"
 import { print } from "print";
 struct P {
-    x: i32;
-    y: i32;
+    x: int32;
+    y: int32;
 }
 offer function main() {
-    let empty: [i32] = [];
+    let empty: [int32] = [];
     let xs = [1, 2, 3];
     let rep = [0; 3];
     let p = P { x: 1, y: 2 };
-    let v = empty.len(); let v2 = xs.len(); let v3 = rep[1]; let v4 = p.x + p.y; print(f"{v} {v2} {v3} {v4}");
+    let v = empty.length(); let v2 = xs.length(); let v3 = rep[1]; let v4 = p.x + p.y; print(f"{v} {v2} {v3} {v4}");
 }
 "#,
     );
@@ -187,9 +187,9 @@ fn struct_field_init_shorthand_survives_formatting() {
     let src = r#"
 import { print } from "print";
 struct Task {
-    id: i32;
-    title: str;
-    completed: bool;
+    id: int32;
+    title: string;
+    completed: boolean;
 }
 offer function main() {
     let id = 7;
@@ -200,7 +200,7 @@ offer function main() {
     let want = run(src).unwrap_or_else(|e| panic!("shorthand: original does not run: {e}"));
     assert_eq!(want, vec!["7 Eat an apple false"]);
     let fmted = rut_fmt::format(src, &rut_fmt::Style::default())
-        .unwrap_or_else(|ds| panic!("shorthand: fmt refused: {}", ds[0].msg));
+        .unwrap_or_else(|ds| panic!("shorthand: fmt refused: {}", ds[0].message));
     assert!(
         fmted.contains("Task { id, title:"),
         "the shorthand stays a shorthand: {fmted}"
@@ -211,7 +211,7 @@ offer function main() {
         "shorthand: the VM output changed under formatting"
     );
     let again = rut_fmt::format(&fmted, &rut_fmt::Style::default())
-        .unwrap_or_else(|ds| panic!("shorthand: fmt(fmt) refused: {}", ds[0].msg));
+        .unwrap_or_else(|ds| panic!("shorthand: fmt(fmt) refused: {}", ds[0].message));
     assert_eq!(fmted, again, "shorthand: fmt(fmt(x)) != fmt(x)");
 }
 
@@ -223,7 +223,7 @@ fn comments_around_everything_survive_formatting() {
 // leading file comment
 import { print } from "print";
 
-function zero_or_other(x: i32) -> i32 {
+function zero_or_other(x: int32) -> int32 {
     when (x) {
         0 -> { // [zero open]
             // [zero body]
@@ -255,15 +255,15 @@ fn index_field_calls_survive_formatting() {
         "postfix",
         r#"
 import { print } from "print";
-export function pick(xs: [i32], i: i32) -> (i32, bool) {
-    if (i >= 0 && i < xs.len()) {
+export function pick(xs: [int32], i: int32) -> (int32, boolean) {
+    if (i >= 0 && i < xs.length()) {
         return (xs[i], true);
     }
     return (0, false);
 }
 offer function main() {
-    let xs: [i32] = [10, 20, 30];
-    let a = xs[1] + xs.len();            // index + method
+    let xs: [int32] = [10, 20, 30];
+    let a = xs[1] + xs.length();            // index + method
     let pair = pick(xs, 2);              // the (T, ok) record
     if (pair.1) {
         let v = pair.0; print(f"{a} {v}");
@@ -286,7 +286,7 @@ fn an_async_block_tail_survives_formatting() {
 import { print } from "print";
 import { launch_future } from "builtin";
 struct Box {
-    v: i32;
+    v: int32;
 }
 offer function main() {
     let b = Box { v: 0 };
@@ -314,7 +314,7 @@ fn struct_literal_in_postfix_position_survives_formatting() {
         r#"
 import { print } from "print";
 struct P {
-    a: i32;
+    a: int32;
 }
 offer function main() {
     let x = (P { a: 1 }).a;
@@ -341,7 +341,7 @@ fn loop_header_const_survives_formatting() {
         r#"
 import { print } from "print";
 struct Task {
-    done: bool;
+    done: boolean;
 }
 offer function main() {
     const tasks = [Task { done: false }, Task { done: true }];
@@ -388,12 +388,12 @@ fn impl_head_survives_formatting() {
         r#"
 import { print } from "print";
 interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 struct Point implement Shape {
-    x: f64;
-    y: f64;
-    public function area(self) -> f64 { return self.x * self.y; }
+    x: float64;
+    y: float64;
+    public function area(self) -> float64 { return self.x * self.y; }
 }
 offer function main() {
     let p = Point { x: 2.0, y: 3.0 };

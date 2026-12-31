@@ -326,7 +326,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 )
             }
             ResolvedHead::Native => {
-                // `str::len`, `bytes::from` — compiler-lowered, no body
+                // `string::length`, `bytes::from` — compiler-lowered, no body
                 self.compile.build.err(
                     self.name_at(member.name),
                     format!(
@@ -370,7 +370,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ResolvedHead::Nothing
     }
 
-    /// `Box::<i32>::g` spelled the arguments; `Box::get` in a value
+    /// `Box::<int32>::g` spelled the arguments; `Box::get` in a value
     /// position takes them from the expected `function` type's first
     /// parameter (the receiver slot — the only place the struct appears).
     #[allow(clippy::too_many_arguments)] // the law's face — head, member, expected, span

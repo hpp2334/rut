@@ -5,7 +5,7 @@ use rut_abi::packet::{
     PacketHeader, RutPacketStatus, PACKET_HEADER_BYTES, PACKET_RESERVED_DISPATCH_ALIASES,
     PACKET_STRUCT_ALIAS_SENTINEL,
 };
-use rut_abi::shape::{TY_I32, TY_NIL, TY_U32};
+use rut_abi::shape::{TY_INT32, TY_NIL, TY_UINT32};
 use rut_abi::static_data::*;
 
 use super::cells::{self, CellBody, CellKind};
@@ -250,7 +250,7 @@ pub fn value_len(handle: i32) -> i32 {
         Some(TypeKind::Map) => cells::value_map_len(bits as u32 as i32),
         _ => return 0,
     };
-    seal_bits(n as u64, TY_I32.0, false)
+    seal_bits(n as u64, TY_INT32.0, false)
 }
 
 pub fn value_at(handle: i32, i: i32) -> i32 {
@@ -640,7 +640,7 @@ pub fn reflect_enum_member(t: u32, i: i32) -> i32 {
     seal_bits(e as u32 as u64, t, false)
 }
 
-pub fn reflect_opt(t: u32, has: i32, inner: i32) -> i32 {
+pub fn reflect_option(t: u32, has: i32, inner: i32) -> i32 {
     if !matches!(cells::type_kind(t), Some(TypeKind::Optional)) {
         return 0;
     }
@@ -722,7 +722,7 @@ pub fn reflect_type_field_type(t: u32, i: i32) -> i32 {
     let Some(f) = cells::desc_field(t, i as u32) else {
         return 0;
     };
-    seal_bits(f.ty as u64, TY_U32.0, false)
+    seal_bits(f.ty as u64, TY_UINT32.0, false)
 }
 
 pub fn reflect_type_field_visible(t: u32, i: i32) -> i32 {
@@ -760,26 +760,26 @@ pub fn reflect_type_member_name(t: u32, i: i32) -> i32 {
     cells::str_from_text(name.as_str())
 }
 
-pub fn reflect_type_elem(t: u32) -> i32 {
+pub fn reflect_type_element(t: u32) -> i32 {
     let elem = match cells::type_kind(t) {
         Some(TypeKind::Optional) | Some(TypeKind::Array) => cells::desc_elem_ty(t),
         _ => return 0,
     };
-    seal_bits(elem as u64, TY_U32.0, false)
+    seal_bits(elem as u64, TY_UINT32.0, false)
 }
 
 pub fn reflect_type_key_type(t: u32) -> i32 {
     if !matches!(cells::type_kind(t), Some(TypeKind::Map)) {
         return 0;
     }
-    seal_bits(cells::desc_key_ty(t) as u64, TY_U32.0, false)
+    seal_bits(cells::desc_key_ty(t) as u64, TY_UINT32.0, false)
 }
 
-pub fn reflect_type_val_type(t: u32) -> i32 {
+pub fn reflect_type_value_type(t: u32) -> i32 {
     if !matches!(cells::type_kind(t), Some(TypeKind::Map)) {
         return 0;
     }
-    seal_bits(cells::desc_val_ty(t) as u64, TY_U32.0, false)
+    seal_bits(cells::desc_val_ty(t) as u64, TY_UINT32.0, false)
 }
 
 fn release_packet_refs(refs: &[u32]) {

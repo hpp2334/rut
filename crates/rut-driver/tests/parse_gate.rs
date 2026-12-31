@@ -23,7 +23,7 @@ fn graph_of(comp: rut_compiler::Compilation) -> GraphOutput {
             start: d.start,
             end: d.end,
             kind: d.kind.clone(),
-            msg: d.msg.clone(),
+            message: d.message.clone(),
         })
         .collect();
     let program = if diags.is_empty() { Some(()) } else { None };
@@ -59,7 +59,7 @@ fn compile(pkgs: Vec<Pkg>, root: &Spec) -> GraphOutput {
 }
 
 fn msgs(g: &GraphOutput) -> Vec<String> {
-    g.diags.iter().map(|d| d.msg.clone()).collect()
+    g.diags.iter().map(|d| d.message.clone()).collect()
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
     let app = staged(
         "app",
         2,
-        "import { pi } from \"widget\";\nexport function main() -> i64 { return 0; }\n",
+        "import { pi } from \"widget\";\nexport function main() -> int64 { return 0; }\n",
         &[],
         &["widget"],
     );
@@ -88,7 +88,7 @@ fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
     assert!(
         out.diags
             .iter()
-            .all(|d| !d.msg.contains("unknown import") && !d.msg.contains("has no")),
+            .all(|d| !d.message.contains("unknown import") && !d.message.contains("has no")),
         "no false unknown import: {:?}",
         msgs(&out)
     );
@@ -130,7 +130,7 @@ fn every_broken_package_is_reported_at_once() {
     assert!(
         out.diags
             .iter()
-            .all(|d| !d.msg.contains("unknown import") && !d.msg.contains("has no")),
+            .all(|d| !d.message.contains("unknown import") && !d.message.contains("has no")),
         "no false unknown import: {:?}",
         msgs(&out)
     );
@@ -157,7 +157,7 @@ fn a_bad_use_head_is_reported_with_the_broken_packages() {
     let head_at = out
         .diags
         .iter()
-        .position(|d| d.msg.contains("cannot resolve `missing`"))
+        .position(|d| d.message.contains("cannot resolve `missing`"))
         .unwrap_or_else(|| panic!("the bad head is reported: {:?}", msgs(&out)));
     assert!(
         panel_at < head_at,
@@ -171,14 +171,14 @@ fn every_bad_use_head_is_reported_at_once() {
     let widget = staged(
         "widget",
         1,
-        "import { ghost } from \"missing\";\nexport function pi() -> i64 { return 1; }\n",
+        "import { ghost } from \"missing\";\nexport function pi() -> int64 { return 1; }\n",
         &[],
         &[],
     );
     let app = staged(
         "app",
         2,
-        "import { pi } from \"widget\";\nimport { ghost } from \"nope\";\nexport function main() -> i64 { return 0; }\n",
+        "import { pi } from \"widget\";\nimport { ghost } from \"nope\";\nexport function main() -> int64 { return 0; }\n",
         &[],
         &["widget"],
     );
@@ -189,12 +189,12 @@ fn every_bad_use_head_is_reported_at_once() {
     let dep_at = out
         .diags
         .iter()
-        .position(|d| d.msg.contains("cannot resolve `missing`"))
+        .position(|d| d.message.contains("cannot resolve `missing`"))
         .unwrap_or_else(|| panic!("the dependency's bad head is reported: {:?}", msgs(&out)));
     let consumer_at = out
         .diags
         .iter()
-        .position(|d| d.msg.contains("cannot resolve `nope`"))
+        .position(|d| d.message.contains("cannot resolve `nope`"))
         .unwrap_or_else(|| panic!("the consumer's bad head is reported: {:?}", msgs(&out)));
     assert!(dep_at < consumer_at, "dependencies first: {:?}", out.diags);
     assert_eq!(out.diags[dep_at].file, "widget");

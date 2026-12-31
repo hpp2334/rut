@@ -9,7 +9,7 @@ fn a_missing_provider_is_the_boot_class() {
     // and no bundle carries a provider for it
     let prog = rut_driver::BundleBuilder::module(
         "m",
-        "export host function f() -> i64;\noffer function main() -> i64 {\n    return f();\n}\n",
+        "export host function f() -> int64;\noffer function main() -> int64 {\n    return f();\n}\n",
     )
     .build();
     let compiled = rut_driver::Session::builder()

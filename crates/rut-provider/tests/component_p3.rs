@@ -4,10 +4,10 @@
 //! arity 5/8. Compiled by the `wasm32-wasip3` test check.
 
 use rut_provider::{
-    async_row, provider, sync_row, RowOutcome, RutArrayHandle, RutMapHandle, RutStrHandle,
+    async_row, provider, sync_row, RowOutcome, RutArrayHandle, RutMapHandle, RutStringHandle,
 };
 
-fn opt_str(x: Option<RutStrHandle>) -> RowOutcome<Option<RutStrHandle>> {
+fn opt_str(x: Option<RutStringHandle>) -> RowOutcome<Option<RutStringHandle>> {
     RowOutcome::Ok(x)
 }
 
@@ -15,11 +15,11 @@ async fn opt_i32(x: Option<i32>) -> RowOutcome<Option<i32>> {
     RowOutcome::Ok(x)
 }
 
-fn array_len(xs: RutArrayHandle<RutStrHandle>) -> RowOutcome<i32> {
+fn array_len(xs: RutArrayHandle<RutStringHandle>) -> RowOutcome<i32> {
     RowOutcome::Ok(xs.len() as i32)
 }
 
-async fn map_values(m: RutMapHandle<RutStrHandle, i32>) -> RowOutcome<RutArrayHandle<i32>> {
+async fn map_values(m: RutMapHandle<RutStringHandle, i32>) -> RowOutcome<RutArrayHandle<i32>> {
     RowOutcome::Ok(m.iter().map(|(_, v)| v).collect())
 }
 
@@ -44,12 +44,12 @@ async fn eight_args(
 provider!(
     package = "component_p3_test",
     rows = [
-        sync_row!(module = "index.rut", opt_str: (?str) -> ?str),
-        async_row!(module = "index.rut", opt_i32: (Option<i32>) -> Option<i32>),
-        sync_row!(module = "index.rut", array_len: ([str]) -> i32),
-        async_row!(module = "index.rut", map_values: (map<str, i32>) -> [i32]),
-        sync_row!(module = "index.rut", five_args: (i32, i32, i32, i32, i32) -> i32),
-        async_row!(module = "index.rut", eight_args: (i32, i32, i32, i32, i32, i32, i32, i32) -> i32),
+        sync_row!(module = "index.rut", opt_str: (?string) -> ?string),
+        async_row!(module = "index.rut", opt_i32: (Option<int32>) -> Option<int32>),
+        sync_row!(module = "index.rut", array_len: ([string]) -> int32),
+        async_row!(module = "index.rut", map_values: (map<string, int32>) -> [int32]),
+        sync_row!(module = "index.rut", five_args: (int32, int32, int32, int32, int32) -> int32),
+        async_row!(module = "index.rut", eight_args: (int32, int32, int32, int32, int32, int32, int32, int32) -> int32),
     ]
 );
 

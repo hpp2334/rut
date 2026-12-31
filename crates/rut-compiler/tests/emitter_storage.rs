@@ -19,7 +19,7 @@ fn emit(src: &str, what: &str) -> Vec<u8> {
     assert!(
         out.diags().is_empty(),
         "{what} diagnostics: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out.emit_wasm()
         .unwrap_or_else(|e| panic!("{what} emits: {e}"))
@@ -46,10 +46,10 @@ fn function_locals(module: &[u8]) -> Vec<u32> {
 fn wide_record_source(name: &str, fields: usize) -> String {
     let mut src = format!("struct {name} {{\n");
     for i in 0..fields {
-        src.push_str(&format!("    public f{i}: i64;\n"));
+        src.push_str(&format!("    public f{i}: int64;\n"));
     }
     src.push_str("}\n");
-    src.push_str("offer function main() -> i64 {\n");
+    src.push_str("offer function main() -> int64 {\n");
     src.push_str(&format!("    let w = {name} {{\n"));
     for i in 0..fields {
         src.push_str(&format!("        f{i}: {i},\n"));
@@ -70,15 +70,15 @@ fn wide_300_field_record_and_wire_use_emit() {
     let mut src = String::new();
     src.push_str("struct Wide300 {\n");
     for i in 0..300 {
-        src.push_str(&format!("    public f{i}: i64;\n"));
+        src.push_str(&format!("    public f{i}: int64;\n"));
     }
     src.push_str("}\n");
     // A small crossing shape exercises the wire adapter / host packet path
     // beside the wide record (a wide tuple itself caps at 16 shape nodes).
-    src.push_str("export host function sink(t: (i64, i64, i64, i64)) -> i64;\n");
-    src.push_str("function inspect(v: Wide300) -> i64 {\n");
+    src.push_str("export host function sink(t: (int64, int64, int64, int64)) -> int64;\n");
+    src.push_str("function inspect(v: Wide300) -> int64 {\n");
     src.push_str("    return v.f0 + v.f299;\n}\n");
-    src.push_str("offer function main() -> i64 {\n");
+    src.push_str("offer function main() -> int64 {\n");
     src.push_str("    let w = Wide300 {\n");
     for i in 0..300 {
         src.push_str(&format!("        f{i}: {i},\n"));
@@ -95,16 +95,16 @@ fn wide_nested_record_emits() {
     let mut src = String::new();
     src.push_str("struct Leaf {\n");
     for i in 0..128 {
-        src.push_str(&format!("    public v{i}: i64;\n"));
+        src.push_str(&format!("    public v{i}: int64;\n"));
     }
     src.push_str("}\n");
     src.push_str("struct Outer {\n");
     src.push_str("    public inner: Leaf;\n");
     for i in 0..64 {
-        src.push_str(&format!("    public f{i}: i64;\n"));
+        src.push_str(&format!("    public f{i}: int64;\n"));
     }
     src.push_str("}\n");
-    src.push_str("offer function main() -> i64 {\n");
+    src.push_str("offer function main() -> int64 {\n");
     src.push_str("    let o = Outer {\n");
     src.push_str("        inner: Leaf {\n");
     for i in 0..128 {
@@ -121,12 +121,12 @@ fn wide_nested_record_emits() {
 }
 
 fn flat_source(statements: usize, elements: usize) -> String {
-    let mut src = String::from("offer function main() -> i64 {\n");
-    src.push_str("    let acc: i64 = 0;\n");
+    let mut src = String::from("offer function main() -> int64 {\n");
+    src.push_str("    let acc: int64 = 0;\n");
     for _ in 0..statements {
         src.push_str("    acc = acc + 1;\n");
     }
-    src.push_str("    let arr: [i64] = [");
+    src.push_str("    let arr: [int64] = [");
     for i in 0..elements {
         if i > 0 {
             src.push_str(", ");

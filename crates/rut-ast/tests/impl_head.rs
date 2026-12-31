@@ -27,8 +27,8 @@ fn ty_name(doc: &rut_ast::Doc, t: TyRef) -> String {
 #[test]
 fn class_and_struct_heads_carry_impl_lists() {
     let src = "\
-struct S implement Shape, Encodable { x: i32; }
-struct C implement Shape, io::Writable { y: i32; }
+struct S implement Shape, Encodable { x: int32; }
+struct C implement Shape, io::Writable { y: int32; }
 struct Flow<E> implement IntoFlow<E> { e: E; }
 ";
     let (doc, diags) = parse(src);
@@ -72,8 +72,8 @@ struct Flow<E> implement IntoFlow<E> { e: E; }
 #[test]
 fn implement_clause_follows_the_head() {
     let src = "\
-struct JsonI64 implement JsonI64Encode, JsonDecode { inner: i64; }
-struct Wrapped implement Enc { inner: str; public function encode(self) -> nil { } }
+struct JsonI64 implement JsonI64Encode, JsonDecode { inner: int64; }
+struct Wrapped implement Enc { inner: string; public function encode(self) -> nil { } }
 ";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
@@ -100,10 +100,10 @@ struct Wrapped implement Enc { inner: str; public function encode(self) -> nil {
 fn implement_is_a_contextual_word_off_the_head() {
     let src = "\
 struct C {
-    impl: i32;
+    impl: int32;
 }
-function impl() -> i32 { return 1; }
-function f(impl: i32) -> i32 {
+function impl() -> int32 { return 1; }
+function f(impl: int32) -> int32 {
     let impl = 2;
     return impl + 1;
 }
@@ -133,10 +133,10 @@ function f(impl: i32) -> i32 {
 #[test]
 fn a_broken_implement_target_keeps_the_body() {
     // a missing target names the fix and still parses the body
-    let (doc, diags) = parse("struct C implement { x: i32; }\n");
+    let (doc, diags) = parse("struct C implement { x: int32; }\n");
     assert!(
         diags.iter().any(|d| d
-            .msg
+            .message
             .contains("expected an interface name after `implement`")),
         "the clause diagnostic is specific: {diags:?}"
     );
@@ -150,7 +150,7 @@ fn a_broken_implement_target_keeps_the_body() {
 
     // a trailing comma is an ordinary parse error: the parsed list and
     // the body survive
-    let (doc, diags) = parse("struct D implement Shape, { y: i32; }\n");
+    let (doc, diags) = parse("struct D implement Shape, { y: int32; }\n");
     assert!(!diags.is_empty(), "the dangling comma diagnoses: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
@@ -167,7 +167,7 @@ fn a_broken_implement_target_keeps_the_body() {
 
     // a non-empty garbage target is dropped up to the terminator: the
     // body and the following item both survive
-    let (doc, diags) = parse("struct C implement A, 1 { x: i32; }\nstruct D { y: i32; }\n");
+    let (doc, diags) = parse("struct C implement A, 1 { x: int32; }\nstruct D { y: int32; }\n");
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -185,7 +185,7 @@ fn a_broken_implement_target_keeps_the_body() {
 
     // an immediate non-identifier target is dropped up to the body, so
     // the head still takes its body and the following item survives
-    let (doc, diags) = parse("struct C implement 1 { x: i32; }\nstruct D { y: i32; }\n");
+    let (doc, diags) = parse("struct C implement 1 { x: int32; }\nstruct D { y: int32; }\n");
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -206,7 +206,7 @@ fn a_broken_implement_target_keeps_the_body() {
 
 #[test]
 fn the_clause_does_not_move_the_decl_spans() {
-    let src = "export struct P implement A, B {\n    x: i32;\n}\n";
+    let src = "export struct P implement A, B {\n    x: int32;\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();

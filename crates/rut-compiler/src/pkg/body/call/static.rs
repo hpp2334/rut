@@ -12,7 +12,7 @@ use rut_ast::sym;
 /// the type tier's own cascade diagnoses it at the head segment.
 pub(crate) enum ResolvedHead {
     /// a boot primitive's head — the ambient constructor/member
-    /// spellings (`bytes`/`str`/`opaque`)
+    /// spellings (`bytes`/`string`/`opaque`)
     Native,
     /// the current unit's own struct decl (the decl cloned —
     /// stage 2 owns it)
@@ -116,7 +116,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let btext = self.spelling(base_name).to_string();
         let mtext = self.spelling(member_name).to_string();
         // Explicit type args on a static head are meaningful only where the
-        // member can use them (`Vec::<u32>::from(..)` — the element type);
+        // member can use them (`Vec::<uint32>::from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
         // An imported struct (own or linked) takes
         // them the same way.
@@ -311,7 +311,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if !args.is_empty() {
                         self.compile.build.err(
                             sp,
-                            "`map::<K, V>::new()` takes no arguments — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                            "`map::<K, V>::new()` takes no arguments — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`length`",
                         );
                         return Err(());
                     }
@@ -320,7 +320,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if args.len() != 1 {
                         self.compile.build.err(
                             sp,
-                            "`map::<K, V>::with_capacity(n)` takes one `i32` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                            "`map::<K, V>::with_capacity(n)` takes one `int32` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`length`",
                         );
                         return Err(());
                     }
@@ -330,7 +330,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile.build.err(
                             self.at_any(args[0].any()),
                             format!(
-                                "`with_capacity(n)` takes an `i32`, found `{}`",
+                                "`with_capacity(n)` takes an `int32`, found `{}`",
                                 self.ty_name(t)
                             ),
                         );
@@ -340,7 +340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.compile.build.err(
                         member_span,
                         format!(
-                            "`map` has no member `{}` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                            "`map` has no member `{}` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`length`",
                             mtext
                         ),
                     );
@@ -353,7 +353,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(None)
     }
 
-    /// The boot primitive statics: the ambient `bytes`/`str` constructors and joins.
+    /// The boot primitive statics: the ambient `bytes`/`string` constructors and joins.
     fn static_primitive_statics(
         &mut self,
         base: IdentId,
@@ -362,16 +362,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
         // boot primitive statics: the erasure primitive's
-        // `downcast` static and the `bytes`/`str` constructors —
+        // `downcast` static and the `bytes`/`string` constructors —
         // AMBIENT by kind, no `import` required
         match (base, member) {
             (sym::BYTES, sym::FROM) => {
-                // bytes.from(a) — copy an Array<u8> into an immutable
+                // bytes.from(a) — copy an Array<uint8> into an immutable
                 // buffer
                 if args.len() != 1 {
                     self.compile
                         .build
-                        .err(sp, "bytes.from(source) takes one `Array<u8>`");
+                        .err(sp, "bytes.from(source) takes one `Array<uint8>`");
                     return Err(());
                 }
                 let hint = Some(
@@ -386,7 +386,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile.build.err(
                             sp,
                             format!(
-                                "bytes.from expects `Array<u8>` — found `{}`",
+                                "bytes.from expects `Array<uint8>` — found `{}`",
                                 self.ty_name(at)
                             ),
                         );
@@ -401,12 +401,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if args.len() != 1 {
                     self.compile
                         .build
-                        .err(sp, "bytes.zeroed(n) takes one `i32`");
+                        .err(sp, "bytes.zeroed(n) takes one `int32`");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_I32))?;
                 if t != TY_I32 && !self.placeholder_mentions(t) {
-                    self.compile.build.err(sp, "bytes.zeroed takes an `i32`");
+                    self.compile.build.err(sp, "bytes.zeroed takes an `int32`");
                 }
                 self.note_builtin_target(sym::ZEROED);
                 return Ok(Some(TY_BYTES));
@@ -451,15 +451,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(Some(TY_BYTES));
             }
             (sym::STR, sym::JOIN) => {
-                // str::join(parts: [str]) -> str — the
+                // string::join(parts: [string]) -> string — the
                 // type-method join: every element of an
-                // `Array<str>` in one pass (the native sizes
+                // `Array<string>` in one pass (the native sizes
                 // once and allocates once). AMBIENT with the
                 // primitive itself — no `import` needed.
                 if args.len() != 1 {
                     self.compile
                         .build
-                        .err(sp, "str::join(parts) takes one `Array<str>`");
+                        .err(sp, "string::join(parts) takes one `Array<string>`");
                     return Err(());
                 }
                 let hint = Some(
@@ -474,7 +474,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.compile.build.err(
                             sp,
                             format!(
-                                "str::join expects `Array<str>` — found `{}`",
+                                "string::join expects `Array<string>` — found `{}`",
                                 self.ty_name(at)
                             ),
                         );
@@ -485,19 +485,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(Some(TY_STR));
             }
             (sym::STR, sym::FROM_CODE) => {
-                // str.from_code(n) -> str — the 1-codepoint str for the
+                // string.from_code(n) -> string — the 1-codepoint string for the
                 // codepoint `n` (`char` is gone)
                 if args.len() != 1 {
                     self.compile
                         .build
-                        .err(sp, "str.from_code(n) takes one `u32` codepoint");
+                        .err(sp, "string.from_code(n) takes one `uint32` codepoint");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_U32))?;
                 if t != TY_U32 && !self.placeholder_mentions(t) {
                     self.compile.build.err(
                         self.at_any(args[0].any()),
-                        format!("str.from_code takes a `u32`, found `{}`", self.ty_name(t)),
+                        format!(
+                            "string.from_code takes a `uint32`, found `{}`",
+                            self.ty_name(t)
+                        ),
                     );
                 }
                 self.note_builtin_target(sym::FROM_CODE);
@@ -574,7 +577,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             // The mint: (decl name, decl, method node, struct args).
             //
-            // The struct is looked up BY NAME: `HashMap<K, i64>` IS
+            // The struct is looked up BY NAME: `HashMap<K, int64>` IS
             // the generic struct (one name, one decl — the row form
             // is repealed), so the explicit-arguments arm instanti-
             // ates it directly and the inference arm follows the
@@ -590,7 +593,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             } else if !generics.is_empty() {
                 // infer from the expected type first: a method whose
                 // return elem DIFFERS from the struct's (`enumerate ->
-                // Flow<(i32, E)>` on a `Flow<i32>` receiver)
+                // Flow<(int32, E)>` on a `Flow<int32>` receiver)
                 // constructs at the RETURN's arguments — the
                 // enclosing method's struct args would mint the wrong
                 // instantiation. `Self`-shaped returns carry the
@@ -754,7 +757,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     // infer the struct's arguments from the call's
                     // own arguments (`Weak::new(5)` binds
-                    // `T := i32`): compile once here, then reuse
+                    // `T := int32`): compile once here, then reuse
                     // the registers in the call's tail
                     let names = g.params.clone();
                     let row_params = self.compile.scope.foreign_inherents()[ih].methods[midx]
@@ -894,14 +897,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// An unimported other-module type is `Nothing` (a true miss).
     pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
         // the boot keyed-table head — the language's vocabulary, like
-        // `str`/`bytes` (never shadowable).
+        // `string`/`bytes` (never shadowable).
         if base == sym::MAP {
             return ResolvedHead::Native;
         }
         let m = self.module();
         let own = self.compile.scope.own_binding(m, base);
         // the boot primitives' heads: the ambient constructor and
-        // member spellings (`bytes`/`str`/`opaque`). An imported or local
+        // member spellings (`bytes`/`string`/`opaque`). An imported or local
         // struct that shadows the name resolves through the lanes below.
         if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
             && self.compile.scope.find_foreign_type(m, base).is_none()

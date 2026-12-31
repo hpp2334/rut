@@ -6,33 +6,33 @@ import { encode_json, decode_json } from "json";
 // convention as the jsonpkg fixture. Bare types ride the walker —
 // there is no wrapper manufacture and no bound to spell.
 
-offer function enc_i(v: i64) -> str {
+offer function enc_i(v: int64) -> string {
     let (s, e) = encode_json(v);
     if (e != nil) {
         return "ERR";
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function dec_i(s: str) -> str {
-    let (v, e) = decode_json::<i64>(s);
+offer function dec_i(s: string) -> string {
+    let (v, e) = decode_json::<int64>(s);
     if (e != nil) {
         return "ERR";
     }
     let v2 = v!; return f"OK:{v2}";
 }
 
-offer function dec_o(s: str) -> str {
-    let (v, e) = decode_json::<str>(s);
+offer function dec_o(s: string) -> string {
+    let (v, e) = decode_json::<string>(s);
     if (e != nil) {
         return "ERR";
     }
     let v3 = v!; return f"OK:{v3}";
 }
 
-offer function dec_b(s: str) -> str {
-    let (v, e) = decode_json::<bool>(s);
+offer function dec_b(s: string) -> string {
+    let (v, e) = decode_json::<boolean>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -42,8 +42,8 @@ offer function dec_b(s: str) -> str {
     return "OK:false";
 }
 
-offer function dec_f(s: str) -> str {
-    let (v, e) = decode_json::<f64>(s);
+offer function dec_f(s: string) -> string {
+    let (v, e) = decode_json::<float64>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -51,8 +51,8 @@ offer function dec_f(s: str) -> str {
 }
 
 // [T] rides the BASE — the walker renders it directly
-offer function enc_a() -> ?str {
-    let a: [i64] = [1; 2];
+offer function enc_a() -> ?string {
+    let a: [int64] = [1; 2];
     a[1] = 2;
     let (s, e) = encode_json(a);
     if (e != nil) {
@@ -61,15 +61,15 @@ offer function enc_a() -> ?str {
     return s;
 }
 
-offer function dec_a(s: str) -> str {
-    let (v, e) = decode_json::<[i64]>(s);
+offer function dec_a(s: string) -> string {
+    let (v, e) = decode_json::<[int64]>(s);
     if (e != nil) {
         return "ERR";
     }
-    let a: [i64] = v!;
-    let n = a.len();
+    let a: [int64] = v!;
+    let n = a.length();
     let acc = f"OK:len={n}";
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < n) {
         let v5 = a[i]; acc = f"{acc}:{v5}";
         i += 1;
@@ -79,12 +79,12 @@ offer function dec_a(s: str) -> str {
 
 // ?T rides the BASE — the walker's optional lane (null answers the
 // (nil, nil) success, the top-level lift)
-offer function dec_q(s: str) -> str {
-    let (v, e) = decode_json::<?i64>(s);
+offer function dec_q(s: string) -> string {
+    let (v, e) = decode_json::<?int64>(s);
     if (e != nil) {
         return "ERR";
     }
-    let q: ?i64 = v!;
+    let q: ?int64 = v!;
     if (q == nil) {
         return "nil";
     }

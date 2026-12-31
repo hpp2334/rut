@@ -1,6 +1,6 @@
 //! The example's gate over the stateless host-facing sort offers.
 
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle};
 use std::path::Path;
 
 fn load() -> rut_driver::Bundle {
@@ -40,17 +40,17 @@ const INPUT: &str = "9,-3,5,5,0,42,-7,3";
 const WANT: &str = "[-7, -3, 0, 3, 5, 5, 9, 42]";
 
 fn sorted_by(vm: &mut rut_wasmtime::Engine, state: &str, algo: &str) -> String {
-    let (sorted, err): (RutStrHandle, RutStrHandle) = vm
+    let (sorted, err): (RutStringHandle, RutStringHandle) = vm
         .call_offer(
             "sort",
-            (RutStrHandle::from(state), RutStrHandle::from(algo)),
+            (RutStringHandle::from(state), RutStringHandle::from(algo)),
         )
         .unwrap();
     assert!(err.is_empty(), "{algo}: {}", err.as_str());
     assert!(vm
         .call_offer::<_, bool>("is_sorted", (sorted.clone(),))
         .unwrap());
-    let rendered: RutStrHandle = vm.call_offer("serialize", (sorted,)).unwrap();
+    let rendered: RutStringHandle = vm.call_offer("serialize", (sorted,)).unwrap();
     rendered.to_string()
 }
 
@@ -82,7 +82,7 @@ fn empty_single_and_reverse_cases() {
 #[test]
 fn fill_and_random_agreement() {
     let mut vm = engine();
-    let state: RutStrHandle = vm.call_offer("fill", (500u32, 7u32)).unwrap();
+    let state: RutStringHandle = vm.call_offer("fill", (500u32, 7u32)).unwrap();
     assert_eq!(
         vm.call_offer::<_, i32>("len", (state.clone(),)).unwrap(),
         500
@@ -100,9 +100,9 @@ fn fill_and_random_agreement() {
 #[test]
 fn get_has_and_unknown_algorithm() {
     let mut vm = engine();
-    let state: RutStrHandle = vm.call_offer("fill", (500u32, 1234u32)).unwrap();
-    let (sorted, _): (RutStrHandle, RutStrHandle) = vm
-        .call_offer("sort", (state, RutStrHandle::from("quick")))
+    let state: RutStringHandle = vm.call_offer("fill", (500u32, 1234u32)).unwrap();
+    let (sorted, _): (RutStringHandle, RutStringHandle) = vm
+        .call_offer("sort", (state, RutStringHandle::from("quick")))
         .unwrap();
     let mut prev = i32::MIN;
     for i in 0..500 {
@@ -119,15 +119,15 @@ fn get_has_and_unknown_algorithm() {
         0
     );
     assert!(!vm.call_offer::<_, bool>("has", (sorted, 500i32)).unwrap());
-    let (_, err): (RutStrHandle, RutStrHandle) = vm
+    let (_, err): (RutStringHandle, RutStringHandle) = vm
         .call_offer(
             "sort",
-            (RutStrHandle::from("1"), RutStrHandle::from("bogus")),
+            (RutStringHandle::from("1"), RutStringHandle::from("bogus")),
         )
         .unwrap();
     assert_eq!(err.as_str(), "unknown algorithm: bogus");
     let err = vm
-        .call_offer::<_, RutStrHandle>("sort", (0i64, RutStrHandle::from("quick")))
+        .call_offer::<_, RutStringHandle>("sort", (0i64, RutStringHandle::from("quick")))
         .unwrap_err();
     assert!(!err.message.is_empty());
 }

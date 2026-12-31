@@ -26,7 +26,7 @@ fn assert_one_depth_diag(out: &Compilation) {
     let deep: Vec<_> = out
         .diags()
         .iter()
-        .filter(|d| d.msg == "nesting too deep")
+        .filter(|d| d.message == "nesting too deep")
         .collect();
     assert_eq!(
         deep.len(),
@@ -48,15 +48,15 @@ fn assert_only_depth_diag(out: &Compilation) {
 
 fn nested_maps(n: usize) -> String {
     format!(
-        "function take(m: {}i32{}) {{}}\n",
-        "map<str, ".repeat(n),
+        "function take(m: {}int32{}) {{}}\n",
+        "map<string, ".repeat(n),
         ">".repeat(n)
     )
 }
 
 fn generic_field(n: usize) -> String {
     format!(
-        "struct B<T> {{ x: T; }}\nstruct H {{ v: B<{}i32{}>; }}\noffer function main() {{}}\n",
+        "struct B<T> {{ x: T; }}\nstruct H {{ v: B<{}int32{}>; }}\noffer function main() {{}}\n",
         "B<".repeat(n),
         ">".repeat(n)
     )
@@ -64,7 +64,7 @@ fn generic_field(n: usize) -> String {
 
 fn nullable(n: usize) -> String {
     format!(
-        "offer function main() {{ let x: {}i32 = nil; }}\n",
+        "offer function main() {{ let x: {}int32 = nil; }}\n",
         "?".repeat(n)
     )
 }
@@ -75,19 +75,22 @@ fn nullable(n: usize) -> String {
 #[test]
 fn deep_type_annotations_are_one_nesting_diag() {
     let deep_types = [
-        format!("const x: {}i32 = 0;\n", "?".repeat(MAX_DEPTH as usize + 20)),
         format!(
-            "const x: {}i32{} = 0;\n",
+            "const x: {}int32 = 0;\n",
+            "?".repeat(MAX_DEPTH as usize + 20)
+        ),
+        format!(
+            "const x: {}int32{} = 0;\n",
             "Vec<".repeat(MAX_DEPTH as usize + 20),
             ">".repeat(MAX_DEPTH as usize + 20)
         ),
         format!(
-            "const x: {}i32, i32{} = 0;\n",
+            "const x: {}int32, int32{} = 0;\n",
             "map<".repeat(MAX_DEPTH as usize + 20),
             ">".repeat(MAX_DEPTH as usize + 20)
         ),
         format!(
-            "const x: {}i32{} = 0;\n",
+            "const x: {}int32{} = 0;\n",
             "(".repeat(MAX_DEPTH as usize + 20),
             ")".repeat(MAX_DEPTH as usize + 20)
         ),

@@ -1,4 +1,4 @@
-//! Shared receiver-side handles for reference types (`str`, `bytes`,
+//! Shared receiver-side handles for reference types (`string`, `bytes`,
 //! `[T]`, `map<K, V>`) crossing the host boundary.
 //!
 //! A handle is an `Rc`-backed view of a receiver-local snapshot: cloning
@@ -29,32 +29,32 @@ impl fmt::Display for RutHandleError {
 
 impl core::error::Error for RutHandleError {}
 
-/// A shared handle to a UTF-8 string snapshot (rut `str`).
+/// A shared handle to a UTF-8 string snapshot (rut `string`).
 ///
 /// Backed by one `Rc` byte buffer plus a valid-UTF-8 range. Cloning and
 /// slicing share the backing with no byte copy.
 #[derive(Clone)]
-pub struct RutStrHandle {
+pub struct RutStringHandle {
     data: Rc<Vec<u8>>,
     start: usize,
     end: usize,
 }
 
-impl RutStrHandle {
+impl RutStringHandle {
     /// Build a handle over a validated copy of `rb`'s bytes, sharing the
     /// same backing storage with no copy.
-    pub fn from_bytes(rb: RutBytesHandle) -> Result<RutStrHandle, RutHandleError> {
+    pub fn from_bytes(rb: RutBytesHandle) -> Result<RutStringHandle, RutHandleError> {
         if core::str::from_utf8(rb.as_slice()).is_err() {
             return Err(RutHandleError);
         }
-        Ok(RutStrHandle {
+        Ok(RutStringHandle {
             data: rb.data,
             start: rb.start,
             end: rb.end,
         })
     }
 
-    /// The string's length in Unicode codepoints (matches rut `str.len`).
+    /// The string's length in Unicode codepoints (matches rut `string.length`).
     pub fn len(&self) -> usize {
         self.as_str().chars().count()
     }
@@ -75,19 +75,19 @@ impl RutStrHandle {
         unsafe { core::str::from_utf8_unchecked(&self.data[self.start..self.end]) }
     }
 
-    /// Slice by codepoint indices, sharing the same backing storage.
-    /// Panics when the bounds are out of range or reversed.
-    pub fn slice(&self, from: usize, to: usize) -> RutStrHandle {
+    /// Slice by codepoint indices (rut `string.slice`), sharing the same
+    /// backing storage. Panics when the bounds are out of range or reversed.
+    pub fn slice(&self, from: usize, to: usize) -> RutStringHandle {
         let s = self.as_str();
         let start = codepoint_byte(s, from);
         let end = codepoint_byte(s, to);
         match (start, end) {
-            (Some(a), Some(b)) if a <= b => RutStrHandle {
+            (Some(a), Some(b)) if a <= b => RutStringHandle {
                 data: Rc::clone(&self.data),
                 start: self.start + a,
                 end: self.start + b,
             },
-            _ => panic!("RutStrHandle::slice codepoint range out of bounds"),
+            _ => panic!("RutStringHandle::slice codepoint range out of bounds"),
         }
     }
 
@@ -109,11 +109,11 @@ fn codepoint_byte(s: &str, index: usize) -> Option<usize> {
         .nth(index)
 }
 
-impl From<&str> for RutStrHandle {
-    fn from(s: &str) -> RutStrHandle {
+impl From<&str> for RutStringHandle {
+    fn from(s: &str) -> RutStringHandle {
         let data = Rc::new(s.as_bytes().to_vec());
         let end = data.len();
-        RutStrHandle {
+        RutStringHandle {
             data,
             start: 0,
             end,
@@ -121,11 +121,11 @@ impl From<&str> for RutStrHandle {
     }
 }
 
-impl From<String> for RutStrHandle {
-    fn from(s: String) -> RutStrHandle {
+impl From<String> for RutStringHandle {
+    fn from(s: String) -> RutStringHandle {
         let data = Rc::new(s.into_bytes());
         let end = data.len();
-        RutStrHandle {
+        RutStringHandle {
             data,
             start: 0,
             end,
@@ -133,33 +133,33 @@ impl From<String> for RutStrHandle {
     }
 }
 
-impl From<&String> for RutStrHandle {
-    fn from(s: &String) -> RutStrHandle {
-        RutStrHandle::from(s.as_str())
+impl From<&String> for RutStringHandle {
+    fn from(s: &String) -> RutStringHandle {
+        RutStringHandle::from(s.as_str())
     }
 }
 
-impl PartialEq for RutStrHandle {
+impl PartialEq for RutStringHandle {
     fn eq(&self, other: &Self) -> bool {
         self.as_str() == other.as_str()
     }
 }
 
-impl Eq for RutStrHandle {}
+impl Eq for RutStringHandle {}
 
-impl Hash for RutStrHandle {
+impl Hash for RutStringHandle {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.as_str().hash(state);
     }
 }
 
-impl fmt::Display for RutStrHandle {
+impl fmt::Display for RutStringHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
 }
 
-impl fmt::Debug for RutStrHandle {
+impl fmt::Debug for RutStringHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }

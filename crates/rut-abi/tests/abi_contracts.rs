@@ -19,58 +19,91 @@ fn booleans_and_leaf_ids_match_boot_rows() {
         assert_eq!(leaf.id().as_bits(), i as u32);
         assert_eq!(LeafId::from_id(TypeId::from_bits(i as u32)), Some(*leaf));
     }
-    assert_eq!(TY_I32.as_bits(), 7);
-    assert_eq!(TY_U32.as_bits(), 3);
-    assert_eq!(TY_STR.as_bits(), 12);
-    assert_eq!(TY_BYTES.as_bits(), 14);
+    assert_eq!(TY_NIL.as_bits(), 0);
+    assert_eq!(TY_UINT8.as_bits(), 1);
+    assert_eq!(TY_UINT16.as_bits(), 2);
+    assert_eq!(TY_UINT32.as_bits(), 3);
+    assert_eq!(TY_UINT64.as_bits(), 4);
+    assert_eq!(TY_INT8.as_bits(), 5);
+    assert_eq!(TY_INT16.as_bits(), 6);
+    assert_eq!(TY_INT32.as_bits(), 7);
+    assert_eq!(TY_INT64.as_bits(), 8);
+    assert_eq!(TY_FLOAT32.as_bits(), 9);
+    assert_eq!(TY_FLOAT64.as_bits(), 10);
+    assert_eq!(TY_BOOLEAN.as_bits(), 11);
+    assert_eq!(TY_STRING.as_bits(), 12);
     assert_eq!(TY_OPAQUE.as_bits(), 13);
-    assert_eq!(opt_row(TY_I32), Some(TY_OPT_I32));
+    assert_eq!(TY_BYTES.as_bits(), 14);
+    assert_eq!(TY_OPT_STRING.as_bits(), 15);
+    assert_eq!(TY_OPT_BYTES.as_bits(), 16);
+    assert_eq!(TY_OPT_OPAQUE.as_bits(), 17);
+    assert_eq!(TY_ERR.as_bits(), 18);
+    assert_eq!(TY_OPT_UINT8.as_bits(), 19);
+    assert_eq!(TY_OPT_UINT16.as_bits(), 20);
+    assert_eq!(TY_OPT_UINT32.as_bits(), 21);
+    assert_eq!(TY_OPT_UINT64.as_bits(), 22);
+    assert_eq!(TY_OPT_INT8.as_bits(), 23);
+    assert_eq!(TY_OPT_INT16.as_bits(), 24);
+    assert_eq!(TY_OPT_INT32.as_bits(), 25);
+    assert_eq!(TY_OPT_INT64.as_bits(), 26);
+    assert_eq!(TY_OPT_FLOAT32.as_bits(), 27);
+    assert_eq!(TY_OPT_FLOAT64.as_bits(), 28);
+    assert_eq!(TY_OPT_BOOLEAN.as_bits(), 29);
+    assert_eq!(LeafId::String.id(), TY_STRING);
+    assert_eq!(LeafId::Boolean.id(), TY_BOOLEAN);
+    assert_eq!(LeafId::Int8.id(), TY_INT8);
+    assert_eq!(LeafId::Uint64.id(), TY_UINT64);
+    assert_eq!(LeafId::Float64.id(), TY_FLOAT64);
+    assert_eq!(LeafId::OptString.id(), TY_OPT_STRING);
+    assert_eq!(LeafId::OptBoolean.id(), TY_OPT_BOOLEAN);
+    assert_eq!(LeafId::OptFloat64.id(), TY_OPT_FLOAT64);
+    assert_eq!(opt_row(TY_INT32), Some(TY_OPT_INT32));
     assert_eq!(opt_row(TY_OPAQUE), Some(TY_OPT_OPAQUE));
     assert_eq!(opt_row(TY_NIL), None);
     assert_eq!(CROSSING_ELEMS.len(), 14);
     assert_eq!(OPT_ROWS.len(), 14);
-    assert!(LeafId::I32.is_crossing());
-    assert!(!LeafId::OptI32.is_crossing());
+    assert!(LeafId::Int32.is_crossing());
+    assert!(!LeafId::OptInt32.is_crossing());
 }
 
 #[test]
 fn shape_constructors_wire_and_roundtrip() {
-    let s = Shape::tuple(&[Shape::elem(TY_I32), Shape::opt(Shape::elem(TY_I64))]);
+    let s = Shape::tuple(&[Shape::elem(TY_INT32), Shape::opt(Shape::elem(TY_INT64))]);
     assert_eq!(
         s.nodes(),
         &[
             Node::Tuple(2),
-            Node::Elem(TY_I32),
+            Node::Elem(TY_INT32),
             Node::Opt,
-            Node::Elem(TY_I64)
+            Node::Elem(TY_INT64)
         ]
     );
     assert_eq!(s.len(), 4);
     let (buf, n) = s.to_bytes();
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(s));
-    assert_eq!(Shape::elem(TY_STR).nodes(), &[Node::Elem(TY_STR)]);
-    let f = Shape::future(Shape::elem(TY_BOOL));
+    assert_eq!(Shape::elem(TY_STRING).nodes(), &[Node::Elem(TY_STRING)]);
+    let f = Shape::future(Shape::elem(TY_BOOLEAN));
     assert!(f.is_future());
     assert_eq!(f.nodes()[0], Node::Future);
     // Opt is one level deep / no ?nil (const-eval panics are covered by
     // compile-time rules; valid shapes stay constructible).
-    let inner = Shape::opt(Shape::elem(TY_I32));
+    let inner = Shape::opt(Shape::elem(TY_INT32));
     assert_eq!(inner.nodes().len(), 2);
 }
 
 #[test]
 fn shape_array_and_map_constructors_wire_and_roundtrip() {
-    let arr = Shape::array(Shape::elem(TY_STR));
-    assert_eq!(arr.nodes(), &[Node::Array, Node::Elem(TY_STR)]);
+    let arr = Shape::array(Shape::elem(TY_STRING));
+    assert_eq!(arr.nodes(), &[Node::Array, Node::Elem(TY_STRING)]);
     assert_eq!(arr.len(), 2);
     let (buf, n) = arr.to_bytes();
     assert_eq!(&buf[..n], &[4, 0, 12, 0, 0, 0]);
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(arr));
 
-    let map = Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32));
+    let map = Shape::map(Shape::elem(TY_STRING), Shape::elem(TY_INT32));
     assert_eq!(
         map.nodes(),
-        &[Node::Map, Node::Elem(TY_STR), Node::Elem(TY_I32)]
+        &[Node::Map, Node::Elem(TY_STRING), Node::Elem(TY_INT32)]
     );
     assert_eq!(map.len(), 3);
     let (buf, n) = map.to_bytes();
@@ -78,19 +111,21 @@ fn shape_array_and_map_constructors_wire_and_roundtrip() {
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(map));
 
     let nested = Shape::tuple(&[
-        Shape::array(Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))),
+        Shape::array(Shape::map(Shape::elem(TY_STRING), Shape::elem(TY_INT32))),
         Shape::opt(Shape::array(Shape::elem(TY_BYTES))),
-        Shape::map(Shape::elem(TY_U8), Shape::array(Shape::elem(TY_STR))),
+        Shape::map(Shape::elem(TY_UINT8), Shape::array(Shape::elem(TY_STRING))),
     ]);
     assert_eq!(nested.len(), 1 + 4 + 3 + 4);
     let (buf, n) = nested.to_bytes();
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(nested));
 
-    // Every admitted map-key leaf (ints, bool, str, bytes) is accepted.
+    // Every admitted map-key leaf (integer primitives, boolean, string,
+    // bytes) is accepted.
     for key in [
-        TY_U8, TY_U16, TY_U32, TY_U64, TY_I8, TY_I16, TY_I32, TY_I64, TY_BOOL, TY_STR, TY_BYTES,
+        TY_UINT8, TY_UINT16, TY_UINT32, TY_UINT64, TY_INT8, TY_INT16, TY_INT32, TY_INT64,
+        TY_BOOLEAN, TY_STRING, TY_BYTES,
     ] {
-        let m = Shape::map(Shape::elem(key), Shape::elem(TY_STR));
+        let m = Shape::map(Shape::elem(key), Shape::elem(TY_STRING));
         assert_eq!(m.nodes()[0], Node::Map);
         assert_eq!(m.nodes()[1], Node::Elem(key));
         let (buf, n) = m.to_bytes();
@@ -98,11 +133,11 @@ fn shape_array_and_map_constructors_wire_and_roundtrip() {
     }
 
     // Opt over array/map stays one level deep and roundtrips.
-    let opt_arr = Shape::opt(Shape::array(Shape::elem(TY_STR)));
+    let opt_arr = Shape::opt(Shape::array(Shape::elem(TY_STRING)));
     assert_eq!(opt_arr.nodes()[0], Node::Opt);
     let (buf, n) = opt_arr.to_bytes();
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(opt_arr));
-    let opt_map = Shape::opt(Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32)));
+    let opt_map = Shape::opt(Shape::map(Shape::elem(TY_STRING), Shape::elem(TY_INT32)));
     assert_eq!(opt_map.nodes()[0], Node::Opt);
     let (buf, n) = opt_map.to_bytes();
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(opt_map));
@@ -112,7 +147,7 @@ fn shape_array_and_map_constructors_wire_and_roundtrip() {
     assert_eq!(Shape::from_bytes(&[4, 6]), None);
 
     // Shape cap: 16 nodes fit, 17 panic.
-    let mut fits = Shape::elem(TY_I32);
+    let mut fits = Shape::elem(TY_INT32);
     for _ in 0..15 {
         fits = Shape::array(fits);
     }
@@ -121,13 +156,13 @@ fn shape_array_and_map_constructors_wire_and_roundtrip() {
     assert_eq!(Shape::from_bytes(&buf[..n]), Some(fits));
     let overflow = std::panic::catch_unwind(|| Shape::array(fits));
     assert!(overflow.is_err());
-    let mut value = Shape::elem(TY_I32);
+    let mut value = Shape::elem(TY_INT32);
     for _ in 0..13 {
         value = Shape::array(value);
     }
-    let map_fits = Shape::map(Shape::elem(TY_STR), value);
+    let map_fits = Shape::map(Shape::elem(TY_STRING), value);
     assert_eq!(map_fits.len(), 16);
-    let overflow = std::panic::catch_unwind(|| Shape::map(Shape::elem(TY_STR), fits));
+    let overflow = std::panic::catch_unwind(|| Shape::map(Shape::elem(TY_STRING), fits));
     assert!(overflow.is_err());
 }
 
@@ -178,13 +213,13 @@ fn trap_packet_layout_and_bounds() {
         span_start: 10,
         span_end: 20,
         line: 3,
-        col: 5,
+        column: 5,
     });
     let frames: Vec<TrapFrameRef<'_>> = (0..80)
         .map(|i| TrapFrameRef {
             module: b"app",
             line: i,
-            col: i + 1,
+            column: i + 1,
         })
         .collect();
     let (n, trunc) = encode_trap_packet(
@@ -206,11 +241,11 @@ fn trap_packet_layout_and_bounds() {
     assert_eq!(decoded_site.span_start, 10);
     assert_eq!(decoded_site.span_end, 20);
     assert_eq!(decoded_site.line, 3);
-    assert_eq!(decoded_site.col, 5);
+    assert_eq!(decoded_site.column, 5);
     assert_eq!(decoded.message(), msg.as_bytes());
     assert_eq!(decoded.frame_count(), 64);
     let f0 = decoded.frame(0).unwrap();
-    assert_eq!((f0.module, f0.line, f0.col), (&b"app"[..], 0, 1));
+    assert_eq!((f0.module, f0.line, f0.column), (&b"app"[..], 0, 1));
 
     // Long UTF-8 message truncates on a codepoint boundary.
     let long = "😀".repeat(5000);
@@ -268,8 +303,8 @@ fn packet_header_and_result_block_framing() {
 #[test]
 fn provider_binding_and_row_hash_contract() {
     let params = [
-        Shape::elem(TY_U32), // leading generic type-id leaf
-        Shape::elem(TY_I32),
+        Shape::elem(TY_UINT32), // leading generic type-id leaf
+        Shape::elem(TY_INT32),
     ];
     let spec = RowSpec {
         package_name: "myhost",
@@ -277,7 +312,7 @@ fn provider_binding_and_row_hash_contract() {
         leaf: "pick",
         type_params: 1,
         params: &params,
-        ret: Shape::elem(TY_I32),
+        ret: Shape::elem(TY_INT32),
         is_async: false,
     };
     let h1 = spec.row_hash();
@@ -306,7 +341,7 @@ fn provider_binding_and_row_hash_contract() {
     assert!(!is_binding_field("h0001a2b"));
     // descriptor row framing
     let mut dbuf = [0u8; 256];
-    let n = encode_descriptor_row(h1, 1, &params, Shape::elem(TY_I32), false, &mut dbuf).unwrap();
+    let n = encode_descriptor_row(h1, 1, &params, Shape::elem(TY_INT32), false, &mut dbuf).unwrap();
     assert_eq!(&dbuf[0..8], &h1.to_le_bytes());
     assert_eq!(&dbuf[8..12], &1u32.to_le_bytes());
     assert_eq!(n, 8 + 4 + 4 + 10 + 4 + 5 + 1);
@@ -319,7 +354,7 @@ fn provider_binding_and_row_hash_contract() {
         row_hash: h1,
         type_params: 1,
         params: &params,
-        ret: Shape::elem(TY_I32),
+        ret: Shape::elem(TY_INT32),
         is_async: false,
     };
     let mut full = [0u8; 512];
@@ -744,17 +779,40 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
         }
     }
     assert_eq!(categories, [30, 18, 7]);
-    assert_eq!(
-        table
-            .row("builtin", "reflect_value_ty")
-            .map(|r| r.entry.name),
-        Some("rut_runtime_reflect_value_ty")
-    );
+    for (leaf, export) in [
+        ("reflect_value_type", "rut_runtime_reflect_value_type"),
+        ("reflect_value_length", "rut_runtime_reflect_value_length"),
+        ("reflect_type_element", "rut_runtime_reflect_type_element"),
+        (
+            "reflect_type_value_type",
+            "rut_runtime_reflect_type_value_type",
+        ),
+        ("reflect_option", "rut_runtime_reflect_option"),
+        ("length", "rut_runtime_stack_trace_length"),
+        ("column", "rut_runtime_stack_trace_column"),
+    ] {
+        assert_eq!(
+            table.row("builtin", leaf).map(|r| r.entry.name),
+            Some(export),
+            "{leaf}"
+        );
+        assert_eq!(table.export(leaf), Some(export), "{leaf}");
+        assert_eq!(table.by_export(export).map(|r| r.leaf), Some(leaf));
+    }
+    for old in [
+        "reflect_value_ty",
+        "reflect_value_len",
+        "reflect_type_elem",
+        "reflect_type_val_type",
+        "reflect_opt",
+    ] {
+        assert!(table.row("builtin", old).is_none(), "{old}");
+    }
     assert_eq!(
         table.row("builtin", "launch").map(|r| r.category),
         Some(IntrinsicCategory::Launcher)
     );
-    assert!(table.row("other", "reflect_value_ty").is_none());
+    assert!(table.row("other", "reflect_value_type").is_none());
     assert_eq!(
         table.export("capture"),
         Some("rut_runtime_stack_trace_capture")
@@ -762,7 +820,7 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
     assert_eq!(table.export("launch"), Some("rut_runtime_launch"));
     assert_eq!(table.export("panic"), None);
     assert_eq!(table.export("not_a_builtin"), None);
-    assert!(table.is_builtin_row("reflect.rut", "reflect_value_ty"));
+    assert!(table.is_builtin_row("reflect.rut", "reflect_value_type"));
     assert!(table.is_builtin_row("launcher.rut", "launch"));
     assert!(!table.is_builtin_row("index.rut", "not_a_builtin"));
     // feature allowlist exact

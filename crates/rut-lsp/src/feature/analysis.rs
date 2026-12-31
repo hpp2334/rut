@@ -121,7 +121,7 @@ pub(crate) fn to_diagnostic_parts(
         code: None,
         code_description: None,
         source: Some("rut".to_string()),
-        message: d.msg.clone(),
+        message: d.message.clone(),
         related_information: None,
         tags: None,
         data: None,

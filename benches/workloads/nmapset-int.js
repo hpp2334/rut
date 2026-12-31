@@ -1,15 +1,15 @@
 // nmapset-int.js — the JS twin of nmapset-int/src/index.rut (and the same
 // algorithm as the removed hashmap-int.js mapset twin): the identical
-// i32 churn on `new Map()`
+// int32 churn on `new Map()`
 // with integer keys. The rut side swaps the removed pure-rut `mapset`
 // for the native-key
 // `nmapset` pkg; the JS side is unchanged — same work, same checksum.
 // Scale: n = 100000 entries.
 // Adaptation: JS Map has no insert-or-replace primitive, so the
 // add/replace split costs one extra `has` probe per put compared with
-// rut's `put` -> bool.
+// rut's `put` -> boolean.
 
-const GOLD = -1640531535; // 0x9E3779B1 read as i32
+const GOLD = -1640531535; // 0x9E3779B1 read as int32
 
 function churn(n) {
   const m = new Map();

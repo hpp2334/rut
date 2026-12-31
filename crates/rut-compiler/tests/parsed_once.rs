@@ -37,11 +37,11 @@ fn line_of(text: &str, lo: u32) -> usize {
     text[..lo as usize].matches('\n').count() + 1
 }
 
-/// An open body at a child file's END is the parser's incomplete shape
-/// — no diagnostic, exactly what a one-file program answers. One parse
-/// window over a joined text swallowed the next file's items into the
-/// open body and diagnosed THEM (in the wrong file); per file, `b` is
-/// parsed alone and intact, and the root's call into it resolves.
+/// An open body at a child file's END is diagnosed in THAT child
+/// (unclosed `{`), never in the next file. One parse window over a
+/// joined text swallowed the next file's items into the open body and
+/// diagnosed THEM (in the wrong file); per file, `b` is parsed alone and
+/// intact, and every diagnostic names `a`.
 #[test]
 fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
     let pkgs = vec![pkg(
@@ -54,11 +54,22 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
     )];
     let out = common::compile(&pkgs, &key("app"));
     assert!(
-        out.diags().is_empty(),
-        "no file's diagnostic lands in another: {:?}",
+        !out.diags().is_empty(),
+        "the unclosed body is diagnosed: {:?}",
         out.diags()
     );
-    assert!(out.emit_wasm().is_ok(), "the package links");
+    for d in out.diags() {
+        assert_eq!(
+            d.file.as_str(),
+            "app/a",
+            "no file's diagnostic lands in another: {}",
+            d.message
+        );
+    }
+    assert!(
+        out.emit_wasm().is_err(),
+        "the broken child refuses the unit"
+    );
 }
 
 /// A real error inside a child's open body: recovery resyncs inside
@@ -82,7 +93,7 @@ fn a_real_error_in_a_child_names_only_that_child() {
             d.file.as_str(),
             "app/a",
             "the diag names its own file: {}",
-            d.msg
+            d.message
         );
     }
 }
@@ -127,7 +138,12 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
     );
     assert!(!out.diags().is_empty());
     for d in out.diags() {
-        assert_eq!(d.file.as_str(), "app/b", "the diag names `b`: {}", d.msg);
+        assert_eq!(
+            d.file.as_str(),
+            "app/b",
+            "the diag names `b`: {}",
+            d.message
+        );
         assert_eq!(line_of(b, d.start), 2, "on `b`'s own line 2");
     }
 }
@@ -172,9 +188,9 @@ fn program_check_names_the_importing_file() {
     assert_eq!(out.diags().len(), 1, "{:?}", out.diags());
     assert_eq!(out.diags()[0].file.as_str(), "app/imp");
     assert!(
-        out.diags()[0].msg.contains("cannot resolve `missing`"),
+        out.diags()[0].message.contains("cannot resolve `missing`"),
         "{}",
-        out.diags()[0].msg
+        out.diags()[0].message
     );
     let rendered = common::render_diags(&compiled, &pkgs);
     assert!(rendered.contains("--> app/imp:"), "{rendered}");
@@ -186,9 +202,9 @@ fn program_check_names_the_importing_file() {
     assert_eq!(out.diags().len(), 1, "{:?}", out.diags());
     assert_eq!(out.diags()[0].file.as_str(), "app");
     assert!(
-        out.diags()[0].msg.contains("cannot resolve `missing`"),
+        out.diags()[0].message.contains("cannot resolve `missing`"),
         "{}",
-        out.diags()[0].msg
+        out.diags()[0].message
     );
     let rendered = common::render_diags(&compiled, &pkgs);
     assert!(rendered.contains("--> app:"), "{rendered}");
@@ -223,7 +239,7 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
         match d.file.as_str() {
             "app/x" => assert!(!seen_y, "`x`'s rows lead the panel: {:?}", out.diags()),
             "app/y" => seen_y = true,
-            other => panic!("unexpected file {other:?}: {}", d.msg),
+            other => panic!("unexpected file {other:?}: {}", d.message),
         }
     }
     assert!(seen_y, "`y`'s lex row is on the panel: {:?}", out.diags());
@@ -247,7 +263,7 @@ fn a_call_site_argument_diag_names_the_callers_file() {
     let pkgs = vec![pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() {\n    b::take(1);\n}\n",
-        &[("b.rut", "export function take(s: str) {}\n")],
+        &[("b.rut", "export function take(s: string) {}\n")],
     )];
     let out = common::compile(&pkgs, &key("app"));
     assert!(
@@ -257,15 +273,15 @@ fn a_call_site_argument_diag_names_the_callers_file() {
     assert!(!out.diags().is_empty());
     for d in out.diags() {
         assert!(
-            d.msg.contains("argument") && d.msg.contains("expected"),
+            d.message.contains("argument") && d.message.contains("expected"),
             "the argument-mismatch row: {}",
-            d.msg
+            d.message
         );
         assert_eq!(
             d.file.as_str(),
             "app",
             "the row names the ROOT's label: {}",
-            d.msg
+            d.message
         );
     }
 }
@@ -284,7 +300,7 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() {\n    let r = b::f(1);\n}\n",
         &[
-            ("num.rut", "export type Numeric = i32 | f64;\n"),
+            ("num.rut", "export type Numeric = int32 | float64;\n"),
             ("b.rut", "import { Numeric } from \"@/num\";\n\nexport function f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n",
             ),
         ],
@@ -299,7 +315,7 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     // the control: alias, bound, and call in ONE file
     let pkgs = vec![pkg(
         "app",
-        "type Numeric = i32 | f64;\n\nfunction f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer function main() -> i32 {\n    return f(1);\n}\n",
+        "type Numeric = int32 | float64;\n\nfunction f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer function main() -> int32 {\n    return f(1);\n}\n",
         &[],
     )];
     let out = common::compile(&pkgs, &key("app"));
@@ -314,7 +330,7 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
 /// size gate keeps bodies of this shape).
 fn pad(n: usize) -> String {
     (0..n)
-        .map(|i| format!("    let p{i} = {i} as i64;\n"))
+        .map(|i| format!("    let p{i} = {i} as int64;\n"))
         .collect()
 }
 
@@ -323,12 +339,12 @@ fn pad(n: usize) -> String {
 #[test]
 fn an_ops_row_carries_its_fn_module_file() {
     let ok = format!(
-        "export function ok() -> i64 {{\n{}    return p24;\n}}\n",
+        "export function ok() -> int64 {{\n{}    return p24;\n}}\n",
         pad(25)
     );
     let pkgs = vec![pkg(
         "app",
-        "\nimport * as b from \"@/b\";\noffer function main() -> i64 {\n    return b::ok();\n}\n",
+        "\nimport * as b from \"@/b\";\noffer function main() -> int64 {\n    return b::ok();\n}\n",
         &[("b.rut", &ok)],
     )];
     let out = common::compile(&pkgs, &key("app"));
@@ -344,12 +360,12 @@ fn an_ops_row_carries_its_fn_module_file() {
 #[test]
 fn a_child_fn_positions_are_its_own_files_lines() {
     let root = format!(
-        "{}import * as b from \"@/b\";\noffer function main() -> i64 {{\n    return b::zz_child_probe();\n}}\n",
+        "{}import * as b from \"@/b\";\noffer function main() -> int64 {{\n    return b::zz_child_probe();\n}}\n",
         (0..40)
             .map(|i| format!("// filler {i}\n"))
             .collect::<String>()
     );
-    let b = "export function zz_child_probe() -> i64 {\n    return missing_name;\n}\n";
+    let b = "export function zz_child_probe() -> int64 {\n    return missing_name;\n}\n";
     let pkgs = vec![pkg("app", &root, &[("b.rut", b)])];
     let out = common::compile(&pkgs, &key("app"));
     assert!(!out.diags().is_empty(), "the unknown name refuses the unit");

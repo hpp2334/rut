@@ -1,6 +1,6 @@
 #![cfg(feature = "alloc")]
 
-use rut_abi::{RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle};
+use rut_abi::{RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStringHandle};
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -13,8 +13,8 @@ fn hash_of<T: Hash>(value: &T) -> u64 {
 }
 
 #[test]
-fn str_handle_clone_and_slice_share_backing() {
-    let original = RutStrHandle::from("héllo wörld");
+fn string_handle_clone_and_slice_share_backing() {
+    let original = RutStringHandle::from("héllo wörld");
     assert_eq!(original.len(), 11);
     assert_eq!(original.byte_len(), 13);
     assert!(!original.is_empty());
@@ -51,22 +51,22 @@ fn str_handle_clone_and_slice_share_backing() {
     assert_eq!(full.as_str(), "éllo");
 
     // From<String> and Display.
-    let owned = RutStrHandle::from(String::from("abc"));
+    let owned = RutStringHandle::from(String::from("abc"));
     assert_eq!(format!("{owned}"), "abc");
     assert_eq!(owned.to_string(), "abc");
 }
 
 #[test]
-fn str_handle_slice_panics_out_of_range() {
-    let h = RutStrHandle::from("abc");
+fn string_handle_slice_panics_out_of_range() {
+    let h = RutStringHandle::from("abc");
     assert!(std::panic::catch_unwind(|| h.slice(0, 4)).is_err());
     assert!(std::panic::catch_unwind(|| h.slice(2, 1)).is_err());
     assert!(std::panic::catch_unwind(|| h.slice(1, 2).slice(0, 2)).is_err());
 }
 
 #[test]
-fn str_handle_to_string_copies() {
-    let h = RutStrHandle::from("abc");
+fn string_handle_to_string_copies() {
+    let h = RutStringHandle::from("abc");
     let mut owned = h.to_string();
     owned.push('!');
     assert_eq!(owned, "abc!");
@@ -75,16 +75,16 @@ fn str_handle_to_string_copies() {
 }
 
 #[test]
-fn str_handle_equality_and_hash_are_content_based() {
-    let a = RutStrHandle::from("same");
-    let b = RutStrHandle::from(String::from("same"));
-    let c = RutStrHandle::from("other");
+fn string_handle_equality_and_hash_are_content_based() {
+    let a = RutStringHandle::from("same");
+    let b = RutStringHandle::from(String::from("same"));
+    let c = RutStringHandle::from("other");
     assert_eq!(a, b);
     assert_ne!(a, c);
     assert_eq!(hash_of(&a), hash_of(&b));
     assert_ne!(hash_of(&a), hash_of(&c));
     // Slices compare by their content.
-    assert_eq!(a.slice(1, 3), RutStrHandle::from("am"));
+    assert_eq!(a.slice(1, 3), RutStringHandle::from("am"));
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn owned_vec_construction_moves_into_shared_backing() {
     // String moves into the shared backing without copying its bytes.
     let text = String::from("héllo");
     let ptr = text.as_ptr();
-    let handle = RutStrHandle::from(text);
+    let handle = RutStringHandle::from(text);
     assert_eq!(handle.as_str().as_ptr(), ptr);
     assert_eq!(
         handle.slice(1, 3).as_str().as_ptr() as usize,
@@ -150,7 +150,7 @@ fn owned_vec_construction_moves_into_shared_backing() {
     let ptr = bytes.as_ptr();
     let bytes_handle = RutBytesHandle::from(bytes);
     assert_eq!(bytes_handle.as_slice().as_ptr(), ptr);
-    let text = RutStrHandle::from_bytes(bytes_handle).expect("valid UTF-8");
+    let text = RutStringHandle::from_bytes(bytes_handle).expect("valid UTF-8");
     assert_eq!(text.as_str().as_ptr(), ptr);
     assert_eq!(text.as_str(), "xyz");
 }
@@ -174,9 +174,9 @@ fn bytes_handle_equality_and_hash_are_content_based() {
 }
 
 #[test]
-fn str_from_bytes_validates_utf8_and_shares_backing() {
+fn string_from_bytes_validates_utf8_and_shares_backing() {
     let bytes = RutBytesHandle::from(&b"h\xc3\xa9llo"[..]);
-    let text = RutStrHandle::from_bytes(bytes.clone()).expect("valid UTF-8");
+    let text = RutStringHandle::from_bytes(bytes.clone()).expect("valid UTF-8");
     assert_eq!(text.as_str(), "héllo");
     assert_eq!(text.byte_len(), bytes.len());
     assert_eq!(text.len(), 5);
@@ -184,7 +184,7 @@ fn str_from_bytes_validates_utf8_and_shares_backing() {
     assert_eq!(text.as_str().as_ptr(), bytes.as_slice().as_ptr());
 
     let bad = RutBytesHandle::from(&[0xff, 0xfe][..]);
-    let err: RutHandleError = RutStrHandle::from_bytes(bad).unwrap_err();
+    let err: RutHandleError = RutStringHandle::from_bytes(bad).unwrap_err();
     assert!(!format!("{err}").is_empty());
 }
 
@@ -270,16 +270,16 @@ fn array_handle_slice_panics_out_of_range() {
 #[test]
 fn map_handle_lookup_iteration_and_owned_exit() {
     let map = RutMapHandle::from_entries(vec![
-        (RutStrHandle::from("a"), 1i32),
-        (RutStrHandle::from("b"), 2),
-        (RutStrHandle::from("c"), 3),
+        (RutStringHandle::from("a"), 1i32),
+        (RutStringHandle::from("b"), 2),
+        (RutStringHandle::from("c"), 3),
     ]);
     assert_eq!(map.len(), 3);
     assert!(!map.is_empty());
-    assert!(map.contains_key(&RutStrHandle::from("a")));
-    assert!(!map.contains_key(&RutStrHandle::from("z")));
-    assert_eq!(map.get(&RutStrHandle::from("b")), Some(2));
-    assert_eq!(map.get(&RutStrHandle::from("z")), None);
+    assert!(map.contains_key(&RutStringHandle::from("a")));
+    assert!(!map.contains_key(&RutStringHandle::from("z")));
+    assert_eq!(map.get(&RutStringHandle::from("b")), Some(2));
+    assert_eq!(map.get(&RutStringHandle::from("z")), None);
 
     let entries: Vec<(String, i32)> = map.iter().map(|(k, v)| (k.to_string(), v)).collect();
     assert_eq!(
@@ -297,7 +297,7 @@ fn map_handle_lookup_iteration_and_owned_exit() {
 
     let cloned = map.clone();
     assert_eq!(cloned.len(), 3);
-    assert_eq!(cloned.get(&RutStrHandle::from("c")), Some(3));
+    assert_eq!(cloned.get(&RutStringHandle::from("c")), Some(3));
 
     // Int-keyed map from an iterator and from a Vec.
     let ints: RutMapHandle<i32, i32> = [(1, 10), (2, 20)].into_iter().collect();

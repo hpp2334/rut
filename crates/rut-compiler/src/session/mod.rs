@@ -74,7 +74,7 @@ pub struct PackageDiag {
     pub start: u32,
     pub end: u32,
     pub kind: String,
-    pub msg: String,
+    pub message: String,
 }
 
 /// The one-shot compile's result: structured diagnostics and the linked
@@ -361,7 +361,7 @@ impl Compiler {
                     start: d.span.lo,
                     end: d.span.hi,
                     kind: "error".to_string(),
-                    msg: d.msg.clone(),
+                    message: d.message.clone(),
                 }
             })
             .collect();

@@ -12,7 +12,7 @@ export struct Box<T> {
         return Self { items: items };
     }
 
-    public function filled(v: T, n: i32) -> Self {
+    public function filled(v: T, n: int32) -> Self {
         let items: [T] = [v; n];
         return Self { items: items };
     }
@@ -25,15 +25,15 @@ export struct Box<T> {
         return self.items[0];
     }
 
-    public function at(self, i: i32) -> T {
+    public function at(self, i: int32) -> T {
         return self.items[i];
     }
 
-    public function len(self) -> i32 {
-        return self.items.len();
+    public function len(self) -> int32 {
+        return self.items.length();
     }
 
-    public function gen_tag() -> str {
+    public function gen_tag() -> string {
         return base_tag();
     }
 }

@@ -27,17 +27,17 @@ impl PrimTy {
     }
     pub(crate) fn name(self) -> &'static str {
         match self {
-            PrimTy::U8 => "u8",
-            PrimTy::U16 => "u16",
-            PrimTy::U32 => "u32",
-            PrimTy::U64 => "u64",
-            PrimTy::I8 => "i8",
-            PrimTy::I16 => "i16",
-            PrimTy::I32 => "i32",
-            PrimTy::I64 => "i64",
-            PrimTy::F32 => "f32",
-            PrimTy::F64 => "f64",
-            PrimTy::Bool => "bool",
+            PrimTy::U8 => "uint8",
+            PrimTy::U16 => "uint16",
+            PrimTy::U32 => "uint32",
+            PrimTy::U64 => "uint64",
+            PrimTy::I8 => "int8",
+            PrimTy::I16 => "int16",
+            PrimTy::I32 => "int32",
+            PrimTy::I64 => "int64",
+            PrimTy::F32 => "float32",
+            PrimTy::F64 => "float64",
+            PrimTy::Bool => "boolean",
         }
     }
 }

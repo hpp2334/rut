@@ -8,7 +8,7 @@ import { Logger } from "ink";
 // The JS twin uses the SAME routine, bit-for-bit, so the energy checksum
 // is exact rather than approximate.
 
-function fsqrt(x: f64) -> f64 {
+function fsqrt(x: float64) -> float64 {
     if (x <= 0.0) {
         return 0.0;
     }
@@ -21,8 +21,8 @@ function fsqrt(x: f64) -> f64 {
     return r;
 }
 
-function energy(pos: [f64], vel: [f64], mass: [f64]) -> f64 {
-    let e: f64 = 0.0;
+function energy(pos: [float64], vel: [float64], mass: [float64]) -> float64 {
+    let e: float64 = 0.0;
     for (let i = 0; i < 5; i += 1) {
         e += 0.5
             * mass[i]
@@ -39,7 +39,7 @@ function energy(pos: [f64], vel: [f64], mass: [f64]) -> f64 {
     return e;
 }
 
-function advance(pos: [f64], vel: [f64], mass: [f64], dt: f64) -> nil {
+function advance(pos: [float64], vel: [float64], mass: [float64], dt: float64) -> nil {
     for (let i = 0; i < 5; i += 1) {
         for (let j = i + 1; j < 5; j += 1) {
             let dx = pos[i * 3] - pos[j * 3];
@@ -63,18 +63,18 @@ function advance(pos: [f64], vel: [f64], mass: [f64], dt: f64) -> nil {
 }
 
 offer function main() -> nil {
-    let pi: f64 = 3.141592653589793;
-    let solar_mass: f64 = 4.0 * pi * pi;
-    let days_per_year: f64 = 365.24;
+    let pi: float64 = 3.141592653589793;
+    let solar_mass: float64 = 4.0 * pi * pi;
+    let days_per_year: float64 = 365.24;
 
-    let mass: [f64] = [];
+    let mass: [float64] = [];
     mass.push(solar_mass);
     mass.push(0.000954791938424327 * solar_mass);
     mass.push(0.000285885980666131 * solar_mass);
     mass.push(0.000043662440433516 * solar_mass);
     mass.push(0.000051513890204661 * solar_mass);
 
-    let pos: [f64] = [];
+    let pos: [float64] = [];
     pos.push(0.0);
     pos.push(0.0);
     pos.push(0.0);
@@ -91,7 +91,7 @@ offer function main() -> nil {
     pos.push(-25.9193146099879);
     pos.push(0.179258772950371);
 
-    let vel: [f64] = [];
+    let vel: [float64] = [];
     vel.push(0.0);
     vel.push(0.0);
     vel.push(0.0);
@@ -109,9 +109,9 @@ offer function main() -> nil {
     vel.push(-0.000095159225451972 * days_per_year);
 
     // offset the momentum so the system does not drift
-    let mvx: f64 = 0.0;
-    let mvy: f64 = 0.0;
-    let mvz: f64 = 0.0;
+    let mvx: float64 = 0.0;
+    let mvy: float64 = 0.0;
+    let mvz: float64 = 0.0;
     for (let i = 0; i < 5; i += 1) {
         mvx += vel[i * 3] * mass[i];
         mvy += vel[i * 3 + 1] * mass[i];

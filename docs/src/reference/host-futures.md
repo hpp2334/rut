@@ -23,13 +23,13 @@ In any package's source ([host functions](host-fns.md)):
 
 ```rut
 /// fetch `url`; the answer is the response body
-export host async function fetch(url: str) -> bytes;
+export host async function fetch(url: string) -> bytes;
 ```
 
 Rules:
 
 - Concrete crossing value types only — type parameters cross as
-  prepended `u32` type-id leaves (never as value-signature types);
+  prepended `uint32` type-id leaves (never as value-signature types);
   parameter and answer types come from the crossing set
   ([the host boundary](../core-concepts/host-boundary.md)), and an
   async answer is one crossing shape, never a tuple.
@@ -51,7 +51,7 @@ handler returning `RowOutcome<T>` (or a future resolving to it); the
 component's `call-async` awaits it and returns the encoded `outcome`. On
 the core lane (`web-wasm`) the handler uses the
 `AsyncPoll<T>` state machine below. Row declarations share the SDK's full
-type grammar — primitives, `str` (→ `RutStrHandle`), `bytes` (→
+type grammar — primitives, `string` (→ `RutStringHandle`), `bytes` (→
 `RutBytesHandle`), `[T]` (→ `RutArrayHandle<T>`), `map<K, V>` (→
 `RutMapHandle<K, V>`), `opaque`, `()`, tuples 1–8, and `?T`/`Option<T>` in
 params and returns (both normalize to Rust `Option<T>` and `Shape::opt`;
@@ -74,10 +74,10 @@ for every still-live id before clearing the handle set.
 
 ```rust
 use rut_provider::{
-    async_row, provider, AsyncPoll, RowOutcome, RutBytesHandle, RutStrHandle,
+    async_row, provider, AsyncPoll, RowOutcome, RutBytesHandle, RutStringHandle,
 };
 
-async fn fetch_impl(url: RutStrHandle) -> AsyncPoll<RutBytesHandle> {
+async fn fetch_impl(url: RutStringHandle) -> AsyncPoll<RutBytesHandle> {
     // handles are single-thread: copy to owned data before handing off a thread
     let path = url.to_string();
     let id = rut_provider::current_fut_id();
@@ -91,7 +91,7 @@ async fn fetch_impl(url: RutStrHandle) -> AsyncPoll<RutBytesHandle> {
 }
 
 provider!(package = "mypkg", rows = [
-    async_row!(module = "index.rut", fetch: (str) -> bytes),
+    async_row!(module = "index.rut", fetch: (string) -> bytes),
 ]);
 
 // the row body name must be `fetch`; the macro dispatches to it
@@ -236,7 +236,7 @@ pub enum RustPoll {
 - **Bounds.** The async answer is one crossing shape, never a tuple;
   `ret` is the inner `T`, never `Future<T>`. The Rust provider SDK's row
   builder rejects duplicate locators, bad `module_path`/`leaf`, wrong leading
-  `TY_U32` generic shapes, tuple answers, and `Future` returns at
+  `TY_UINT32` generic shapes, tuple answers, and `Future` returns at
   `build()` ([host functions](host-fns.md#in-process-rust-host-providers)).
 
 ## The host future record and wire protocol

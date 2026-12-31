@@ -5,9 +5,9 @@
 import { Future } from "@/future";
 
 export(pkg) intrinsic function launch<T>(f: Future<T>) -> nil;
-export(pkg) intrinsic function abort<T>(f: Future<T>) -> bool;
-export(pkg) intrinsic function sleep(ms: u32) -> Future<nil>;
-export(pkg) intrinsic function race2<T, U>(a: Future<T>, b: Future<U>) -> Future<u32>;
-export(pkg) intrinsic function race_all<T>(futs: [Future<T>]) -> Future<u32>;
+export(pkg) intrinsic function abort<T>(f: Future<T>) -> boolean;
+export(pkg) intrinsic function sleep(ms: uint32) -> Future<nil>;
+export(pkg) intrinsic function race2<T, U>(a: Future<T>, b: Future<U>) -> Future<uint32>;
+export(pkg) intrinsic function race_all<T>(futs: [Future<T>]) -> Future<uint32>;
 export(pkg) intrinsic function completer<T>() -> Future<T>;
-export(pkg) intrinsic function resolve<T>(f: Future<T>, v: T) -> bool;
+export(pkg) intrinsic function resolve<T>(f: Future<T>, v: T) -> boolean;

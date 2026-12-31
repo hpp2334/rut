@@ -6,5 +6,5 @@ pub fn fixture_ping() -> RowOutcome<bool> {
 
 provider!(
     package = "sse_fixture",
-    rows = [sync_row!(module = "index.rut", fixture_ping: () -> bool)]
+    rows = [sync_row!(module = "index.rut", fixture_ping: () -> boolean)]
 );

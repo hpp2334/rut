@@ -18,7 +18,7 @@ fn emitted_module(out: &Compilation, what: &str) -> Vec<u8> {
     assert!(
         out.diags().is_empty(),
         "{what} diagnostics: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     out.emit_wasm()
         .unwrap_or_else(|e| panic!("{what} emits: {e}"))
@@ -28,7 +28,7 @@ fn emitted_module(out: &Compilation, what: &str) -> Vec<u8> {
 /// `offer function main() -> i32` with `n` untyped-`i32` locals, each read
 /// once by a bare expression statement.
 fn locals_source(n: usize) -> String {
-    let mut src = String::from("offer function main() -> i32 {\n");
+    let mut src = String::from("offer function main() -> int32 {\n");
     for i in 0..n {
         src.push_str(&format!("    let v{i} = {i};\n    v{i};\n"));
     }
@@ -78,7 +78,7 @@ const CELL_CALLS: [&str; 3] = [
 #[test]
 fn uncaptured_locals_are_direct_slots_with_a_flat_size_budget() {
     let minimal = emitted_module(
-        &compile("offer function main() -> i32 { return 0; }\n"),
+        &compile("offer function main() -> int32 { return 0; }\n"),
         "minimal",
     );
     let hundred = emitted_module(&compile(&locals_source(100)), "100 locals");
@@ -108,9 +108,9 @@ fn uncaptured_locals_are_direct_slots_with_a_flat_size_budget() {
 #[test]
 fn captured_binding_still_routes_through_a_heap_cell() {
     let out = compile(
-        "offer function main() -> i32 {\n\
+        "offer function main() -> int32 {\n\
          let x = \"captured\";\n\
-         let f = function() -> str { return x; };\n\
+         let f = function() -> string { return x; };\n\
          let _ = f();\n\
          return 0;\n\
          }\n",

@@ -41,15 +41,15 @@ fn many_funcs_10000_compile_and_emit_within_budget() {
 #[test]
 fn small_program_diagnostics_and_duplicate_keys_are_unchanged() {
     let clean = compile(
-        "struct Pair { public x: i32; }\noffer function main() -> i32 { let p = Pair { x: 1 }; return p.x; }\n",
+        "struct Pair { public x: int32; }\noffer function main() -> int32 { let p = Pair { x: 1 }; return p.x; }\n",
     );
     assert!(clean.diags().is_empty(), "{:?}", clean.diags());
     assert!(clean.emit_wasm().is_ok(), "the clean fixture emits");
 
     let out = compile(
-        "function dup() {}\nfunction dup() {}\noffer function main() -> i32 { return 0; }\n",
+        "function dup() {}\nfunction dup() {}\noffer function main() -> int32 { return 0; }\n",
     );
-    let msgs: Vec<String> = out.diags().iter().map(|d| d.msg.clone()).collect();
+    let msgs: Vec<String> = out.diags().iter().map(|d| d.message.clone()).collect();
     assert_eq!(
         msgs,
         ["duplicate name `dup` — the function already declares it in this file"]

@@ -196,7 +196,7 @@ fn a_stale_surface_file_is_just_a_loose_file() {
     write(
         &root,
         "src/surf.d.rut",
-        "export host function log(line: str);\n",
+        "export host function log(line: string);\n",
     );
     let out = rut_cmd(&home)
         .args(["run", root.join("src/surf.d.rut").to_str().unwrap()])
@@ -302,7 +302,7 @@ fn no_offer_fn_is_nothing_to_run_not_a_source_error() {
     write(
         &dir,
         "src/index.rut",
-        "export function helper() -> i32 { return 7; }\n",
+        "export function helper() -> int32 { return 7; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -370,7 +370,7 @@ fn an_error_in_a_mod_child_refuses_the_run() {
     write(
         &dir,
         "src/layout/index.rut",
-        "export function cell() -> i32 {\n    let = 7;\n}\n",
+        "export function cell() -> int32 {\n    let = 7;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -405,7 +405,7 @@ fn an_error_in_a_dep_refuses_the_run() {
     write(
         &widget,
         "src/index.rut",
-        "export function pi() -> f64 {\n    let = 7;\n}\n",
+        "export function pi() -> float64 {\n    let = 7;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", hello.to_str().unwrap()])
@@ -432,7 +432,7 @@ fn a_missing_return_diagnoses_and_aborts_before_the_offer_runs() {
     write(
         &dir,
         "src/index.rut",
-        "function f() -> str {\n    let x = 1;\n}\noffer function main() -> str {\n    return f();\n}\n",
+        "function f() -> string {\n    let x = 1;\n}\noffer function main() -> string {\n    return f();\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -442,7 +442,7 @@ fn a_missing_return_diagnoses_and_aborts_before_the_offer_runs() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("missing return"), "{stderr}");
     assert!(
-        stderr.contains("`f` is `-> str` but a path reaches the end of the body"),
+        stderr.contains("`f` is `-> string` but a path reaches the end of the body"),
         "the full diagnostic message: {stderr}"
     );
 }
@@ -512,7 +512,7 @@ fn a_generic_path_dep_closure_runs() {
         r#"import { Box } from "gen";
 
 offer function main() -> nil {
-    let b: Box<i64> = Box::new(42);
+    let b: Box<int64> = Box::new(42);
     let n = b.get();
     return;
 }
@@ -545,7 +545,7 @@ fn run_of_a_rust_declared_package_fails_boot_naming_the_rust_provider_registrati
   }
 }
 "#;
-    let source = "export host function ping(x: i32) -> i32;\n\noffer function main() -> i32 {\n    return ping(1);\n}\n";
+    let source = "export host function ping(x: int32) -> int32;\n\noffer function main() -> int32 {\n    return ping(1);\n}\n";
     write(&dir, "rut.jsonc", manifest);
     write(&dir, "src/index.rut", source);
     let expected = rut_driver::Spec::new(

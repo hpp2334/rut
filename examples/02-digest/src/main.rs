@@ -3,7 +3,7 @@
 //! `index.rut` is the application: byte-level encodings (hex, base64),
 //! crypto digests (MD5, SHA-1, SHA-256, SHA-512), hashmap hash keys
 //! (CRC-32, FNV-1a 32/64, djb2, sdbm), and a JSON codec — everything
-//! flowing over `bytes`/`str`/`opaque`, the shapes that
+//! flowing over `bytes`/`string`/`opaque`, the shapes that
 //! cross the host boundary.
 //!
 //! This file is the embedder AND the oracle: every rut result below is
@@ -15,7 +15,7 @@
 
 use base64::Engine as _;
 use md5::Digest as _;
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutBytesHandle, RutStrHandle};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutBytesHandle, RutStringHandle};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -67,14 +67,14 @@ fn sdbm(b: &[u8]) -> u64 {
 
 // offer shorthands (the session pattern from 00-todolist / 01-sort)
 fn rut_hex_enc(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> String {
-    let out: RutStrHandle = vm
+    let out: RutStringHandle = vm
         .call_offer("hex_enc", (RutBytesHandle::from(data),))
         .unwrap();
     out.to_string()
 }
 
 fn rut_b64_enc(vm: &mut rut_wasmtime::Engine, data: &[u8], url: bool) -> String {
-    let out: RutStrHandle = vm
+    let out: RutStringHandle = vm
         .call_offer("b64_enc", (RutBytesHandle::from(data), url))
         .unwrap();
     out.to_string()
@@ -187,11 +187,11 @@ fn main() {
         ] {
             let before = vm.fuel_used();
             // v1.1 error convention: `(T, err)` — the tuple crosses typed
-            let (got, _err): (RutBytesHandle, RutStrHandle) = vm
+            let (got, _err): (RutBytesHandle, RutStringHandle) = vm
                 .call_offer(
                     "digest",
                     (
-                        RutStrHandle::from(algo),
+                        RutStringHandle::from(algo),
                         RutBytesHandle::from(data.as_slice()),
                     ),
                 )
@@ -209,7 +209,7 @@ fn main() {
     }
 
     // ---- hash keys over real data: a JSON document ------------------
-    let json_text: RutStrHandle = vm.call_offer("sample_doc", ()).unwrap();
+    let json_text: RutStringHandle = vm.call_offer("sample_doc", ()).unwrap();
     println!("sample_doc -> {}", json_text.as_str());
     println!(
         "serde_json parses it: {}",
@@ -249,8 +249,8 @@ fn main() {
 
     // ---- JSON round-trip --------------------------------------------
     let tricky = r#"{"a":[1,2.5,-3e2],"s":"quote \" back \\ nl \n end","n":null,"t":true,"f":false,"o":{"x":[]}}"#;
-    let (rt, _err): (RutStrHandle, RutStrHandle) = vm
-        .call_offer("json_roundtrip", (RutStrHandle::from(tricky),))
+    let (rt, _err): (RutStringHandle, RutStringHandle) = vm
+        .call_offer("json_roundtrip", (RutStringHandle::from(tricky),))
         .unwrap();
     let equal = serde_json::from_str::<serde_json::Value>(rt.as_str()).unwrap()
         == serde_json::from_str::<serde_json::Value>(tricky).unwrap();
@@ -259,27 +259,27 @@ fn main() {
     println!("  semantically equal to serde_json: {}", verdict(equal));
 
     // ---- error paths are values, not traps --------------------------
-    let (_v, err): (RutBytesHandle, RutStrHandle) = vm
-        .call_offer("hex_dec", (RutStrHandle::from("zz"),))
+    let (_v, err): (RutBytesHandle, RutStringHandle) = vm
+        .call_offer("hex_dec", (RutStringHandle::from("zz"),))
         .unwrap();
     println!("hex_dec(\"zz\")   = {:?}", err.as_str());
-    let (_v, err): (RutBytesHandle, RutStrHandle) = vm
-        .call_offer("b64_dec", (RutStrHandle::from("!*"), false))
+    let (_v, err): (RutBytesHandle, RutStringHandle) = vm
+        .call_offer("b64_dec", (RutStringHandle::from("!*"), false))
         .unwrap();
     println!("b64_dec(\"!*\")   = {:?}", err.as_str());
-    // the offer-err shape: json_dec crosses as `(?str, str)` — the
+    // the offer-err shape: json_dec crosses as `(?string, string)` — the
     // failure leg is (None, why), the success leg (Some(text), "") — the
     // nil-flattened decode, pinned by this demo
-    let (o, err): (Option<RutStrHandle>, RutStrHandle) = vm
-        .call_offer("json_dec", (RutStrHandle::from("{,}"),))
+    let (o, err): (Option<RutStringHandle>, RutStringHandle) = vm
+        .call_offer("json_dec", (RutStringHandle::from("{,}"),))
         .unwrap();
     assert!(
         o.is_none() && !err.is_empty(),
         "a failed json_dec is (nil, why)"
     );
     println!("json_dec(\"{{,}}\") = {:?}", err.as_str());
-    let (o, err): (Option<RutStrHandle>, RutStrHandle) = vm
-        .call_offer("json_dec", (RutStrHandle::from(r#"{"a":1}"#),))
+    let (o, err): (Option<RutStringHandle>, RutStringHandle) = vm
+        .call_offer("json_dec", (RutStringHandle::from(r#"{"a":1}"#),))
         .unwrap();
     assert!(
         o.is_some() && err.is_empty(),

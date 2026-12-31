@@ -918,14 +918,16 @@ fn rust_provider_declarations_carry_no_artifact_and_refuse_external_fields() {
     )
     .expect("rust manifest parses");
     let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ =
-            rut_driver::Pkg::builder("rust_host", "export host function ping(x: i32) -> i32;\n")
-                .manifest(manifest)
-                .provider_files(vec![rut_driver::ProviderFileRecord {
-                    path: "host/rust/rust_host.wasm".to_string(),
-                    bytes: vec![0],
-                }])
-                .build();
+        let _ = rut_driver::Pkg::builder(
+            "rust_host",
+            "export host function ping(x: int32) -> int32;\n",
+        )
+        .manifest(manifest)
+        .provider_files(vec![rut_driver::ProviderFileRecord {
+            path: "host/rust/rust_host.wasm".to_string(),
+            bytes: vec![0],
+        }])
+        .build();
     }));
     assert!(
         refused.is_err(),
@@ -944,7 +946,7 @@ fn rust_provider_declarations_carry_no_artifact_and_refuse_external_fields() {
     .unwrap();
     std::fs::write(
         dir.join("src/index.rut"),
-        "export host function ping(x: i32) -> i32;\n",
+        "export host function ping(x: int32) -> int32;\n",
     )
     .unwrap();
     std::fs::write(dir.join("host/rust/extra.wasm"), b"extra").unwrap();

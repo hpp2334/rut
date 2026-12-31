@@ -42,7 +42,7 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -69,16 +69,16 @@ fn mod_map(children: &[(&str, &str)]) -> BTreeMap<String, ModuleText> {
 fn myhost() -> Pkg {
     rut_driver::Pkg::builder(
         "myhost",
-        "export * as net from \"./net\";\nexport { connect, handshake } from \"./net\";\nexport host function legacy_ping() -> bool;\n",
+        "export * as net from \"./net\";\nexport { connect, handshake } from \"./net\";\nexport host function legacy_ping() -> boolean;\n",
     )
     .children(mod_map(&[
         (
             "net.rut",
-            "export * as tls from \"./net/tls\";\nexport { handshake } from \"./net/tls\";\nexport host function connect(url: str) -> i64;\n",
+            "export * as tls from \"./net/tls\";\nexport { handshake } from \"./net/tls\";\nexport host function connect(url: string) -> int64;\n",
         ),
         (
             "net/tls.rut",
-            "host function private_probe();\nexport host function handshake(c: i64) -> i64;\n",
+            "host function private_probe();\nexport host function handshake(c: int64) -> int64;\n",
         ),
     ]))
     .build()
@@ -105,9 +105,9 @@ fn a_host_tree_collects_its_decl_rows() {
         "import { nope } from \"myhost\";\noffer function main() {}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
+        out.diags.iter().any(|d| d
+            .message
+            .contains("`myhost` has no `nope` — unknown import")),
         "{:?}",
         out.diags
     );
@@ -119,7 +119,7 @@ fn a_host_tree_collects_its_decl_rows() {
     );
     assert!(
         out.diags.iter().any(|d| d
-            .msg
+            .message
             .contains("`private_probe` is not exported by `myhost` — it is declared in `myhost`'s `net/tls.rut` but `myhost`'s `index.rut` does not re-export it")),
         "{:?}",
         out.diags
@@ -138,9 +138,9 @@ fn the_host_tree_checks_speak_the_record_spelling() {
         "import { thing } from \"myhost\";\noffer function main() {}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`myhost` has no `thing` — unknown import")),
+        out.diags.iter().any(|d| d
+            .message
+            .contains("`myhost` has no `thing` — unknown import")),
         "{:?}",
         out.diags
     );
@@ -157,9 +157,9 @@ fn a_source_tree_collects_exactly_as_before() {
     // the child's pub row binds
     let app = Pkg::builder(
         "app",
-        "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span(); }\n",
+        "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::span(); }\n",
     )
-    .children(mod_map(&[("layout.rut", "export function span() -> i32 { return 1; }\n",
+    .children(mod_map(&[("layout.rut", "export function span() -> int32 { return 1; }\n",
     )]))
     .build();
     let compiled = rut_driver::Session::builder()
@@ -187,9 +187,9 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     // imports only — no row, so a consumer naming it finds nothing
     let util = Pkg::builder(
         "util",
-        "export function helper() -> i32 { return 1; }\n\
-         export function Widget() -> i32 { return 2; }\n\
-         export function scoped() -> i32 { return 3; }\n",
+        "export function helper() -> int32 { return 1; }\n\
+         export function Widget() -> int32 { return 2; }\n\
+         export function scoped() -> int32 { return 3; }\n",
     )
     .manifest(rut_driver::Manifest::lib("util", &[]))
     .build();
@@ -219,7 +219,7 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     );
     assert!(
         out.diags.iter().any(|d| d
-            .msg
+            .message
             .contains("`scoped` is not exported by `mid` — mark it `export` there")),
         "{:?}",
         out.diags
@@ -233,7 +233,7 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`mid` has no `helper` — unknown import")),
+            .any(|d| d.message.contains("`mid` has no `helper` — unknown import")),
         "{:?}",
         out.diags
     );

@@ -84,7 +84,7 @@ header and payload within the exported memory, payload ≤ 256 MiB).
 
 The static pool holds only **immutable language data and metadata**:
 
-- `str` literal cells and their UTF-8 buffers;
+- `string` literal cells and their UTF-8 buffers;
 - descriptors (type layout, ref-field masks, release table indices,
   weak flags), vtables / member-slot tables, trace metadata (function
   names, module paths, spans and call-site tables), const string pool
@@ -138,7 +138,7 @@ The runtime exports:
 - launchers: `launch`, `abort`, `sleep`, `race2`, `race_all`,
   `completer`, `resolve`;
 - values: retention/release/clone/move, record/field, scalar/option/
-  tuple/array/str/bytes/map operations, string/bytes helpers, format —
+  tuple/array/string/bytes/map operations, string/bytes helpers, format —
   the `rut-abi::runtime::values` table;
 - trace/opaque wrappers: `rut_runtime_trace_push/trace_site/trace_pop`,
   `rut_runtime_site_set(span_start, span_end, trace_meta)`,
@@ -196,13 +196,13 @@ handle and call `terminal_trap(handle)` (the full trap is preserved).
 Division/remainder by zero, signed overflow, bad shift, float-to-int
 truncation, index bounds, option unwrap/nil deref, invalid cast/unbox,
 panics/asserts, and missing map keys all produce explicit fault handles
-with a primary site `(module, span, line, col)` and call frames — never
+with a primary site `(module, span, line, column)` and call frames — never
 reliance on raw wasm traps. Every guest body (including async poll and
 release frames) pushes a trace frame carrying its module path; the
 compiler installs the site with `rut_runtime_site_set(span_start,
 span_end, trace_meta)` at expression guard sites (deduped while
 unchanged), and runtime helper faults read the state's one trap-site
-register `(module_path, span_start, span_end, line, col)`. Bounds faults
+register `(module_path, span_start, span_end, line, column)`. Bounds faults
 carry the failing index/range and length; length faults carry the
 operation and the negative value.
 
@@ -222,13 +222,13 @@ guest down wholesale; provider finalizers/reset still run in teardown.
 { kind: u32, flags: u32 (bit0 = TRUNCATED),
   site_present: u32, site_module: u32,
   site_span_start: u32, site_span_end: u32,
-  site_line: u32, site_col: u32,
+  site_line: u32, site_column: u32,
   message_len: u32, module_count: u32,
   module_bytes_len: u32, frame_count: u32 }    // 48-byte fixed header
 module_table: [(off: u32, len: u32); module_count]
 module_bytes: [u8; module_bytes_len]           // UTF-8 paths, <= 512 B each
 message_utf8: [u8; message_len]                // <= 16 KiB, UTF-8-boundary
-frames: [(module_idx: u32, line: u32, col: u32); frame_count] // <= 64, keep first
+frames: [(module_idx: u32, line: u32, column: u32); frame_count] // <= 64, keep first
 ```
 
 Maximum encoded size is 48 + 65*8 + 65*512 + 16384 + 64*12 = 51 000

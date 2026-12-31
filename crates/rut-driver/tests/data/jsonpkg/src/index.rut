@@ -21,7 +21,7 @@ import { JsonReader, JsonWriter, OverriddenJsonCodec } from "json";
 
 // equality chains — the enum name spells the member; the exhaustive
 // `when` covers every member of the used module's enum
-function dk_name(k: DecodeErrorKind) -> str {
+function dk_name(k: DecodeErrorKind) -> string {
     return
         when (k) {
             DecodeErrorKind::Unexpected -> "Unexpected",
@@ -33,7 +33,7 @@ function dk_name(k: DecodeErrorKind) -> str {
         };
 }
 
-function ek_name(k: EncodeErrorKind) -> str {
+function ek_name(k: EncodeErrorKind) -> string {
     return
         when (k) {
             EncodeErrorKind::Depth -> "Depth",
@@ -43,7 +43,7 @@ function ek_name(k: EncodeErrorKind) -> str {
         };
 }
 
-function dec_err(e: ?DecodeJsonError) -> str {
+function dec_err(e: ?DecodeJsonError) -> string {
     let err: DecodeJsonError = e!;
     let kn = dk_name(err.kind);
     let at = err.at;
@@ -52,7 +52,7 @@ function dec_err(e: ?DecodeJsonError) -> str {
     return f"ERR:{kn}@{at}:{got}:{want}";
 }
 
-function enc_err(e: ?EncodeJsonError) -> str {
+function enc_err(e: ?EncodeJsonError) -> string {
     let err: EncodeJsonError = e!;
     let kn = ek_name(err.kind);
     let at = err.at;
@@ -62,8 +62,8 @@ function enc_err(e: ?EncodeJsonError) -> str {
 
 // ---- the exactly-one-nil pair disjunction, read off the wire ----
 
-offer function pair_dec_i64(s: str) -> str {
-    let (v, e) = decode_json::<i64>(s);
+offer function pair_dec_i64(s: string) -> string {
+    let (v, e) = decode_json::<int64>(s);
     if (e != nil && v != nil) {
         return "BOTH";
     }
@@ -76,7 +76,7 @@ offer function pair_dec_i64(s: str) -> str {
     return "OK";
 }
 
-offer function pair_enc_i64(v: i64) -> str {
+offer function pair_enc_i64(v: int64) -> string {
     let (s, e) = encode_json(v);
     if (e != nil && s != nil) {
         return "BOTH";
@@ -90,7 +90,7 @@ offer function pair_enc_i64(v: i64) -> str {
     return "OK";
 }
 
-offer function pair_enc_cycle() -> str {
+offer function pair_enc_cycle() -> string {
     // a cyclic structure reaches the writer's depth
     // limit and answers (nil, Depth-err) — data, never a trap
     let w = JsonWriter::new();
@@ -103,29 +103,29 @@ offer function pair_enc_cycle() -> str {
     return "NOERR";
 }
 
-// ---- i64 ----
+// ---- int64 ----
 
-offer function enc_i64(v: i64) -> str {
+offer function enc_i64(v: int64) -> string {
     let (s, e) = encode_json(v);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function dec_i64(s: str) -> str {
-    let (v, e) = decode_json::<i64>(s);
+offer function dec_i64(s: string) -> string {
+    let (v, e) = decode_json::<int64>(s);
     if (e != nil) {
         return dec_err(e);
     }
     let v4 = v!; return f"OK:{v4}";
 }
 
-// ---- u64: the integer fold beyond i64's reach ----
+// ---- uint64: the integer fold beyond int64's reach ----
 
-offer function dec_u64(s: str) -> str {
-    let (v, e) = decode_json::<u64>(s);
+offer function dec_u64(s: string) -> string {
+    let (v, e) = decode_json::<uint64>(s);
     if (e != nil) {
         return dec_err(e);
     }
@@ -134,54 +134,54 @@ offer function dec_u64(s: str) -> str {
 
 // ---- the narrow widths: the 64-bit read, the honest range gate ----
 
-offer function dec_i8(s: str) -> str {
-    let (v, e) = decode_json::<i8>(s);
+offer function dec_i8(s: string) -> string {
+    let (v, e) = decode_json::<int8>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let v6 = v! as i64; return f"OK:{v6}";
+    let v6 = v! as int64; return f"OK:{v6}";
 }
 
-offer function dec_u8(s: str) -> str {
-    let (v, e) = decode_json::<u8>(s);
+offer function dec_u8(s: string) -> string {
+    let (v, e) = decode_json::<uint8>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let v7 = v! as i64; return f"OK:{v7}";
+    let v7 = v! as int64; return f"OK:{v7}";
 }
 
-// ---- f64 ----
+// ---- float64 ----
 
-offer function enc_f64(v: f64) -> str {
+offer function enc_f64(v: float64) -> string {
     let (s, e) = encode_json(v);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function dec_f64(s: str) -> str {
-    let (v, e) = decode_json::<f64>(s);
+offer function dec_f64(s: string) -> string {
+    let (v, e) = decode_json::<float64>(s);
     if (e != nil) {
         return dec_err(e);
     }
     let v8 = v!; return f"OK:{v8}";
 }
 
-// f64 round-trip stability: decode(encode(decode(c))) == decode(c)
-offer function f64_rt(c: str) -> str {
-    let (v, e) = decode_json::<f64>(c);
+// float64 round-trip stability: decode(encode(decode(c))) == decode(c)
+offer function f64_rt(c: string) -> string {
+    let (v, e) = decode_json::<float64>(c);
     if (e != nil) {
         return dec_err(e);
     }
-    let x: f64 = v!;
+    let x: float64 = v!;
     let (s, ee) = encode_json(x);
     if (ee != nil) {
         return enc_err(ee);
     }
-    let doc: str = s!;
-    let (v2, e2) = decode_json::<f64>(doc);
+    let doc: string = s!;
+    let (v2, e2) = decode_json::<float64>(doc);
     if (e2 != nil) {
         return dec_err(e2);
     }
@@ -191,19 +191,19 @@ offer function f64_rt(c: str) -> str {
     return "DRIFTED";
 }
 
-// ---- bool ----
+// ---- boolean ----
 
-offer function enc_bool(b: bool) -> str {
+offer function enc_bool(b: boolean) -> string {
     let (s, e) = encode_json(b);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function dec_bool(s: str) -> str {
-    let (v, e) = decode_json::<bool>(s);
+offer function dec_bool(s: string) -> string {
+    let (v, e) = decode_json::<boolean>(s);
     if (e != nil) {
         return dec_err(e);
     }
@@ -213,19 +213,19 @@ offer function dec_bool(s: str) -> str {
     return "OK:false";
 }
 
-// ---- str ----
+// ---- string ----
 
-offer function enc_str(s: str) -> str {
+offer function enc_str(s: string) -> string {
     let (doc, e) = encode_json(s);
     if (e != nil) {
         return enc_err(e);
     }
-    let d: str = doc!;
+    let d: string = doc!;
     return d;
 }
 
-offer function dec_str(s: str) -> str {
-    let (v, e) = decode_json::<str>(s);
+offer function dec_str(s: string) -> string {
+    let (v, e) = decode_json::<string>(s);
     if (e != nil) {
         return dec_err(e);
     }
@@ -236,13 +236,13 @@ offer function dec_str(s: str) -> str {
 // composed): decode(encode(s)) must answer s bit-exact for every shape
 // the escaper rewrites — quote, backslash, the C0 shorthands, the
 // \u00xx controls — and everything it passes through verbatim
-offer function str_rt(s: str) -> str {
+offer function str_rt(s: string) -> string {
     let (d, e) = encode_json(s);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = d!;
-    let (v, e2) = decode_json::<str>(doc);
+    let doc: string = d!;
+    let (v, e2) = decode_json::<string>(doc);
     if (e2 != nil) {
         return dec_err(e2);
     }
@@ -254,15 +254,15 @@ offer function str_rt(s: str) -> str {
 
 // ---- [T] ----
 
-offer function dec_arr(s: str) -> str {
-    let (v, e) = decode_json::<[i64]>(s);
+offer function dec_arr(s: string) -> string {
+    let (v, e) = decode_json::<[int64]>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let a: [i64] = v!;
-    let n = a.len();
+    let a: [int64] = v!;
+    let n = a.length();
     let acc = f"OK:len={n}";
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < n) {
         let v11 = a[i]; acc = f"{acc}:{v11}";
         i += 1;
@@ -272,36 +272,36 @@ offer function dec_arr(s: str) -> str {
 
 // ---- ?T: null answers the (nil, nil) success (the top-level lift) ----
 
-offer function dec_q_i64(s: str) -> str {
-    let (v, e) = decode_json::<?i64>(s);
+offer function dec_q_i64(s: string) -> string {
+    let (v, e) = decode_json::<?int64>(s);
     if (e != nil) {
         return dec_err(e);
     }
     // the outer ? is the pair's value slot; the inner ? is the optional
-    let q: ?i64 = v!;
+    let q: ?int64 = v!;
     if (q == nil) {
         return "OK:nil";
     }
     let v12 = q!; return f"OK:{v12}";
 }
 
-offer function enc_q_nil() -> str {
-    let q: ?i64 = nil;
+offer function enc_q_nil() -> string {
+    let q: ?int64 = nil;
     let (s, e) = encode_json(q);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function enc_q_val(v: i64) -> str {
-    let q: ?i64 = v;
+offer function enc_q_val(v: int64) -> string {
+    let q: ?int64 = v;
     let (s, e) = encode_json(q);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
@@ -311,28 +311,28 @@ offer function enc_q_val(v: i64) -> str {
 // DocRow is a PLAIN struct — no members to satisfy anything, the public
 // fields ARE the shape. The old boundary (a map field) is legal now.
 struct DocRow {
-    public id: i64;
-    public name: str;
-    public scores: map<str, i32>;
-    public note: ?str;
+    public id: int64;
+    public name: string;
+    public scores: map<string, int32>;
+    public note: ?string;
 
-    public function new(id: i64, name: str, scores: map<str, i32>, note: ?str) -> DocRow {
+    public function new(id: int64, name: string, scores: map<string, int32>, note: ?string) -> DocRow {
         return DocRow { id: id, name: name, scores: scores, note: note };
     }
 }
 
-offer function enc_row() -> str {
-    let sc = map::<str, i32> { "a": 1, "b": 2 };
+offer function enc_row() -> string {
+    let sc = map::<string, int32> { "a": 1, "b": 2 };
     let row = DocRow::new(7, "seven", sc, nil);
     let (s, e) = encode_json(row);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function dec_row(s: str) -> str {
+offer function dec_row(s: string) -> string {
     let (v, e) = decode_json::<DocRow>(s);
     if (e != nil) {
         return dec_err(e);
@@ -342,20 +342,20 @@ offer function dec_row(s: str) -> str {
     if (row.note != nil) {
         note = row.note!;
     }
-    let id2 = row.id; let name2 = row.name; let v13 = row.scores.len(); return f"OK:{id2}:{name2}:{v13}:{note}";
+    let id2 = row.id; let name2 = row.name; let v13 = row.scores.length(); return f"OK:{id2}:{name2}:{v13}:{note}";
 }
 
 // the full round trip: encode, decode, compare field by field (the
 // optional compares by CONTENT — `?T ==` is identity, the eq
-// contract, so the payload's own str comparison is the honest probe)
-offer function row_rt() -> str {
-    let sc = map::<str, i32> { "k1": 10, "k2": 20 };
+// contract, so the payload's own string comparison is the honest probe)
+offer function row_rt() -> string {
+    let sc = map::<string, int32> { "k1": 10, "k2": 20 };
     let row = DocRow::new(3, "three", sc, "hello");
     let (s, e) = encode_json(row);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     let (v, e2) = decode_json::<DocRow>(doc);
     if (e2 != nil) {
         return dec_err(e2);
@@ -377,19 +377,19 @@ offer function row_rt() -> str {
 
 // the single-field record
 struct One {
-    public v: i64;
+    public v: int64;
 
-    public function new(v: i64) -> One {
+    public function new(v: int64) -> One {
         return One { v: v };
     }
 }
 
-offer function one_rt() -> str {
+offer function one_rt() -> string {
     let (s, e) = encode_json(One::new(41));
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     let (v, e2) = decode_json::<One>(doc);
     if (e2 != nil) {
         return dec_err(e2);
@@ -400,23 +400,23 @@ offer function one_rt() -> str {
 // every field private: the public face is empty, so the object encodes
 // as `{}` and the decode refuses (the shape has nothing to build)
 struct Sealed {
-    hidden: i64;
+    hidden: int64;
 
-    public function new(hidden: i64) -> Sealed {
+    public function new(hidden: int64) -> Sealed {
         return Sealed { hidden: hidden };
     }
 }
 
-offer function sealed_enc() -> str {
+offer function sealed_enc() -> string {
     let (s, e) = encode_json(Sealed::new(5));
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function sealed_dec(s: str) -> str {
+offer function sealed_dec(s: string) -> string {
     let (v, e) = decode_json::<Sealed>(s);
     if (e != nil) {
         return dec_err(e);
@@ -427,11 +427,11 @@ offer function sealed_dec(s: str) -> str {
 
 // strictness: an unknown key is WrongType; a missing non-optional
 // field is an error; a missing optional field lands nil
-offer function dec_row_unknown_key(s: str) -> str {
+offer function dec_row_unknown_key(s: string) -> string {
     return dec_row(s);
 }
 
-offer function dec_row_missing_field(s: str) -> str {
+offer function dec_row_missing_field(s: string) -> string {
     return dec_row(s);
 }
 
@@ -439,17 +439,17 @@ offer function dec_row_missing_field(s: str) -> str {
 
 enum Shade { On, Off }
 
-offer function enc_shade(b: bool) -> str {
+offer function enc_shade(b: boolean) -> string {
     let s: Shade = if (b) { Shade::On } else { Shade::Off };
     let (doc, e) = encode_json(s);
     if (e != nil) {
         return enc_err(e);
     }
-    let d: str = doc!;
+    let d: string = doc!;
     return d;
 }
 
-offer function dec_shade(s: str) -> str {
+offer function dec_shade(s: string) -> string {
     let (v, e) = decode_json::<Shade>(s);
     if (e != nil) {
         return dec_err(e);
@@ -465,105 +465,105 @@ offer function dec_shade(s: str) -> str {
 // ---- map: the keyed table rides the walker directly (the old
 // wrapper family's job, now bare) ----
 
-offer function dec_map_str(s: str) -> str {
-    let (v, e) = decode_json::<map<str, i64>>(s);
+offer function dec_map_str(s: string) -> string {
+    let (v, e) = decode_json::<map<string, int64>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<str, i64> = v!;
-    let v15 = m.len(); return f"OK:len={v15}";
+    let m: map<string, int64> = v!;
+    let v15 = m.length(); return f"OK:len={v15}";
 }
 
-offer function dec_map_str_get(s: str) -> str {
-    let (v, e) = decode_json::<map<str, i64>>(s);
+offer function dec_map_str_get(s: string) -> string {
+    let (v, e) = decode_json::<map<string, int64>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<str, i64> = v!;
-    let val: i64 = m.get("a")!;
-    let v16 = m.len(); return f"OK:len={v16}:v={val}";
+    let m: map<string, int64> = v!;
+    let val: int64 = m.get("a")!;
+    let v16 = m.length(); return f"OK:len={v16}:v={val}";
 }
 
-offer function dec_map_i64(s: str) -> str {
-    let (v, e) = decode_json::<map<i64, i64>>(s);
+offer function dec_map_i64(s: string) -> string {
+    let (v, e) = decode_json::<map<int64, int64>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<i64, i64> = v!;
-    let v17 = m.len(); return f"OK:len={v17}";
+    let m: map<int64, int64> = v!;
+    let v17 = m.length(); return f"OK:len={v17}";
 }
 
-offer function dec_map_bool(s: str) -> str {
-    let (v, e) = decode_json::<map<bool, i64>>(s);
+offer function dec_map_bool(s: string) -> string {
+    let (v, e) = decode_json::<map<boolean, int64>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<bool, i64> = v!;
-    let v18 = m.len(); return f"OK:len={v18}";
+    let m: map<boolean, int64> = v!;
+    let v18 = m.length(); return f"OK:len={v18}";
 }
 
-offer function dec_map_u64(s: str) -> str {
-    let (v, e) = decode_json::<map<u64, i64>>(s);
+offer function dec_map_u64(s: string) -> string {
+    let (v, e) = decode_json::<map<uint64, int64>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<u64, i64> = v!;
-    let v19 = m.len(); return f"OK:len={v19}";
+    let m: map<uint64, int64> = v!;
+    let v19 = m.length(); return f"OK:len={v19}";
 }
 
 // bytes keys have no JSON spelling: `{}` is a legal empty map, any
 // member answers WrongType
-offer function dec_map_bytes(s: str) -> str {
-    let (v, e) = decode_json::<map<bytes, i64>>(s);
+offer function dec_map_bytes(s: string) -> string {
+    let (v, e) = decode_json::<map<bytes, int64>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<bytes, i64> = v!;
-    let v20 = m.len(); return f"OK:len={v20}";
+    let m: map<bytes, int64> = v!;
+    let v20 = m.length(); return f"OK:len={v20}";
 }
 
 // an unparsable key text is WrongType naming the text
-offer function dec_map_i64_bad_key(s: str) -> str {
+offer function dec_map_i64_bad_key(s: string) -> string {
     return dec_map_i64(s);
 }
 
 // ---- set: `map<K, nil>` renders/parses the KEYS' JSON array ----
 
-offer function enc_set() -> str {
-    let tags: map<str, nil> = map::<str, nil> { "alpha": nil, "beta": nil };
+offer function enc_set() -> string {
+    let tags: map<string, nil> = map::<string, nil> { "alpha": nil, "beta": nil };
     let (s, e) = encode_json(tags);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function set_rt() -> str {
-    let tags: map<str, nil> = map::<str, nil> { "alpha": nil, "beta": nil };
+offer function set_rt() -> string {
+    let tags: map<string, nil> = map::<string, nil> { "alpha": nil, "beta": nil };
     let (s, e) = encode_json(tags);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
-    let (v, e2) = decode_json::<map<str, nil>>(doc);
+    let doc: string = s!;
+    let (v, e2) = decode_json::<map<string, nil>>(doc);
     if (e2 != nil) {
         return dec_err(e2);
     }
-    let back: map<str, nil> = v!;
-    if (back.len() == 2 && back.has("alpha") && back.has("beta")) {
+    let back: map<string, nil> = v!;
+    if (back.length() == 2 && back.has("alpha") && back.has("beta")) {
         return "RT";
     }
     return "DRIFT";
 }
 
 // decode a set document and report length plus membership of two keys
-offer function dec_set_doc(s: str, ka: str, kb: str) -> str {
-    let (v, e) = decode_json::<map<str, nil>>(s);
+offer function dec_set_doc(s: string, ka: string, kb: string) -> string {
+    let (v, e) = decode_json::<map<string, nil>>(s);
     if (e != nil) {
         return dec_err(e);
     }
-    let m: map<str, nil> = v!;
+    let m: map<string, nil> = v!;
     let a = "false";
     if (m.has(ka)) {
         a = "true";
@@ -572,21 +572,21 @@ offer function dec_set_doc(s: str, ka: str, kb: str) -> str {
     if (m.has(kb)) {
         b = "true";
     }
-    let v21 = m.len(); return f"OK:len={v21}:{ka}={a}:{kb}={b}";
+    let v21 = m.length(); return f"OK:len={v21}:{ka}={a}:{kb}={b}";
 }
 
 // ---- the boundary pins: shapes with no JSON spelling ----
 
-offer function enc_bytes(b: bytes) -> str {
+offer function enc_bytes(b: bytes) -> string {
     let (s, e) = encode_json(b);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function dec_bytes(s: str) -> str {
+offer function dec_bytes(s: string) -> string {
     let (v, e) = decode_json::<bytes>(s);
     if (e != nil) {
         return dec_err(e);
@@ -597,21 +597,21 @@ offer function dec_bytes(s: str) -> str {
 
 // an interface target: no reflective shape
 interface Marker {
-    function tag(self) -> i32;
+    function tag(self) -> int32;
 }
 
 struct Marked implement Marker {
-    public n: i64;
+    public n: int64;
 
-    public function new(n: i64) -> Marked {
+    public function new(n: int64) -> Marked {
         return Marked { n: n };
     }
-    public function tag(self) -> i32 {
+    public function tag(self) -> int32 {
         return 1;
     }
 }
 
-offer function dec_iface(s: str) -> str {
+offer function dec_iface(s: string) -> string {
     let (v, e) = decode_json::<Marker>(s);
     if (e != nil) {
         return dec_err(e);
@@ -620,18 +620,18 @@ offer function dec_iface(s: str) -> str {
     return "OK";
 }
 
-offer function enc_iface() -> str {
+offer function enc_iface() -> string {
     let sealed: Marker = Marked::new(2);
     let (s, e) = encode_json(sealed);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
 // an opaque target: no reflective shape
-offer function dec_opaque(s: str) -> str {
+offer function dec_opaque(s: string) -> string {
     let (v, e) = decode_json::<opaque>(s);
     if (e != nil) {
         return dec_err(e);
@@ -640,23 +640,23 @@ offer function dec_opaque(s: str) -> str {
     return "OK";
 }
 
-offer function enc_opaque() -> str {
+offer function enc_opaque() -> string {
     let o: opaque = opaque(7);
     let (s, e) = encode_json(o);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
 // a function target: no reflective shape
-function twice(x: i64) -> i64 {
+function twice(x: int64) -> int64 {
     return x * 2;
 }
 
-offer function dec_fn(s: str) -> str {
-    let (v, e) = decode_json::<function(i64) -> i64>(s);
+offer function dec_fn(s: string) -> string {
+    let (v, e) = decode_json::<function(int64) -> int64>(s);
     if (e != nil) {
         return dec_err(e);
     }
@@ -664,13 +664,13 @@ offer function dec_fn(s: str) -> str {
     return "OK";
 }
 
-offer function enc_fn() -> str {
-    let f: function(i64) -> i64 = twice;
+offer function enc_fn() -> string {
+    let f: function(int64) -> int64 = twice;
     let (s, e) = encode_json(f);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
@@ -682,10 +682,10 @@ offer function enc_fn() -> str {
 // ride the declared rows.
 
 struct Point2 implement OverriddenJsonCodec {
-    public x: i32;
-    public y: i32;
+    public x: int32;
+    public y: int32;
 
-    public function new(x: i32, y: i32) -> Point2 {
+    public function new(x: int32, y: int32) -> Point2 {
         return Point2 { x: x, y: y };
     }
 
@@ -704,9 +704,9 @@ struct Point2 implement OverriddenJsonCodec {
         // second consuming the comma
         r.begin_array();
         let more_x = r.more();
-        let x = if (more_x) { r.int() } else { 0i64 };
+        let x = if (more_x) { r.int() } else { 0int64 };
         let more_y = r.more();
-        let y = if (more_y) { r.int() } else { 0i64 };
+        let y = if (more_y) { r.int() } else { 0int64 };
         r.end_array();
         if (r.error() != nil) {
             return (nil, r.error()!); // the stream error pair, honest
@@ -725,20 +725,20 @@ struct Point2 implement OverriddenJsonCodec {
                     }
                 );
         }
-        return (Point2::new(x as i32, y as i32), nil);
+        return (Point2::new(x as int32, y as int32), nil);
     }
 }
 
-offer function point_enc() -> str {
+offer function point_enc() -> string {
     let (s, e) = encode_json(Point2::new(1, 2));
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function point_dec(s: str) -> str {
+offer function point_dec(s: string) -> string {
     let (v, e) = decode_json::<Point2>(s);
     if (e != nil) {
         return dec_err(e);
@@ -747,12 +747,12 @@ offer function point_dec(s: str) -> str {
     let x3 = p.x; let y3 = p.y; return f"OK:{x3}:{y3}";
 }
 
-offer function point_rt() -> str {
+offer function point_rt() -> string {
     let (s, e) = encode_json(Point2::new(3, 4));
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     let (v, e2) = decode_json::<Point2>(doc);
     if (e2 != nil) {
         return dec_err(e2);
@@ -768,39 +768,39 @@ offer function point_rt() -> str {
 // a map value — plain containers, zero code
 struct Field {
     public p: Point2;
-    public n: i32;
+    public n: int32;
 
-    public function new(p: Point2, n: i32) -> Field {
+    public function new(p: Point2, n: int32) -> Field {
         return Field { p: p, n: n };
     }
 }
 
 struct Holds {
     public rows: [Point2];
-    public by_key: map<str, Point2>;
+    public by_key: map<string, Point2>;
     public f: Field;
 
-    public function new(rows: [Point2], by_key: map<str, Point2>, f: Field) -> Holds {
+    public function new(rows: [Point2], by_key: map<string, Point2>, f: Field) -> Holds {
         return Holds { rows: rows, by_key: by_key, f: f };
     }
 }
 
-offer function nested_rt() -> str {
+offer function nested_rt() -> string {
     let rows: [Point2] = [Point2::new(1, 2); 2];
     rows[1] = Point2::new(3, 4);
-    let by_key = map::<str, Point2> { "a": Point2::new(5, 6) };
+    let by_key = map::<string, Point2> { "a": Point2::new(5, 6) };
     let h = Holds::new(rows, by_key, Field::new(Point2::new(7, 8), 9));
     let (s, e) = encode_json(h);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     let (v, e2) = decode_json::<Holds>(doc);
     if (e2 != nil) {
         return dec_err(e2);
     }
     let back: Holds = v!;
-    if (back.rows.len() == 2 && back.rows[1].x == 3 && back.rows[1].y == 4 && back.by_key.has("a") &&
+    if (back.rows.length() == 2 && back.rows[1].x == 3 && back.rows[1].y == 4 && back.by_key.has("a") &&
         back.f.p.x == 7 &&
         back.f.p.y == 8 &&
         back.f.n == 9) {
@@ -813,7 +813,7 @@ offer function nested_rt() -> str {
 // never ran and the reader is untouched, so the plain struct's object
 // decodes through the kind walk (a run method would have eaten the
 // object)
-offer function undeclared_point(s: str) -> str {
+offer function undeclared_point(s: string) -> string {
     let (v, e) = decode_json::<Field>(s);
     if (e != nil) {
         return dec_err(e);
@@ -889,30 +889,30 @@ struct B implement OverriddenJsonCodec {
 // the whole thing round-trips
 struct A {
     public b: B;
-    public n: i32;
+    public n: int32;
 
-    public function new(b: B, n: i32) -> A {
+    public function new(b: B, n: int32) -> A {
         return A { b: b, n: n };
     }
 }
 
-offer function abc_enc() -> str {
+offer function abc_enc() -> string {
     let a = A::new(B::new(One::new(7)), 1);
     let (s, e) = encode_json(a);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function abc_rt() -> str {
+offer function abc_rt() -> string {
     let a = A::new(B::new(One::new(7)), 1);
     let (s, e) = encode_json(a);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     let (v, e2) = decode_json::<A>(doc);
     if (e2 != nil) {
         return dec_err(e2);
@@ -922,7 +922,7 @@ offer function abc_rt() -> str {
 
 // the pair's error half lands in the channel even though B's of_json
 // never called r.fail
-offer function abc_missing_c(s: str) -> str {
+offer function abc_missing_c(s: string) -> string {
     let (v, e) = decode_json::<A>(s);
     if (e != nil) {
         return dec_err(e);
@@ -933,7 +933,7 @@ offer function abc_missing_c(s: str) -> str {
 
 // the pair's stream-error half: B's of_json returns the reader's own
 // error and the walker files it verbatim
-offer function abc_stream_err(s: str) -> str {
+offer function abc_stream_err(s: string) -> string {
     return abc_missing_c(s);
 }
 
@@ -944,9 +944,9 @@ offer function abc_stream_err(s: str) -> str {
 // the semantic error: returned clean, the stream untouched — under a
 // host field the walker stamps the CURSOR's at/path over the author's
 struct Lies implement OverriddenJsonCodec {
-    public n: i32;
+    public n: int32;
 
-    public function new(n: i32) -> Lies {
+    public function new(n: int32) -> Lies {
         return Lies { n: n };
     }
 
@@ -965,19 +965,19 @@ struct Lies implement OverriddenJsonCodec {
 
 struct LiesHost {
     public l: Lies;
-    public k: i32;
+    public k: int32;
 
-    public function new(l: Lies, k: i32) -> LiesHost {
+    public function new(l: Lies, k: int32) -> LiesHost {
         return LiesHost { l: l, k: k };
     }
 }
 
-offer function lies_enc() -> str {
+offer function lies_enc() -> string {
     let (s, e) = encode_json(LiesHost::new(Lies::new(1), 2));
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
@@ -986,9 +986,9 @@ offer function lies_enc() -> str {
 // w.error() — the walker's w.fail is a no-op, the stream's first
 // error stands
 struct Sticky implement OverriddenJsonCodec {
-    public n: i32;
+    public n: int32;
 
-    public function new(n: i32) -> Sticky {
+    public function new(n: int32) -> Sticky {
         return Sticky { n: n };
     }
 
@@ -1005,19 +1005,19 @@ struct Sticky implement OverriddenJsonCodec {
 
 struct StickyHost {
     public s: Sticky;
-    public k: i32;
+    public k: int32;
 
-    public function new(s: Sticky, k: i32) -> StickyHost {
+    public function new(s: Sticky, k: int32) -> StickyHost {
         return StickyHost { s: s, k: k };
     }
 }
 
-offer function sticky_enc() -> str {
+offer function sticky_enc() -> string {
     let (s, e) = encode_json(StickyHost::new(Sticky::new(1), 2));
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
@@ -1025,18 +1025,18 @@ offer function sticky_enc() -> str {
 // recursion follows the cursor's cap)
 
 // the decode-side depth law, on the reader's own container ops: a
-// DIRECT schema ([i64]) answers WrongType at the first type
+// DIRECT schema ([int64]) answers WrongType at the first type
 // mismatch long before 128 levels of doc nesting accrue, so the cap is
 // probed on the reader directly
-offer function reader_depth_ok() -> str {
+offer function reader_depth_ok() -> string {
     let doc = "";
-    let k: i32 = 0;
+    let k: int32 = 0;
     while (k < 100) {
         doc = f"{doc}[";
         k += 1;
     }
     let r = JsonReader::new(doc);
-    let k2: i32 = 0;
+    let k2: int32 = 0;
     while (k2 < 100) {
         r.begin_array();
         if (r.error() != nil) {
@@ -1047,15 +1047,15 @@ offer function reader_depth_ok() -> str {
     return "NOERR";
 }
 
-offer function reader_depth() -> str {
+offer function reader_depth() -> string {
     let doc = "";
-    let k: i32 = 0;
+    let k: int32 = 0;
     while (k < 200) {
         doc = f"{doc}[";
         k += 1;
     }
     let r = JsonReader::new(doc);
-    let k2: i32 = 0;
+    let k2: int32 = 0;
     while (k2 < 200) {
         r.begin_array();
         if (r.error() != nil) {
@@ -1066,9 +1066,9 @@ offer function reader_depth() -> str {
     return "NOERR";
 }
 
-offer function enc_deep(levels: i32) -> str {
+offer function enc_deep(levels: int32) -> string {
     let w = JsonWriter::new();
-    let k: i32 = 0;
+    let k: int32 = 0;
     while (k < levels) {
         w.begin_array();
         k += 1;
@@ -1082,7 +1082,7 @@ offer function enc_deep(levels: i32) -> str {
 
 // ---- the writer's public surface ----
 
-offer function writer_demo() -> str {
+offer function writer_demo() -> string {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("name");
@@ -1110,7 +1110,7 @@ offer function writer_demo() -> str {
     let v26 = s!; return f"OK:{v26}";
 }
 
-offer function writer_not_finite(v: f64) -> str {
+offer function writer_not_finite(v: float64) -> string {
     // the walker's float lane files NotFinite at the output offset,
     // with the lazily-built path
     let w = JsonWriter::new();
@@ -1125,7 +1125,7 @@ offer function writer_not_finite(v: f64) -> str {
 }
 
 // NotFinite after a field run: at counts every byte already drained
-offer function writer_not_finite_after_run(v: f64) -> str {
+offer function writer_not_finite_after_run(v: float64) -> string {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("a");
@@ -1141,11 +1141,11 @@ offer function writer_not_finite_after_run(v: f64) -> str {
 
 // ---- the reader's public surface ----
 
-offer function reader_walk(s: str) -> str {
+offer function reader_walk(s: string) -> string {
     let r = JsonReader::new(s);
     r.begin_object();
     let got_name = "";
-    let got_age: i64 = 0;
+    let got_age: int64 = 0;
     while (true) {
         let k = r.key();
         if (r.error() != nil) {
@@ -1174,16 +1174,16 @@ offer function reader_walk(s: str) -> str {
 
 // ---- decode_json_bytes: STRICT UTF-8 ----
 
-offer function dec_bytes_i64(b: bytes) -> str {
-    let (v, e) = decode_json_bytes::<i64>(b);
+offer function dec_bytes_i64(b: bytes) -> string {
+    let (v, e) = decode_json_bytes::<int64>(b);
     if (e != nil) {
         return dec_err(e);
     }
     let v28 = v!; return f"OK:{v28}";
 }
 
-offer function dec_bytes_str(b: bytes) -> str {
-    let (v, e) = decode_json_bytes::<str>(b);
+offer function dec_bytes_str(b: bytes) -> string {
+    let (v, e) = decode_json_bytes::<string>(b);
     if (e != nil) {
         return dec_err(e);
     }
@@ -1192,29 +1192,29 @@ offer function dec_bytes_str(b: bytes) -> str {
 
 // ---- [T] encoders ----
 
-offer function enc_arr_empty() -> str {
-    let a: [i64] = [];
+offer function enc_arr_empty() -> string {
+    let a: [int64] = [];
     let (s, e) = encode_json(a);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function enc_arr_three() -> str {
-    let a: [i64] = [7; 3];
+offer function enc_arr_three() -> string {
+    let a: [int64] = [7; 3];
     a[1] = 8;
     a[2] = 9;
     let (s, e) = encode_json(a);
     if (e != nil) {
         return enc_err(e);
     }
-    let doc: str = s!;
+    let doc: string = s!;
     return doc;
 }
 
-offer function enc_arr_nested() -> str {
+offer function enc_arr_nested() -> string {
     // the nested shape rides the writer directly: the output pin is
     // the writer's law anyway
     let w = JsonWriter::new();
@@ -1243,22 +1243,22 @@ offer function enc_arr_nested() -> str {
 
 // classify one codepoint 0..256 through the reader's observable
 // behavior, one char:
-//   d  a digit (decode_json::<i64> accepts it alone)
+//   d  a digit (decode_json::<int64> accepts it alone)
 //   w  whitespace (a `ch + "1"` doc decodes to exactly 1)
 //   q  the string terminator (`"a{ch}b"` closes early -> Trailing)
 //   c  a raw control (invalid JSON inside a string -> Unexpected)
 //   e  the escape char (`\b` consumes the `b` -> value != "ab")
 //   .  content (passes through: `ab`)
-function classify_one(cp: i32) -> str {
-    let ch = str::from_code(cp as u32);
-    // digit probe: the byte alone is a valid i64
-    let (v, e) = decode_json::<i64>(ch);
+function classify_one(cp: int32) -> string {
+    let ch = string::from_code(cp as uint32);
+    // digit probe: the byte alone is a valid int64
+    let (v, e) = decode_json::<int64>(ch);
     if (e == nil) {
         return "d";
     }
     // whitespace probe: the byte prefix is skipped, the 1 survives
     let doc2 = f"{ch}1";
-    let (v2, e2) = decode_json::<i64>(doc2);
+    let (v2, e2) = decode_json::<int64>(doc2);
     if (e2 == nil) {
         if (v2! == 1) {
             return "w";
@@ -1266,7 +1266,7 @@ function classify_one(cp: i32) -> str {
     }
     // in-string probe: quote / control / escape / content
     let doc3 = f"\"a{ch}b\"";
-    let (v3, e3) = decode_json::<str>(doc3);
+    let (v3, e3) = decode_json::<string>(doc3);
     if (e3 != nil) {
         let err: DecodeJsonError = e3!;
         if (err.kind == DecodeErrorKind::Unexpected) {
@@ -1282,9 +1282,9 @@ function classify_one(cp: i32) -> str {
 }
 
 // the TOTAL classification: one char per codepoint 0..=255, in order
-offer function classify_report() -> str {
+offer function classify_report() -> string {
     let acc = "";
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < 256) {
         let v34 = classify_one(i); acc = f"{acc}{v34}";
         i += 1;
@@ -1302,10 +1302,10 @@ offer function classify_report() -> str {
 //      element grammar merges into element 1: digits and `-`)
 //   ]  the byte closes the array cleanly (`[1]2]` -> Trailing)
 //   .  rejected (wrong closers AND content the element grammar misses)
-function classify_more_one(cp: i32) -> str {
-    let ch = str::from_code(cp as u32);
+function classify_more_one(cp: int32) -> string {
+    let ch = string::from_code(cp as uint32);
     let doc = f"[1{ch}2]";
-    let (v, e) = decode_json::<[i64]>(doc);
+    let (v, e) = decode_json::<[int64]>(doc);
     if (e == nil) {
         return ",";
     }
@@ -1316,9 +1316,9 @@ function classify_more_one(cp: i32) -> str {
     return ".";
 }
 
-offer function classify_more_report() -> str {
+offer function classify_more_report() -> string {
     let acc = "";
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < 256) {
         let v35 = classify_more_one(i); acc = f"{acc}{v35}";
         i += 1;
@@ -1327,16 +1327,16 @@ offer function classify_more_report() -> str {
 }
 
 // the writer's chunk shape: output identical across many drains. 400
-// i64 leaves cross the ~1 KB cap repeatedly; keys before containers
+// int64 leaves cross the ~1 KB cap repeatedly; keys before containers
 // exercise the drain order; escapes and nesting ride along
-offer function writer_chunk_shapes() -> str {
+offer function writer_chunk_shapes() -> string {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("big");
     w.begin_array();
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < 400) {
-        let v36 = i as i64; w.number(f"{v36}");
+        let v36 = i as int64; w.number(f"{v36}");
         i += 1;
     }
     w.end_array();
@@ -1370,11 +1370,11 @@ offer function writer_chunk_shapes() -> str {
 }
 
 // a top-level flat stream with no containers at all
-offer function writer_flat_stream() -> str {
+offer function writer_flat_stream() -> string {
     let w = JsonWriter::new();
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < 300) {
-        let v38 = i as i64; w.number(f"{v38}");
+        let v38 = i as int64; w.number(f"{v38}");
         i += 1;
     }
     let e = w.error();
@@ -1389,11 +1389,11 @@ offer function writer_flat_stream() -> str {
 }
 
 // Depth with a pending key: the key's bytes count in the offset
-offer function writer_depth_key_offset() -> str {
+offer function writer_depth_key_offset() -> string {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("x");
-    let i: i32 = 0;
+    let i: int32 = 0;
     while (i < 128) {
         w.begin_array();
         i += 1;
@@ -1408,7 +1408,7 @@ offer function writer_depth_key_offset() -> str {
 }
 
 // the terminal door: a dangling key is Misuse, not a partial buffer
-offer function writer_finish_dangling() -> str {
+offer function writer_finish_dangling() -> string {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("dangling");
@@ -1422,23 +1422,23 @@ offer function writer_finish_dangling() -> str {
 // ---- the new-law fixtures -------------------------------------------
 
 // the comma law: an element/member after the first requires a comma
-offer function dec_comma_obj(s: str) -> str {
+offer function dec_comma_obj(s: string) -> string {
     return dec_row(s);
 }
 
-offer function dec_comma_arr(s: str) -> str {
+offer function dec_comma_arr(s: string) -> string {
     return dec_arr(s);
 }
 
 // an empty key is a legitimate key — distinct from the nil "no more".
 // Under the walker the object keys are FIELD names, so the empty-key
 // pin rides the map lane (any key text admits)
-offer function dec_empty_key(s: str) -> str {
+offer function dec_empty_key(s: string) -> string {
     return dec_map_str(s);
 }
 
 // the reader's codepoint offset of the next token
-offer function reader_offset(s: str) -> str {
+offer function reader_offset(s: string) -> string {
     let r = JsonReader::new(s);
     r.begin_object();
     r.end_object();
@@ -1449,7 +1449,7 @@ offer function reader_offset(s: str) -> str {
 }
 
 // Misuse: a key outside an object, and a close of the wrong kind
-offer function writer_misuse_key() -> str {
+offer function writer_misuse_key() -> string {
     let w = JsonWriter::new();
     w.key("x");
     let e = w.error();
@@ -1459,7 +1459,7 @@ offer function writer_misuse_key() -> str {
     return "NOERR";
 }
 
-offer function writer_misuse_end() -> str {
+offer function writer_misuse_end() -> string {
     let w = JsonWriter::new();
     w.begin_object();
     w.end_array();

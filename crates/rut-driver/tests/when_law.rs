@@ -8,7 +8,7 @@ use common as rut_vm;
 use rut_vm::interp::Vm;
 
 use rut_driver::{Diag, Manifest, Pkg};
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 
 fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
@@ -18,14 +18,14 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
-    ds.iter().map(|d| d.msg.clone()).collect()
+    ds.iter().map(|d| d.message.clone()).collect()
 }
 
 fn one_diag_full(src: &str) -> Diag {
@@ -40,7 +40,7 @@ fn one_diag_full(src: &str) -> Diag {
 }
 
 fn one_diag(src: &str) -> String {
-    one_diag_full(src).msg
+    one_diag_full(src).message
 }
 
 fn compile_ok(src: &str) -> rut_driver::CompiledRun {
@@ -69,7 +69,7 @@ fn run_str(src: &str) -> String {
         .expect("compiled parts")
         .build()
         .expect("vm");
-    vm.call::<_, RutStrHandle>("main", ())
+    vm.call::<_, RutStringHandle>("main", ())
         .expect("run")
         .to_string()
 }
@@ -80,14 +80,14 @@ fn run_str(src: &str) -> String {
 fn bool_true_false_without_else_runs() {
     let v = run_i32(
         r#"
-function label(flag: bool) -> str {
+function label(flag: boolean) -> string {
     return when (flag) {
         true -> "yes",
         false -> "no",
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     if (label(true) == "yes" && label(false) == "no") { return 1; }
     return 0;
 }
@@ -100,7 +100,7 @@ offer function main() -> i32 {
 fn bool_missing_false_errors() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let flag = true;
     return when (flag) {
         true -> 1,
@@ -109,7 +109,7 @@ offer function main() -> i32 {
 "#,
     );
     assert!(
-        msg.contains("`when` over `bool` must cover `true` and `false`"),
+        msg.contains("`when` over `boolean` must cover `true` and `false`"),
         "got: {msg}"
     );
     assert!(msg.contains("`false`"), "got: {msg}");
@@ -119,7 +119,7 @@ offer function main() -> i32 {
 fn bool_missing_true_errors() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let flag = true;
     return when (flag) {
         false -> 0,
@@ -128,7 +128,7 @@ offer function main() -> i32 {
 "#,
     );
     assert!(
-        msg.contains("`when` over `bool` must cover `true` and `false`"),
+        msg.contains("`when` over `boolean` must cover `true` and `false`"),
         "got: {msg}"
     );
     assert!(msg.contains("`true`"), "got: {msg}");
@@ -138,14 +138,14 @@ offer function main() -> i32 {
 fn bool_true_with_else_runs() {
     let v = run_i32(
         r#"
-function code(flag: bool) -> i32 {
+function code(flag: boolean) -> int32 {
     return when (flag) {
         true -> 1,
         else -> 2,
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code(true) * 10 + code(false)
 }
 "#,
@@ -156,7 +156,7 @@ offer function main() -> i32 {
 #[test]
 fn bool_duplicate_true_errors_without_coverage_noise() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let flag = true;
     return when (flag) {
         true -> 1,
@@ -165,11 +165,15 @@ offer function main() -> i32 {
 }
 "#;
     let d = one_diag_full(src);
-    assert!(d.msg.contains("duplicate pattern `true`"), "got: {}", d.msg);
     assert!(
-        !d.msg.contains("must cover"),
+        d.message.contains("duplicate pattern `true`"),
+        "got: {}",
+        d.message
+    );
+    assert!(
+        !d.message.contains("must cover"),
         "no coverage noise: {}",
-        d.msg
+        d.message
     );
     let at = src.find("true -> 2").unwrap() as u32;
     assert_eq!((d.start, d.end), (at, at + 4), "offending pattern span");
@@ -178,7 +182,7 @@ offer function main() -> i32 {
 #[test]
 fn bool_true_false_else_unreachable_else() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let flag = true;
     return when (flag) {
         true -> 1,
@@ -189,10 +193,10 @@ offer function main() -> i32 {
 "#;
     let d = one_diag_full(src);
     assert!(
-        d.msg
+        d.message
             .contains("unreachable pattern `else` — an earlier pattern already matches it"),
         "got: {}",
-        d.msg
+        d.message
     );
     let at = src.find("else -> 3").unwrap() as u32;
     assert_eq!((d.start, d.end), (at, at + 4), "offending pattern span");
@@ -202,7 +206,7 @@ offer function main() -> i32 {
 fn bool_true_true_false_duplicate() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let flag = true;
     return when (flag) {
         true -> 1,
@@ -220,7 +224,7 @@ offer function main() -> i32 {
 fn bool_else_first_then_lit_unreachable() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let flag = true;
     return when (flag) {
         else -> 0,
@@ -244,7 +248,7 @@ fn enum_exhaustive_runs() {
     let v = run_i32(&format!(
         r#"
 {VALUE_KIND}
-function code(k: ValueKind) -> i32 {{
+function code(k: ValueKind) -> int32 {{
     return when (k) {{
         ValueKind::Str -> 1,
         ValueKind::Num -> 2,
@@ -252,7 +256,7 @@ function code(k: ValueKind) -> i32 {{
     }};
 }}
 
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     code(ValueKind::Num) * 10 + code(ValueKind::Bool)
 }}
 "#
@@ -265,7 +269,7 @@ fn enum_missing_member_message_names_missing() {
     let msg = one_diag(&format!(
         r#"
 {VALUE_KIND}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let k = ValueKind::Str;
     return when (k) {{
         ValueKind::Str -> 1,
@@ -287,7 +291,7 @@ fn enum_multiple_missing_members_all_named() {
     let msg = one_diag(&format!(
         r#"
 {VALUE_KIND}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let k = ValueKind::Str;
     return when (k) {{
         ValueKind::Str -> 1,
@@ -309,7 +313,7 @@ fn enum_typo_reports_unknown_member_only() {
     let out = compile(&format!(
         r#"
 {VALUE_KIND}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let k = ValueKind::Str;
     return when (k) {{
         ValueKind::Text -> 1,
@@ -339,7 +343,7 @@ fn enum_full_arms_plus_bogus_member_reports_unknown_only() {
     let out = compile(&format!(
         r#"
 {VALUE_KIND}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let k = ValueKind::Str;
     return when (k) {{
         ValueKind::Str -> 1,
@@ -369,7 +373,7 @@ fn enum_wrong_type_pattern_mismatch() {
 enum Left { A, B }
 enum Right { C, D }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let l = Left::A;
     return when (l) {
         Right::C -> 1,
@@ -390,7 +394,7 @@ fn nullable_scrutinee_prints_written_pattern_path() {
         r#"
 enum Color { Red, Green }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c: ?Color = Color::Red;
     return when (c) {
         Color::Red -> 1,
@@ -411,7 +415,7 @@ fn unqualified_enum_member_pattern_is_unknown() {
         r#"
 enum Color { Red, Green }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = Color::Red;
     return when (c) {
         Red -> 1,
@@ -420,7 +424,7 @@ offer function main() -> i32 {
 }
 "#,
     );
-    assert_eq!(d.msg, "unknown pattern `Red`");
+    assert_eq!(d.message, "unknown pattern `Red`");
 }
 
 // ---- literals ----
@@ -429,7 +433,7 @@ offer function main() -> i32 {
 fn negative_int_pattern_runs() {
     let v = run_i32(
         r#"
-function code(n: i32) -> i32 {
+function code(n: int32) -> int32 {
     return when (n) {
         -1 -> 10,
         0 -> 20,
@@ -437,7 +441,7 @@ function code(n: i32) -> i32 {
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code(-1) * 100 + code(0) * 10 + code(2)
 }
 "#,
@@ -449,14 +453,14 @@ offer function main() -> i32 {
 fn negative_float_pattern_runs() {
     let v = run_i32(
         r#"
-function code(f: f64) -> i32 {
+function code(f: float64) -> int32 {
     return when (f) {
         -1.5 -> 10,
         else -> 20,
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code(-1.5) * 10 + code(1.5)
 }
 "#,
@@ -468,14 +472,14 @@ offer function main() -> i32 {
 fn literal_alternatives_run() {
     let v = run_i32(
         r#"
-function code(n: i32) -> i32 {
+function code(n: int32) -> int32 {
     return when (n) {
         1, 2, 3 -> 10,
         else -> 0,
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code(1) + code(2) + code(3) + code(4)
 }
 "#,
@@ -487,7 +491,7 @@ offer function main() -> i32 {
 fn string_literal_patterns_run() {
     let v = run_i32(
         r#"
-function code(s: str) -> i32 {
+function code(s: string) -> int32 {
     return when (s) {
         "red" -> 1,
         "green" -> 2,
@@ -495,7 +499,7 @@ function code(s: str) -> i32 {
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code("red") * 100 + code("green") * 10 + code("blue")
 }
 "#,
@@ -507,8 +511,8 @@ offer function main() -> i32 {
 fn negative_literal_on_unsigned_rejects_at_literal_range() {
     let out = compile(
         r#"
-offer function main() -> i32 {
-    let n: u8 = 1;
+offer function main() -> int32 {
+    let n: uint8 = 1;
     return when (n) {
         -1 -> 1,
         else -> 2,
@@ -519,7 +523,7 @@ offer function main() -> i32 {
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one literal diagnostic: {ms:?}");
     assert!(
-        ms[0].contains("integer literal -1 does not fit `u8`"),
+        ms[0].contains("integer literal -1 does not fit `uint8`"),
         "got: {ms:?}"
     );
     assert!(
@@ -531,7 +535,7 @@ offer function main() -> i32 {
 #[test]
 fn wrong_literal_type_emits_pattern_mismatch() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s = "red";
     return when (s) {
         "red" -> 1,
@@ -542,10 +546,10 @@ offer function main() -> i32 {
 "#;
     let d = one_diag_full(src);
     assert!(
-        d.msg
-            .contains("`when` pattern `1` does not match the scrutinee type `str`"),
+        d.message
+            .contains("`when` pattern `1` does not match the scrutinee type `string`"),
         "got: {}",
-        d.msg
+        d.message
     );
     let at = src.find("1 -> 2").unwrap() as u32;
     assert_eq!((d.start, d.end), (at, at + 1), "offending pattern span");
@@ -555,8 +559,8 @@ offer function main() -> i32 {
 fn float_pattern_on_i32_is_mismatch_not_emit_failure() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
-    let n: i32 = 1;
+offer function main() -> int32 {
+    let n: int32 = 1;
     return when (n) {
         2.0 -> 1,
         else -> 0,
@@ -565,7 +569,7 @@ offer function main() -> i32 {
 "#,
     );
     assert!(
-        msg.contains("`when` pattern `2.0` does not match the scrutinee type `i32`"),
+        msg.contains("`when` pattern `2.0` does not match the scrutinee type `int32`"),
         "got: {msg}"
     );
     assert!(!msg.contains("emit:"), "never wasm validation: {msg}");
@@ -575,7 +579,7 @@ offer function main() -> i32 {
 fn unknown_single_segment_pattern_emits_one_diagnostic() {
     let out = compile(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 1;
     return when (n) {
         Bogus -> 1,
@@ -593,8 +597,8 @@ offer function main() -> i32 {
 fn nil_pattern_on_optional_emits_exactly_one_diagnostic() {
     let out = compile(
         r#"
-offer function main() -> i32 {
-    let v: ?i32 = nil;
+offer function main() -> int32 {
+    let v: ?int32 = nil;
     return when (v) {
         nil -> 1,
         else -> 0,
@@ -615,7 +619,7 @@ offer function main() -> i32 {
 #[test]
 fn duplicate_literal_arms_error_at_offending_pattern() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 0;
     return when (n) {
         0 -> 1,
@@ -625,11 +629,11 @@ offer function main() -> i32 {
 }
 "#;
     let d = one_diag_full(src);
-    assert!(d.msg == "duplicate pattern `0`", "got: {}", d.msg);
+    assert!(d.message == "duplicate pattern `0`", "got: {}", d.message);
     assert!(
-        !d.msg.contains("exhaustive"),
+        !d.message.contains("exhaustive"),
         "no coverage noise: {}",
-        d.msg
+        d.message
     );
     let at = src.find("0 -> 2").unwrap() as u32;
     assert_eq!((d.start, d.end), (at, at + 1), "offending pattern span");
@@ -638,7 +642,7 @@ offer function main() -> i32 {
 #[test]
 fn duplicate_literal_alternatives_error() {
     let src = r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 1;
     return when (n) {
         1, 1 -> 10,
@@ -647,7 +651,7 @@ offer function main() -> i32 {
 }
 "#;
     let d = one_diag_full(src);
-    assert!(d.msg == "duplicate pattern `1`", "got: {}", d.msg);
+    assert!(d.message == "duplicate pattern `1`", "got: {}", d.message);
     let at = src.find("1, 1 -> 10").unwrap() as u32 + 3;
     assert_eq!((d.start, d.end), (at, at + 1), "offending pattern span");
 }
@@ -656,7 +660,7 @@ offer function main() -> i32 {
 fn unreachable_arm_after_else_errors() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 1;
     return when (n) {
         else -> 0,
@@ -676,7 +680,7 @@ fn duplicate_enum_arm_errors() {
     let msg = one_diag(&format!(
         r#"
 {VALUE_KIND}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let k = ValueKind::Str;
     return when (k) {{
         ValueKind::Str -> 1,
@@ -699,7 +703,7 @@ fn unreachable_else_after_exhaustive_enum_errors() {
     let src = format!(
         r#"
 {VALUE_KIND}
-offer function main() -> i32 {{
+offer function main() -> int32 {{
     let k = ValueKind::Str;
     return when (k) {{
         ValueKind::Str -> 1,
@@ -712,10 +716,10 @@ offer function main() -> i32 {{
     );
     let d = one_diag_full(&src);
     assert!(
-        d.msg
+        d.message
             .contains("unreachable pattern `else` — an earlier pattern already matches it"),
         "got: {}",
-        d.msg
+        d.message
     );
     let at = src.find("else -> 4").unwrap() as u32;
     assert_eq!((d.start, d.end), (at, at + 4), "offending pattern span");
@@ -729,7 +733,7 @@ fn infers_enum_from_arms() {
         r#"
 enum Kind { A, B, C }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 1;
     let kind = when (n) {
         0 -> Kind::A,
@@ -754,14 +758,14 @@ fn infers_bool_from_comparison_arms() {
         r#"
 enum K { A, B }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let l = K::A;
     let r = K::B;
     let same = when (l) {
         K::A -> r == K::A,
         K::B -> r == K::B,
     };
-    let b: bool = same;
+    let b: boolean = same;
     if (b) { return 1; }
     return 0;
 }
@@ -774,16 +778,16 @@ offer function main() -> i32 {
 fn infers_arm_call_return_type() {
     let v = run_i32(
         r#"
-function f() -> i32 { return 7; }
-function g() -> i32 { return 9; }
+function f() -> int32 { return 7; }
+function g() -> int32 { return 9; }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 0;
     let x = when (n) {
         0 -> f(),
         else -> g(),
     };
-    let y: i32 = x;
+    let y: int32 = x;
     return y;
 }
 "#,
@@ -795,7 +799,7 @@ offer function main() -> i32 {
 fn mixed_arm_types_error() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 0;
     let x = when (n) {
         0 -> 1,
@@ -806,14 +810,14 @@ offer function main() -> i32 {
 "#,
     );
     assert!(msg.contains("`when` arms must agree"), "got: {msg}");
-    assert!(msg.contains("`i32` vs `str`"), "got: {msg}");
+    assert!(msg.contains("`int32` vs `string`"), "got: {msg}");
 }
 
 #[test]
 fn nil_first_arm_then_bool_errors_agreement() {
     let msg = one_diag(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let n = 0;
     let x = when (n) {
         0 -> nil,
@@ -824,7 +828,7 @@ offer function main() -> i32 {
 "#,
     );
     assert!(msg.contains("`when` arms must agree"), "got: {msg}");
-    assert!(msg.contains("`nil` vs `bool`"), "got: {msg}");
+    assert!(msg.contains("`nil` vs `boolean`"), "got: {msg}");
 }
 
 // ---- tail / definite return ----
@@ -833,14 +837,14 @@ offer function main() -> i32 {
 fn tail_when_function_body_runs() {
     let v = run_str(
         r#"
-function label(flag: bool) -> str {
+function label(flag: boolean) -> string {
     when (flag) {
         true -> "yes",
         false -> "no",
     }
 }
 
-offer function main() -> str {
+offer function main() -> string {
     label(true)
 }
 "#,
@@ -852,7 +856,7 @@ offer function main() -> str {
 fn block_arm_tail_when_runs() {
     let v = run_i32(
         r#"
-function code(n: i32) -> i32 {
+function code(n: int32) -> int32 {
     when (n) {
         0 -> { let a = 10; a },
         1 -> { let b = 20; b },
@@ -860,7 +864,7 @@ function code(n: i32) -> i32 {
     }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code(0) * 100 + code(1) * 10 + code(2)
 }
 "#,
@@ -872,7 +876,7 @@ offer function main() -> i32 {
 fn nested_if_when_tails_run() {
     let v = run_i32(
         r#"
-function code(flag: bool, n: i32) -> i32 {
+function code(flag: boolean, n: int32) -> int32 {
     if (flag) {
         when (n) {
             0 -> 1,
@@ -886,7 +890,7 @@ function code(flag: bool, n: i32) -> i32 {
     }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     code(true, 0) * 1000 + code(true, 1) * 100 + code(false, 0) * 10 + code(false, 1)
 }
 "#,
@@ -898,7 +902,7 @@ offer function main() -> i32 {
 fn when_statement_not_tail_still_missing_return() {
     let msg = one_diag(
         r#"
-function label(flag: bool) -> str {
+function label(flag: boolean) -> string {
     when (flag) {
         true -> "yes",
         false -> "no",
@@ -906,7 +910,7 @@ function label(flag: bool) -> str {
     let x = 1;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     0
 }
 "#,
@@ -918,14 +922,14 @@ offer function main() -> i32 {
 fn when_trailing_semicolon_still_missing_return() {
     let msg = one_diag(
         r#"
-function label(flag: bool) -> str {
+function label(flag: boolean) -> string {
     when (flag) {
         true -> "yes",
         false -> "no",
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     0
 }
 "#,
@@ -937,14 +941,14 @@ offer function main() -> i32 {
 fn return_when_still_works() {
     let v = run_str(
         r#"
-function label(flag: bool) -> str {
+function label(flag: boolean) -> string {
     return when (flag) {
         true -> "yes",
         false -> "no",
     };
 }
 
-offer function main() -> str {
+offer function main() -> string {
     label(false)
 }
 "#,
@@ -958,16 +962,16 @@ offer function main() -> str {
 fn generic_placeholder_scrutinee_defers_coverage() {
     let v = run_i32(
         r#"
-function pick<T>(x: T) -> i32 {
+function pick<T>(x: T) -> int32 {
     return when (x) {
         true -> 1,
         false -> 2,
     };
 }
 
-offer function main() -> i32 {
-    if (pick::<bool>(true) != 1) { return 1; }
-    if (pick::<bool>(false) != 2) { return 2; }
+offer function main() -> int32 {
+    if (pick::<boolean>(true) != 1) { return 1; }
+    if (pick::<boolean>(false) != 2) { return 2; }
     0
 }
 "#,
@@ -977,22 +981,22 @@ offer function main() -> i32 {
 
 #[test]
 fn generic_placeholder_no_else_rejects_non_enumerable_specialization() {
-    for ty in ["i32", "i64"] {
+    for ty in ["int32", "int64"] {
         let msg = one_diag(&format!(
             r#"
-function pick<T>(x: T) -> i32 {{
+function pick<T>(x: T) -> int32 {{
     return when (x) {{
         1 -> 10,
     }};
 }}
 
-offer function main() -> i32 {{ pick::<{ty}>(1) }}
+offer function main() -> int32 {{ pick::<{ty}>(1) }}
 "#
         ));
         assert!(
             msg.contains("needs an `else` arm")
                 && msg.contains(&format!("`{ty}`"))
-                && msg.contains("only enums and `bool` are enumerable"),
+                && msg.contains("only enums and `boolean` are enumerable"),
             "{ty}: got: {msg}"
         );
     }
@@ -1002,17 +1006,17 @@ offer function main() -> i32 {{ pick::<{ty}>(1) }}
 fn generic_placeholder_when_instantiates() {
     let v = run_i32(
         r#"
-function pick<T>(x: T) -> i32 {
+function pick<T>(x: T) -> int32 {
     return when (x) {
         1 -> 10,
         else -> 20,
     };
 }
 
-offer function main() -> i32 {
-    if (pick::<i32>(1) != 10) { return 1; }
-    if (pick::<i32>(0) != 20) { return 2; }
-    if (pick::<i64>(1) != 10) { return 3; }
+offer function main() -> int32 {
+    if (pick::<int32>(1) != 10) { return 1; }
+    if (pick::<int32>(0) != 20) { return 2; }
+    if (pick::<int64>(1) != 10) { return 3; }
     0
 }
 "#,
@@ -1026,7 +1030,7 @@ fn generic_placeholder_enum_qualified_arms_match() {
         r#"
 enum Color { Red, Green, Blue }
 
-function pick<T>(x: T) -> i32 {
+function pick<T>(x: T) -> int32 {
     return when (x) {
         Color::Red -> 1,
         Color::Green -> 2,
@@ -1034,7 +1038,7 @@ function pick<T>(x: T) -> i32 {
     };
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     pick::<Color>(Color::Red) * 100
         + pick::<Color>(Color::Green) * 10
         + pick::<Color>(Color::Blue)
@@ -1048,20 +1052,20 @@ offer function main() -> i32 {
 fn generic_placeholder_arm_mismatch_surfaces_at_specialization() {
     let msg = one_diag(
         r#"
-function pick<T>(x: T) -> i32 {
+function pick<T>(x: T) -> int32 {
     return when (x) {
         true -> 1,
         false -> 2,
     };
 }
 
-offer function main() -> i32 {
-    pick::<i32>(1)
+offer function main() -> int32 {
+    pick::<int32>(1)
 }
 "#,
     );
     assert!(
-        msg.contains("`when` pattern `true` does not match the scrutinee type `i32`"),
+        msg.contains("`when` pattern `true` does not match the scrutinee type `int32`"),
         "got: {msg}"
     );
 }
@@ -1074,7 +1078,7 @@ fn enum_when_str_arm_returning_returns_value() {
         r#"
 enum Light { Green, Yellow, Red }
 
-function action(l: Light) -> str {
+function action(l: Light) -> string {
     return when (l) {
         Light::Green -> { return "g"; },
         Light::Yellow -> "y",
@@ -1082,7 +1086,7 @@ function action(l: Light) -> str {
     };
 }
 
-offer function main() -> str {
+offer function main() -> string {
     action(Light::Green)
 }
 "#,
@@ -1094,7 +1098,7 @@ offer function main() -> str {
 fn when_break_arm_in_loop_accumulates() {
     let v = run_i32(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let acc = 0;
     let i = 0;
     while (i < 6) {
@@ -1116,7 +1120,7 @@ offer function main() -> i32 {
 fn when_continue_arm_in_loop_accumulates() {
     let v = run_i32(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let acc = 0;
     let i = 0;
     while (i < 6) {
@@ -1138,14 +1142,14 @@ offer function main() -> i32 {
 fn all_diverging_when_tail_satisfies_return_type() {
     let v = run_i32(
         r#"
-function pick(n: i32) -> i32 {
+function pick(n: int32) -> int32 {
     when (n) {
         1 -> { return 10; },
         else -> { return 20; },
     }
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     pick(1) + pick(2)
 }
 "#,
@@ -1173,7 +1177,7 @@ fn compile_dep(app_src: &str, dep_src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -1185,7 +1189,7 @@ fn dep_namespace_enum_pattern_runs() {
 import { Color } from "pal";
 import * as pal from "pal";
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let c = Color::Red;
     return when (c) {
         pal::Color::Red -> 1,
@@ -1226,7 +1230,7 @@ import * as pal from "pal";
 
 enum Other { A }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     let o = Other::A;
     return when (o) {
         pal::Color::Red -> 1,
@@ -1250,7 +1254,7 @@ offer function main() -> i32 {
 fn empty_when_is_rejected() {
     let out = compile(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     when (1) { }
     0
 }
@@ -1271,11 +1275,11 @@ fn empty_enum_when_is_rejected() {
         r#"
 enum Empty { }
 
-function over(e: Empty) -> i32 {
+function over(e: Empty) -> int32 {
     return when (e) { else -> 0 };
 }
 
-offer function main() -> i32 { 0 }
+offer function main() -> int32 { 0 }
 "#,
     );
     let ms = msgs(&out.diags);

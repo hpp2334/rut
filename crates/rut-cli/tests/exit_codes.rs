@@ -117,7 +117,7 @@ fn compile_diagnostics_and_run_traps_are_runtime_exit_one() {
     write(
         &trap,
         "src/index.rut",
-        "offer function main() -> i32 {\n    let x: ?i32 = nil;\n    let y = x!;\n    return y;\n}\n",
+        "offer function main() -> int32 {\n    let x: ?int32 = nil;\n    let y = x!;\n    return y;\n}\n",
     );
     let out = rut(&home, &["run", trap.to_str().unwrap()]);
     assert_eq!(code(&out), 1, "run trap: {}", stderr(&out));
@@ -267,7 +267,7 @@ fn dump_read_is_usage_and_compile_diag_is_runtime() {
     write(
         &root,
         "bad.rut",
-        "offer function main() -> i32 {\n    let n: Bogus = 10;\n    return n;\n}\n",
+        "offer function main() -> int32 {\n    let n: Bogus = 10;\n    return n;\n}\n",
     );
     let out = rut(&home, &["dump", bad.to_str().unwrap()]);
     assert_eq!(code(&out), 1, "compile diag: {}", stderr(&out));
@@ -287,7 +287,7 @@ fn publish_input_refusals_are_usage_exit_two() {
     write(
         &dir,
         "src/index.rut",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let origin = "http://127.0.0.1:9";
 
@@ -349,7 +349,7 @@ fn publish_network_error_is_runtime_exit_one() {
     write(
         &dir,
         "src/index.rut",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let port = {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind a free localhost port");

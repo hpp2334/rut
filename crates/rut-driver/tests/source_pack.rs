@@ -46,7 +46,7 @@ fn make_dir(base: &Path) -> PathBuf {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
         dir.join("src/index.rut"),
-        "export function seven() -> i32 { return 7; }\nfunction main() -> i32 { return seven(); }\n",
+        "export function seven() -> int32 { return 7; }\nfunction main() -> int32 { return seven(); }\n",
     )
     .unwrap();
     dir
@@ -88,7 +88,7 @@ fn source_file_set_rides_manifest_first() {
     write(
         &json,
         "src/index.rut",
-        "export function f() -> str { return \"j\"; }\n",
+        "export function f() -> string { return \"j\"; }\n",
     );
     write(
         &app,
@@ -98,7 +98,7 @@ fn source_file_set_rides_manifest_first() {
     write(
         &app,
         "src/index.rut",
-        "offer function main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
+        "offer function main() -> int64 { return 0; }\n", // no `use json::` — the dep stays source
     );
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let names = names_of(&bytes);
@@ -170,7 +170,7 @@ fn a_manifest_named_file_the_tree_lacks_is_a_read_error() {
     write(
         &app,
         "src/index.rut",
-        "offer function main() -> i64 { return 0; }\n",
+        "offer function main() -> int64 { return 0; }\n",
     );
     let err = pack_zip(&app, &empty()).unwrap_err().to_string();
     assert!(err.contains("has no entry"), "{err}");
@@ -230,12 +230,12 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     std::fs::create_dir_all(dep.join("src")).unwrap();
     std::fs::write(
         dep.join("src/index.rut"),
-        "\nimport { three } from \"@/tool\";\nimport * as tool from \"@/tool\";\nexport function go() -> i32 { return three(); }\n",
+        "\nimport { three } from \"@/tool\";\nimport * as tool from \"@/tool\";\nexport function go() -> int32 { return three(); }\n",
     )
     .unwrap();
     std::fs::write(
         dep.join("src/tool.rut"),
-        "export function three() -> i32 { return 3; }\n",
+        "export function three() -> int32 { return 3; }\n",
     )
     .unwrap();
     let zip = pack_zip(&dep, &empty()).expect("pack the dep as a source zip");
@@ -251,7 +251,7 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { go } from \"dep\";\noffer function main() -> i32 { return go(); }\n",
+        "import { go } from \"dep\";\noffer function main() -> int32 { return go(); }\n",
     )
     .unwrap();
     let mut table = std::collections::BTreeMap::new();
@@ -286,7 +286,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     std::fs::create_dir_all(m.join("src")).unwrap();
     std::fs::write(
         m.join("src/index.rut"),
-        "export function four() -> i32 { return 4; }\n",
+        "export function four() -> int32 { return 4; }\n",
     )
     .unwrap();
     // the dep's dep: a pkg whose own module declares host rows
@@ -296,7 +296,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     std::fs::create_dir_all(s.join("src")).unwrap();
     std::fs::write(
         s.join("src/index.rut"),
-        "export host function ping(x: i32) -> i32;\n",
+        "export host function ping(x: int32) -> int32;\n",
     )
     .unwrap();
     // m uses s
@@ -318,7 +318,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     std::fs::create_dir_all(main.join("src")).unwrap();
     std::fs::write(
         main.join("src/index.rut"),
-        "import { four } from \"m\";\noffer function main() -> i32 { return four(); }\n",
+        "import { four } from \"m\";\noffer function main() -> int32 { return four(); }\n",
     )
     .unwrap();
 
@@ -356,7 +356,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     assert_eq!(session.root_spec().map(Spec::pkg), Some("main"));
     assert_eq!(
         pkg_named(&session, "main").src(),
-        "import { four } from \"m\";\noffer function main() -> i32 { return four(); }\n",
+        "import { four } from \"m\";\noffer function main() -> int32 { return four(); }\n",
         "the root mounts as source"
     );
     let sf = pkg_named(&session, "s");
@@ -424,7 +424,7 @@ fn the_directory_manifest_speaks_jsonc() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
         dir.join("src/index.rut"),
-        "export function seven() -> i32 { return 7; }\nfunction main() -> i32 { return seven(); }\n",
+        "export function seven() -> int32 { return 7; }\nfunction main() -> int32 { return seven(); }\n",
     )
     .unwrap();
     let loaded = load_path(&dir, &empty()).unwrap();
@@ -448,7 +448,7 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
     write(
         "utilx",
         r#"{"name": "utilx"}"#,
-        "export function f() -> i32 { return 7; }\n",
+        "export function f() -> int32 { return 7; }\n",
     );
     write(
         "midx",
@@ -458,7 +458,7 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
     let app = write(
         "app",
         r#"{"name": "app", "deps": {"midx": {"path": "../midx"}}}"#,
-        "import { f } from \"midx\";\noffer function main() -> i32 { return f(); }\n",
+        "import { f } from \"midx\";\noffer function main() -> int32 { return f(); }\n",
     );
 
     let bytes = pack_zip(&app, &empty()).unwrap();
@@ -513,7 +513,7 @@ fn a_missing_own_module_refuses_as_a_source_diagnostic() {
     std::fs::create_dir_all(pkg.join("src")).unwrap();
     std::fs::write(
         pkg.join("src/index.rut"),
-        "import { f } from \"@/gone\";\noffer function main() -> i64 { return f(); }\n",
+        "import { f } from \"@/gone\";\noffer function main() -> int64 { return f(); }\n",
     )
     .unwrap();
 
@@ -534,13 +534,13 @@ fn a_missing_own_module_refuses_as_a_source_diagnostic() {
     );
     assert!(
         text.contains("src/index.rut:1:") && text.contains("error:"),
-        "the rendered diagnostic names the file and line:col: {text}"
+        "the rendered diagnostic names the file and line:column: {text}"
     );
 }
 
 #[test]
 fn manifest_syntax_errors_carry_the_path_and_line_col() {
-    // the root manifest's located error keeps its path and line:col
+    // the root manifest's located error keeps its path and line:column
     let root = scratch("manifest-root-path");
     let app = root.join("app");
     write(
@@ -551,7 +551,7 @@ fn manifest_syntax_errors_carry_the_path_and_line_col() {
     write(
         &app,
         "src/index.rut",
-        "offer function main() -> i64 { return 0; }\n",
+        "offer function main() -> int64 { return 0; }\n",
     );
     let err = pack_zip(&app, &empty())
         .map(|_| ())
@@ -559,7 +559,7 @@ fn manifest_syntax_errors_carry_the_path_and_line_col() {
     let text = err.to_string();
     assert!(
         text.contains("app/rut.jsonc:") && !text.contains("line "),
-        "the root manifest error carries path:line:col, never a bare line: {text}"
+        "the root manifest error carries path:line:column, never a bare line: {text}"
     );
 
     // a dep manifest's syntax error names the dep manifest's own path
@@ -574,13 +574,13 @@ fn manifest_syntax_errors_carry_the_path_and_line_col() {
     write(
         &app,
         "src/index.rut",
-        "offer function main() -> i64 { return 0; }\n",
+        "offer function main() -> int64 { return 0; }\n",
     );
     write(&dep, "rut.jsonc", "{\n  \"name\": \"dep\",\n");
     write(
         &dep,
         "src/index.rut",
-        "export function f() -> i64 { return 1; }\n",
+        "export function f() -> int64 { return 1; }\n",
     );
     let err = pack_zip(&app, &empty())
         .map(|_| ())
@@ -588,7 +588,7 @@ fn manifest_syntax_errors_carry_the_path_and_line_col() {
     let text = err.to_string();
     assert!(
         text.contains("dep/rut.jsonc:") && !text.contains("line "),
-        "the dep manifest error carries its own path:line:col: {text}"
+        "the dep manifest error carries its own path:line:column: {text}"
     );
 }
 
@@ -607,7 +607,11 @@ const ONE_PROVIDER_MANIFEST: &str = r#"{
 fn provider_pkg(base: &Path, tag: &str, manifest: &str) -> PathBuf {
     let dir = base.join(tag);
     write(&dir, "rut.jsonc", manifest);
-    write(&dir, "src/index.rut", "export host function f() -> i32;\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "export host function f() -> int32;\n",
+    );
     dir
 }
 
@@ -706,7 +710,7 @@ fn pack_refuses_a_symlinked_provider_channel_or_ancestor() {
 #[test]
 fn source_zip_parse_refuses_missing_and_undeclared_provider_entries() {
     let manifest = ONE_PROVIDER_MANIFEST.as_bytes().to_vec();
-    let src = b"export host function f() -> i32;\n".to_vec();
+    let src = b"export host function f() -> int32;\n".to_vec();
     let zip = rut_driver::bundle::write_srczip(&[
         ("rut.jsonc".to_string(), manifest.clone()),
         ("src/index.rut".to_string(), src.clone()),
@@ -797,7 +801,7 @@ fn rust_provider_declaration_changes_the_spec_and_source_zip_but_pure_rut_keeps_
     let manifest = br#"{"name": "pkg"}"#;
     let src = [(
         "src/index.rut".to_string(),
-        b"export host function f() -> i32;\n".to_vec(),
+        b"export host function f() -> int32;\n".to_vec(),
     )];
     let expected = Spec::new("pkg", rut_driver::pkg_fp(manifest, &src));
     assert_eq!(plain_loaded.root_spec(), Some(&expected));
@@ -823,7 +827,7 @@ fn pack_refuses_an_extra_rust_artifact_file_and_archive_extra_rust_entry() {
         ),
         (
             "src/index.rut".to_string(),
-            b"export host function f() -> i32;\n".to_vec(),
+            b"export host function f() -> int32;\n".to_vec(),
         ),
         ("host/rust/extra.wasm".to_string(), b"extra".to_vec()),
     ])

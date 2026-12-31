@@ -25,7 +25,7 @@ pub(crate) enum MemberSrc {
         node: InFile<Handle<MethodDeclNode>>,
         env: Vec<(crate::vocab::Name, TypeId)>,
         /// the decl name the member's BodySpec keys under (`Box` for a
-        /// `Box<i64>` member)
+        /// `Box<int64>` member)
         data: crate::vocab::Name,
     },
     Foreign {
@@ -236,7 +236,7 @@ impl Compile<'_> {
 
     /// The capability probe behind union bounds (native-fastpath
     /// phase 1): does `ty` provide `name` as a method?
-    /// Surfaces scanned: the str/bytes members, primitive impls,
+    /// Surfaces scanned: the string/bytes members, primitive impls,
     /// the declaring decls' inherent methods, and imported structs' carried
     /// rows. Arity/signature stay the
     /// call's business: this answers "a member can be called this way".

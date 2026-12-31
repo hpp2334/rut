@@ -60,7 +60,12 @@ fn corpus_parses_clean() {
         let ast = doc.ast();
         if !diags.is_empty() {
             let first = &diags[0];
-            failures.push(format!("{}:{}: {}", f.display(), first.span.lo, first.msg));
+            failures.push(format!(
+                "{}:{}: {}",
+                f.display(),
+                first.span.lo,
+                first.message
+            ));
             continue;
         }
         // the tree itself must be sound: every item slot resolves
@@ -87,7 +92,7 @@ fn enum_member_values_are_gone() {
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "one diag, no cascade: {src} -> {diags:?}");
         assert!(
-            diags[0].msg.contains("expected `,` or `}`, found `=`"),
+            diags[0].message.contains("expected `,` or `}`, found `=`"),
             "want the member-value diag, got: {diags:?}"
         );
         let items = ast.root().items(ast);
@@ -111,7 +116,7 @@ fn the_reserved_trio_are_ordinary_identifiers() {
             "function f() -> nil { let private = 1; let void = private; let x = void; }",
         ),
         ("function name", "function in() -> nil { }"),
-        ("struct name", "struct void { public n: i32 }"),
+        ("struct name", "struct void { public n: int32 }"),
         (
             "method call",
             "function f() -> nil { let m = 1; let k = m.private(m); }",
@@ -147,7 +152,7 @@ fn interface_is_reserved_and_trait_is_not() {
     let src = "function f() -> nil { let x = interface; }";
     let (_, diags) = parse(src);
     assert!(
-        !diags.iter().any(|d| d.msg.contains("reserved word")),
+        !diags.iter().any(|d| d.message.contains("reserved word")),
         "`interface` must not be a lexer hard-ban anymore: {diags:?}"
     );
 }
@@ -165,7 +170,7 @@ fn where_is_an_ordinary_identifier() {
         diags.is_empty(),
         "`where` must parse as an ident: {diags:?}"
     );
-    let src = "function where(where: i32) -> i32 { return where; }";
+    let src = "function where(where: int32) -> int32 { return where; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "`where` names a fn + param: {diags:?}");
 }
@@ -196,7 +201,7 @@ fn retired_reservations_are_ordinary_identifiers() {
             "function f() -> nil { let null = 5; let var = null; }",
         ),
         ("function name", "function match() -> nil { }"),
-        ("struct name", "struct var { public n: i32 }"),
+        ("struct name", "struct var { public n: int32 }"),
         (
             "method call",
             "function f() -> nil { let m = 1; let k = m.delete(m); }",
@@ -237,7 +242,7 @@ fn const_is_a_reserved_head_not_an_identifier() {
         ),
         (
             "const loop var",
-            "function f(xs: Vec<i32>) -> nil { for (let const of xs) { } }",
+            "function f(xs: Vec<int32>) -> nil { for (let const of xs) { } }",
         ),
     ] {
         let (_, diags) = parse(src);
@@ -247,8 +252,8 @@ fn const_is_a_reserved_head_not_an_identifier() {
     for src in [
         "function f() -> nil { const x = 1; }",
         "function f() -> nil { const (a, b) = (1, 2); }",
-        "function f() -> nil { const x: i32 = 1; }",
-        "function f(xs: Vec<i32>) -> nil { for (const t of xs) { } }",
+        "function f() -> nil { const x: int32 = 1; }",
+        "function f(xs: Vec<int32>) -> nil { for (const t of xs) { } }",
     ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
@@ -276,7 +281,7 @@ fn fstring_interpolations_hold_one_reference() {
         let want = src.find(bad).expect("the offending token is in the source") as u32;
         let (_, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src}: one diagnostic: {diags:?}");
-        assert_eq!(diags[0].msg, HOLDS_ONE, "{src}: {diags:?}");
+        assert_eq!(diags[0].message, HOLDS_ONE, "{src}: {diags:?}");
         assert_eq!(
             diags[0].span.lo, want,
             "{src}: anchored at the offending token"
@@ -305,7 +310,7 @@ fn fstring_nested_strings_are_parser_errors_not_lexer_errors() {
         let quote = src.find("\"x\"").expect("the nested opening quote") as u32;
         let (_, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src}: one diagnostic: {diags:?}");
-        assert_eq!(diags[0].msg, HOLDS_ONE, "{src}: {diags:?}");
+        assert_eq!(diags[0].message, HOLDS_ONE, "{src}: {diags:?}");
         assert_eq!(
             diags[0].span.lo, quote,
             "{src}: anchored at the nested token"
@@ -320,7 +325,9 @@ fn fstring_unmatched_brace_is_refused() {
     let at = (src.find("a}b").expect("the braced text") + 1) as u32;
     let (_, diags) = parse(src);
     assert!(
-        diags.iter().any(|d| d.msg == UNMATCHED && d.span.lo == at),
+        diags
+            .iter()
+            .any(|d| d.message == UNMATCHED && d.span.lo == at),
         "expected the lone-`}}` row at byte {at}, got {diags:?}"
     );
     let (_, diags) = parse("function f() -> nil { let n = f\"a}}b\"; }");
@@ -342,11 +349,11 @@ fn tuples_parse_and_destructure() {
 #[test]
 fn pointers_and_nil_parse() {
     // `?T` types, the `nil` literal
-    let src = "function f() -> nil { let p: ?i32 = 7; if (p != nil) { } }";
+    let src = "function f() -> nil { let p: ?int32 = 7; if (p != nil) { } }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // anonymous closures: `fn (params) { .. }` — no arrow
-    let src = "function f() -> nil { let g = function (a: i32) -> bool { return a > 0; }; }";
+    let src = "function f() -> nil { let g = function (a: int32) -> boolean { return a > 0; }; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -368,17 +375,21 @@ fn empty_parens_are_the_ordinary_error() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "`()` value diag is the ordinary error: {diags:?}"
     );
     let (_, diags) = parse("function f() -> () { }");
     assert!(
-        diags.iter().any(|d| d.msg.contains("expected a type name")),
+        diags
+            .iter()
+            .any(|d| d.message.contains("expected a type name")),
         "`()` type diag is the ordinary error: {diags:?}"
     );
     let (_, diags) = parse("function f() -> nil { let x: () = nil; }");
     assert!(
-        diags.iter().any(|d| d.msg.contains("expected a type name")),
+        diags
+            .iter()
+            .any(|d| d.message.contains("expected a type name")),
         "`()` annotation diag is the ordinary error: {diags:?}"
     );
 }
@@ -386,7 +397,7 @@ fn empty_parens_are_the_ordinary_error() {
 #[test]
 fn bracket_array_and_async_parse() {
     // `[T]` is the array type spelling
-    let src = "function f(xs: [i32]) -> i32 { return xs.len(); }";
+    let src = "function f(xs: [int32]) -> int32 { return xs.length(); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // `async fn` — the async spelling
@@ -394,7 +405,7 @@ fn bracket_array_and_async_parse() {
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // the fn type with an omitted return is `nil`
-    let src = "function run(f: function(i32)) -> nil { f(1); }";
+    let src = "function run(f: function(int32)) -> nil { f(1); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -402,23 +413,23 @@ fn bracket_array_and_async_parse() {
 #[test]
 fn repeat_and_address_of_parse() {
     // `[v; n]` — a VALUE and a count; no type-in-expression form
-    let src = "function f() -> nil { let a: [i32] = [0; 8]; let b: [?i32] = [nil; 8]; }";
+    let src = "function f() -> nil { let a: [int32] = [0; 8]; let b: [?int32] = [nil; 8]; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // the count is a full expression
-    let src = "function f(n: i32) -> nil { let a: [f64] = [1.5; n * 2 + 1]; }";
+    let src = "function f(n: int32) -> nil { let a: [float64] = [1.5; n * 2 + 1]; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // bindings share — a `T` widens into `?T`, no `&` needed
     let src =
-        "function f() -> nil { let p: ?i32 = 7; let q: ?Point = Point { x: 1 }; let y: i32 = p; }";
+        "function f() -> nil { let p: ?int32 = 7; let q: ?Point = Point { x: 1 }; let y: int32 = p; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // binary `&` and `*` still parse
-    let src = "function f(a: i32, b: i32) -> i32 { return a & b; }";
+    let src = "function f(a: int32, b: int32) -> int32 { return a & b; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
-    let src = "function f(a: i32, b: i32) -> i32 { return a * b; }";
+    let src = "function f(a: int32, b: int32) -> int32 { return a * b; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -429,7 +440,8 @@ fn nullable_types_parse() {
     // binding the following type TERM. `[?T]` is `[T | nil]` (nullable
     // ELEMENT — TyArray(TyOpt)), while `?[T]` is `[T] | nil` (nullable
     // ARRAY — TyOpt(TyArray)); `??T` chains, `?[?T]` nests the other way.
-    let src = "function f(a: [?i32], b: ?[i32], c: ??i32, d: ?[?i32]) -> ?i32 { return a[0]; }";
+    let src =
+        "function f(a: [?int32], b: ?[int32], c: ??int32, d: ?[?int32]) -> ?int32 { return a[0]; }";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
@@ -448,33 +460,33 @@ fn nullable_types_parse() {
             ref p => panic!("param {i}, got {p:?}"),
         }
     };
-    // `[?i32]` — the array OUTSIDE, the nullable on the ELEMENT
+    // `[?int32]` — the array OUTSIDE, the nullable on the ELEMENT
     let TyRef::Array(t0) = param_ty(0).unwrap() else {
-        panic!("`[?i32]` must be TyArray(TyOpt), got {:?}", param_ty(0));
+        panic!("`[?int32]` must be TyArray(TyOpt), got {:?}", param_ty(0));
     };
     assert!(
         matches!(t0.get(ast).elem, TyRef::Opt(_)),
         "the element carries the `?`"
     );
-    // `?[i32]` — the nullable OUTSIDE, the array inside
+    // `?[int32]` — the nullable OUTSIDE, the array inside
     let TyRef::Opt(t1) = param_ty(1).unwrap() else {
-        panic!("`?[i32]` must be TyOpt(TyArray), got {:?}", param_ty(1));
+        panic!("`?[int32]` must be TyOpt(TyArray), got {:?}", param_ty(1));
     };
     assert!(
         matches!(t1.get(ast).inner, TyRef::Array(_)),
         "the array is the payload"
     );
-    // `??i32` chains — Opt(Opt(path))
+    // `??int32` chains — Opt(Opt(path))
     let TyRef::Opt(t2) = param_ty(2).unwrap() else {
-        panic!("`??i32` must be TyOpt, got {:?}", param_ty(2));
+        panic!("`??int32` must be TyOpt, got {:?}", param_ty(2));
     };
     assert!(
         matches!(t2.get(ast).inner, TyRef::Opt(_)),
         "the chain nests"
     );
-    // `?[?i32]` — both at once: Opt(Array(Opt))
+    // `?[?int32]` — both at once: Opt(Array(Opt))
     let TyRef::Opt(t3) = param_ty(3).unwrap() else {
-        panic!("`?[?i32]` must be TyOpt, got {:?}", param_ty(3));
+        panic!("`?[?int32]` must be TyOpt, got {:?}", param_ty(3));
     };
     let inner3 = t3.get(ast).inner;
     let TyRef::Array(t3in) = inner3 else {
@@ -486,18 +498,18 @@ fn nullable_types_parse() {
     );
     // the return keeps the same rule
     let Some(r) = d.ret else {
-        panic!("`-> ?i32` must be TyOpt");
+        panic!("`-> ?int32` must be TyOpt");
     };
     assert!(
         matches!(r, TyRef::Opt(_)),
-        "`-> ?i32` must be TyOpt, got {r:?}"
+        "`-> ?int32` must be TyOpt, got {r:?}"
     );
     // `?` composes with generics and fn types
-    let src = "function f(v: Vec<?Point>) -> function(?i32) -> ?str { panic(\"\"); }";
+    let src = "function f(v: Vec<?Point>) -> function(?int32) -> ?string { panic(\"\"); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // each union member carries its own `?` — prefix, before the member
-    let src = "type U = ?i32 | ?str;";
+    let src = "type U = ?int32 | ?string;";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -509,14 +521,14 @@ fn the_postfix_nullable_spelling_is_an_ordinary_error() {
     // tailored arm, no recovery): every spelling draws a diag and the
     // compile fails
     for src in [
-        "function f(p: i32?) -> nil { }",
-        "function f(p: [i32]?) -> nil { }",
-        "function f() -> [i32]? { return nil; }",
-        "type U = i32? | str?;",
+        "function f(p: int32?) -> nil { }",
+        "function f(p: [int32]?) -> nil { }",
+        "function f() -> [int32]? { return nil; }",
+        "type U = int32? | string?;",
     ] {
         let (_, diags) = parse(src);
         assert!(
-            !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("removed")),
+            !diags.is_empty() && !diags.iter().any(|d| d.message.contains("removed")),
             "`{src}` must fail through the ordinary ladder: {diags:?}"
         );
     }
@@ -534,7 +546,7 @@ fn the_postfix_question_expression_is_an_ordinary_error() {
     ] {
         let (_, diags) = parse(src);
         assert!(
-            !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("removed")),
+            !diags.is_empty() && !diags.iter().any(|d| d.message.contains("removed")),
             "`{src}` must fail through the ordinary ladder: {diags:?}"
         );
     }
@@ -544,23 +556,25 @@ fn the_postfix_question_expression_is_an_ordinary_error() {
 fn removed_pointer_spellings_are_ordinary_errors() {
     // `*T` in type position and `&x` / `*x` in expression position
     // fall to the ordinary prefix errors — no tailored removal diags
-    let (_, diags) = parse("function f(p: *i32) -> nil { }");
+    let (_, diags) = parse("function f(p: *int32) -> nil { }");
     assert!(
-        diags.iter().any(|d| d.msg.contains("expected a type name")),
+        diags
+            .iter()
+            .any(|d| d.message.contains("expected a type name")),
         "`*T` should hit the ordinary type error: {diags:?}"
     );
-    let (_, diags) = parse("function f() -> nil { let p: ?i32 = &7; }");
+    let (_, diags) = parse("function f() -> nil { let p: ?int32 = &7; }");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "`&x` should hit the ordinary expression error: {diags:?}"
     );
-    let (_, diags) = parse("function f() -> nil { let p: ?i32 = 7; let y: i32 = *p; }");
+    let (_, diags) = parse("function f() -> nil { let p: ?int32 = 7; let y: int32 = *p; }");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "`*x` should hit the ordinary expression error: {diags:?}"
     );
 }
@@ -569,7 +583,7 @@ fn removed_pointer_spellings_are_ordinary_errors() {
 fn the_array_name_is_gone_from_the_grammar() {
     // the `Array` name is removed — the type is `[T]`, construction is
     // `[v; n]`; `[]` stays the empty list literal
-    let src = "function f() -> nil { let a: [i32] = []; }";
+    let src = "function f() -> nil { let a: [int32] = []; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -796,17 +810,17 @@ fn export_marks_top_level_items() {
     // `pub` sat: the decl set is function/async/host/intrinsic
     // function, const, struct, enum, interface, type (never `offer`)
     for src in [
-        "export async function tick() -> bool { return true; }\n",
+        "export async function tick() -> boolean { return true; }\n",
         "export function f() -> nil { }\n",
-        "export host function read() -> str;\n",
-        "export host async function poll() -> bool;\n",
+        "export host function read() -> string;\n",
+        "export host async function poll() -> boolean;\n",
         "export intrinsic function open() -> nil;\n",
         "export intrinsic struct S { }\n",
-        "export const CAP: i32 = 4;\n",
-        "export type Meters = i64;\n",
-        "export struct P { x: i32 }\n",
+        "export const CAP: int32 = 4;\n",
+        "export type Meters = int64;\n",
+        "export struct P { x: int32 }\n",
         "export enum E { A, B }\n",
-        "export interface Show { function show(self) -> str; }\n",
+        "export interface Show { function show(self) -> string; }\n",
     ] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
@@ -825,7 +839,7 @@ fn export_marks_top_level_items() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("`export` must precede a declaration")),
+            .any(|d| d.message.contains("`export` must precede a declaration")),
         "export before a non-declaration diagnoses: {diags:?}"
     );
 }
@@ -835,8 +849,8 @@ fn function_is_spelled_as_declaration_type_and_closure() {
     // `function` wherever `fn` was: the declaration, the function
     // TYPE, and the anonymous closure
     let (doc, diags) = parse(
-        "function twice(f: function(i32) -> i32, x: i32) -> i32 { return f(f(x)); }\n\
-         offer function main() -> nil { let t = twice(function (n: i32) -> i32 { return n * 2; }, 1); }\n",
+        "function twice(f: function(int32) -> int32, x: int32) -> int32 { return f(f(x)); }\n\
+         offer function main() -> nil { let t = twice(function (n: int32) -> int32 { return n * 2; }, 1); }\n",
     );
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
@@ -845,7 +859,7 @@ fn function_is_spelled_as_declaration_type_and_closure() {
     assert!(matches!(items[1], ItemRef::Fn(_)), "{items:?}");
     // the anonymous closure is an expression: a block-bodied function
     let (_, diags) =
-        parse("function f() -> nil { let g = function (a: i32, b: i32) { return a + b; }; }\n");
+        parse("function f() -> nil { let g = function (a: int32, b: int32) { return a + b; }; }\n");
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -855,10 +869,10 @@ fn public_marks_members_and_pub_is_an_ordinary_identifier() {
     // ordinary identifier — a field named `pub` parses
     let src = "\
 struct Widget {
-    public w: f32;
-    public(pkg) g: f32;
-    plain: i32;                       // unannotated = the file-private default
-    pub: i32;                         // `pub` is a NAME now
+    public w: float32;
+    public(pkg) g: float32;
+    plain: int32;                       // unannotated = the file-private default
+    pub: int32;                         // `pub` is a NAME now
 }
 ";
     let (doc, diags) = parse(src);
@@ -894,7 +908,7 @@ fn implement_is_the_head_clause_and_impl_is_an_ordinary_identifier() {
     // `implement` (like `impl` before it) is head-contextual — it
     // names bindings clean away from a struct head
     let (doc, diags) =
-        parse("struct P implement Shape { x: i32 }\nstruct Q implement A, B { y: i32 }\n");
+        parse("struct P implement Shape { x: int32 }\nstruct Q implement A, B { y: int32 }\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let items = ast.root().items(ast);
@@ -914,14 +928,14 @@ fn fn_is_an_ordinary_identifier() {
     // `fn` left the keyword table for `function`'s seat — the word
     // names bindings, params, and fns clean
     let (_, diags) = parse(
-        "function f(fn: i32) -> i32 { let fn2 = fn; return fn2; }\n\
+        "function f(fn: int32) -> int32 { let fn2 = fn; return fn2; }\n\
          function g() -> nil { let fn = 1; }\n",
     );
     assert!(
         diags.is_empty(),
         "`fn` must parse as an identifier: {diags:?}"
     );
-    let (doc, diags) = parse("function fn() -> i32 { return 1; }\n");
+    let (doc, diags) = parse("function fn() -> int32 { return 1; }\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "`fn` names a function: {diags:?}");
     let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
@@ -938,22 +952,22 @@ fn public_at_an_item_head_and_export_at_a_member_are_refused() {
     // by the same top-level law as at a statement head (P2).
     let (_, diags) = parse("public function f() -> nil { }\n");
     assert!(
-        diags.iter().any(|d| d.msg == PUBLIC_ITEM_MSG),
+        diags.iter().any(|d| d.message == PUBLIC_ITEM_MSG),
         "public at an item head draws P3: {diags:?}"
     );
-    let (_, diags) = parse("function f() { public const y: i32 = 1; }\n");
+    let (_, diags) = parse("function f() { public const y: int32 = 1; }\n");
     assert!(
-        diags.iter().any(|d| d.msg == PUBLIC_STMT_MSG),
+        diags.iter().any(|d| d.message == PUBLIC_STMT_MSG),
         "public at a statement head draws P3b: {diags:?}"
     );
     let (_, diags) = parse("struct S { export function m(self) { } }\n");
     assert!(
-        diags.iter().any(|d| d.msg == EXPORT_SCOPE_MSG),
+        diags.iter().any(|d| d.message == EXPORT_SCOPE_MSG),
         "export at a member position draws P2: {diags:?}"
     );
-    let (_, diags) = parse("public type T = i64;\n");
+    let (_, diags) = parse("public type T = int64;\n");
     assert!(
-        diags.iter().any(|d| d.msg == PUBLIC_ITEM_MSG),
+        diags.iter().any(|d| d.message == PUBLIC_ITEM_MSG),
         "public before any decl draws P3: {diags:?}"
     );
 }
@@ -966,7 +980,7 @@ fn a_bare_star_is_refused() {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{src}: one diag, no cascade: {diags:?}");
-        assert_eq!(diags[0].msg, STAR_MSG, "{src}: the law's sentence");
+        assert_eq!(diags[0].message, STAR_MSG, "{src}: the law's sentence");
         assert_eq!(
             diags[0].span.lo,
             src.find('*').unwrap() as u32,
@@ -983,7 +997,7 @@ fn a_bare_star_is_refused() {
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
-    assert_eq!(diags[0].msg, STAR_MSG);
+    assert_eq!(diags[0].message, STAR_MSG);
     let items = ast.root().items(ast);
     assert!(
         items.len() >= 2 && matches!(items[0], ItemRef::Import(_)),
@@ -1034,7 +1048,7 @@ fn an_import_at_a_statement_head_is_refused_once_and_the_body_survives() {
         // a `public`-led declaration: the member dial is no statement
         // head (P3b)
         (
-            "function f() {\n    public const y: i32 = 1;\n    let x = 1;\n}\n",
+            "function f() {\n    public const y: int32 = 1;\n    let x = 1;\n}\n",
             "public",
             PUBLIC_STMT_MSG,
             vec!["Error", "Let"],
@@ -1080,7 +1094,7 @@ fn an_import_at_a_statement_head_is_refused_once_and_the_body_survives() {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{src:?}: one diag, no cascade: {diags:?}");
-        assert_eq!(diags[0].msg, msg, "{src:?}: the law's sentence");
+        assert_eq!(diags[0].message, msg, "{src:?}: the law's sentence");
         let at = src.rfind(head).unwrap() as u32;
         assert_eq!(diags[0].span.lo, at, "{src:?}: the diag sits at the head");
         assert_eq!(
@@ -1128,7 +1142,7 @@ fn specifier_shapes() {
     let (_, diags) = parse(src);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         spec_kind("nope rut").unwrap_err(),
         "P8 is the Err"
     );
@@ -1166,10 +1180,10 @@ fn an_edge_missing_its_pieces_diagnoses() {
         let (_, diags) = parse(src);
         assert!(!diags.is_empty(), "{src:?}: the missing piece is diagnosed");
         assert!(
-            diags[0].msg.starts_with(want),
+            diags[0].message.starts_with(want),
             "{src:?}: {}: {:?}",
             want,
-            diags[0].msg
+            diags[0].message
         );
     }
     // the trailing comma is legal clause shape
@@ -1224,7 +1238,7 @@ fn two_refused_heads_in_one_body_are_two_diags() {
     let src = "function f() {\n    import { A } from \"ink\";\n    export { B } from \"ink\";\n    let x = 1;\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
-    let msgs: Vec<&str> = diags.iter().map(|d| d.msg.as_str()).collect();
+    let msgs: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(msgs, vec![IMPORT_SCOPE_MSG, EXPORT_SCOPE_MSG]);
     let stmts = &first_fn_body(ast).get(ast).stmts;
     assert_eq!(stmts.len(), 3, "{stmts:?}");
@@ -1243,7 +1257,7 @@ fn an_import_in_a_nested_block_is_fenced_in_that_block() {
                while (false) { import { C } from \"ink\"; }\n    async { export { D } from \"ink\"; };\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
-    let msgs: Vec<&str> = diags.iter().map(|d| d.msg.as_str()).collect();
+    let msgs: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(
         msgs,
         vec![
@@ -1270,12 +1284,12 @@ fn an_import_in_a_nested_block_is_fenced_in_that_block() {
 fn an_import_in_a_method_body_is_refused_once_and_the_method_survives() {
     // a body method's block is a statement list like any other
     let src =
-        "struct S {\n    a: i32,\n    function m(self) {\n        import { A } from \"ink\";\n \
+        "struct S {\n    a: int32,\n    function m(self) {\n        import { A } from \"ink\";\n \
                    let x = 1;\n    }\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "one diag, no cascade: {diags:?}");
-    assert_eq!(diags[0].msg, IMPORT_SCOPE_MSG);
+    assert_eq!(diags[0].message, IMPORT_SCOPE_MSG);
     assert_eq!(diags[0].span.lo, src.rfind("import").unwrap() as u32);
     let ItemRef::Struct(s) = ast.root().items(ast)[0] else {
         panic!("the struct survives");
@@ -1300,7 +1314,7 @@ fn the_items_around_a_refused_import_survive() {
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].msg, IMPORT_SCOPE_MSG);
+    assert_eq!(diags[0].message, IMPORT_SCOPE_MSG);
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 4, "{items:?}");
     assert!(matches!(items[0], ItemRef::Import(_)), "{items:?}");
@@ -1317,18 +1331,18 @@ fn an_import_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
     // fenced in the field list; the members around it parse whole
     for (src, msg, head) in [
         (
-            "struct S {\n    import { A } from \"ink\";\n    a: i32,\n    function m(self) { }\n}\n",
+            "struct S {\n    import { A } from \"ink\";\n    a: int32,\n    function m(self) { }\n}\n",
             IMPORT_SCOPE_MSG,
             "import",
         ),
         // the member keyword is refused by the top-level law
         (
-            "struct S {\n    export { A } from \"ink\";\n    a: i32,\n}\n",
+            "struct S {\n    export { A } from \"ink\";\n    a: int32,\n}\n",
             EXPORT_SCOPE_MSG,
             "export",
         ),
         (
-            "struct S {\n    a: i32,\n    import { A } from \"ink\";\n    function m(self) { }\n}\n",
+            "struct S {\n    a: int32,\n    import { A } from \"ink\";\n    function m(self) { }\n}\n",
             IMPORT_SCOPE_MSG,
             "import",
         ),
@@ -1336,7 +1350,7 @@ fn an_import_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
     ] {
         let (_, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src:?}: one diag, no cascade: {diags:?}");
-        assert_eq!(diags[0].msg, msg, "{src:?}: the law's sentence");
+        assert_eq!(diags[0].message, msg, "{src:?}: the law's sentence");
         assert_eq!(
             diags[0].span.lo,
             src.rfind(head).unwrap() as u32,
@@ -1348,13 +1362,13 @@ fn an_import_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
     let src = "struct S {\n    import {\n";
     let (_, diags) = parse(src);
     assert_eq!(diags.len(), 2, "two truthful rows: {diags:?}");
-    assert_eq!(diags[0].msg, IMPORT_SCOPE_MSG);
+    assert_eq!(diags[0].message, IMPORT_SCOPE_MSG);
     let brace = src.find('{').unwrap() as u32;
-    assert_eq!(diags[1].msg, UNCLOSED_BRACE_MSG, "{diags:?}");
+    assert_eq!(diags[1].message, UNCLOSED_BRACE_MSG, "{diags:?}");
     assert_eq!((diags[1].span.lo, diags[1].span.hi), (brace, brace + 1));
     // two clauses, two refusals
     let (doc, diags) =
-        parse("struct S {\n    import { A } from \"ink\";\n    import { B } from \"ink\";\n    a: i32,\n}\n");
+        parse("struct S {\n    import { A } from \"ink\";\n    import { B } from \"ink\";\n    a: int32,\n}\n");
     assert_eq!(diags.len(), 2, "{diags:?}");
     // the field list: the fences, then the surviving field
     let ast = doc.ast();
@@ -1375,16 +1389,16 @@ fn a_field_named_use_is_no_clause() {
     // are ordinary identifiers now, and a bare `use` missing its type
     // is the ordinary field error
     for src in [
-        "struct S { use: i32 }\n",
-        "struct S { public use: i32 }\n",
-        "struct S { from: i32 }\n",
+        "struct S { use: int32 }\n",
+        "struct S { public use: int32 }\n",
+        "struct S { from: int32 }\n",
     ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
     }
     let (_, diags) = parse("struct S { use; }\n");
     assert!(
-        diags.iter().all(|d| d.msg != IMPORT_SCOPE_MSG),
+        diags.iter().all(|d| d.message != IMPORT_SCOPE_MSG),
         "no law diag without a clause: {diags:?}"
     );
 }
@@ -1424,7 +1438,7 @@ fn a_star_in_a_brace_list_is_refused_and_skipped() {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{src}: one diag, no cascade: {diags:?}");
-        assert_eq!(diags[0].msg, STAR_MSG, "{src}: the law's sentence");
+        assert_eq!(diags[0].message, STAR_MSG, "{src}: the law's sentence");
         assert_eq!(
             diags[0].span.lo,
             src.find('*').unwrap() as u32,
@@ -1486,7 +1500,7 @@ fn use_and_mod_are_ordinary_identifiers() {
     // clean, and a head that spells them draws the ordinary
     // expected-decl error that names the word
     let (_, diags) = parse(
-        "function f(use: i32, mod: i32) -> i32 { let a = use; let b = mod; return a + b; }\n\
+        "function f(use: int32, mod: int32) -> int32 { let a = use; let b = mod; return a + b; }\n\
          function g() -> nil { let use = 1; let mod = 2; }\n",
     );
     assert!(
@@ -1494,7 +1508,7 @@ fn use_and_mod_are_ordinary_identifiers() {
         "`use`/`mod` must parse as identifiers: {diags:?}"
     );
     let (doc, diags) =
-        parse("function use() -> i32 { return 1; }\nfunction mod() -> i32 { return 2; }\n");
+        parse("function use() -> int32 { return 1; }\nfunction mod() -> int32 { return 2; }\n");
     let ast = doc.ast();
     assert!(diags.is_empty(), "`use`/`mod` name fns clean: {diags:?}");
     let items = ast.root().items(ast);
@@ -1509,7 +1523,7 @@ fn use_and_mod_are_ordinary_identifiers() {
     let (_, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one tailored `use` row: {diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "`use` is not an import — spell `import { .. } from \"..\"`"
     );
     assert_eq!(diags[0].span.lo, 0, "the row sits at the `use` keyword");
@@ -1518,7 +1532,7 @@ fn use_and_mod_are_ordinary_identifiers() {
     let (_, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one generic `mod` row: {diags:?}");
     assert_eq!(
-        diags[0].msg, "expected a declaration, found `mod`",
+        diags[0].message, "expected a declaration, found `mod`",
         "`mod` stays an ordinary identifier at an item head"
     );
 }
@@ -1527,29 +1541,29 @@ fn use_and_mod_are_ordinary_identifiers() {
 fn public_super_is_the_ordinary_scope_error() {
     // P4 — the scope word's one value is `pkg`: `public(super)` does
     // not exist (ancestors are gone), and neither does `export(super)`
-    let (_, diags) = parse("public(super) type T = i64;\n");
+    let (_, diags) = parse("public(super) type T = int64;\n");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg == "expected `pkg` in public(..)"),
+            .any(|d| d.message == "expected `pkg` in public(..)"),
         "{diags:?}"
     );
-    let (_, diags) = parse("public(mod) type T = i64;\n");
+    let (_, diags) = parse("public(mod) type T = int64;\n");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg == "expected `pkg` in public(..)"),
+            .any(|d| d.message == "expected `pkg` in public(..)"),
         "{diags:?}"
     );
     let (_, diags) = parse("export(super) { A } from \"ink\";\n");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg == "expected `pkg` in export(..)"),
+            .any(|d| d.message == "expected `pkg` in export(..)"),
         "{diags:?}"
     );
     // the surviving dial: `public(pkg)` on a member
-    let (_, diags) = parse("struct C { public(pkg) n: i32; }\n");
+    let (_, diags) = parse("struct C { public(pkg) n: int32; }\n");
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -1563,7 +1577,7 @@ fn mut_is_retired_an_ordinary_identifier_and_a_tailored_let_error() {
     for (label, src) in [
         (
             "param named mut",
-            "function f(mut: i32) -> i32 { return mut; }",
+            "function f(mut: int32) -> int32 { return mut; }",
         ),
         ("binding named mut", "function f() -> nil { let mut = 5; }"),
     ] {
@@ -1574,7 +1588,7 @@ fn mut_is_retired_an_ordinary_identifier_and_a_tailored_let_error() {
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one tailored `let mut` row: {diags:?}");
     assert_eq!(
-        diags[0].msg,
+        diags[0].message,
         "`mut` is not a keyword — bindings are mutable by default; write `let x = 0;`"
     );
     let mut_at = src.find("mut").unwrap() as u32;
@@ -1596,7 +1610,7 @@ fn mut_is_retired_an_ordinary_identifier_and_a_tailored_let_error() {
 fn inf_is_the_infinity_float_literal() {
     // D2: ident `inf` in EXPRESSION position folds to the infinity
     // float literal (the `true`/`false` precedent — no lexer keyword),
-    // f64 always (D1, the family end-to-end); `-inf` is unary
+    // float64 always (D1, the family end-to-end); `-inf` is unary
     // negation on it (folded at the const lowering), and `inf` as a
     // NAME stays a plain ident — only expression position folds
     use rut_ast::lexer::token::FloatSuffix;
@@ -1612,7 +1626,7 @@ fn inf_is_the_infinity_float_literal() {
             Lit::Float(bits, Some(FloatSuffix::F64)) => {
                 assert_eq!(*bits, f64::INFINITY.to_bits(), "{what} carries inf bits");
             }
-            l => panic!("{what} is the f64 infinity literal, got {l:?}"),
+            l => panic!("{what} is the float64 infinity literal, got {l:?}"),
         },
         e => panic!("{what} folds to a literal, got {e:?}"),
     };
@@ -1647,7 +1661,7 @@ fn inf_is_the_infinity_float_literal() {
 #[test]
 fn nan_is_the_nan_float_literal() {
     // `nan` is the `inf` twin: the identifier folds in EXPRESSION
-    // position to the f64 NaN literal, `-nan` is ordinary unary
+    // position to the float64 NaN literal, `-nan` is ordinary unary
     // negation, and `nan` as a NAME stays a plain ident
     use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
@@ -1662,7 +1676,7 @@ fn nan_is_the_nan_float_literal() {
             Lit::Float(bits, Some(FloatSuffix::F64)) => {
                 assert!(f64::from_bits(*bits).is_nan(), "{what} carries NaN bits");
             }
-            l => panic!("{what} is the f64 NaN literal, got {l:?}"),
+            l => panic!("{what} is the float64 NaN literal, got {l:?}"),
         },
         e => panic!("{what} folds to a literal, got {e:?}"),
     };
@@ -1725,17 +1739,17 @@ fn eof_unclosed_braces_diagnose_every_affected_form() {
         ),
         (
             "for-of block",
-            "function f(xs: [i32]) {\n    for (let x of xs) {\n        let y = x;\n",
+            "function f(xs: [int32]) {\n    for (let x of xs) {\n        let y = x;\n",
             2,
         ),
         (
             "when arm block",
-            "function f(n: i32) -> i32 {\n    when (n) {\n        1 -> {\n            let x = 1;\n",
+            "function f(n: int32) -> int32 {\n    when (n) {\n        1 -> {\n            let x = 1;\n",
             2,
         ),
         (
             "expression if block",
-            "function f() -> i32 {\n    let x = if (true) {\n        1\n",
+            "function f() -> int32 {\n    let x = if (true) {\n        1\n",
             2,
         ),
         (
@@ -1748,7 +1762,7 @@ fn eof_unclosed_braces_diagnose_every_affected_form() {
             "function f() -> nil {\n    let g = function () {\n        let y = 1;\n",
             2,
         ),
-        ("struct body", "struct S {\n    x: i32;\n", 1),
+        ("struct body", "struct S {\n    x: int32;\n", 1),
         (
             "interface body",
             "interface I {\n    function m(self);\n",
@@ -1756,12 +1770,12 @@ fn eof_unclosed_braces_diagnose_every_affected_form() {
         ),
         (
             "intrinsic struct body",
-            "intrinsic struct S {\n    function m(self) -> i32;\n",
+            "intrinsic struct S {\n    function m(self) -> int32;\n",
             1,
         ),
         (
             "intrinsic primitive body",
-            "intrinsic primitive map<K, V> {\n    function len(self) -> i32;\n",
+            "intrinsic primitive map<K, V> {\n    function length(self) -> int32;\n",
             1,
         ),
     ];
@@ -1770,7 +1784,7 @@ fn eof_unclosed_braces_diagnose_every_affected_form() {
         assert!(!diags.is_empty(), "{label}: must diagnose");
         let unclosed: Vec<_> = diags
             .iter()
-            .filter(|d| d.msg == UNCLOSED_BRACE_MSG)
+            .filter(|d| d.message == UNCLOSED_BRACE_MSG)
             .collect();
         assert_eq!(
             unclosed.len(),
@@ -1794,9 +1808,9 @@ fn a_missing_opening_brace_does_not_add_a_closer_row() {
     let src = "intrinsic primitive map<K, V>\n";
     let (_, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one row, no second closer row: {diags:?}");
-    assert!(diags[0].msg.contains("expected `{`"), "{diags:?}");
+    assert!(diags[0].message.contains("expected `{`"), "{diags:?}");
     assert!(
-        diags.iter().all(|d| d.msg != UNCLOSED_BRACE_MSG),
+        diags.iter().all(|d| d.message != UNCLOSED_BRACE_MSG),
         "no closer row for a missing opener: {diags:?}"
     );
 }
@@ -1808,7 +1822,7 @@ fn the_swallow_shape_diagnoses_line_one_and_parses_helper_cleanly() {
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "no line-4 cascade: {diags:?}");
-    assert_eq!(diags[0].msg, UNCLOSED_BRACE_MSG);
+    assert_eq!(diags[0].message, UNCLOSED_BRACE_MSG);
     let opener = src.find('{').unwrap() as u32;
     assert_eq!((diags[0].span.lo, diags[0].span.hi), (opener, opener + 1));
     assert!(
@@ -1844,15 +1858,15 @@ fn every_module_item_head_closes_an_open_block_and_parses_cleanly() {
         "offer function helper() -> nil { return; }\n",
         "function helper() -> nil { return; }\n",
         "async function helper() -> nil { return; }\n",
-        "host function helper() -> i32;\n",
-        "host async function helper() -> i32;\n",
+        "host function helper() -> int32;\n",
+        "host async function helper() -> int32;\n",
         "intrinsic function helper() -> nil;\n",
         "intrinsic struct S { }\n",
-        "intrinsic primitive p { function f(self) -> i32; }\n",
-        "struct S { x: i32 }\n",
+        "intrinsic primitive p { function f(self) -> int32; }\n",
+        "struct S { x: int32 }\n",
         "interface I { function m(self); }\n",
         "enum E { A }\n",
-        "type T = i32;\n",
+        "type T = int32;\n",
         "import { A } from \"ink\";\n",
         "export function helper() -> nil { return; }\n",
     ];
@@ -1861,7 +1875,7 @@ fn every_module_item_head_closes_an_open_block_and_parses_cleanly() {
         let (doc, diags) = parse(&src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{tail:?}: one opener row: {diags:?}");
-        assert_eq!(diags[0].msg, UNCLOSED_BRACE_MSG);
+        assert_eq!(diags[0].message, UNCLOSED_BRACE_MSG);
         let opener = src.find('{').unwrap() as u32;
         assert_eq!((diags[0].span.lo, diags[0].span.hi), (opener, opener + 1));
         let items = ast.root().items(ast);

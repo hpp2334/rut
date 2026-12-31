@@ -317,7 +317,7 @@ fn write_terminal_packet(kind: TrapKind, message: &'static [u8]) {
             span_start: ts.span_start,
             span_end: ts.span_end,
             line: ts.line,
-            col: ts.col,
+            column: ts.column,
         })
     } else {
         None
@@ -327,7 +327,7 @@ fn write_terminal_packet(kind: TrapKind, message: &'static [u8]) {
     let blank = TrapFrameRef {
         module: b"",
         line: 0,
-        col: 0,
+        column: 0,
     };
     let mut frames = [blank; MAX_TRAP_FRAMES];
     let mut i = 0u32;
@@ -335,11 +335,11 @@ fn write_terminal_packet(kind: TrapKind, message: &'static [u8]) {
         let at = SHADOW_STACK_BASE + (d - 1 - i) * SHADOW_FRAME_BYTES;
         let fn_id = read_u32(at);
         let call_site = read_u32(at + 4);
-        let (line, col) = view.trace_pos_no_fuel(fn_id, call_site);
+        let (line, column) = view.trace_pos_no_fuel(fn_id, call_site);
         frames[i as usize] = TrapFrameRef {
             module: view.trace_module(fn_id),
             line,
-            col,
+            column,
         };
         i += 1;
     }
@@ -546,7 +546,7 @@ impl StaticView {
         self.name_bytes(off, len)
     }
 
-    /// Resolve a `(fn_id, call_site_id)` pair to `(line, col)` using the
+    /// Resolve a `(fn_id, call_site_id)` pair to `(line, column)` using the
     /// trace-site table (matching the full 32-bit pair), falling back to
     /// the trace-fn definition position, else `(0, 0)`.
     pub fn trace_pos(&self, fn_id: u32, call_site_id: u32) -> (u32, u32) {

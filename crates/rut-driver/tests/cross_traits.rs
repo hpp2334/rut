@@ -13,20 +13,20 @@ use common::GraphOutput;
 
 /// The shapes library: the interface AND both satisfying types live
 /// here (each type's inherent impl carries `area`).
-const SHAPES: &str = "export interface Shape { function area(self) -> f64; }\nexport struct Point implement Shape { x: f64; \n public function area(self) -> f64 { return self.x; } }\nstruct Circle implement Shape { r: f64; \n public function area(self) -> f64 { return self.r; } }\nexport function make_point() -> Point { return Point { x: 3.0 }; }\nexport function pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
+const SHAPES: &str = "export interface Shape { function area(self) -> float64; }\nexport struct Point implement Shape { x: float64; \n public function area(self) -> float64 { return self.x; } }\nstruct Circle implement Shape { r: float64; \n public function area(self) -> float64 { return self.r; } }\nexport function make_point() -> Point { return Point { x: 3.0 }; }\nexport function pick(k: boolean) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
 
 /// A type library with NO interface and NO members — the interface and
 /// the satisfaction live elsewhere (the consumer's own types satisfy).
 const SHAPES_LIB: &str =
-    "export struct Point { public x: f64 }\nexport function make_point() -> Point { return Point { x: 3.0 }; }\n";
+    "export struct Point { public x: float64 }\nexport function make_point() -> Point { return Point { x: 3.0 }; }\n";
 
 /// The interface + describing module: the interface is extras' own, the
 /// satisfying type is the consumer's own — the consumer proves the
 /// foreign interface structurally, at the boundary where it passes its
 /// value to extras' interface-typed fn.
 const EXTRAS: &str = "\
-export interface Shape { function area(self) -> f64; }
-export function describe(s: Shape) -> f64 {
+export interface Shape { function area(self) -> float64; }
+export function describe(s: Shape) -> float64 {
     return s.area();
 }
 ";
@@ -35,7 +35,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -141,7 +141,7 @@ fn cross_module_member_call_binds_statically() {
             "app",
             "\
 import { Point, make_point } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let p = make_point();
     let a = p.area();
     return 0;
@@ -162,7 +162,7 @@ fn cross_module_iface_call_uses_the_vtable_when_origins_merge() {
             "app",
             "\
 import { Shape, pick } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s: Shape = pick(true);
     let v = s.area();
     return 0;
@@ -185,7 +185,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         ("extras", EXTRAS),
         (
             "app",
-            "import { Shape, describe } from \"extras\";\nstruct Square implement Shape { s: f64; \n    public function area(self) -> f64 { return self.s * self.s; }\n}\noffer function main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
+            "import { Shape, describe } from \"extras\";\nstruct Square implement Shape { s: float64; \n    public function area(self) -> float64 { return self.s * self.s; }\n}\noffer function main() -> int32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{:?}", g.diags);
@@ -206,7 +206,7 @@ fn member_missing_on_the_receiver_is_the_unknown_member_diag() {
             "app",
             "\
 import { Point, make_point } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let p = make_point();
     let a = p.area();
     return 0;
@@ -218,7 +218,7 @@ offer function main() -> i32 {
     let ds = g
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -237,14 +237,14 @@ fn iface_typed_parameter_links_and_dispatches_through_the_vtable() {
         (
             "shapes",
             &format!(
-                "{SHAPES}\nexport function describe(s: Shape) -> f64 {{ return s.area(); }}\n"
+                "{SHAPES}\nexport function describe(s: Shape) -> float64 {{ return s.area(); }}\n"
             ),
         ),
         (
             "app",
             "\
 import { Shape, Point, make_point, describe } from \"shapes\";
-offer function main() -> i32 {
+offer function main() -> int32 {
     let p = make_point();
     let d = describe(p);
     return 0;
@@ -270,14 +270,14 @@ fn declaration_names_the_missing_interface() {
         ("extras", EXTRAS),
         (
             "app",
-            "import { Shape, describe } from \"extras\";\nstruct TheirType { public n: i32 }\noffer function main() -> i32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
+            "import { Shape, describe } from \"extras\";\nstruct TheirType { public n: int32 }\noffer function main() -> int32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a type without the clause must refuse");
     let ds = g
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -295,14 +295,14 @@ fn declaration_names_the_signature_mismatch() {
         ("extras", EXTRAS),
         (
             "app",
-            "import { Shape, describe } from \"extras\";\nstruct Odd implement Shape { n: i32; \n    public function area(self) -> i32 { return self.n; }\n}\noffer function main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
+            "import { Shape, describe } from \"extras\";\nstruct Odd implement Shape { n: int32; \n    public function area(self) -> int32 { return self.n; }\n}\noffer function main() -> int32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a mismatched declaration must refuse");
     let ds = g
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
@@ -323,7 +323,7 @@ fn two_phase_exports_carry_interfaces() {
         (
             "app",
             "import { Shape, Point, make_point } from \"shapes\";\n\
-             offer function main() -> i32 {\n\
+             offer function main() -> int32 {\n\
                  let p = make_point();\n\
                  let a = p.area();\n\
                  return 0;\n\
@@ -338,24 +338,24 @@ fn two_phase_exports_carry_interfaces() {
 #[test]
 fn two_packages_may_each_declare_an_interface_of_the_same_name() {
     const LIB: &str = "\
-export interface Reader { function read(self) -> i64; }
-export struct Log implement Reader { public n: i64;
-    public function read(self) -> i64 { return self.n; }
+export interface Reader { function read(self) -> int64; }
+export struct Log implement Reader { public n: int64;
+    public function read(self) -> int64 { return self.n; }
 }
 export function mk() -> Reader { return Log { n: 1 }; }
-export function take(r: Reader) -> i64 { return r.read(); }
+export function take(r: Reader) -> int64 { return r.read(); }
 ";
     const APP: &str = "\
 import { mk, take } from \"lib\";
-interface Reader { function peek(self) -> u64; }
-struct Src implement Reader { public n: u64;
-    public function peek(self) -> u64 { return self.n; }
+interface Reader { function peek(self) -> uint64; }
+struct Src implement Reader { public n: uint64;
+    public function peek(self) -> uint64 { return self.n; }
 }
-offer function main() -> i32 {
+offer function main() -> int32 {
     let s = Src { n: 41 };
     let r = mk();
     let _ = take(r);
-    return s.peek() as i32;
+    return s.peek() as int32;
 }
 ";
     let compiled = linked(&[("lib", LIB), ("app", APP)]);

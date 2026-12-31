@@ -6,7 +6,7 @@ use rut_compiler::{Compilation, Emitted, HostDemandRow, Spec};
 /// The acceptance pkg: a `pub host fn` row beside an ordinary fn
 /// that calls it — the one-package law's whole story in one unit.
 const SRC: &str =
-    "export host function f(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return f(1);\n}\n";
+    "export host function f(x: int64) -> int64;\n\nexport function g() -> int64 {\n    return f(1);\n}\n";
 
 fn key(name: &str) -> Spec {
     Spec::new(name, 0)
@@ -40,7 +40,7 @@ fn assert_no_internal_l1(compiled: &Compilation) {
         "no internal (L1) tag in a rendered diagnostic:\n{rendered}"
     );
     assert!(
-        compiled.diags().iter().all(|d| !d.msg.contains("(L1)")),
+        compiled.diags().iter().all(|d| !d.message.contains("(L1)")),
         "no internal (L1) tag in a structured diagnostic: {:?}",
         compiled.diags()
     );
@@ -65,7 +65,7 @@ fn host_rows_lower_to_emitted_demands() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the acceptance pkg emits");
@@ -73,19 +73,19 @@ fn host_rows_lower_to_emitted_demands() {
     assert_eq!(d.package, key("pkg"));
     assert_eq!(d.package_name, "pkg");
     assert_eq!(d.module_path, "index.rut");
-    assert_eq!(d.params, vec![Shape::elem(shape::TY_I64)]);
-    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.params, vec![Shape::elem(shape::TY_INT64)]);
+    assert_eq!(d.ret, Shape::elem(shape::TY_INT64));
     assert_eq!(d.type_params, 0);
     assert!(!d.is_async);
     assert_eq!(emitted.host_demands.len(), 1);
-    let params = [Shape::elem(shape::TY_I64)];
+    let params = [Shape::elem(shape::TY_INT64)];
     let expected_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
         package_name: "pkg",
         module_path: "index.rut",
         leaf: "f",
         type_params: 0,
         params: &params,
-        ret: Shape::elem(shape::TY_I64),
+        ret: Shape::elem(shape::TY_INT64),
         is_async: false,
     });
     assert_eq!(d.row_hash, expected_hash, "the demand carries its RowHash");
@@ -102,15 +102,15 @@ fn host_rows_lower_to_emitted_demands() {
 fn an_async_host_row_answers_future_in_the_emitted_demand() {
     let compiled = compile(staged(
         "pkg",
-        "export host async function f(u: str) -> str;\n",
+        "export host async function f(u: string) -> string;\n",
     ));
     assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
     let emitted = compiled.emit_wasm().expect("async host row emits");
     let d = demand(&emitted, "f");
     assert_eq!(d.package_name, "pkg");
-    assert_eq!(d.params, vec![Shape::elem(shape::TY_STR)]);
+    assert_eq!(d.params, vec![Shape::elem(shape::TY_STRING)]);
     assert!(d.is_async);
-    assert_eq!(d.ret, Shape::elem(shape::TY_STR));
+    assert_eq!(d.ret, Shape::elem(shape::TY_STRING));
 }
 
 /// An async host row's answer is one crossing shape — a tuple refuses
@@ -119,7 +119,7 @@ fn an_async_host_row_answers_future_in_the_emitted_demand() {
 fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
     let compiled = compile(staged(
         "pkg",
-        "export host async function bad() -> (i64, i64);\n",
+        "export host async function bad() -> (int64, int64);\n",
     ));
     let out = &compiled;
     assert!(
@@ -130,7 +130,7 @@ fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("tuple"))
+        .find(|d| d.message.contains("tuple"))
         .expect("the tuple refusal is the diag");
     assert!(diag.end > diag.start, "the refusal names the row's region");
 }
@@ -140,7 +140,7 @@ fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
 #[test]
 fn child_module_host_rows_spell_their_module_segments() {
     for (path, leaf) in [("net/tls.rut", "f"), ("net/tls/index.rut", "g")] {
-        let body = format!("export host function {leaf}(x: i64) -> i64;\n");
+        let body = format!("export host function {leaf}(x: int64) -> int64;\n");
         let compiled = compile(staged_children("pkg", "", &[(path, &body)]));
         assert!(
             compiled.diags().is_empty(),
@@ -165,7 +165,7 @@ fn child_module_host_rows_spell_their_module_segments() {
 fn a_non_crossing_signature_is_a_spanned_diag() {
     let compiled = compile(staged(
         "pkg",
-        "struct Widget { x: i32; }\nexport host function bad(x: Widget) -> i64;\n",
+        "struct Widget { x: int32; }\nexport host function bad(x: Widget) -> int64;\n",
     ));
     let out = &compiled;
     assert!(
@@ -176,21 +176,21 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
     let diag = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("not a crossing type"))
+        .find(|d| d.message.contains("not a crossing type"))
         .expect("the refusal is the diag");
     assert_eq!(
         out.diags()
             .iter()
-            .filter(|d| d.msg.contains("not a crossing type"))
+            .filter(|d| d.message.contains("not a crossing type"))
             .count(),
         1,
         "one refusal diag: {:?}",
         out.diags()
     );
     assert!(
-        diag.msg.contains("[T]") && diag.msg.contains("map<K, V>"),
+        diag.message.contains("[T]") && diag.message.contains("map<K, V>"),
         "the refusal names the whole crossing set: {}",
-        diag.msg
+        diag.message
     );
     assert!(diag.end > diag.start, "the refusal names the row's region");
 }
@@ -201,29 +201,29 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
 #[test]
 fn arrays_maps_and_nested_shapes_cross_the_host_boundary() {
     let src = "\
-export host function arr(xs: [i32]) -> [i32];
-export host function strs(xs: [str]) -> [str];
-export host function maprow(m: map<str, i32>) -> map<str, i32>;
-export host function nested(m: map<str, [bytes]>) -> map<str, [bytes]>;
-export host function opt(x: ?[str]) -> ?[str];
-export host async function async_str() -> [str];
-export host async function async_map() -> map<str, i32>;
-offer function main() -> i32 { return 0; }
+export host function arr(xs: [int32]) -> [int32];
+export host function strs(xs: [string]) -> [string];
+export host function maprow(m: map<string, int32>) -> map<string, int32>;
+export host function nested(m: map<string, [bytes]>) -> map<string, [bytes]>;
+export host function opt(x: ?[string]) -> ?[string];
+export host async function async_str() -> [string];
+export host async function async_map() -> map<string, int32>;
+offer function main() -> int32 { return 0; }
 ";
     let pkg = staged("pkg", src);
-    let arr = Shape::array(Shape::elem(shape::TY_I32));
-    let strs = Shape::array(Shape::elem(shape::TY_STR));
-    let map = Shape::map(Shape::elem(shape::TY_STR), Shape::elem(shape::TY_I32));
+    let arr = Shape::array(Shape::elem(shape::TY_INT32));
+    let strs = Shape::array(Shape::elem(shape::TY_STRING));
+    let map = Shape::map(Shape::elem(shape::TY_STRING), Shape::elem(shape::TY_INT32));
     let nested = Shape::map(
-        Shape::elem(shape::TY_STR),
+        Shape::elem(shape::TY_STRING),
         Shape::array(Shape::elem(shape::TY_BYTES)),
     );
-    let opt = Shape::opt(Shape::array(Shape::elem(shape::TY_STR)));
-    assert_eq!(arr.to_string(), "[i32]");
-    assert_eq!(strs.to_string(), "[str]");
-    assert_eq!(map.to_string(), "map<str, i32>");
-    assert_eq!(nested.to_string(), "map<str, [bytes]>");
-    assert_eq!(opt.to_string(), "?[str]");
+    let opt = Shape::opt(Shape::array(Shape::elem(shape::TY_STRING)));
+    assert_eq!(arr.to_string(), "[int32]");
+    assert_eq!(strs.to_string(), "[string]");
+    assert_eq!(map.to_string(), "map<string, int32>");
+    assert_eq!(nested.to_string(), "map<string, [bytes]>");
+    assert_eq!(opt.to_string(), "?[string]");
 
     let compiled = compile(pkg);
     assert!(
@@ -232,7 +232,7 @@ offer function main() -> i32 { return 0; }
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the array/map rows emit");
@@ -260,32 +260,32 @@ offer function main() -> i32 { return 0; }
 /// admission sentence naming the offending key type.
 #[test]
 fn a_non_admitted_map_key_refuses_at_the_row_span_naming_the_key() {
-    for key in ["f64", "[i32]"] {
+    for key in ["float64", "[int32]"] {
         let pkg = staged(
             "pkg",
-            &format!("export host function bad(m: map<{key}, i32>) -> i64;\n"),
+            &format!("export host function bad(m: map<{key}, int32>) -> int64;\n"),
         );
         let compiled = compile(pkg);
         let out = &compiled;
         assert!(
             out.emit_wasm().is_err(),
-            "no program lands for `map<{key}, i32>`: {:?}",
+            "no program lands for `map<{key}, int32>`: {:?}",
             out.diags()
         );
         let diag = out
             .diags()
             .iter()
-            .find(|d| d.msg.contains("map keys are the integer primitives"))
+            .find(|d| d.message.contains("map keys are the integer primitives"))
             .unwrap_or_else(|| {
                 panic!(
                     "the map-key refusal for `{key}` is the diag: {:?}",
-                    out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+                    out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
                 )
             });
         assert!(
-            diag.msg.contains(&format!("`{key}`")),
+            diag.message.contains(&format!("`{key}`")),
             "the refusal names the offending key: {}",
-            diag.msg
+            diag.message
         );
         assert!(diag.end > diag.start, "the refusal names the row's region");
     }
@@ -302,14 +302,14 @@ fn a_host_row_compiles_beside_ordinary_source() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the host pkg emits");
     let d = demand(&emitted, "f");
     assert_eq!(d.package, key("pkg"));
-    assert_eq!(d.params, vec![Shape::elem(shape::TY_I64)]);
-    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.params, vec![Shape::elem(shape::TY_INT64)]);
+    assert_eq!(d.ret, Shape::elem(shape::TY_INT64));
     assert!(emitted.host_demands.len() == 1);
     let mut field = [0u8; 9];
     let field = rut_abi::provider::write_binding_field(d.binding_id, &mut field).to_string();
@@ -329,7 +329,7 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
     let pkg = staged("pkg", SRC);
     let mut app = staged(
         "app",
-        "import { f } from \"pkg\";\n\noffer function main() -> i64 {\n    return f(1);\n}\n",
+        "import { f } from \"pkg\";\n\noffer function main() -> int64 {\n    return f(1);\n}\n",
     );
     app = app.with_deps(&["pkg"]);
     let pkgs = vec![pkg, app];
@@ -340,7 +340,7 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the consumer emits");
@@ -360,10 +360,10 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
 /// A GENERIC host row used as a VALUE refuses at the value's own span.
 #[test]
 fn a_generic_host_row_used_as_a_value_refuses() {
-    let p = staged("p", "export host function c<T>(x: i64) -> i64;\n");
+    let p = staged("p", "export host function c<T>(x: int64) -> int64;\n");
     let mut app = staged(
         "app",
-        "import { c } from \"p\";\n\nexport function g() -> i64 {\n    let f = c;\n    return f(1);\n}\n",
+        "import { c } from \"p\";\n\nexport function g() -> int64 {\n    let f = c;\n    return f(1);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let pkgs = vec![p, app];
@@ -371,14 +371,14 @@ fn a_generic_host_row_used_as_a_value_refuses() {
     let diag = compiled
         .diags()
         .iter()
-        .find(|d| d.msg.contains("is generic"))
+        .find(|d| d.message.contains("is generic"))
         .unwrap_or_else(|| {
             panic!(
                 "the generic refusal fires at the value: {:?}",
                 compiled
                     .diags()
                     .iter()
-                    .map(|d| d.msg.clone())
+                    .map(|d| d.message.clone())
                     .collect::<Vec<_>>()
             )
         });
@@ -394,12 +394,12 @@ fn a_generic_host_row_used_as_a_value_refuses() {
 fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
     let mut app = staged(
         "app",
-        "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load::<i64>(7);\n}\n",
+        "import { load } from \"p\";\n\noffer function main() -> int64 {\n    return load::<int64>(7);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let compiled = compile_all(
         vec![
-            staged("p", "export host function load<T>(x: i64) -> i64;\n"),
+            staged("p", "export host function load<T>(x: int64) -> int64;\n"),
             app,
         ],
         "app",
@@ -410,7 +410,7 @@ fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     assert_no_internal_l1(&compiled);
@@ -421,10 +421,10 @@ fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
     assert_eq!(d.type_params, 1);
     assert_eq!(
         d.params,
-        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
-        "the wire signature leads with one u32 type id per parameter"
+        vec![Shape::elem(shape::TY_UINT32), Shape::elem(shape::TY_INT64)],
+        "the wire signature leads with one uint32 type id per parameter"
     );
-    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.ret, Shape::elem(shape::TY_INT64));
     assert!(!d.is_async);
 }
 
@@ -434,7 +434,7 @@ fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
 fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
     let mut app = staged(
         "app",
-        "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load::<i64>(7);\n}\n",
+        "import { net } from \"p\";\n\noffer function main() -> int64 {\n    return net::load::<int64>(7);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let compiled = compile_all(
@@ -444,7 +444,7 @@ fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
                 "export * as net from \"./net\";\n",
                 &[(
                     "net/index.rut",
-                    "export host function load<T>(x: i64) -> i64;\n",
+                    "export host function load<T>(x: int64) -> int64;\n",
                 )],
             ),
             app,
@@ -457,7 +457,7 @@ fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     assert_no_internal_l1(&compiled);
@@ -468,10 +468,10 @@ fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
     assert_eq!(d.type_params, 1);
     assert_eq!(
         d.params,
-        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
-        "the wire signature leads with one u32 type id per parameter"
+        vec![Shape::elem(shape::TY_UINT32), Shape::elem(shape::TY_INT64)],
+        "the wire signature leads with one uint32 type id per parameter"
     );
-    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.ret, Shape::elem(shape::TY_INT64));
     assert!(!d.is_async);
 }
 
@@ -481,12 +481,15 @@ fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
 fn a_cross_package_async_generic_host_row_compiles_and_emits() {
     let mut app = staged(
         "app",
-        "import { wait } from \"p\";\n\nexport async function job() -> i64 {\n    return await wait::<i64>(7);\n}\n",
+        "import { wait } from \"p\";\n\nexport async function job() -> int64 {\n    return await wait::<int64>(7);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let compiled = compile_all(
         vec![
-            staged("p", "export host async function wait<T>(x: i64) -> i64;\n"),
+            staged(
+                "p",
+                "export host async function wait<T>(x: int64) -> int64;\n",
+            ),
             app,
         ],
         "app",
@@ -497,7 +500,7 @@ fn a_cross_package_async_generic_host_row_compiles_and_emits() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     assert_no_internal_l1(&compiled);
@@ -510,10 +513,10 @@ fn a_cross_package_async_generic_host_row_compiles_and_emits() {
     assert_eq!(d.type_params, 1);
     assert_eq!(
         d.params,
-        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
-        "the wire signature leads with one u32 type id per parameter"
+        vec![Shape::elem(shape::TY_UINT32), Shape::elem(shape::TY_INT64)],
+        "the wire signature leads with one uint32 type id per parameter"
     );
-    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.ret, Shape::elem(shape::TY_INT64));
     assert!(d.is_async);
 }
 
@@ -523,11 +526,11 @@ fn a_cross_package_async_generic_host_row_compiles_and_emits() {
 fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
     let cases = [
         (
-            "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load::<i64, i64>(7);\n}\n",
+            "import { load } from \"p\";\n\noffer function main() -> int64 {\n    return load::<int64, int64>(7);\n}\n",
             "takes 1 type argument, 2 given",
         ),
         (
-            "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load(7);\n}\n",
+            "import { net } from \"p\";\n\noffer function main() -> int64 {\n    return net::load(7);\n}\n",
             "takes 1 type argument, 0 given",
         ),
     ];
@@ -541,7 +544,7 @@ fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
                     "export * as net from \"./net\";\nexport { load } from \"@/net\";\n",
                     &[(
                         "net/index.rut",
-                        "export host function load<T>(x: i64) -> i64;\n",
+                        "export host function load<T>(x: int64) -> int64;\n",
                     )],
                 ),
                 app,
@@ -551,14 +554,14 @@ fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
         let diag = compiled
             .diags()
             .iter()
-            .find(|d| d.msg.contains(expected))
+            .find(|d| d.message.contains(expected))
             .unwrap_or_else(|| {
                 panic!(
                     "the type-argument count refusal fires: {:?}",
                     compiled
                         .diags()
                         .iter()
-                        .map(|d| d.msg.clone())
+                        .map(|d| d.message.clone())
                         .collect::<Vec<_>>()
                 )
             });
@@ -575,10 +578,10 @@ fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
 #[test]
 fn a_non_exported_host_row_lays_its_demand_and_an_export_row_counts_too() {
     let src = "\
-host function local(x: i64) -> i64;
-export host function pub_row(x: i64) -> i64;
+host function local(x: int64) -> int64;
+export host function pub_row(x: int64) -> int64;
 
-export function g() -> i64 {
+export function g() -> int64 {
     return local(1) + pub_row(2);
 }
 ";
@@ -589,7 +592,7 @@ export function g() -> i64 {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the package emits");
@@ -603,7 +606,7 @@ export function g() -> i64 {
     assert_eq!(demand(&emitted, "local").package_name, "pkg");
     assert_eq!(
         demand(&emitted, "local").params,
-        vec![Shape::elem(shape::TY_I64)]
+        vec![Shape::elem(shape::TY_INT64)]
     );
     assert_eq!(demand(&emitted, "pub_row").package_name, "pkg");
     assert_eq!(
@@ -619,7 +622,7 @@ export function g() -> i64 {
 #[test]
 fn a_private_host_row_declares_without_exporting() {
     let src =
-        "host function f(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return f(1);\n}\n";
+        "host function f(x: int64) -> int64;\n\nexport function g() -> int64 {\n    return f(1);\n}\n";
     let compiled = compile(staged("pkg", src));
     assert!(
         compiled.diags().is_empty(),
@@ -627,7 +630,7 @@ fn a_private_host_row_declares_without_exporting() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the private row emits");
@@ -639,7 +642,7 @@ fn a_private_host_row_declares_without_exporting() {
 /// signature with one leading `u32` per declared type parameter.
 #[test]
 fn a_generic_host_row_call_prepends_its_type_ids() {
-    let src = "export host function load<T>(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return load::<i64>(7);\n}\n";
+    let src = "export host function load<T>(x: int64) -> int64;\n\nexport function g() -> int64 {\n    return load::<int64>(7);\n}\n";
     let compiled = compile(staged("pkg", src));
     assert!(
         compiled.diags().is_empty(),
@@ -647,7 +650,7 @@ fn a_generic_host_row_call_prepends_its_type_ids() {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the generic host call emits");
@@ -655,10 +658,10 @@ fn a_generic_host_row_call_prepends_its_type_ids() {
     assert_eq!(d.type_params, 1);
     assert_eq!(
         d.params,
-        vec![Shape::elem(shape::TY_U32), Shape::elem(shape::TY_I64)],
-        "the wire signature leads with one u32 type id per parameter"
+        vec![Shape::elem(shape::TY_UINT32), Shape::elem(shape::TY_INT64)],
+        "the wire signature leads with one uint32 type id per parameter"
     );
-    assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.ret, Shape::elem(shape::TY_INT64));
 }
 
 /// A host row's identity is the full triple: package, module row and
@@ -667,11 +670,11 @@ fn a_generic_host_row_call_prepends_its_type_ids() {
 fn host_row_identity_covers_spec_module_and_leaf() {
     let child = staged_children(
         "a",
-        "export host function f() -> i64;\n",
-        &[("net/index.rut", "export host function g() -> i64;\n")],
+        "export host function f() -> int64;\n",
+        &[("net/index.rut", "export host function g() -> int64;\n")],
     )
     .with_deps(&["b"]);
-    let other = staged("b", "export host function f() -> i64;\n");
+    let other = staged("b", "export host function f() -> int64;\n");
     let compiled = common::compile(&[child, other], &key("a"));
     assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
     let emitted = compiled.emit_wasm().expect("the rows emit");
@@ -700,9 +703,9 @@ fn host_row_identity_covers_spec_module_and_leaf() {
 fn two_same_name_specs_keep_separate_bindings() {
     let spec1 = Spec::new("duo", 1);
     let spec2 = Spec::new("duo", 2);
-    let mut one = staged("duo", "export host function f() -> i64;\n");
+    let mut one = staged("duo", "export host function f() -> int64;\n");
     one.spec = spec1.clone();
-    let mut two = staged("duo", "export host function f() -> i64;\n");
+    let mut two = staged("duo", "export host function f() -> int64;\n");
     two.spec = spec2.clone();
     let c1 = common::compile(std::slice::from_ref(&one), &spec1);
     let c2 = common::compile(std::slice::from_ref(&two), &spec2);

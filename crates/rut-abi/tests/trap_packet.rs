@@ -10,23 +10,23 @@ fn encode_sample() -> Vec<u8> {
         span_start: 10,
         span_end: 20,
         line: 3,
-        col: 5,
+        column: 5,
     };
     let frames = [
         TrapFrameRef {
             module: b"pkg/index.rut",
             line: 4,
-            col: 1,
+            column: 1,
         },
         TrapFrameRef {
             module: b"pkg/util.rut",
             line: 9,
-            col: 2,
+            column: 2,
         },
         TrapFrameRef {
             module: b"pkg/index.rut",
             line: 5,
-            col: 7,
+            column: 7,
         },
     ];
     let mut out = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
@@ -65,20 +65,20 @@ fn round_trip_site_deduped_modules_and_frames() {
     assert_eq!(site.span_start, 10);
     assert_eq!(site.span_end, 20);
     assert_eq!(site.line, 3);
-    assert_eq!(site.col, 5);
+    assert_eq!(site.column, 5);
     assert_eq!(packet.frame_count(), 3);
     let frames: Vec<TrapFrameRef<'_>> = packet.frames().collect();
     assert_eq!(frames.len(), 3);
     assert_eq!(
-        (frames[0].module, frames[0].line, frames[0].col),
+        (frames[0].module, frames[0].line, frames[0].column),
         (&b"pkg/index.rut"[..], 4, 1)
     );
     assert_eq!(
-        (frames[1].module, frames[1].line, frames[1].col),
+        (frames[1].module, frames[1].line, frames[1].column),
         (&b"pkg/util.rut"[..], 9, 2)
     );
     assert_eq!(
-        (frames[2].module, frames[2].line, frames[2].col),
+        (frames[2].module, frames[2].line, frames[2].column),
         (&b"pkg/index.rut"[..], 5, 7)
     );
     assert!(packet.frame(3).is_none());
@@ -139,7 +139,7 @@ fn frame_bound_keeps_first_64_and_drops_trailing() {
         .map(|i| TrapFrameRef {
             module: b"app",
             line: i,
-            col: i + 1,
+            column: i + 1,
         })
         .collect();
     let mut out = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
@@ -157,7 +157,7 @@ fn frame_bound_keeps_first_64_and_drops_trailing() {
     assert!(packet.truncated());
     assert_eq!(packet.frame_count(), MAX_TRAP_FRAMES);
     let last = packet.frame(63).unwrap();
-    assert_eq!((last.module, last.line, last.col), (&b"app"[..], 63, 64));
+    assert_eq!((last.module, last.line, last.column), (&b"app"[..], 63, 64));
     assert!(packet.frame(64).is_none());
 }
 
@@ -171,12 +171,12 @@ fn module_paths_clamp_to_512_utf8_bytes() {
         span_start: 1,
         span_end: 2,
         line: 3,
-        col: 4,
+        column: 4,
     };
     let frames = [TrapFrameRef {
         module: &long,
         line: 5,
-        col: 6,
+        column: 6,
     }];
     let mut out = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
     let (n, truncated) = encode_trap_packet(
@@ -204,7 +204,7 @@ fn output_cap_drops_trailing_frames_and_marks_truncated() {
         .map(|i| TrapFrameRef {
             module: b"x",
             line: i,
-            col: 0,
+            column: 0,
         })
         .collect();
     let mut out = vec![0u8; 100];

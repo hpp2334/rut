@@ -42,10 +42,10 @@ fn vm(p: common::TestProgram, fuel: u64) -> rut_vm::interp::Vm {
 
 #[test]
 fn a_dep_template_reads_a_member_of_the_consumers_struct() {
-    let lib = "export function first<T>(x: T) -> i32 { return x.value; }\n";
+    let lib = "export function first<T>(x: T) -> int32 { return x.value; }\n";
     let app = r#"import { first } from "lib";
-struct C { public value: i32 }
-offer function main() -> i32 { return first::<C>(C { value: 7 }); }
+struct C { public value: int32 }
+offer function main() -> int32 { return first::<C>(C { value: 7 }); }
 "#;
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", g.diags);
@@ -53,8 +53,8 @@ offer function main() -> i32 { return first::<C>(C { value: 7 }); }
     assert_eq!(vm(p, 1_000_000).call::<_, i32>("main", ()).unwrap(), 7);
 }
 
-const LIB: &str = "export struct P { public a: i32; public b: i32 }\nexport function mk() -> P { return P { a: 1, b: 2 }; }\n";
-const APP: &str = "import { mk } from \"lib\";\nstruct Q { public b: str; public a: str }\noffer function main() -> i32 { let p = mk(); let q = Q { a: \"x\", b: \"y\" }; return p.a + p.b + q.a.len() + q.b.len(); }\n";
+const LIB: &str = "export struct P { public a: int32; public b: int32 }\nexport function mk() -> P { return P { a: 1, b: 2 }; }\n";
+const APP: &str = "import { mk } from \"lib\";\nstruct Q { public b: string; public a: string }\noffer function main() -> int32 { let p = mk(); let q = Q { a: \"x\", b: \"y\" }; return p.a + p.b + q.a.length() + q.b.length(); }\n";
 
 #[test]
 fn same_spelled_members_on_both_sides_run() {

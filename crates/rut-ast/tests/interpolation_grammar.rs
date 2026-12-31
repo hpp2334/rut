@@ -186,7 +186,7 @@ fn invalid_interpolations_emit_exactly_one_located_row() {
         let src = format!("function f() -> nil {{\n    let s = {lit};\n    let after = 1;\n}}");
         let (doc, diags) = parse(&src);
         assert_eq!(diags.len(), 1, "{lit}: exactly one row: {diags:?}");
-        assert_eq!(diags[0].msg, want_msg, "{lit}: {diags:?}");
+        assert_eq!(diags[0].message, want_msg, "{lit}: {diags:?}");
         let lit_pos = src.find(lit).expect("literal in source") as u32;
         let in_lit = lit.find(needle).expect("needle in literal") as u32;
         let want_lo = lit_pos + in_lit;
@@ -247,7 +247,7 @@ fn level0_newline_in_interpolation_or_comment_is_one_lexer_row() {
     ] {
         let (doc, diags) = parse(src);
         assert_eq!(diags.len(), 1, "one row: {diags:?}");
-        assert_eq!(diags[0].msg, "unterminated format string", "{diags:?}");
+        assert_eq!(diags[0].message, "unterminated format string", "{diags:?}");
         let opener = src.find("f\"").unwrap() as u32;
         assert_eq!(diags[0].span.lo, opener, "anchored at the literal opener");
         assert_after_parses(&doc);

@@ -20,7 +20,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -52,11 +52,11 @@ fn uses_and_links_a_function() {
     // from its source and links internally
     let out = world(
         "app",
-        "import { add } from \"math\";\noffer function main() -> i32 { return add(2, 3); }\n",
+        "import { add } from \"math\";\noffer function main() -> int32 { return add(2, 3); }\n",
         &[(
             "math",
-            "export function add(a: i32, b: i32) -> i32 { return a + b; }\n\
-             offer function dep_main() -> i32 { return add(1, 2); }\n",
+            "export function add(a: int32, b: int32) -> int32 { return a + b; }\n\
+             offer function dep_main() -> int32 { return add(1, 2); }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -70,12 +70,12 @@ fn uses_of_an_unmounted_module_error() {
     // never a silent binding
     let out = compiled(
         "app",
-        "import { add } from \"math\";\noffer function main() -> i32 { return add(1, 2); }\n",
+        "import { add } from \"math\";\noffer function main() -> int32 { return add(1, 2); }\n",
     );
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`rut.jsonc` `deps`") || d.msg.contains("`math`")),
+            .any(|d| d.message.contains("`rut.jsonc` `deps`") || d.message.contains("`math`")),
         "{:?}",
         out.diags
     );
@@ -87,18 +87,18 @@ fn uses_and_links_a_type() {
         "app",
         "import { Point, origin } from \"geo\";\n\
          function mk() -> Point { return Point { x: 1, y: 2 }; }\n\
-         function sink(p: Point, n: i32) -> i32 {\n\
+         function sink(p: Point, n: int32) -> int32 {\n\
              if (n <= 0) { return p.y; }\n\
              return sink(p, n - 1);\n\
          }\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let p: Point = mk();\n\
              let q: Point = origin();\n\
              return sink(p, 1) + q.y;\n\
          }\n",
         &[(
             "geo",
-            "export struct Point { public x: i32; public y: i32; }\n             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer function dep_main() -> i32 { return 0; }\n",
+            "export struct Point { public x: int32; public y: int32; }\n             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer function dep_main() -> int32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -110,10 +110,10 @@ fn the_linked_program_carries_the_whole_exports() {
     let out = world(
         "app",
         "import { Point, origin } from \"geo\";\n\
-         offer function main() -> i32 { let p: Point = origin(); return p.x; }\n",
+         offer function main() -> int32 { let p: Point = origin(); return p.x; }\n",
         &[(
             "geo",
-            "export struct Point { public x: i32; public y: i32; \n public function area(self) -> i32 { return self.x * self.y; } }\n             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer function dep_main() -> i32 { return 0; }\n",
+            "export struct Point { public x: int32; public y: int32; \n public function area(self) -> int32 { return self.x * self.y; } }\n             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer function dep_main() -> int32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -129,8 +129,8 @@ fn graph_compiles_and_links_uses_in_order() {
                     .pkg(
                         rut_driver::Pkg::builder(
                             "math",
-                            "export function seven() -> i32 { return 7; }\n\
-                             offer function dep_main() -> i32 { return seven(); }\n",
+                            "export function seven() -> int32 { return 7; }\n\
+                             offer function dep_main() -> int32 { return seven(); }\n",
                         )
                         .build(),
                     )
@@ -140,7 +140,7 @@ fn graph_compiles_and_links_uses_in_order() {
                         rut_driver::Pkg::builder(
                             "app_main",
                             "import { seven } from \"math\";\n\
-                             offer function main() -> i32 { return seven(); }\n",
+                             offer function main() -> int32 { return seven(); }\n",
                         )
                         .manifest(rut_driver::Manifest::lib("app_main", &["math"]))
                         .build(),
@@ -164,7 +164,7 @@ fn graph_threads_a_type_through_a_chain() {
                     .pkg(
                         rut_driver::Pkg::builder(
                             "geo_base",
-                            "export struct Point { public x: i32; public y: i32; }\n                             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n                             offer function dep_main() -> i32 { return 0; }\n",
+                            "export struct Point { public x: int32; public y: int32; }\n                             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n                             offer function dep_main() -> int32 { return 0; }\n",
                         )
                         .build(),
                     )
@@ -175,7 +175,7 @@ fn graph_threads_a_type_through_a_chain() {
                             "geo_mid",
                             "import { Point, origin } from \"geo_base\";\n\
                              export function shifted() -> Point { return origin(); }\n\
-                             offer function mid_main() -> i32 { return 0; }\n",
+                             offer function mid_main() -> int32 { return 0; }\n",
                         )
                         .manifest(rut_driver::Manifest::lib("geo_mid", &["geo_base"]))
                         .build(),
@@ -185,7 +185,7 @@ fn graph_threads_a_type_through_a_chain() {
                             "app_main",
                             "import { Point } from \"geo_base\";\n\
                              import { shifted } from \"geo_mid\";\n\
-                             offer function main() -> i32 { let p: Point = shifted(); return p.x; }\n",
+                             offer function main() -> int32 { let p: Point = shifted(); return p.x; }\n",
                         )
                         .manifest(rut_driver::Manifest::lib(
                             "app_main",
@@ -214,8 +214,8 @@ fn gen_module_source_compiles() {
     assert!(merged.contains("struct Box<T>"), "Box is here");
     let base_src = std::fs::read_to_string(&base).expect("read base");
     let src = format!(
-        "{merged}\noffer function main() -> i32 {{\n\
-             let v: Box<i32> = Box::new();\n\
+        "{merged}\noffer function main() -> int32 {{\n\
+             let v: Box<int32> = Box::new();\n\
              v.push(1);\n\
              v.push(2);\n\
              return v.len();\n\
@@ -242,14 +242,14 @@ fn loads_a_directory_graph() {
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { seven } from \"math\";\noffer function main() -> i32 { return seven(); }\n",
+        "import { seven } from \"math\";\noffer function main() -> int32 { return seven(); }\n",
     )
     .unwrap();
     std::fs::write(lib.join("rut.jsonc"), r#"{"name": "math"}"#).unwrap();
     std::fs::create_dir_all(lib.join("src")).unwrap();
     std::fs::write(
         lib.join("src/index.rut"),
-        "export function seven() -> i32 { return 7; }\n",
+        "export function seven() -> int32 { return 7; }\n",
     )
     .unwrap();
 
@@ -306,8 +306,8 @@ fn consumer_uses_gen_box() {
                         rut_driver::Pkg::builder(
                             "app_main",
                             "import { Box } from \"gen\";\n\
-                             offer function main() -> i32 {\n\
-                                 let v: Box<i32> = Box::new();\n\
+                             offer function main() -> int32 {\n\
+                                 let v: Box<int32> = Box::new();\n\
                                  v.push(1);\n\
                                  v.push(2);\n\
                                  return v.len();\n\
@@ -333,13 +333,13 @@ fn graph_reports_a_missing_dependency() {
     let out = compiled(
         "app_main",
         "import { nope } from \"missing\";\n\
-                 offer function main() -> i32 { return 0; }\n",
+                 offer function main() -> int32 { return 0; }\n",
     );
     assert!(out.program.is_none());
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`rut.jsonc` `deps`")),
+            .any(|d| d.message.contains("`rut.jsonc` `deps`")),
         "{:?}",
         out.diags
     );
@@ -353,7 +353,7 @@ fn a_tuple_does_not_forge_a_dependency_record() {
     let out = world(
         "app",
         "import { Secret } from \"lib\";\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
              let s: Secret = (\"forged\", 9);\n\
              s.show();\n\
              return 0;\n\
@@ -361,16 +361,16 @@ fn a_tuple_does_not_forge_a_dependency_record() {
         &[(
             "lib",
             "export struct Secret {\n\
-             \x20   tag: str;\n\
-             \x20   n: i32;\n\
-             \x20   public function show(self) -> i32 { return self.n; }\n\
+             \x20   tag: string;\n\
+             \x20   n: int32;\n\
+             \x20   public function show(self) -> int32 { return self.n; }\n\
              }\n",
         )],
     );
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("Secret") && d.msg.contains("initializer")),
+            .any(|d| d.message.contains("Secret") && d.message.contains("initializer")),
         "a tuple must not initialize a used record: {:?}",
         out.diags
     );
@@ -384,15 +384,15 @@ fn a_tuple_does_not_forge_a_dependency_record() {
 fn a_tuple_does_not_forge_a_record() {
     let ds = compiled(
         "test",
-        "struct P { a: u32; s: str; }\n\
-         offer function main() -> i32 {\n\
-             let p: P = (1u32, \"x\");\n\
+        "struct P { a: uint32; s: string; }\n\
+         offer function main() -> int32 {\n\
+             let p: P = (1uint32, \"x\");\n\
              return 0;\n\
          }\n",
     )
     .diags
     .iter()
-    .map(|d| d.msg.clone())
+    .map(|d| d.message.clone())
     .collect::<Vec<_>>();
     assert!(
         ds.iter()
@@ -406,9 +406,9 @@ fn a_tuple_does_not_forge_a_record() {
 /// dumped raw type ids to user stderr).
 #[test]
 fn the_widening_lane_carries_no_debug_probe() {
-    let src = "offer function main() -> i32 {\n\
-               let t: (u32, str) = (1u32, \"a\");\n\
-               let x: (u32, str) = t;\n\
+    let src = "offer function main() -> int32 {\n\
+               let t: (uint32, string) = (1uint32, \"a\");\n\
+               let x: (uint32, string) = t;\n\
                return 0;\n\
                }\n";
     let out = compiled("test", src);
@@ -429,40 +429,40 @@ fn tuple_widening_does_not_add_optionals() {
         compiled("test", src)
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect()
     };
     let ds = msgs(
-        "offer function main() -> i32 {\n\
-                   let t: (u32, str) = (1u32, \"a\");\n\
-                   let x: (u32, ?str) = t;\n\
+        "offer function main() -> int32 {\n\
+                   let t: (uint32, string) = (1uint32, \"a\");\n\
+                   let x: (uint32, ?string) = t;\n\
                    return 0;\n\
                    }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("let `x` is `(u32, ?str)`") && d.contains("initializer")),
+            .any(|d| d.contains("let `x` is `(uint32, ?string)`") && d.contains("initializer")),
         "a non-optional tuple element must not widen to optional: {ds:?}"
     );
 
     let ds = msgs(
-        "offer function main() -> i32 {\n\
-                   let t: (u32, str) = (1u32, \"a\");\n\
-                   let a: ?(u32, ?str) = t;\n\
+        "offer function main() -> int32 {\n\
+                   let t: (uint32, string) = (1uint32, \"a\");\n\
+                   let a: ?(uint32, ?string) = t;\n\
                    return 0;\n\
                    }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("let `a` is `?(u32, ?str)`") && d.contains("initializer")),
+            .any(|d| d.contains("let `a` is `?(uint32, ?string)`") && d.contains("initializer")),
         "a tuple must not implicitly become an outer optional: {ds:?}"
     );
 
     // the identical spelling still widens (the equal-shape lane)
     let ds = msgs(
-        "offer function main() -> i32 {\n\
-                   let t: (u32, str) = (1u32, \"a\");\n\
-                   let x: (u32, str) = t;\n\
+        "offer function main() -> int32 {\n\
+                   let t: (uint32, string) = (1uint32, \"a\");\n\
+                   let x: (uint32, string) = t;\n\
                    return 0;\n\
                    }\n",
     );

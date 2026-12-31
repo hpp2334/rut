@@ -174,7 +174,7 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     let bytes = leaf_zip(
         "layout leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -274,7 +274,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     write(
         &gen,
         "src/index.rut",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let zip = pack_srczip(&gen).expect("pack the source zip");
     let mut payloads = BTreeMap::new();
@@ -358,7 +358,7 @@ fn unpinned_rows_refuse_loudly_at_the_gate() {
     let bytes = leaf_zip(
         "unpinned leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -391,7 +391,7 @@ fn cold_run_names_every_missing_dep_at_once() {
     let bytes = leaf_zip(
         "agg leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("a.zip".to_string(), bytes.clone());
@@ -470,7 +470,7 @@ fn generic_dep_world(tag: &str) -> (rut_testkit::Scratch, PathBuf, PathBuf) {
         r#"import { Box } from "gen";
 
 offer function main() -> nil {
-    let b: Box<i64> = Box::new(42);
+    let b: Box<int64> = Box::new(42);
     let n = b.get();
     return;
 }

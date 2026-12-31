@@ -20,7 +20,13 @@ fn compile(bundle: Bundle) -> rut_driver::CompiledRun {
 fn a_clean_single_module_compile_has_ast_json() {
     let compiled = compile(
         Bundle::builder()
-            .pkg(Pkg::builder("app", "offer function main() -> i64 {\n    return 0;\n}\n").build())
+            .pkg(
+                Pkg::builder(
+                    "app",
+                    "offer function main() -> int64 {\n    return 0;\n}\n",
+                )
+                .build(),
+            )
             .root("app")
             .build(),
     );
@@ -39,7 +45,7 @@ fn a_broken_compile_has_no_ast_json() {
             .pkg(
                 Pkg::builder(
                     "app",
-                    "offer function main() -> i64 {\n    let q = undefined_name;\n}\n",
+                    "offer function main() -> int64 {\n    let q = undefined_name;\n}\n",
                 )
                 .build(),
             )
@@ -72,7 +78,7 @@ fn a_multi_module_compile_has_no_ast_json() {
     let mods = [(
         "a".to_string(),
         ModuleText {
-            text: "export function ok() -> i64 {\n    return 1;\n}\n".to_string(),
+            text: "export function ok() -> int64 {\n    return 1;\n}\n".to_string(),
             module_path: "a.rut".to_string(),
         },
     )]
@@ -80,7 +86,7 @@ fn a_multi_module_compile_has_no_ast_json() {
     .collect();
     let root = Pkg::builder(
         "app",
-        "\n\nimport * as a from \"@/a\";\nexport function root_fn() -> i64 {\n    return a::ok();\n}\n",
+        "\n\nimport * as a from \"@/a\";\nexport function root_fn() -> int64 {\n    return a::ok();\n}\n",
     )
     .children(mods)
     .build();

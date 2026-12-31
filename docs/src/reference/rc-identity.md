@@ -5,7 +5,7 @@ heap cell; destruction is deterministic; `==` is identity for cells.
 
 ## Reference semantics
 
-Every non-primitive value — struct records, `str`, `bytes`,
+Every non-primitive value — struct records, `string`, `bytes`,
 `[T]`, enums, `opaque` boxes, interface-typed values, `?T` boxes,
 closures' captured cells — is a **heap cell handle**:
 
@@ -47,7 +47,7 @@ demotes any handle to a non-keeping reference:
 import { Weak } from "builtin";
 import { Logger } from "ink";
 
-struct Tile { public v: i32; }
+struct Tile { public v: int32; }
 
 offer function main() {
     let log = Logger::new("t");
@@ -79,8 +79,8 @@ element-wise story. `a != b` is its negation.
 
 | Operand type | `==` means | Lowering |
 |---|---|---|
-| numeric / `bool` primitives | value | compare, IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
-| `str` | content (codepoints) | content compare |
+| numeric / `boolean` primitives | value | compare, IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
+| `string` | content (codepoints) | content compare |
 | `bytes` | content (octets) | content compare |
 | records, tuples, arrays, enums, closures, interface objects, `opaque` | **cell identity** | the raw slot compare |
 | `?T` | **exactly `T \| nil`** — `nil` equals only `nil`; two present values by `T`'s own row | the optional compare |

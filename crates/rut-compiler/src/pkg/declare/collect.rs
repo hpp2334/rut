@@ -758,7 +758,7 @@ impl Compile<'_> {
                                 self.build.err(
                                     self.scope.name_at(m, d.name),
                                     format!(
-                                        "`{plabel}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths"
+                                        "`{plabel}` is not a boot primitive — the primitive set is `string`/`boolean`/`nil`/`bytes`/`opaque`/`map`, `int8`..`uint64`, `float32`, and `float64`"
                                     ),
                                 );
                             } else {

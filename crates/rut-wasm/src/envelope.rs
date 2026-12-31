@@ -52,8 +52,8 @@ pub fn compile_result(
             d.start, d.end
         ));
         json_escape(&d.kind, &mut json);
-        json.push_str(",\"msg\":");
-        json_escape(&d.msg, &mut json);
+        json.push_str(",\"message\":");
+        json_escape(&d.message, &mut json);
         json.push('}');
     }
     json.push_str("],\"ast\":");

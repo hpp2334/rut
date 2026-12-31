@@ -1,7 +1,7 @@
 //! Runtime heap cells and the value/heap/Nat operations.
 //!
 //! Every dynamic handle is a positive i32 pointer to a `Cell` in the
-//! runtime heap; static immortal `str` handles live in `[STATIC_BASE,
+//! runtime heap; static immortal `string` handles live in `[STATIC_BASE,
 //! static_end)` and share the same 32-byte `CellHeader` layout with inline
 //! bytes at `handle + CELL_HEADER_BYTES`.
 
@@ -11,7 +11,7 @@ use core::ptr;
 
 use rut_abi::layout::STATIC_BASE;
 use rut_abi::packet::TrapKind;
-use rut_abi::shape::{TY_BYTES, TY_NIL, TY_STR};
+use rut_abi::shape::{TY_BYTES, TY_NIL, TY_STRING};
 pub use rut_abi::static_data::*;
 
 use super::futures::{self, FutureInner};
@@ -246,7 +246,7 @@ pub fn desc_elem_ty(ty: u32) -> u32 {
     }
     // boot opt rows 15..=17,19..=29
     match ty {
-        15 => TY_STR.0,
+        15 => TY_STRING.0,
         16 => TY_BYTES.0,
         17 => rut_abi::shape::TY_OPAQUE.0,
         19..=29 => ty - 18,
@@ -708,7 +708,7 @@ pub fn bytes_data(handle: i32) -> Option<&'static [u8]> {
 }
 
 pub fn str_cell(v: RVec<u8>) -> i32 {
-    new_cell(TY_STR.0, CellKind::Str, CellBody::Str(v))
+    new_cell(TY_STRING.0, CellKind::Str, CellBody::Str(v))
 }
 
 pub fn bytes_cell(v: RVec<u8>) -> i32 {
@@ -1097,16 +1097,16 @@ pub fn value_field_set(handle: i32, idx: i32, bits: u64, desc: u32) -> i32 {
 
 pub fn value_new_str(ptr: u32, len: i32) -> i32 {
     if len < 0 {
-        raise_fault(TrapKind::Invalid, "str: negative length");
+        raise_fault(TrapKind::Invalid, "string: negative length");
         return 0;
     }
     let Some(bytes) = sys::guest_slice(ptr, len as u32) else {
-        raise_fault(TrapKind::Invalid, "str: out-of-memory-bounds source");
+        raise_fault(TrapKind::Invalid, "string: out-of-memory-bounds source");
         return 0;
     };
     charge_bytes_scan(bytes.len());
     if core::str::from_utf8(bytes).is_err() {
-        raise_fault(TrapKind::Invalid, "str: invalid utf-8");
+        raise_fault(TrapKind::Invalid, "string: invalid utf-8");
         return 0;
     }
     str_cell(copy_bytes_charged(bytes, state().alloc))
@@ -1128,16 +1128,16 @@ pub fn value_str_len(handle: i32) -> i32 {
 
 pub fn value_str_code_at(handle: i32, idx: i32) -> i32 {
     let Some(bytes) = str_bytes(handle) else {
-        raise_fault(TrapKind::Invalid, "str.code_at: not a str");
+        raise_fault(TrapKind::Invalid, "string.code_at: not a string");
         return 0;
     };
     let Ok(s) = core::str::from_utf8(bytes) else {
-        raise_fault(TrapKind::Invalid, "str.code_at: invalid utf-8");
+        raise_fault(TrapKind::Invalid, "string.code_at: invalid utf-8");
         return 0;
     };
     if idx < 0 {
         let mut msg = RString::new_in(state().alloc);
-        msg.push_str("str.code_at: index ");
+        msg.push_str("string.code_at: index ");
         push_i64(&mut msg, idx as i64);
         msg.push_str(" is negative");
         raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
@@ -1147,7 +1147,7 @@ pub fn value_str_code_at(handle: i32, idx: i32) -> i32 {
         Some(c) => c as i32,
         None => {
             let n = s.chars().count() as i32;
-            let msg = oob_index_msg("str.code_at", idx, n);
+            let msg = oob_index_msg("string.code_at", idx, n);
             raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
             0
         }
@@ -1156,18 +1156,18 @@ pub fn value_str_code_at(handle: i32, idx: i32) -> i32 {
 
 pub fn value_str_slice(handle: i32, from: i32, to: i32) -> i32 {
     let Some(bytes) = str_bytes(handle) else {
-        raise_fault(TrapKind::Invalid, "str.slice: not a str");
+        raise_fault(TrapKind::Invalid, "string.slice: not a string");
         return 0;
     };
     charge_bytes_scan(bytes.len());
     let Ok(s) = core::str::from_utf8(bytes) else {
-        raise_fault(TrapKind::Invalid, "str.slice: invalid utf-8");
+        raise_fault(TrapKind::Invalid, "string.slice: invalid utf-8");
         return 0;
     };
     charge_bytes_scan(bytes.len());
     let n = s.chars().count() as i32;
     if from < 0 || to < from || to > n {
-        let msg = oob_range_msg("str.slice", from, to, n, "codepoints");
+        let msg = oob_range_msg("string.slice", from, to, n, "codepoints");
         raise_fault(TrapKind::IndexOutOfBounds, msg.as_str());
         return 0;
     }
@@ -1195,7 +1195,7 @@ pub fn value_str_from_code(code: i32) -> i32 {
     let code = code as u32;
     let Some(c) = char::from_u32(code) else {
         let mut msg = RString::new_in(state().alloc);
-        msg.push_str("str::from_code: not a Unicode scalar value: 0x");
+        msg.push_str("string::from_code: not a Unicode scalar value: 0x");
         push_hex_u32(&mut msg, code);
         raise_fault(TrapKind::Invalid, msg.as_str());
         return 0;
@@ -1207,14 +1207,14 @@ pub fn value_str_from_code(code: i32) -> i32 {
 
 pub fn value_str_join(arr: i32) -> i32 {
     let Some(ptr) = cell_ptr(arr) else {
-        raise_fault(TrapKind::Invalid, "str.join: not an array");
+        raise_fault(TrapKind::Invalid, "string.join: not an array");
         return 0;
     };
     let alloc = state().alloc;
     let items: RVec<u64> = match unsafe { &(*ptr).body } {
         CellBody::Array { items, .. } => clone_items_charged(items, alloc),
         _ => {
-            raise_fault(TrapKind::Invalid, "str.join: not an array");
+            raise_fault(TrapKind::Invalid, "string.join: not an array");
             return 0;
         }
     };
@@ -1231,11 +1231,11 @@ pub fn value_str_join(arr: i32) -> i32 {
 
 pub fn value_str_concat(dst_hint: i32, parts_ptr: u32, parts_len: i32) -> i32 {
     if !(0..=100_000).contains(&parts_len) {
-        raise_fault(TrapKind::Invalid, "str.concat: bad part count");
+        raise_fault(TrapKind::Invalid, "string.concat: bad part count");
         return 0;
     }
     if sys::guest_slice(parts_ptr, (parts_len as u32).saturating_mul(4)).is_none() {
-        raise_fault(TrapKind::Invalid, "str.concat: out-of-bounds parts");
+        raise_fault(TrapKind::Invalid, "string.concat: out-of-bounds parts");
         return 0;
     }
     let first_h = if parts_len > 0 {
@@ -1245,7 +1245,7 @@ pub fn value_str_concat(dst_hint: i32, parts_ptr: u32, parts_len: i32) -> i32 {
     };
     // The accumulator lowering passes the target local's handle as
     // `dst_hint`. Append in place only when the first part is that same
-    // dynamic str cell, uniquely owned (one live binding plus the read's
+    // dynamic string cell, uniquely owned (one live binding plus the read's
     // temporary reference), and no later part aliases it.
     if dst_hint != 0 && dst_hint == first_h {
         let hdr = header(first_h);
@@ -1264,7 +1264,7 @@ pub fn value_str_concat(dst_hint: i32, parts_ptr: u32, parts_len: i32) -> i32 {
             }
             if !aliases_self {
                 let Some(ptr) = cell_ptr(first_h) else {
-                    raise_fault(TrapKind::Invalid, "str.concat: invalid target");
+                    raise_fault(TrapKind::Invalid, "string.concat: invalid target");
                     return 0;
                 };
                 let dst: *mut RVec<u8> = match unsafe { &mut (*ptr).body } {

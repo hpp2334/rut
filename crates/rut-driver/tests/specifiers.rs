@@ -91,7 +91,7 @@ fn world_diags(root: &str, files: &[(&str, &str)]) -> Vec<String> {
                     common::GraphOutput::from_compiled(c.clone())
                         .diags
                         .iter()
-                        .map(|d| d.msg.clone()),
+                        .map(|d| d.message.clone()),
                 ),
                 Err(e) => out.push(e.to_string()),
             }
@@ -122,7 +122,7 @@ fn compile_source(src: &str) -> String {
         Ok(c) => c
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n"),
         Err(e) => e.to_string(),
@@ -161,7 +161,7 @@ fn compile_pkg(root: &str, files: &[(&str, &str)], deps: &[&str]) -> common::Gra
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -274,10 +274,10 @@ fn neither_record_exists_names_the_probed_pair_root_nested_file_and_barrel() {
 
     // nested file: `src/x/y.rut` importing `./missing` probes under `x/`
     let diags = world_diags(
-        "import { value } from \"@/x/y\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/x/y\";\noffer function main() -> int32 { return value(); }\n",
         &[(
             "x/y.rut",
-            "import { value } from \"./missing\";\nexport function value() -> i32 { return value(); }\n",
+            "import { value } from \"./missing\";\nexport function value() -> int32 { return value(); }\n",
         )],
     );
     has_row(
@@ -287,10 +287,10 @@ fn neither_record_exists_names_the_probed_pair_root_nested_file_and_barrel() {
 
     // nested barrel: `src/a/b/index.rut` importing `../missing` probes `a/`
     let diags = world_diags(
-        "import { value } from \"@/a/b\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/a/b\";\noffer function main() -> int32 { return value(); }\n",
         &[(
             "a/b/index.rut",
-            "import { value } from \"../missing\";\nexport function value() -> i32 { return value(); }\n",
+            "import { value } from \"../missing\";\nexport function value() -> int32 { return value(); }\n",
         )],
     );
     has_row(
@@ -305,12 +305,15 @@ fn both_records_present_is_the_loud_ambiguity_root_and_nested() {
     // package door refuses the bytes loudly (the pack walk's tree gate
     // runs after, so the artifact parse is the ambiguity's own door)
     let entries = src_zip_entries(
-        "import { value } from \"@/both\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/both\";\noffer function main() -> int32 { return value(); }\n",
         &[
-            ("both.rut", "export function value() -> i32 { return 1; }\n"),
+            (
+                "both.rut",
+                "export function value() -> int32 { return 1; }\n",
+            ),
             (
                 "both/index.rut",
-                "export function value() -> i32 { return 2; }\n",
+                "export function value() -> int32 { return 2; }\n",
             ),
         ],
     );
@@ -323,12 +326,15 @@ fn both_records_present_is_the_loud_ambiguity_root_and_nested() {
 
     // nested stem `a/b` (a/b.rut beside a/b/index.rut)
     let entries = src_zip_entries(
-        "import { value } from \"@/a/b\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/a/b\";\noffer function main() -> int32 { return value(); }\n",
         &[
-            ("a/b.rut", "export function value() -> i32 { return 1; }\n"),
+            (
+                "a/b.rut",
+                "export function value() -> int32 { return 1; }\n",
+            ),
             (
                 "a/b/index.rut",
-                "export function value() -> i32 { return 2; }\n",
+                "export function value() -> int32 { return 2; }\n",
             ),
         ],
     );
@@ -346,15 +352,15 @@ fn a_staged_doubled_module_spelling_is_the_i4_diagnostic() {
     // loaders refuse jammed); the graph gate names both module paths
     // instead of panicking in the load
     let g = compile_pkg(
-        "import { value } from \"@/layout\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/layout\";\noffer function main() -> int32 { return value(); }\n",
         &[
             (
                 "layout.rut",
-                "export function value() -> i32 { return 1; }\n",
+                "export function value() -> int32 { return 1; }\n",
             ),
             (
                 "layout/index.rut",
-                "export function value() -> i32 { return 2; }\n",
+                "export function value() -> int32 { return 2; }\n",
             ),
         ],
         &[],
@@ -362,7 +368,7 @@ fn a_staged_doubled_module_spelling_is_the_i4_diagnostic() {
     assert!(
         g.diags
             .iter()
-            .any(|d| d.msg.contains("`layout.rut`") && d.msg.contains("`layout/index.rut`")),
+            .any(|d| d.message.contains("`layout.rut`") && d.message.contains("`layout/index.rut`")),
         "I4 names both module paths: {:?}",
         g.diags
     );
@@ -377,20 +383,20 @@ fn a_staged_doubled_module_spelling_is_the_i4_diagnostic() {
 fn a_directory_without_its_barrel_names_the_directory_and_index() {
     // root stem: `src/dir/` exists with a file, no `index.rut`
     let diags = world_diags(
-        "import * as d from \"@/dir\";\nimport * as helper from \"@/dir/helper\";\noffer function main() -> i32 { return helper::helper(); }\n",
+        "import * as d from \"@/dir\";\nimport * as helper from \"@/dir/helper\";\noffer function main() -> int32 { return helper::helper(); }\n",
         &[(
             "dir/helper.rut",
-            "export function helper() -> i32 { return 1; }\n",
+            "export function helper() -> int32 { return 1; }\n",
         )],
     );
     has_row(&diags, "`dir/` has no `index.rut`");
 
     // nested barrel stem: `src/a/b/` exists without its `index.rut`
     let diags = world_diags(
-        "import * as d from \"@/a/b\";\nimport * as helper from \"@/a/b/helper\";\noffer function main() -> i32 { return helper::helper(); }\n",
+        "import * as d from \"@/a/b\";\nimport * as helper from \"@/a/b/helper\";\noffer function main() -> int32 { return helper::helper(); }\n",
         &[(
             "a/b/helper.rut",
-            "export function helper() -> i32 { return 1; }\n",
+            "export function helper() -> int32 { return 1; }\n",
         )],
     );
     has_row(&diags, "`a/b/` has no `index.rut`");
@@ -410,10 +416,10 @@ fn climbing_out_of_src_names_the_specifier_root_nested_file_and_barrel() {
 
     // nested file `x/y.rut` importing `../../a`
     let diags = world_diags(
-        "import { value } from \"@/x/y\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/x/y\";\noffer function main() -> int32 { return value(); }\n",
         &[(
             "x/y.rut",
-            "import { a } from \"../../a\";\nexport function value() -> i32 { return a(); }\n",
+            "import { a } from \"../../a\";\nexport function value() -> int32 { return a(); }\n",
         )],
     );
     has_row(
@@ -423,10 +429,10 @@ fn climbing_out_of_src_names_the_specifier_root_nested_file_and_barrel() {
 
     // nested barrel `a/b/index.rut` importing `../../../a`
     let diags = world_diags(
-        "import { value } from \"@/a/b\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/a/b\";\noffer function main() -> int32 { return value(); }\n",
         &[(
             "a/b/index.rut",
-            "import { a } from \"../../../a\";\nexport function value() -> i32 { return a(); }\n",
+            "import { a } from \"../../../a\";\nexport function value() -> int32 { return a(); }\n",
         )],
     );
     has_row(
@@ -446,8 +452,11 @@ fn a_bare_specifier_never_names_a_file_of_the_package() {
         Err(SpecRefused::Bare)
     );
     let diags = world_diags(
-        "import { value } from \"ink\";\noffer function main() -> i32 { return value(); }\n",
-        &[("ink.rut", "export function value() -> i32 { return 1; }\n")],
+        "import { value } from \"ink\";\noffer function main() -> int32 { return value(); }\n",
+        &[(
+            "ink.rut",
+            "export function value() -> int32 { return 1; }\n",
+        )],
     );
     assert!(
         diags.iter().any(|d| d.contains("ink")),
@@ -458,22 +467,22 @@ fn a_bare_specifier_never_names_a_file_of_the_package() {
 #[test]
 fn an_import_cycle_between_files_refuses() {
     let g = compile_pkg(
-        "import { total } from \"@/a\";\noffer function main() -> i32 { return total(); }\n",
+        "import { total } from \"@/a\";\noffer function main() -> int32 { return total(); }\n",
         &[
             (
                 "a.rut",
-                "import { one } from \"@/b\";\nexport function total() -> i32 { return one() + 1; }\n",
+                "import { one } from \"@/b\";\nexport function total() -> int32 { return one() + 1; }\n",
             ),
             (
                 "b.rut",
-                "import { total } from \"@/a\";\nexport function one() -> i32 { if (false) { return total(); } return 1; }\n",
+                "import { total } from \"@/a\";\nexport function one() -> int32 { if (false) { return total(); } return 1; }\n",
             ),
         ],
         &[],
     );
     assert_eq!(g.diags.len(), 1, "exactly one G7 diagnostic: {:?}", g.diags);
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "cyclic import: `a.rut` is already being resolved"
     );
     assert_eq!(g.diags[0].file, "app/b");
@@ -486,15 +495,15 @@ fn an_import_cycle_between_files_refuses() {
 fn an_import_cycle_refuses_at_the_disk_loader_too() {
     let (_ws, dir) = package(
         "disk-cycle",
-        "import { total } from \"@/a\";\noffer function main() -> i32 { return total(); }\n",
+        "import { total } from \"@/a\";\noffer function main() -> int32 { return total(); }\n",
         &[
             (
                 "a.rut",
-                "import { one } from \"@/b\";\nexport function total() -> i32 { return one() + 1; }\n",
+                "import { one } from \"@/b\";\nexport function total() -> int32 { return one() + 1; }\n",
             ),
             (
                 "b.rut",
-                "import { total } from \"@/a\";\nexport function one() -> i32 { if (false) { return total(); } return 1; }\n",
+                "import { total } from \"@/a\";\nexport function one() -> int32 { if (false) { return total(); } return 1; }\n",
             ),
         ],
     );
@@ -511,16 +520,16 @@ fn a_root_cycle_names_the_root_record() {
     // the root is on the DFS path: `a` importing `@` is the back edge
     // onto `index.rut`
     let g = compile_pkg(
-        "import { value } from \"@/a\";\noffer function main() -> i32 { return value(); }\n",
+        "import { value } from \"@/a\";\noffer function main() -> int32 { return value(); }\n",
         &[(
             "a.rut",
-            "import { root } from \"@\";\nexport function value() -> i32 { return 1; }\n",
+            "import { root } from \"@\";\nexport function value() -> int32 { return 1; }\n",
         )],
         &[],
     );
     assert_eq!(g.diags.len(), 1, "exactly one G7 diagnostic: {:?}", g.diags);
     assert_eq!(
-        g.diags[0].msg,
+        g.diags[0].message,
         "cyclic import: `index.rut` is already being resolved"
     );
     assert_eq!(g.diags[0].file, "app/a");
@@ -531,10 +540,10 @@ fn a_root_cycle_names_the_root_record() {
 fn an_unreached_rut_refuses_at_pack_gate_b() {
     let (_ws, dir) = package(
         "unreached",
-        "offer function main() -> i32 { return 0; }\n",
+        "offer function main() -> int32 { return 0; }\n",
         &[(
             "orphan.rut",
-            "export function unused() -> i32 { return 1; }\n",
+            "export function unused() -> int32 { return 1; }\n",
         )],
     );
     let err = common::load_packed(&dir, &empty()).expect_err("gate B refuses");

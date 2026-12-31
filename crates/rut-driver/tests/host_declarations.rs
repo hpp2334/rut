@@ -26,18 +26,18 @@ fn pkg(root: &str, children: &[(&str, &str)]) -> Pkg {
 
 #[test]
 fn host_rows_are_declared_on_root_or_child_modules() {
-    assert!(pkg("export host function ping() -> i32;\n", &[]).declares_host_rows());
-    assert!(pkg("export host async function ping() -> i32;\n", &[]).declares_host_rows());
+    assert!(pkg("export host function ping() -> int32;\n", &[]).declares_host_rows());
+    assert!(pkg("export host async function ping() -> int32;\n", &[]).declares_host_rows());
     assert!(pkg(
-        "export function root_fn() -> i32 { return 0; }\n",
-        &[("child.rut", "export host function ping() -> i32;\n")],
+        "export function root_fn() -> int32 { return 0; }\n",
+        &[("child.rut", "export host function ping() -> int32;\n")],
     )
     .declares_host_rows());
     assert!(!pkg(
-        "export function root_fn() -> i32 { return 0; }\n",
+        "export function root_fn() -> int32 { return 0; }\n",
         &[(
             "child.rut",
-            "export function child_fn() -> i32 { return 1; }\n"
+            "export function child_fn() -> int32 { return 1; }\n"
         )],
     )
     .declares_host_rows());
@@ -45,12 +45,12 @@ fn host_rows_are_declared_on_root_or_child_modules() {
 
 #[test]
 fn a_broken_module_contributes_no_host_rows() {
-    assert!(!pkg("export host function ping() -> i32;\nlet = ;\n", &[],).declares_host_rows());
+    assert!(!pkg("export host function ping() -> int32;\nlet = ;\n", &[],).declares_host_rows());
     assert!(pkg(
-        "export host function ping() -> i32;\n",
+        "export host function ping() -> int32;\n",
         &[(
             "child.rut",
-            "export host function gone() -> i32;\nlet = ;\n"
+            "export host function gone() -> int32;\nlet = ;\n"
         )],
     )
     .declares_host_rows());

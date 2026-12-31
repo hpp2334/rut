@@ -20,7 +20,7 @@
 //         .build()
 //         .send();
 //     if (err != nil) {
-//         let why: str = err!.reason;   // the transport failure's text
+//         let why: string = err!.reason;   // the transport failure's text
 //         return 1;                     // or however the handler answers
 //     }
 //
@@ -57,7 +57,7 @@ export { http_send, http_status, http_err, http_read_err, http_resp_stream } fro
 export { http_body, http_stream_next } from "@/stream";
 
 // the method dial — a builder input, never a wire format (the wire
-// sees the canonical verb str below)
+// sees the canonical verb string below)
 export enum ClientQueryMethod { Get, Post, Put, Patch, Del }
 
 /// the shared client handle. The host lanes own their client state
@@ -86,22 +86,22 @@ export struct HttpClient {
 
     // the five verbs — BUILD sugars: sync, no I/O, each a one-step
     // builder with the method dialed
-    public function get(self, url: str) -> RequestBuilder {
+    public function get(self, url: string) -> RequestBuilder {
         return self.request().url(url);
     }
-    public function post(self, url: str) -> RequestBuilder {
+    public function post(self, url: string) -> RequestBuilder {
         return self.request().method(ClientQueryMethod::Post).url(url);
     }
-    public function put(self, url: str) -> RequestBuilder {
+    public function put(self, url: string) -> RequestBuilder {
         return self.request().method(ClientQueryMethod::Put).url(url);
     }
-    public function patch(self, url: str) -> RequestBuilder {
+    public function patch(self, url: string) -> RequestBuilder {
         return self.request().method(ClientQueryMethod::Patch).url(url);
     }
     /// the DELETE verb — spelled `del` for brevity at the call site: the
     /// same crossing under a short name, the wire still sees the
     /// canonical `DELETE`
-    public function del(self, url: str) -> RequestBuilder {
+    public function del(self, url: string) -> RequestBuilder {
         return self.request().method(ClientQueryMethod::Del).url(url);
     }
 }
@@ -110,9 +110,9 @@ export struct HttpClient {
 /// law — a builder mutates in place, the chain is spelling sugar)
 export struct RequestBuilder {
     c: opaque;
-    m: str;
-    url: str;
-    headers: [str]; // repeatable, accumulates `Name: value` lines
+    m: string;
+    url: string;
+    headers: [string]; // repeatable, accumulates `Name: value` lines
     body: bytes; // empty = none (the disclosed merge)
 
     public function method(self, m: ClientQueryMethod) -> Self {
@@ -126,13 +126,13 @@ export struct RequestBuilder {
         return self;
     }
 
-    public function url(self, url: str) -> Self {
+    public function url(self, url: string) -> Self {
         self.url = url;
         return self;
     }
 
     /// repeatable — each call appends one `Name: value` line
-    public function header(self, name: str, value: str) -> Self {
+    public function header(self, name: string, value: string) -> Self {
         self.headers.push(f"{name}: {value}");
         return self;
     }
@@ -146,8 +146,8 @@ export struct RequestBuilder {
     /// header block; the builder stays mutable for another build)
     public function build(self) -> Request {
         let headers = "";
-        let i: i32 = 0;
-        while (i < self.headers.len()) {
+        let i: int32 = 0;
+        while (i < self.headers.length()) {
             if (i > 0) {
                 headers = f"{headers}\n";
             }
@@ -166,13 +166,13 @@ export struct RequestBuilder {
     }
 }
 
-/// the frozen request: canonical method str, the "\n"-joined header
+/// the frozen request: canonical method string, the "\n"-joined header
 /// block ("" = none), body bytes (empty = none)
 export struct Request {
     c: opaque;
-    m: str;
-    url: str;
-    headers: str;
+    m: string;
+    url: string;
+    headers: string;
     body: bytes;
 
     /// THE async point — resolves at HEADERS. The `async { }` block
@@ -194,9 +194,9 @@ export struct Request {
                 // the transport did not fail — the face never reads the
                 // status field's reserved 0 (the sentinel stays the host's
                 // internal encoding, never the face's failure signal)
-                let reason: ?str = http_err(r);
+                let reason: ?string = http_err(r);
                 if (reason != nil) {
-                    let why: str = reason!;
+                    let why: string = reason!;
                     return (nil, SendError { reason: why });
                 }
                 return (Response { r: r }, nil);
@@ -210,7 +210,7 @@ export struct Request {
 /// protocol owns no kind fact — the reason text is everything the
 /// send lane produces.
 export struct SendError {
-    public reason: str; // the transport failure text (the host's Display)
+    public reason: string; // the transport failure text (the host's Display)
 }
 
 /// the response handle: the host owns the layout, rut holds the opaque
@@ -220,19 +220,19 @@ export struct Response {
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)
-    public function status(self) -> i32 {
+    public function status(self) -> int32 {
         return http_status(self.r);
     }
 
     /// the 2xx test
-    public function ok(self) -> bool {
+    public function ok(self) -> boolean {
         let s = self.status();
         return s >= 200 && s < 300;
     }
 
     /// the sticky mid-read failure — nil until one fails, then
     /// non-nil forever; meaningful after awaiting `body()`/`next()`
-    public function read_error(self) -> ?str {
+    public function read_error(self) -> ?string {
         return http_read_err(self.r);
     }
 
@@ -273,7 +273,7 @@ export struct ByteStream {
     }
 
     /// the same sticky read failure, read through the response row
-    public function error(self) -> ?str {
+    public function error(self) -> ?string {
         return http_read_err(self.r);
     }
 }
@@ -281,5 +281,5 @@ export struct ByteStream {
 // ---- fixture control rows -------------------------------------------
 // Canned-response observation helpers: the test reads back what the
 // provider last received for a URL and how many sends hit that URL.
-export host function fixture_request(url: str) -> str;
-export host function fixture_calls(url: str) -> i32;
+export host function fixture_request(url: string) -> string;
+export host function fixture_calls(url: string) -> int32;

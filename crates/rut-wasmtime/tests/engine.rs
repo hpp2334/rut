@@ -17,16 +17,16 @@ fn simple_offer_guest() -> Vec<u8> {
   (export "memory" (memory 0))
   (func (export "main") (param i32 i32) (result i32)
     (local $p i32)
-    (local.set $p (call $packet_alloc (i32.const 28)))
-    (i32.store (local.get $p) (i32.const 0x5254504b))
-    (i32.store (i32.add (local.get $p) (i32.const 4)) (i32.const 1))
-    (i32.store (i32.add (local.get $p) (i32.const 8)) (i32.const 0))
-    (i32.store (i32.add (local.get $p) (i32.const 12)) (i32.const 4))
-    (i32.store (i32.add (local.get $p) (i32.const 16)) (i32.const 0))
-    (i32.store (i32.add (local.get $p) (i32.const 20)) (i32.const 0))
-    (i32.store (i32.add (local.get $p) (i32.const 24)) (i32.const 42))
+    (local.set $p (call $packet_alloc (int32.const 28)))
+    (int32.store (local.get $p) (int32.const 0x5254504b))
+    (int32.store (int32.add (local.get $p) (int32.const 4)) (int32.const 1))
+    (int32.store (int32.add (local.get $p) (int32.const 8)) (int32.const 0))
+    (int32.store (int32.add (local.get $p) (int32.const 12)) (int32.const 4))
+    (int32.store (int32.add (local.get $p) (int32.const 16)) (int32.const 0))
+    (int32.store (int32.add (local.get $p) (int32.const 20)) (int32.const 0))
+    (int32.store (int32.add (local.get $p) (int32.const 24)) (int32.const 42))
     (local.get $p))
-  (func (export "rut_poll") (param i32 i32 i32) (result i32) (i32.const 0)))
+  (func (export "rut_poll") (param i32 i32 i32) (result i32) (int32.const 0)))
 "#;
     wat::parse_str(wat).unwrap()
 }
@@ -39,7 +39,7 @@ fn wasmtime_basic_offer_packet_and_static_end() {
             "main",
             "main",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         vec![],
         vec![],
@@ -61,7 +61,7 @@ fn wasmtime_fuel_trap_reset_and_fresh_budget() {
             "fuel",
             "fuel",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         vec![],
         vec![],
@@ -91,8 +91,8 @@ fn wasmtime_fatal_out_of_memory_trap_resets_and_recovers() {
     let input = base_input(
         oom_guest(),
         vec![
-            offer("oom", "oom", vec![], Shape::elem(rut_abi::shape::TY_I32)),
-            offer("ok", "ok", vec![], Shape::elem(rut_abi::shape::TY_I32)),
+            offer("oom", "oom", vec![], Shape::elem(rut_abi::shape::TY_INT32)),
+            offer("ok", "ok", vec![], Shape::elem(rut_abi::shape::TY_INT32)),
         ],
         vec![],
         vec![],
@@ -127,7 +127,7 @@ fn wasmtime_async_ready_host_future() {
             "async_ready",
             "async_ready",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         demands,
         vec![record],
@@ -160,13 +160,13 @@ fn wasmtime_wasi_component_sync_and_stdout_lines() {
             "say",
             "say",
             vec![],
-            Shape::elem(rut_abi::shape::TY_STR),
+            Shape::elem(rut_abi::shape::TY_STRING),
         )],
         demands.clone(),
         vec![record.clone()],
     );
     let mut engine = Engine::builder(input).build().expect("wasi build");
-    let out: rut_host::RutStrHandle = engine.call_offer("say", ()).expect("say");
+    let out: rut_host::RutStringHandle = engine.call_offer("say", ()).expect("say");
     assert_eq!(out.as_str(), "say:hi");
 
     let field_log = binding_field(demands[1].binding_id);
@@ -176,7 +176,7 @@ fn wasmtime_wasi_component_sync_and_stdout_lines() {
             "log",
             "log",
             vec![],
-            Shape::elem(rut_abi::shape::TY_I32),
+            Shape::elem(rut_abi::shape::TY_INT32),
         )],
         demands,
         vec![record],
@@ -205,7 +205,7 @@ fn wasmtime_provider_refusal_paths() {
         "ping",
         "ping",
         vec![],
-        Shape::elem(rut_abi::shape::TY_I32),
+        Shape::elem(rut_abi::shape::TY_INT32),
     )];
 
     // sha mismatch
@@ -292,13 +292,13 @@ fn wasmtime_timer_and_clock_virtual_drive() {
                 "start_timer",
                 "start_timer",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
             offer(
                 "read_value",
                 "read_value",
                 vec![],
-                Shape::elem(rut_abi::shape::TY_I32),
+                Shape::elem(rut_abi::shape::TY_INT32),
             ),
         ],
         vec![],

@@ -1,16 +1,16 @@
 import { Logger } from "ink";
 
-// sieve — Sieve of Eratosthenes over a flat `[u8]`.
+// sieve — Sieve of Eratosthenes over a flat `[uint8]`.
 // Classic benchmark-game style: fixed scale, one checksum line.
 // Scale: limit = 500_000 (41538 primes).
 
-function sieve(limit: i32) -> [i32] {
-    let marks: [u8] = [0; limit + 1]; // zeroed: 0 = candidate, 1 = crossed
-    let primes: [i32] = [];
+function sieve(limit: int32) -> [int32] {
+    let marks: [uint8] = [0; limit + 1]; // zeroed: 0 = candidate, 1 = crossed
+    let primes: [int32] = [];
     for (let i = 2; i <= limit; i += 1) {
-        if (marks[i] == 0u8) {
+        if (marks[i] == 0uint8) {
             primes.push(i);
-            // guard `i * i` against i32 overflow for i > sqrt(limit)
+            // guard `i * i` against int32 overflow for i > sqrt(limit)
             if (i <= limit / i) {
                 let m = i * i;
                 while (m <= limit) {
@@ -25,5 +25,5 @@ function sieve(limit: i32) -> [i32] {
 
 offer function main() -> nil {
     let primes = sieve(500000);
-    let v = primes.len(); Logger::new("app").info(f"CHECKSUM {v}");
+    let v = primes.length(); Logger::new("app").info(f"CHECKSUM {v}");
 }

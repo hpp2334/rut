@@ -24,7 +24,7 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -53,7 +53,7 @@ fn ink_diags(app_src: &str) -> Vec<Diag> {
         .compile()
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()).diags,
-        Err(e) => vec![common::test_diag(e.msg)],
+        Err(e) => vec![common::test_diag(e.message)],
     }
 }
 
@@ -65,7 +65,7 @@ fn run_returns(src: &str) -> Result<i32, String> {
         return Err(out
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("; "));
     }
@@ -88,15 +88,15 @@ fn run_returns(src: &str) -> Result<i32, String> {
 /// spelled arg node's own span).
 #[test]
 fn non_generic_method_type_args_are_the_arity_error() {
-    let src = "struct Box2 {\n               \x20   v: i32 = 0;\n               \n\n               \x20   function bump(self) -> i32 { return self.v; }\n               }\n               offer function main() -> i32 {\n               \x20   let b = Box2 {};\n               \x20   return b.bump::<i64>();\n               }\n";
+    let src = "struct Box2 {\n               \x20   v: int32 = 0;\n               \n\n               \x20   function bump(self) -> int32 { return self.v; }\n               }\n               offer function main() -> int32 {\n               \x20   let b = Box2 {};\n               \x20   return b.bump::<int64>();\n               }\n";
     let ds = compile(src).diags;
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(
-        ds[0].msg, "`bump` takes 0 type argument(s), 1 given",
+        ds[0].message, "`bump` takes 0 type argument(s), 1 given",
         "{ds:?}"
     );
     // the list's own span: the spelled arg (`i64` inside `b.bump::<i64>()`)
-    let lo = src.find("bump::<i64>").expect("spelled list") as u32 + 7;
+    let lo = src.find("bump::<int64>").expect("spelled list") as u32 + 7;
     assert_eq!((ds[0].start, ds[0].end), (lo, lo + 3), "{ds:?}");
 }
 
@@ -115,7 +115,7 @@ fn foreign_method_type_args_are_the_arity_error() {
     let ds = ink_diags(src);
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(
-        ds[0].msg, "`warn` takes 0 type argument(s), 1 given",
+        ds[0].message, "`warn` takes 0 type argument(s), 1 given",
         "{ds:?}"
     );
     let lo = src.find("warn::<T>").expect("spelled list") as u32 + 7;
@@ -127,10 +127,10 @@ fn foreign_method_type_args_are_the_arity_error() {
 /// span (the same lanes an `x: T` slot rides).
 #[test]
 fn unknown_type_argument_errs_at_the_arg_span() {
-    let src = "struct Ctx2 {\n               \x20   n: i32 = 0;\n               \n\n               \x20   function get<T, A>(self, a: A) -> i32 { let _ = a; return self.n; }\n               }\n               offer function main() -> i32 {\n               \x20   let c = Ctx2 {};\n               \x20   return c.get::<Bogus>(1);\n               }\n";
+    let src = "struct Ctx2 {\n               \x20   n: int32 = 0;\n               \n\n               \x20   function get<T, A>(self, a: A) -> int32 { let _ = a; return self.n; }\n               }\n               offer function main() -> int32 {\n               \x20   let c = Ctx2 {};\n               \x20   return c.get::<Bogus>(1);\n               }\n";
     let ds = compile(src).diags;
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
-    assert_eq!(ds[0].msg, "unknown type `Bogus`", "{ds:?}");
+    assert_eq!(ds[0].message, "unknown type `Bogus`", "{ds:?}");
     let lo = src.find("get::<Bogus>").expect("spelled arg") as u32 + 6;
     assert_eq!((ds[0].start, ds[0].end), (lo, lo + 5), "{ds:?}");
 }
@@ -142,7 +142,7 @@ fn unknown_type_argument_errs_at_the_arg_span() {
 #[test]
 fn legal_spelled_inferred_and_bare_calls_compile_and_run() {
     let v = run_returns(
-        "struct Store2 {\n         \x20   n: i32 = 7;\n         \n\n         \x20   function get<T>(self, a: T) -> i32 { let _ = a; return self.n; }\n         \x20   function one(self) -> i32 { return 1; }\n         }\n         offer function main() -> i32 {\n         \x20   let s = Store2 { n: 7 };\n         \x20   let exact = s.get::<u32>(1);\n         \x20   let inferred = s.get(\"two\");\n         \x20   let bare = s.one();\n         \x20   return exact + inferred + bare;\n         }\n",
+        "struct Store2 {\n         \x20   n: int32 = 7;\n         \n\n         \x20   function get<T>(self, a: T) -> int32 { let _ = a; return self.n; }\n         \x20   function one(self) -> int32 { return 1; }\n         }\n         offer function main() -> int32 {\n         \x20   let s = Store2 { n: 7 };\n         \x20   let exact = s.get::<uint32>(1);\n         \x20   let inferred = s.get(\"two\");\n         \x20   let bare = s.one();\n         \x20   return exact + inferred + bare;\n         }\n",
     )
     .expect("runs");
     assert_eq!(v, 15, "7 + 7 + 1 — every legal shape answered");

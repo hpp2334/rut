@@ -3,7 +3,7 @@
 //! carried facts) moved off the retired static host callbacks.
 
 use rut_driver::{Bundle, Pkg};
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle, Wait};
 
 const SRC: &str = r#"
 import { HttpClient, fixture_calls } from "http_fixture";
@@ -11,7 +11,7 @@ import { EventSource, SseEvent } from "sse_fixture";
 import { launch_future } from "builtin";
 import { print } from "print";
 
-async function events(url: str) -> nil {
+async function events(url: string) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
         .header("Accept", "text/event-stream");
     while (true) {
@@ -21,16 +21,16 @@ async function events(url: str) -> nil {
             break;
         }
         let e: SseEvent = ev!;
-        let id: str = "-";
+        let id: string = "-";
         if (e.id != nil) { id = e.id!; }
         let event2 = e.event; let data2 = e.data; print(f"ev={event2} data={data2} id={id}");
     }
     let lid = src.last_event_id();
     if (lid == nil) { print("last-id=nil"); }
-    else { let t: str = lid!; print(f"last-id={t}"); }
+    else { let t: string = lid!; print(f"last-id={t}"); }
 }
 
-async function events_then_close(url: str) -> nil {
+async function events_then_close(url: string) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
         .header("Accept", "text/event-stream");
     let ev = await src.next();
@@ -46,7 +46,7 @@ async function events_then_close(url: str) -> nil {
     if (again == nil) { print("sse-ended"); } else { print("ev-after-close"); }
 }
 
-async function facts_probe(url: str) -> nil {
+async function facts_probe(url: string) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
         .header("Accept", "text/event-stream");
     let ev = await src.next();
@@ -58,10 +58,10 @@ async function facts_probe(url: str) -> nil {
     let event4 = e.event; let data4 = e.data; let v = e.id!; print(f"ev={event4} data={data4} id={v}");
     let lid = src.last_event_id();
     if (lid == nil) { print("mid-id=nil"); }
-    else { let t: str = lid!; print(f"mid-id={t}"); }
+    else { let t: string = lid!; print(f"mid-id={t}"); }
     let hint = src.retry_hint();
     if (hint == nil) { print("mid-retry=nil"); }
-    else { let ms: u32 = hint!; print(f"mid-retry={ms}"); }
+    else { let ms: uint32 = hint!; print(f"mid-retry={ms}"); }
     while (true) {
         let nx = await src.next();
         if (nx == nil) { break; }
@@ -69,10 +69,10 @@ async function facts_probe(url: str) -> nil {
     print("sse-ended");
 }
 
-offer function boot(url: str) -> nil { launch_future(events(url)); }
-offer function boot_close(url: str) -> nil { launch_future(events_then_close(url)); }
-offer function boot_facts(url: str) -> nil { launch_future(facts_probe(url)); }
-offer function calls(url: str) -> i32 { return fixture_calls(url); }
+offer function boot(url: string) -> nil { launch_future(events(url)); }
+offer function boot_close(url: string) -> nil { launch_future(events_then_close(url)); }
+offer function boot_facts(url: string) -> nil { launch_future(facts_probe(url)); }
+offer function calls(url: string) -> int32 { return fixture_calls(url); }
 "#;
 
 fn mount(mut program: rut_driver::BundleBuilder, name: &str) -> rut_driver::BundleBuilder {
@@ -128,11 +128,11 @@ fn drive(engine: &mut rut_wasmtime::Engine) -> Vec<String> {
 fn run_sse(offer: &str, url: &str) -> (Vec<String>, i32, u64) {
     let mut engine = engine_for(SRC);
     engine
-        .call_offer::<_, ()>(offer, (RutStrHandle::from(url),))
+        .call_offer::<_, ()>(offer, (RutStringHandle::from(url),))
         .expect("call");
     let lines = drive(&mut engine);
     let calls: i32 = engine
-        .call_offer("calls", (RutStrHandle::from(url),))
+        .call_offer("calls", (RutStringHandle::from(url),))
         .expect("calls");
     (lines, calls, engine.now_ms())
 }

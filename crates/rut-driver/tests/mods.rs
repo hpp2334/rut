@@ -61,17 +61,17 @@ fn world(tag: &str, _bundle: bool) -> rut_testkit::Scratch {
     write(
         &pkg,
         "src/index.rut",
-        "// pkg root — the root module imports the tree\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return 7; }\n",
+        "// pkg root — the root module imports the tree\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return 7; }\n",
     );
     write(
         &pkg,
         "src/layout/index.rut",
-        "// layout — re-exports the grandchild\nexport * as grid from \"./grid\";\nexport function span() -> i32 { return 1; }\n",
+        "// layout — re-exports the grandchild\nexport * as grid from \"./grid\";\nexport function span() -> int32 { return 1; }\n",
     );
     write(
         &pkg,
         "src/layout/grid/index.rut",
-        "// grid\nexport function cell() -> i32 { return 2; }\n",
+        "// grid\nexport function cell() -> int32 { return 2; }\n",
     );
     root
 }
@@ -147,12 +147,12 @@ fn a_file_module_mounts_and_runs() {
     write(
         &pkg,
         "src/index.rut",
-        "import { span } from \"@/imp\";\nimport * as imp from \"@/imp\";\noffer function main() -> i32 { return span() + imp::plus(2); }\n",
+        "import { span } from \"@/imp\";\nimport * as imp from \"@/imp\";\noffer function main() -> int32 { return span() + imp::plus(2); }\n",
     );
     write(
         &pkg,
         "src/imp.rut",
-        "export function span() -> i32 { return 5; }\nexport function plus(v: i32) -> i32 { return v + 40; }\n",
+        "export function span() -> int32 { return 5; }\nexport function plus(v: int32) -> int32 { return v + 40; }\n",
     );
     let loaded = load(&pkg);
     let pkg = loaded
@@ -179,22 +179,22 @@ fn a_mixed_tree_mounts_both_forms_at_every_level() {
     write(
         &pkg,
         "src/index.rut",
-        "\nimport * as helper from \"@/helper\";\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span() + helper::two() + layout::grid::cell(); }\n",
+        "\nimport * as helper from \"@/helper\";\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::span() + helper::two() + layout::grid::cell(); }\n",
     );
     write(
         &pkg,
         "src/layout/index.rut",
-        "\nexport * as grid from \"./grid\";\nexport function span() -> i32 { return 1; }\n",
+        "\nexport * as grid from \"./grid\";\nexport function span() -> int32 { return 1; }\n",
     );
     write(
         &pkg,
         "src/layout/grid.rut",
-        "export function cell() -> i32 { return 2; }\n",
+        "export function cell() -> int32 { return 2; }\n",
     );
     write(
         &pkg,
         "src/helper.rut",
-        "export function two() -> i32 { return 20; }\n",
+        "export function two() -> int32 { return 20; }\n",
     );
     let loaded = load(&pkg);
     let pkg = loaded
@@ -219,16 +219,16 @@ fn both_forms_are_the_loud_ambiguity() {
         ("rut.jsonc".to_string(), b"{\"name\": \"pkg\"}".to_vec()),
         (
             "src/index.rut".to_string(),
-            b"import { c } from \"@/layout/grid\";\noffer function main() -> i32 { return c(); }\n"
+            b"import { c } from \"@/layout/grid\";\noffer function main() -> int32 { return c(); }\n"
                 .to_vec(),
         ),
         (
             "src/layout/grid.rut".to_string(),
-            b"export function cell() -> i32 { return 2; }\n".to_vec(),
+            b"export function cell() -> int32 { return 2; }\n".to_vec(),
         ),
         (
             "src/layout/grid/index.rut".to_string(),
-            b"export function cell() -> i32 { return 3; }\n".to_vec(),
+            b"export function cell() -> int32 { return 3; }\n".to_vec(),
         ),
     ];
     let bytes = rut_driver::bundle::write_srczip(&entries).expect("write the zip");
@@ -251,17 +251,17 @@ fn an_import_cycle_between_files_refuses_at_the_loader() {
     write(
         &pkg,
         "src/index.rut",
-        "import { total } from \"@/a\";\noffer function main() -> i32 { return total(); }\n",
+        "import { total } from \"@/a\";\noffer function main() -> int32 { return total(); }\n",
     );
     write(
         &pkg,
         "src/a.rut",
-        "import { one } from \"@/b\";\nexport function total() -> i32 { return one() + 1; }\n",
+        "import { one } from \"@/b\";\nexport function total() -> int32 { return one() + 1; }\n",
     );
     write(
         &pkg,
         "src/b.rut",
-        "import { total } from \"@/a\";\nexport function one() -> i32 { if (false) { return total(); } return 1; }\n",
+        "import { total } from \"@/a\";\nexport function one() -> int32 { if (false) { return total(); } return 1; }\n",
     );
     let err = load_packed(&pkg, &empty()).expect_err("the loader refuses the cycle");
     assert!(
@@ -282,7 +282,7 @@ fn a_cyclic_re_export_loads_and_refuses_at_g5_on_disk() {
     write(
         &pkg,
         "src/index.rut",
-        "import { f } from \"@/a\";\noffer function main() -> i32 { return f(); }\n",
+        "import { f } from \"@/a\";\noffer function main() -> int32 { return f(); }\n",
     );
     write(&pkg, "src/a.rut", "export { f } from \"./b\";\n");
     write(&pkg, "src/b.rut", "export { f } from \"./a\";\n");
@@ -299,7 +299,7 @@ fn a_cyclic_re_export_loads_and_refuses_at_g5_on_disk() {
         common::GraphOutput::from_compiled(c.clone()).diags
     );
     assert_eq!(
-        common::GraphOutput::from_compiled(c.clone()).diags[0].msg,
+        common::GraphOutput::from_compiled(c.clone()).diags[0].message,
         "cyclic re-export — `f` re-exports itself through `a` -> `b` -> `a`"
     );
     assert!(
@@ -321,7 +321,7 @@ fn a_missing_target_names_the_specifier() {
     write(
         &pkg,
         "src/index.rut",
-        "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\noffer function main() -> i32 { return c() + layout::span(); }\n",
+        "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\noffer function main() -> int32 { return c() + layout::span(); }\n",
     );
     let err = pack_zip(&pkg, &empty())
         .map(|_| ())
@@ -349,12 +349,12 @@ fn a_directory_without_an_index_rut_refuses() {
     write(
         &pkg,
         "src/layout/grid/helpers.rut",
-        "export function helper() -> i32 { return 1; }\n",
+        "export function helper() -> int32 { return 1; }\n",
     );
     write(
         &pkg,
         "src/index.rut",
-        "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\nimport * as helpers from \"@/layout/grid/helpers\";\noffer function main() -> i32 { return c() + layout::span() + helpers::helper(); }\n",
+        "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\nimport * as helpers from \"@/layout/grid/helpers\";\noffer function main() -> int32 { return c() + layout::span() + helpers::helper(); }\n",
     );
     let err = pack_zip(&pkg, &empty())
         .map(|_| ())
@@ -383,12 +383,12 @@ fn a_symlinked_child_dir_is_not_descended() {
     write(
         &pkg,
         "src/index.rut",
-        "\noffer function main() -> i32 { return 7; }\n",
+        "\noffer function main() -> int32 { return 7; }\n",
     );
     write(
         &pkg,
         "src/a/index.rut",
-        "\nexport function one() -> i32 { return 1; }\n",
+        "\nexport function one() -> int32 { return 1; }\n",
     );
     std::os::unix::fs::symlink(
         pkg.join("src/a").canonicalize().unwrap(),
@@ -431,7 +431,7 @@ fn collection_gathers_every_file_with_its_module_name() {
         .expect("pkg mounted");
     let pkg = Pkg::builder(
         "pkg",
-        "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::grid::cell(); }\n",
+        "\nimport * as layout from \"@/layout\";\noffer function main() -> int32 { return layout::grid::cell(); }\n",
     )
     .children(pkg.children().clone())
     .manifest(pkg.manifest().clone())
@@ -492,7 +492,7 @@ fn an_unreached_module_refuses_at_pack_gate_b() {
     write(
         &pkg,
         "src/ghost.rut",
-        "export function boo() -> i32 { return 0; }\n",
+        "export function boo() -> int32 { return 0; }\n",
     );
     let err = pack_zip(&pkg, &empty())
         .map(|_| ())
@@ -515,7 +515,7 @@ fn a_files_imports_join_the_closure_check() {
     write(
         &pkg,
         "src/layout/index.rut",
-        "export * as grid from \"./grid\";\nimport { Thing } from \"nosuch\";\nexport function span() -> i32 { return 1; }\n",
+        "export * as grid from \"./grid\";\nimport { Thing } from \"nosuch\";\nexport function span() -> int32 { return 1; }\n",
     );
     let program = load(&pkg);
     let compiled = rut_driver::Session::builder()
@@ -527,7 +527,7 @@ fn a_files_imports_join_the_closure_check() {
         .program
         .is_none());
     let d = &common::GraphOutput::from_compiled(compiled.clone()).diags[0];
-    assert!(d.msg.contains("nosuch"), "{}", d.msg);
+    assert!(d.message.contains("nosuch"), "{}", d.message);
     assert_eq!(d.file, "pkg/layout");
     let rendered = compiled.render_diags();
     assert!(rendered.contains("layout"), "{rendered}");
@@ -552,7 +552,7 @@ fn entry_manifests_refuse_loudly_naming_the_root_recipe() {
     write(
         &pkg,
         "src/lib.rut",
-        "offer function main() -> i32 { return 7; }\n",
+        "offer function main() -> int32 { return 7; }\n",
     );
     let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(err.contains("entry: retired"), "{err}");
@@ -586,7 +586,7 @@ fn the_root_module_is_the_root() {
     write(
         &pkg,
         "src/index.rut",
-        "offer function main() -> i32 { return 7; }\n",
+        "offer function main() -> int32 { return 7; }\n",
     );
     let loaded = load(&pkg);
     let pkg = loaded
@@ -594,7 +594,7 @@ fn the_root_module_is_the_root() {
         .iter()
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
-    assert_eq!(pkg.src(), "offer function main() -> i32 { return 7; }\n");
+    assert_eq!(pkg.src(), "offer function main() -> int32 { return 7; }\n");
     assert_eq!(run_main(loaded), 7);
 }
 
@@ -690,7 +690,7 @@ fn flat_packages_pack_just_the_manifest_and_root_module() {
     write(
         &pkg,
         "src/index.rut",
-        "offer function main() -> i32 { return 7; }\n",
+        "offer function main() -> int32 { return 7; }\n",
     );
     let bytes = pack_zip(&pkg, &empty()).expect("pack");
     let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
@@ -731,13 +731,13 @@ fn a_dep_group_packs_its_src_tree_and_mounts_as_a_dep() {
     write(
         &app,
         "src/index.rut",
-        "import { who } from \"pkg\";\noffer function main() -> str { return who(); }\n",
+        "import { who } from \"pkg\";\noffer function main() -> string { return who(); }\n",
     );
     // pkg needs a pub fn the app imports — add it to the root module
     write(
         &root.join("pkg"),
         "src/index.rut",
-        "import * as layout from \"@/layout\";\nexport function who() -> str { return \"pkg\"; }\noffer function main() -> i32 { return 7 + layout::span() + layout::grid::cell(); }\n",
+        "import * as layout from \"@/layout\";\nexport function who() -> string { return \"pkg\"; }\noffer function main() -> int32 { return 7 + layout::span() + layout::grid::cell(); }\n",
     );
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
@@ -799,7 +799,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> rut_driver::Pkg {
 fn compile_with_diags(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<String> {
     compile_with_diags_spanned(pkgs, entry)
         .into_iter()
-        .map(|d| d.msg)
+        .map(|d| d.message)
         .collect()
 }
 
@@ -840,7 +840,7 @@ fn assert_diag_at(src: &str, d: &rut_driver::Diag, needle: &str) {
         d.start as usize >= at && d.end as usize <= at + needle.len() && d.end > d.start,
         "diag span {:?} is not inside `{needle}` at byte {at}: {}",
         (d.start, d.end),
-        d.msg
+        d.message
     );
 }
 
@@ -893,11 +893,11 @@ fn qualified_positions_resolve_type_and_value() {
     // the consumer's root: a's fn by qualified call, a's type by
     // qualified annotation — the field ride proves the type crossed
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let r: a::Pair = a::pair(3);\n    return r.x + r.y;\n}\n",
-            vec![("a.rut", "export struct Pair { public x: i32, public y: i32 }\nexport function pair(v: i32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 {\n    let r: a::Pair = a::pair(3);\n    return r.x + r.y;\n}\n",
+            vec![("a.rut", "export struct Pair { public x: int32, public y: int32 }\nexport function pair(v: int32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
             )],
         ),
     ];
@@ -910,14 +910,14 @@ fn qualified_calls_walk_the_namespace_chain() {
     // c's re-exported c2 — three hops through namespace re-export
     // rows; the deep file reads the root's fn through ITS OWN edge
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\nexport function root_side() -> i32 { return 30; }\noffer function main() -> i32 { return a::c::c2::seven(); }\n",
+            "\nimport * as a from \"@/a\";\nexport function root_side() -> int32 { return 30; }\noffer function main() -> int32 { return a::c::c2::seven(); }\n",
             vec![
-                ("a.rut", "export * as c from \"./a/c\";\nexport function five() -> i32 { return 5; }\n"),
+                ("a.rut", "export * as c from \"./a/c\";\nexport function five() -> int32 { return 5; }\n"),
                 ("a/c.rut", "export * as c2 from \"./c/c2\";\n"),
-                ("a/c/c2.rut", "import { root_side } from \"@\";\nexport function seven() -> i32 {\n    return root_side() + 7;\n}\n",
+                ("a/c/c2.rut", "import { root_side } from \"@\";\nexport function seven() -> int32 {\n    return root_side() + 7;\n}\n",
                 ),
             ],
         ),
@@ -929,11 +929,11 @@ fn qualified_calls_walk_the_namespace_chain() {
 fn leaf_not_found_names_the_module() {
     let pkgs =
         vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::ghost(); }\n",
-            vec![("a.rut", "export function five() -> i32 { return 5; }\n")],
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::ghost(); }\n",
+            vec![("a.rut", "export function five() -> int32 { return 5; }\n")],
         ),
     ];
     let diags = compile_with_diags(&pkgs, "pkg");
@@ -950,11 +950,11 @@ fn visibility_matrix_private_public_pub_pkg() {
     // private-in-file: a's private fn is invisible from the root
     // (S6 names the file); the same decl inside its own file: fine
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport { uses_inner } from \"@/a\";\noffer function main() -> i32 { return uses_inner(); }\n",
-            vec![("a.rut", "function inner() -> i32 { return 1; }\nexport function uses_inner() -> i32 { return inner(); }\n",
+            "\nimport { uses_inner } from \"@/a\";\noffer function main() -> int32 { return uses_inner(); }\n",
+            vec![("a.rut", "function inner() -> int32 { return 1; }\nexport function uses_inner() -> int32 { return inner(); }\n",
             )],
         ),
     ];
@@ -963,11 +963,11 @@ fn visibility_matrix_private_public_pub_pkg() {
     // own-package edge: the leaf is not exported by its file — the G2
     // row names the widening dial
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport { inner } from \"@/a\";\noffer function main() -> i32 { return inner(); }\n",
-            vec![("a.rut", "function inner() -> i32 { return 1; }\nexport function uses_inner() -> i32 { return inner(); }\n",
+            "\nimport { inner } from \"@/a\";\noffer function main() -> int32 { return inner(); }\n",
+            vec![("a.rut", "function inner() -> int32 { return 1; }\nexport function uses_inner() -> int32 { return inner(); }\n",
             )],
         ),
     ];
@@ -985,13 +985,13 @@ fn visibility_matrix_private_public_pub_pkg() {
     // no ancestor walk exists
     let world =
         vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::c::sup(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::c::sup(); }\n",
             vec![
                 ("a.rut", "export * as c from \"./a/c\";\n"),
-                ("a/c.rut", "export(pkg) function sup() -> i32 { return 11; }\n",
+                ("a/c.rut", "export(pkg) function sup() -> int32 { return 11; }\n",
                 ),
             ],
         ),
@@ -1005,17 +1005,17 @@ fn pub_pkg_stays_inside_its_package() {
     // dep (the root file, flat), never across the dep door
     let dep = modpkg(
         "dep",
-        "import { inside } from \"@/alpha\";\noffer function main() -> i32 { return inside(); }\n",
+        "import { inside } from \"@/alpha\";\noffer function main() -> int32 { return inside(); }\n",
         vec![(
             "alpha.rut",
-            "export(pkg) function inside() -> i32 { return 44; }\n",
+            "export(pkg) function inside() -> int32 { return 44; }\n",
         )],
     );
     assert_eq!(run_main_pkgs(std::slice::from_ref(&dep), "dep"), 44);
     // across the dep door: refused — export(pkg) does not cross packages
     let consumer = modpkg(
         "pkg",
-        "import { inside } from \"dep\";\noffer function main() -> i32 { return inside(); }\n",
+        "import { inside } from \"dep\";\noffer function main() -> int32 { return inside(); }\n",
         vec![],
     );
     let diags = compile_with_diags(&[dep, consumer], "pkg");
@@ -1041,7 +1041,7 @@ fn pub_pkg_stays_inside_its_package() {
 fn counter_mod(vis: Option<&str>) -> String {
     let dial = vis.unwrap_or("");
     format!(
-        "export struct Counter {{ n: i32 ;\n\n         \x20   {dial}function bump(self) -> i32 {{ return self.n + 1; }}\n         }}\n                  export function mk(n: i32) -> Counter {{ return Counter {{ n: n }}; }}\n         export function inside() -> i32 {{ let c = Counter {{ n: 41 }}; return c.bump(); }}\n"
+        "export struct Counter {{ n: int32 ;\n\n         \x20   {dial}function bump(self) -> int32 {{ return self.n + 1; }}\n         }}\n                  export function mk(n: int32) -> Counter {{ return Counter {{ n: n }}; }}\n         export function inside() -> int32 {{ let c = Counter {{ n: 41 }}; return c.bump(); }}\n"
     )
 }
 
@@ -1049,10 +1049,10 @@ fn counter_mod(vis: Option<&str>) -> String {
 fn member_visibility_methods_matrix() {
     let dep = modpkg(
         "dep",
-        "export function dep_ok() -> i32 { return 0; }\n",
+        "export function dep_ok() -> int32 { return 0; }\n",
         vec![],
     );
-    let root_calls = "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c = a::mk(41); return c.bump(); }\n";
+    let root_calls = "\nimport * as a from \"@/a\";\noffer function main() -> int32 { let c = a::mk(41); return c.bump(); }\n";
 
     // plain method from the ROOT: the new diagnostic — the owner
     // prefixed, the free-fn wording family after the dash
@@ -1079,7 +1079,7 @@ fn member_visibility_methods_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::d::go(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::d::go(); }\n",
             vec![
                 (
                     "a.rut",
@@ -1088,7 +1088,7 @@ fn member_visibility_methods_matrix() {
                 ("a/c.rut", counter_mod(None).as_str()),
                 (
                     "a/d.rut",
-                    "import * as a from \"@/a\";\nexport function go() -> i32 { let c = a::c::mk(41); return c.bump(); }\n",
+                    "import * as a from \"@/a\";\nexport function go() -> int32 { let c = a::c::mk(41); return c.bump(); }\n",
                 ),
             ],
         ),
@@ -1106,7 +1106,7 @@ fn member_visibility_methods_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::inside(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::inside(); }\n",
             vec![("a.rut", counter_mod(None).as_str())],
         ),
     ];
@@ -1118,11 +1118,11 @@ fn member_visibility_methods_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::sub::reach(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::sub::reach(); }\n",
             vec![
                 ("a.rut", format!("export * as sub from \"./a/sub\";\n{}", counter_mod(None)).as_str(),
                 ),
-                ("a/sub.rut", "import * as a from \"@/a\";\nexport function reach() -> i32 { let c = a::mk(41); return c.bump(); }\n",
+                ("a/sub.rut", "import * as a from \"@/a\";\nexport function reach() -> int32 { let c = a::mk(41); return c.bump(); }\n",
                 ),
             ],
         ),
@@ -1164,9 +1164,9 @@ fn member_visibility_methods_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::go(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::go(); }\n",
             vec![
-                ("a.rut", "export * as c from \"./a/c\";\nimport * as c2 from \"@/a/c\";\nexport function go() -> i32 { let c = c2::mk(41); return c.bump(); }\n",
+                ("a.rut", "export * as c from \"./a/c\";\nimport * as c2 from \"@/a/c\";\nexport function go() -> int32 { let c = c2::mk(41); return c.bump(); }\n",
                 ),
                 ("a/c.rut", counter_mod(Some("public(pkg) ")).as_str()),
             ],
@@ -1178,7 +1178,7 @@ fn member_visibility_methods_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::d::go(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::d::go(); }\n",
             vec![
                 (
                     "a.rut",
@@ -1187,7 +1187,7 @@ fn member_visibility_methods_matrix() {
                 ("a/c.rut", counter_mod(Some("public(pkg) ")).as_str()),
                 (
                     "a/d.rut",
-                    "import * as a from \"@/a\";\nexport function go() -> i32 { let c = a::c::mk(41); return c.bump(); }\n",
+                    "import * as a from \"@/a\";\nexport function go() -> int32 { let c = a::c::mk(41); return c.bump(); }\n",
                 ),
             ],
         ),
@@ -1200,7 +1200,7 @@ fn member_visibility_methods_matrix() {
         dep,
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c = a::c::mk(41); return c.bump(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { let c = a::c::mk(41); return c.bump(); }\n",
             vec![
                 ("a.rut", "export * as c from \"./a/c\";\n"),
                 ("a/c.rut", counter_mod(Some("public(pkg) ")).as_str()),
@@ -1214,18 +1214,18 @@ fn member_visibility_methods_matrix() {
 fn member_visibility_static_calls() {
     let dep = modpkg(
         "dep",
-        "export function dep_ok() -> i32 { return 0; }\n",
+        "export function dep_ok() -> int32 { return 0; }\n",
         vec![],
     );
     // a private static from the root: refused, owner prefixed
     let acc = String::from(
-        "export struct Acc { public n: i32 ;\n\n             function make(n: i32) -> Acc { return Acc { n: n }; }\n             public function bump(self) -> i32 { return self.n + 1; }\n         }\n                  export function inside() -> i32 { return Acc::make(41).bump(); }\n",
+        "export struct Acc { public n: int32 ;\n\n             function make(n: int32) -> Acc { return Acc { n: n }; }\n             public function bump(self) -> int32 { return self.n + 1; }\n         }\n                  export function inside() -> int32 { return Acc::make(41).bump(); }\n",
     );
     let pkgs = vec![
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::Acc::make(41).bump(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::Acc::make(41).bump(); }\n",
             vec![("a.rut", acc.as_str())],
         ),
     ];
@@ -1241,7 +1241,7 @@ fn member_visibility_static_calls() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::inside(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::inside(); }\n",
             vec![("a.rut", acc.as_str())],
         ),
     ];
@@ -1252,13 +1252,13 @@ fn member_visibility_static_calls() {
     // (v31: the call form is the newtype mint — the member call is
     // the only spelling, so the seal is the member's own)
     let point = String::from(
-        "export struct Point { public x: i32; public y: i32 ;\n\n             function from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }\n         }\n                  export function inside() -> i32 { return Point::from_xy(40, 2).x + 2; }\n",
+        "export struct Point { public x: int32; public y: int32 ;\n\n             function from_xy(x: int32, y: int32) -> Self { return Self { x: x, y: y }; }\n         }\n                  export function inside() -> int32 { return Point::from_xy(40, 2).x + 2; }\n",
     );
     let pkgs = vec![
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let p = a::Point::from_xy(40, 2); return p.x; }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { let p = a::Point::from_xy(40, 2); return p.x; }\n",
             vec![("a.rut", point.as_str())],
         ),
     ];
@@ -1273,7 +1273,7 @@ fn member_visibility_static_calls() {
         dep,
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::inside(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::inside(); }\n",
             vec![("a.rut", point.as_str())],
         ),
     ];
@@ -1287,9 +1287,9 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
     // `toggle_task` calls refuse with the member diagnostic (the
     // field/literal halves land in the field phase)
     let imp = String::from(
-        "export struct TodoList { _id: u64 ;\n\n         \x20   function toggle_task(self, id: u64) { self._id += id; }\n         \x20   function append_task(self, t: str) { self._id += 1; }\n         }\n                  export function mk() -> TodoList { return TodoList { _id: 0 }; }\n",
+        "export struct TodoList { _id: uint64 ;\n\n         \x20   function toggle_task(self, id: uint64) { self._id += id; }\n         \x20   function append_task(self, t: string) { self._id += 1; }\n         }\n                  export function mk() -> TodoList { return TodoList { _id: 0 }; }\n",
     );
-    let main_src = "\nimport * as imp from \"@/imp\";\noffer function main() -> i32 {\n\
+    let main_src = "\nimport * as imp from \"@/imp\";\noffer function main() -> int32 {\n\
                     \x20   let list = imp::mk();\n\
                     \x20   list.toggle_task(1);\n\
                     \x20   list.append_task(\"Shutdown\");\n\
@@ -1298,7 +1298,7 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", imp.as_str())]),
@@ -1324,7 +1324,7 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", pub_imp.as_str())]),
@@ -1342,18 +1342,18 @@ fn for_of_gates_the_iterable_member() {
     // drives cleanly.
     let count = |dial: &str| {
         format!(
-            "export struct Acc {{ public hits: i32 = 0; }}\n             export struct Count {{ n: i32 ;\n\n             \x20   function new(n: i32) -> Self {{ return Self {{ n: n }}; }}\n             \x20   {dial}function iterate(self, emit: function(i32) -> bool) {{\n             \x20       let i = 1;\n             \x20       while (i <= self.n) {{\n             \x20           if (!emit(i)) {{ return; }}\n             \x20           i += 1;\n             \x20       }}\n             \x20   }}\n             }}\n                          export function mk(n: i32) -> Count {{ return Count::new(n); }}\n             export function new_acc() -> Acc {{ return Acc {{ }}; }}\n             export function sum_to(n: i32) -> i32 {{\n             \x20   let acc: ?Acc = Acc {{ }};\n             \x20   let c = Count::new(n);\n             \x20   c.iterate(function (v: i32) -> bool {{ acc!.hits += 1; return true; }});\n             \x20   return acc!.hits;\n             }}\n"
+            "export struct Acc {{ public hits: int32 = 0; }}\n             export struct Count {{ n: int32 ;\n\n             \x20   function new(n: int32) -> Self {{ return Self {{ n: n }}; }}\n             \x20   {dial}function iterate(self, emit: function(int32) -> boolean) {{\n             \x20       let i = 1;\n             \x20       while (i <= self.n) {{\n             \x20           if (!emit(i)) {{ return; }}\n             \x20           i += 1;\n             \x20       }}\n             \x20   }}\n             }}\n                          export function mk(n: int32) -> Count {{ return Count::new(n); }}\n             export function new_acc() -> Acc {{ return Acc {{ }}; }}\n             export function sum_to(n: int32) -> int32 {{\n             \x20   let acc: ?Acc = Acc {{ }};\n             \x20   let c = Count::new(n);\n             \x20   c.iterate(function (v: int32) -> boolean {{ acc!.hits += 1; return true; }});\n             \x20   return acc!.hits;\n             }}\n"
         )
     };
-    let root_call = "\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n\
+    let root_call = "\nimport * as a from \"@/a\";\noffer function main() -> int32 {\n\
                      \x20   let acc = a::new_acc();\n\
                      \x20   let c = a::mk(3);\n\
-                     \x20   c.iterate(function (v: i32) -> bool { acc.hits += 1; return true; });\n\
+                     \x20   c.iterate(function (v: int32) -> boolean { acc.hits += 1; return true; });\n\
                      \x20   return acc.hits;\n\
                      }\n";
     let dep = modpkg(
         "dep",
-        "export function dep_ok() -> i32 { return 0; }\n",
+        "export function dep_ok() -> int32 { return 0; }\n",
         vec![],
     );
     // a private member refuses the root's drive
@@ -1373,7 +1373,7 @@ fn for_of_gates_the_iterable_member() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::sum_to(3); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::sum_to(3); }\n",
             vec![("a.rut", count("").as_str())],
         ),
     ];
@@ -1399,7 +1399,7 @@ fn for_of_gates_the_iterable_member() {
 /// and the `::`-spelled path read).
 fn box_mod(vis: &str) -> String {
     format!(
-        "export struct Box {{ {vis}v: i32 ;\n public function get(self) -> i32 {{ return self.v; }} }}\n                  export function mk(n: i32) -> Box {{ return Box {{ v: n }}; }}\n         export function inside_read() -> i32 {{ let b = mk(41); return b.v; }}\n         export function inside_write() -> i32 {{ let b = mk(41); b.v = 42; return b.v; }}\n         export function inside_lit() -> i32 {{ let b = Box {{ v: 41 }}; return b.get(); }}\n         export function inside_colon() -> i32 {{ let b = mk(41); return b::v; }}\n"
+        "export struct Box {{ {vis}v: int32 ;\n public function get(self) -> int32 {{ return self.v; }} }}\n                  export function mk(n: int32) -> Box {{ return Box {{ v: n }}; }}\n         export function inside_read() -> int32 {{ let b = mk(41); return b.v; }}\n         export function inside_write() -> int32 {{ let b = mk(41); b.v = 42; return b.v; }}\n         export function inside_lit() -> int32 {{ let b = Box {{ v: 41 }}; return b.get(); }}\n         export function inside_colon() -> int32 {{ let b = mk(41); return b::v; }}\n"
     )
 }
 
@@ -1414,10 +1414,10 @@ fn box_site(spec: &str, ns: &str, tag: &str) -> String {
     format!(
         "import * as {ns} from \"{spec}\";\n\
          import {{ Box }} from \"{spec}\";\n\
-         export function {tag}_read() -> i32 {{ let b = {ns}::mk(41); return b.v; }}\n\
-         export function {tag}_write() -> i32 {{ let b = {ns}::mk(41); b.v = 42; return b.get(); }}\n\
-         export function {tag}_lit() -> i32 {{ let b = Box {{ v: 41 }}; return b.get(); }}\n\
-         export function {tag}_go() -> i32 {{ return {tag}_read() + {tag}_write() + {tag}_lit(); }}\n"
+         export function {tag}_read() -> int32 {{ let b = {ns}::mk(41); return b.v; }}\n\
+         export function {tag}_write() -> int32 {{ let b = {ns}::mk(41); b.v = 42; return b.get(); }}\n\
+         export function {tag}_lit() -> int32 {{ let b = Box {{ v: 41 }}; return b.get(); }}\n\
+         export function {tag}_go() -> int32 {{ return {tag}_read() + {tag}_write() + {tag}_lit(); }}\n"
     )
 }
 
@@ -1425,7 +1425,7 @@ fn box_site(spec: &str, ns: &str, tag: &str) -> String {
 fn member_visibility_fields_matrix() {
     let dep = modpkg(
         "dep",
-        "export function dep_ok() -> i32 { return 0; }\n",
+        "export function dep_ok() -> int32 { return 0; }\n",
         vec![],
     );
 
@@ -1437,7 +1437,7 @@ fn member_visibility_fields_matrix() {
             dep.clone(),
             modpkg(
                 "pkg",
-                "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::inside_read() + a::inside_write() + a::inside_lit() + a::inside_colon(); }\n",
+                "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::inside_read() + a::inside_write() + a::inside_lit() + a::inside_colon(); }\n",
                 vec![("a.rut", box_mod(dial).as_str())],
             ),
         ];
@@ -1452,10 +1452,10 @@ fn member_visibility_fields_matrix() {
         modpkg(
             "pkg",
             "import { Box } from \"@/a\";\nimport * as a from \"@/a\";\n\
-             function r() -> i32 { let b = a::mk(41); return b.v; }\n\
-             function w() -> i32 { let b = a::mk(41); b.v = 42; return b.get(); }\n\
-             function l() -> i32 { let b = Box { v: 41 }; return b.get(); }\n\
-             offer function main() -> i32 { return r() + w() + l(); }\n",
+             function r() -> int32 { let b = a::mk(41); return b.v; }\n\
+             function w() -> int32 { let b = a::mk(41); b.v = 42; return b.get(); }\n\
+             function l() -> int32 { let b = Box { v: 41 }; return b.get(); }\n\
+             offer function main() -> int32 { return r() + w() + l(); }\n",
             vec![("a.rut", box_mod("").as_str())],
         ),
     ];
@@ -1487,7 +1487,7 @@ fn member_visibility_fields_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::sub::sub_go(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::sub::sub_go(); }\n",
             vec![
                 ("a.rut", format!("export * as sub from \"./a/sub\";\n{}", box_mod("")).as_str(),
                 ),
@@ -1515,7 +1515,7 @@ fn member_visibility_fields_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::d::d_go(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::d::d_go(); }\n",
             vec![
                 ("a.rut", "export * as c from \"./a/c\";\nexport * as d from \"./a/d\";\n"),
                 ("a/c.rut", box_mod("").as_str()),
@@ -1547,7 +1547,7 @@ fn member_visibility_fields_matrix() {
             dep.clone(),
             modpkg(
                 "pkg",
-                "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 { return a::b::ab_go() + b::b_go(); }\n",
+                "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> int32 { return a::b::ab_go() + b::b_go(); }\n",
                 vec![
                     ("a.rut", format!("export * as b from \"./a/b\";\n{}", box_mod(dial)).as_str()),
                     ("a/b.rut", box_site("@/a", "a", "ab").as_str()),
@@ -1564,7 +1564,7 @@ fn member_visibility_fields_matrix() {
         dep.clone(),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::a_go() + a::d::d_go(); }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { return a::a_go() + a::d::d_go(); }\n",
             vec![
                 ("a.rut", format!("export * as c from \"./a/c\";\nexport * as d from \"./a/d\";\n{}", box_site("@/a/c", "c2", "a")).as_str(),
                 ),
@@ -1582,10 +1582,10 @@ fn member_visibility_fields_matrix() {
         modpkg(
             "pkg",
             "import * as a from \"@/a\";\nimport { Box } from \"@/a/c\";\n\
-             function r() -> i32 { let b = a::c::mk(41); return b.v; }\n\
-             function w() -> i32 { let b = a::c::mk(41); b.v = 42; return b.get(); }\n\
-             function l() -> i32 { let b = Box { v: 41 }; return b.get(); }\n\
-             offer function main() -> i32 { return r() + w() + l(); }\n",
+             function r() -> int32 { let b = a::c::mk(41); return b.v; }\n\
+             function w() -> int32 { let b = a::c::mk(41); b.v = 42; return b.get(); }\n\
+             function l() -> int32 { let b = Box { v: 41 }; return b.get(); }\n\
+             offer function main() -> int32 { return r() + w() + l(); }\n",
             vec![
                 ("a.rut", "export * as c from \"./a/c\";\n"),
                 ("a/c.rut", box_mod("public(pkg) ").as_str()),
@@ -1601,9 +1601,9 @@ fn member_visibility_fields_matrix() {
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\n\
-             function r() -> i32 { let b = a::mk(41); return b::v; }\n\
-             function w() -> i32 { let b = a::mk(41); b::v = 42; return b.get(); }\n\
-             offer function main() -> i32 { return r() + w(); }\n",
+             function r() -> int32 { let b = a::mk(41); return b::v; }\n\
+             function w() -> int32 { let b = a::mk(41); b::v = 42; return b.get(); }\n\
+             offer function main() -> int32 { return r() + w(); }\n",
             vec![("a.rut", box_mod("").as_str())],
         ),
     ];
@@ -1632,7 +1632,7 @@ fn member_visibility_fields_matrix() {
 fn box_pkg(dial: &str) -> rut_driver::Pkg {
     modpkg(
         "dep",
-        "export { Box, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
+        "export { Box, mk } from \"./a\";\nexport function dep_ok() -> int32 { return 0; }\n",
         vec![("a.rut", box_mod(dial).as_str())],
     )
 }
@@ -1642,10 +1642,10 @@ fn box_pkg(dial: &str) -> rut_driver::Pkg {
 /// the runnable pair + the literal's getter.
 fn box_pkg_site() -> String {
     "import { Box, mk } from \"dep\";\n\
-     function r() -> i32 { let b = mk(41); return b.v; }\n\
-     function w() -> i32 { let b = mk(41); b.v = 42; return b.get(); }\n\
-     function l() -> i32 { let b = Box { v: 41 }; return b.get(); }\n\
-     offer function main() -> i32 { return r() + w() + l(); }\n"
+     function r() -> int32 { let b = mk(41); return b.v; }\n\
+     function w() -> int32 { let b = mk(41); b.v = 42; return b.get(); }\n\
+     function l() -> int32 { let b = Box { v: 41 }; return b.get(); }\n\
+     offer function main() -> int32 { return r() + w() + l(); }\n"
         .to_string()
 }
 
@@ -1679,9 +1679,9 @@ fn member_visibility_fields_cross_package() {
     // struct has no instance literal; the runtime half rides the real
     // walk flow, pinned below)
     let pkg_body = "import { Box, mk } from \"dep\";\n\
-                    function r() -> i32 { let b = mk(41); return b.v; }\n\
-                    function w() -> i32 { let b = mk(41); b.v = 42; return b.get(); }\n\
-                    offer function main() -> i32 { return r() + w(); }\n"
+                    function r() -> int32 { let b = mk(41); return b.v; }\n\
+                    function w() -> int32 { let b = mk(41); b.v = 42; return b.get(); }\n\
+                    offer function main() -> int32 { return r() + w(); }\n"
         .to_string();
     let pkgs = vec![box_pkg("public "), modpkg("pkg", pkg_body.as_str(), vec![])];
     let diags = compile_with_diags(&pkgs, "pkg");
@@ -1689,10 +1689,10 @@ fn member_visibility_fields_cross_package() {
 
     // an open struct's fields across the use door: every field is `pub`,
     // so read, write, and literal all compile clean
-    let point = "export struct Point { public x: i32; public y: i32 }\n                 export function mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
+    let point = "export struct Point { public x: int32; public y: int32 }\n                 export function mk(x: int32) -> Point { return Point { x: x, y: 0 }; }\n";
     let dep = modpkg(
         "dep",
-        "export { Point, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
+        "export { Point, mk } from \"./a\";\nexport function dep_ok() -> int32 { return 0; }\n",
         vec![("a.rut", point)],
     );
     let pkgs = vec![
@@ -1700,7 +1700,7 @@ fn member_visibility_fields_cross_package() {
         modpkg(
             "pkg",
             "import { Point, mk } from \"dep\";\n\
-             offer function main() -> i32 {\n\
+             offer function main() -> int32 {\n\
              \x20   let p = mk(40);\n\
              \x20   p.y = 2;\n\
              \x20   let q = Point { x: 40, y: 2 };\n\
@@ -1746,13 +1746,13 @@ fn member_visibility_fields_cross_package() {
         let pkgs = vec![
             modpkg(
                 "dep",
-                "export { Counter, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
+                "export { Counter, mk } from \"./a\";\nexport function dep_ok() -> int32 { return 0; }\n",
                 vec![("a.rut", counter_mod(dial).as_str())],
             ),
             modpkg(
                 "pkg",
                 "import { Counter, mk } from \"dep\";\n\
-                 offer function main() -> i32 { let c = mk(41); return c.bump(); }\n",
+                 offer function main() -> int32 { let c = mk(41); return c.bump(); }\n",
                 vec![],
             ),
         ];
@@ -1767,13 +1767,13 @@ fn member_visibility_fields_cross_package() {
         let pkgs = vec![
             modpkg(
                 "dep",
-                "export { Counter, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
+                "export { Counter, mk } from \"./a\";\nexport function dep_ok() -> int32 { return 0; }\n",
                 vec![("a.rut", counter_mod(Some("public ")).as_str())],
             ),
             modpkg(
                 "pkg",
                 "import { Counter, mk } from \"dep\";\n\
-                 offer function main() -> i32 { let c = mk(41); return c.bump(); }\n",
+                 offer function main() -> int32 { let c = mk(41); return c.bump(); }\n",
                 vec![],
             ),
         ];
@@ -1785,17 +1785,17 @@ fn member_visibility_fields_cross_package() {
     // through the mirror arm (the instantiation row IS the layout) —
     // the carried dial gates it now, the phase's wording
     let node = "export struct Node<T> { v: T }\n\
-                export function mkv(v: i32) -> Node<i32> { return Node::<i32> { v: v }; }\n";
+                export function mkv(v: int32) -> Node<int32> { return Node::<int32> { v: v }; }\n";
     let pkgs = vec![
         modpkg(
             "dep",
-            "export { Node } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
+            "export { Node } from \"./a\";\nexport function dep_ok() -> int32 { return 0; }\n",
             vec![("a.rut", node)],
         ),
         modpkg(
             "pkg",
             "import { Node } from \"dep\";\n\
-             offer function main() -> i32 { let n = Node::<i32> { v: 41 }; return n.v; }\n",
+             offer function main() -> int32 { let n = Node::<int32> { v: 41 }; return n.v; }\n",
             vec![],
         ),
     ];
@@ -1803,7 +1803,7 @@ fn member_visibility_fields_cross_package() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("struct `Node<i32>` is sealed here — field `v` is not visible")),
+            .any(|d| d.contains("struct `Node<int32>` is sealed here — field `v` is not visible")),
         "the mirror-arm literal gates on the carried dial: {diags:?}"
     );
 }
@@ -1866,7 +1866,7 @@ fn member_visibility_fields_cross_package_runs() {
             common::GraphOutput::from_compiled(g.clone())
                 .diags
                 .iter()
-                .map(|d| &d.msg)
+                .map(|d| &d.message)
                 .collect::<Vec<_>>()
         );
         let flat = common::GraphOutput::from_compiled(g.clone())
@@ -1890,7 +1890,7 @@ fn member_visibility_fields_cross_package_runs() {
     let zip = box_dep("public ", &root);
     let app = app_with(
         "import { Box, mk } from \"dep\";\n\
-         offer function go() -> i32 { let b = mk(41); return b.v; }\n",
+         offer function go() -> int32 { let b = mk(41); return b.v; }\n",
         &root,
     );
     assert_eq!(run_go(mount(&app, &zip)), 41, "`pub v` reads across");
@@ -1898,7 +1898,7 @@ fn member_visibility_fields_cross_package_runs() {
     // the write crosses too: 41 in, 42 back out through the dep's getter
     let app = app_with(
         "import { mk } from \"dep\";\n\
-         offer function go() -> i32 { let b = mk(41); b.v = 42; return b.get(); }\n",
+         offer function go() -> int32 { let b = mk(41); b.v = 42; return b.get(); }\n",
         &root,
     );
     assert_eq!(run_go(mount(&app, &zip)), 42, "`pub v` writes across");
@@ -1908,7 +1908,7 @@ fn member_visibility_fields_cross_package_runs() {
     let zip = box_dep("", &root);
     let app = app_with(
         "import { mk } from \"dep\";\n\
-         offer function go() -> i32 { let b = mk(41); return b.v; }\n",
+         offer function go() -> int32 { let b = mk(41); return b.v; }\n",
         &root,
     );
     let loaded = mount(&app, &zip);
@@ -1921,14 +1921,14 @@ fn member_visibility_fields_cross_package_runs() {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .any(|d| d.msg.contains(
+            .any(|d| d.message.contains(
                 "`Box.v` — `v` is private to package `dep` — declare it `public` to cross"
             )),
         "{:?}",
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .map(|d| &d.msg)
+            .map(|d| &d.message)
             .collect::<Vec<_>>()
     );
 
@@ -1936,7 +1936,7 @@ fn member_visibility_fields_cross_package_runs() {
     let zip = box_dep("public(pkg) ", &root);
     let app = app_with(
         "import { mk } from \"dep\";\n\
-         offer function go() -> i32 { let b = mk(41); return b.v; }\n",
+         offer function go() -> int32 { let b = mk(41); return b.v; }\n",
         &root,
     );
     let loaded = mount(&app, &zip);
@@ -1949,11 +1949,11 @@ fn member_visibility_fields_cross_package_runs() {
         common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
-            .any(|d| d.msg.contains(
+            .any(|d| d.message.contains(
                 "`Box.v` — `v` is `public(pkg)` — visible only inside package `dep`; declare it `public` to cross"
             )),
         "{:?}",
-        common::GraphOutput::from_compiled(g.clone()).diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        common::GraphOutput::from_compiled(g.clone()).diags.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 }
 
@@ -1961,12 +1961,12 @@ fn member_visibility_fields_cross_package_runs() {
 fn open_struct_fields_cross_module() {
     // an all-public struct is open: its fields read, write, and
     // literal-spell from another module
-    let point = "export struct Point { public x: i32; public y: i32 }\n                 export function mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
+    let point = "export struct Point { public x: int32; public y: int32 }\n                 export function mk(x: int32) -> Point { return Point { x: x, y: 0 }; }\n";
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "import { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n\
+            "import { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> int32 {\n\
              \x20   let p = a::mk(40);\n\
              \x20   p.y = 2;\n\
              \x20   let q = Point { x: 40, y: 2 };\n\
@@ -1982,7 +1982,7 @@ fn open_struct_fields_cross_module() {
 /// fronts the two methods, `pubfld` the two fields.
 fn todolist_mod(pubf: &str, pubfld: &str) -> String {
     format!(
-        "export struct TodoList {{ {pubfld}_id: i32; {pubfld}tasks: str ;\n\n         \x20   {pubf}function toggle_task(self, id: i32) {{ self._id += id; }}\n         \x20   {pubf}function append_task(self, t: str) {{ self.tasks = t; }}\n         }}\n                  export function mk() -> TodoList {{ return TodoList {{ _id: 0, tasks: \"\" }}; }}\n"
+        "export struct TodoList {{ {pubfld}_id: int32; {pubfld}tasks: string ;\n\n         \x20   {pubf}function toggle_task(self, id: int32) {{ self._id += id; }}\n         \x20   {pubf}function append_task(self, t: string) {{ self.tasks = t; }}\n         }}\n                  export function mk() -> TodoList {{ return TodoList {{ _id: 0, tasks: \"\" }}; }}\n"
     )
 }
 
@@ -1994,16 +1994,16 @@ fn the_todolist_shape_private_fields_are_errors() {
     // binds its own list — a failed literal poisons its name)
     let imp = todolist_mod("public ", "");
     let main_src = "import { TodoList } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-                    function peek() -> i32 { let l = imp::mk(); return l.tasks.len(); }\n\
-                    function lit_b() -> i32 { let l = TodoList { tasks: \"\", _id: 0 }; return l.tasks.len(); }\n\
-                    offer function main() -> i32 {\n\
+                    function peek() -> int32 { let l = imp::mk(); return l.tasks.length(); }\n\
+                    function lit_b() -> int32 { let l = TodoList { tasks: \"\", _id: 0 }; return l.tasks.length(); }\n\
+                    offer function main() -> int32 {\n\
                     \x20   let list = TodoList { _id: 5, tasks: \"\" };\n\
-                    \x20   return peek() + lit_b() + list.tasks.len();\n\
+                    \x20   return peek() + lit_b() + list.tasks.length();\n\
                     }\n";
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", imp.as_str())]),
@@ -2027,8 +2027,8 @@ fn the_todolist_shape_private_fields_are_errors() {
     // the (already pub) method ("Shutdown" = 8 codepoints, _id 5 + 3)
     let pub_imp = todolist_mod("public ", "public ");
     let main_src = "import { TodoList } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-                    function peek(list: TodoList) -> i32 { return list.tasks.len(); }\n\
-                    offer function main() -> i32 {\n\
+                    function peek(list: TodoList) -> int32 { return list.tasks.length(); }\n\
+                    offer function main() -> int32 {\n\
                     \x20   let list = TodoList { _id: 5, tasks: \"\" };\n\
                     \x20   list.append_task(\"Shutdown\");\n\
                     \x20   list.toggle_task(3);\n\
@@ -2037,7 +2037,7 @@ fn the_todolist_shape_private_fields_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", pub_imp.as_str())]),
@@ -2054,9 +2054,9 @@ fn the_todolist_shape_private_members_full_two_file_shape() {
     // the sibling-recovery walk reports every lane)
     let imp = todolist_mod("", "");
     let main_src = "import { TodoList } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-                    function peek() -> i32 { let l = imp::mk(); return l.tasks.len(); }\n\
-                    function lit_b() -> i32 { let l = TodoList { tasks: \"\", _id: 0 }; return 0; }\n\
-                    offer function main() -> i32 {\n\
+                    function peek() -> int32 { let l = imp::mk(); return l.tasks.length(); }\n\
+                    function lit_b() -> int32 { let l = TodoList { tasks: \"\", _id: 0 }; return 0; }\n\
+                    offer function main() -> int32 {\n\
                     \x20   let list = TodoList { _id: 5, tasks: \"\" };\n\
                     \x20   let other = imp::mk();\n\
                     \x20   other.toggle_task(1);\n\
@@ -2066,7 +2066,7 @@ fn the_todolist_shape_private_members_full_two_file_shape() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", imp.as_str())]),
@@ -2088,16 +2088,16 @@ fn the_todolist_shape_private_members_full_two_file_shape() {
     // the correct output ("Shutdown" = 8 codepoints, _id 5 + 3)
     let pub_imp = todolist_mod("public ", "public ");
     let main_src = "import { TodoList } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\
-                    offer function main() -> i32 {\n\
+                    offer function main() -> int32 {\n\
                     \x20   let list = TodoList { _id: 5, tasks: \"\" };\n\
                     \x20   list.append_task(\"Shutdown\");\n\
                     \x20   list.toggle_task(3);\n\
-                    \x20   return list.tasks.len() + list._id;\n\
+                    \x20   return list.tasks.length() + list._id;\n\
                     }\n";
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", pub_imp.as_str())]),
@@ -2116,17 +2116,17 @@ fn namespaces_reach_through_the_dep_barrel_two_levels() {
         vec![
             (
                 "alpha.rut",
-                "export * as beta from \"./alpha/beta\";\nexport function top() -> i32 { return 10; }\n",
+                "export * as beta from \"./alpha/beta\";\nexport function top() -> int32 { return 10; }\n",
             ),
             (
                 "alpha/beta.rut",
-                "export function cell() -> i32 { return 2; }\n",
+                "export function cell() -> int32 { return 2; }\n",
             ),
         ],
     );
     let consumer = modpkg(
         "pkg",
-        "import { alpha, top } from \"dep\";\noffer function main() -> i32 { return alpha::beta::cell() + top(); }\n",
+        "import { alpha, top } from \"dep\";\noffer function main() -> int32 { return alpha::beta::cell() + top(); }\n",
         vec![],
     );
     assert_eq!(run_main_pkgs(&[dep, consumer], "pkg"), 12);
@@ -2143,14 +2143,14 @@ fn a_dep_module_not_in_its_barrel_is_rejected() {
                 "dep",
                 "export * as alpha from \"./alpha\";\n",
                 vec![
-                    ("alpha.rut", "export function top() -> i32 { return 10; }\n"),
-                    ("secret.rut", "export function whisper() -> i32 { return 1; }\n",
+                    ("alpha.rut", "export function top() -> int32 { return 10; }\n"),
+                    ("secret.rut", "export function whisper() -> int32 { return 1; }\n",
                     ),
                 ],
             ),
             modpkg(
                 "pkg",
-                "import { whisper } from \"dep\";\noffer function main() -> i32 { return whisper(); }\n",
+                "import { whisper } from \"dep\";\noffer function main() -> int32 { return whisper(); }\n",
                 vec![],
             ),
         ],
@@ -2171,12 +2171,12 @@ fn a_package_head_in_a_position_names_the_import_fix() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function top() -> i32 { return 10; }\n",
+            "export function top() -> int32 { return 10; }\n",
             vec![],
         ),
         modpkg(
             "pkg",
-            "import {  } from \"dep\";\noffer function main() -> i32 { return dep::top(); }\n",
+            "import {  } from \"dep\";\noffer function main() -> int32 { return dep::top(); }\n",
             vec![],
         ),
     ];
@@ -2193,7 +2193,10 @@ fn a_dep_module_name_without_a_namespace_is_refused() {
     // deep dep paths do not exist (L10): `dep::alpha::top()` with no
     // namespace binding refuses; the namespace import makes the same
     // spelling legal through the file's own edge
-    let dep_row = ("alpha.rut", "export function top() -> i32 { return 10; }\n");
+    let dep_row = (
+        "alpha.rut",
+        "export function top() -> int32 { return 10; }\n",
+    );
     let pkgs = vec![
         modpkg(
             "dep",
@@ -2202,7 +2205,7 @@ fn a_dep_module_name_without_a_namespace_is_refused() {
         ),
         modpkg(
             "pkg",
-            "offer function main() -> i32 { return dep::alpha::top(); }\n",
+            "offer function main() -> int32 { return dep::alpha::top(); }\n",
             vec![],
         ),
     ];
@@ -2219,7 +2222,7 @@ fn a_dep_module_name_without_a_namespace_is_refused() {
         ),
         modpkg(
             "pkg",
-            "import { alpha } from \"dep\";\noffer function main() -> i32 { return alpha::top(); }\n",
+            "import { alpha } from \"dep\";\noffer function main() -> int32 { return alpha::top(); }\n",
             vec![],
         ),
     ];
@@ -2234,12 +2237,12 @@ fn import_bindings_are_per_file() {
         modpkg(
             "dep",
             "export { cell } from \"./alpha\";\n",
-            vec![("alpha.rut", "export function cell() -> i32 { return 2; }\n")],
+            vec![("alpha.rut", "export function cell() -> int32 { return 2; }\n")],
         ),
         modpkg(
             "pkg",
-            "import { cell } from \"dep\";\nimport * as a from \"@/a\";\noffer function main() -> i32 { return cell() + a::go(); }\n",
-            vec![("a.rut", "export function go() -> i32 { return cell(); }\n")],
+            "import { cell } from \"dep\";\nimport * as a from \"@/a\";\noffer function main() -> int32 { return cell() + a::go(); }\n",
+            vec![("a.rut", "export function go() -> int32 { return cell(); }\n")],
         ),
     ];
     let diags = compile_with_diags(&pkgs, "pkg");
@@ -2258,11 +2261,11 @@ fn cross_file_methods_and_members_collect() {
     // them through the qualified path — the type's module owns the
     // exports, the compiling file is just the entry
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c: a::Acc = a::mk(40); return c.bump2(); }\n",
-            vec![("a.rut", "export struct Acc { public n: i32 ;\n\n    public function bump2(self) -> i32 { return self.n + 2; }\n}\nexport function mk(n: i32) -> Acc { return Acc { n: n }; }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { let c: a::Acc = a::mk(40); return c.bump2(); }\n",
+            vec![("a.rut", "export struct Acc { public n: int32 ;\n\n    public function bump2(self) -> int32 { return self.n + 2; }\n}\nexport function mk(n: int32) -> Acc { return Acc { n: n }; }\n",
             )],
         ),
     ];
@@ -2274,15 +2277,15 @@ fn duplicate_names_across_modules_are_loud() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export function dep_ok() -> i32 { return 0; }\n",
+            "export function dep_ok() -> int32 { return 0; }\n",
             vec![],
         ),
         modpkg(
             "pkg",
-            "\noffer function main() -> i32 { return 0; }\n",
+            "\noffer function main() -> int32 { return 0; }\n",
             vec![
-                ("a.rut", "export struct Thing { public v: i32 }\n"),
-                ("b.rut", "export struct Thing { public v: i32 }\n"),
+                ("a.rut", "export struct Thing { public v: int32 }\n"),
+                ("b.rut", "export struct Thing { public v: int32 }\n"),
             ],
         ),
     ];
@@ -2298,11 +2301,11 @@ fn qualified_iface_and_generic_types_resolve() {
     // a's interface as a qualified param type; a's generic struct
     // instantiated through the qualified spelling
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let b: a::Box<i32> = a::mkbox(40);\n    return a::widen(b) + 2;\n}\n",
-            vec![("a.rut", "export interface Sized { function size(self) -> i32; }\nexport struct Box<T> { item: T }\nexport function mkbox(v: i32) -> Box<i32> { return Box { item: v }; }\nexport function widen(b: Box<i32>) -> i32 { return b.item; }\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 {\n    let b: a::Box<int32> = a::mkbox(40);\n    return a::widen(b) + 2;\n}\n",
+            vec![("a.rut", "export interface Sized { function size(self) -> int32; }\nexport struct Box<T> { item: T }\nexport function mkbox(v: int32) -> Box<int32> { return Box { item: v }; }\nexport function widen(b: Box<int32>) -> int32 { return b.item; }\n",
             )],
         ),
     ];
@@ -2314,11 +2317,11 @@ fn qualified_static_call_through_the_module_name() {
     // `a.Counter.make(41).bump()` — the static form on the walked
     // module's type (`a.Counter`), then the instance call
     let pkgs = vec![
-        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> int32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c = a::Counter::make(41); return c.bump(); }\n",
-            vec![("a.rut", "export struct Counter { public n: i32 ;\n\n    public function make(n: i32) -> Counter { return Counter { n: n }; }\n    public function bump(self) -> i32 { return self.n + 1; }\n}\n",
+            "\nimport * as a from \"@/a\";\noffer function main() -> int32 { let c = a::Counter::make(41); return c.bump(); }\n",
+            vec![("a.rut", "export struct Counter { public n: int32 ;\n\n    public function make(n: int32) -> Counter { return Counter { n: n }; }\n    public function bump(self) -> int32 { return self.n + 1; }\n}\n",
             )],
         ),
     ];
@@ -2343,18 +2346,18 @@ fn two_files_same_name_both_live() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "pkgb",
-            "export function dup(x: i32) -> i32 { return x * 2; }\n",
+            "export function dup(x: int32) -> int32 { return x * 2; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "\nimport { dup } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> i32 {\n    return dup(41) + go();\n}\n",
-            vec![("child.rut", "import { dup } from \"pkgb\";\nexport function go() -> i32 { return dup(10); }\n",
+            "\nimport { dup } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> int32 {\n    return dup(41) + go();\n}\n",
+            vec![("child.rut", "import { dup } from \"pkgb\";\nexport function go() -> int32 { return dup(10); }\n",
             )],
         ),
     ];
@@ -2370,13 +2373,13 @@ fn one_file_two_heads_same_leaf_errors() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
-        modpkg("pkgb", "export function dup(s: str) -> str { return s; }\n", vec![]),
+        modpkg("pkgb", "export function dup(s: string) -> string { return s; }\n", vec![]),
         modpkg(
             "app",
-            "import { dup } from \"pkga\";\nimport { dup } from \"pkgb\";\noffer function main() -> i32 { return dup(41); }\n",
+            "import { dup } from \"pkga\";\nimport { dup } from \"pkgb\";\noffer function main() -> int32 { return dup(41); }\n",
             vec![],
         ),
     ];
@@ -2397,7 +2400,7 @@ fn one_file_same_head_same_leaf_twice_errors() {
     // gets the same treatment.
     let a = modpkg(
         "pkga",
-        "export function x() -> i32 { return 1; }\nexport function y() -> i32 { return 2; }\n",
+        "export function x() -> int32 { return 1; }\nexport function y() -> int32 { return 2; }\n",
         vec![],
     );
     // two statements, one head, same leaf
@@ -2405,7 +2408,7 @@ fn one_file_same_head_same_leaf_twice_errors() {
         a.clone(),
         modpkg(
             "app",
-            "import { x } from \"pkga\";\nimport { x, y } from \"pkga\";\noffer function main() -> i32 { return x(); }\n",
+            "import { x } from \"pkga\";\nimport { x, y } from \"pkga\";\noffer function main() -> int32 { return x(); }\n",
             vec![],
         ),
     ];
@@ -2421,7 +2424,7 @@ fn one_file_same_head_same_leaf_twice_errors() {
         a.clone(),
         modpkg(
             "app",
-            "import { x, x } from \"pkga\";\noffer function main() -> i32 { return x(); }\n",
+            "import { x, x } from \"pkga\";\noffer function main() -> int32 { return x(); }\n",
             vec![],
         ),
     ];
@@ -2437,7 +2440,7 @@ fn one_file_same_head_same_leaf_twice_errors() {
         a,
         modpkg(
             "app",
-            "import { x } from \"pkga\";\nimport { y } from \"pkga\";\noffer function main() -> i32 { return x() + y(); }\n",
+            "import { x } from \"pkga\";\nimport { y } from \"pkga\";\noffer function main() -> int32 { return x() + y(); }\n",
             vec![],
         ),
     ];
@@ -2453,13 +2456,13 @@ fn unimported_name_errors_with_hint() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function other() -> i32 { return 7; }\nexport function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export function other() -> int32 { return 7; }\nexport function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "\nimport { other } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> i32 {\n    return go();\n}\n",
-            vec![("child.rut", "export function go() -> i32 {\n    return dup(41);\n}\n",
+            "\nimport { other } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> int32 {\n    return go();\n}\n",
+            vec![("child.rut", "export function go() -> int32 {\n    return dup(41);\n}\n",
             )],
         ),
     ];
@@ -2480,13 +2483,13 @@ fn other_file_binding_names_the_module() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "\nimport { dup } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> i32 {\n    return go();\n}\n",
-            vec![("child.rut", "export function go() -> i32 {\n    return dup(41);\n}\n",
+            "\nimport { dup } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> int32 {\n    return go();\n}\n",
+            vec![("child.rut", "export function go() -> int32 {\n    return dup(41);\n}\n",
             )],
         ),
     ];
@@ -2509,8 +2512,8 @@ fn core_fns_are_gated_per_file() {
     let pkgs = vec![
         modpkg(
             "app",
-            "\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> i32 {\n    return go();\n}\n",
-            vec![("child.rut", "import { panic } from \"builtin\";\nexport function go() -> i32 {\n    let s = str::join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
+            "\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> int32 {\n    return go();\n}\n",
+            vec![("child.rut", "import { panic } from \"builtin\";\nexport function go() -> int32 {\n    let s = string::join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
             )],
         ),
     ];
@@ -2525,15 +2528,15 @@ fn own_import_and_dep_import_coexist_per_file() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function helper() -> i32 { return 7; }\n",
+            "export function helper() -> int32 { return 7; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "\nimport { helper } from \"@/imp\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\nimport * as imp from \"@/imp\";\noffer function main() -> i32 {\n    return helper() + go();\n}\n",
+            "\nimport { helper } from \"@/imp\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\nimport * as imp from \"@/imp\";\noffer function main() -> int32 {\n    return helper() + go();\n}\n",
             vec![
-                ("child.rut", "import { helper } from \"pkga\";\nexport function go() -> i32 { return helper(); }\n"),
-                ("imp.rut", "export function helper() -> i32 { return 10; }\n"),
+                ("child.rut", "import { helper } from \"pkga\";\nexport function go() -> int32 { return helper(); }\n"),
+                ("imp.rut", "export function helper() -> int32 { return 10; }\n"),
             ],
         ),
     ];
@@ -2558,12 +2561,12 @@ fn private_import_errors_at_import_line() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function dup(x: i32) -> i32 { return x + 1; }\nfunction helper() -> i32 { return 9; }\n",
+            "export function dup(x: int32) -> int32 { return x + 1; }\nfunction helper() -> int32 { return 9; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { dup, helper } from \"pkga\";\noffer function main() -> i32 { return dup(41); }\n",
+            "import { dup, helper } from \"pkga\";\noffer function main() -> int32 { return dup(41); }\n",
             vec![],
         ),
     ];
@@ -2578,12 +2581,12 @@ fn private_import_errors_at_import_line() {
     let ok = vec![
         modpkg(
             "pkga",
-            "export function dup(x: i32) -> i32 { return x + 1; }\nexport function helper() -> i32 { return 9; }\n",
+            "export function dup(x: int32) -> int32 { return x + 1; }\nexport function helper() -> int32 { return 9; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { dup, helper } from \"pkga\";\noffer function main() -> i32 { return dup(41) + helper(); }\n",
+            "import { dup, helper } from \"pkga\";\noffer function main() -> int32 { return dup(41) + helper(); }\n",
             vec![],
         ),
     ];
@@ -2599,12 +2602,12 @@ fn async_import_errors_at_import_line() {
     let ok = vec![
         modpkg(
             "pkga",
-            "export async function fetch() -> nil { }\nexport function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export async function fetch() -> nil { }\nexport function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { fetch, dup } from \"pkga\";\noffer function main() -> i32 { return dup(41); }\n",
+            "import { fetch, dup } from \"pkga\";\noffer function main() -> int32 { return dup(41); }\n",
             vec![],
         ),
     ];
@@ -2613,12 +2616,12 @@ fn async_import_errors_at_import_line() {
     let ok = vec![
         modpkg(
             "pkga",
-            "export async function grab<T>(v: T) -> T { return v; }\nexport function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export async function grab<T>(v: T) -> T { return v; }\nexport function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { grab, dup } from \"pkga\";\noffer function main() -> i32 { return dup(41); }\n",
+            "import { grab, dup } from \"pkga\";\noffer function main() -> int32 { return dup(41); }\n",
             vec![],
         ),
     ];
@@ -2627,12 +2630,12 @@ fn async_import_errors_at_import_line() {
     let ok = vec![
         modpkg(
             "pkga",
-            "export async function fetch() -> nil { }\nexport function dup(x: i32) -> i32 { return x + 1; }\n",
+            "export async function fetch() -> nil { }\nexport function dup(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { dup } from \"pkga\";\noffer function main() -> i32 { return dup(41); }\n",
+            "import { dup } from \"pkga\";\noffer function main() -> int32 { return dup(41); }\n",
             vec![],
         ),
     ];
@@ -2657,12 +2660,12 @@ fn export_async_crosses_packages() {
     let pkgs = vec![
         modpkg(
             "kit",
-            "export async function fetch(x: i32) -> i32 { return x + 1; }\n",
+            "export async function fetch(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { fetch } from \"kit\";\nexport async function go() -> i32 { return await fetch(20); }\noffer function main() -> nil { }\n",
+            "import { fetch } from \"kit\";\nexport async function go() -> int32 { return await fetch(20); }\noffer function main() -> nil { }\n",
             vec![],
         ),
     ];
@@ -2673,13 +2676,13 @@ fn export_async_crosses_packages() {
     let per_file = vec![
         modpkg(
             "kit",
-            "export async function fetch(x: i32) -> i32 { return x + 1; }\n",
+            "export async function fetch(x: int32) -> int32 { return x + 1; }\n",
             vec![],
         ),
         modpkg(
             "app",
             "import { fetch } from \"kit\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> nil { }\n",
-            vec![("child.rut", "export async function go() -> i32 { return await fetch(20); }\n",
+            vec![("child.rut", "export async function go() -> int32 { return await fetch(20); }\n",
             )],
         ),
     ];
@@ -2699,12 +2702,12 @@ fn type_leaf_still_binds() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export struct Pair { public x: i32, public y: i32 }\nexport function pair(v: i32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
+            "export struct Pair { public x: int32, public y: int32 }\nexport function pair(v: int32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { Pair, pair } from \"pkga\";\noffer function main() -> i32 { let p: Pair = pair(40); return p.y; }\n",
+            "import { Pair, pair } from \"pkga\";\noffer function main() -> int32 { let p: Pair = pair(40); return p.y; }\n",
             vec![],
         ),
     ];
@@ -2721,13 +2724,13 @@ fn anchor_no_longer_feeds_the_child() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "export function dup(x: i32) -> i32 { return x + 1; }\nfunction helper() -> i32 { return 9; }\n",
+            "export function dup(x: int32) -> int32 { return x + 1; }\nfunction helper() -> int32 { return 9; }\n",
             vec![],
         ),
         modpkg(
             "app",
-            "import { dup } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> i32 { return dup(41) + go(); }\n",
-            vec![("child.rut", "import { helper } from \"pkga\";\nexport function go() -> i32 { return helper(); }\n",
+            "import { dup } from \"pkga\";\nimport { go } from \"@/child\";\nimport * as child from \"@/child\";\noffer function main() -> int32 { return dup(41) + go(); }\n",
+            vec![("child.rut", "import { helper } from \"pkga\";\nexport function go() -> int32 { return helper(); }\n",
             )],
         ),
     ];
@@ -2756,7 +2759,8 @@ fn anchor_no_longer_feeds_the_child() {
         .diags()
         .iter()
         .find(|d| {
-            d.msg.contains("`helper` is not exported") && d.msg.contains("mark it `export` there")
+            d.message.contains("`helper` is not exported")
+                && d.message.contains("mark it `export` there")
         })
         .expect("the child's use line errors");
     // the use statement's span: the CHILD file's, not the root's
@@ -2781,7 +2785,7 @@ fn anchor_no_longer_feeds_the_child() {
 /// A struct whose impl declares `make` with no `self` — legal, and
 /// addressable as `B::make()`.
 const SELF_LESS_MAKE: &str =
-    "struct B { public n: i32 ;\n function make() -> i32 { return 1; } }\n";
+    "struct B { public n: int32 ;\n function make() -> int32 { return 1; } }\n";
 
 #[test]
 fn receiver_call_on_a_self_less_method_is_a_diagnostic() {
@@ -2792,9 +2796,9 @@ fn receiver_call_on_a_self_less_method_is_a_diagnostic() {
     assert_eq!(diags.len(), 1, "{diags:?}");
     let d = &diags[0];
     assert!(
-        d.msg.contains("`make` takes no `self`")
-            && d.msg.contains("`B::make`")
-            && d.msg.contains("spell `self` as its first parameter"),
+        d.message.contains("`make` takes no `self`")
+            && d.message.contains("`B::make`")
+            && d.message.contains("spell `self` as its first parameter"),
         "{diags:?}"
     );
     // the law's "at the call" half: the span sits inside `b.make()`
@@ -2806,7 +2810,7 @@ fn receiver_call_with_an_argument_still_names_the_static_spelling() {
     // the one-parameter method: `params.len() - 1` is 0 at base, so the
     // receiver call reports a MISLEADING arity ("0 params") instead of
     // the no-self reason — this pin holds the law's message
-    let src = "struct B { public n: i32 ;\n function make(x: i32) -> i32 { return x; } }\n               offer function main() -> nil { let b = B { n: 0 }; let _ = b.make(1); }\n";
+    let src = "struct B { public n: int32 ;\n function make(x: int32) -> int32 { return x; } }\n               offer function main() -> nil { let b = B { n: 0 }; let _ = b.make(1); }\n";
     let diags = compile_with_diags(&[modpkg("app", src, vec![])], "app");
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(
@@ -2839,7 +2843,8 @@ fn cross_package_receiver_call_on_a_self_less_method_is_a_diagnostic() {
     // by NAME only, so a self-less method of a used struct reaches the
     // foreign receiver arm — a diagnostic at the call, never the arm's
     // assume-the-receiver assert
-    let lib = "export struct B { public n: i32 ;\n public function make() -> i32 { return 1; } }\n";
+    let lib =
+        "export struct B { public n: int32 ;\n public function make() -> int32 { return 1; } }\n";
     let app = "import { B } from \"lib\";\n\
                offer function main() -> nil { let b = B { n: 0 }; let _ = b.make(); }\n";
     let diags = compile_with_diags_spanned(
@@ -2849,7 +2854,7 @@ fn cross_package_receiver_call_on_a_self_less_method_is_a_diagnostic() {
     assert_eq!(diags.len(), 1, "{diags:?}");
     let d = &diags[0];
     assert!(
-        d.msg.contains("`make` takes no `self`") && d.msg.contains("`B::make`"),
+        d.message.contains("`make` takes no `self`") && d.message.contains("`B::make`"),
         "{diags:?}"
     );
     assert_diag_at(app, d, "b.make()");
@@ -2875,7 +2880,7 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
     // surface shape the F19 receiver pins ride (a struct refuses
     // instance literals, so the consumer's `B { n: 0 }` would never
     // reach the foreign lane).
-    let lib = "export struct B { public n: i32 ;\n public function pick<T>(self, x: T, y: i32) -> T { return x; } }\n               ";
+    let lib = "export struct B { public n: int32 ;\n public function pick<T>(self, x: T, y: int32) -> T { return x; } }\n               ";
     let app = "import { B } from \"lib\";\n\
                offer function main() -> nil { let b = B { n: 0 }; let _ = b.pick(1, 2, 3); }\n";
     let diags = compile_with_diags_spanned(
@@ -2883,7 +2888,10 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
         "app",
     );
     assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].msg, "call arity: 3 args for 2 params", "{diags:?}");
+    assert_eq!(
+        diags[0].message, "call arity: 3 args for 2 params",
+        "{diags:?}"
+    );
     assert_diag_at(app, &diags[0], "b.pick(1, 2, 3)");
 }
 
@@ -2893,9 +2901,9 @@ fn members_resolve_in_their_own_module() {
     // module the last pass-1b item happened to visit: the struct lives
     // in `a`, and a later `b` data decl must not steal the resolution
     // context
-    let root = "\noffer function main() -> i32 { return 0; }\n";
-    let a = "import { Weak } from \"builtin\";\n             export struct Row { public n: i32; }\n             export struct A { public n: i32; public function close(self, r: Weak<Row>) -> i32 { return self.n; } }\n             export struct Rows { public function iterate(self, emit: function(Row) -> bool) { emit(Row { n: 1 }); } }\n";
-    let b = "export struct B { public n: i32; }\n";
+    let root = "\noffer function main() -> int32 { return 0; }\n";
+    let a = "import { Weak } from \"builtin\";\n             export struct Row { public n: int32; }\n             export struct A { public n: int32; public function close(self, r: Weak<Row>) -> int32 { return self.n; } }\n             export struct Rows { public function iterate(self, emit: function(Row) -> boolean) { emit(Row { n: 1 }); } }\n";
+    let b = "export struct B { public n: int32; }\n";
     let ds = compile_with_diags(
         &[modpkg("app", root, vec![("a.rut", a), ("b.rut", b)])],
         "app",

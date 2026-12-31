@@ -29,7 +29,7 @@ fn pkg(dir: &Path, name: &str, deps: &str) {
     write(
         dir,
         "src/index.rut",
-        "offer function main() -> i32 { return 0; }\n",
+        "offer function main() -> int32 { return 0; }\n",
     );
 }
 

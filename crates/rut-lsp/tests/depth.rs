@@ -12,7 +12,7 @@ use common::*;
 /// even on a recovered tree.
 fn field_chain_source(links: usize) -> String {
     format!(
-        "function f(p: i32) -> i32 {{\n    return p{};\n}}\n",
+        "function f(p: int32) -> int32 {{\n    return p{};\n}}\n",
         ".x".repeat(links)
     )
 }
@@ -20,7 +20,7 @@ fn field_chain_source(links: usize) -> String {
 /// 400 nested `if` blocks — the same defense for statement walks.
 fn nested_if_source(levels: usize) -> String {
     format!(
-        "function f() -> i32 {{\n{}{}{}\n}}\n",
+        "function f() -> int32 {{\n{}{}{}\n}}\n",
         "if (true) { ".repeat(levels),
         "return 1; ",
         "}".repeat(levels),

@@ -25,7 +25,7 @@ loop runs it.
 import { launch_future, sleep } from "builtin";
 import { Logger } from "ink";
 
-async function countdown(log: Logger, n: u32) -> nil {
+async function countdown(log: Logger, n: uint32) -> nil {
     for (let i = n; i > 0; i -= 1) {
         log.info(f"{i}");
         await sleep(1000);             // the only suspension spelling

@@ -98,7 +98,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the user's). A name the file declares can never be
         // import-bound here (the one-name law refuses that pairing), so
         // this rung reorders nothing else. Retired prelude spellings
-        // (`assert`, `print`, `i32(x)`, …) are ordinary identifiers:
+        // (`assert`, `print`, `int32(x)`, …) are ordinary identifiers:
         // they fall to the resolution miss at the bottom and
         // diagnose as the unknown names they are.
         if self.compile.scope.fn_is_here(self.module(), name) {
@@ -134,7 +134,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return r;
         }
         // the ambient constructors: the engine's prelude/native
-        // spellings (`opaque`, `unopaque`, `str`) answered at the call
+        // spellings (`opaque`, `unopaque`, `string`) answered at the call
         // site; `None` — an ordinary name rides the rungs below
         if let Some(r) = self.compile_ambient_call(name, &generics, &args, sp)? {
             return Ok(r);
@@ -377,7 +377,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The ambient constructors of the bare-path call ladder: the
     /// engine's prelude/native spellings answered at the call site —
     /// `opaque(v)` the erasure box, `unopaque::<T>(b)` the bad-cast
-    /// recovery, `str(x)` the formatting native. `Ok(None)` — the name
+    /// recovery, `string(x)` the formatting native. `Ok(None)` — the name
     /// is none of the ambient spellings; the caller's rungs carry on.
     fn compile_ambient_call(
         &mut self,
@@ -389,7 +389,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match name {
             sym::OPAQUE => {
                 // `opaque(v)`: the erasure box. The payload IS `v` —
-                // a record/str/bytes binding shares its cell, a primitive
+                // a record/string/bytes binding shares its cell, a primitive
                 // is copied, and a `?T` binding stores the nullable box
                 // (the old `&v`-then-box shape, one spelling shorter).
                 // An interface object seals too — the box records the
@@ -444,7 +444,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::STR => {
                 if args.len() != 1 {
-                    self.compile.build.err(sp, "str(x) takes one argument");
+                    self.compile.build.err(sp, "string(x) takes one argument");
                     return Err(());
                 }
                 let _t = self.compile_expr(args[0], None)?;

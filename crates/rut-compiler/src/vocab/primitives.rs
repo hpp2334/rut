@@ -34,10 +34,10 @@ pub(crate) fn prim_methods() -> Vec<(
 }
 
 /// The boot primitive names a `primitive <name> { .. }` item may
-/// declare (the plan's prelude is exactly this set). `str`, `bytes`,
-/// `opaque`, and `map` declare members; the float primitives declare
+/// declare (the plan's prelude is exactly this set). `string`, `boolean`,
+/// `int8`..`float64`, `bytes`, `opaque`, and `map` declare members; the float primitives declare
 /// the float math surface (`sqrt`..`signum`, engine-executed);
-/// `bool`/`nil` declare none. `map` is the one generic boot primitive
+/// `boolean`/`nil` declare none. `map` is the one generic boot primitive
 /// (two type parameters); a set is not a primitive.
 pub(crate) fn is_boot_primitive(name: IdentId) -> bool {
     use crate::vocab::types::{
@@ -96,7 +96,7 @@ pub(crate) fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
         return member == sym::DOWNCAST;
     }
     // the float primitives' member surface: the one table answers
-    // both widths (`primitive f32`/`f64` declare the float math
+    // both widths (`primitive float32`/`float64` declare the float math
     // members; the checker validates the bodies against this)
     if prim == sym::F32 || prim == sym::F64 {
         return float_member(prim, member).is_some();
@@ -108,7 +108,7 @@ pub(crate) fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
 
 /// The float primitives' numeric-method lowering table: `(receiver
 /// prim, member) -> the per-width native`. ONE home — the checker
-/// validates the `primitive f32`/`f64` bodies' declared members
+/// validates the `primitive float32`/`float64` bodies' declared members
 /// against it (`is_lowered_prim_member`) and rut-compiler lowers the
 /// receiver call off it. AMBIENT like the primitives themselves; the
 /// width rides the answered `Nat` (the f32 slot is widened at rest).

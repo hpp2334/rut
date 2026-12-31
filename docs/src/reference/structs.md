@@ -15,10 +15,10 @@ identifier, not a grammar word (see
 import { Logger } from "ink";
 
 struct Rect {
-    public w: f32;
-    public h: f32;
+    public w: float32;
+    public h: float32;
 
-    public function area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> float32 { return self.w * self.h; }
 }
 
 offer function main() {
@@ -77,7 +77,7 @@ offers both the literal and any construction methods it declares.
 - Fields may be given in any order, by name.
 - **The every-field-covered law**: a literal must cover **every** field
   — spelled in the literal, or covered by the field's declared
-  initializer (`tag: str = "..."`). Omitting a field that has no
+  initializer (`tag: string = "..."`). Omitting a field that has no
   initializer is a compile error — ``missing field `b` in the `P`
   literal (the every-field-covered law)``. There is no silent zero-fill.
 - A field declared twice in the struct body is an error — `` duplicate
@@ -93,8 +93,8 @@ offers both the literal and any construction methods it declares.
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
-struct Style { public color: u32 = 0xff00ff; public width: f32 = 1; }
+struct Point { public x: int32; public y: int32; }
+struct Style { public color: uint32 = 0xff00ff; public width: float32 = 1; }
 struct Rect { public min: Point; public max: Point; }
 
 offer function main() {
@@ -145,7 +145,7 @@ site is open and needs no constructor at all.
 ```rut
 import { Logger } from "ink";
 
-struct Task { public id: i32; public title: str; public done: bool }
+struct Task { public id: int32; public title: string; public done: boolean }
 
 offer function main() {
     let log = Logger::new("sh");
@@ -177,8 +177,8 @@ in [By-reference and nullable](by-reference-and-nullable.md)):
 import { Logger } from "ink";
 
 struct Counter {
-    public const step: i32 = 1;   // the initializer is the one writer
-    public hits: i32 = 0;         // ordinary mutable field
+    public const step: int32 = 1;   // the initializer is the one writer
+    public hits: int32 = 0;         // ordinary mutable field
 
     public function bump(self) -> nil {
         self.hits += self.step;   // legal: hits is written, step is READ
@@ -222,9 +222,9 @@ writes THROUGH it stay legal, and only rebinding the field refuses:
 
 ```rut
 struct Log {
-    public const lines: [str];    // the FIELD is const; the array is the payload
+    public const lines: [string];    // the FIELD is const; the array is the payload
 
-    public function add(self, s: str) -> nil {
+    public function add(self, s: string) -> nil {
         self.lines.push(s);    // legal: a write THROUGH the field, not a reassign of it
         // self.lines = [ ];   // REFUSED: the direct write lane
     }
@@ -236,14 +236,14 @@ visibility, so a foreign package's direct write refuses with the same
 message:
 
 ```rut
-// package A: export struct Config { public const retries: i32 = 3; }
+// package A: export struct Config { public const retries: int32 = 3; }
 // package B: cfg.retries = 5;   // REFUSED — the carried row answers, same message
 ```
 
 ## Methods
 
 - **The receiver is explicit.** An instance method spells its receiver
-  as the first parameter — `function add(self, x: i32)` — and the body reads
+  as the first parameter — `function add(self, x: int32)` — and the body reads
   fields through `self`. A method that mutates just writes through
   `self`: mutation is the default, gated only by the caller's `const`
   opt-out (a `const` binding refuses its own reassignment, never the
@@ -268,11 +268,11 @@ Methods take the member dial — `public function` crosses with the type,
 import { Logger } from "ink";
 
 struct Counter {
-    public n: i32;
+    public n: int32;
 
     public function new() -> Self { return Self { n: 0 }; }
     function bump(self) -> Self { self.n += 1; return self; }
-    public function value(self) -> i32 { return self.n; }
+    public function value(self) -> int32 { return self.n; }
 }
 
 offer function main() {
@@ -302,21 +302,21 @@ import { panic } from "builtin";
 import { Logger } from "ink";
 
 struct Rect {
-    w: f32;
-    h: f32;
+    w: float32;
+    h: float32;
 
-    public function new(w: f32, h: f32) -> Self {   // construction VALIDATES — it is
+    public function new(w: float32, h: float32) -> Self {   // construction VALIDATES — it is
         if (w <= 0 || h <= 0) {            // just a function
             panic("Rect: negative extents");
         }
         return Self { w: w, h: h };
     }
 
-    public function from_square(s: f32) -> Self {   // named constructors are siblings
+    public function from_square(s: float32) -> Self {   // named constructors are siblings
         return Rect::new(s, s);
     }
 
-    public function area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> float32 { return self.w * self.h; }
 }
 
 offer function main() {
@@ -344,7 +344,7 @@ area=9
   nothing: its literal is the construction surface, so `Style {}`
   already builds it.
 - **Try-construction returns the nullable**: a struct method
-  `function parse(s: str) -> ?Version` answers `nil` on failure.
+  `function parse(s: string) -> ?Version` answers `nil` on failure.
 - **No parameter properties**: parameters are parameters — the
   `Self { field: name }` literal makes the param→field mapping explicit.
 - **`async` struct methods are ordinary methods whose body may
@@ -382,7 +382,7 @@ the name.
   call IS the construction (`Point::new(..)`), and its arity/visibility
   laws are the ordinary member call's.
 - **Try-construction returns the nullable**: a struct method
-  `function parse(s: str) -> ?Version` answers `nil` on failure.
+  `function parse(s: string) -> ?Version` answers `nil` on failure.
 - **No parameter properties**: parameters are parameters — the
   `Self { field: name }` literal makes the param→field mapping explicit.
 
@@ -397,12 +397,12 @@ construction path:
 import { Logger } from "ink";
 
 struct Meters {
-    inner: i64;
+    inner: int64;
 
-    public function new(v: i64) -> Self { return Self { inner: v }; }
-    public function label(self) -> str { let inner2 = self.inner; return f"{inner2}m"; }
+    public function new(v: int64) -> Self { return Self { inner: v }; }
+    public function label(self) -> string { let inner2 = self.inner; return f"{inner2}m"; }
 }
-struct RawId { inner: i32; }      // where only the module builds it,
+struct RawId { inner: int32; }      // where only the module builds it,
                                   // no constructor method is needed
 
 offer function main() {
@@ -417,8 +417,8 @@ offer function main() {
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,
-  tuples, function types, another module's struct: `?i64`, `(i32, str)`,
-  `function(i32) -> str` are all legal field types. The field is the **sole
+  tuples, function types, another module's struct: `?int64`, `(int32, string)`,
+  `function(int32) -> string` are all legal field types. The field is the **sole
   member home** for the wrapped value — that is the point. A wrapper is
   how a primitive or a third-party type gains a capability satisfaction
   can't reach: declare the wrapper, spell the methods in its body,
@@ -435,7 +435,7 @@ offer function main() {
 - **The generic instantiation law**: a constructor method's binders
   come from explicit type arguments or the expected type — never from
   the argument's shape (`DebugWrap::<Point>::new(p)` — spell ALL binders
-  or none; `let w: DebugWrap<i32> = DebugWrap::new(9)` takes them from
+  or none; `let w: DebugWrap<int32> = DebugWrap::new(9)` takes them from
   the annotation). An undetermined binder refuses with the
   annotate-the-binding diagnostic, exactly like a generic function call.
 - **The third-party adapter** (the orphan case, dissolved):
@@ -457,7 +457,7 @@ mutation through any alias is visible through all of them.
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 
 offer function main() {
     let log = Logger::new("t");
@@ -480,7 +480,7 @@ and a `const` field refuses its own reassignment the same way (see
 [Const fields](#const-fields--the-write-gate)).
 Parameters are
 mutable like any `let`: `function nudge(pt: Point)` may write the caller's
-point; `function length(pt: Point) -> f64` promises not to, and returns a
+point; `function length(pt: Point) -> float64` promises not to, and returns a
 fresh record instead.
 
 `==` on two record values compares by **cell identity** — two bindings
@@ -504,16 +504,16 @@ Shape`), never in a separate `implement I for T` form (see
 
 ```rut
 export interface Hashable {
-    function hash(self) -> u64;
-    function eq(self, other: Self) -> bool;
+    function hash(self) -> uint64;
+    function eq(self, other: Self) -> boolean;
 }
 
 struct Point implement Hashable {
-    x: f32;
-    y: f32;
+    x: float32;
+    y: float32;
 
-    public function hash(self) -> u64 { .. }              // body members
-    public function eq(self, other: Point) -> bool { .. } // the proof reads these
+    public function hash(self) -> uint64 { .. }              // body members
+    public function eq(self, other: Point) -> boolean { .. } // the proof reads these
 }
 ```
 
@@ -527,11 +527,11 @@ alike:
 import { Logger } from "ink";
 
 struct Counter {
-    n: i32;
+    n: int32;
 
     public function new() -> Self { return Self { n: 0 }; }
     function bump(self) -> Self { self.n += 1; return self; }
-    function value(self) -> i32 { return self.n; }
+    function value(self) -> int32 { return self.n; }
 }
 
 offer function main() {

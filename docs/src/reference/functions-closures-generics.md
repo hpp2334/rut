@@ -8,7 +8,7 @@ with admission-only bounds.
 ```rut
 import { Logger } from "ink";
 
-function add(a: i32, b: i32) -> i32 {
+function add(a: int32, b: int32) -> int32 {
     return a + b;
 }
 
@@ -29,7 +29,7 @@ offer function main() {
   falling off the end) is its return.
 - A function WITH a result arrow must return on every path: a body
   that can fall off the end diagnoses — `missing return: 'f' is
-  '-> str' but a path reaches the end of the body`, naming the
+  '-> string' but a path reaches the end of the body`, naming the
   function and its arrow — instead of handing the caller a
   never-written value. Ending the body in a **tail** — the last
   expression, no `;` (the block value law) — is the implicit return
@@ -46,7 +46,7 @@ offer function main() {
 - `offer function` publishes a function to the embedder (see
   [Modules and visibility](modules-and-visibility.md)); `async function`
   declares a suspending function (see [Async and await](async.md)).
-- Function types are first-class: `function apply(f: function(i32) -> i32, v: i32) -> i32`.
+- Function types are first-class: `function apply(f: function(int32) -> int32, v: int32) -> int32`.
 - **Signature names are unique.** Each function, method, or lambda
   signature declares each parameter at most once and each generic
   parameter at most once — a repeat fails at the declaration, at the
@@ -69,19 +69,19 @@ through a materialized value.
 ```rut
 import { Logger } from "ink";
 
-struct Tally { n: i32; 
+struct Tally { n: int32;
 
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function plus(self, k: i32) -> i32 { return self.n + k; }
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function plus(self, k: int32) -> int32 { return self.n + k; }
 }
 
 
-function apply(f: function(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
+function apply(f: function(Tally, int32) -> int32, t: Tally, k: int32) -> int32 { return f(t, k); }
 
 offer function main() {
     let log = Logger::new("t");
     let t = Tally::of(1);
-    let f = Tally::plus;                       // function(Tally, i32) -> i32
+    let f = Tally::plus;                       // function(Tally, int32) -> int32
     let v = f(t, 2); let v2 = apply(Tally::plus, t, 3); let v3 = t.plus(4); log.info(f"{v} {v2} {v3}");
 }
 ```
@@ -94,11 +94,11 @@ offer function main() {
   receiver. There is no `bar.g` value spelling — `bar.g` is a field
   access; write `Bar::g` or call it.
 - Concrete at the site: a generic struct spells its arguments on the head
-  (`Box::<i32>::get`), or takes them from the expected `function` type's receiver
-  slot (`let f: function(Box<i32>) -> i32 = Box::get;`). An unspelled generic
+  (`Box::<int32>::get`), or takes them from the expected `function` type's receiver
+  slot (`let f: function(Box<int32>) -> int32 = Box::get;`). An unspelled generic
   diagnoses with the fix.
 - A generic member has no value — call it with its type arguments
-  (`Tally::put::<i32>(t, v)`).
+  (`Tally::put::<int32>(t, v)`).
 - `async` members have no value — call them on a value.
 - Interface members are signatures, not bodies: there is nothing to
   point at.
@@ -115,12 +115,12 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let add = function (a: i32, b: i32) -> i32 { return a + b; };
-    let area_of = function (r: f32) -> f32 {
+    let add = function (a: int32, b: int32) -> int32 { return a + b; };
+    let area_of = function (r: float32) -> float32 {
         let sq = r * r;
-        return sq * 3.14159265f32;
+        return sq * 3.14159265float32;
     };
-    let inc: function(i32) -> i32 = function (x: i32) -> i32 { return x + 1; };
+    let inc: function(int32) -> int32 = function (x: int32) -> int32 { return x + 1; };
     let v = add(1, 2); let v2 = area_of(1); let v3 = inc(1); log.info(f"add={v} area={v2} inc={v3}");
 }
 ```
@@ -136,7 +136,7 @@ add=3 area=3.1415927 inc=2
 - **The capture law**: primitives, `nil`, and `function` values copy — a
   captured scalar is the closure's own slot, and reassigning it inside
   the closure never moves the original. Ref-headed values (records,
-  arrays, `str`/`bytes`, `?T`, enums) cross as handles: writes
+  arrays, `string`/`bytes`, `?T`, enums) cross as handles: writes
   through the captured handle reach the shared cell, and so does a
   whole-value REASSIGNMENT — a captured-and-reassigned binding is
   promoted to a hidden shared-slot cell, so both frames stay linked
@@ -152,14 +152,14 @@ add=3 area=3.1415927 inc=2
 import { Logger } from "ink";
 
 function first<T>(xs: [T], fallback: T) -> T {
-    if (xs.len() == 0) { return fallback; }
+    if (xs.length() == 0) { return fallback; }
     return xs[0];
 }
 
 offer function main() {
     let log = Logger::new("t");
-    let head = first([10, 20], -1);      // first::<i32>   — monomorphized
-    let name = first(["a", "b"], "?");   // first::<str>   — separate instance
+    let head = first([10, 20], -1);      // first::<int32>   — monomorphized
+    let name = first(["a", "b"], "?");   // first::<string>   — separate instance
     log.info(f"{head} {name}");
 }
 ```
@@ -171,10 +171,10 @@ offer function main() {
 - **Generics monomorphize at compile time**: each instantiation emits
   its own typed code. `T` infers from the arguments; explicit type
   arguments are spelled with turbofish `::<...>` at value call sites —
-  free calls (`first::<i32>(xs, -1)`), method calls
-  (`self.st.get::<T>(self)`), static calls (`map::<str, i32>::new()`),
-  and record literals (`map::<str, i32>{ "a": 1 }`). Type positions keep
-  `<...>` (`let xs: [i32] = ...;`, `Box<i32>`).
+  free calls (`first::<int32>(xs, -1)`), method calls
+  (`self.st.get::<T>(self)`), static calls (`map::<string, int32>::new()`),
+  and record literals (`map::<string, int32>{ "a": 1 }`). Type positions keep
+  `<...>` (`let xs: [int32] = ...;`, `Box<int32>`).
 - Interface-typed arguments are ordinary arguments: a `T` instantiated at an
   interface type becomes a handle slot, implementing no interface and
   satisfying no bound.
@@ -202,8 +202,8 @@ parameters reject `requires`):
 - The bound gates which instantiations compile: enforcement is at every
   substitution-completing site (free-function calls, method instantiation,
   method enqueue). A failing instantiation diagnoses with the
-  bound spelled out — "`bool` does not satisfy `T` requires `i32 |
-  str`".
+  bound spelled out — "`boolean` does not satisfy `T` requires `int32 |
+  string`".
 - Members may be concrete type names (satisfied by exact type
   identity), aliases (expanded first — see
   [Type aliases and union bounds](type-aliases.md)), a single interface
@@ -226,5 +226,5 @@ parameters reject `requires`):
   `function hold<T, U requires [T]>(x: U)`.
 - Generic **structs** take bounds on their parameters — the bound
   records on the struct descriptor and admits every instantiation:
-  `export struct Slot<T requires i32 | i64> { .. }` — the same admission
+  `export struct Slot<T requires int32 | int64> { .. }` — the same admission
   law as a function's `requires`.

@@ -65,7 +65,7 @@ pub(crate) struct HostKey {
     /// the declaring module row (`ModuleId(0)` is forced for the marked
     /// engine prelude's flat host pkg)
     pub(crate) module: ModuleId,
-    /// the row's leaf name (`connect`, `reflect_type_name`, `trace_len`)
+    /// the row's leaf name (`connect`, `reflect_type_name`, `trace_length`)
     pub(crate) name: Box<str>,
 }
 

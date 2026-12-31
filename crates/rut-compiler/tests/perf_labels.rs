@@ -52,7 +52,7 @@ impl Shape {
 
     fn step(self, inner: &str) -> String {
         match self {
-            Shape::Map => format!("map<str, {inner}>"),
+            Shape::Map => format!("map<string, {inner}>"),
             Shape::Weak => format!("Weak<{inner}>"),
             Shape::Optional => format!("?{inner}"),
         }
@@ -60,9 +60,9 @@ impl Shape {
 
     fn label(self, depth: usize) -> String {
         match self {
-            Shape::Map => format!("{}i32{}", "map<str, ".repeat(depth), ">".repeat(depth)),
-            Shape::Weak => format!("{}i32{}", "Weak<".repeat(depth), ">".repeat(depth)),
-            Shape::Optional => format!("{}i32", "?".repeat(depth)),
+            Shape::Map => format!("{}int32{}", "map<string, ".repeat(depth), ">".repeat(depth)),
+            Shape::Weak => format!("{}int32{}", "Weak<".repeat(depth), ">".repeat(depth)),
+            Shape::Optional => format!("{}int32", "?".repeat(depth)),
         }
     }
 }
@@ -76,14 +76,14 @@ fn deep_source(shape: Shape, depth: usize) -> String {
         _ => "",
     };
     if depth < MAX_DEPTH as usize {
-        let mut nested = "i32".to_string();
+        let mut nested = "int32".to_string();
         for _ in 0..depth {
             nested = shape.step(&nested);
         }
         return format!("{weak_decl}function take(m: {nested}) {{}}\noffer function main() {{}}\n");
     }
     let mut src = String::from(weak_decl);
-    src.push_str("type A0 = i32;\n");
+    src.push_str("type A0 = int32;\n");
     for i in 1..=depth {
         src.push_str(&format!(
             "type A{i} = {};\n",
@@ -170,19 +170,19 @@ fn small_fixture_labels_are_unchanged() {
     let src = r#"
 struct Weak<T> { public value: T; }
 struct Pair<A, B> { public a: A; public b: B; }
-function take(m: map<str, Pair<i64, ?Weak<str>>>) {}
-offer function main() -> i32 { return 0; }
+function take(m: map<string, Pair<int64, ?Weak<string>>>) {}
+offer function main() -> int32 { return 0; }
 "#;
     let out = compile(src);
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("small fixture emits");
     for label in [
-        "map<str, Pair<i64, ?Weak<str>>>",
-        "Pair<i64, ?Weak<str>>",
-        "?Weak<str>",
-        "Weak<str>",
-        "i64",
-        "str",
+        "map<string, Pair<int64, ?Weak<string>>>",
+        "Pair<int64, ?Weak<string>>",
+        "?Weak<string>",
+        "Weak<string>",
+        "int64",
+        "string",
     ] {
         assert!(
             emitted

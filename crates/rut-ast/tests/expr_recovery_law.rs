@@ -44,7 +44,7 @@ fn path_head_record_literals_take_multi_segment_and_generic_heads() {
             vec!["Event", "Move"],
         ),
         (
-            "function f() { let r = a::Box::<i32> { v: 1 }; }",
+            "function f() { let r = a::Box::<int32> { v: 1 }; }",
             vec!["a", "Box"],
         ),
     ] {
@@ -57,7 +57,7 @@ fn path_head_record_literals_take_multi_segment_and_generic_heads() {
         assert_eq!(head_segments(&doc, e), want);
     }
 
-    let (doc, e, diags) = let_init_of("function f() { let r = a::Box::<i32> { v: 1 }; }");
+    let (doc, e, diags) = let_init_of("function f() { let r = a::Box::<int32> { v: 1 }; }");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ExprRef::Record(h) = e else {
@@ -72,7 +72,7 @@ fn path_head_record_literals_take_multi_segment_and_generic_heads() {
     let TyRef::Path(arg) = segs[1].generics[0] else {
         panic!("expected a path type argument");
     };
-    assert_eq!(doc.text(arg.get(ast).segs[0].name.span), "i32");
+    assert_eq!(doc.text(arg.get(ast).segs[0].name.span), "int32");
 }
 
 #[test]
@@ -112,10 +112,10 @@ fn dotted_access_stays_a_field_node_never_a_path_head_record() {
 
 #[test]
 fn missing_generic_close_is_one_located_row_and_the_next_let_survives() {
-    let src = "function f() {\n    let m = map::<str, i32;\n    let y = 2;\n}\n";
+    let src = "function f() {\n    let m = map::<string, int32;\n    let y = 2;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one row for the missing `>`: {diags:?}");
-    assert_eq!(diags[0].msg, "expected '>' to close type arguments");
+    assert_eq!(diags[0].message, "expected '>' to close type arguments");
     let lt = src.find("::<").unwrap() as u32 + 2;
     assert_eq!(diags[0].span, Span::new(lt, lt + 1));
     let ast = doc.ast();
@@ -135,10 +135,10 @@ fn missing_generic_close_is_one_located_row_and_the_next_let_survives() {
 
 #[test]
 fn missing_generic_close_before_a_map_body_is_one_row_at_the_lt() {
-    let src = "function f() {\n    let m = map::<str, i32 { \"a\": 1 };\n    let y = 2;\n}\n";
+    let src = "function f() {\n    let m = map::<string, int32 { \"a\": 1 };\n    let y = 2;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one row for the missing `>`: {diags:?}");
-    assert_eq!(diags[0].msg, "expected '>' to close type arguments");
+    assert_eq!(diags[0].message, "expected '>' to close type arguments");
     let lt = src.find("::<").unwrap() as u32 + 2;
     assert_eq!(diags[0].span, Span::new(lt, lt + 1));
     let ast = doc.ast();
@@ -154,7 +154,7 @@ fn missing_generic_close_before_a_map_body_is_one_row_at_the_lt() {
 
 #[test]
 fn valid_comparisons_still_parse_as_binary_expressions() {
-    let (doc, e, diags) = let_init_of("function f(a: i32, b: i32) { let r = a < b; }");
+    let (doc, e, diags) = let_init_of("function f(a: int32, b: int32) { let r = a < b; }");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ExprRef::Binary(b) = e else {
@@ -178,7 +178,7 @@ fn failed_expression_emits_no_duplicate_row_and_preserves_the_next_statement() {
     assert_eq!(diags.len(), 1, "one row per fault: {diags:?}");
     let semi = src.find(';').unwrap() as u32;
     assert_eq!(diags[0].span, Span::new(semi, semi + 1));
-    assert_eq!(diags[0].msg, "expected an expression, found `;`");
+    assert_eq!(diags[0].message, "expected an expression, found `;`");
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);

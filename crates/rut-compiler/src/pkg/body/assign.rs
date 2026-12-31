@@ -387,7 +387,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if it != TY_I32 && !self.verdict_deferred(it, TY_I32) {
             self.compile.build.err(
                 sp,
-                format!("index must be `i32`, found `{}`", self.ty_name(it)),
+                format!("index must be `int32`, found `{}`", self.ty_name(it)),
             );
         }
         match op {
@@ -406,7 +406,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if matches!(info.source, SliceSource::Str | SliceSource::Bytes) {
                     self.compile.build.err(
                         sp.range(sp.value.lo, sp.value.lo + 1),
-                        "`str`/`bytes` are immutable — element assignment is not allowed",
+                        "`string`/`bytes` are immutable — element assignment is not allowed",
                     );
                     return Err(());
                 }
@@ -429,7 +429,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if matches!(info.source, SliceSource::Str | SliceSource::Bytes) {
                     self.compile.build.err(
                         sp.range(sp.value.lo, sp.value.lo + 1),
-                        "`str`/`bytes` are immutable — element assignment is not allowed",
+                        "`string`/`bytes` are immutable — element assignment is not allowed",
                     );
                     return Err(());
                 }

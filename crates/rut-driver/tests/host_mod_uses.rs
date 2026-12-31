@@ -33,20 +33,20 @@ fn mod_source(file: &str, text: &str) -> rut_driver::bundle::ModuleText {
 
 /// The plan's target shape, hand-composed: root + net + net/tls.
 fn myhost() -> rut_driver::Pkg {
-    let root = "export * as net from \"./net\";\nexport { connect, handshake } from \"./net\";\nexport host function legacy_ping() -> bool;\n";
+    let root = "export * as net from \"./net\";\nexport { connect, handshake } from \"./net\";\nexport host function legacy_ping() -> boolean;\n";
     let mut children = BTreeMap::new();
     children.insert(
         "net".to_string(),
         mod_source(
             "net.rut",
-            "export * as tls from \"./net/tls\";\nexport { handshake } from \"./net/tls\";\nexport host function connect(url: str) -> i64;\n",
+            "export * as tls from \"./net/tls\";\nexport { handshake } from \"./net/tls\";\nexport host function connect(url: string) -> int64;\n",
         ),
     );
     children.insert(
         "net/tls".to_string(),
         mod_source(
             "net/tls.rut",
-            "export host function handshake(c: i64) -> i64;\n",
+            "export host function handshake(c: int64) -> int64;\n",
         ),
     );
     rut_driver::Pkg::builder("myhost", root)
@@ -58,7 +58,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -88,7 +88,7 @@ fn compile(host: rut_driver::Pkg, src: &str) -> common::GraphOutput {
 fn a_qualified_host_use_binds_and_calls() {
     let out = compile(
         myhost(),
-        "import { connect } from \"myhost\";\n\noffer function main() -> i64 {\n    return connect(\"hello\");\n}\n",
+        "import { connect } from \"myhost\";\n\noffer function main() -> int64 {\n    return connect(\"hello\");\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     assert!(out.program.is_some());
@@ -100,7 +100,7 @@ fn a_deep_single_name_spelling_binds() {
     // popped into names by the use grammar
     let out = compile(
         myhost(),
-        "import { handshake } from \"myhost\";\n\noffer function main() -> i64 {\n    return handshake(7);\n}\n",
+        "import { handshake } from \"myhost\";\n\noffer function main() -> int64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
 }
@@ -120,7 +120,7 @@ fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
     // the expectation is binding.
     let out = compile(
         myhost(),
-        "import { handshake } from \"myhost\";\n\noffer function main() -> i64 {\n    return handshake(7);\n}\n",
+        "import { handshake } from \"myhost\";\n\noffer function main() -> int64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     assert!(out.program.is_some());
@@ -142,13 +142,14 @@ fn a_flat_use_never_reaches_into_the_tree() {
     // flat export of the package root: without a barrel re-export the
     // flat spelling is the unknown import
     let host = {
-        let root = "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n";
+        let root =
+            "export * as net from \"./net\";\nexport host function legacy_ping() -> boolean;\n";
         let mut children = BTreeMap::new();
         children.insert(
             "net".to_string(),
             mod_source(
                 "net.rut",
-                "export host function connect(url: str) -> i64;\n",
+                "export host function connect(url: string) -> int64;\n",
             ),
         );
         rut_driver::Pkg::builder("myhost", root)
@@ -160,10 +161,10 @@ fn a_flat_use_never_reaches_into_the_tree() {
         "import { connect } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`connect` is not exported by `myhost`")
-                && d.msg.contains("does not re-export it")),
+        out.diags.iter().any(
+            |d| d.message.contains("`connect` is not exported by `myhost`")
+                && d.message.contains("does not re-export it")
+        ),
         "the flat spelling of a child row is rejected at the use line: {:?}",
         out.diags
     );
@@ -176,9 +177,9 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
         "import { nope } from \"myhost\";\n\noffer function main() -> nil {}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
+        out.diags.iter().any(|d| d
+            .message
+            .contains("`myhost` has no `nope` — unknown import")),
         "the wrong leaf is named: {:?}",
         out.diags
     );
@@ -190,9 +191,9 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
         "import { nope } from \"myhost\";\n\noffer function main() -> nil {}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
+        out.diags.iter().any(|d| d
+            .message
+            .contains("`myhost` has no `nope` — unknown import")),
         "the deep wrong leaf names the walked module: {:?}",
         out.diags
     );
@@ -201,9 +202,9 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
         "import { nope } from \"myhost\";\n\noffer function main() -> nil {}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
+        out.diags.iter().any(|d| d
+            .message
+            .contains("`myhost` has no `nope` — unknown import")),
         "the unbraced deep wrong leaf names the same walked module: {:?}",
         out.diags
     );
@@ -218,7 +219,7 @@ fn a_bare_host_fn_leaf_does_not_cross() {
         let mut children = BTreeMap::new();
         children.insert(
             "net".to_string(),
-            mod_source("net.rut", "host function connect(url: str) -> i64;\n"),
+            mod_source("net.rut", "host function connect(url: string) -> int64;\n"),
         );
         rut_driver::Pkg::builder("myhost", root)
             .children(children)
@@ -230,7 +231,7 @@ fn a_bare_host_fn_leaf_does_not_cross() {
     );
     assert!(
         out.diags.iter().any(|d| d
-            .msg
+            .message
             .contains("`net.connect` — `connect` is not exported by `net.rut`")),
         "a bare `host fn` leaf is private: {:?}",
         out.diags
@@ -240,13 +241,13 @@ fn a_bare_host_fn_leaf_does_not_cross() {
 #[test]
 fn a_bare_mod_edge_is_invisible_from_outside() {
     let host = {
-        let root = "\nexport host function legacy_ping() -> bool;\n";
+        let root = "\nexport host function legacy_ping() -> boolean;\n";
         let mut children = BTreeMap::new();
         children.insert(
             "net".to_string(),
             mod_source(
                 "net.rut",
-                "export host function connect(url: str) -> i64;\n",
+                "export host function connect(url: string) -> int64;\n",
             ),
         );
         rut_driver::Pkg::builder("myhost", root)
@@ -258,10 +259,10 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
         "import { connect } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`connect` is not exported by `myhost`")
-                && d.msg.contains("does not re-export it")),
+        out.diags.iter().any(
+            |d| d.message.contains("`connect` is not exported by `myhost`")
+                && d.message.contains("does not re-export it")
+        ),
         "an unreached child is invisible from outside the package: {:?}",
         out.diags
     );
@@ -271,7 +272,7 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
 fn a_qualified_host_call_runs_the_registered_body() {
     // the e2e: a rut unit imports the myhost fixture's rows and CALLS
     // them through the provider policy
-    let src = "import { legacy_ping, net } from \"myhost\";\n\noffer function main() -> i64 {\n    if (!legacy_ping()) { return 1; }\n    let o = net::connect(\"abc\");\n    let _p = net::tls::handshake(o);\n    return 6;\n}\n";
+    let src = "import { legacy_ping, net } from \"myhost\";\n\noffer function main() -> int64 {\n    if (!legacy_ping()) { return 1; }\n    let o = net::connect(\"abc\");\n    let _p = net::tls::handshake(o);\n    return 6;\n}\n";
     let mut b = rut_driver::Bundle::builder().root("app");
     for p in common::fixture_pkgs("myhost") {
         b = b.pkg(p.clone());
@@ -291,7 +292,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
 
 #[test]
 fn the_fixture_generic_host_row_binds_named_and_namespace() {
-    let src = "import { pick, net } from \"fixture\";\n\noffer function main() -> i32 {\n    return pick::<i32>(7) + net::pick::<i32>(9);\n}\n";
+    let src = "import { pick, net } from \"fixture\";\n\noffer function main() -> int32 {\n    return pick::<int32>(7) + net::pick::<int32>(9);\n}\n";
     let build = || {
         let mut b = rut_driver::Bundle::builder().root("app");
         for p in common::fixture_pkgs("fixture") {
@@ -331,8 +332,8 @@ fn the_fixture_generic_host_row_binds_named_and_namespace() {
     assert_eq!(
         demands[0].params,
         vec![
-            rut_abi::shape::Shape::elem(rut_abi::shape::TY_U32),
-            rut_abi::shape::Shape::elem(rut_abi::shape::TY_I32)
+            rut_abi::shape::Shape::elem(rut_abi::shape::TY_UINT32),
+            rut_abi::shape::Shape::elem(rut_abi::shape::TY_INT32)
         ]
     );
     let mut vm = common::boot_program(build(), rut_vm::interp::Limits::default(), None);
@@ -352,7 +353,7 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
             "net".to_string(),
             mod_source(
                 "net.rut",
-                "export host async function probe(k: str) -> i64;\n",
+                "export host async function probe(k: string) -> int64;\n",
             ),
         );
         rut_driver::Pkg::builder("fixture", root)

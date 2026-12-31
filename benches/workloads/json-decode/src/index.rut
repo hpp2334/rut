@@ -3,7 +3,7 @@ import { Logger } from "ink";
 
 // the assert builtin is gone — the workload keeps its sanity checks
 // with the plain-rut helper over `panic`
-function assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: boolean, m: string) { if (!c) { panic(m); } }
 
 // json-decode — opaque-mint churn: the digest JSON decoder ported
 // verbatim (tree = tagged union by hand — JTag + Json — children boxed
@@ -17,7 +17,7 @@ function assert(c: bool, m: str) { if (!c) { panic(m); } }
 // The JS twin generates the identical document (the knucleotide LCG,
 // seed 42 — same draws, same order, same text), runs it through the
 // engine's own JSON.parse, and walks the parsed value with the same
-// fold. Checksum: i64-wrapped integer ops mirrored bit-for-bit
+// fold. Checksum: int64-wrapped integer ops mirrored bit-for-bit
 // (BigInt.asIntN on the JS side); every rep asserts against the first.
 //
 // Scale (both files): ROWS rows x VALS values per row x REPS reps.
@@ -27,26 +27,26 @@ function assert(c: bool, m: str) { if (!c) { panic(m); } }
 
 // ------------------------------------------------------------------ LCG ---
 
-function lcg(x: u32) -> u32 {
+function lcg(x: uint32) -> uint32 {
     return x.wrapping_mul(1103515245).wrapping_add(12345);
 }
 
-function alpha_chars() -> [str] {
-    let a: [str] = [];
+function alpha_chars() -> [string] {
+    let a: [string] = [];
     for (let c of "abcdefghijklmnopqrstuvwx") {
         a.push(f"{c}");
     }
     return a;
 }
 
-function b2s(b: bool) -> str {
+function b2s(b: boolean) -> string {
     if (b) { return "true"; }
     return "false";
 }
 
 // sign+magnitude draw -> JSON number text (never "-0"; both sides emit
 // the same digits for the same draw)
-function val_text(sign: u32, mag: u32) -> str {
+function val_text(sign: uint32, mag: uint32) -> string {
     if (sign == 1 && mag != 0) {
         return f"-{mag}";
     }
@@ -61,21 +61,21 @@ function val_text(sign: u32, mag: u32) -> str {
 //  "meta":{"rev":R,"kind":"kl"}}
 // every record draws in the fixed order: id, name, active, score, six
 // vals, tags, meta (rev + kind).
-function gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
-    let parts: [str] = [];
-    let x: u32 = 42;
+function gen_doc(rows: int32, vals_n: int32, alpha: [string]) -> string {
+    let parts: [string] = [];
+    let x: uint32 = 42;
     for (let i = 0; i < rows; i += 1) {
         if (i > 0) { parts.push(","); }
         x = lcg(x);
-        let id = (((x >> 5) % 899998) as i32) + 100000;
+        let id = (((x >> 5) % 899998) as int32) + 100000;
         x = lcg(x);
-        let na = ((x >> 3) % 24) as i32;
-        let nb = ((x >> 9) % 24) as i32;
+        let na = ((x >> 3) % 24) as int32;
+        let nb = ((x >> 9) % 24) as int32;
         x = lcg(x);
         let ok = ((x >> 7) % 2) == 0;
         x = lcg(x);
-        let si = (((x >> 11) % 9000) as i32) + 1000;
-        let sf = (((x >> 17) % 9000) as i32) + 1000;
+        let si = (((x >> 11) % 9000) as int32) + 1000;
+        let sf = (((x >> 17) % 9000) as int32) + 1000;
         x = lcg(x);
         let v0 = val_text((x >> 13) % 2, (x >> 19) % 100000);
         x = lcg(x);
@@ -89,20 +89,20 @@ function gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
         x = lcg(x);
         let v5 = val_text((x >> 13) % 2, (x >> 19) % 100000);
         x = lcg(x);
-        let ta1 = ((x >> 3) % 24) as i32;
-        let tb1 = ((x >> 9) % 24) as i32;
-        let ta2 = ((x >> 13) % 24) as i32;
-        let tb2 = ((x >> 21) % 24) as i32;
-        let ta3 = ((x >> 25) % 24) as i32;
-        let tb3 = ((x >> 1) % 24) as i32;
+        let ta1 = ((x >> 3) % 24) as int32;
+        let tb1 = ((x >> 9) % 24) as int32;
+        let ta2 = ((x >> 13) % 24) as int32;
+        let tb2 = ((x >> 21) % 24) as int32;
+        let ta3 = ((x >> 25) % 24) as int32;
+        let tb3 = ((x >> 1) % 24) as int32;
         x = lcg(x);
-        let rev = (((x >> 7) % 9000) as i32) + 1000;
-        let ka = ((x >> 3) % 24) as i32;
-        let kb = ((x >> 9) % 24) as i32;
+        let rev = (((x >> 7) % 9000) as int32) + 1000;
+        let ka = ((x >> 3) % 24) as int32;
+        let kb = ((x >> 9) % 24) as int32;
         let v6 = alpha[na]; let v7 = alpha[nb]; let v8 = b2s(ok); let v9 = alpha[ta1]; let v10 = alpha[tb1]; let v11 = alpha[ta2]; let v12 = alpha[tb2]; let v13 = alpha[ta3]; let v14 = alpha[tb3]; let v15 = alpha[ka]; let v16 = alpha[kb]; let row = f"{{\"id\":{id},\"name\":\"mm-{v6}{v7}\",\"active\":{v8},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{v9}{v10}\",\"{v11}{v12}\",\"{v13}{v14}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{v15}{v16}\"}}}}";
         parts.push(row);
     }
-    let v17 = str::join(parts); return f"[{v17}]";
+    let v17 = string::join(parts); return f"[{v17}]";
 }
 
 // ------------------------------------------------------------------ JSON ---
@@ -117,10 +117,10 @@ enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
 struct Json {
     tag:  JTag;
-    num: str;          // verbatim lexeme — exact round-trips, no
-    str: str;          // float formatting anywhere in this file
+    num: string;          // verbatim lexeme — exact round-trips, no
+    str: string;          // float formatting anywhere in this file
     arr:  [opaque];
-    keys: [str];
+    keys: [string];
     vals: [opaque];
 }
 
@@ -130,33 +130,33 @@ function noopaques() -> [opaque] {
     let v: [opaque] = [];
     return v;
 }
-function nostrings() -> [str] {
-    let v: [str] = [];
+function nostrings() -> [string] {
+    let v: [string] = [];
     return v;
 }
 
 function jnull() -> Json { return Json { tag: JTag::Null, num: "", str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
-function jbool(b: bool) -> Json {
+function jbool(b: boolean) -> Json {
     if (b) { return Json { tag: JTag::True, num: "", str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
     return Json { tag: JTag::False, num: "", str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() };
 }
-function jnum(n: str) -> Json { return Json { tag: JTag::Num, num: n, str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
-function jstr(s: str) -> Json { return Json { tag: JTag::Str, num: "", str: s, arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
+function jnum(n: string) -> Json { return Json { tag: JTag::Num, num: n, str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
+function jstr(s: string) -> Json { return Json { tag: JTag::Str, num: "", str: s, arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
 function jarr() -> Json { return Json { tag: JTag::Arr, num: "", str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
 function jobj() -> Json { return Json { tag: JTag::Obj, num: "", str: "", arr: noopaques(), keys: nostrings(), vals: noopaques() }; }
 
-/// The parser cursor. A `str` is a sequence of codepoints, so the
+/// The parser cursor. A `string` is a sequence of codepoints, so the
 /// source is split once into single-char strings and walked by index.
-struct Cur { cs: [str]; pos: i32; depth: i32; }
+struct Cur { cs: [string]; pos: int32; depth: int32; }
 
-function split_chars(s: str) -> [str] {
-    let cs: [str] = [];
+function split_chars(s: string) -> [string] {
+    let cs: [string] = [];
     for (let c of s) { cs.push(f"{c}"); }
     return cs;
 }
 
-function jpeek(cur: ?Cur) -> str {
-    if (cur!.pos < cur!.cs.len()) { return cur!.cs[cur!.pos]; }
+function jpeek(cur: ?Cur) -> string {
+    if (cur!.pos < cur!.cs.length()) { return cur!.cs[cur!.pos]; }
     return "";
 }
 
@@ -169,14 +169,14 @@ function jskip(cur: ?Cur) {
     }
 }
 
-function is_digit(c: str) -> bool {
+function is_digit(c: string) -> boolean {
     return c == "0" || c == "1" || c == "2" || c == "3" || c == "4"
         || c == "5" || c == "6" || c == "7" || c == "8" || c == "9";
 }
 
-function join_chars(cs: [str]) -> str {
+function join_chars(cs: [string]) -> string {
     let out = "";
-    for (let i = 0; i < cs.len(); i += 1) {
+    for (let i = 0; i < cs.length(); i += 1) {
         let v18 = cs[i]; out = f"{out}{v18}";
     }
     return out;
@@ -184,8 +184,8 @@ function join_chars(cs: [str]) -> str {
 
 /// JSON number grammar: -?int (.int)? ([eE][+-]?int)? — validated as a
 /// lexeme, stored verbatim.
-function valid_number(cs: [str]) -> bool {
-    let n = cs.len();
+function valid_number(cs: [string]) -> boolean {
+    let n = cs.length();
     if (n == 0) { return false; }
     let i = 0;
     if (cs[0] == "-") { i = 1; }
@@ -208,7 +208,7 @@ function valid_number(cs: [str]) -> bool {
     return i == n;
 }
 
-function jparse_value(cur: ?Cur) -> (opaque, str) {
+function jparse_value(cur: ?Cur) -> (opaque, string) {
     jskip(cur);
     let c = jpeek(cur);
     if (c == "") { return (noopaque(), "json: unexpected end of input"); }
@@ -222,7 +222,7 @@ function jparse_value(cur: ?Cur) -> (opaque, str) {
     let v19 = cur!.pos; return (noopaque(), f"json: unexpected `{c}` at index {v19}");
 }
 
-function jparse_lit(cur: ?Cur, word: str, v: Json) -> (opaque, str) {
+function jparse_lit(cur: ?Cur, word: string, v: Json) -> (opaque, string) {
     let start = cur!.pos;
     let ok = true;
     for (let wch of word) {
@@ -235,20 +235,20 @@ function jparse_lit(cur: ?Cur, word: str, v: Json) -> (opaque, str) {
     return (opaque(v), "");
 }
 
-function jparse_string(cur: ?Cur) -> (opaque, str) {
+function jparse_string(cur: ?Cur) -> (opaque, string) {
     let start = cur!.pos;
     cur!.pos = cur!.pos + 1;   // opening quote
-    let out: [str] = [];
+    let out: [string] = [];
     let closed = false;
     let open = true;
-    while (open && cur!.pos < cur!.cs.len()) {
+    while (open && cur!.pos < cur!.cs.length()) {
         let c = cur!.cs[cur!.pos];
         cur!.pos = cur!.pos + 1;
         if (c == "\"") {
             closed = true;
             open = false;
         } else if (c == "\\") {
-            if (cur!.pos >= cur!.cs.len()) {
+            if (cur!.pos >= cur!.cs.length()) {
                 let v20 = cur!.pos; return (noopaque(), f"json: unterminated escape at index {v20}");
             }
             let e = cur!.cs[cur!.pos];
@@ -276,9 +276,9 @@ function jparse_string(cur: ?Cur) -> (opaque, str) {
     return (opaque(jstr(join_chars(out))), "");
 }
 
-function jparse_number(cur: ?Cur) -> (opaque, str) {
+function jparse_number(cur: ?Cur) -> (opaque, string) {
     let start = cur!.pos;
-    let chars: [str] = [];
+    let chars: [string] = [];
     let again = true;
     while (again) {
         let c = jpeek(cur);
@@ -294,7 +294,7 @@ function jparse_number(cur: ?Cur) -> (opaque, str) {
     return (opaque(jnum(join_chars(chars))), "");
 }
 
-function jparse_array(cur: ?Cur) -> (opaque, str) {
+function jparse_array(cur: ?Cur) -> (opaque, string) {
     cur!.depth = cur!.depth + 1;
     if (cur!.depth > 64) {
         return (noopaque(), "json: nesting deeper than 64");
@@ -327,7 +327,7 @@ function jparse_array(cur: ?Cur) -> (opaque, str) {
     return (opaque(v), "");
 }
 
-function jparse_object(cur: ?Cur) -> (opaque, str) {
+function jparse_object(cur: ?Cur) -> (opaque, string) {
     cur!.depth = cur!.depth + 1;
     if (cur!.depth > 64) {
         return (noopaque(), "json: nesting deeper than 64");
@@ -373,29 +373,29 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
     return (opaque(v), "");
 }
 
-/// The `opaque` of a known-Ok `(opaque, str)` pair (the error string is
+/// The `opaque` of a known-Ok `(opaque, string)` pair (the error string is
 /// the unwrap_or default is unreachable and exists only because there
 /// is no `.unwrap()` in the surface).
-function unwrap_box(r: (opaque, str)) -> opaque {
+function unwrap_box(r: (opaque, string)) -> opaque {
     return r.0;
 }
 
 // ----------------------------------------------------------------- fold ---
 
-/// Sum the codepoints of `s` into `h` (wrapping i64 ops).
-function fold_str(h: i64, s: str) -> i64 {
+/// Sum the codepoints of `s` into `h` (wrapping int64 ops).
+function fold_str(h: int64, s: string) -> int64 {
     for (let c of s) {
-        h = h.wrapping_mul(31 as i64).wrapping_add(c.code_at(0) as i64);
+        h = h.wrapping_mul(31 as int64).wrapping_add(c.code_at(0) as int64);
     }
     return h;
 }
 
-/// A number lexeme -> its integer prefix, truncated to i64 (the JS twin
+/// A number lexeme -> its integer prefix, truncated to int64 (the JS twin
 /// folds BigInt(Math::trunc(v)) to the same signed-64 two's-complement).
 /// This document has no exponents; '.' (or anything non-digit after the
 /// integer part) ends the scan; '-' only leads.
-function lex_int(s: str) -> i64 {
-    let acc: i64 = 0;
+function lex_int(s: string) -> int64 {
+    let acc: int64 = 0;
     let neg = false;
     let digits = true;
     for (let c of s) {
@@ -403,46 +403,46 @@ function lex_int(s: str) -> i64 {
             if (c == "-" && acc == 0 && neg == false) {
                 neg = true;
             } else if (is_digit(c)) {
-                let d = ((c.code_at(0) - 48) as i32) as i64;
-                acc = acc.wrapping_mul(10 as i64).wrapping_add(d);
+                let d = ((c.code_at(0) - 48) as int32) as int64;
+                acc = acc.wrapping_mul(10 as int64).wrapping_add(d);
             } else {
                 digits = false;
             }
         }
     }
-    if (neg) { return (0 as i64).wrapping_sub(acc); }
+    if (neg) { return (0 as int64).wrapping_sub(acc); }
     return acc;
 }
 
 /// Downcast fold over the decoded tree: string/key codepoint sums,
 /// number lexemes via lex_int, fixed constants for the scalar tags —
-/// wrapped i64, mirrored bit-for-bit on the JS side.
-function jdoc_sum(o: opaque) -> i64 {
+/// wrapped int64, mirrored bit-for-bit on the JS side.
+function jdoc_sum(o: opaque) -> int64 {
     let j = opaque::downcast::<Json>(o);
     assert(j != nil, "json-decode: downcast failed in the fold pass");
-    let s: i64 = 0;
+    let s: int64 = 0;
     when (j!.tag) {
         JTag::Null -> { s = 1; },
         JTag::False -> { s = 2; },
         JTag::True -> { s = 3; },
         JTag::Num -> { s = lex_int(j!.num); },
         JTag::Str -> {
-            let t: i64 = 4;
+            let t: int64 = 4;
             t = fold_str(t, j!.str);
             s = t;
         },
         JTag::Arr -> {
-            let t: i64 = 5;
-            for (let i = 0; i < j!.arr.len(); i += 1) {
-                t = t.wrapping_mul(11 as i64).wrapping_add(jdoc_sum(j!.arr[i]));
+            let t: int64 = 5;
+            for (let i = 0; i < j!.arr.length(); i += 1) {
+                t = t.wrapping_mul(11 as int64).wrapping_add(jdoc_sum(j!.arr[i]));
             }
             s = t;
         },
         JTag::Obj -> {
-            let t: i64 = 6;
-            for (let i = 0; i < j!.keys.len(); i += 1) {
+            let t: int64 = 6;
+            for (let i = 0; i < j!.keys.length(); i += 1) {
                 t = fold_str(t, j!.keys[i]);
-                t = t.wrapping_mul(11 as i64).wrapping_add(jdoc_sum(j!.vals[i]));
+                t = t.wrapping_mul(11 as int64).wrapping_add(jdoc_sum(j!.vals[i]));
             }
             s = t;
         },
@@ -454,9 +454,9 @@ function jdoc_sum(o: opaque) -> i64 {
 
 // Scale constants (keep rut and JS in lockstep): ROWS x VALS values per
 // row, REPS reps of document + downcast fold.
-function rows_n() -> i32 { return 1200; }
-function vals_n() -> i32 { return 6; }
-function reps_n() -> i32 { return 3; }
+function rows_n() -> int32 { return 1200; }
+function vals_n() -> int32 { return 6; }
+function reps_n() -> int32 { return 3; }
 
 offer function main() -> nil {
     let rows = rows_n();
@@ -466,22 +466,22 @@ offer function main() -> nil {
     let doc = gen_doc(rows, vals, alpha);
     // the split is setup — shared across reps, fresh cursor per rep
     let chars = split_chars(doc);
-    let total: i64 = 0;
-    let first: i64 = 0;
+    let total: int64 = 0;
+    let first: int64 = 0;
     for (let r = 0; r < reps; r += 1) {
         let cur: ?Cur = Cur { cs: chars, pos: 0, depth: 0 };
         let v = jparse_value(cur);
         if (v.1 != "") { panic(v.1); }
         jskip(cur);
-        if (cur!.pos != cur!.cs.len()) { panic("json: trailing data"); }
+        if (cur!.pos != cur!.cs.length()) { panic("json: trailing data"); }
         let s = jdoc_sum(v.0);
         if (r == 0) {
             first = s;
         } else {
             assert(s == first, "json-decode: rep diverged");
         }
-        total = total.wrapping_mul(31 as i64).wrapping_add(s);
+        total = total.wrapping_mul(31 as int64).wrapping_add(s);
     }
-    let final_c = total.wrapping_mul(31 as i64).wrapping_add(reps as i64);
+    let final_c = total.wrapping_mul(31 as int64).wrapping_add(reps as int64);
     Logger::new("app").info(f"CHECKSUM {final_c}");
 }

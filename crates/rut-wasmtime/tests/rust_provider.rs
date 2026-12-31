@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex};
 
 use common::*;
 use rut_abi::provider::{ProviderKind, WEB_WASM_TARGET};
-use rut_abi::shape::{Shape, TY_I32, TY_OPAQUE};
+use rut_abi::shape::{Shape, TY_INT32, TY_OPAQUE};
 use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustWake};
 use rut_host::{
     ClockMode, DriveOutcome, EngineDemand, EngineInput, EngineOffer, HostEngine, HostOpaque,
-    HostValue, ProviderRecord, RustProviderDecl, RutStrHandle, Trap, TrapKind, Wait,
+    HostValue, ProviderRecord, RustProviderDecl, RutStringHandle, Trap, TrapKind, Wait,
 };
 use rut_wasmtime::Engine;
 
@@ -22,7 +22,7 @@ const HASH: u64 = 0xfeed_beef_1234_5678;
 const OTHER_HASH: u64 = 0x1111_2222_3333_4444;
 
 fn i32_shape() -> Shape {
-    Shape::elem(TY_I32)
+    Shape::elem(TY_INT32)
 }
 
 fn opaque_shape() -> Shape {
@@ -279,7 +279,7 @@ impl RustFuture for GateFuture {
         self.polls.fetch_add(1, Ordering::SeqCst);
         *self.saved_wake.lock().unwrap() = Some(wake.clone());
         if self.ready.load(Ordering::SeqCst) {
-            RustPoll::Ready(Ok(HostValue::I32(77)))
+            RustPoll::Ready(Ok(HostValue::Int32(77)))
         } else {
             RustPoll::Pending { wakeable: true }
         }
@@ -500,8 +500,8 @@ fn rust_provider_boot_join_errors_surface_from_build() {
     let err = Engine::builder(input)
         .rust_provider(
             RustProvider::new("fixture")
-                .sync_row::<(i32,), RutStrHandle, _>("index.rut", "ping", |(x,)| {
-                    Ok(RutStrHandle::from(x.to_string()))
+                .sync_row::<(i32,), RutStringHandle, _>("index.rut", "ping", |(x,)| {
+                    Ok(RutStringHandle::from(x.to_string()))
                 })
                 .build()
                 .unwrap(),
@@ -526,7 +526,7 @@ fn rust_provider_boot_join_errors_surface_from_build() {
         .rust_provider(
             RustProvider::new("fixture")
                 .async_row::<(i32,), i32, _>("index.rut", "ping", move |(x,)| {
-                    Box::new(ReadyFuture::ok(HostValue::I32(x + 1), polls.clone()))
+                    Box::new(ReadyFuture::ok(HostValue::Int32(x + 1), polls.clone()))
                 })
                 .build()
                 .unwrap(),
@@ -687,8 +687,8 @@ fn mixed_rust_and_web_wasm_binds_rust_on_native() {
     let err = Engine::builder(input.clone())
         .rust_provider(
             RustProvider::new("fixture")
-                .sync_row::<(i32,), RutStrHandle, _>("index.rut", "ping", |(x,)| {
-                    Ok(RutStrHandle::from(x.to_string()))
+                .sync_row::<(i32,), RutStringHandle, _>("index.rut", "ping", |(x,)| {
+                    Ok(RutStringHandle::from(x.to_string()))
                 })
                 .build()
                 .unwrap(),
@@ -740,12 +740,12 @@ fn sync_rust_rows_ok_trap_and_panic() {
             span_start: 3,
             span_end: 7,
             line: 1,
-            col: 2,
+            column: 2,
         }),
         frames: vec![rut_host::TrapFrame {
             module: "index.rut".into(),
             line: 2,
-            col: 1,
+            column: 1,
         }],
         truncated: true,
     };
@@ -869,13 +869,13 @@ fn sync_rust_rows_ok_trap_and_panic() {
     assert_eq!(site.module, "index.rut");
     assert_eq!(site.span_start, 3);
     assert_eq!(site.span_end, 7);
-    assert_eq!((site.line, site.col), (1, 2));
+    assert_eq!((site.line, site.column), (1, 2));
     assert_eq!(
         err.frames,
         vec![rut_host::TrapFrame {
             module: "index.rut".into(),
             line: 2,
-            col: 1,
+            column: 1,
         }]
     );
     assert!(err.truncated);
@@ -893,7 +893,7 @@ fn async_rust_rows_ready_ok_and_err_and_cancelled_settle() {
     let polls_row = polls.clone();
     let provider = RustProvider::new("fixture")
         .async_row::<(i32,), i32, _>("index.rut", "async_ready", move |(x,)| {
-            Box::new(ReadyFuture::ok(HostValue::I32(x + 1), polls_row.clone()))
+            Box::new(ReadyFuture::ok(HostValue::Int32(x + 1), polls_row.clone()))
         })
         .build()
         .expect("valid async provider");
@@ -1271,24 +1271,24 @@ fn fixture_package_with_kind_rust_runs_through_native_engine() {
 import { launch_future, panic } from "builtin";
 import { ping, load, box_new, box_get } from "rust_host";
 
-offer function ping_offer(x: i32) -> i32 {
+offer function ping_offer(x: int32) -> int32 {
     return ping(x);
 }
 
-offer function box_roundtrip(v: i32) -> i32 {
+offer function box_roundtrip(v: int32) -> int32 {
     let b = box_new(v);
     return box_get(b);
 }
 
-async function load_job(url: str) -> nil {
+async function load_job(url: string) -> nil {
     let doc = await load(url);
-    let n = doc.len();
+    let n = doc.length();
     if (ping(n) != n + 1) {
         panic("rust host row mismatch");
     }
 }
 
-offer function boot(url: str) -> nil {
+offer function boot(url: string) -> nil {
     launch_future(load_job(url));
 }
 "#;
@@ -1371,7 +1371,7 @@ offer function boot(url: str) -> nil {
         9
     );
     engine
-        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture"),))
+        .call_offer::<_, ()>("boot", (RutStringHandle::from("fixture"),))
         .expect("boot async fixture job");
     for _ in 0..200 {
         let _ = engine.drive(Wait::NonBlock).expect("drive");

@@ -18,7 +18,7 @@ use common as rut_vm;
 
 use std::path::Path;
 
-use rut_host::{RutBytesHandle, RutStrHandle};
+use rut_host::{RutBytesHandle, RutStringHandle};
 use rut_vm::interp::Vm;
 
 const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jsonpkg");
@@ -37,12 +37,12 @@ fn str_call<A: rut_host::HostArgs>(
     offer: &str,
     args: A,
 ) -> Result<String, common::TestTrap> {
-    vm.call::<_, RutStrHandle>(offer, args)
+    vm.call::<_, RutStringHandle>(offer, args)
         .map(|s| s.to_string())
 }
 
 fn dec(vm: &mut Vm, offer: &str, doc: &str) -> String {
-    vm.call::<_, RutStrHandle>(offer, (RutStrHandle::from(doc),))
+    vm.call::<_, RutStringHandle>(offer, (RutStringHandle::from(doc),))
         .unwrap_or_else(|e| panic!("{offer}({doc:?}): {e:?}"))
         .to_string()
 }
@@ -59,7 +59,7 @@ fn exactly_one_nil_decode() {
     let mut vm = vm_at(PKG);
     for doc in ["42", "", "1 2", "1.5", "-", "[1,2", "true", "{}"] {
         vm.reset().expect("reset");
-        let out: String = str_call(&mut vm, "pair_dec_i64", (RutStrHandle::from(doc),)).unwrap();
+        let out: String = str_call(&mut vm, "pair_dec_i64", (RutStringHandle::from(doc),)).unwrap();
         assert!(
             out == "OK" || out == "ERR",
             "pair_dec_i64({doc:?}) must answer exactly one non-nil: {out}"
@@ -90,23 +90,23 @@ fn i64_decode_edges() {
         // the first overflow, either sign: WrongType naming the lexeme
         (
             "9223372036854775808",
-            "ERR:WrongType@0:9223372036854775808:an i64",
+            "ERR:WrongType@0:9223372036854775808:an int64",
         ),
         (
             "-9223372036854775809",
-            "ERR:WrongType@0:-9223372036854775809:an i64",
+            "ERR:WrongType@0:-9223372036854775809:an int64",
         ),
         // a float LEXEME into i64: WrongType, the whole lexeme in `got`
-        ("1.5", "ERR:WrongType@0:1.5:an i64"),
-        ("1e3", "ERR:WrongType@0:1e3:an i64"),
-        ("-2.5e-3", "ERR:WrongType@0:-2.5e-3:an i64"),
+        ("1.5", "ERR:WrongType@0:1.5:an int64"),
+        ("1e3", "ERR:WrongType@0:1e3:an int64"),
+        ("-2.5e-3", "ERR:WrongType@0:-2.5e-3:an int64"),
         // leading zeros are invalid JSON (the integer part)
         ("01", "ERR:Unexpected@0:01:a JSON number"),
         // empty and non-number docs
-        ("", "ERR:Truncated@0::an i64"),
-        ("-", "ERR:Truncated@1::an i64"),
-        ("true", "ERR:WrongType@0:t:an i64"),
-        ("t", "ERR:WrongType@0:t:an i64"),
+        ("", "ERR:Truncated@0::an int64"),
+        ("-", "ERR:Truncated@1::an int64"),
+        ("true", "ERR:WrongType@0:t:an int64"),
+        ("t", "ERR:WrongType@0:t:an int64"),
     ];
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
@@ -140,11 +140,11 @@ fn u64_decode_edges() {
         // the first overflow: WrongType naming the lexeme
         (
             "18446744073709551616",
-            "ERR:WrongType@0:18446744073709551616:a u64",
+            "ERR:WrongType@0:18446744073709551616:a uint64",
         ),
         // a signed lexeme has no u64 reading
-        ("-1", "ERR:WrongType@0:-1:a u64"),
-        ("1.5", "ERR:WrongType@0:1.5:a u64"),
+        ("-1", "ERR:WrongType@0:-1:a uint64"),
+        ("1.5", "ERR:WrongType@0:1.5:a uint64"),
     ];
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
@@ -160,12 +160,12 @@ fn narrow_widths_range_check() {
     let cases = [
         ("-5", "dec_i8", "OK:-5"),
         ("127", "dec_i8", "OK:127"),
-        ("128", "dec_i8", "ERR:WrongType@0::an i8 in range"),
-        ("-129", "dec_i8", "ERR:WrongType@0::an i8 in range"),
+        ("128", "dec_i8", "ERR:WrongType@0::an int8 in range"),
+        ("-129", "dec_i8", "ERR:WrongType@0::an int8 in range"),
         ("255", "dec_u8", "OK:255"),
         ("0", "dec_u8", "OK:0"),
-        ("256", "dec_u8", "ERR:WrongType@0::a u8 in range"),
-        ("-1", "dec_u8", "ERR:WrongType@0::a u8 in range"),
+        ("256", "dec_u8", "ERR:WrongType@0::a uint8 in range"),
+        ("-1", "dec_u8", "ERR:WrongType@0::a uint8 in range"),
     ];
     let mut vm = vm_at(PKG);
     for (doc, offer, want) in cases {
@@ -221,7 +221,7 @@ fn f64_round_trip_stability() {
     let mut vm = vm_at(PKG);
     for doc in docs {
         vm.reset().expect("reset");
-        let out: String = str_call(&mut vm, "f64_rt", (RutStrHandle::from(doc),)).unwrap();
+        let out: String = str_call(&mut vm, "f64_rt", (RutStringHandle::from(doc),)).unwrap();
         assert_eq!(out, "STABLE", "f64_rt({doc:?})");
     }
 }
@@ -239,7 +239,7 @@ fn f64_tier2_edges_stable() {
         ("-2.5e-22", "STABLE"),
     ] {
         vm.reset().expect("reset");
-        let out: String = str_call(&mut vm, "f64_rt", (RutStrHandle::from(doc),)).unwrap();
+        let out: String = str_call(&mut vm, "f64_rt", (RutStringHandle::from(doc),)).unwrap();
         assert_eq!(out, want, "f64_rt({doc:?})");
     }
 }
@@ -252,11 +252,11 @@ fn bool_laws() {
         ("true", "OK:true"),
         ("false", "OK:false"),
         (" true ", "OK:true"),
-        ("1", "ERR:WrongType@0:1:a bool"),
-        ("0", "ERR:WrongType@0:0:a bool"),
+        ("1", "ERR:WrongType@0:1:a boolean"),
+        ("0", "ERR:WrongType@0:0:a boolean"),
         ("tru", "ERR:Unexpected@0:tru:true or false"),
         ("trueX", "ERR:Trailing@4:X:end of input"),
-        ("", "ERR:Truncated@0::a bool"),
+        ("", "ERR:Truncated@0::a boolean"),
     ];
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
@@ -331,7 +331,7 @@ fn str_encode_escapes() {
     let mut vm = vm_at(PKG);
     for (arg, want) in cases {
         vm.reset().expect("reset");
-        let out: String = str_call(&mut vm, "enc_str", (RutStrHandle::from(arg),)).unwrap();
+        let out: String = str_call(&mut vm, "enc_str", (RutStringHandle::from(arg),)).unwrap();
         assert_eq!(out, want, "enc_str({arg:?})");
     }
 }
@@ -354,7 +354,7 @@ fn str_escape_round_trips() {
     let mut vm = vm_at(PKG);
     for s in samples {
         vm.reset().expect("reset");
-        let out: String = str_call(&mut vm, "str_rt", (RutStrHandle::from(s),)).unwrap();
+        let out: String = str_call(&mut vm, "str_rt", (RutStringHandle::from(s),)).unwrap();
         assert_eq!(out, "RT", "str_rt({s:?})");
     }
 }
@@ -369,7 +369,7 @@ fn arr_decodes() {
         ("[7,8,9]", "OK:len=3:7:8:9"),
         ("[1, 2 , 3]", "OK:len=3:1:2:3"),
         // nested arrays: the element type answers first
-        ("[[1,2],[3]]", "ERR:WrongType@1:[:an i64"),
+        ("[[1,2],[3]]", "ERR:WrongType@1:[:an int64"),
     ];
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
@@ -413,7 +413,7 @@ fn opt_mapping() {
         // disambiguates it from a decode failure
         ("null", "OK:nil"),
         ("55", "OK:55"),
-        ("\"x\"", "ERR:WrongType@0:\":an i64"),
+        ("\"x\"", "ERR:WrongType@0:\":an int64"),
     ];
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
@@ -445,14 +445,14 @@ fn struct_lane_decodes_the_pub_face() {
     assert!(enc.contains(r#""a":1"#), "enc_row scores: {enc}");
     assert!(enc.contains(r#""b":2"#), "enc_row scores: {enc}");
     vm.reset().expect("reset");
-    let dec: String = str_call(&mut vm, "dec_row", (RutStrHandle::from(enc.clone()),)).unwrap();
+    let dec: String = str_call(&mut vm, "dec_row", (RutStringHandle::from(enc.clone()),)).unwrap();
     assert_eq!(dec, "OK:7:seven:2:nil");
     // the optional field present decodes verbatim
     vm.reset().expect("reset");
     let dec: String = str_call(
         &mut vm,
         "dec_row",
-        (RutStrHandle::from(
+        (RutStringHandle::from(
             r#"{"id":1,"name":"a","scores":{},"note":"hey"}"#,
         ),),
     )
@@ -557,7 +557,7 @@ fn map_families_decode() {
         &mut vm,
         "dec_map_i64_bad_key",
         r#"{"x":2}"#,
-        "ERR:WrongType@5:x:an i64 key",
+        "ERR:WrongType@5:x:an int64 key",
     );
 
     // bytes keys have no JSON spelling: `{}` is a legal empty map; any
@@ -569,7 +569,7 @@ fn map_families_decode() {
         &mut vm,
         "dec_map_bytes",
         r#"{"k":1}"#,
-        "ERR:WrongType@5:k:a str/i64/u64/bool key",
+        "ERR:WrongType@5:k:a string/int64/uint64/boolean key",
     );
 }
 
@@ -586,9 +586,9 @@ fn set_round_trips_as_the_key_array() {
         &mut vm,
         "dec_set_doc",
         (
-            RutStrHandle::from(enc.clone()),
-            RutStrHandle::from("alpha"),
-            RutStrHandle::from("beta"),
+            RutStringHandle::from(enc.clone()),
+            RutStringHandle::from("alpha"),
+            RutStringHandle::from("beta"),
         ),
     )
     .unwrap();
@@ -625,9 +625,9 @@ fn duplicate_keys_last_wins() {
         &mut vm,
         "dec_set_doc",
         (
-            RutStrHandle::from(r#"["k","k","j"]"#),
-            RutStrHandle::from("k"),
-            RutStrHandle::from("j"),
+            RutStringHandle::from(r#"["k","k","j"]"#),
+            RutStringHandle::from("k"),
+            RutStringHandle::from("j"),
         ),
     )
     .unwrap();
@@ -861,7 +861,7 @@ fn trailing_and_truncated() {
     let cases = [
         ("dec_i64", "1 2", "ERR:Trailing@2:2:end of input"),
         ("dec_i64", "1 x", "ERR:Trailing@2:x:end of input"),
-        ("dec_i64", "{}", "ERR:WrongType@0:{:an i64"),
+        ("dec_i64", "{}", "ERR:WrongType@0:{:an int64"),
         ("dec_arr", "[1] ]", "ERR:Trailing@4:]:end of input"),
     ];
     let mut vm = vm_at(PKG);
@@ -907,7 +907,7 @@ fn reader_surface() {
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
         vm.reset().expect("reset");
-        let out: String = str_call(&mut vm, "reader_walk", (RutStrHandle::from(doc),)).unwrap();
+        let out: String = str_call(&mut vm, "reader_walk", (RutStringHandle::from(doc),)).unwrap();
         assert_eq!(out, want, "reader_walk({doc:?})");
     }
 }
@@ -1003,19 +1003,19 @@ fn bytes_offer() {
 #[test]
 fn every_decode_kind_reachable() {
     let mut vm = vm_at(PKG);
-    let wt: String = str_call(&mut vm, "dec_i64", (RutStrHandle::from("true"),)).unwrap();
+    let wt: String = str_call(&mut vm, "dec_i64", (RutStringHandle::from("true"),)).unwrap();
     assert!(wt.contains("WrongType"), "{wt}");
     vm.reset().expect("reset");
-    let tr: String = str_call(&mut vm, "dec_i64", (RutStrHandle::from(""),)).unwrap();
+    let tr: String = str_call(&mut vm, "dec_i64", (RutStringHandle::from(""),)).unwrap();
     assert!(tr.contains("Truncated"), "{tr}");
     vm.reset().expect("reset");
-    let un: String = str_call(&mut vm, "dec_str", (RutStrHandle::from("\"\\uZZ\""),)).unwrap();
+    let un: String = str_call(&mut vm, "dec_str", (RutStringHandle::from("\"\\uZZ\""),)).unwrap();
     assert!(un.contains("Unexpected"), "{un}");
     vm.reset().expect("reset");
     let dp: String = str_call(&mut vm, "reader_depth", ()).unwrap();
     assert!(dp.contains("Depth"), "{dp}");
     vm.reset().expect("reset");
-    let tl: String = str_call(&mut vm, "dec_i64", (RutStrHandle::from("1 x"),)).unwrap();
+    let tl: String = str_call(&mut vm, "dec_i64", (RutStringHandle::from("1 x"),)).unwrap();
     assert!(tl.contains("Trailing"), "{tl}");
     vm.reset().expect("reset");
     let iu: String = str_call(
@@ -1056,27 +1056,27 @@ fn light_consumer_base_rows() {
     let enc_i: String = str_call(&mut vm, "enc_i", (42i64,)).unwrap();
     assert_eq!(enc_i, "42");
     vm.reset().expect("reset");
-    let dec_i: String = str_call(&mut vm, "dec_i", (RutStrHandle::from("-17"),)).unwrap();
+    let dec_i: String = str_call(&mut vm, "dec_i", (RutStringHandle::from("-17"),)).unwrap();
     assert_eq!(dec_i, "OK:-17");
     vm.reset().expect("reset");
-    let dec_o: String = str_call(&mut vm, "dec_o", (RutStrHandle::from("\"x\""),)).unwrap();
+    let dec_o: String = str_call(&mut vm, "dec_o", (RutStringHandle::from("\"x\""),)).unwrap();
     assert_eq!(dec_o, "OK:x");
     vm.reset().expect("reset");
-    let dec_b: String = str_call(&mut vm, "dec_b", (RutStrHandle::from("true"),)).unwrap();
+    let dec_b: String = str_call(&mut vm, "dec_b", (RutStringHandle::from("true"),)).unwrap();
     assert_eq!(dec_b, "OK:true");
     vm.reset().expect("reset");
-    let dec_f: String = str_call(&mut vm, "dec_f", (RutStrHandle::from("0.1"),)).unwrap();
+    let dec_f: String = str_call(&mut vm, "dec_f", (RutStringHandle::from("0.1"),)).unwrap();
     assert_eq!(dec_f, "OK:0.1");
     vm.reset().expect("reset");
-    let dec_a: String = str_call(&mut vm, "dec_a", (RutStrHandle::from("[3,4]"),)).unwrap();
+    let dec_a: String = str_call(&mut vm, "dec_a", (RutStringHandle::from("[3,4]"),)).unwrap();
     assert_eq!(dec_a, "OK:len=2:3:4");
     vm.reset().expect("reset");
-    let dec_q: String = str_call(&mut vm, "dec_q", (RutStrHandle::from("null"),)).unwrap();
+    let dec_q: String = str_call(&mut vm, "dec_q", (RutStringHandle::from("null"),)).unwrap();
     assert_eq!(dec_q, "nil");
     vm.reset().expect("reset");
     // enc_a's own return is the nullable ?str (the offer surface's
     // Option crossing); read it as an Option
-    let arr: Option<RutStrHandle> = vm.call("enc_a", ()).unwrap_or_else(|e| panic!("{e:?}"));
+    let arr: Option<RutStringHandle> = vm.call("enc_a", ()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(arr.map(|s| s.to_string()), Some("[1,2]".to_string()));
 }
 
@@ -1189,19 +1189,20 @@ fn comma_law_is_strict() {
     let obj: String = str_call(
         &mut vm,
         "dec_comma_obj",
-        (RutStrHandle::from(r#"{"id":1 "name":"a"}"#),),
+        (RutStringHandle::from(r#"{"id":1 "name":"a"}"#),),
     )
     .unwrap();
     assert!(obj.starts_with("ERR:Unexpected@8:"), "{obj}");
 
     vm.reset().expect("reset");
-    let arr: String = str_call(&mut vm, "dec_comma_arr", (RutStrHandle::from("[1 2]"),)).unwrap();
+    let arr: String =
+        str_call(&mut vm, "dec_comma_arr", (RutStringHandle::from("[1 2]"),)).unwrap();
     assert!(arr.starts_with("ERR:Unexpected@3:"), "{arr}");
 
     // a trailing comma is still a grammar miss
     vm.reset().expect("reset");
     let trailing: String =
-        str_call(&mut vm, "dec_comma_arr", (RutStrHandle::from("[1,]"),)).unwrap();
+        str_call(&mut vm, "dec_comma_arr", (RutStringHandle::from("[1,]"),)).unwrap();
     assert_eq!(trailing, "ERR:Unexpected@3:]:an element or member");
 }
 
@@ -1214,7 +1215,7 @@ fn empty_key_is_a_key() {
 #[test]
 fn reader_offset_skips_whitespace() {
     let mut vm = vm_at(PKG);
-    let out: String = str_call(&mut vm, "reader_offset", (RutStrHandle::from("  {}"),)).unwrap();
+    let out: String = str_call(&mut vm, "reader_offset", (RutStringHandle::from("  {}"),)).unwrap();
     assert_eq!(out, "OK:4");
 }
 

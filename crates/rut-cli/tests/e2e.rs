@@ -4,7 +4,7 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy, RutBytesHandle, RutStrHandle};
+use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy, RutBytesHandle, RutStringHandle};
 
 /// The logger use line the harness appends so the original spans of
 /// `src` stay put. Appended only when `src` does not already spell it —
@@ -93,7 +93,7 @@ fn compile_bare(src: &str, module: &str) -> rut_driver::CompiledRun {
 fn case1_hello_format() {
     let src = r#"
 enum Flavor { Sweet, Sour }
-function describe(f: Flavor) -> str {
+function describe(f: Flavor) -> string {
     return when (f) {
         Flavor::Sweet -> "sweet",
         Flavor::Sour  -> "sour",
@@ -118,7 +118,7 @@ fn case2_sharing() {
     // both. Sharing is pinned by the mutation probe; `==` on records is
     // now a compile error (pinned in crates/rut-driver/tests/eq_law.rs)
     let src = r#"
-struct Point { x: f32; y: f32 }
+struct Point { x: float32; y: float32 }
 offer function main() -> nil {
     let p = Point { x: 1, y: 2 };
     let q = p;
@@ -143,7 +143,7 @@ fn case3b_opaque_downcast_nullable_laws() {
     // at `opaque(v)` construction. A mismatch is `nil` — the
     // zero-value-on-false tuple semantics is gone.
     let src = r#"
-struct Point { x: i32; y: i32 }
+struct Point { x: int32; y: int32 }
 function find(o: opaque) -> ?Point {
     return opaque::downcast::<Point>(o);
 }
@@ -180,15 +180,15 @@ fn case3c_opaque_downcast_prim_value_and_nil_trap() {
     // nil reaching a dereference is the NilDeref trap, never a silent
     // zero (the old `.0` zero-on-false is gone).
     let src = r#"
-struct Point { x: i32; y: i32 }
-offer function main() -> i32 {
+struct Point { x: int32; y: int32 }
+offer function main() -> int32 {
     let n = 5;
     let b = opaque(n);
     n = 9;
-    let v = opaque::downcast::<i32>(b);
+    let v = opaque::downcast::<int32>(b);
     if (v == nil) { return 1; }
     if (v! != 5) { return 2; }
-    if (opaque::downcast::<str>(b) != nil) { return 3; }
+    if (opaque::downcast::<string>(b) != nil) { return 3; }
     let miss = opaque::downcast::<Point>(opaque("s"));
     return miss!.x;
 }
@@ -201,11 +201,11 @@ offer function main() -> i32 {
 #[test]
 fn case4_sieve() {
     let src = r#"
-function sieve(limit: i32) -> [i32] {
-    let marks: [u8] = [0; limit + 1];
-    let primes: [i32] = [];
+function sieve(limit: int32) -> [int32] {
+    let marks: [uint8] = [0; limit + 1];
+    let primes: [int32] = [];
     for (let i = 2; i <= limit; i += 1) {
-        if (marks[i] == 0u8) {
+        if (marks[i] == 0uint8) {
             primes.push(i);
             let m = i * i;
             while (m <= limit) {
@@ -218,7 +218,7 @@ function sieve(limit: i32) -> [i32] {
 }
 offer function main() -> nil {
     let primes = sieve(100);
-    let v = primes.len(); let v2 = primes[primes.len() - 1]; Logger::new("app").info(f"{v} primes up to 100, last={v2}");
+    let v = primes.length(); let v2 = primes[primes.length() - 1]; Logger::new("app").info(f"{v} primes up to 100, last={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 10_000_000);
@@ -230,7 +230,7 @@ offer function main() -> nil {
 fn case5_when_exhaustive() {
     let src = r#"
 enum Color { Red, Green, Blue }
-function mix(a: Color, b: Color) -> str {
+function mix(a: Color, b: Color) -> string {
     return when (a) {
         Color::Red -> when (b) {
             Color::Red   -> "red+red",
@@ -257,11 +257,11 @@ fn reassigned_interface_binding_dispatches_as_the_new_type() {
     // call after `w = B { .. }` answers 20 (B's member) — never 10, which
     // would mean A's statically-bound callee ran on a B
     let src = r#"
-interface Get { function get(self) -> i32; }
-struct A implement Get { v: i32 ;
- public function get(self) -> i32 { return 10; } }
-struct B implement Get { v: i32 ;
- public function get(self) -> i32 { return 20; } }
+interface Get { function get(self) -> int32; }
+struct A implement Get { v: int32 ;
+ public function get(self) -> int32 { return 10; } }
+struct B implement Get { v: int32 ;
+ public function get(self) -> int32 { return 20; } }
 offer function main() -> nil {
     let w: Get = A { v: 1 };
     let v2 = w.get(); Logger::new("app").info(f"first={v2}");
@@ -278,25 +278,25 @@ offer function main() -> nil {
 fn case6_interface_dispatch() {
     let src = r#"import { is_same_type } from "builtin";
 interface Shape {
-    function area(self) -> f32;
-    function name(self) -> str;
+    function area(self) -> float32;
+    function name(self) -> string;
 }
 // declared satisfaction: a Circle IS a Shape because its head NAMES
 // the interface — the members live in its own body.
 // The `[Shape]` element use is where each value satisfaction-boxes.
 struct Circle implement Shape {
-    r: f32;
+    r: float32;
 
 
-    public function area(self) -> f32 { return 3.14159265f32 * self.r * self.r; }
-    public function name(self) -> str { return "circle"; }
+    public function area(self) -> float32 { return 3.14159265float32 * self.r * self.r; }
+    public function name(self) -> string { return "circle"; }
 }
 struct Square implement Shape {
-    s: f32;
+    s: float32;
 
 
-    public function area(self) -> f32 { return self.s * self.s; }
-    public function name(self) -> str { return "square"; }
+    public function area(self) -> float32 { return self.s * self.s; }
+    public function name(self) -> string { return "square"; }
 }
 offer function main() -> nil {
     let shapes: [Shape] = [
@@ -329,7 +329,7 @@ function map<T, U>(v: [T], f: function(T) -> U) -> [U] {
 offer function main() -> nil {
     let xs = [1, 2, 3, 4];
     let k = 10;
-    let ys = map::<i32, i32>(xs, function (x: i32) -> i32 { x * k });
+    let ys = map::<int32, int32>(xs, function (x: int32) -> int32 { x * k });
     let v2 = ys[0]; let v3 = ys[1]; let v4 = ys[2]; let v5 = ys[3]; Logger::new("app").info(f"{v2} {v3} {v4} {v5}");
 }
 "#;
@@ -372,7 +372,7 @@ offer function main() -> nil {
     Logger::new("app").info(f"s={s}");
     s = s.wrapping_shl(1);   // same law
     Logger::new("app").info(f"s={s}");
-    let u: u32 = 3221225472u32; // 0xC000_0000
+    let u: uint32 = 3221225472uint32; // 0xC000_0000
     let v = u.wrapping_shl(1); Logger::new("app").info(f"u={v}");
     let y = 2147483647 + 1;  // trapping: overflow
     Logger::new("app").info(f"y={y}");
@@ -408,11 +408,11 @@ fn shr_follows_signedness() {
     // top bit — u64's bit 63 is magnitude, not sign), arithmetic on signed.
     let src = r#"
 offer function main() -> nil {
-    let u: u64 = 0xFFFFFFFFFFFFFFFFu64;
+    let u: uint64 = 0xFFFFFFFFFFFFFFFFuint64;
     let v2 = u >> 1; Logger::new("app").info(f"u={v2}");
-    let v: u32 = 0x80000000u32;
+    let v: uint32 = 0x80000000uint32;
     let v3 = v >> 31; Logger::new("app").info(f"v={v3}");
-    let s = -8 as i64;
+    let s = -8 as int64;
     let v4 = s >> 1; Logger::new("app").info(f"s={v4}");
 }
 "#;
@@ -432,10 +432,10 @@ offer function main() -> nil {
     let v2 = 1 == 56; Logger::new("app").info(f"b={v2}");
     let v3 = 2 != 2; Logger::new("app").info(f"c={v3}");
     if (3 != 4) { Logger::new("app").info("differs"); } else { Logger::new("app").info("equal"); }
-    let m: [u8] = [];
+    let m: [uint8] = [];
     m.push(0x80);
-    while (m.len() % 64 != 56) { m.push(0); }
-    let v4 = m.len(); Logger::new("app").info(f"padded={v4}");
+    while (m.length() % 64 != 56) { m.push(0); }
+    let v4 = m.length(); Logger::new("app").info(f"padded={v4}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -455,17 +455,17 @@ fn bare_array_repeat_fill_with_a_value_reads_back() {
     // index-assign on it trapped out of bounds.)
     let src = r#"
 offer function main() -> nil {
-    let k: [u32] = [0; 4];
-    let v = k.len(); let v2 = k[3]; Logger::new("app").info(f"a len={v} k3={v2}");
+    let k: [uint32] = [0; 4];
+    let v = k.length(); let v2 = k[3]; Logger::new("app").info(f"a len={v} k3={v2}");
     k[0] = 7;
     k[3] = 9;
-    let v3 = k[0]; let v4 = k[3]; let v5 = k.len(); Logger::new("app").info(f"b k0={v3} k3={v4} len={v5}");
-    let j: [u8] = [0; 3];
+    let v3 = k[0]; let v4 = k[3]; let v5 = k.length(); Logger::new("app").info(f"b k0={v3} k3={v4} len={v5}");
+    let j: [uint8] = [0; 3];
     j.push(1);
-    let v6 = j.len(); let v7 = j[0]; let v8 = j[3]; Logger::new("app").info(f"c len={v6} j0={v7} j3={v8}");
-    let e: [u32] = [0; 0];
-    let b: [u32] = [];
-    let v9 = e.len(); let v10 = b.len(); Logger::new("app").info(f"d {v9} {v10}");
+    let v6 = j.length(); let v7 = j[0]; let v8 = j[3]; Logger::new("app").info(f"c len={v6} j0={v7} j3={v8}");
+    let e: [uint32] = [0; 0];
+    let b: [uint32] = [];
+    let v9 = e.length(); let v10 = b.length(); Logger::new("app").info(f"d {v9} {v10}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -493,14 +493,14 @@ struct Bag<T> {
     items: [T];
 
     function from(items: [T]) -> Self { return Self { items: items }; }
-    function at(self, i: i32) -> T { return self.items[i]; }
-    function len(self) -> i32 { return self.items.len(); }
+    function at(self, i: int32) -> T { return self.items[i]; }
+    function len(self) -> int32 { return self.items.length(); }
 }
 offer function main() -> nil {
-    let a: Bag<u32> = Bag::<u32>::from([1, 2, 3]);
-    let b = Bag::<u32>::from([4, 5]);
-    let c = Bag::<u8>::from([250, 251]);
-    let d: Bag<u32> = Bag::from([6, 7]);   // bare form, annotation-driven
+    let a: Bag<uint32> = Bag::<uint32>::from([1, 2, 3]);
+    let b = Bag::<uint32>::from([4, 5]);
+    let c = Bag::<uint8>::from([250, 251]);
+    let d: Bag<uint32> = Bag::from([6, 7]);   // bare form, annotation-driven
     let v = a.at(0) + a.at(1) + a.at(2); let v2 = b.at(0); let v3 = c.at(1); let v4 = d.at(1); let v5 = d.len(); Logger::new("app").info(f"a={v} b={v2} c={v3} d={v4} n={v5}");
 }
 "#;
@@ -510,11 +510,11 @@ offer function main() -> nil {
     // everywhere else, explicit generics on a static head stay a clear error
     // (the route engages on the path shape itself — a retired head spells
     // the same clear error)
-    let bad = "offer function main() -> nil { let x = Option::<i32>::some(5); let xv = x.value; Logger::new(\"app\").info(f\"{xv}\"); }";
+    let bad = "offer function main() -> nil { let x = Option::<int32>::some(5); let xv = x.value; Logger::new(\"app\").info(f\"{xv}\"); }";
     let out = compile_out(bad, "main");
     // explicit generics on the retired head stay a clear error
     assert!(out.diags().iter().any(|d| d
-        .msg
+        .message
         .contains("generic type paths (`Option::<..>::some`) are not supported")));
     // and the plain (non-generic) spelling is the head stage's own
     // answer — the annotation slot's exact cascade (`unknown type
@@ -525,7 +525,7 @@ offer function main() -> nil {
     assert!(out
         .diags()
         .iter()
-        .any(|d| d.msg.contains("unknown type `Option`")));
+        .any(|d| d.message.contains("unknown type `Option`")));
 }
 
 #[test]
@@ -535,7 +535,7 @@ fn heap_budget_traps_before_the_write() {
     // per element, so it takes 5M elements to exceed the 4 MB budget.
     let src = r#"
 offer function main() -> nil {
-    let v: [u8] = [0; 5000000];
+    let v: [uint8] = [0; 5000000];
     Logger::new("app").info("allocated");
 }
 "#;
@@ -558,7 +558,7 @@ offer function main() -> nil {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("a `const` binding is not reassignable")),
+            .any(|d| d.message.contains("a `const` binding is not reassignable")),
         "want the const-law diag: {:?}",
         out.diags()
     );
@@ -575,7 +575,7 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.diags().iter().any(|d| d.msg.contains("exhaustive")),
+        out.diags().iter().any(|d| d.message.contains("exhaustive")),
         "{:?}",
         out.diags()
     );
@@ -591,7 +591,7 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.diags().iter().any(|d| d.msg.contains("Option")),
+        out.diags().iter().any(|d| d.message.contains("Option")),
         "{:?}",
         out.diags()
     );
@@ -642,7 +642,7 @@ fn if_else_chains_execute_both_arms() {
     // else-blocks and else-if chains were a stubbed statement ("expected a
     // statement") — the corpus never compiled them
     let src = r#"
-function classify(n: i32) -> str {
+function classify(n: int32) -> string {
     if (n == 0) {
         return "zero";
     } else if (n < 0) {
@@ -701,18 +701,18 @@ fn zero_param_struct_constructor_and_self_ty() {
     // position was rejected at the call site
     let src = r#"
 struct Counter {
-    n: i32;
+    n: int32;
 
     function new() -> Self { return Self { n: 0 }; }
     function bump(self) -> nil { self.n += 1; }
-    function count(self) -> i32 { return self.n; }
+    function count(self) -> int32 { return self.n; }
 }
 struct Wrapped {
     inner: Counter;
 
     function new() -> Self { return Self { inner: Counter::new() }; }
     function bump(self) -> nil { self.inner.bump(); }
-    function count(self) -> i32 { return self.inner.count(); }
+    function count(self) -> int32 { return self.inner.count(); }
 }
 offer function main() -> nil {
     let c = Counter::new();
@@ -766,7 +766,7 @@ fn enum_singletons_survive_their_use_sites() {
     // detected by case1's thread, locked here with many use sites)
     let src = r#"
 enum Flavor { Sweet, Sour, Salty }
-function describe(f: Flavor) -> str {
+function describe(f: Flavor) -> string {
     return when (f) {
         Flavor::Sweet  -> "sweet",
         Flavor::Sour   -> "sour",
@@ -822,10 +822,10 @@ import { create_logger } from "ink";
 offer function make() -> opaque { return create_logger("t"); }
 offer function echo(c: opaque) -> opaque { return c; }
 offer function echo_bytes(v: bytes) -> bytes { return v; }
-offer function maybe(v: i32) -> (i32, bool) {
+offer function maybe(v: int32) -> (int32, boolean) {
     return when (v > 0) { true -> (v, true), else -> (0, false) };
 }
-offer function checked(v: i32) -> (i32, str) {
+offer function checked(v: int32) -> (int32, string) {
     return when (v >= 0) { true -> (v, ""), else -> (0, "negative") };
 }
 "#;
@@ -859,13 +859,13 @@ offer function checked(v: i32) -> (i32, str) {
             .unwrap(),
         (0, false)
     );
-    let (n, msg): (i32, RutStrHandle) = engine.call_offer("checked", (3i32,)).unwrap();
+    let (n, msg): (i32, RutStringHandle) = engine.call_offer("checked", (3i32,)).unwrap();
     assert_eq!((n, msg.as_str()), (3, ""));
-    let (n, msg): (i32, RutStrHandle) = engine.call_offer("checked", (-3i32,)).unwrap();
+    let (n, msg): (i32, RutStringHandle) = engine.call_offer("checked", (-3i32,)).unwrap();
     assert_eq!((n, msg.as_str()), (0, "negative"));
     // embedder mistakes are named traps, never silent zeros
     let err = engine
-        .call_offer::<_, (i32, bool)>("maybe", (RutStrHandle::from("x"),))
+        .call_offer::<_, (i32, bool)>("maybe", (RutStringHandle::from("x"),))
         .unwrap_err();
     assert!(
         err.message.contains("integer argument") || err.message.contains("shape"),
@@ -883,14 +883,14 @@ fn offer_crossing_rule_is_compile_time() {
     // into it) — and an array/map whose element/key/value never crosses
     // refuses with it.
     let src = r#"
-struct Row { id: i32; }
+struct Row { id: int32; }
 offer function bad_ret() -> [Row] { return []; }
 "#;
     let out = compile(src, "m");
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("returns `Array<Row>`")),
+            .any(|d| d.message.contains("returns `Array<Row>`")),
         "{:?}",
         out.diags()
     );
@@ -898,7 +898,7 @@ offer function bad_ret() -> [Row] { return []; }
     // a prim-field struct return rejects: the field types would cross
     // tuple-ish, but the row is named — `Point` used to slip through
     let src = r#"
-struct Point { x: i32; y: i32 }
+struct Point { x: int32; y: int32 }
 offer function get_point() -> Point { return Point { x: 1, y: 2 }; }
 "#;
     let out = compile(src, "m");
@@ -906,7 +906,7 @@ offer function get_point() -> Point { return Point { x: 1, y: 2 }; }
     let d = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("returns `Point`"))
+        .find(|d| d.message.contains("returns `Point`"))
         .expect("the named-record return rejects");
     // span'd source diagnostic: the span starts at the return type's
     // spelling (the parser's type-node span carries one trailing token
@@ -915,7 +915,7 @@ offer function get_point() -> Point { return Point { x: 1, y: 2 }; }
 
     // and the parameter side rejects the same way
     let src = r#"
-struct Point { x: i32; y: i32 }
+struct Point { x: int32; y: int32 }
 offer function put_point(p: Point) -> nil { }
 "#;
     let out = compile(src, "m");
@@ -923,7 +923,7 @@ offer function put_point(p: Point) -> nil { }
     let d = out
         .diags()
         .iter()
-        .find(|d| d.msg.contains("parameter `p` is `Point`"))
+        .find(|d| d.message.contains("parameter `p` is `Point`"))
         .expect("the named-record param rejects");
     // the span starts at the parameter's spelling, naming it and its type
     assert_eq!(
@@ -934,14 +934,14 @@ offer function put_point(p: Point) -> nil { }
     // an anonymous tuple carrying a named record rejects too: the
     // recursion descends and the record's row answers
     let src = r#"
-struct Row { id: i32; }
-offer function pair() -> (Row, i32) { return (Row { id: 1 }, 2); }
+struct Row { id: int32; }
+offer function pair() -> (Row, int32) { return (Row { id: 1 }, 2); }
 "#;
     let out = compile(src, "m");
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("returns `(Row, i32)`")),
+            .any(|d| d.message.contains("returns `(Row, int32)`")),
         "{:?}",
         out.diags()
     );
@@ -949,30 +949,30 @@ offer function pair() -> (Row, i32) { return (Row { id: 1 }, 2); }
     // `[T]` and `map<K, V>` cross when their element/key/value types do;
     // `[u8]` is an array of crossing primitives and sits beside `bytes`
     for src in [
-        "offer function old_buffer(v: [u8]) -> [u8] { return v; }",
-        "offer function labels(v: [str]) -> [str] { return v; }",
-        "offer function counts(m: map<str, i32>) -> map<str, i32> { return m; }",
-        "offer function nested(m: map<str, [bytes]>) -> ?map<str, bytes> { return nil; }",
+        "offer function old_buffer(v: [uint8]) -> [uint8] { return v; }",
+        "offer function labels(v: [string]) -> [string] { return v; }",
+        "offer function counts(m: map<string, int32>) -> map<string, int32> { return m; }",
+        "offer function nested(m: map<string, [bytes]>) -> ?map<string, bytes> { return nil; }",
     ] {
         let out = compile(src, "m");
         assert!(
             out.diags().is_empty(),
             "`{src}` must cross:\n{:?}",
-            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
         );
         assert!(out.emitted().is_some(), "`{src}` produces a binary");
     }
 
     // an array/map whose inner type does not cross still refuses
     let src = r#"
-struct Row { id: i32; }
-offer function bad_map(m: map<str, Row>) -> nil { }
+struct Row { id: int32; }
+offer function bad_map(m: map<string, Row>) -> nil { }
 "#;
     let out = compile(src, "m");
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("Row") && d.msg.contains("cross")),
+            .any(|d| d.message.contains("Row") && d.message.contains("cross")),
         "{:?}",
         out.diags()
     );
@@ -984,7 +984,7 @@ offer function generic<T>(v: T) -> T { return v; }
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("cannot be generic")),
+            .any(|d| d.message.contains("cannot be generic")),
         "{:?}",
         out.diags()
     );
@@ -997,11 +997,11 @@ fn anonymous_tuples_still_cross_the_digest_shape() {
     // str)`), `?T` over crossable, plain prims, `bytes`, `opaque` —
     // every one of these compiles clean
     let cases = [
-        "offer function pair(data: bytes) -> (bytes, str) { return (data, \"\"); }",
-        "offer function opt_pair(i: i32) -> (i32, ?str) { return (i, nil); }",
-        "offer function mixed(i: i32) -> (i32, str, ?bytes) { return (i, \"\", nil); }",
-        "offer function opt() -> ?str { return nil; }",
-        "offer function prims(i: i64, f: f64, ok: bool) -> i64 { return i; }",
+        "offer function pair(data: bytes) -> (bytes, string) { return (data, \"\"); }",
+        "offer function opt_pair(i: int32) -> (int32, ?string) { return (i, nil); }",
+        "offer function mixed(i: int32) -> (int32, string, ?bytes) { return (i, \"\", nil); }",
+        "offer function opt() -> ?string { return nil; }",
+        "offer function prims(i: int64, f: float64, ok: boolean) -> int64 { return i; }",
         "offer function buf(v: bytes) -> bytes { return v; }",
         "offer function box_(o: opaque) -> opaque { return o; }",
     ];
@@ -1010,7 +1010,7 @@ fn anonymous_tuples_still_cross_the_digest_shape() {
         assert!(
             out.diags().is_empty(),
             "`{src}` must keep crossing:\n{:?}",
-            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
         );
         assert!(out.emitted().is_some(), "`{src}` produces a binary");
     }
@@ -1025,19 +1025,19 @@ fn bytes_are_an_immutable_primitive() {
 import { decode_utf8, encode_utf8 } from "builtin";
 offer function main() -> nil {
     let z = bytes(3);
-    let v = z.len(); Logger::new("app").info(f"z={v}");
+    let v = z.length(); Logger::new("app").info(f"z={v}");
     let a = bytes::from([1, 2, 3]);
     let b = bytes::from([1, 2, 3]);
-    let v2 = a.len(); let v3 = a == b; let v4 = a != z; Logger::new("app").info(f"a={v2} eq={v3} ne={v4}");
-    let buf: [u8] = [];
+    let v2 = a.length(); let v3 = a == b; let v4 = a != z; Logger::new("app").info(f"a={v2} eq={v3} ne={v4}");
+    let buf: [uint8] = [];
     buf.push(9);
     buf.push(8);
     let f = bytes::from(buf);
-    let v5 = f.len(); let v6 = f[0]; let v7 = f[1]; Logger::new("app").info(f"f={v5} f0={v6} f1={v7}");
+    let v5 = f.length(); let v6 = f[0]; let v7 = f[1]; Logger::new("app").info(f"f={v5} f0={v6} f1={v7}");
     let enc = encode_utf8("rut");
     let (dec, derr) = decode_utf8(enc);
-    let v8 = enc.len(); let v9 = dec!; Logger::new("app").info(f"enc={v8} dec={v9}");
-    let sum: u8 = 0u8;
+    let v8 = enc.length(); let v9 = dec!; Logger::new("app").info(f"enc={v8} dec={v9}");
+    let sum: uint8 = 0uint8;
     for (let x of a) { sum = sum + x; }
     Logger::new("app").info(f"sum={sum}");
 }
@@ -1108,16 +1108,16 @@ fn plain_pub_stays_unrestricted() {
     // `pub` is use-visibility for rut modules, NOT
     // the host surface: a Stack crosses fine between rut fns
     let src = r#"
-struct Row { id: i32; }
+struct Row { id: int32; }
 export struct Stack {
     items: [Row];                // unannotated member = module-private
 
 
     function new() -> Self { return Self { items: [] }; }
-    function push(self, id: i32) -> nil { self.items.push(Row { id: id }); }
-    public function len(self) -> i32 { return self.items.len(); }
+    function push(self, id: int32) -> nil { self.items.push(Row { id: id }); }
+    public function len(self) -> int32 { return self.items.length(); }
 }
-export function drain(s: Stack) -> i32 { return s.len(); }
+export function drain(s: Stack) -> int32 { return s.len(); }
 offer function main() -> nil {
     let st = Stack::new();
     st.push(1);
@@ -1135,14 +1135,14 @@ fn member_pub_scopes_compile_and_run() {
     // parsing, the AST dump label, and the compiled call path
     let src = r#"
 export struct Gauge {
-    n: i32;                        // unannotated = module-private
-    public w: i32;                    // public field
+    n: int32;                        // unannotated = module-private
+    public w: int32;                    // public field
 
 
     public function new() -> Self { return Self { n: 0, w: 3 }; }
     public(pkg) function bump(self) -> nil { self.n += self.w; }
-    function raw(self) -> i32 { return self.n; }
-    function secret(self) -> i32 { return self.n * 100; }
+    function raw(self) -> int32 { return self.n; }
+    function secret(self) -> int32 { return self.n * 100; }
 }
 offer function main() -> nil {
     let g = Gauge::new();
@@ -1181,11 +1181,11 @@ fn recursive_struct_tree_runs() {
     // first and laid out as handle slots.
     let src = r#"
 struct Node {
-    value: i32,
+    value: int32,
     left: ?Node,
     right: ?Node,
 }
-function make(depth: i32, v: i32) -> Node {
+function make(depth: int32, v: int32) -> Node {
     if (depth <= 0) {
         return Node { value: v, left: nil, right: nil };
     }
@@ -1193,7 +1193,7 @@ function make(depth: i32, v: i32) -> Node {
     let r = make(depth - 1, v * 2 + 1);
     return Node { value: v, left: l, right: r };
 }
-function count(n: Node) -> i32 {
+function count(n: Node) -> int32 {
     let c = 1;
     if (n.left != nil) { c += count(n.left!); }
     if (n.right != nil) { c += count(n.right!); }
@@ -1215,11 +1215,11 @@ fn forward_and_mutually_recursive_types_resolve() {
     let src = r#"
 struct Early {
     later: Later,
-    tag: i32,
+    tag: int32,
 }
 struct Later {
     back: ?Early,
-    x: i32,
+    x: int32,
 }
 function make_early() -> Early {
     return Early { later: Later { back: nil, x: 7 }, tag: 1 };
@@ -1240,12 +1240,12 @@ fn recursive_struct_field_resolves_and_runs() {
     // pointer-sized) — `demo/src/examples/node-cycle/main.rut`'s shape.
     let src = r#"
 struct Node {
-    v: i32 = 0;
+    v: int32 = 0;
     next: ?Node = nil;
 
 
     function new() -> Self { return Self {}; }
-    function val(self) -> i32 { return self.v; }
+    function val(self) -> int32 { return self.v; }
 }
 offer function main() -> nil {
     let a = Node::new();
@@ -1268,15 +1268,15 @@ struct Box2<T> {
 
 
     function new() -> Self { return Self { items: [] }; }
-    function len(self) -> i32 { return self.items.len(); }
+    function len(self) -> int32 { return self.items.length(); }
     function add(self, v: T) -> nil { self.items.push(v); }
-    function get(self, i: i32) -> T { return self.items[i]; }
+    function get(self, i: int32) -> T { return self.items[i]; }
     // v1.1: pop returns the value; an empty pop is the caller's contract
     // breach (guard with `len()`), not an error value
     function pop(self) -> T { return self.items.pop(); }
 }
 offer function main() -> nil {
-    let v: Box2<i32> = Box2::new();
+    let v: Box2<int32> = Box2::new();
     v.add(10);
     v.add(20);
     v.add(30);
@@ -1298,14 +1298,14 @@ fn array_slice_syntax_runs() {
     // all lower onto the builtin array cell
     let src = r#"
 offer function main() -> nil {
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(1); v.push(2); v.push(3);
     v[0] = 10;
     let sum = 0;
     for (let x of v) { sum += x; }
-    let w: [i32] = [7, 8];
-    let z: [u8] = [0; 3];
-    let v2 = v[0]; let v3 = v.len(); let v4 = w[1]; let v5 = z.len(); Logger::new("app").info(f"{v2} {v3} {sum} {v4} {v5}");
+    let w: [int32] = [7, 8];
+    let z: [uint8] = [0; 3];
+    let v2 = v[0]; let v3 = v.length(); let v4 = w[1]; let v5 = z.length(); Logger::new("app").info(f"{v2} {v3} {sum} {v4} {v5}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1321,12 +1321,12 @@ fn array_grow_via_module_loader_runs() {
     let src = r#"
 import { Logger } from "ink";
 offer function main() -> nil {
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(10);
     v.push(20);
     v.push(30);
     let top = v.pop();
-    let v2 = v.len(); Logger::new("app").info(f"{v2} {top}");
+    let v2 = v.length(); Logger::new("app").info(f"{v2} {top}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1342,12 +1342,12 @@ fn std_collection_via_module_loader_runs() {
     let src = r#"
 import { Logger } from "ink";
 offer function main() -> nil {
-    let v: [str] = [];
+    let v: [string] = [];
     v.push("hello");
     v.push(" ");
     v.push("world");
-    let s = str::join(v);
-    let v2 = s.len(); Logger::new("app").info(f"{v2} {s}");
+    let s = string::join(v);
+    let v2 = s.length(); Logger::new("app").info(f"{v2} {s}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 4_000_000);
@@ -1366,7 +1366,7 @@ offer function main() {
     let t = f"{s}";
     let c = "x";
     let u = f"{c}";
-    let v = t.len(); Logger::new("app").info(f"{t} {u} {v}");
+    let v = t.length(); Logger::new("app").info(f"{t} {u} {v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1392,7 +1392,7 @@ offer function main() -> nil {
     let n = "";
     let k = 0;
     while (k < 5) { n = f"{n}{k},"; k += 1; }
-    let v = s.len(); Logger::new("app").info(f"{v} {a} {b} {base} {n}");
+    let v = s.length(); Logger::new("app").info(f"{v} {a} {b} {base} {n}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 16_000_000);
@@ -1419,7 +1419,7 @@ offer function main() -> nil {
         out = f"{out}{t}";
         i += 1;
     }
-    let v = out.len(); Logger::new("app").info(f"{v}");
+    let v = out.length(); Logger::new("app").info(f"{v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 8_000_000);
@@ -1437,12 +1437,12 @@ fn decode_at_100k_stays_in_budget() {
     let src = r#"
 import { decode_utf8 } from "builtin";
 offer function main() -> nil {
-    let b: [u8] = [0; 100000];
+    let b: [uint8] = [0; 100000];
     let i = 0;
-    while (i < 100000) { b[i] = (65 + i % 26) as u8; i += 1; }
+    while (i < 100000) { b[i] = (65 + i % 26) as uint8; i += 1; }
     let (out, e) = decode_utf8(bytes::from(b));
     if (e != nil) { let v = e!; Logger::new("app").info(f"err={v}"); return; }
-    let v2 = out!.len(); Logger::new("app").info(f"{v2}");
+    let v2 = out!.length(); Logger::new("app").info(f"{v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 24_000_000);
@@ -1466,7 +1466,7 @@ offer function main() -> nil {
         out = f"{out}{t}";
         i += 1;
     }
-    let v = out.len(); let v2 = alias.len(); Logger::new("app").info(f"{v} {v2}");
+    let v = out.length(); let v2 = alias.length(); Logger::new("app").info(f"{v} {v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 8_000_000);
@@ -1479,10 +1479,10 @@ fn str_join_and_array_run() {
     // the `str::join([str])` type-method reads a builtin `[str]` directly
     let src = r#"
 offer function main() -> nil {
-    let v: [str] = [];
+    let v: [string] = [];
     v.push("x"); v.push("y"); v.push("z");
-    let e: [str] = [];
-    let v2 = str::join(v); let v3 = str::join(e).len(); Logger::new("app").info(f"{v2} {v3}");
+    let e: [string] = [];
+    let v2 = string::join(v); let v3 = string::join(e).length(); Logger::new("app").info(f"{v2} {v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1499,29 +1499,29 @@ fn as_casts_truncate_like_c_and_rust() {
     let src = r#"
 import { Logger } from "ink";
 offer function main() -> nil {
-    let a = 300 as u8;
-    let b = -1 as u8;
-    let c = 4294967295u32 as i32;
-    let d = 2.9 as i32;
-    let e = 1.0e300f64 as i32;
-    let f = (0.0 / 0.0) as i32;
-    let g = -300 as u8;
-    let h = 2u8 * 300 as u8;
-    let i = 300 as u8 as i32;
-    let j = -2.9 as i32;
-    let k = 1.0e300f64 as u8;
-    let l = 3 as f32;
-    let m = -3 as f32;
-    let n = 300u32 as f32;
-    let o = 16777216 as f32;
-    let p = 16777217 as f32;
-    let q = 16777215 as f32;
-    let r = 1000000i64 as f32;
-    let s = 3 as f64;
-    let t = -3 as f64;
-    let u = 300u32 as f64;
-    let v = 16777217 as f64;
-    let w = 1000000i64 as f64;
+    let a = 300 as uint8;
+    let b = -1 as uint8;
+    let c = 4294967295uint32 as int32;
+    let d = 2.9 as int32;
+    let e = 1.0e300float64 as int32;
+    let f = (0.0 / 0.0) as int32;
+    let g = -300 as uint8;
+    let h = 2uint8 * 300 as uint8;
+    let i = 300 as uint8 as int32;
+    let j = -2.9 as int32;
+    let k = 1.0e300float64 as uint8;
+    let l = 3 as float32;
+    let m = -3 as float32;
+    let n = 300uint32 as float32;
+    let o = 16777216 as float32;
+    let p = 16777217 as float32;
+    let q = 16777215 as float32;
+    let r = 1000000int64 as float32;
+    let s = 3 as float64;
+    let t = -3 as float64;
+    let u = 300uint32 as float64;
+    let v = 16777217 as float64;
+    let w = 1000000int64 as float64;
     Logger::new("app").info(f"{a} {b} {c} {d} {e} {f} {g} {h} {i} {j} {k}");
     Logger::new("app").info(f"{l} {m} {n} {o} {p} {q} {r}");
     Logger::new("app").info(f"{s} {t} {u} {v} {w}");
@@ -1542,11 +1542,11 @@ offer function main() -> nil {
     // numeric-primitive judgement — anything else is the cast
     // diagnostic, never a parser cascade
     let bad_cases = [
-        ("1 as str", "`str` is not one"),
-        ("1 as bool", "`bool` is not one"),
-        ("true as i32", "found `bool`"),
-        ("false as u8", "found `bool`"),
-        ("true as f64", "found `bool`"),
+        ("1 as string", "`string` is not one"),
+        ("1 as boolean", "`boolean` is not one"),
+        ("true as int32", "found `boolean`"),
+        ("false as uint8", "found `boolean`"),
+        ("true as float64", "found `boolean`"),
     ];
     for (expr, needle) in bad_cases {
         let src = format!("offer function main() -> nil {{ let x = {expr}; }}");
@@ -1556,15 +1556,15 @@ offer function main() -> nil {
             diags.len(),
             1,
             "one cast diag, no parser cascade for `{expr}`: {:?}",
-            diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+            diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
         assert!(
             diags[0]
-                .msg
+                .message
                 .contains("`as` converts between numeric primitives")
-                && diags[0].msg.contains(needle),
+                && diags[0].message.contains(needle),
             "want the numeric-primitive cast diag naming {needle:?}: {:?}",
-            diags[0].msg
+            diags[0].message
         );
     }
 }
@@ -1575,98 +1575,100 @@ fn unsuffixed_int_literals_must_fit_i32() {
     // only while it fits the `i32` default — past it the literal must
     // declare its width, even in a `u64` position, so a dropped or
     // doubled digit can't masquerade as a constant
-    let ok = "offer function main() -> nil { let x: u64 = 5; let y = 2147483647; }";
+    let ok = "offer function main() -> nil { let x: uint64 = 5; let y = 2147483647; }";
     let out = compile_bare(ok, "main");
     assert!(
         out.diags().is_empty(),
         "diags: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 
-    let in_u64_ctx = "offer function main() -> nil { let x: u64 = 13503953896175478587; }";
+    let in_u64_ctx = "offer function main() -> nil { let x: uint64 = 13503953896175478587; }";
     let out = compile_bare(in_u64_ctx, "main");
-    assert!(out
-        .diags()
-        .iter()
-        .any(|d| d.msg.contains("exceeds the `i32` default") && d.msg.contains("u64")));
+    assert!(
+        out.diags()
+            .iter()
+            .any(|d| d.message.contains("exceeds the `int32` default")
+                && d.message.contains("uint64"))
+    );
 
     let no_ctx = "offer function main() -> nil { let x = 99999999999; }";
     let out = compile_bare(no_ctx, "main");
     assert!(out
         .diags()
         .iter()
-        .any(|d| d.msg.contains("exceeds the `i32` default")));
+        .any(|d| d.message.contains("exceeds the `int32` default")));
 
-    let fixed = "offer function main() -> nil { let x: u64 = 13503953896175478587u64; }";
+    let fixed = "offer function main() -> nil { let x: uint64 = 13503953896175478587uint64; }";
     let out = compile_bare(fixed, "main");
     assert!(
         out.diags().is_empty(),
         "diags: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 
     // floats: magnitude is the trigger, precision is not
-    let float_ok = "offer function main() -> nil { let x: f64 = 0.1; }";
+    let float_ok = "offer function main() -> nil { let x: float64 = 0.1; }";
     let out = compile_bare(float_ok, "main");
     assert!(out.diags().is_empty());
 
-    let float_bad = "offer function main() -> nil { let x: f64 = 1.0e300; }";
+    let float_bad = "offer function main() -> nil { let x: float64 = 1.0e300; }";
     let out = compile_bare(float_bad, "main");
     assert!(out
         .diags()
         .iter()
-        .any(|d| d.msg.contains("exceeds the `f32` default")));
+        .any(|d| d.message.contains("exceeds the `float32` default")));
 
-    let float_fixed = "offer function main() -> nil { let x: f64 = 1.0e300f64; }";
+    let float_fixed = "offer function main() -> nil { let x: float64 = 1.0e300float64; }";
     let out = compile_bare(float_fixed, "main");
     assert!(out.diags().is_empty());
 
     // negated signed-MIN literals fold the sign and fit exactly
     for src in [
-        "offer function main() -> nil { let a: i8 = -128i8; }",
-        "offer function main() -> nil { let a: i16 = -32768i16; }",
-        "offer function main() -> nil { let a: i32 = -2147483648i32; }",
-        "offer function main() -> nil { let a: i64 = -9223372036854775808i64; }",
-        "offer function main() -> nil { let a: i8 = -128; }",
-        "offer function main() -> nil { let c = -128i8; }",
+        "offer function main() -> nil { let a: int8 = -128int8; }",
+        "offer function main() -> nil { let a: int16 = -32768int16; }",
+        "offer function main() -> nil { let a: int32 = -2147483648int32; }",
+        "offer function main() -> nil { let a: int64 = -9223372036854775808int64; }",
+        "offer function main() -> nil { let a: int8 = -128; }",
+        "offer function main() -> nil { let c = -128int8; }",
         "offer function main() -> nil { let d = -2147483648; }",
     ] {
         let out = compile_bare(src, "main");
         assert!(
             out.diags().is_empty(),
             "MIN literal must compile: {src}\ndiags: {:?}",
-            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
         );
     }
 
     // bare MIN magnitudes and positive overflow are range errors
     for (src, needle) in [
         (
-            "offer function main() -> nil { let a = 128i8; }",
-            "does not fit `i8`",
+            "offer function main() -> nil { let a = 128int8; }",
+            "does not fit `int8`",
         ),
         (
-            "offer function main() -> nil { let a = 32768i16; }",
-            "does not fit `i16`",
+            "offer function main() -> nil { let a = 32768int16; }",
+            "does not fit `int16`",
         ),
         (
-            "offer function main() -> nil { let a = 2147483648i32; }",
-            "does not fit `i32`",
+            "offer function main() -> nil { let a = 2147483648int32; }",
+            "does not fit `int32`",
         ),
         (
-            "offer function main() -> nil { let a = 9223372036854775808i64; }",
-            "does not fit `i64`",
+            "offer function main() -> nil { let a = 9223372036854775808int64; }",
+            "does not fit `int64`",
         ),
         (
-            "offer function main() -> nil { let x: u8 = -1; }",
-            "does not fit `u8`",
+            "offer function main() -> nil { let x: uint8 = -1; }",
+            "does not fit `uint8`",
         ),
     ] {
         let out = compile_bare(src, "main");
         assert!(
-            out.diags().iter().any(|d| d.msg.contains(needle)),
+            out.diags().iter().any(|d| d.message.contains(needle)),
             "want {needle:?} in {src}: {:?}",
-            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
         );
     }
 
@@ -1677,13 +1679,15 @@ fn unsuffixed_int_literals_must_fit_i32() {
         out.diags().len(),
         1,
         "one ceiling diagnostic: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     assert!(
-        out.diags()[0].msg.contains("exceeds the `i32` default")
-            && out.diags()[0].msg.contains("i64"),
+        out.diags()[0]
+            .message
+            .contains("exceeds the `int32` default")
+            && out.diags()[0].message.contains("int64"),
         "the ceiling names the i64 escape: {:?}",
-        out.diags()[0].msg
+        out.diags()[0].message
     );
 }
 
@@ -1710,25 +1714,25 @@ offer function main() -> nil {
     let v8 = a.1; let v9 = b.1; let v10 = b.0; let v11 = c.1; let v12 = d.1; log.info(f"{v8} {v9} {v10} {v11} {v12}");
     let v13 = a.0; let v14 = c.0; log.info(f"{v13} {v14}");
     // u8 edges
-    let u: u8 = 255;
-    let z: u8 = 0;
-    let cu = u.checked_add(1u8);
-    let cs = z.checked_sub(1u8);
-    let v15 = u.wrapping_add(1u8); let v16 = u.saturating_add(1u8); let v17 = cu.1; log.info(f"{v15} {v16} {v17}");
-    let v18 = z.wrapping_sub(1u8); let v19 = z.saturating_sub(1u8); let v20 = cs.1; log.info(f"{v18} {v19} {v20}");
+    let u: uint8 = 255;
+    let z: uint8 = 0;
+    let cu = u.checked_add(1uint8);
+    let cs = z.checked_sub(1uint8);
+    let v15 = u.wrapping_add(1uint8); let v16 = u.saturating_add(1uint8); let v17 = cu.1; log.info(f"{v15} {v16} {v17}");
+    let v18 = z.wrapping_sub(1uint8); let v19 = z.saturating_sub(1uint8); let v20 = cs.1; log.info(f"{v18} {v19} {v20}");
     // i8 edges
-    let lo: i8 = -127 - 1;
-    let hi: i8 = 127;
-    let v21 = hi.wrapping_add(1i8); let v22 = hi.saturating_add(1i8); let v23 = lo.wrapping_sub(1i8); let v24 = lo.saturating_sub(1i8); log.info(f"{v21} {v22} {v23} {v24}");
+    let lo: int8 = -127 - 1;
+    let hi: int8 = 127;
+    let v21 = hi.wrapping_add(1int8); let v22 = hi.saturating_add(1int8); let v23 = lo.wrapping_sub(1int8); let v24 = lo.saturating_sub(1int8); log.info(f"{v21} {v22} {v23} {v24}");
     // u64 edge
-    let w: u64 = 18446744073709551615u64;
-    let cw = w.checked_add(1u64);
-    let v25 = w.wrapping_add(1u64); let v26 = w.saturating_add(1u64); let v27 = cw.1; log.info(f"{v25} {v26} {v27}");
+    let w: uint64 = 18446744073709551615uint64;
+    let cw = w.checked_add(1uint64);
+    let v25 = w.wrapping_add(1uint64); let v26 = w.saturating_add(1uint64); let v27 = cw.1; log.info(f"{v25} {v26} {v27}");
     // wrapping shift
     let v28 = 1073741824.wrapping_shl(1); log.info(f"{v28}");
-    // float members (the ambient surface, f64 rows) + constants
-    let v29 = (-2.5f64).abs(); let v30 = 1.0f64.min(2.0); let v31 = 1.0f64.max(2.0); let v32 = (-3.5f64).signum(); let v33 = 0.0f64.signum(); let v34 = 4.5f64.signum(); log.info(f"{v29} {v30} {v31} {v32} {v33} {v34}");
-    let v35 = 2.0f64.sqrt(); log.info(f"{v35} {math::PI}");
+    // float members (the ambient surface, float64 rows) + constants
+    let v29 = (-2.5float64).abs(); let v30 = 1.0float64.min(2.0); let v31 = 1.0float64.max(2.0); let v32 = (-3.5float64).signum(); let v33 = 0.0float64.signum(); let v34 = 4.5float64.signum(); log.info(f"{v29} {v30} {v31} {v32} {v33} {v34}");
+    let v35 = 2.0float64.sqrt(); log.info(f"{v35} {math::PI}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1763,16 +1767,16 @@ import { NAN } from "builtin";
 offer function main() -> nil {
     let log = Logger::new("f64");
     // the unary libm rows
-    let v = 4.0f64.sqrt(); let v2 = 2.7f64.floor(); let v3 = 2.2f64.ceil(); let v4 = 2.5f64.round(); let v5 = (-2.5f64).round(); let v6 = (-2.7f64).trunc(); log.info(f"{v} {v2} {v3} {v4} {v5} {v6}");
-    let v7 = 0.0f64.exp(); let v8 = 1.0f64.ln(); let v9 = 8.0f64.log2(); let v10 = 1000.0f64.log10(); log.info(f"{v7} {v8} {v9} {v10}");
-    let v11 = 0.0f64.sin(); let v12 = 0.0f64.cos(); log.info(f"{v11} {v12}");
+    let v = 4.0float64.sqrt(); let v2 = 2.7float64.floor(); let v3 = 2.2float64.ceil(); let v4 = 2.5float64.round(); let v5 = (-2.5float64).round(); let v6 = (-2.7float64).trunc(); log.info(f"{v} {v2} {v3} {v4} {v5} {v6}");
+    let v7 = 0.0float64.exp(); let v8 = 1.0float64.ln(); let v9 = 8.0float64.log2(); let v10 = 1000.0float64.log10(); log.info(f"{v7} {v8} {v9} {v10}");
+    let v11 = 0.0float64.sin(); let v12 = 0.0float64.cos(); log.info(f"{v11} {v12}");
     // the binary members — the receiver leads, `atan2`'s receiver-y order
-    let v13 = 3.0f64.pow(2.0); let v14 = (1.0f64).atan2(0.0); let v15 = 3.0f64.hypot(4.0); let v16 = 3.0f64.copysign(-1.0); log.info(f"{v13} {v14} {v15} {v16}");
+    let v13 = 3.0float64.pow(2.0); let v14 = (1.0float64).atan2(0.0); let v15 = 3.0float64.hypot(4.0); let v16 = 3.0float64.copysign(-1.0); log.info(f"{v13} {v14} {v15} {v16}");
     // the ternary fma + the helpers
-    let v17 = 2.0f64.fma(3.0, 4.0); let v18 = (-2.5f64).abs(); let v19 = 1.0f64.min(2.0); let v20 = 1.0f64.max(2.0); log.info(f"{v17} {v18} {v19} {v20}");
-    let v21 = 2.0f64.sqrt(); let v22 = 4.0f64.sqrt(); log.info(f"{v21} {v22}");
+    let v17 = 2.0float64.fma(3.0, 4.0); let v18 = (-2.5float64).abs(); let v19 = 1.0float64.min(2.0); let v20 = 1.0float64.max(2.0); log.info(f"{v17} {v18} {v19} {v20}");
+    let v21 = 2.0float64.sqrt(); let v22 = 4.0float64.sqrt(); log.info(f"{v21} {v22}");
     // the JS signum law over ±x / ±0 / NaN
-    let v23 = 4.5f64.signum(); let v24 = (-3.5f64).signum(); let v25 = 0.0f64.signum(); let v26 = (-0.0f64).signum(); let v27 = NAN.signum(); log.info(f"{v23} {v24} {v25} {v26} {v27}");
+    let v23 = 4.5float64.signum(); let v24 = (-3.5float64).signum(); let v25 = 0.0float64.signum(); let v26 = (-0.0float64).signum(); let v27 = NAN.signum(); log.info(f"{v23} {v24} {v25} {v26} {v27}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1802,10 +1806,10 @@ offer function main() -> nil {
     let v = 2.0.sqrt(); let v2 = (-2.5).abs(); let v3 = 1.0.min(2.0); let v4 = 1.0.max(2.0); log.info(f"{v} {v2} {v3} {v4}");
     let v5 = 3.0.pow(2.0); let v6 = 3.0.copysign(-1.0); let v7 = 2.0.fma(3.0, 4.0); let v8 = 3.0.hypot(4.0); log.info(f"{v5} {v6} {v7} {v8}");
     let v9 = (-3.5).signum(); let v10 = 0.0.signum(); let v11 = 2.7.floor(); let v12 = 2.2.ceil(); log.info(f"{v9} {v10} {v11} {v12}");
-    // the width survives the boundary: 0.1f32 rounds differently from
-    // 0.1f64, and sqrt(x*x) comes back f32-rounded
-    let x: f32 = 0.1;
-    let r: f32 = (x * x).sqrt();
+    // the width survives the boundary: 0.1float32 rounds differently from
+    // 0.1float64, and sqrt(x*x) comes back f32-rounded
+    let x: float32 = 0.1;
+    let r: float32 = (x * x).sqrt();
     log.info(f"{x} {r}");
 }
 "#;
@@ -1821,13 +1825,13 @@ offer function main() -> nil {
 fn float_member_arity_and_type_refuse() {
     // wrong arg count — the unary members take none
     let out = compile_bare(
-        r#"offer function main() -> nil { let x = 4.0f64.sqrt(1.0); }"#,
+        r#"offer function main() -> nil { let x = 4.0float64.sqrt(1.0); }"#,
         "main",
     );
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("`x.sqrt()` takes no arguments")),
+            .any(|d| d.message.contains("`x.sqrt()` takes no arguments")),
         "the arity miss must be diagnosed: {:?}",
         out.diags()
     );
@@ -1835,38 +1839,38 @@ fn float_member_arity_and_type_refuse() {
     // receiver (an unsuffixed LITERAL adapts to the receiver's width,
     // so the pin needs the variable)
     let out = compile_bare(
-        r#"offer function main() -> nil { let y: f32 = 2.0; let x = 4.0f64.pow(y); }"#,
+        r#"offer function main() -> nil { let y: float32 = 2.0; let x = 4.0float64.pow(y); }"#,
         "main",
     );
     assert!(
         out.diags().iter().any(|d| d
-            .msg
-            .contains("`x.pow(y)` takes one `f64` argument — the receiver's width")),
+            .message
+            .contains("`x.pow(y)` takes one `float64` argument — the receiver's width")),
         "the width miss must be diagnosed: {:?}",
         out.diags()
     );
     // unknown member — the miss names the surface
     let out = compile_bare(
-        r#"offer function main() -> nil { let x = 4.0f64.isqrt(); }"#,
+        r#"offer function main() -> nil { let x = 4.0float64.isqrt(); }"#,
         "main",
     );
     assert!(
         out.diags().iter().any(|d| d
-            .msg
-            .contains("`f64` has no method `isqrt` — its members are the float math surface:")),
+            .message
+            .contains("`float64` has no method `isqrt` — its members are the float math surface:")),
         "the member miss must be diagnosed: {:?}",
         out.diags()
     );
     // surplus generics — the pre-existing closed-contract gate covers
     // the float receivers (`x.sqrt::<f64>()` refuses; no re-arm)
     let out = compile_bare(
-        r#"offer function main() -> nil { let x = 4.0f64.sqrt::<f64>(); }"#,
+        r#"offer function main() -> nil { let x = 4.0float64.sqrt::<float64>(); }"#,
         "main",
     );
     assert!(
-        out.diags()
-            .iter()
-            .any(|d| d.msg.contains("`sqrt` takes 0 type argument(s), 1 given")),
+        out.diags().iter().any(|d| d
+            .message
+            .contains("`sqrt` takes 0 type argument(s), 1 given")),
         "the surplus generics must be diagnosed: {:?}",
         out.diags()
     );
@@ -1882,10 +1886,10 @@ offer function main() -> nil {
     let v = 2.0.sqrt(); let v2 = (-2.5).abs(); let v3 = 1.0.min(2.0); let v4 = 1.0.max(2.0); Logger::new("f32").info(f"{v} {v2} {v3} {v4}");
     let v5 = (-3.5).signum(); let v6 = 0.0.signum(); let v7 = 4.5.signum(); let v8 = 3.0.copysign(-1.0); Logger::new("f32").info(f"{v5} {v6} {v7} {v8}");
     let v9 = 2.0.fma(3.0, 4.0); let v10 = 2.0.pow(10.0); let v11 = 2.7.floor(); let v12 = 3.0.hypot(4.0); Logger::new("f32").info(f"{v9} {v10} {v11} {v12}");
-    // the width survives the boundary: 0.1f32 rounds differently from
-    // 0.1f64, and sqrt(x*x) comes back f32-rounded
-    let x: f32 = 0.1;
-    let r: f32 = (x * x).sqrt();
+    // the width survives the boundary: 0.1float32 rounds differently from
+    // 0.1float64, and sqrt(x*x) comes back f32-rounded
+    let x: float32 = 0.1;
+    let r: float32 = (x * x).sqrt();
     Logger::new("f32").info(f"{x} {r}");
 }
 "#;
@@ -1907,9 +1911,9 @@ fn float_member_widths() {
 import { math } from "builtin";
 offer function main() -> nil {
     let log = Logger::new("w");
-    let d: f64 = 2.0;
-    let f: f32 = 2.0;
-    let v = d.sqrt(); let v2 = f.sqrt(); let v3 = (4.0f64).sqrt(); let v4 = (3.0f64).pow(2.0); log.info(f"{v} {v2} {v3} {v4}");
+    let d: float64 = 2.0;
+    let f: float32 = 2.0;
+    let v = d.sqrt(); let v2 = f.sqrt(); let v3 = (4.0float64).sqrt(); let v4 = (3.0float64).pow(2.0); log.info(f"{v} {v2} {v3} {v4}");
     log.info(f"{math::E} {math::SQRT_2}");
 }
 "#;
@@ -1936,7 +1940,7 @@ fn the_fully_qualified_const_form_reads_core_math() {
     let src = r#"
 import { math } from "builtin";
 offer function main() -> nil {
-    let v = (4.0f64).sqrt(); Logger::new("fq").info(f"{v} {math::PI} {math::E}");
+    let v = (4.0float64).sqrt(); Logger::new("fq").info(f"{v} {math::PI} {math::E}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1968,7 +1972,7 @@ offer function main() -> nil {
 "#;
     let out = compile_bare(without, "main");
     assert!(
-        out.diags().iter().any(|d| d.msg.contains("NAN")),
+        out.diags().iter().any(|d| d.message.contains("NAN")),
         "the bare name must be diagnosed: {:?}",
         out.diags()
     );
@@ -2019,9 +2023,9 @@ offer function main() -> nil {
 "#;
     let out = compile_bare(bare, "main");
     assert!(
-        out.diags()
-            .iter()
-            .any(|d| d.msg.contains("`PI` is not bound — no `import` names it")),
+        out.diags().iter().any(|d| d
+            .message
+            .contains("`PI` is not bound — no `import` names it")),
         "the bare name must be diagnosed with the fix: {:?}",
         out.diags()
     );
@@ -2033,11 +2037,11 @@ offer function main() -> nil {
     // negated local const read bare
     let negated = r#"
 import { math } from "builtin";
-const NEG_HALF: f64 = -0.5;
+const NEG_HALF: float64 = -0.5;
 offer function main() -> nil {
     let log = Logger::new("neg");
-    let v = math::MIN == -1.7976931348623157e308f64; log.info(f"{math::NEG_INFINITY} {v}");
-    let v2 = math::MIN < -1.0e300f64; log.info(f"{NEG_HALF} {v2}");
+    let v = math::MIN == -1.7976931348623157e308float64; log.info(f"{math::NEG_INFINITY} {v}");
+    let v2 = math::MIN < -1.0e300float64; log.info(f"{NEG_HALF} {v2}");
 }
 "#;
     let (lines, trap, _) = run_case(negated, 1_000_000);
@@ -2054,16 +2058,16 @@ fn generic_interface_dispatch() {
 interface Wrap<T> {
     function get(self) -> T;
 }
-struct B implement Wrap<i32> {
-    v: i32;
+struct B implement Wrap<int32> {
+    v: int32;
 
 
-    public function new(v: i32) -> Self { return Self { v: v }; }
-    public function get(self) -> i32 { return self.v; }
+    public function new(v: int32) -> Self { return Self { v: v }; }
+    public function get(self) -> int32 { return self.v; }
 }
 offer function main() -> nil {
     let b = B::new(7);
-    let w: Wrap<i32> = b;
+    let w: Wrap<int32> = b;
     let v2 = w.get(); Logger::new("app").info(f"{v2}");
 }
 "#;
@@ -2085,23 +2089,23 @@ fn user_iteration_drives_through_the_member() {
     let src = r#"
 import { Logger } from "ink";
 
-struct Acc { total: i32 = 0; }
+struct Acc { total: int32 = 0; }
 
 struct CountUp {
-    n: i32;
+    n: int32;
 
 
-    function new(n: i32) -> Self { return Self { n: n }; }
-    function iterate(self, emit: function(i32) -> bool) {
+    function new(n: int32) -> Self { return Self { n: n }; }
+    function iterate(self, emit: function(int32) -> boolean) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
     }
 }
 
-function total(it: CountUp) -> i32 {
+function total(it: CountUp) -> int32 {
     let acc: ?Acc = Acc { };
-    it.iterate(function (v: i32) -> bool { acc!.total = acc!.total + v; return true; });
+    it.iterate(function (v: int32) -> boolean { acc!.total = acc!.total + v; return true; });
     return acc!.total;
 }
 
@@ -2109,7 +2113,7 @@ offer function main() -> nil {
     let log = Logger::new("it");
     let acc: ?Acc = Acc { };
     // the loop-shape drive: skip the evens, stop past 6
-    CountUp::new(9).iterate(function (v: i32) -> bool {
+    CountUp::new(9).iterate(function (v: int32) -> boolean {
         if (v % 2 == 0) { return true; }
         if (v > 6) { return false; }
         acc!.total = acc!.total + v;
@@ -2133,9 +2137,9 @@ fn for_of_over_a_user_type_is_refused() {
     let out = compile(
         r#"
 struct CountUp {
-    n: i32;
-    function new(n: i32) -> Self { return Self { n: n }; }
-    function iterate(self, emit: function(i32) -> bool) {
+    n: int32;
+    function new(n: int32) -> Self { return Self { n: n }; }
+    function iterate(self, emit: function(int32) -> boolean) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
@@ -2151,7 +2155,7 @@ offer function main() -> nil {
     );
     assert!(
         out.diags().iter().any(|d| d
-            .msg
+            .message
             .contains("`for (let .. of ..)` needs a sequence — `CountUp` is not one")),
         "{:?}",
         out.diags()
@@ -2167,8 +2171,8 @@ fn a_braced_struct_call_form_is_refused() {
     let out = compile(
         r#"
 struct CountUp {
-    n: i32;
-    function new(n: i32) -> Self { return Self { n: n }; }
+    n: int32;
+    function new(n: int32) -> Self { return Self { n: n }; }
 }
 offer function main() -> nil {
     let c = CountUp(9);
@@ -2179,7 +2183,7 @@ offer function main() -> nil {
     );
     assert!(
         out.diags().iter().any(|d| d
-            .msg == "`CountUp` is not callable — construct through a struct method (`CountUp::new(..)`) or a record literal (`CountUp { .. }`) where every field is visible"),
+            .message == "`CountUp` is not callable — construct through a struct method (`CountUp::new(..)`) or a record literal (`CountUp { .. }`) where every field is visible"),
         "{:?}",
         out.diags()
     );
@@ -2194,8 +2198,8 @@ fn a_bracket_marker_is_a_parse_error() {
             &format!(
                 r#"
 struct CountUp {{
-    n: i32;
-    [{word}] function iterate(self, emit: function(i32) -> bool) {{ }}
+    n: int32;
+    [{word}] function iterate(self, emit: function(int32) -> boolean) {{ }}
 }}
 offer function main() -> nil {{ }}
 "#
@@ -2206,7 +2210,7 @@ offer function main() -> nil {{ }}
         assert!(!ds.is_empty(), "`[{word}]` must fail to parse: {ds:?}");
         assert!(
             !ds.iter()
-                .any(|d| d.msg.contains("not a designated surface")),
+                .any(|d| d.message.contains("not a designated surface")),
             "`[{word}]` is a parse error, not the old checker marker message: {ds:?}"
         );
     }
@@ -2222,7 +2226,7 @@ fn disposal_context_is_not_exported_and_a_disposal_member_is_rejected() {
     );
     assert!(
         out.diags().iter().any(|d| d
-            .msg
+            .message
             .contains("`DisposalContext` is not exported by `builtin`")),
         "{:?}",
         out.diags()
@@ -2230,7 +2234,7 @@ fn disposal_context_is_not_exported_and_a_disposal_member_is_rejected() {
     let out = compile(
         r#"
 struct P {
-    x: i32 = 0;
+    x: int32 = 0;
     [disposal] function dispose(self) { }
 }
 offer function main() -> nil { }
@@ -2241,7 +2245,7 @@ offer function main() -> nil { }
     assert!(!ds.is_empty(), "the `[disposal]` member is rejected");
     assert!(
         !ds.iter()
-            .any(|d| d.msg.contains("not a designated surface")),
+            .any(|d| d.message.contains("not a designated surface")),
         "the marker dies at the parser: {ds:?}"
     );
 }
@@ -2254,18 +2258,18 @@ fn for_of_array_yields_element_references() {
     // positions; `str` itself keeps value yields.
     let src = r#"
 import { Logger } from "ink";
-struct Row { v: i32 }
+struct Row { v: int32 }
 offer function main() -> nil {
     let log = Logger::new("ref");
-    let xs: [i32] = [];
+    let xs: [int32] = [];
     xs.push(1); xs.push(2); xs.push(3);
     let sum = 0;
     for (let v of xs) { sum += v; }
     log.info(f"sum={sum}");
-    let m: [[i32]] = [];
-    let r0: [i32] = []; r0.push(10); m.push(r0);
+    let m: [[int32]] = [];
+    let r0: [int32] = []; r0.push(10); m.push(r0);
     for (let row of m) { row.push(20); }
-    let v2 = m[0].len(); log.info(f"rowlen={v2}");
+    let v2 = m[0].length(); log.info(f"rowlen={v2}");
     let rs: [Row] = [];
     rs.push(Row { v: 5 });
     for (let r of rs) { r.v = 7; }
@@ -2286,8 +2290,8 @@ fn float_literal_defaults_to_f32() {
     // carries f32 precision, so a literal and a computed f32 agree.
     let src = r#"
 offer function main() -> nil {
-    let a = 0.1;            // default: f32
-    let b: f64 = 0.1;       // annotation: f64
+    let a = 0.1;            // default: float32
+    let b: float64 = 0.1;       // annotation: float64
     let c = 0.1 + 0.0;      // computed f32
     Logger::new("app").info(f"{a} {b} {c}");
     let v = a == c; Logger::new("app").info(f"{v}");
@@ -2305,7 +2309,7 @@ fn float_literal_default_does_not_implicitly_widen() {
     let src = r#"
 offer function main() -> nil {
     let a = 0.1;                 // f32 by default
-    let v: [f64] = [];
+    let v: [float64] = [];
     v.push(a);                   // must not widen to f64
 }
 "#;
@@ -2313,11 +2317,11 @@ offer function main() -> nil {
     let msg = out
         .diags()
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        msg.contains("f32") && msg.contains("f64"),
+        msg.contains("float32") && msg.contains("float64"),
         "expected a width diagnostic, got:\n{msg}"
     );
 }
@@ -2327,10 +2331,10 @@ fn literals_adapt_to_expected_float_in_unary_and_binary() {
     // `-2.0` as an `f64` argument and the lhs of `1.0 / 4.0` under an
     // `f64` annotation both take the expected type
     let src = r#"
-function offset(x: f64) -> f64 { return x + 0.5; }
+function offset(x: float64) -> float64 { return x + 0.5; }
 offer function main() -> nil {
     let r = offset(-2.0);
-    let v: f64 = 1.0 / 4.0;
+    let v: float64 = 1.0 / 4.0;
     Logger::new("app").info(f"{r} {v}");
 }
 "#;
@@ -2348,24 +2352,24 @@ fn a9_repeat_fill_and_addr_of_roundtrip() {
     // refs share the cell); `&x`/`*p` round-trip; `[*T]` slots read nil
     // before a store
     let src = r#"
-struct P { x: i32 = 0 }
+struct P { x: int32 = 0 }
 offer function main() -> nil {
-    let a: [i32] = [0; 8];
+    let a: [int32] = [0; 8];
     a[3] = 33;
-    let v = a[3]; let v2 = a.len(); Logger::new("t").info(f"a3={v} len={v2}");
+    let v = a[3]; let v2 = a.length(); Logger::new("t").info(f"a3={v} len={v2}");
     let ps: [?P] = [nil; 2];
     let p0 = P { x: 4 };
     ps[0] = p0;
     let v3 = ps[0]!.x; let v4 = ps[1] == nil; Logger::new("t").info(f"p0={v3} p1nil={v4}");
-    let all: [i32] = [9; 3];
+    let all: [int32] = [9; 3];
     let v5 = all[0]; let v6 = all[1]; let v7 = all[2]; Logger::new("t").info(f"all={v5} {v6} {v7}");
     let shared = P { x: 5 };
     let both: [?P] = [shared; 2];
     both[1]!.x = 6;
     let v8 = both[0]!.x; Logger::new("t").info(f"shared={v8}");
-    let n: i32 = 3;
-    let sized: [i32] = [2; n * 2];
-    let v9 = sized.len(); let v10 = sized[5]; Logger::new("t").info(f"sized={v9} last={v10}");
+    let n: int32 = 3;
+    let sized: [int32] = [2; n * 2];
+    let v9 = sized.length(); let v10 = sized[5]; Logger::new("t").info(f"sized={v9} last={v10}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2385,7 +2389,7 @@ offer function main() -> nil {
 #[test]
 fn a1_addr_of_deref_and_nil() {
     let src = r#"
-struct P { x: i32 = 0; }
+struct P { x: int32 = 0; }
 offer function main() -> nil {
     let p: ?P = P { x: 5 };
     let v = p!.x; let v2 = p == nil; Logger::new("t").info(f"x={v} nil={v2}");
@@ -2405,7 +2409,7 @@ fn a1_nil_deref_traps() {
     // assert. (Old expectation: `n.x` compiled and trapped at the read.)
     let out = compile_out(
         r#"
-struct P { x: i32 = 0; }
+struct P { x: int32 = 0; }
 offer function main() -> nil {
     let n: ?P = nil;
     let _ = n.x;
@@ -2416,13 +2420,13 @@ offer function main() -> nil {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("`?P` derefs only through `!`")),
+            .any(|d| d.message.contains("`?P` derefs only through `!`")),
         "the un-asserted read demands: {:?}",
         out.diags()
     );
     let (_, trap, _) = run_case(
         r#"
-struct P { x: i32 = 0; }
+struct P { x: int32 = 0; }
 offer function main() -> nil {
     let n: ?P = nil;
     let _ = n!.x;
@@ -2436,7 +2440,7 @@ offer function main() -> nil {
 #[test]
 fn a1_tuples_multi_return() {
     let src = r#"
-function divmod(a: i32, b: i32) -> (i32, i32) {
+function divmod(a: int32, b: int32) -> (int32, int32) {
     return (a / b, a % b);
 }
 offer function main() -> nil {
@@ -2453,11 +2457,11 @@ offer function main() -> nil {
 #[test]
 fn a1_anonymous_fn_and_fn_typed_param() {
     let src = r#"
-function apply(f: function(i32) -> i32, v: i32) -> i32 {
+function apply(f: function(int32) -> int32, v: int32) -> int32 {
     return f(v);
 }
 offer function main() -> nil {
-    let r = apply(function (x: i32) -> i32 { return x + 1; }, 5);
+    let r = apply(function (x: int32) -> int32 { return x + 1; }, 5);
     Logger::new("t").info(f"r={r}");
 }
 "#;
@@ -2472,8 +2476,8 @@ fn a1_fn_name_as_value_argument() {
     // the fn's value — `apply(double, 3)` rides the fn-typed
     // indirect-call lane like any fn-typed argument
     let src = r#"
-function double(x: i32) -> i32 { return x * 2; }
-function apply(f: function(i32) -> i32, v: i32) -> i32 {
+function double(x: int32) -> int32 { return x * 2; }
+function apply(f: function(int32) -> int32, v: int32) -> int32 {
     return f(v);
 }
 offer function main() -> nil {
@@ -2490,11 +2494,11 @@ fn a1_fn_value_captured_by_lambda() {
     // the capture law pins fn values: `!is_ref` — the immediate-slot
     // copy, no cell promotion
     let src = r#"
-function inc(x: i32) -> i32 { return x + 1; }
-function apply(f: function(i32) -> i32, v: i32) -> i32 { return f(v); }
+function inc(x: int32) -> int32 { return x + 1; }
+function apply(f: function(int32) -> int32, v: int32) -> int32 { return f(v); }
 offer function main() -> nil {
     let g = inc;
-    let h = function (x: i32) -> i32 { return g(x) * 10; };
+    let h = function (x: int32) -> int32 { return g(x) * 10; };
     let v2 = apply(h, 4); Logger::new("t").info(f"r={v2}");
 }
 "#;
@@ -2509,10 +2513,10 @@ fn a1_fn_value_stored_and_called_later() {
     // field, each called later through the indirect-call lane (the
     // field call through `self`, as the drive field spells it)
     let src = r#"
-function square(x: i32) -> i32 { return x * x; }
-struct Runner { op: function(i32) -> i32; 
+function square(x: int32) -> int32 { return x * x; }
+struct Runner { op: function(int32) -> int32; 
 
-    function run(self, v: i32) -> i32 { return (self.op)(v); }
+    function run(self, v: int32) -> int32 { return (self.op)(v); }
 }
 offer function main() -> nil {
     let f = square;
@@ -2533,7 +2537,7 @@ fn a1_every_field_covered_replaces_zero_fill() {
     // fields with no declared initializers yields the
     // every-field-covered law's diagnostic...
     let src = r#"
-struct P3 { x: i32; s: str; }
+struct P3 { x: int32; s: string; }
 offer function main() -> nil {
     let p = P3 { };
     let x2 = p.x; let s2 = p.s; Logger::new("t").info(f"x={x2} s=[{s2}]");
@@ -2543,7 +2547,7 @@ offer function main() -> nil {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("missing field `x` in the `P3` literal")),
+            .any(|d| d.message.contains("missing field `x` in the `P3` literal")),
         "{:?}",
         out.diags()
     );
@@ -2552,7 +2556,7 @@ offer function main() -> nil {
     // ...and the legal omission is the declared initializer: a spelled
     // field rides beside the covered ones
     let src = r#"
-struct P3 { x: i32 = 0; s: str = ""; }
+struct P3 { x: int32 = 0; s: string = ""; }
 offer function main() -> nil {
     let p = P3 { x: 7 };
     let x2 = p.x; let s2 = p.s; Logger::new("t").info(f"x={x2} s=[{s2}]");
@@ -2593,7 +2597,7 @@ fn dbg_digest() {
         "{:?}",
         out.diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     assert!(out.diags().is_empty(), "{}", out.render_diags());
@@ -2603,15 +2607,15 @@ fn dbg_digest() {
 #[test]
 fn dbg_array_build() {
     let src = r#"
-function table() -> [str] {
-    let t: [str] = [];
+function table() -> [string] {
+    let t: [string] = [];
     t.push("a");
     t.push("b");
     return t;
 }
 offer function main() -> nil {
     let t = table();
-    let v = t.len(); let v2 = t[0]; Logger::new("t").info(f"len={v} first={v2}");
+    let v = t.length(); let v2 = t[0]; Logger::new("t").info(f"len={v} first={v2}");
 }
 "#;
     let out = compile(src, "main");
@@ -2627,8 +2631,8 @@ fn a2_sharing_semantics() {
     // the by-reference law: `let snap = o` shares o's cell —
     // mutations through either binding are visible through both
     let src = r#"
-struct Inner { v: i32 = 0; }
-struct Outer { inner: Inner; nums: [i32]; tag: str; }
+struct Inner { v: int32 = 0; }
+struct Outer { inner: Inner; nums: [int32]; tag: string; }
 offer function main() -> nil {
     let o = Outer { inner: Inner { v: 1 }, nums: [], tag: "x" };
     o.nums.push(7);
@@ -2638,7 +2642,7 @@ offer function main() -> nil {
     o.tag = "y";
     let v2 = snap.inner.v; let tag2 = snap.tag; Logger::new("t").info(f"snap inner={v2} tag=[{tag2}]");
     let v3 = o.inner.v; let tag3 = o.tag; let v4 = o.nums[0]; let v5 = o.nums[1]; Logger::new("t").info(f"o inner={v3} tag=[{tag3}] n0={v4} n1={v5}");
-    let v6 = snap.nums.len(); Logger::new("t").info(f"snap n={v6}");
+    let v6 = snap.nums.length(); Logger::new("t").info(f"snap n={v6}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 200_000);
@@ -2658,10 +2662,10 @@ fn a2_mutating_method_hits_the_original() {
     // receiver aliasing: push on the binding mutates the binding's cell
     let src = r#"
 offer function main() -> nil {
-    let t: [str] = [];
+    let t: [string] = [];
     t.push("a");
     t.push("b");
-    let v = t.len(); let v2 = t[0]; Logger::new("t").info(f"len={v} first={v2}");
+    let v = t.length(); let v2 = t[0]; Logger::new("t").info(f"len={v} first={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2672,8 +2676,8 @@ offer function main() -> nil {
 #[test]
 fn dbg_freeze() {
     let src = r#"
-offer function f(s: str) -> (bytes, str) {
-    let out: [u8] = [];
+offer function f(s: string) -> (bytes, string) {
+    let out: [uint8] = [];
     out.push(7);
     return (bytes::from(out), s);
 }
@@ -2703,7 +2707,7 @@ fn dbg_digest_diags() {
             .filter(|&b| b == b'\n')
             .count()
             + 1;
-        println!("DIAG line {line}: {}", d.msg);
+        println!("DIAG line {line}: {}", d.message);
     }
 }
 
@@ -2720,13 +2724,13 @@ offer function main() -> nil {
     let log = Logger::new("view");
     let s = "hello world";
     let w = s.slice(6, 11);
-    let v = w.len(); log.info(f"[{w}] len={v}");
+    let v = w.length(); log.info(f"[{w}] len={v}");
     let orl = w.slice(1, 4);
     log.info(f"[{orl}]");
     if (w == "world") { log.info("eq"); }
     let u = "héllo wörld";
     let v2 = u.slice(1, 5); log.info(f"[{v2}]");
-    let parts: [str] = [];
+    let parts: [string] = [];
     parts.push(s.slice(0, 5));
     parts.push(u.slice(6, 11));
     let v3 = parts[0]; let v4 = parts[1]; log.info(f"[{v3}][{v4}]");
@@ -2779,10 +2783,10 @@ fn array_slices_are_independent_copies() {
 import { Logger } from "ink";
 offer function main() -> nil {
     let log = Logger::new("win");
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(1); v.push(2); v.push(3); v.push(4);
     let w = v.slice(1, 3);
-    let v2 = w[0]; let v3 = w[1]; let v4 = w.len(); log.info(f"[{v2} {v3}] len={v4}");
+    let v2 = w[0]; let v3 = w[1]; let v4 = w.length(); log.info(f"[{v2} {v3}] len={v4}");
     w[0] = 20;
     let v5 = v[1]; let v6 = w[0]; log.info(f"v1={v5} w0={v6}");
     let w2 = w.slice(0, 1);
@@ -2792,7 +2796,7 @@ offer function main() -> nil {
     for (let x of w) { s += x; }
     log.info(f"s={s}");
     v.push(5);
-    let v10 = w.len(); let v11 = v.len(); let v12 = v[1]; log.info(f"wlen={v10} vlen={v11} v1={v12}");
+    let v10 = w.length(); let v11 = v.length(); let v12 = v[1]; log.info(f"wlen={v10} vlen={v11} v1={v12}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2817,13 +2821,13 @@ fn array_slices_are_growable_and_bounds_checked() {
 import { Logger } from "ink";
 offer function main() -> nil {
     let log = Logger::new("win");
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
     w.push(3);
-    let v2 = w.len(); let v3 = v.len(); let v4 = w[2]; log.info(f"{v2} {v3} {v4}");
+    let v2 = w.length(); let v3 = v.length(); let v4 = w[2]; log.info(f"{v2} {v3} {v4}");
     let x = w.pop();
-    let v5 = w.len(); log.info(f"{x} {v5}");
+    let v5 = w.length(); log.info(f"{x} {v5}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2833,7 +2837,7 @@ offer function main() -> nil {
     let src = r#"
 import { Logger } from "ink";
 offer function main() -> nil {
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
     let x = w[5];
@@ -2849,7 +2853,7 @@ fn nil_is_the_empty_type_and_value() {
     // v1.2: `unit` is gone. `nil` names the empty type, its one value,
     // and the pointer null — one word, three seats.
     let src = r#"
-struct Node { v: i32 }
+struct Node { v: int32 }
 export function noop() -> nil { return; }
 offer function main() -> nil {
     let u: nil = nil;
@@ -2872,7 +2876,7 @@ fn retired_unit_name_is_an_ordinary_unknown_type() {
     assert!(out
         .diags()
         .iter()
-        .any(|d| d.msg.contains("unknown type `unit`")));
+        .any(|d| d.message.contains("unknown type `unit`")));
 }
 
 // ---- the capture law: primitives copy, ref-headed bindings share the slot ----
@@ -2886,14 +2890,14 @@ fn capture_rebind_inside_the_emit_closure_propagates() {
     let src = r#"
 import { Logger } from "ink";
 
-struct Box2 { v: i32 }
+struct Box2 { v: int32 }
 
 struct Gen {
-    n: i32;
+    n: int32;
 
 
-    function new(n: i32) -> Self { return Self { n: n }; }
-    function iterate(self, emit: function(i32) -> bool) {
+    function new(n: int32) -> Self { return Self { n: n }; }
+    function iterate(self, emit: function(int32) -> boolean) {
         let i = 0;
         while (i < self.n) {
             if (!emit(i)) { return; }
@@ -2905,7 +2909,7 @@ struct Gen {
 offer function main() -> nil {
     let log = Logger::new("cap");
     let cur = Box2 { v: -1 };
-    Gen::new(3).iterate(function (b: i32) -> bool {
+    Gen::new(3).iterate(function (b: int32) -> boolean {
         cur = Box2 { v: b * 100 };
         return true;
     });
@@ -2925,10 +2929,10 @@ fn capture_rebind_after_lambda_creation_is_seen() {
 import { Logger } from "ink";
 offer function main() -> nil {
     let log = Logger::new("cap");
-    let xs: [i32] = [];
+    let xs: [int32] = [];
     xs.push(1);
-    let get = function() -> i32 { return xs.len(); };
-    let ys: [i32] = [];
+    let get = function() -> int32 { return xs.length(); };
+    let ys: [int32] = [];
     ys.push(9); ys.push(9);
     xs = ys;
     let v = get(); log.info(f"see={v}");
@@ -2947,11 +2951,11 @@ fn capture_rebind_inside_lambda_propagates_out() {
 import { Logger } from "ink";
 offer function main() -> nil {
     let log = Logger::new("cap");
-    let zs: [i32] = [];
+    let zs: [int32] = [];
     zs.push(5);
-    let set = function() -> bool { let fresh: [i32] = []; zs = fresh; zs.push(7); return true; };
+    let set = function() -> boolean { let fresh: [int32] = []; zs = fresh; zs.push(7); return true; };
     set();
-    let v = zs.len(); let v2 = zs[0]; log.info(f"len={v} first={v2}");
+    let v = zs.length(); let v2 = zs[0]; log.info(f"len={v} first={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2969,7 +2973,7 @@ import { Logger } from "ink";
 offer function main() -> nil {
     let log = Logger::new("cap");
     let count = 0;
-    let bump = function() -> i32 { count = count + 1; return count; };
+    let bump = function() -> int32 { count = count + 1; return count; };
     let a = bump();
     let b = bump();
     log.info(f"inner={a},{b} outer={count}");
@@ -2988,10 +2992,10 @@ fn read_only_ref_capture_and_push_through_capture_unchanged() {
 import { Logger } from "ink";
 offer function main() -> nil {
     let log = Logger::new("cap");
-    let ws: [i32] = [];
-    let add = function(v: i32) -> bool { ws.push(v); return true; };
+    let ws: [int32] = [];
+    let add = function(v: int32) -> boolean { ws.push(v); return true; };
     add(1); add(2);
-    let v2 = ws.len(); let v3 = ws[0]; log.info(f"len={v2} first={v3}");
+    let v2 = ws.length(); let v3 = ws[0]; log.info(f"len={v2} first={v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3008,14 +3012,14 @@ fn nested_member_drives_share_slots() {
     let src = r#"
 import { Logger } from "ink";
 
-struct Box2 { v: i32 }
+struct Box2 { v: int32 }
 
 struct Gen {
-    n: i32;
+    n: int32;
 
 
-    function new(n: i32) -> Self { return Self { n: n }; }
-    function iterate(self, emit: function(i32) -> bool) {
+    function new(n: int32) -> Self { return Self { n: n }; }
+    function iterate(self, emit: function(int32) -> boolean) {
         let i = 0;
         while (i < self.n) {
             if (!emit(i)) { return; }
@@ -3027,26 +3031,26 @@ struct Gen {
 offer function main() -> nil {
     let log = Logger::new("cap");
     let picked = Box2 { v: -1 };
-    Gen::new(2).iterate(function (a: i32) -> bool {
-        Gen::new(2).iterate(function (b: i32) -> bool {
+    Gen::new(2).iterate(function (a: int32) -> boolean {
+        Gen::new(2).iterate(function (b: int32) -> boolean {
             if (b == 1) { picked = Box2 { v: a * 10 + b }; }
             return true;
         });
         return true;
     });
     let v2 = picked.v; log.info(f"picked={v2}");
-    let shared: [i32] = [];
+    let shared: [int32] = [];
     shared.push(0);
-    Gen::new(2).iterate(function (a: i32) -> bool {
-        let fresh: [i32] = [];
+    Gen::new(2).iterate(function (a: int32) -> boolean {
+        let fresh: [int32] = [];
         shared = fresh;
-        Gen::new(2).iterate(function (b: i32) -> bool {
+        Gen::new(2).iterate(function (b: int32) -> boolean {
             shared.push(a * 10 + b);
             return true;
         });
         return true;
     });
-    let v3 = shared.len(); let v4 = shared[shared.len()-1]; log.info(f"len={v3} last={v4}");
+    let v3 = shared.length(); let v4 = shared[shared.length()-1]; log.info(f"len={v3} last={v4}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -3068,7 +3072,7 @@ struct Count3 {
 
 
     function new() -> Self { return Self { }; }
-    function iterate(self, emit: function(i32) -> bool) {
+    function iterate(self, emit: function(int32) -> boolean) {
         emit(7); emit(8); emit(9);
         return;
     }
@@ -3076,15 +3080,15 @@ struct Count3 {
 
 offer function main() -> nil {
     let log = Logger::new("cap");
-    let grab: ?(function() -> i32) = nil;
-    let src: [i32] = [7, 8, 9];
+    let grab: ?(function() -> int32) = nil;
+    let src: [int32] = [7, 8, 9];
     for (let x of src) {
-        grab = function() -> i32 { return x; };
+        grab = function() -> int32 { return x; };
     }
     let fused = grab!();
-    let grab2: ?(function() -> i32) = nil;
-    Count3::new().iterate(function (y: i32) -> bool {
-        grab2 = function() -> i32 { return y; };
+    let grab2: ?(function() -> int32) = nil;
+    Count3::new().iterate(function (y: int32) -> boolean {
+        grab2 = function() -> int32 { return y; };
         return true;
     });
     let desug = grab2!();
@@ -3105,7 +3109,7 @@ fn the_main_convention_is_retired_pub_main_is_not_host_callable() {
     // it compiles, it is callable from rut, and the export table (the
     // host-callable surface) carries only `offer function`s.
     let src = r#"
-struct Point { x: i32; y: i32 }
+struct Point { x: int32; y: int32 }
 
 export function main() -> Point {
     return Point { x: 1, y: 2 };
@@ -3115,7 +3119,7 @@ export function main() -> Point {
     assert!(
         out.diags().is_empty(),
         "`pub fn main` is an ordinary pub fn — it still compiles: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emitted().expect("program");
     assert!(
@@ -3138,7 +3142,7 @@ export function main() -> Point {
     // unconstructible through either spelling), a crossable signature
     // exports
     let record = r#"
-struct Point { x: i32; y: i32 }
+struct Point { x: int32; y: int32 }
 
 offer function main() -> Point {
     return Point { x: 1, y: 2 };
@@ -3148,13 +3152,13 @@ offer function main() -> Point {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("returns `Point`")),
+            .any(|d| d.message.contains("returns `Point`")),
         "a named-record return rejects at the declaration: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 
     let good = r#"
-offer function main() -> (i32, i32) {
+offer function main() -> (int32, int32) {
     return (1, 2);
 }
 "#;
@@ -3162,7 +3166,7 @@ offer function main() -> (i32, i32) {
     assert!(
         out.diags().is_empty(),
         "the crossable twin compiles: {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
     let emitted = out.emitted().expect("program");
     assert!(
@@ -3178,9 +3182,9 @@ fn struct_field_init_shorthand_compiles_and_runs() {
     // the COMPILED values (not just the parse) must come out identical
     let src = r#"
 struct Task {
-    id: i32;
-    title: str;
-    completed: bool;
+    id: int32;
+    title: string;
+    completed: boolean;
 }
 offer function main() -> nil {
     let id = 41 + 1;
@@ -3243,8 +3247,8 @@ fn loop_todo_toggle_and_format_list_end_to_end() {
 import { Logger } from "ink";
 
 struct Task {
-    title: str;
-    completed: bool;
+    title: string;
+    completed: boolean;
 }
 
 struct TodoList {
@@ -3252,11 +3256,11 @@ struct TodoList {
 
 
     function new() -> Self { return Self { tasks: [] }; }
-    function add(self, title: str) -> nil { self.tasks.push(Task { title: title, completed: false }); }
+    function add(self, title: string) -> nil { self.tasks.push(Task { title: title, completed: false }); }
     function toggle_task(self) -> nil {
         for (let task of self.tasks) { task.completed = !task.completed; }
     }
-    function format_list(self) -> str {
+    function format_list(self) -> string {
         let out = "";
         for (let task of self.tasks) {
             let mark = if (task.completed) { "[x] " } else { "[ ] " };
@@ -3293,7 +3297,7 @@ fn for_of_plain_let_field_write_compiles() {
     // the loop variable is mutable by default: a field write through it
     // compiles clean (no header flag to spell)
     let src = r#"
-struct Task { completed: bool }
+struct Task { completed: boolean }
 offer function main() -> nil {
     let tasks = [Task { completed: false }];
     for (let t of tasks) {
@@ -3314,7 +3318,7 @@ offer function main() -> nil {
 fn for_of_const_whole_var_reassign_is_refused() {
     // the const element view refuses the binding's own reassignment
     let src = r#"
-struct Task { completed: bool }
+struct Task { completed: boolean }
 offer function main() -> nil {
     let tasks = [Task { completed: false }];
     for (const t of tasks) {
@@ -3326,7 +3330,7 @@ offer function main() -> nil {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("a `const` binding is not reassignable")),
+            .any(|d| d.message.contains("a `const` binding is not reassignable")),
         "want the const-law diag: {:?}",
         out.diags()
     );
@@ -3369,7 +3373,7 @@ offer function main() -> nil {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("reassigned by the loop")),
+            .any(|d| d.message.contains("reassigned by the loop")),
         "want the for-c const refusal: {:?}",
         out.diags()
     );
@@ -3384,12 +3388,12 @@ fn closure_capture_of_mut_loop_var_writes_through_the_shared_cell() {
     // header's mut)
     let src = r#"
 import { Logger } from "ink";
-struct Flag { on: bool }
+struct Flag { on: boolean }
 offer function main() -> nil {
     let log = Logger::new("cap");
     let flags = [Flag { on: false }];
     for (let f of flags) {
-        let set = function () -> bool { f.on = true; return f.on; };
+        let set = function () -> boolean { f.on = true; return f.on; };
         set();
     }
     let v = flags[0].on; log.info(f"on={v}");
@@ -3407,7 +3411,7 @@ fn closure_capture_of_const_reassign_is_refused() {
     let src = r#"
 offer function main() -> nil {
     const base = 10;
-    let bump = function () -> i32 {
+    let bump = function () -> int32 {
         base = base + 1;
         return base;
     };
@@ -3418,9 +3422,114 @@ offer function main() -> nil {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("a `const` binding is not reassignable")),
+            .any(|d| d.message.contains("a `const` binding is not reassignable")),
         "want the const-law refusal for the captured const: {:?}",
         out.diags()
     );
     assert!(out.emitted().is_none());
+}
+
+#[test]
+fn full_name_law_program_runs() {
+    let src = r#"
+import { StackTrace } from "builtin";
+offer function main() -> nil {
+    let text: string = "abc";
+    let flag: boolean = true;
+    let i8v: int8 = -128int8;
+    let i16v: int16 = -32768int16;
+    let i32v: int32 = 42;
+    let i64v: int64 = 1234567890123int64;
+    let u8v: uint8 = 10uint8;
+    let u16v: uint16 = 65535uint16;
+    let u32v: uint32 = 0xFF_uint32;
+    let u64v: uint64 = 18446744073709551615uint64;
+    let f32v: float32 = 3.14float32;
+    let f64v: float64 = 1.0e300float64;
+    let f32ok = f32v == 3.14float32;
+    let f64ok = f64v == 1.0e300float64;
+    let m: map<string, int32> = map::<string, int32>{ "k": 7 };
+    let bm: map<boolean, int32> = map::<boolean, int32>{ true: 1 };
+    let joined: string = string::join([text, string::from_code(65), string(i32v)]);
+    let st = StackTrace::capture();
+    let line = st.line(0);
+    let column = st.column(0);
+    let line_ok = line > 0;
+    let column_ok = column > 0;
+    let mlen = m.length();
+    let bmlen = bm.length();
+    let jlen = joined.length();
+    Logger::new("app").info(f"{flag}|{i8v}|{i16v}|{i32v}|{i64v}|{u8v}|{u16v}|{u32v}|{u64v}|{f32ok}|{f64ok}|{mlen}|{bmlen}|{joined}|{jlen}|{line_ok}|{column_ok}");
+}
+"#;
+    let (lines, trap, _) = run_case(src, 1_500_000);
+    assert_eq!(trap, None);
+    assert_eq!(
+        lines,
+        vec![
+            "true|-128|-32768|42|1234567890123|10|65535|255|18446744073709551615|true|true|1|1|abcA42|6|true|true"
+        ]
+    );
+}
+
+#[test]
+fn full_name_law_ordinary_identifiers_compile() {
+    let src = r#"
+offer function main() -> nil {
+    let str = 1;
+    let bool = 2;
+    let i32 = 3;
+    let f64 = 4.0;
+    let len = 5;
+    let col = 6;
+    let msg = "m";
+    if (f64 > 0.0) {
+        Logger::new("app").info(f"{str}{bool}{i32}{len}{col}{msg}");
+    }
+}
+"#;
+    let (lines, trap, _) = run_case(src, 1_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(lines, vec!["12356m"]);
+}
+
+#[test]
+fn full_name_law_retired_spellings_are_refused() {
+    let suffix = compile_bare("offer function main() -> nil { let x = 10u8; }\n", "main");
+    assert!(
+        suffix
+            .diags()
+            .iter()
+            .any(|d| d.message.contains("invalid numeric suffix")),
+        "old suffix refused: {:?}",
+        suffix.diags()
+    );
+    let ty = compile_bare(
+        "function f(x: str) {}\noffer function main() -> nil {}\n",
+        "main",
+    );
+    assert!(
+        !ty.diags().is_empty(),
+        "old type name refused: {:?}",
+        ty.diags()
+    );
+    let len = compile_bare(
+        "offer function main() -> int32 { let s = \"x\"; return s.len(); }\n",
+        "main",
+    );
+    assert!(
+        !len.diags().is_empty(),
+        "old `.len()` refused: {:?}",
+        len.diags()
+    );
+    let col = compile_bare(
+        "import { StackTrace } from \"builtin\";\n\
+         offer function main() -> int32 { let t = StackTrace::capture(); return t.col(0); }\n",
+        "main",
+    );
+    assert!(
+        !col.diags().is_empty(),
+        "old `.col()` refused: {:?}",
+        col.diags()
+    );
 }

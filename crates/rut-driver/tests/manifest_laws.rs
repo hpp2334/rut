@@ -164,7 +164,7 @@ fn the_kind_and_entry_keys_refuse_with_the_retirement_message() {
 
 #[test]
 fn syntax_errors_carry_line_and_column() {
-    // the located parser reports `line:col:` over the ORIGINAL bytes
+    // the located parser reports `line:column:` over the ORIGINAL bytes
     let err = parse_manifest("{\"name\": six}").unwrap_err();
     assert_eq!(err.to_string(), "1:10: expected value");
     let err = parse_manifest("{\n  \"name\": \"x\",\n  /\n}").unwrap_err();
@@ -1313,7 +1313,7 @@ fn rust_host_fixture_compiles_no_artifact_and_reports_the_exact_target() {
     let app = rut_driver::Pkg::builder(
         "app",
         "import { ping } from \"rust_host\";\n\
-         offer function main(x: i32) -> i32 { return ping(x); }\n",
+         offer function main(x: int32) -> int32 { return ping(x); }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["rust_host"]))
     .build();

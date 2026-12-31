@@ -39,7 +39,7 @@ fn assert_one_depth_at(src: &str, lo: u32, token: &str) {
     let (_, diags) = parse(src);
     assert_eq!(diags.len(), 1, "want exactly one diagnostic: {diags:?}");
     let d = &diags[0];
-    assert_eq!(d.msg, "nesting too deep");
+    assert_eq!(d.message, "nesting too deep");
     assert_eq!(
         d.span,
         Span::new(lo, lo + token.len() as u32),
@@ -134,24 +134,32 @@ fn nested_expression_openers_anchor_the_crossing_opener() {
     assert_eq!(&src[lo as usize..lo as usize + 1], "[");
     assert_one_depth_at(&src, lo, "[");
 
-    // nullable types: the 64th `?` crosses (not the inner `i64`).
-    let ok = format!("const x: {}i64 = 0;\n", "?".repeat(63));
+    // nullable types: the 64th `?` crosses (not the inner `int64`).
+    let ok = format!("const x: {}int64 = 0;\n", "?".repeat(63));
     let (_, diags) = parse(&ok);
     assert!(diags.is_empty(), "63 nested `?` parse clean: {diags:?}");
-    let src = format!("const x: {}i64 = 0;\n", "?".repeat(64));
-    let lo = src.find("i64").unwrap() as u32 - 1;
+    let src = format!("const x: {}int64 = 0;\n", "?".repeat(64));
+    let lo = src.find("int64").unwrap() as u32 - 1;
     assert_eq!(&src[lo as usize..lo as usize + 1], "?");
     assert_one_depth_at(&src, lo, "?");
 
     // generic arguments: the 64th `Box<` opener `<` crosses.
-    let ok = format!("const x: {}i64{} = 0;\n", "Box<".repeat(63), ">".repeat(63));
+    let ok = format!(
+        "const x: {}int64{} = 0;\n",
+        "Box<".repeat(63),
+        ">".repeat(63)
+    );
     let (_, diags) = parse(&ok);
     assert!(
         diags.is_empty(),
         "63 nested generics parse clean: {diags:?}"
     );
-    let src = format!("const x: {}i64{} = 0;\n", "Box<".repeat(64), ">".repeat(64));
-    let lo = src.find("i64").unwrap() as u32 - 1;
+    let src = format!(
+        "const x: {}int64{} = 0;\n",
+        "Box<".repeat(64),
+        ">".repeat(64)
+    );
+    let lo = src.find("int64").unwrap() as u32 - 1;
     assert_eq!(&src[lo as usize..lo as usize + 1], "<");
     assert_one_depth_at(&src, lo, "<");
 
@@ -167,11 +175,11 @@ fn nested_expression_openers_anchor_the_crossing_opener() {
             in_fn_let as fn(&str) -> String,
         ),
         (
-            format!("{}i64", "?".repeat(63)),
+            format!("{}int64", "?".repeat(63)),
             in_fn_ty as fn(&str) -> String,
         ),
         (
-            format!("{}i64{}", "Box<".repeat(63), ">".repeat(63)),
+            format!("{}int64{}", "Box<".repeat(63), ">".repeat(63)),
             in_fn_ty as fn(&str) -> String,
         ),
     ];
@@ -202,8 +210,8 @@ fn nested_expression_openers_anchor_the_crossing_opener() {
             _ => "<",
         };
         let lo = match token {
-            "(" | "[" | "?" => src.find("i64").or_else(|| src.find('1')).unwrap() as u32 - 1,
-            _ => src.find("i64").unwrap() as u32 - 1,
+            "(" | "[" | "?" => src.find("int64").or_else(|| src.find('1')).unwrap() as u32 - 1,
+            _ => src.find("int64").unwrap() as u32 - 1,
         };
         assert_eq!(&src[lo as usize..lo as usize + 1], token);
         assert_one_depth_at(&src, lo, token);
@@ -279,7 +287,7 @@ fn recovery_with_over_depth_reports_once_at_the_crossing_opener() {
     assert_eq!(diags.len(), 2, "one fault + one depth row: {diags:?}");
     let depth: Vec<_> = diags
         .iter()
-        .filter(|d| d.msg == "nesting too deep")
+        .filter(|d| d.message == "nesting too deep")
         .collect();
     assert_eq!(depth.len(), 1, "one depth row: {diags:?}");
     let d = depth[0];
@@ -288,11 +296,11 @@ fn recovery_with_over_depth_reports_once_at_the_crossing_opener() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
+            .any(|d| d.message.contains("expected an expression")),
         "the earlier statement's specific row stays: {diags:?}"
     );
     assert!(
-        !diags.iter().any(|d| d.msg.contains("expected `;`")),
+        !diags.iter().any(|d| d.message.contains("expected `;`")),
         "no recovery cascade after the depth fence: {diags:?}"
     );
 

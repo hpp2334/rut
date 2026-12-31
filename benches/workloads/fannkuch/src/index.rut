@@ -3,13 +3,13 @@ import { Logger } from "ink";
 // fannkuch-redux — pancake flips over all permutations. Scale: n = 7.
 // Canonical checksum: sum over all n! permutations of (+/- flips), sign
 // toggling every permutation (benchmarks-game definition). The value is
-// folded with max-flips: checksum * 1000 + max_flips (exact i32).
+// folded with max-flips: checksum * 1000 + max_flips (exact int32).
 // n=7 canonical: checksum 228, max_flips 16.
 
-function fannkuch(n: i32) -> i32 {
-    let perm: [i32] = [0; n];
-    let perm1: [i32] = [0; n];
-    let count: [i32] = [0; n];
+function fannkuch(n: int32) -> int32 {
+    let perm: [int32] = [0; n];
+    let perm1: [int32] = [0; n];
+    let count: [int32] = [0; n];
     for (let i = 0; i < n; i += 1) {
         perm1[i] = i;
     }

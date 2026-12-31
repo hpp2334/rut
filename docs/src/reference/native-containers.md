@@ -14,10 +14,10 @@ Declaration — rut source, ships with the package:
 
 ```rut
 // my_map/src/index.rut
-export host function my_map_new(cap: i32) -> opaque;
-export host function my_map_set(m: opaque, k: str, v: opaque) -> nil;
-export host function my_map_get(m: opaque, k: str) -> ?opaque;
-export host function my_map_size(m: opaque) -> i32;
+export host function my_map_new(cap: int32) -> opaque;
+export host function my_map_set(m: opaque, k: string, v: opaque) -> nil;
+export host function my_map_get(m: opaque, k: string) -> ?opaque;
+export host function my_map_size(m: opaque) -> int32;
 ```
 
 Manifest — declares the provider artifacts implementing the rows:
@@ -49,7 +49,7 @@ Implementation — a `rut-provider` crate (kept at `my_map/provider/` or
 
 ```rust
 use rut_provider::{
-    async_row, opaque, provider, sync_row, Opaque, RowOutcome, RutStrHandle, Trap, TrapKind,
+    async_row, opaque, provider, sync_row, Opaque, RowOutcome, RutStringHandle, Trap, TrapKind,
 };
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -66,7 +66,7 @@ fn my_map_new(cap: i32) -> RowOutcome<Opaque> {
     RowOutcome::Ok(handle)
 }
 
-fn my_map_set(m: Opaque, k: RutStrHandle, v: Opaque) -> RowOutcome<()> {
+fn my_map_set(m: Opaque, k: RutStringHandle, v: Opaque) -> RowOutcome<()> {
     let mut t = stores().lock().unwrap();
     let Some(map) = t.get_mut(&m.local()) else {
         return RowOutcome::Failed(Trap::new(TrapKind::Invalid, "unknown map"));
@@ -75,7 +75,7 @@ fn my_map_set(m: Opaque, k: RutStrHandle, v: Opaque) -> RowOutcome<()> {
     RowOutcome::Ok(())
 }
 
-fn my_map_get(m: Opaque, k: RutStrHandle) -> RowOutcome<Option<Opaque>> {
+fn my_map_get(m: Opaque, k: RutStringHandle) -> RowOutcome<Option<Opaque>> {
     let t = stores().lock().unwrap();
     let got = t.get(&m.local()).and_then(|map| map.get(k.as_str()).copied());
     RowOutcome::Ok(got)
@@ -87,10 +87,10 @@ fn my_map_size(m: Opaque) -> RowOutcome<i32> {
 }
 
 provider!(package = "my_map", rows = [
-    sync_row!(module = "index.rut", my_map_new: (i32) -> opaque),
-    sync_row!(module = "index.rut", my_map_set: (opaque, str, opaque) -> ()),
-    sync_row!(module = "index.rut", my_map_get: (opaque, str) -> ?opaque),
-    sync_row!(module = "index.rut", my_map_size: (opaque) -> i32),
+    sync_row!(module = "index.rut", my_map_new: (int32) -> opaque),
+    sync_row!(module = "index.rut", my_map_set: (opaque, string, opaque) -> ()),
+    sync_row!(module = "index.rut", my_map_get: (opaque, string) -> ?opaque),
+    sync_row!(module = "index.rut", my_map_size: (opaque) -> int32),
 ]);
 ```
 
@@ -109,10 +109,10 @@ import { my_map_new, my_map_set, my_map_get, my_map_size } from "my_map";
 export struct MyMap {
     h: opaque;
 
-    public function new(cap: i32) -> Self { return Self { h: my_map_new(cap) }; }
-    public function set(self, k: str, v: opaque) -> nil { my_map_set(self.h, k, v); }
-    public function get(self, k: str) -> ?opaque { return my_map_get(self.h, k); }
-    public function size(self) -> i32 { return my_map_size(self.h); }
+    public function new(cap: int32) -> Self { return Self { h: my_map_new(cap) }; }
+    public function set(self, k: string, v: opaque) -> nil { my_map_set(self.h, k, v); }
+    public function get(self, k: string) -> ?opaque { return my_map_get(self.h, k); }
+    public function size(self) -> int32 { return my_map_size(self.h); }
 }
 ```
 
@@ -134,9 +134,9 @@ the provider signature.
 ## What crosses
 
 The crossing rule is the whole story ([value boundary](value-boundary.md)):
-primitives, `str`, `bytes`, `[T]`, `map<K, V>`, `opaque`, tuples of those,
-and `?T` over any crossing element. In-row `str` arrives as a
-`RutStrHandle` over the provider-local args backing (`k.as_str()` borrows,
+primitives, `string`, `bytes`, `[T]`, `map<K, V>`, `opaque`, tuples of those,
+and `?T` over any crossing element. In-row `string` arrives as a
+`RutStringHandle` over the provider-local args backing (`k.as_str()` borrows,
 `k.to_string()` is the explicit owned copy). A host map's **values** cross
 as `opaque` — `set` stores the handle unopened, `get` hands it back. The
 host translates provider-local handles to global `OpaqueTable` handles
@@ -159,10 +159,10 @@ provider owns its resources behind its local handle table; the host's
 
 ## Notes
 
-- **Hashing**: the guest's `map<K, V>` hashes `str` keys by content;
+- **Hashing**: the guest's `map<K, V>` hashes `string` keys by content;
   key admission and hashing are the guest/runtime's own — no user
   hashing contract crosses the boundary. Map keys crossing the boundary
-  are limited to the admitted set (integer primitives, `bool`, `str`,
+  are limited to the admitted set (integer primitives, `boolean`, `string`,
   `bytes`).
 - **Containers cross as snapshots**: `[T]` and `map<K, V>` cross as
   `RutArrayHandle<T>` / `RutMapHandle<K, V>` shared handles over

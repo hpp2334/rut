@@ -3,20 +3,21 @@
 //! grammar). The host's normalized packets use the same field order but list
 //! opaque handles in `opaque_refs` and omit payload bytes for them.
 //!
-//! Supported row-wire shapes are scalars, `str`, `bytes`, `opaque`, `[T]`,
+//! Supported row-wire shapes are scalars (`boolean`, `int8`..`int64`,
+//! `uint8`..`uint64`, `float32`/`float64`), `string`, `bytes`, `opaque`, `[T]`,
 //! `map<K, V>`, `()`, `Option<T>` (from `?T` / `Option<T>` in the SDK grammar)
 //! and tuples of 1-8 elements; `Wire for Option<T>` maps to `Shape::opt`.
 //!
-//! `str` and `bytes` decode to shared `RutStrHandle`/`RutBytesHandle` views
-//! over the cursor's Rc-backed buffer — no per-value copy. A handle decoded
-//! from a cursor keeps that shared backing alive after the cursor drops.
+//! `string` and `bytes` decode to shared `RutStringHandle`/`RutBytesHandle`
+//! views over the cursor's Rc-backed buffer — no per-value copy. A handle
+//! decoded from a cursor keeps that shared backing alive after the cursor drops.
 
 use std::marker::PhantomData;
 
-use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle};
+use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStringHandle};
 use rut_abi::shape::{
-    Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
-    TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+    Shape, TY_BOOLEAN, TY_BYTES, TY_FLOAT32, TY_FLOAT64, TY_INT16, TY_INT32, TY_INT64, TY_INT8,
+    TY_NIL, TY_OPAQUE, TY_STRING, TY_UINT16, TY_UINT32, TY_UINT64, TY_UINT8,
 };
 
 use crate::{Opaque, Trap};
@@ -85,18 +86,18 @@ fn parse_ty(nodes: &[rut_abi::shape::Node], at: &mut usize) -> Result<Ty, Trap> 
     match node {
         Node::Elem(id) => Ok(match *id {
             TY_NIL => Ty::Nil,
-            TY_BOOL => Ty::Bool,
-            TY_I8 => Ty::I8,
-            TY_I16 => Ty::I16,
-            TY_I32 => Ty::I32,
-            TY_I64 => Ty::I64,
-            TY_U8 => Ty::U8,
-            TY_U16 => Ty::U16,
-            TY_U32 => Ty::U32,
-            TY_U64 => Ty::U64,
-            TY_F32 => Ty::F32,
-            TY_F64 => Ty::F64,
-            TY_STR => Ty::Str,
+            TY_BOOLEAN => Ty::Bool,
+            TY_INT8 => Ty::I8,
+            TY_INT16 => Ty::I16,
+            TY_INT32 => Ty::I32,
+            TY_INT64 => Ty::I64,
+            TY_UINT8 => Ty::U8,
+            TY_UINT16 => Ty::U16,
+            TY_UINT32 => Ty::U32,
+            TY_UINT64 => Ty::U64,
+            TY_FLOAT32 => Ty::F32,
+            TY_FLOAT64 => Ty::F64,
+            TY_STRING => Ty::Str,
             TY_BYTES => Ty::Bytes,
             TY_OPAQUE => Ty::Opaque,
             _ => {
@@ -135,7 +136,7 @@ fn parse_ty(nodes: &[rut_abi::shape::Node], at: &mut usize) -> Result<Ty, Trap> 
 
 /// Owned shared-backing payload cursor. `new` copies a borrowed slice once
 /// into the shared backing buffer; `from_vec` takes an owned provider args
-/// buffer without copying. Decoded `str`/`bytes` views borrow the same
+/// buffer without copying. Decoded `string`/`bytes` views borrow the same
 /// backing via the handle's `Rc`.
 pub struct Cursor<'a> {
     backing: RutBytesHandle,
@@ -210,9 +211,9 @@ impl<'a> Cursor<'a> {
 
     /// Take `n` bytes as a zero-copy UTF-8 shared handle over this cursor's
     /// backing. Invalid UTF-8 is rejected as `TrapKind::Invalid`.
-    pub fn str_view(&mut self, n: usize) -> Result<RutStrHandle, Trap> {
+    pub fn str_view(&mut self, n: usize) -> Result<RutStringHandle, Trap> {
         let bytes = self.bytes_view(n)?;
-        RutStrHandle::from_bytes(bytes).map_err(|_| invalid("invalid utf-8 string"))
+        RutStringHandle::from_bytes(bytes).map_err(|_| invalid("invalid utf-8 string"))
     }
 
     pub fn u8(&mut self) -> Result<u8, Trap> {
@@ -302,20 +303,20 @@ macro_rules! wire_int {
     };
 }
 
-wire_int!(i8, TY_I8, from_le_bytes, 1, signed);
-wire_int!(i16, TY_I16, from_le_bytes, 2, signed);
-wire_int!(i32, TY_I32, from_le_bytes, 4, signed);
-wire_int!(i64, TY_I64, from_le_bytes, 8, signed);
-wire_int!(u8, TY_U8, from_le_bytes, 1, signed);
-wire_int!(u16, TY_U16, from_le_bytes, 2, signed);
-wire_int!(u32, TY_U32, from_le_bytes, 4, signed);
-wire_int!(u64, TY_U64, from_le_bytes, 8, signed);
-wire_int!(f32, TY_F32, from_le_bytes, 4, signed);
-wire_int!(f64, TY_F64, from_le_bytes, 8, signed);
+wire_int!(i8, TY_INT8, from_le_bytes, 1, signed);
+wire_int!(i16, TY_INT16, from_le_bytes, 2, signed);
+wire_int!(i32, TY_INT32, from_le_bytes, 4, signed);
+wire_int!(i64, TY_INT64, from_le_bytes, 8, signed);
+wire_int!(u8, TY_UINT8, from_le_bytes, 1, signed);
+wire_int!(u16, TY_UINT16, from_le_bytes, 2, signed);
+wire_int!(u32, TY_UINT32, from_le_bytes, 4, signed);
+wire_int!(u64, TY_UINT64, from_le_bytes, 8, signed);
+wire_int!(f32, TY_FLOAT32, from_le_bytes, 4, signed);
+wire_int!(f64, TY_FLOAT64, from_le_bytes, 8, signed);
 
 impl Wire for bool {
     fn shape() -> Shape {
-        Shape::elem(TY_BOOL)
+        Shape::elem(TY_BOOLEAN)
     }
     fn decode(c: &mut Cursor<'_>) -> Result<Self, Trap> {
         bool_from(c.u8()?)
@@ -325,9 +326,9 @@ impl Wire for bool {
     }
 }
 
-impl Wire for RutStrHandle {
+impl Wire for RutStringHandle {
     fn shape() -> Shape {
-        Shape::elem(TY_STR)
+        Shape::elem(TY_STRING)
     }
     fn decode(c: &mut Cursor<'_>) -> Result<Self, Trap> {
         let n = read_len(c)?;

@@ -12,7 +12,7 @@ pub fn effect() -> RowOutcome<i64> {
 provider!(
     package = "weak_host",
     rows = [
-        sync_row!(module = "index.rut", make_box: (i64) -> opaque),
-        sync_row!(module = "index.rut", effect: () -> i64),
+        sync_row!(module = "index.rut", make_box: (int64) -> opaque),
+        sync_row!(module = "index.rut", effect: () -> int64),
     ]
 );

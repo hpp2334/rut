@@ -5,7 +5,7 @@
   //
   // Publishes SOURCE (the source zip is the only package artifact —
   // there is no compiled wire): the entries are GENERIC FUNCTIONS, and
-  // a consumer-spelled shape like `decode_json::<i64>` monomorphizes at
+  // a consumer-spelled shape like `decode_json::<int64>` monomorphizes at
   // the consumer's own compile — the walker rows compile from the
   // source inside the consumer's closure.
   //

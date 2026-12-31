@@ -81,10 +81,10 @@ call at a point you choose:
 import { Logger } from "ink";
 
 struct Connection {
-    url: str;
+    url: string;
     log: Logger;
 
-    function open(url: str, log: Logger) -> Connection {
+    function open(url: string, log: Logger) -> Connection {
         return Connection { url: url, log: log };
     }
 }
@@ -116,7 +116,7 @@ Two edge rules worth knowing:
 - **Refcount overflow pins.** If a counter would exceed its maximum,
   the object is deliberately immortalized rather than wrapping.
 - **Static data is immortal.** The static pool holds only immutable
-  language data — `str` literal cells/buffers — plus metadata,
+  language data — `string` literal cells/buffers — plus metadata,
   descriptors, vtables, trace/release table indices. Static
   addresses carry the rc sentinel: clone and drop are no-ops, a weak
   watching static yields `nil`, and static data is never written or
@@ -128,10 +128,10 @@ Two edge rules worth knowing:
 `Weak::new(v)` mints a `Weak<T>` over `v`'s cell that **never keeps
 anything alive**; `w.upgrade()` answers `?T` — the retained referent, or
 `nil` once it died. Construction is the struct-method form, with no type
-bound — `Weak<i32>` compiles — and validates the descriptor before the
+bound — `Weak<int32>` compiles — and validates the descriptor before the
 handle: a non-reference descriptor (including a primitive or `function`
 value, even for value `0`) traps `Invalid` with
-``Weak::new needs a reference type — `i32` is not one`` (naming the
+``Weak::new needs a reference type — `int32` is not one`` (naming the
 type); a nil value traps `Weak::new: nil has no cell to watch`; a bogus
 positive handle traps `Weak::new: invalid value handle`. The name is
 **import-gated** — spell `import { Weak } from "builtin";`, or the bare
@@ -143,7 +143,7 @@ import { Weak } from "builtin";
 import { Logger } from "ink";
 
 struct Model {
-    name: str;
+    name: string;
 }
 
 struct View {

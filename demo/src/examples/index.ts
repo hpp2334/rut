@@ -33,19 +33,19 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-sieve",
     name: "sieve",
-    blurb: "Sieve of Eratosthenes — flat [u8]/[i32] primitive buffers",
+    blurb: "Sieve of Eratosthenes — flat [uint8]/[int32] primitive buffers",
     source: sieveSrc,
   },
   {
     id: "ex-quicksort",
     name: "quicksort",
-    blurb: "in-place [i32] mutation (handles, shared with the caller), recursion",
+    blurb: "in-place [int32] mutation (handles, shared with the caller), recursion",
     source: quicksortSrc,
   },
   {
     id: "ex-matrix-mul",
     name: "matrix multiply",
-    blurb: "flat [f32] hot loops — unboxed buffers, no per-element refcounts",
+    blurb: "flat [float32] hot loops — unboxed buffers, no per-element refcounts",
     source: matrixMulSrc,
   },
   {
@@ -75,13 +75,13 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-checked-arith",
     name: "checked arithmetic",
-    blurb: "wrapping_* wraps two's-complement, checked_* answers the (T, bool) tuple",
+    blurb: "wrapping_* wraps two's-complement, checked_* answers the (T, boolean) tuple",
     source: checkedArithSrc,
   },
   {
     id: "ex-str-views",
-    name: "str views",
-    blurb: "O(1) slice views (a slice IS a str), codepoints — s.code / str::from_code",
+    name: "string views",
+    blurb: "O(1) slice views (a slice IS a string), codepoints — s.code_at / string::from_code",
     source: strViewsSrc,
   },
   {

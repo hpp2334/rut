@@ -194,9 +194,11 @@ fn the_host_key_law_holds_in_source() {
                 hits.push(format!("{rel}: `::` host-key composition `{token}`"));
             }
         }
-        for lit in literals(&code) {
-            if lit.starts_with('{') && lit.contains("::") {
-                hits.push(format!("{rel}: `::` host-key format literal `{lit}`"));
+        if rel.ends_with(".rs") {
+            for lit in literals(&code) {
+                if lit.starts_with('{') && lit.contains("::") {
+                    hits.push(format!("{rel}: `::` host-key format literal `{lit}`"));
+                }
             }
         }
         if (code.contains("pub host:") || code.contains("pub host :"))

@@ -211,7 +211,7 @@ fn install_writes_a_deterministic_lock() {
     let bytes = leaf_zip(
         "det leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -262,7 +262,7 @@ fn install_defaults_to_the_working_directory() {
     let bytes = leaf_zip(
         "cwd leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -291,7 +291,7 @@ fn locked_passes_when_fresh() {
     let bytes = leaf_zip(
         "fresh leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -320,7 +320,7 @@ fn locked_without_a_lock_names_the_fix() {
     let bytes = leaf_zip(
         "nolock leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -351,17 +351,17 @@ fn locked_refuses_manifest_set_drift() {
     let util_bytes = leaf_zip(
         "set leaf util",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let extra_bytes = leaf_zip(
         "set leaf extra",
         "extra",
-        "export function thrice(v: i64) -> i64 {\n    return v * 3;\n}\n",
+        "export function thrice(v: int64) -> int64 {\n    return v * 3;\n}\n",
     );
     let more_bytes = leaf_zip(
         "set leaf more",
         "more",
-        "export function quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
+        "export function quad(v: int64) -> int64 {\n    return v * 4;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), util_bytes);
@@ -442,7 +442,7 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     let bytes = leaf_zip(
         "drift leaf a",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -470,7 +470,7 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     let fresh = leaf_zip(
         "drift leaf b",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 3;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 3;\n}\n",
     );
     let fresh_pin = rut_driver::EntryMeta::of("util", &url, &fresh)
         .sha256()
@@ -543,7 +543,7 @@ fn progress_on_stderr_summaries_on_stdout() {
     let bytes = leaf_zip(
         "chatter leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let total = bytes.len();
     let mut payloads = BTreeMap::new();
@@ -606,7 +606,7 @@ fn locked_warms_a_cold_store_for_the_offline_run() {
     let bytes = leaf_zip(
         "warm leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -664,7 +664,7 @@ fn a_store_entry_that_no_longer_vouches_refuses_and_locked_install_heals() {
     let bytes = leaf_zip(
         "poison leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -786,7 +786,7 @@ fn locked_unpinned_direct_url_is_plus_drift_without_fetching() {
     let bytes = leaf_zip(
         "unpinned locked leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -929,7 +929,7 @@ fn lock_pkg_mismatch_refuses_in_run_and_locked_install_with_both_names() {
     let bytes = leaf_zip(
         "pkg mismatch leaf",
         "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: int64) -> int64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);

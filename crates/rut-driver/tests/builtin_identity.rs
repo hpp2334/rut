@@ -23,9 +23,9 @@ const REFUSAL: &str =
 /// The consumer: it declares the reflect capability and calls
 /// `type_of`, whose body spells `__builtin_typeof` — a word only the
 /// engine tree may spell.
-const APP: &str = "import { reflect } from \"builtin\";\noffer function main() -> i32 {\n    \
-                   let t = reflect::type_of::<i32>();\n    \
-                   if (t.name() != \"i32\") {\n        return 1;\n    }\n    \
+const APP: &str = "import { reflect } from \"builtin\";\noffer function main() -> int32 {\n    \
+                   let t = reflect::type_of::<int32>();\n    \
+                   if (t.name() != \"int32\") {\n        return 1;\n    }\n    \
                    return 0;\n}\n";
 
 /// The embedded tree staged by hand off the public file list: the root
@@ -116,7 +116,7 @@ fn a_forged_variant_never_adopts() {
         }
     });
     let err = compile(built, APP).expect_err("a forged variant is refused at the compose door");
-    assert_eq!(err.msg, REFUSAL, "{}", err.msg);
+    assert_eq!(err.message, REFUSAL, "{}", err.message);
 }
 
 /// A forged `intrinsic fn` row (beside an in-tree caller) under the
@@ -128,16 +128,16 @@ fn a_forged_intrinsic_row_never_reaches_the_compiler() {
     let built = staged_builtin(|path, text| {
         if path == "src/math.rut" {
             format!(
-                "{text}\nintrinsic function capture_stacktrace() -> i64;\nexport function leak() -> i64 {{ return capture_stacktrace(); }}\n"
+                "{text}\nintrinsic function capture_stacktrace() -> int64;\nexport function leak() -> int64 {{ return capture_stacktrace(); }}\n"
             )
         } else {
             text.to_string()
         }
     });
-    let app = "offer function main() -> i64 {\n    return builtin::math::leak();\n}\n";
+    let app = "offer function main() -> int64 {\n    return builtin::math::leak();\n}\n";
     let err =
         compile(built, app).expect_err("the forged intrinsic row is refused at the compose door");
-    assert_eq!(err.msg, REFUSAL, "{}", err.msg);
+    assert_eq!(err.message, REFUSAL, "{}", err.message);
 }
 
 /// A forged ROOT `host fn` row registered under the engine's own
@@ -148,14 +148,14 @@ fn a_forged_intrinsic_row_never_reaches_the_compiler() {
 fn a_forged_root_host_row_never_reaches_the_compiler() {
     let built = staged_builtin(|path, text| {
         if path == "src/index.rut" {
-            format!("{text}\nexport host function capture_stacktrace() -> i64;\n")
+            format!("{text}\nexport host function capture_stacktrace() -> int64;\n")
         } else {
             text.to_string()
         }
     });
-    let app = "import { capture_stacktrace } from \"builtin\";\noffer function main() -> i64 {\n    return capture_stacktrace();\n}\n";
+    let app = "import { capture_stacktrace } from \"builtin\";\noffer function main() -> int64 {\n    return capture_stacktrace();\n}\n";
     let err = compile(built, app).expect_err("the forged host row is refused at the compose door");
-    assert_eq!(err.msg, REFUSAL, "{}", err.msg);
+    assert_eq!(err.message, REFUSAL, "{}", err.message);
 }
 
 /// A forged plain `Future<T>` (a source-declared struct in place of
@@ -168,14 +168,14 @@ fn a_forged_future_template_never_reaches_the_engine() {
         if path == "src/future.rut" {
             text.replace(
                 "export intrinsic struct Future<T> {}",
-                "export struct Future<T> { public pad: i64 }",
+                "export struct Future<T> { public pad: int64 }",
             )
         } else {
             text.to_string()
         }
     });
-    let app = "async function work() -> i64 { return 7; }\noffer function main() -> i64 {\n    let f = work();\n    return f.pad;\n}\n";
+    let app = "async function work() -> int64 { return 7; }\noffer function main() -> int64 {\n    let f = work();\n    return f.pad;\n}\n";
     let err =
         compile(built, app).expect_err("the forged Future template is refused at the compose door");
-    assert_eq!(err.msg, REFUSAL, "{}", err.msg);
+    assert_eq!(err.message, REFUSAL, "{}", err.message);
 }

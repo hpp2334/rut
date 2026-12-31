@@ -281,7 +281,7 @@ pub const DESCRIPTOR_VERSION: u32 = 1;
 
 /// One host row's spec-independent identity input. `ret` is the
 /// answer-only inner T (never `Shape::future`); generic rows prepend one
-/// `Shape::elem(TY_U32)` leaf per type parameter in `params`.
+/// `Shape::elem(TY_UINT32)` leaf per type parameter in `params`.
 #[derive(Clone, Copy, Debug)]
 pub struct RowSpec<'a> {
     pub package_name: &'a str,
@@ -472,7 +472,7 @@ pub fn encode_descriptor_header(
 }
 
 // keep TypeId referenced so the shape leaf-id module stays linked in docs
-pub const TYPE_ID_U32: TypeId = crate::shape::TY_U32;
+pub const TYPE_ID_U32: TypeId = crate::shape::TY_UINT32;
 
 // re-export status type alias used by provider tests
 pub type Status = ProviderResultStatus;

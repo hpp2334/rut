@@ -30,7 +30,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.compile.build.err(
                         sp,
                         format!(
-                            "bytes(n) takes an `i32` length, found `{}`",
+                            "bytes(n) takes an `int32` length, found `{}`",
                             self.ty_name(t)
                         ),
                     );
@@ -113,7 +113,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The map receiver's members: `put`/`get`/`has`/`remove`/`len` over the keyed table.
+    /// The map receiver's members: `put`/`get`/`has`/`remove`/`length` over the keyed table.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
     fn compile_map_member(
         &mut self,
@@ -128,7 +128,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the keyed table's seven members lower to the one
         // `Table*` family: `put` boxes `V → ?V` (a unit map
         // stores the key alone), `get` answers the stored box,
-        // and `has`/`remove`/`len` are raw answers.
+        // and `has`/`remove`/`length` are raw answers.
         let compile_key = |this: &mut Self, a: ExprRef| -> TcResult<()> {
             let t = this.compile_expr(a, Some(key))?;
             if t != key
@@ -212,7 +212,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::LEN => {
                 if !args.is_empty() {
-                    self.compile.build.err(sp, "map.len() takes no arguments");
+                    self.compile
+                        .build
+                        .err(sp, "map.length() takes no arguments");
                     return Err(());
                 }
                 Ok(Some(TY_I32))
@@ -221,7 +223,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(
                     sp,
                     format!(
-                        "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`len` (and the `map::<K, V>::new`/`with_capacity` statics)",
+                        "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`length` (and the `map::<K, V>::new`/`with_capacity` statics)",
                         name_text
                     ),
                 );
@@ -230,7 +232,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The `str` receiver's members: slice, len, code_at and starts_with.
+    /// The `string` receiver's members: slice, length, code_at and starts_with.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
     fn compile_str_member(
         &mut self,
@@ -248,14 +250,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if ft != TY_I32 && !self.placeholder_mentions(ft) {
                 self.compile
                     .build
-                    .err(sp, "slice(from, to) takes `i32` bounds");
+                    .err(sp, "slice(from, to) takes `int32` bounds");
                 return Err(());
             }
             let tt = self.compile_expr(args[1], Some(TY_I32))?;
             if tt != TY_I32 && !self.placeholder_mentions(tt) {
                 self.compile
                     .build
-                    .err(sp, "slice(from, to) takes `i32` bounds");
+                    .err(sp, "slice(from, to) takes `int32` bounds");
                 return Err(());
             }
             return Ok(Some(TY_STR));
@@ -271,7 +273,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if it != TY_I32 && !self.placeholder_mentions(it) {
                 self.compile
                     .build
-                    .err(sp, "code_at(i) takes an `i32` index");
+                    .err(sp, "code_at(i) takes an `int32` index");
                 return Err(());
             }
             // ONE op — the u32 codepoint (the char exorcism's
@@ -288,7 +290,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if ht != TY_STR && !self.placeholder_mentions(ht) {
                 self.compile
                     .build
-                    .err(sp, "starts_with(head) takes a `str` head");
+                    .err(sp, "starts_with(head) takes a `string` head");
                 return Err(());
             }
             return Ok(Some(TY_BOOL));
@@ -300,13 +302,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `k.hash_eq(..)` in a monomorphized map body, P4)
         let who = recv_name(&self.compile.scope, self.module(), recv);
         self.compile.build.err(sp, format!(
-            "`str` has no method `{}` — its members are `len`/`code_at`/`slice`/`starts_with` (the type-methods `str::join`/`str::from_code`; the codec `encode_utf8`/`decode_utf8` are gated free fns; receiver `{who}`)",
+            "`string` has no method `{}` — its members are `length`/`code_at`/`slice`/`starts_with` (the type-methods `string::join`/`string::from_code`; the codec `encode_utf8`/`decode_utf8` are gated free fns; receiver `{who}`)",
             name_text
         ));
         Err(())
     }
 
-    /// The `bytes` receiver's members: len and slice.
+    /// The `bytes` receiver's members: length and slice.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
     fn compile_bytes_member(
         &mut self,
@@ -333,24 +335,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if ft != TY_I32 && !self.placeholder_mentions(ft) {
                 self.compile
                     .build
-                    .err(sp, "slice(from, to) takes `i32` bounds");
+                    .err(sp, "slice(from, to) takes `int32` bounds");
                 return Err(());
             }
             let tt = self.compile_expr(args[1], Some(TY_I32))?;
             if tt != TY_I32 && !self.placeholder_mentions(tt) {
                 self.compile
                     .build
-                    .err(sp, "slice(from, to) takes `i32` bounds");
+                    .err(sp, "slice(from, to) takes `int32` bounds");
                 return Err(());
             }
             return Ok(Some(TY_BYTES));
         }
         // a registered trait impl on the ref target dispatches
-        // statically on the bare receiver (same law as `str`
+        // statically on the bare receiver (same law as `string`
         // above — one ABI variant, the raw register crosses)
         let who = recv_name(&self.compile.scope, self.module(), recv);
         self.compile.build.err(sp, format!(
-            "`bytes` has no method `{}` — its members are `len`/`slice` (`decode_utf8`/`decode_utf8_lossy` are the gated free fns; `bytes::concat` is the one materializer; receiver `{who}`)",
+            "`bytes` has no method `{}` — its members are `length`/`slice` (`decode_utf8`/`decode_utf8_lossy` are the gated free fns; `bytes::concat` is the one materializer; receiver `{who}`)",
             name_text
         ));
         Err(())
@@ -370,7 +372,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
         // the float math surface (the primitive law): `x.sqrt()` on
-        // an `f64`/`f32` receiver — ambient like the integers'
+        // a `float64`/`float32` receiver — ambient like the integers'
         // numeric methods, lowered to the per-width `Nat` off the
         // ONE table (`crate::vocab::primitives::float_member`), the width
         // riding the receiver. The receiver is compiled once above;

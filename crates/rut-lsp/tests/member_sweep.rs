@@ -14,16 +14,16 @@ use common::*;
 /// the asking root: it declares the type; the impl carriers sit
 /// beside it (module `m`, module `n`), each spelling the same
 /// member on the same owner
-const ROOT: &str = "\n\nstruct Counter {\n    public n: i32;\n}\n\nfunction use_it(c: Counter) -> i32 {\n    return c.bump();\n}\n";
+const ROOT: &str = "\n\nstruct Counter {\n    public n: int32;\n}\n\nfunction use_it(c: Counter) -> int32 {\n    return c.bump();\n}\n";
 
 /// the one carrier — `m`'s spelling of the member (a full type decl:
 /// the body IS the member home)
 const M_BODY: &str =
-    "struct Counter {\n    public n: i32;\n\n    public function bump(self) -> i32 { return self.n + 1; }\n}\n";
+    "struct Counter {\n    public n: int32;\n\n    public function bump(self) -> int32 { return self.n + 1; }\n}\n";
 
 /// the second carrier — `n`'s spelling of the same member
 const N_BODY: &str =
-    "struct Counter {\n    public n: i32;\n\n    public function bump(self) -> i32 { return self.n + 2; }\n}\n";
+    "struct Counter {\n    public n: int32;\n\n    public function bump(self) -> int32 { return self.n + 2; }\n}\n";
 
 /// two mounted body methods of the owner name, one package: the sweep
 /// stages both (both are mounts, neither is the embedded prelude) and
@@ -65,7 +65,7 @@ fn one_mounted_body_method_of_the_owner_name_still_answers() {
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, ROOT, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, ROOT, "c.bump();", 1, 2));
-    assert!(md.contains("public function bump(self) -> i32"), "{md}");
+    assert!(md.contains("public function bump(self) -> int32"), "{md}");
     assert!(md.contains("in `Counter`"), "{md}");
     assert!(
         md.contains("file:///ws/pkg/src/m/index.rut"),

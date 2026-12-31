@@ -185,9 +185,9 @@ pub(crate) fn line_col(text: &str, offset: usize) -> (usize, usize) {
     (line, offset - line_start + 1)
 }
 
-/// One display for a located diagnostic: `path:line:col: msg` when every
-/// location is present, `line:col: msg` for unnamed in-memory parses,
-/// and `path: msg` for named path-targeted value laws.
+/// One display for a located diagnostic: `path:line:column: message` when every
+/// location is present, `line:column: message` for unnamed in-memory parses,
+/// and `path: message` for named path-targeted value laws.
 pub(crate) fn render_diagnostic(
     path: Option<&str>,
     line: Option<usize>,

@@ -1,47 +1,47 @@
 // builtin/reflect.rut — builtin::reflect: the linked program's own tables,
 // read-only. Ordinary core source, zero magic: every door is an
 // ordinary method body, and all engine traffic rides this module's
-// intrinsic `reflect_*` rows (opaque + prims + str cross the boundary;
+// intrinsic `reflect_*` rows (opaque + prims + string cross the boundary;
 // composites cross as opaque boxes). Minting only, no adoption — an
 // erased box never enters; `h`/`id` are private, `mint` is
 // module-private. The module is the manifest-declared gate (declare
 // `builtin: { reflect: true }` in rut.jsonc to import it): reflection
 // reads the whole table, so the capability is spelled at the import.
-intrinsic function reflect_value_ty(v: opaque) -> u32;
-intrinsic function reflect_value_kind(v: opaque) -> i32;
-intrinsic function reflect_value_field(v: opaque, i: i32) -> ?opaque;
-intrinsic function reflect_value_set_field(v: opaque, i: i32, x: opaque) -> bool;
-intrinsic function reflect_value_is_nil(v: opaque) -> bool;
+intrinsic function reflect_value_type(v: opaque) -> uint32;
+intrinsic function reflect_value_kind(v: opaque) -> int32;
+intrinsic function reflect_value_field(v: opaque, i: int32) -> ?opaque;
+intrinsic function reflect_value_set_field(v: opaque, i: int32, x: opaque) -> boolean;
+intrinsic function reflect_value_is_nil(v: opaque) -> boolean;
 intrinsic function reflect_value_unwrap(v: opaque) -> ?opaque;
-intrinsic function reflect_value_enum_member(v: opaque) -> ?str;
-intrinsic function reflect_value_len(v: opaque) -> ?opaque;
-intrinsic function reflect_value_at(v: opaque, i: i32) -> ?opaque;
+intrinsic function reflect_value_enum_member(v: opaque) -> ?string;
+intrinsic function reflect_value_length(v: opaque) -> ?opaque;
+intrinsic function reflect_value_at(v: opaque, i: int32) -> ?opaque;
 intrinsic function reflect_value_entries(v: opaque) -> ?opaque;
-intrinsic function reflect_value_get(v: opaque, want: u32) -> ?opaque;
-intrinsic function reflect_build(t: u32, fields: opaque) -> ?opaque;
-intrinsic function reflect_array(t: u32, elems: opaque) -> ?opaque;
-intrinsic function reflect_map(t: u32, pairs: opaque) -> ?opaque;
-intrinsic function reflect_enum_member(t: u32, i: i32) -> ?opaque;
-intrinsic function reflect_opt(t: u32, has: bool, inner: opaque) -> ?opaque;
-intrinsic function reflect_type_kind(t: u32) -> i32;
-intrinsic function reflect_type_name(t: u32) -> str;
-intrinsic function reflect_type_field_count(t: u32) -> i32;
-intrinsic function reflect_type_field_name(t: u32, i: i32) -> str;
-intrinsic function reflect_type_field_type(t: u32, i: i32) -> ?opaque;
-intrinsic function reflect_type_field_visible(t: u32, i: i32) -> bool;
-intrinsic function reflect_type_member_count(t: u32) -> i32;
-intrinsic function reflect_type_member_name(t: u32, i: i32) -> str;
-intrinsic function reflect_type_elem(t: u32) -> ?opaque;
-intrinsic function reflect_type_key_type(t: u32) -> ?opaque;
-intrinsic function reflect_type_val_type(t: u32) -> ?opaque;
-intrinsic function reflect_dispatch(t: u32, iface: u32, m: i32, args: opaque) -> ?opaque;
+intrinsic function reflect_value_get(v: opaque, want: uint32) -> ?opaque;
+intrinsic function reflect_build(t: uint32, fields: opaque) -> ?opaque;
+intrinsic function reflect_array(t: uint32, elems: opaque) -> ?opaque;
+intrinsic function reflect_map(t: uint32, pairs: opaque) -> ?opaque;
+intrinsic function reflect_enum_member(t: uint32, i: int32) -> ?opaque;
+intrinsic function reflect_option(t: uint32, has: boolean, inner: opaque) -> ?opaque;
+intrinsic function reflect_type_kind(t: uint32) -> int32;
+intrinsic function reflect_type_name(t: uint32) -> string;
+intrinsic function reflect_type_field_count(t: uint32) -> int32;
+intrinsic function reflect_type_field_name(t: uint32, i: int32) -> string;
+intrinsic function reflect_type_field_type(t: uint32, i: int32) -> ?opaque;
+intrinsic function reflect_type_field_visible(t: uint32, i: int32) -> boolean;
+intrinsic function reflect_type_member_count(t: uint32) -> int32;
+intrinsic function reflect_type_member_name(t: uint32, i: int32) -> string;
+intrinsic function reflect_type_element(t: uint32) -> ?opaque;
+intrinsic function reflect_type_key_type(t: uint32) -> ?opaque;
+intrinsic function reflect_type_value_type(t: uint32) -> ?opaque;
+intrinsic function reflect_dispatch(t: uint32, iface: uint32, m: int32, args: opaque) -> ?opaque;
 
 // ---- Kind: a value's shape (one member per TyKind shape; the value
 // side never reports Interface — an interface slot stores a concrete
 // cell) ----
 export enum Kind {
     Nil,
-    Bool,
+    Boolean,
     I8,
     I16,
     I32,
@@ -52,7 +52,7 @@ export enum Kind {
     U64,
     F32,
     F64,
-    Str,
+    String,
     Bytes,
     Optional,
     Array,
@@ -60,16 +60,16 @@ export enum Kind {
     Enum,
     Struct,
     Interface,
-    Fn,
+    Function,
     Opaque,
 }
 
 // The row answers the Kind's ordinal (no enum crosses the boundary) —
 // core maps it.
-function kind_of_code(c: i32) -> Kind {
+function kind_of_code(c: int32) -> Kind {
     return when (c) {
         0 -> Kind::Nil,
-        1 -> Kind::Bool,
+        1 -> Kind::Boolean,
         2 -> Kind::I8,
         3 -> Kind::I16,
         4 -> Kind::I32,
@@ -80,7 +80,7 @@ function kind_of_code(c: i32) -> Kind {
         9 -> Kind::U64,
         10 -> Kind::F32,
         11 -> Kind::F64,
-        12 -> Kind::Str,
+        12 -> Kind::String,
         13 -> Kind::Bytes,
         14 -> Kind::Optional,
         15 -> Kind::Array,
@@ -88,71 +88,71 @@ function kind_of_code(c: i32) -> Kind {
         17 -> Kind::Enum,
         18 -> Kind::Struct,
         19 -> Kind::Interface,
-        20 -> Kind::Fn,
+        20 -> Kind::Function,
         21 -> Kind::Opaque,
         else -> Kind::Opaque,
     };
 }
 
 // ---- Type: the type-identity handle (the id is private; the engine
-// rows still cross it as the raw u32) ----
+// rows still cross it as the raw uint32) ----
 export struct Type {
-    id: u32;
-    function mint(id: u32) -> Type {
+    id: uint32;
+    function mint(id: uint32) -> Type {
         return Type { id: id };
     }
 
     // The static type test's home (every former typeid comparison).
-    public function eq(self, other: Type) -> bool {
+    public function equals(self, other: Type) -> boolean {
         return self.id == other.id;
     }
 
     public function kind(self) -> Kind {
         return kind_of_code(reflect_type_kind(self.id));
     }
-    public function name(self) -> str {
+    public function name(self) -> string {
         return reflect_type_name(self.id);
     }
 
     // Record fields (declaration order; names and types are not
     // secrets, the visibility dial answers as spelled).
-    public function field_count(self) -> i32 {
+    public function field_count(self) -> int32 {
         return reflect_type_field_count(self.id);
     }
-    public function field_name(self, i: i32) -> str {
+    public function field_name(self, i: int32) -> string {
         return reflect_type_field_name(self.id, i);
     }
-    public function field_type(self, i: i32) -> ?Type {
+    public function field_type(self, i: int32) -> ?Type {
         let b = reflect_type_field_type(self.id, i);
         if (b == nil) {
             return nil;
         }
-        let ft = opaque::downcast::<u32>(b!);
+        let ft = opaque::downcast::<uint32>(b!);
         if (ft == nil) {
             return nil;
         }
         return Type::mint(ft!);
     }
-    public function field_visible(self, i: i32) -> bool {
+    public function field_visible(self, i: int32) -> boolean {
         return reflect_type_field_visible(self.id, i);
     }
 
-    // Enum members (names are a read-only projection — str only ever
+    // Enum members (names are a read-only projection — string only ever
     // leaves, it never enters).
-    public function member_count(self) -> i32 {
+    public function member_count(self) -> int32 {
         return reflect_type_member_count(self.id);
     }
-    public function member_name(self, i: i32) -> str {
+    public function member_name(self, i: int32) -> string {
         return reflect_type_member_name(self.id, i);
     }
 
     // Container teardown.
-    public function elem(self) -> ?Type {
-        let b = reflect_type_elem(self.id);
+    public function element(self) -> ?Type {
+        let b = reflect_type_element(self.id);
         if (b == nil) {
             return nil;
         }
-        let e = opaque::downcast::<u32>(b!);
+        let e = opaque::downcast::<uint32>(b!);
         if (e == nil) {
             return nil;
         }
@@ -163,18 +163,18 @@ export struct Type {
         if (b == nil) {
             return nil;
         }
-        let k = opaque::downcast::<u32>(b!);
+        let k = opaque::downcast::<uint32>(b!);
         if (k == nil) {
             return nil;
         }
         return Type::mint(k!);
     }
-    public function val_type(self) -> ?Type {
-        let b = reflect_type_val_type(self.id);
+    public function value_type(self) -> ?Type {
+        let b = reflect_type_value_type(self.id);
         if (b == nil) {
             return nil;
         }
-        let v = opaque::downcast::<u32>(b!);
+        let v = opaque::downcast::<uint32>(b!);
         if (v == nil) {
             return nil;
         }
@@ -186,7 +186,7 @@ export struct Type {
     // compiler's own iface_slot math, reads prog.vtables, runs the fid
     // INLINE (a nested run loop), and seals the result honestly under
     // the method's declared return type. Undeclared -> nil.
-    public function dispatch(self, iface: Type, m: i32, args: [Value]) -> ?Value {
+    public function dispatch(self, iface: Type, m: int32, args: [Value]) -> ?Value {
         let b = reflect_dispatch(self.id, iface.id, m, opaque(args));
         if (b == nil) {
             return nil;
@@ -209,8 +209,8 @@ export struct Value {
     }
 
     // ---- view doors (the receiver is self) ----
-    public function ty(self) -> Type {
-        return Type::mint(reflect_value_ty(self.h));
+    public function type_of(self) -> Type {
+        return Type::mint(reflect_value_type(self.h));
     }
     public function kind(self) -> Kind {
         return kind_of_code(reflect_value_kind(self.h));
@@ -218,21 +218,21 @@ export struct Value {
 
     // Record fields (declaration order, const fields included — they
     // are slots; a non-public field -> nil).
-    public function field(self, i: i32) -> ?Value {
+    public function field(self, i: int32) -> ?Value {
         let b = reflect_value_field(self.h, i);
         if (b == nil) {
             return nil;
         }
         return Value::mint(b!);
     }
-    public function set_field(self, i: i32, v: Value) -> bool {
+    public function set_field(self, i: int32, v: Value) -> boolean {
         // a const field -> false: the write gate's reflect side (the
         // field_laws absolute gate)
         return reflect_value_set_field(self.h, i, v.h);
     }
 
     // ?T / opaque
-    public function is_nil(self) -> bool {
+    public function is_nil(self) -> boolean {
         return reflect_value_is_nil(self.h);
     }
     public function unwrap(self) -> ?Value {
@@ -243,20 +243,20 @@ export struct Value {
         return Value::mint(b!);
     }
 
-    // The enum member's name (str only leaves; non-Enum -> nil).
-    public function get_enum_member(self) -> ?str {
+    // The enum member's name (string only leaves; non-Enum -> nil).
+    public function get_enum_member(self) -> ?string {
         return reflect_value_enum_member(self.h);
     }
 
     // [T] and map<K, V>
-    public function len(self) -> ?i32 {
-        let b = reflect_value_len(self.h);
+    public function length(self) -> ?int32 {
+        let b = reflect_value_length(self.h);
         if (b == nil) {
             return nil;
         }
-        return opaque::downcast::<i32>(b!);
+        return opaque::downcast::<int32>(b!);
     }
-    public function at(self, i: i32) -> ?Value {
+    public function at(self, i: int32) -> ?Value {
         let b = reflect_value_at(self.h, i);
         if (b == nil) {
             return nil;
@@ -274,7 +274,7 @@ export struct Value {
     // ---- the one typed recovery door: the engine row probes the
     // effective type (identity or declaration) and re-seals the
     // payload as T; the plain downcast finishes (the leaf
-    // get::<i64>/get::<str> are the same body) ----
+    // get::<int64>/get::<string> are the same body) ----
     public function get<T>(self) -> ?T {
         let b = reflect_value_get(self.h, __builtin_typeof T);
         if (b == nil) {
@@ -313,14 +313,14 @@ export struct Value {
         }
         return Value::mint(b!);
     }
-    public function of_enum_member(t: Type, i: i32) -> ?Value {
+    public function of_enum_member(t: Type, i: int32) -> ?Value {
         let b = reflect_enum_member(t.id, i);
         if (b == nil) {
             return nil;
         }
         return Value::mint(b!);
     }
-    public function of_opt(t: Type, v: ?Value) -> ?Value {
+    public function of_option(t: Type, v: ?Value) -> ?Value {
         // the parameter's ? is the domain (nil = an empty opt, always
         // successful); the return's ? is the door's refusal
         let inner: opaque = if (v == nil) {
@@ -328,7 +328,7 @@ export struct Value {
         } else {
             v!.h
         };
-        let b = reflect_opt(t.id, v != nil, inner);
+        let b = reflect_option(t.id, v != nil, inner);
         if (b == nil) {
             return nil;
         }

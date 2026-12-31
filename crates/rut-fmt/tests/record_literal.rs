@@ -9,7 +9,7 @@ mod common;
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
-    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+    format(src, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].message))
 }
 
 #[test]
@@ -23,8 +23,8 @@ fn empty_map_literal_keeps_its_head() {
 #[test]
 fn map_entries_print_key_colon_value() {
     assert_eq!(
-        fmt(r#"function f() { let t = map::<str,i32>{ "a": 1, "b": 2, }; }"#),
-        "function f() {\n    let t = map::<str, i32> { \"a\": 1, \"b\": 2 };\n}\n"
+        fmt(r#"function f() { let t = map::<string,int32>{ "a": 1, "b": 2, }; }"#),
+        "function f() {\n    let t = map::<string, int32> { \"a\": 1, \"b\": 2 };\n}\n"
     );
 }
 
@@ -47,8 +47,8 @@ fn nested_literal_round_trips() {
 #[test]
 fn data_shorthand_stays_a_shorthand() {
     assert_eq!(
-        fmt("struct P { x: i32; }\nfunction f(x: i32) -> P { let p = P{x}; p }"),
-        "struct P {\n    x: i32;\n}\nfunction f(x: i32) -> P {\n    let p = P { x };\n    p\n}\n"
+        fmt("struct P { x: int32; }\nfunction f(x: int32) -> P { let p = P{x}; p }"),
+        "struct P {\n    x: int32;\n}\nfunction f(x: int32) -> P {\n    let p = P { x };\n    p\n}\n"
     );
 }
 
@@ -57,24 +57,24 @@ fn a_colonless_expression_key_is_not_turned_into_an_entry() {
     // `Task { id.x }` records `colon = false, value = key` — fmt must
     // print the written key alone, never invent `:` and duplicate it
     assert_eq!(
-        fmt("struct Task { id: i32 }\nfunction f(id: i32) -> Task { let t = Task { id.x }; t }"),
-        "struct Task {\n    id: i32;\n}\nfunction f(id: i32) -> Task {\n    let t = Task { id.x };\n    t\n}\n"
+        fmt("struct Task { id: int32 }\nfunction f(id: int32) -> Task { let t = Task { id.x }; t }"),
+        "struct Task {\n    id: int32;\n}\nfunction f(id: int32) -> Task {\n    let t = Task { id.x };\n    t\n}\n"
     );
     // a map literal's colon-less entry is the same grammar
     assert_eq!(
-        fmt("function f() { let t = map::<i32,i32> { 1 }; }"),
-        "function f() {\n    let t = map::<i32, i32> { 1 };\n}\n"
+        fmt("function f() { let t = map::<int32,int32> { 1 }; }"),
+        "function f() {\n    let t = map::<int32, int32> { 1 };\n}\n"
     );
 }
 
 #[test]
 fn for_of_patterns_reprint() {
     assert_eq!(
-        fmt("function f(m: i32) { for (const (k,v) of m) { let x = k; } }"),
-        "function f(m: i32) {\n    for (const (k, v) of m) {\n        let x = k;\n    }\n}\n"
+        fmt("function f(m: int32) { for (const (k,v) of m) { let x = k; } }"),
+        "function f(m: int32) {\n    for (const (k, v) of m) {\n        let x = k;\n    }\n}\n"
     );
     assert_eq!(
-        fmt("function f(m: i32) { for (const p of m) { let x = p; } }"),
-        "function f(m: i32) {\n    for (const p of m) {\n        let x = p;\n    }\n}\n"
+        fmt("function f(m: int32) { for (const p of m) { let x = p; } }"),
+        "function f(m: int32) {\n    for (const p of m) {\n        let x = p;\n    }\n}\n"
     );
 }

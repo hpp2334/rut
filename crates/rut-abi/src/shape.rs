@@ -24,35 +24,35 @@ impl TypeId {
 }
 
 pub const TY_NIL: TypeId = TypeId(0);
-pub const TY_U8: TypeId = TypeId(1);
-pub const TY_U16: TypeId = TypeId(2);
-pub const TY_U32: TypeId = TypeId(3);
-pub const TY_U64: TypeId = TypeId(4);
-pub const TY_I8: TypeId = TypeId(5);
-pub const TY_I16: TypeId = TypeId(6);
-pub const TY_I32: TypeId = TypeId(7);
-pub const TY_I64: TypeId = TypeId(8);
-pub const TY_F32: TypeId = TypeId(9);
-pub const TY_F64: TypeId = TypeId(10);
-pub const TY_BOOL: TypeId = TypeId(11);
-pub const TY_STR: TypeId = TypeId(12);
+pub const TY_UINT8: TypeId = TypeId(1);
+pub const TY_UINT16: TypeId = TypeId(2);
+pub const TY_UINT32: TypeId = TypeId(3);
+pub const TY_UINT64: TypeId = TypeId(4);
+pub const TY_INT8: TypeId = TypeId(5);
+pub const TY_INT16: TypeId = TypeId(6);
+pub const TY_INT32: TypeId = TypeId(7);
+pub const TY_INT64: TypeId = TypeId(8);
+pub const TY_FLOAT32: TypeId = TypeId(9);
+pub const TY_FLOAT64: TypeId = TypeId(10);
+pub const TY_BOOLEAN: TypeId = TypeId(11);
+pub const TY_STRING: TypeId = TypeId(12);
 pub const TY_OPAQUE: TypeId = TypeId(13);
 pub const TY_BYTES: TypeId = TypeId(14);
-pub const TY_OPT_STR: TypeId = TypeId(15);
+pub const TY_OPT_STRING: TypeId = TypeId(15);
 pub const TY_OPT_BYTES: TypeId = TypeId(16);
 pub const TY_OPT_OPAQUE: TypeId = TypeId(17);
 pub const TY_ERR: TypeId = TypeId(18);
-pub const TY_OPT_U8: TypeId = TypeId(19);
-pub const TY_OPT_U16: TypeId = TypeId(20);
-pub const TY_OPT_U32: TypeId = TypeId(21);
-pub const TY_OPT_U64: TypeId = TypeId(22);
-pub const TY_OPT_I8: TypeId = TypeId(23);
-pub const TY_OPT_I16: TypeId = TypeId(24);
-pub const TY_OPT_I32: TypeId = TypeId(25);
-pub const TY_OPT_I64: TypeId = TypeId(26);
-pub const TY_OPT_F32: TypeId = TypeId(27);
-pub const TY_OPT_F64: TypeId = TypeId(28);
-pub const TY_OPT_BOOL: TypeId = TypeId(29);
+pub const TY_OPT_UINT8: TypeId = TypeId(19);
+pub const TY_OPT_UINT16: TypeId = TypeId(20);
+pub const TY_OPT_UINT32: TypeId = TypeId(21);
+pub const TY_OPT_UINT64: TypeId = TypeId(22);
+pub const TY_OPT_INT8: TypeId = TypeId(23);
+pub const TY_OPT_INT16: TypeId = TypeId(24);
+pub const TY_OPT_INT32: TypeId = TypeId(25);
+pub const TY_OPT_INT64: TypeId = TypeId(26);
+pub const TY_OPT_FLOAT32: TypeId = TypeId(27);
+pub const TY_OPT_FLOAT64: TypeId = TypeId(28);
+pub const TY_OPT_BOOLEAN: TypeId = TypeId(29);
 
 /// The boot type-row count: ids 0..=29.
 pub const BOOT_LEN: u32 = 30;
@@ -63,68 +63,68 @@ pub const BOOT_LEN: u32 = 30;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum LeafId {
     Nil = 0,
-    U8 = 1,
-    U16 = 2,
-    U32 = 3,
-    U64 = 4,
-    I8 = 5,
-    I16 = 6,
-    I32 = 7,
-    I64 = 8,
-    F32 = 9,
-    F64 = 10,
-    Bool = 11,
-    Str = 12,
+    Uint8 = 1,
+    Uint16 = 2,
+    Uint32 = 3,
+    Uint64 = 4,
+    Int8 = 5,
+    Int16 = 6,
+    Int32 = 7,
+    Int64 = 8,
+    Float32 = 9,
+    Float64 = 10,
+    Boolean = 11,
+    String = 12,
     Opaque = 13,
     Bytes = 14,
-    OptStr = 15,
+    OptString = 15,
     OptBytes = 16,
     OptOpaque = 17,
     Err = 18,
-    OptU8 = 19,
-    OptU16 = 20,
-    OptU32 = 21,
-    OptU64 = 22,
-    OptI8 = 23,
-    OptI16 = 24,
-    OptI32 = 25,
-    OptI64 = 26,
-    OptF32 = 27,
-    OptF64 = 28,
-    OptBool = 29,
+    OptUint8 = 19,
+    OptUint16 = 20,
+    OptUint32 = 21,
+    OptUint64 = 22,
+    OptInt8 = 23,
+    OptInt16 = 24,
+    OptInt32 = 25,
+    OptInt64 = 26,
+    OptFloat32 = 27,
+    OptFloat64 = 28,
+    OptBoolean = 29,
 }
 
 pub const LEAF_TABLE: [LeafId; 30] = [
     LeafId::Nil,
-    LeafId::U8,
-    LeafId::U16,
-    LeafId::U32,
-    LeafId::U64,
-    LeafId::I8,
-    LeafId::I16,
-    LeafId::I32,
-    LeafId::I64,
-    LeafId::F32,
-    LeafId::F64,
-    LeafId::Bool,
-    LeafId::Str,
+    LeafId::Uint8,
+    LeafId::Uint16,
+    LeafId::Uint32,
+    LeafId::Uint64,
+    LeafId::Int8,
+    LeafId::Int16,
+    LeafId::Int32,
+    LeafId::Int64,
+    LeafId::Float32,
+    LeafId::Float64,
+    LeafId::Boolean,
+    LeafId::String,
     LeafId::Opaque,
     LeafId::Bytes,
-    LeafId::OptStr,
+    LeafId::OptString,
     LeafId::OptBytes,
     LeafId::OptOpaque,
     LeafId::Err,
-    LeafId::OptU8,
-    LeafId::OptU16,
-    LeafId::OptU32,
-    LeafId::OptU64,
-    LeafId::OptI8,
-    LeafId::OptI16,
-    LeafId::OptI32,
-    LeafId::OptI64,
-    LeafId::OptF32,
-    LeafId::OptF64,
-    LeafId::OptBool,
+    LeafId::OptUint8,
+    LeafId::OptUint16,
+    LeafId::OptUint32,
+    LeafId::OptUint64,
+    LeafId::OptInt8,
+    LeafId::OptInt16,
+    LeafId::OptInt32,
+    LeafId::OptInt64,
+    LeafId::OptFloat32,
+    LeafId::OptFloat64,
+    LeafId::OptBoolean,
 ];
 
 impl LeafId {
@@ -144,53 +144,53 @@ impl LeafId {
     pub const fn name(self) -> &'static str {
         match self {
             LeafId::Nil => "nil",
-            LeafId::U8 => "u8",
-            LeafId::U16 => "u16",
-            LeafId::U32 => "u32",
-            LeafId::U64 => "u64",
-            LeafId::I8 => "i8",
-            LeafId::I16 => "i16",
-            LeafId::I32 => "i32",
-            LeafId::I64 => "i64",
-            LeafId::F32 => "f32",
-            LeafId::F64 => "f64",
-            LeafId::Bool => "bool",
-            LeafId::Str => "str",
+            LeafId::Uint8 => "uint8",
+            LeafId::Uint16 => "uint16",
+            LeafId::Uint32 => "uint32",
+            LeafId::Uint64 => "uint64",
+            LeafId::Int8 => "int8",
+            LeafId::Int16 => "int16",
+            LeafId::Int32 => "int32",
+            LeafId::Int64 => "int64",
+            LeafId::Float32 => "float32",
+            LeafId::Float64 => "float64",
+            LeafId::Boolean => "boolean",
+            LeafId::String => "string",
             LeafId::Opaque => "opaque",
             LeafId::Bytes => "bytes",
-            LeafId::OptStr => "?str",
+            LeafId::OptString => "?string",
             LeafId::OptBytes => "?bytes",
             LeafId::OptOpaque => "?opaque",
             LeafId::Err => "<err>",
-            LeafId::OptU8 => "?u8",
-            LeafId::OptU16 => "?u16",
-            LeafId::OptU32 => "?u32",
-            LeafId::OptU64 => "?u64",
-            LeafId::OptI8 => "?i8",
-            LeafId::OptI16 => "?i16",
-            LeafId::OptI32 => "?i32",
-            LeafId::OptI64 => "?i64",
-            LeafId::OptF32 => "?f32",
-            LeafId::OptF64 => "?f64",
-            LeafId::OptBool => "?bool",
+            LeafId::OptUint8 => "?uint8",
+            LeafId::OptUint16 => "?uint16",
+            LeafId::OptUint32 => "?uint32",
+            LeafId::OptUint64 => "?uint64",
+            LeafId::OptInt8 => "?int8",
+            LeafId::OptInt16 => "?int16",
+            LeafId::OptInt32 => "?int32",
+            LeafId::OptInt64 => "?int64",
+            LeafId::OptFloat32 => "?float32",
+            LeafId::OptFloat64 => "?float64",
+            LeafId::OptBoolean => "?boolean",
         }
     }
 
     pub const fn is_crossing(self) -> bool {
         matches!(
             self,
-            LeafId::U8
-                | LeafId::U16
-                | LeafId::U32
-                | LeafId::U64
-                | LeafId::I8
-                | LeafId::I16
-                | LeafId::I32
-                | LeafId::I64
-                | LeafId::F32
-                | LeafId::F64
-                | LeafId::Bool
-                | LeafId::Str
+            LeafId::Uint8
+                | LeafId::Uint16
+                | LeafId::Uint32
+                | LeafId::Uint64
+                | LeafId::Int8
+                | LeafId::Int16
+                | LeafId::Int32
+                | LeafId::Int64
+                | LeafId::Float32
+                | LeafId::Float64
+                | LeafId::Boolean
+                | LeafId::String
                 | LeafId::Bytes
                 | LeafId::Opaque
         )
@@ -199,24 +199,24 @@ impl LeafId {
 
 /// The crossing elements — the one list `?T` has a lane for.
 pub const CROSSING_ELEMS: [TypeId; 14] = [
-    TY_U8, TY_U16, TY_U32, TY_U64, TY_I8, TY_I16, TY_I32, TY_I64, TY_F32, TY_F64, TY_BOOL, TY_STR,
-    TY_BYTES, TY_OPAQUE,
+    TY_UINT8, TY_UINT16, TY_UINT32, TY_UINT64, TY_INT8, TY_INT16, TY_INT32, TY_INT64, TY_FLOAT32,
+    TY_FLOAT64, TY_BOOLEAN, TY_STRING, TY_BYTES, TY_OPAQUE,
 ];
 
 /// `OPT_ROWS[i]` is `?CROSSING_ELEMS[i]`'s boot row.
 pub const OPT_ROWS: [TypeId; 14] = [
-    TY_OPT_U8,
-    TY_OPT_U16,
-    TY_OPT_U32,
-    TY_OPT_U64,
-    TY_OPT_I8,
-    TY_OPT_I16,
-    TY_OPT_I32,
-    TY_OPT_I64,
-    TY_OPT_F32,
-    TY_OPT_F64,
-    TY_OPT_BOOL,
-    TY_OPT_STR,
+    TY_OPT_UINT8,
+    TY_OPT_UINT16,
+    TY_OPT_UINT32,
+    TY_OPT_UINT64,
+    TY_OPT_INT8,
+    TY_OPT_INT16,
+    TY_OPT_INT32,
+    TY_OPT_INT64,
+    TY_OPT_FLOAT32,
+    TY_OPT_FLOAT64,
+    TY_OPT_BOOLEAN,
+    TY_OPT_STRING,
     TY_OPT_BYTES,
     TY_OPT_OPAQUE,
 ];
@@ -302,20 +302,20 @@ impl Node {
     }
 }
 
-/// The admitted `map<K, V>` key leaves — the integer primitives, `bool`,
-/// `str` and `bytes` (`map_key_ok` mirrors this set).
+/// The admitted `map<K, V>` key leaves — the integer primitives, `boolean`,
+/// `string` and `bytes` (`map_key_ok` mirrors this set).
 const fn is_map_key(ty: TypeId) -> bool {
     let bits = ty.as_bits();
-    bits == TY_U8.as_bits()
-        || bits == TY_U16.as_bits()
-        || bits == TY_U32.as_bits()
-        || bits == TY_U64.as_bits()
-        || bits == TY_I8.as_bits()
-        || bits == TY_I16.as_bits()
-        || bits == TY_I32.as_bits()
-        || bits == TY_I64.as_bits()
-        || bits == TY_BOOL.as_bits()
-        || bits == TY_STR.as_bits()
+    bits == TY_UINT8.as_bits()
+        || bits == TY_UINT16.as_bits()
+        || bits == TY_UINT32.as_bits()
+        || bits == TY_UINT64.as_bits()
+        || bits == TY_INT8.as_bits()
+        || bits == TY_INT16.as_bits()
+        || bits == TY_INT32.as_bits()
+        || bits == TY_INT64.as_bits()
+        || bits == TY_BOOLEAN.as_bits()
+        || bits == TY_STRING.as_bits()
         || bits == TY_BYTES.as_bits()
 }
 
@@ -467,7 +467,8 @@ impl Shape {
     }
 
     /// `map<key, value>`; panics in const evaluation when `key` is not a
-    /// single admitted map-key leaf (ints, `bool`, `str`, `bytes`) or the
+    /// single admitted map-key leaf (integer primitives, `boolean`, `string`,
+    /// `bytes`) or the
     /// shape exceeds [`SHAPE_CAP`].
     pub const fn map(key: Shape, value: Shape) -> Shape {
         let key_ok = if key.len == 1 {
@@ -479,7 +480,9 @@ impl Shape {
             false
         };
         if !key_ok {
-            panic!("a map key in a host signature is one admitted leaf (ints, bool, str, bytes)");
+            panic!(
+                "a map key in a host signature is one admitted leaf (integer primitives, boolean, string, bytes)"
+            );
         }
         if 1 + key.len as usize + value.len as usize > SHAPE_CAP {
             panic!("a host signature is at most 16 nodes");

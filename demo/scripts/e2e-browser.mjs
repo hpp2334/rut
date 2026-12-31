@@ -79,7 +79,7 @@ function sourceOnlyHostZip() {
       ],
     },
   });
-  const src = 'export host function ping() -> i32;\n';
+  const src = 'export host function ping() -> int32;\n';
   return Buffer.from(
     zipSync({
       'rut.jsonc': strToU8(manifest),

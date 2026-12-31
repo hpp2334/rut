@@ -28,21 +28,21 @@ fn a_hundred_compile_errors_cap_to_32_plus_summary() {
         "want 32 rows plus the summary, got {}: {diags:?}",
         diags.len()
     );
-    let summary = diags.iter().filter(|d| d.msg == DIAG_SUMMARY).count();
+    let summary = diags.iter().filter(|d| d.message == DIAG_SUMMARY).count();
     assert_eq!(summary, 1, "exactly one summary row: {diags:?}");
     assert_eq!(
-        diags.iter().filter(|d| d.msg != DIAG_SUMMARY).count(),
+        diags.iter().filter(|d| d.message != DIAG_SUMMARY).count(),
         DIAG_MAX,
         "32 real rows: {diags:?}"
     );
     let last = diags.last().expect("a diag row");
-    assert_eq!(last.msg, DIAG_SUMMARY, "summary is last: {diags:?}");
+    assert_eq!(last.message, DIAG_SUMMARY, "summary is last: {diags:?}");
     assert!(last.file.is_empty(), "summary has no file: {diags:?}");
     // exact duplicate rows were dropped
     for (i, a) in diags.iter().enumerate() {
         for b in &diags[i + 1..] {
             assert!(
-                a.file != b.file || a.start != b.start || a.end != b.end || a.msg != b.msg,
+                a.file != b.file || a.start != b.start || a.end != b.end || a.message != b.message,
                 "duplicate package diag: {a:?} == {b:?}"
             );
         }
@@ -69,11 +69,11 @@ fn a_hundred_parse_errors_through_the_compiler_are_capped_and_render_once() {
         diags.len()
     );
     assert_eq!(
-        diags.iter().filter(|d| d.msg == DIAG_SUMMARY).count(),
+        diags.iter().filter(|d| d.message == DIAG_SUMMARY).count(),
         1,
         "one summary row: {diags:?}"
     );
-    assert_eq!(diags.last().unwrap().msg, DIAG_SUMMARY);
+    assert_eq!(diags.last().unwrap().message, DIAG_SUMMARY);
 
     let text = common::render_diags(&out, &[]);
     assert!(

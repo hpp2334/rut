@@ -2925,7 +2925,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 let _ = kind;
                 if !matches!(source, SliceKindIr::Array) {
                     return Err(EmitFault::new(
-                        "index assignment to immutable str/bytes is not supported",
+                        "index assignment to immutable string/bytes is not supported",
                     ));
                 }
                 match op {
@@ -5076,10 +5076,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if symbol == sym::STR {
-            let v = *args.first().ok_or_else(|| EmitFault::new("str() arity"))?;
+            let v = *args
+                .first()
+                .ok_or_else(|| EmitFault::new("string() arity"))?;
             let vt = *arg_tys
                 .first()
-                .ok_or_else(|| EmitFault::new("str() arg type"))?;
+                .ok_or_else(|| EmitFault::new("string() arg type"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Str {
                 dst,
@@ -5174,7 +5176,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::JOIN {
             let arr = *args
                 .first()
-                .ok_or_else(|| EmitFault::new("str::join arity"))?;
+                .ok_or_else(|| EmitFault::new("string::join arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Str {
                 dst,
@@ -5188,7 +5190,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::FROM_CODE {
             let cp = *args
                 .first()
-                .ok_or_else(|| EmitFault::new("str::from_code arity"))?;
+                .ok_or_else(|| EmitFault::new("string::from_code arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Str {
                 dst,
@@ -5242,10 +5244,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::SLICE {
             let from = *args
                 .first()
-                .ok_or_else(|| EmitFault::new("str slice arity"))?;
+                .ok_or_else(|| EmitFault::new("string slice arity"))?;
             let to = *args
                 .get(1)
-                .ok_or_else(|| EmitFault::new("str slice arity"))?;
+                .ok_or_else(|| EmitFault::new("string slice arity"))?;
             self.emit(Stmt::Str {
                 dst,
                 op: StrOp::Slice,
@@ -5281,7 +5283,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             });
             return Ok(dst);
         }
-        Err(EmitFault::new("unhandled str builtin"))
+        Err(EmitFault::new("unhandled string builtin"))
     }
 }
 

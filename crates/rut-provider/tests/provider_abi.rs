@@ -8,20 +8,26 @@ use rut_abi::packet::{
     ProviderResultStatus, ResultBlockHeader, TrapKind, TrapPacket, RESULT_BLOCK_HEADER_BYTES,
 };
 use rut_abi::provider::{encode_descriptor, host_binding_id, row_hash, DescriptorRow, RowSpec};
-use rut_abi::shape::{Shape, TY_BYTES, TY_I32, TY_I64, TY_OPAQUE, TY_STR};
+use rut_abi::shape::{
+    Shape, TY_BOOLEAN, TY_BYTES, TY_ERR, TY_FLOAT32, TY_FLOAT64, TY_INT16, TY_INT32, TY_INT64,
+    TY_INT8, TY_NIL, TY_OPAQUE, TY_OPT_BOOLEAN, TY_OPT_BYTES, TY_OPT_FLOAT32, TY_OPT_FLOAT64,
+    TY_OPT_INT16, TY_OPT_INT32, TY_OPT_INT64, TY_OPT_INT8, TY_OPT_OPAQUE, TY_OPT_STRING,
+    TY_OPT_UINT16, TY_OPT_UINT32, TY_OPT_UINT64, TY_OPT_UINT8, TY_STRING, TY_UINT16, TY_UINT32,
+    TY_UINT64, TY_UINT8,
+};
 use rut_provider::{
     async_row, opaque, provider, resolve_async, sync_row, AsyncPoll, Cursor, Opaque, RowOutcome,
-    RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle, Trap, Wire,
+    RutArrayHandle, RutBytesHandle, RutMapHandle, RutStringHandle, Trap, Wire,
 };
 
 fn add_one(x: i32) -> RowOutcome<i32> {
     RowOutcome::Ok(x + 1)
 }
 
-fn echo_str(s: RutStrHandle) -> RowOutcome<RutStrHandle> {
+fn echo_str(s: RutStringHandle) -> RowOutcome<RutStringHandle> {
     let mut out = String::from("p:");
     out.push_str(s.as_str());
-    RowOutcome::Ok(RutStrHandle::from(out))
+    RowOutcome::Ok(RutStringHandle::from(out))
 }
 
 fn echo_bytes(b: RutBytesHandle) -> RowOutcome<RutBytesHandle> {
@@ -34,12 +40,12 @@ fn sum_array(xs: RutArrayHandle<i32>) -> RowOutcome<i64> {
     RowOutcome::Ok(xs.iter().map(i64::from).sum())
 }
 
-fn labels(m: RutMapHandle<RutStrHandle, i32>) -> RowOutcome<RutArrayHandle<RutStrHandle>> {
+fn labels(m: RutMapHandle<RutStringHandle, i32>) -> RowOutcome<RutArrayHandle<RutStringHandle>> {
     RowOutcome::Ok(m.iter().map(|(k, _)| k).collect::<RutArrayHandle<_>>())
 }
 
 fn nested_sizes(
-    xs: RutArrayHandle<RutMapHandle<RutStrHandle, RutArrayHandle<i32>>>,
+    xs: RutArrayHandle<RutMapHandle<RutStringHandle, RutArrayHandle<i32>>>,
 ) -> RowOutcome<i64> {
     let mut total = 0i64;
     for m in xs.iter() {
@@ -51,8 +57,8 @@ fn nested_sizes(
 }
 
 fn map_opt(
-    m: RutMapHandle<RutStrHandle, Option<i32>>,
-) -> RowOutcome<RutMapHandle<RutStrHandle, Option<i32>>> {
+    m: RutMapHandle<RutStringHandle, Option<i32>>,
+) -> RowOutcome<RutMapHandle<RutStringHandle, Option<i32>>> {
     RowOutcome::Ok(m)
 }
 
@@ -97,7 +103,7 @@ fn eight_args(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) ->
     RowOutcome::Ok(a + b + c + d + e + f + g + h)
 }
 
-fn opt_str(x: Option<RutStrHandle>) -> RowOutcome<Option<RutStrHandle>> {
+fn opt_str(x: Option<RutStringHandle>) -> RowOutcome<Option<RutStringHandle>> {
     RowOutcome::Ok(x)
 }
 
@@ -105,7 +111,7 @@ fn opt_i32(x: Option<i32>) -> RowOutcome<Option<i32>> {
     RowOutcome::Ok(x.map(|v| v * 2))
 }
 
-fn tuple_swap(value: (i32, RutStrHandle)) -> RowOutcome<(RutStrHandle, i32)> {
+fn tuple_swap(value: (i32, RutStringHandle)) -> RowOutcome<(RutStringHandle, i32)> {
     RowOutcome::Ok((value.1, value.0))
 }
 
@@ -133,30 +139,30 @@ fn async_opt(x: Option<i32>) -> RowOutcome<Option<i32>> {
 provider!(
     package = "abi_test",
     rows = [
-        sync_row!(module = "index.rut", add_one: (i32) -> i32),
-        sync_row!(module = "index.rut", echo_str: (str) -> str),
+        sync_row!(module = "index.rut", add_one: (int32) -> int32),
+        sync_row!(module = "index.rut", echo_str: (string) -> string),
         sync_row!(module = "index.rut", echo_bytes: (bytes) -> bytes),
-        sync_row!(module = "index.rut", sum_array: ([i32]) -> i64),
-        sync_row!(module = "index.rut", labels: (map<str, i32>) -> [str]),
-        sync_row!(module = "index.rut", nested_sizes: ([map<str, [i32]>]) -> i64),
-        sync_row!(module = "index.rut", map_opt: (map<str, ?i32>) -> map<str, ?i32>),
+        sync_row!(module = "index.rut", sum_array: ([int32]) -> int64),
+        sync_row!(module = "index.rut", labels: (map<string, int32>) -> [string]),
+        sync_row!(module = "index.rut", nested_sizes: ([map<string, [int32]>]) -> int64),
+        sync_row!(module = "index.rut", map_opt: (map<string, ?int32>) -> map<string, ?int32>),
         sync_row!(module = "index.rut", store_new: () -> opaque),
-        sync_row!(module = "index.rut", fail_row: (i32) -> i32),
-        sync_row!(module = "index.rut", cancel_row: () -> i32),
-        sync_row!(module = "index.rut", panic_row: (i32) -> i32),
-        sync_row!(module = "index.rut", zero_args: () -> i32),
-        sync_row!(module = "index.rut", eight_args: (i32, i32, i32, i32, i32, i32, i32, i32) -> i32),
-        sync_row!(module = "index.rut", opt_str: (?str) -> ?str),
-        sync_row!(module = "index.rut", opt_i32: (Option<i32>) -> Option<i32>),
-        sync_row!(module = "index.rut", tuple_swap: ((i32, str)) -> (str, i32)),
-        sync_row!(module = "index.rut", one_tuple: ((i32)) -> (i32)),
-        async_row!(module = "net/index.rut", async_ready: (i32) -> i32),
-        async_row!(module = "net/index.rut", async_pending: (i32) -> i32),
-        async_row!(module = "net/index.rut", async_resolve_inline: (i32) -> i32),
-        async_row!(module = "net/index.rut", async_zero: () -> i32),
-        async_row!(module = "net/index.rut", async_eight: (i32, i32, i32, i32, i32, i32, i32, i32) -> i32),
-        async_row!(module = "net/index.rut", async_opt: (Option<i32>) -> ?i32),
-        async_row!(module = "net/index.rut", async_array: ([i32]) -> [i32]),
+        sync_row!(module = "index.rut", fail_row: (int32) -> int32),
+        sync_row!(module = "index.rut", cancel_row: () -> int32),
+        sync_row!(module = "index.rut", panic_row: (int32) -> int32),
+        sync_row!(module = "index.rut", zero_args: () -> int32),
+        sync_row!(module = "index.rut", eight_args: (int32, int32, int32, int32, int32, int32, int32, int32) -> int32),
+        sync_row!(module = "index.rut", opt_str: (?string) -> ?string),
+        sync_row!(module = "index.rut", opt_i32: (Option<int32>) -> Option<int32>),
+        sync_row!(module = "index.rut", tuple_swap: ((int32, string)) -> (string, int32)),
+        sync_row!(module = "index.rut", one_tuple: ((int32)) -> (int32)),
+        async_row!(module = "net/index.rut", async_ready: (int32) -> int32),
+        async_row!(module = "net/index.rut", async_pending: (int32) -> int32),
+        async_row!(module = "net/index.rut", async_resolve_inline: (int32) -> int32),
+        async_row!(module = "net/index.rut", async_zero: () -> int32),
+        async_row!(module = "net/index.rut", async_eight: (int32, int32, int32, int32, int32, int32, int32, int32) -> int32),
+        async_row!(module = "net/index.rut", async_opt: (Option<int32>) -> ?int32),
+        async_row!(module = "net/index.rut", async_array: ([int32]) -> [int32]),
     ]
 );
 
@@ -210,9 +216,9 @@ fn core_provider_abi_v1_descriptor_and_result_blocks() {
     // hashes (including nested module path).
     let payload = rut_provider::describe_payload("abi_test", RUT_PROVIDER_ROWS)
         .expect("provider descriptor payload");
-    let i32_shape = Shape::elem(TY_I32);
-    let i64_shape = Shape::elem(TY_I64);
-    let str_shape = Shape::elem(TY_STR);
+    let i32_shape = Shape::elem(TY_INT32);
+    let i64_shape = Shape::elem(TY_INT64);
+    let str_shape = Shape::elem(TY_STRING);
     let bytes_shape = Shape::elem(TY_BYTES);
     let opaque_shape = Shape::elem(TY_OPAQUE);
     let opt_str_shape = Shape::opt(str_shape);
@@ -481,7 +487,7 @@ fn core_provider_abi_v1_descriptor_and_result_blocks() {
 #[test]
 fn sync_rows_result_blocks_statuses_and_panic_confinement() {
     rut_provider::reset_state();
-    let i32_shape = Shape::elem(TY_I32);
+    let i32_shape = Shape::elem(TY_INT32);
 
     // OK row
     let rh = row_hash_for("add_one", "index.rut", &[i32_shape], i32_shape, false);
@@ -525,17 +531,20 @@ fn sync_rows_result_blocks_statuses_and_panic_confinement() {
     let rh_owned = row_hash_for(
         "echo_str",
         "index.rut",
-        &[Shape::elem(TY_STR)],
-        Shape::elem(TY_STR),
+        &[Shape::elem(TY_STRING)],
+        Shape::elem(TY_STRING),
         false,
     );
     let mut owned_args = Vec::new();
-    RutStrHandle::from("owned").encode(&mut owned_args);
+    RutStringHandle::from("owned").encode(&mut owned_args);
     let owned = rut_provider::call_sync_entry(RUT_PROVIDER_ROWS, "abi_test", rh_owned, owned_args);
     let block = rut_provider::make_result_block(owned);
     let (hdr, payload) = block_bytes(block);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
-    assert_eq!(decode_payload::<RutStrHandle>(&payload).as_str(), "p:owned");
+    assert_eq!(
+        decode_payload::<RutStringHandle>(&payload).as_str(),
+        "p:owned"
+    );
     assert_eq!(rut_provider::free_result_block(block), 0);
 
     // unknown row hash synthesizes FAILED
@@ -546,8 +555,8 @@ fn sync_rows_result_blocks_statuses_and_panic_confinement() {
     let rh_str = row_hash_for(
         "echo_str",
         "index.rut",
-        &[Shape::elem(TY_STR)],
-        Shape::elem(TY_STR),
+        &[Shape::elem(TY_STRING)],
+        Shape::elem(TY_STRING),
         false,
     );
     let mut args = Vec::new();
@@ -562,7 +571,7 @@ fn sync_rows_result_blocks_statuses_and_panic_confinement() {
 #[test]
 fn async_rows_eager_poll_pending_resolve_and_opaque_drop() {
     rut_provider::reset_state();
-    let i32_shape = Shape::elem(TY_I32);
+    let i32_shape = Shape::elem(TY_INT32);
 
     // immediate ready async row
     let rh = row_hash_for(
@@ -636,8 +645,8 @@ fn async_rows_eager_poll_pending_resolve_and_opaque_drop() {
 #[test]
 fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     rut_provider::reset_state();
-    let i32_shape = Shape::elem(TY_I32);
-    let str_shape = Shape::elem(TY_STR);
+    let i32_shape = Shape::elem(TY_INT32);
+    let str_shape = Shape::elem(TY_STRING);
     let opt_str_shape = Shape::opt(str_shape);
     let opt_i32_shape = Shape::opt(i32_shape);
     let swap_shape = Shape::tuple(&[i32_shape, str_shape]);
@@ -660,7 +669,7 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i32>(&payload), 36);
 
-    // `?str` param and return
+    // `?string` param and return
     let rh = row_hash_for(
         "opt_str",
         "index.rut",
@@ -669,20 +678,20 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
         false,
     );
     let mut args = Vec::new();
-    Option::<RutStrHandle>::None.encode(&mut args);
+    Option::<RutStringHandle>::None.encode(&mut args);
     let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
-    assert_eq!(decode_payload::<Option<RutStrHandle>>(&payload), None);
+    assert_eq!(decode_payload::<Option<RutStringHandle>>(&payload), None);
     let mut args = Vec::new();
-    Some(RutStrHandle::from("hi")).encode(&mut args);
+    Some(RutStringHandle::from("hi")).encode(&mut args);
     let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(
-        decode_payload::<Option<RutStrHandle>>(&payload),
-        Some(RutStrHandle::from("hi"))
+        decode_payload::<Option<RutStringHandle>>(&payload),
+        Some(RutStringHandle::from("hi"))
     );
 
-    // `Option<i32>` param and return
+    // `Option<int32>` param and return
     let rh = row_hash_for(
         "opt_i32",
         "index.rut",
@@ -710,12 +719,12 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
         false,
     );
     let mut args = Vec::new();
-    (5i32, RutStrHandle::from("xy")).encode(&mut args);
+    (5i32, RutStringHandle::from("xy")).encode(&mut args);
     let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(
-        decode_payload::<(RutStrHandle, i32)>(&payload),
-        (RutStrHandle::from("xy"), 5)
+        decode_payload::<(RutStringHandle, i32)>(&payload),
+        (RutStringHandle::from("xy"), 5)
     );
     let rh = row_hash_for("one_tuple", "index.rut", &[one_shape], one_shape, false);
     let mut args = Vec::new();
@@ -871,17 +880,17 @@ fn capability_wrappers_and_fetch_packet_layouts() {
 
 #[test]
 fn wire_shapes_keep_old_leaf_layout_and_add_array_map() {
-    let i32_shape = Shape::elem(TY_I32);
-    let str_shape = Shape::elem(TY_STR);
+    let i32_shape = Shape::elem(TY_INT32);
+    let str_shape = Shape::elem(TY_STRING);
     let bytes_shape = Shape::elem(TY_BYTES);
-    assert_eq!(<RutStrHandle as Wire>::shape(), str_shape);
+    assert_eq!(<RutStringHandle as Wire>::shape(), str_shape);
     assert_eq!(<RutBytesHandle as Wire>::shape(), bytes_shape);
     assert_eq!(
         <RutArrayHandle<i32> as Wire>::shape(),
         Shape::array(i32_shape)
     );
     assert_eq!(
-        <RutMapHandle<RutStrHandle, i32> as Wire>::shape(),
+        <RutMapHandle<RutStringHandle, i32> as Wire>::shape(),
         Shape::map(str_shape, i32_shape)
     );
     assert_eq!(
@@ -889,17 +898,67 @@ fn wire_shapes_keep_old_leaf_layout_and_add_array_map() {
         Shape::opt(Shape::array(bytes_shape))
     );
     assert_eq!(
-        <RutMapHandle<RutBytesHandle, Option<RutStrHandle>> as Wire>::shape(),
+        <RutMapHandle<RutBytesHandle, Option<RutStringHandle>> as Wire>::shape(),
         Shape::map(bytes_shape, Shape::opt(str_shape))
     );
 
     // Old leaf payload layout is unchanged: str/bytes are len:u32 + bytes.
     let mut out = Vec::new();
-    RutStrHandle::from("hi").encode(&mut out);
+    RutStringHandle::from("hi").encode(&mut out);
     assert_eq!(out, [2, 0, 0, 0, b'h', b'i']);
     let mut out = Vec::new();
     RutBytesHandle::from([1u8, 2, 3].as_slice()).encode(&mut out);
     assert_eq!(out, [3, 0, 0, 0, 1, 2, 3]);
+}
+
+#[test]
+fn shape_labels_use_full_names_and_leaf_ids_stay_fixed() {
+    assert_eq!(Shape::elem(TY_STRING).to_string(), "string");
+    assert_eq!(Shape::elem(TY_BOOLEAN).to_string(), "boolean");
+    assert_eq!(Shape::elem(TY_INT32).to_string(), "int32");
+    assert_eq!(Shape::elem(TY_UINT8).to_string(), "uint8");
+    assert_eq!(Shape::elem(TY_FLOAT64).to_string(), "float64");
+    assert_eq!(Shape::array(Shape::elem(TY_UINT8)).to_string(), "[uint8]");
+    assert_eq!(
+        Shape::map(Shape::elem(TY_STRING), Shape::elem(TY_INT32)).to_string(),
+        "map<string, int32>"
+    );
+
+    let leaves = [
+        (TY_NIL, 0),
+        (TY_UINT8, 1),
+        (TY_UINT16, 2),
+        (TY_UINT32, 3),
+        (TY_UINT64, 4),
+        (TY_INT8, 5),
+        (TY_INT16, 6),
+        (TY_INT32, 7),
+        (TY_INT64, 8),
+        (TY_FLOAT32, 9),
+        (TY_FLOAT64, 10),
+        (TY_BOOLEAN, 11),
+        (TY_STRING, 12),
+        (TY_OPAQUE, 13),
+        (TY_BYTES, 14),
+        (TY_OPT_STRING, 15),
+        (TY_OPT_BYTES, 16),
+        (TY_OPT_OPAQUE, 17),
+        (TY_ERR, 18),
+        (TY_OPT_UINT8, 19),
+        (TY_OPT_UINT16, 20),
+        (TY_OPT_UINT32, 21),
+        (TY_OPT_UINT64, 22),
+        (TY_OPT_INT8, 23),
+        (TY_OPT_INT16, 24),
+        (TY_OPT_INT32, 25),
+        (TY_OPT_INT64, 26),
+        (TY_OPT_FLOAT32, 27),
+        (TY_OPT_FLOAT64, 28),
+        (TY_OPT_BOOLEAN, 29),
+    ];
+    for (ty, id) in leaves {
+        assert_eq!(ty.0, id);
+    }
 }
 
 #[test]
@@ -919,8 +978,8 @@ fn array_and_map_wire_codec_canonical_layout_and_roundtrip() {
     assert_eq!(decoded.to_vec(), vec![1, 2, 3]);
 
     let map = RutMapHandle::from_entries(vec![
-        (RutStrHandle::from("a"), 1i32),
-        (RutStrHandle::from("bb"), 2i32),
+        (RutStringHandle::from("a"), 1i32),
+        (RutStringHandle::from("bb"), 2i32),
     ]);
     let mut out = Vec::new();
     map.encode(&mut out);
@@ -934,19 +993,19 @@ fn array_and_map_wire_codec_canonical_layout_and_roundtrip() {
     expected.extend_from_slice(&2i32.to_le_bytes());
     assert_eq!(out, expected);
     let mut cur = Cursor::from_vec(out);
-    let decoded = <RutMapHandle<RutStrHandle, i32> as Wire>::decode(&mut cur).unwrap();
+    let decoded = <RutMapHandle<RutStringHandle, i32> as Wire>::decode(&mut cur).unwrap();
     cur.finish().unwrap();
     assert_eq!(decoded.len(), 2);
-    assert_eq!(decoded.get(&RutStrHandle::from("a")), Some(1));
-    assert_eq!(decoded.get(&RutStrHandle::from("bb")), Some(2));
+    assert_eq!(decoded.get(&RutStringHandle::from("a")), Some(1));
+    assert_eq!(decoded.get(&RutStringHandle::from("bb")), Some(2));
 }
 
 #[test]
 fn cursor_handles_share_backing_and_outlive_the_cursor() {
     let mut bytes = Vec::new();
-    RutStrHandle::from("abc").encode(&mut bytes);
+    RutStringHandle::from("abc").encode(&mut bytes);
     let mut cur = Cursor::new(&bytes);
-    let handle = <RutStrHandle as Wire>::decode(&mut cur).unwrap();
+    let handle = <RutStringHandle as Wire>::decode(&mut cur).unwrap();
     cur.finish().unwrap();
     drop(cur);
     assert_eq!(handle.as_str(), "abc");
@@ -982,7 +1041,7 @@ fn malformed_shapes_and_truncated_array_map_payloads_are_invalid() {
     );
     // Map with only a key and no value node.
     let mut map_bytes = vec![5u8, 0];
-    map_bytes.extend_from_slice(&TY_STR.0.to_le_bytes());
+    map_bytes.extend_from_slice(&TY_STRING.0.to_le_bytes());
     let truncated_map_none_shape = Shape::from_bytes(&map_bytes).unwrap();
     assert_eq!(
         rut_provider::codec::parse_shape(&truncated_map_none_shape)
@@ -1034,14 +1093,14 @@ fn malformed_shapes_and_truncated_array_map_payloads_are_invalid() {
 fn array_and_map_sync_and_async_rows_roundtrip() {
     rut_provider::reset_state();
 
-    let i32_shape = Shape::elem(TY_I32);
-    let i64_shape = Shape::elem(TY_I64);
-    let str_shape = Shape::elem(TY_STR);
+    let i32_shape = Shape::elem(TY_INT32);
+    let i64_shape = Shape::elem(TY_INT64);
+    let str_shape = Shape::elem(TY_STRING);
     let bytes_shape = Shape::elem(TY_BYTES);
     let array_i32_shape = Shape::array(i32_shape);
     let array_str_shape = Shape::array(str_shape);
 
-    // [i32] -> i64
+    // [int32] -> int64
     let rh = row_hash_for(
         "sum_array",
         "index.rut",
@@ -1055,21 +1114,21 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i64>(&payload), 60);
 
-    // map<str, i32> -> [str]
+    // map<string, int32> -> [string]
     let map_shape = Shape::map(str_shape, i32_shape);
     let rh = row_hash_for("labels", "index.rut", &[map_shape], array_str_shape, false);
     let mut args = Vec::new();
     RutMapHandle::from_entries(vec![
-        (RutStrHandle::from("a"), 1i32),
-        (RutStrHandle::from("bb"), 2i32),
+        (RutStringHandle::from("a"), 1i32),
+        (RutStringHandle::from("bb"), 2i32),
     ])
     .encode(&mut args);
     let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
-    let labels = decode_payload::<RutArrayHandle<RutStrHandle>>(&payload);
+    let labels = decode_payload::<RutArrayHandle<RutStringHandle>>(&payload);
     assert_eq!(
         labels.to_vec(),
-        vec![RutStrHandle::from("a"), RutStrHandle::from("bb")]
+        vec![RutStringHandle::from("a"), RutStringHandle::from("bb")]
     );
     let mut expected = Vec::new();
     expected.extend_from_slice(&2u32.to_le_bytes());
@@ -1079,7 +1138,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     expected.extend_from_slice(b"bb");
     assert_eq!(payload, expected);
 
-    // [map<str, [i32]>] -> i64
+    // [map<string, [int32]>] -> int64
     let nested_shape = Shape::array(Shape::map(str_shape, array_i32_shape));
     let rh = row_hash_for(
         "nested_sizes",
@@ -1091,11 +1150,11 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     let mut args = Vec::new();
     let inner_map = RutMapHandle::from_entries(vec![
         (
-            RutStrHandle::from("a"),
+            RutStringHandle::from("a"),
             RutArrayHandle::from_vec(vec![1i32, 2]),
         ),
         (
-            RutStrHandle::from("b"),
+            RutStringHandle::from("b"),
             RutArrayHandle::from_vec(vec![3i32]),
         ),
     ]);
@@ -1104,7 +1163,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i64>(&payload), 3);
 
-    // map<str, ?i32> -> map<str, ?i32>
+    // map<string, ?int32> -> map<string, ?int32>
     let map_opt_shape = Shape::map(str_shape, Shape::opt(i32_shape));
     let rh = row_hash_for(
         "map_opt",
@@ -1115,17 +1174,17 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     );
     let mut args = Vec::new();
     let input = RutMapHandle::from_entries(vec![
-        (RutStrHandle::from("some"), Some(7i32)),
-        (RutStrHandle::from("none"), None),
+        (RutStringHandle::from("some"), Some(7i32)),
+        (RutStringHandle::from("none"), None),
     ]);
     input.encode(&mut args);
     let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
-    let decoded = decode_payload::<RutMapHandle<RutStrHandle, Option<i32>>>(&payload);
-    assert_eq!(decoded.get(&RutStrHandle::from("some")), Some(Some(7)));
-    assert_eq!(decoded.get(&RutStrHandle::from("none")), Some(None));
+    let decoded = decode_payload::<RutMapHandle<RutStringHandle, Option<i32>>>(&payload);
+    assert_eq!(decoded.get(&RutStringHandle::from("some")), Some(Some(7)));
+    assert_eq!(decoded.get(&RutStringHandle::from("none")), Some(None));
 
-    // async [i32] -> [i32]
+    // async [int32] -> [int32]
     let rh = row_hash_for(
         "async_array",
         "net/index.rut",

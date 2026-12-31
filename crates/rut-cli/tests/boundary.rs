@@ -6,7 +6,7 @@ mod common;
 
 use rut_host::{
     HostEngine as _, HostOpaque, HostValue, ProviderPolicy, RutArrayHandle, RutBytesHandle,
-    RutMapHandle, RutStrHandle,
+    RutMapHandle, RutStringHandle,
 };
 
 /// The logger use line the harness appends so the original spans of
@@ -54,18 +54,18 @@ fn offer_engine(src: &str) -> rut_wasmtime::Engine {
 }
 
 const SRC: &str = r#"
-struct Row { id: i32; }
+struct Row { id: int32; }
 struct Box { rows: [Row]; }
 
-offer function num() -> i64 { return 42; }
-offer function half() -> f64 { return 1.5; }
-offer function flag() -> bool { return true; }
-offer function greet() -> str { return "hey"; }
+offer function num() -> int64 { return 42; }
+offer function half() -> float64 { return 1.5; }
+offer function flag() -> boolean { return true; }
+offer function greet() -> string { return "hey"; }
 offer function echo_bytes(v: bytes) -> bytes { return v; }
-offer function pair(v: i32) -> (i32, bool) {
+offer function pair(v: int32) -> (int32, boolean) {
     return when (v > 0) { true -> (v, true), else -> (0, false) };
 }
-offer function triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
+offer function triple() -> (int64, float64, string) { let a: int64 = 1; let b: float64 = 2.5; return (a, b, "three"); }
 offer function nothing() -> nil { return; }
 "#;
 
@@ -89,7 +89,7 @@ fn typed_prims_and_tuples() {
         (0, false)
     );
     let (a, b, c) = engine
-        .call_offer::<_, (i64, f64, RutStrHandle)>("triple", ())
+        .call_offer::<_, (i64, f64, RutStringHandle)>("triple", ())
         .unwrap();
     assert_eq!((a, b, c.as_str()), (1, 2.5, "three"));
 }
@@ -97,7 +97,7 @@ fn typed_prims_and_tuples() {
 #[test]
 fn typed_str_and_bytes() {
     let mut engine = offer_engine(SRC);
-    let greet: RutStrHandle = engine.call_offer("greet", ()).unwrap();
+    let greet: RutStringHandle = engine.call_offer("greet", ()).unwrap();
     assert_eq!(greet.as_str(), "hey");
     // an owned copy — the explicit "I keep this data" shape
     assert_eq!(greet.to_string(), "hey");
@@ -109,19 +109,19 @@ fn typed_str_and_bytes() {
 }
 
 const COLL_SRC: &str = r#"
-offer function labels(xs: [str]) -> [str] { return xs; }
-offer function counts(m: map<str, i32>) -> map<str, i32> { return m; }
+offer function labels(xs: [string]) -> [string] { return xs; }
+offer function counts(m: map<string, int32>) -> map<string, int32> { return m; }
 "#;
 
 #[test]
 fn typed_array_and_map_handles() {
     let mut engine = offer_engine(COLL_SRC);
-    let labels: RutArrayHandle<RutStrHandle> = engine
+    let labels: RutArrayHandle<RutStringHandle> = engine
         .call_offer(
             "labels",
             (RutArrayHandle::from_vec(vec![
-                RutStrHandle::from("alpha"),
-                RutStrHandle::from("beta"),
+                RutStringHandle::from("alpha"),
+                RutStringHandle::from("beta"),
             ]),),
         )
         .unwrap();
@@ -134,17 +134,17 @@ fn typed_array_and_map_handles() {
     );
 
     let counts = engine
-        .call_offer::<_, RutMapHandle<RutStrHandle, i32>>(
+        .call_offer::<_, RutMapHandle<RutStringHandle, i32>>(
             "counts",
             (RutMapHandle::from_entries(vec![
-                (RutStrHandle::from("alpha"), 1i32),
-                (RutStrHandle::from("beta"), 2i32),
+                (RutStringHandle::from("alpha"), 1i32),
+                (RutStringHandle::from("beta"), 2i32),
             ]),),
         )
         .unwrap();
     assert_eq!(counts.len(), 2);
-    assert_eq!(counts.get(&RutStrHandle::from("alpha")), Some(1));
-    assert_eq!(counts.get(&RutStrHandle::from("beta")), Some(2));
+    assert_eq!(counts.get(&RutStringHandle::from("alpha")), Some(1));
+    assert_eq!(counts.get(&RutStringHandle::from("beta")), Some(2));
     let mut owned: Vec<(String, i32)> = counts
         .to_vec()
         .into_iter()
@@ -163,10 +163,10 @@ fn typed_opaque_roundtrip() {
 import { store_new, store_set, store_get } from "boxes";
 
 offer function make() -> opaque { return store_new(); }
-offer function put(c: opaque) -> u32 {
+offer function put(c: opaque) -> uint32 {
     let n = store_get(c, "n") + 1;
     store_set(c, "n", n);
-    return n as u32;
+    return n as uint32;
 }
 "#;
     let mut program = rut_driver::Bundle::builder().pkg(
@@ -199,7 +199,7 @@ fn typed_wrong_shape_is_a_named_trap() {
     // refuses the mismatched shape
     let err = engine.call_offer::<_, i64>("greet", ()).unwrap_err();
     assert!(
-        err.message.contains("expected integer result"),
+        err.message.contains("expected int64 result"),
         "{}",
         err.message
     );
@@ -218,11 +218,11 @@ fn typed_wrong_shape_is_a_named_trap() {
 // channel is `Option::None`. ----
 
 const OPT_ERR: &str = r#"
-offer function find(b: bool) -> (?i64, str) {
+offer function find(b: boolean) -> (?int64, string) {
     if (b) { return (7, ""); }
     return (nil, "not found");
 }
-offer function give_str(b: bool) -> (?str, str) {
+offer function give_str(b: boolean) -> (?string, string) {
     if (b) { return ("payload", ""); }
     return (nil, "boom");
 }
@@ -232,20 +232,20 @@ offer function give_str(b: bool) -> (?str, str) {
 fn opt_err_pairs_cross_and_decode_nil_flattened() {
     let mut engine = offer_engine(OPT_ERR);
     // the value channel live: (payload, "") — exactly-one-non-nil
-    let (v, e): (Option<i64>, RutStrHandle) = engine.call_offer("find", (true,)).unwrap();
+    let (v, e): (Option<i64>, RutStringHandle) = engine.call_offer("find", (true,)).unwrap();
     assert_eq!((v, e.as_str()), (Some(7), ""));
     // the err channel live: (nil, why) — the value component is nil and
     // reads back as `None`, rut-nil and host-opt-None indistinguishable
-    let (v, e): (Option<i64>, RutStrHandle) = engine.call_offer("find", (false,)).unwrap();
+    let (v, e): (Option<i64>, RutStringHandle) = engine.call_offer("find", (false,)).unwrap();
     assert_eq!((v, e.as_str()), (None, "not found"));
     // a ref-repr element (`?str`) boxes and unboxes the same way
-    let (s, e): (Option<RutStrHandle>, RutStrHandle) =
+    let (s, e): (Option<RutStringHandle>, RutStringHandle) =
         engine.call_offer("give_str", (true,)).unwrap();
     assert_eq!(
         (s.as_ref().map(|x| x.as_str()), e.as_str()),
         (Some("payload"), "")
     );
-    let (s, e): (Option<RutStrHandle>, RutStrHandle) =
+    let (s, e): (Option<RutStringHandle>, RutStringHandle) =
         engine.call_offer("give_str", (false,)).unwrap();
     assert_eq!((s.as_ref().map(|x| x.as_str()), e.as_str()), (None, "boom"));
 }
@@ -265,7 +265,7 @@ fn the_driver_result_decodes_positionally() {
                 parts[0]
             );
             assert!(
-                matches!(&parts[1], HostValue::Str(s) if s.as_str() == "not found"),
+                matches!(&parts[1], HostValue::String(s) if s.as_str() == "not found"),
                 "why slot: {:?}",
                 parts[1]
             );
@@ -279,14 +279,14 @@ fn a_non_crossable_nullable_still_rejects() {
     // no carve-out: `?Bag` fails exactly as `Bag` does — the nullable's
     // ELEMENT answers the crossing rule (Bag is a struct: a cell type,
     // never a crossing currency)
-    let src = "struct Bag { f: function(i64) -> i64; }\noffer function bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
+    let src = "struct Bag { f: function(int64) -> int64; }\noffer function bad() -> (?Bag, string) { return (nil, \"x\"); }\n";
     let out = compile(src, "m");
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("Bag") && d.msg.contains("cross")),
+            .any(|d| d.message.contains("Bag") && d.message.contains("cross")),
         "expected the crossing diagnostic, got {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 }
 
@@ -302,8 +302,8 @@ import { store_new, store_set, store_get } from "boxes";
 
 offer function make() -> opaque { return store_new(); }
 offer function ident(o: opaque) -> opaque { return o; }
-offer function put(o: opaque, k: str, v: i64) -> nil { store_set(o, k, v); }
-offer function get(o: opaque, k: str) -> i64 { return store_get(o, k); }
+offer function put(o: opaque, k: string, v: int64) -> nil { store_set(o, k, v); }
+offer function get(o: opaque, k: string) -> int64 { return store_get(o, k); }
 "#;
     let combined = with_logger_use(src);
     let mut program = rut_driver::Bundle::builder().pkg(
@@ -334,10 +334,10 @@ offer function get(o: opaque, k: str) -> i64 { return store_get(o, k); }
         "the same host box token comes back"
     );
     engine
-        .call_offer::<_, ()>("put", (boxed.clone(), RutStrHandle::from("k"), 11i64))
+        .call_offer::<_, ()>("put", (boxed.clone(), RutStringHandle::from("k"), 11i64))
         .expect("put");
     let got: i64 = engine
-        .call_offer("get", (back, RutStrHandle::from("k")))
+        .call_offer("get", (back, RutStringHandle::from("k")))
         .expect("read through the returned handle");
     assert_eq!(got, 11, "the returned token sees the same provider box");
 }

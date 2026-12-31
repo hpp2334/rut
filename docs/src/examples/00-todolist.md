@@ -45,14 +45,14 @@ drives through its `offer function` surface:
 import { Logger } from "ink";
 
 struct Todo {
-    id: i32;
-    title: str;
-    done: bool = false;      // field initializer — `done` may be omitted
+    id: int32;
+    title: string;
+    done: boolean = false;      // field initializer — `done` may be omitted
 }
 
 export struct TodoList {
     items: [Todo];            // unannotated members = module-private
-    next_id: i32;
+    next_id: int32;
 
     public function new() -> Self {
         return Self { items: [], next_id: 1 };
@@ -60,7 +60,7 @@ export struct TodoList {
 
     // ---- CREATE ----
 
-    public function add(self, title: str) -> i32 {
+    public function add(self, title: string) -> int32 {
         let id = self.next_id;
         self.items.push(Todo { id: id, title: title });
         self.next_id += 1;
@@ -69,7 +69,7 @@ export struct TodoList {
 
     // ---- DELETE ----
 
-    public function remove(self, id: i32) -> bool {
+    public function remove(self, id: int32) -> boolean {
         let kept: [Todo] = [];
         let removed = false;
         for (let t of self.items) {
@@ -92,7 +92,7 @@ offer function main() {
     list.add("ship the demo");
     let first = list.remove(1);
     let second = list.remove(1);
-    let v = list.items.len(); log.info(f"remove(#1) = {first}, again = {second}, left: {v}");
+    let v = list.items.length(); log.info(f"remove(#1) = {first}, again = {second}, left: {v}");
 }
 ```
 
@@ -112,11 +112,11 @@ f-strings.
 
 ### The host surface: one offer over plain values
 
-The example's offer surface is one self-contained `demo() -> str`
+The example's offer surface is one self-contained `demo() -> string`
 function that runs the CRUD session and returns the rendered listing:
 
 ```rut
-offer function demo() -> str {
+offer function demo() -> string {
     let list = TodoList::new();
     let rfc = list.add("write the RFC");
     let vmf = list.add("implement the VM");
@@ -127,8 +127,8 @@ offer function demo() -> str {
 }
 ```
 
-Only plain values cross: primitives, `str`, `bytes`, `[T]`, `map<K, V>`,
-tuples/optionals of those, and host-owned `opaque` handles (`str`/`bytes`/
+Only plain values cross: primitives, `string`, `bytes`, `[T]`, `map<K, V>`,
+tuples/optionals of those, and host-owned `opaque` handles (`string`/`bytes`/
 `[T]`/`map<K, V>` arrive as shared `Rut*Handle` snapshots). A language erasure box minted by
 `opaque(v)` stays package-internal — it is not a provider handle and
 faults `Invalid` if it reaches a host crossing ([value boundary](../reference/value-boundary.md)); the example therefore never returns one.
@@ -179,7 +179,7 @@ let mut engine = rut_wasmtime::Engine::builder(compiled.into_engine_input().expe
     .limits(limits)
     .build()
     .expect("build engine");
-let rendered: rut_host::RutStrHandle = engine.call_offer("demo", ()).expect("demo");
+let rendered: rut_host::RutStringHandle = engine.call_offer("demo", ()).expect("demo");
 println!("{}", rendered.as_str()); // borrow; rendered.to_string() is the explicit copy
 println!("fuel used: {} of 1000000", engine.fuel_used());
 ```

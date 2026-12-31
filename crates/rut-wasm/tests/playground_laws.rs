@@ -50,20 +50,20 @@ offer function main() {
 "#;
 
 const SOFT_FAIL: &str = r#"
-offer function main() -> (?str, str) {
+offer function main() -> (?string, string) {
     return (nil, "boom");
 }
 "#;
 
 const SOFT_OK: &str = r#"
-offer function main() -> (?str, str) {
+offer function main() -> (?string, string) {
     return ("the value", "");
 }
 "#;
 
 const SOFT_PANIC: &str = r#"
 import { panic } from "builtin";
-offer function main() -> (?str, str) {
+offer function main() -> (?string, string) {
     panic("wiring drift");
     return (nil, "");
 }

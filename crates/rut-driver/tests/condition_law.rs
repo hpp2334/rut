@@ -19,14 +19,14 @@ fn compile(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
-    ds.iter().map(|d| d.msg.clone()).collect()
+    ds.iter().map(|d| d.message.clone()).collect()
 }
 
 /// compile + run `main` returning i32
@@ -46,7 +46,7 @@ fn run_main(src: &str) -> i32 {
 }
 
 fn condition_msg(ty: &str) -> String {
-    format!("condition must be `bool` — found `{ty}`; there is no truthiness coercion")
+    format!("condition must be `boolean` — found `{ty}`; there is no truthiness coercion")
 }
 
 // ---- every non-bool kind at the if-statement site ----
@@ -54,17 +54,17 @@ fn condition_msg(ty: &str) -> String {
 #[test]
 fn rejects_every_plain_non_bool_kind() {
     let cases: &[(&str, &str, &str)] = &[
-        ("i32", "let n: i32 = 5;", "n"),
-        ("str", "let s = \"x\";", "s"),
-        ("f32", "let f: f32 = 1.0;", "f"),
-        ("f64", "let d: f64 = 1.0;", "d"),
-        ("i64", "let big: i64 = 1;", "big"),
-        ("Array<i32>", "let arr: [i32] = [1];", "arr"),
+        ("int32", "let n: int32 = 5;", "n"),
+        ("string", "let s = \"x\";", "s"),
+        ("float32", "let f: float32 = 1.0;", "f"),
+        ("float64", "let d: float64 = 1.0;", "d"),
+        ("int64", "let big: int64 = 1;", "big"),
+        ("Array<int32>", "let arr: [int32] = [1];", "arr"),
         ("S", "let st: S = S { v: 1 };", "st"),
     ];
     for (ty, decl, name) in cases {
         let src = format!(
-            "struct S {{ v: i32; }}\noffer function main() -> i32 {{\n    {decl}\n    if ({name}) {{ return 1; }}\n    return 0;\n}}\n"
+            "struct S {{ v: int32; }}\noffer function main() -> int32 {{\n    {decl}\n    if ({name}) {{ return 1; }}\n    return 0;\n}}\n"
         );
         let out = compile(&src);
         let ms = msgs(&out.diags);
@@ -84,12 +84,12 @@ fn rejects_every_plain_non_bool_kind() {
 
 #[test]
 fn rejects_optional_condition() {
-    let src = "offer function main() -> i32 {\n    let opt: ?i32 = nil;\n    if (opt) { return 1; }\n    return 0;\n}\n";
+    let src = "offer function main() -> int32 {\n    let opt: ?int32 = nil;\n    if (opt) { return 1; }\n    return 0;\n}\n";
     let out = compile(src);
     let ms = msgs(&out.diags);
-    assert_eq!(out.diags.len(), 1, "one diag for `?i32`: {ms:?}");
+    assert_eq!(out.diags.len(), 1, "one diag for `?int32`: {ms:?}");
     assert!(
-        ms[0].contains("bool") || ms[0].contains('!'),
+        ms[0].contains("boolean") || ms[0].contains('!'),
         "optional condition names bool or the assert: {ms:?}"
     );
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
@@ -104,34 +104,34 @@ fn statement_if_rejects_non_bool() {
     let out = compile(src);
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one condition diag: {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 }
 
 #[test]
 fn if_value_and_tail_reject_non_bool() {
     // the let-bound atom
-    let atom = "offer function main() -> i32 {\n    let n = 5;\n    let x = if (n) { 1 } else { 2 };\n    x\n}\n";
+    let atom = "offer function main() -> int32 {\n    let n = 5;\n    let x = if (n) { 1 } else { 2 };\n    x\n}\n";
     let out = compile(atom);
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one condition diag (atom): {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 
     // the function's tail if value
-    let tail = "function pick(n: i32) -> i32 {\n    if (n) { 1 } else { 2 }\n}\n\noffer function main() -> i32 {\n    pick(1)\n}\n";
+    let tail = "function pick(n: int32) -> int32 {\n    if (n) { 1 } else { 2 }\n}\n\noffer function main() -> int32 {\n    pick(1)\n}\n";
     let out = compile(tail);
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one condition diag (tail): {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 
     // the literal form from the plan's vacuous pin
-    let lit = "offer function main() -> i32 {\n    let x = if (3) { 1 } else { 2 };\n    x\n}\n";
+    let lit = "offer function main() -> int32 {\n    let x = if (3) { 1 } else { 2 };\n    x\n}\n";
     let out = compile(lit);
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one condition diag (literal): {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 }
 
@@ -141,7 +141,7 @@ fn while_rejects_non_bool() {
     let out = compile(src);
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one condition diag: {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 }
 
@@ -151,7 +151,7 @@ fn c_for_rejects_non_bool() {
     let out = compile(src);
     let ms = msgs(&out.diags);
     assert_eq!(out.diags.len(), 1, "one condition diag: {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 }
 
@@ -160,7 +160,7 @@ fn c_for_rejects_non_bool() {
 #[test]
 fn bool_conditions_still_compile_and_run() {
     let v = run_main(
-        "offer function main() -> i32 {\n\
+        "offer function main() -> int32 {\n\
          \x20   let total = 0;\n\
          \x20   if (true) { total = total + 1; }\n\
          \x20   let done = false;\n\
@@ -189,11 +189,11 @@ fn poison_condition_stays_quiet() {
 #[test]
 fn generic_condition_defers_to_instantiation() {
     let clean = compile(
-        "export function f<T>(v: T) -> bool {\n\
+        "export function f<T>(v: T) -> boolean {\n\
          \x20   if (v) { return true; }\n\
          \x20   return false;\n\
          }\n\n\
-         offer function main() -> i32 {\n\
+         offer function main() -> int32 {\n\
          \x20   return 0;\n\
          }\n",
     );
@@ -205,13 +205,13 @@ fn generic_condition_defers_to_instantiation() {
     assert!(clean.program.is_some(), "the clean program emits");
 
     let ran = run_main(
-        "function f<T>(v: T) -> bool {\n\
+        "function f<T>(v: T) -> boolean {\n\
          \x20   if (v) { return true; }\n\
          \x20   return false;\n\
          }\n\n\
-         offer function main() -> i32 {\n\
-         \x20   if (f::<bool>(false)) { return 1; }\n\
-         \x20   if (!f::<bool>(true)) { return 2; }\n\
+         offer function main() -> int32 {\n\
+         \x20   if (f::<boolean>(false)) { return 1; }\n\
+         \x20   if (!f::<boolean>(true)) { return 2; }\n\
          \x20   return 0;\n\
          }\n",
     );
@@ -223,17 +223,17 @@ fn generic_condition_defers_to_instantiation() {
 #[test]
 fn generic_condition_instantiated_with_non_bool_diagnoses() {
     let bad = compile(
-        "function f<T>(v: T) -> bool {\n\
+        "function f<T>(v: T) -> boolean {\n\
          \x20   if (v) { return true; }\n\
          \x20   return false;\n\
          }\n\n\
-         offer function main() -> i32 {\n\
-         \x20   if (f::<i32>(5)) { return 1; }\n\
+         offer function main() -> int32 {\n\
+         \x20   if (f::<int32>(5)) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
     );
     let ms = msgs(&bad.diags);
     assert_eq!(bad.diags.len(), 1, "one instantiation diag: {ms:?}");
-    assert_eq!(ms[0], condition_msg("i32"), "{ms:?}");
+    assert_eq!(ms[0], condition_msg("int32"), "{ms:?}");
     assert!(!ms[0].contains("emit:"), "no emit text: {ms:?}");
 }

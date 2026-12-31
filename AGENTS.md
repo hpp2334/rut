@@ -689,7 +689,7 @@ pipeline lives in the `Doc`.
   `rut_abi::provider::row_hash(RowSpec { package_name, module_path, leaf,
   type_params, params, ret, is_async })` (spec-independent; module_path is
   the `src/`-relative file path; generic rows prepend `type_params`
-  `Shape::elem(TY_U32)` leaves); `HostBindingId = u32(hash(Spec, RowHash))`
+  `Shape::elem(TY_UINT32)` leaves); `HostBindingId = u32(hash(Spec, RowHash))`
   with a program-wide collision check in `Compilation::emit_wasm`; the
   guest import field is `h{:08x}(args_ptr:i32,args_len:i32)->i32`. The
   `rut-compiler` public face carries `Emitted`/`OfferSig`/`HostDemandRow`/
@@ -788,11 +788,11 @@ pipeline lives in the `Doc`.
   `async fn` handler returning `RowOutcome<T>` on the p3 lane while core
   lanes keep `AsyncPoll<T>` (including `Poll(continuation)`) and the
   `rut_provider::fetch::{FetchPoll, poll_fetch}` terminal helper. SDK rows
-  share one type grammar (primitives, `str` → `RutStrHandle`, `bytes` →
+  share one type grammar (primitives, `string` → `RutStringHandle`, `bytes` →
   `RutBytesHandle`, `[T]` → `RutArrayHandle<T>`, `map<K, V>` →
   `RutMapHandle<K, V>`, `opaque`, `()`, tuples 1–8, `?T`/`Option<T>` in
   params and returns mapping to Rust `Option<T>`/`Shape::opt`; map keys
-  are the admitted primitive/`bool`/`str`/`bytes` set; nested
+  are the admitted primitive/`boolean`/`string`/`bytes` set; nested
   options/unsupported types are macro errors) with exact handler arity
   0–8 on core and p3. Handles are `Rc`-backed, single-thread (`!Send`/
   `!Sync`), and never cross threads; decode views the SDK `Cursor`'s
@@ -820,13 +820,13 @@ pipeline lives in the `Doc`.
   typed `sync_row`/`sync_generic`/`async_row`/`async_generic` rows deriving
   the shared `RowSpec`/`row_hash`/`encode_descriptor` contract (no literal
   hash escape; `module_path` is the `src/`-relative file, `type_params`
-  leading TY_U32 shapes, inner answer shape, async answer one shape never
+  leading TY_UINT32 shapes, inner answer shape, async answer one shape never
   a tuple; duplicate locators rejected at `build`). Rust rows cross direct
   `HostValue`/`HostOpaque`/handle values with no external ABI packet
-  exchange; boundary handles are `RutStrHandle`/`RutBytesHandle`/
+  exchange; boundary handles are `RutStringHandle`/`RutBytesHandle`/
   `RutArrayHandle<T>`/`RutMapHandle<K, V>` (definitions in `rut-abi::refs`
   behind `alloc`, re-exported at `rut_host`/`rut_provider` crate roots;
-  `HostValue::Str`/`Bytes`/`Array`/`Map` carry them; `HostArgs`/`HostRet`/
+  `HostValue::String`/`Bytes`/`Array`/`Map` carry them; `HostArgs`/`HostRet`/
   `HostShape` cover them and `[T]`/`map<K, V>` cross; no `String`/`&str`/
   `Vec<u8>`/`Vec<T>`/`HashMap` boundary types; `.to_string()`/`.to_vec()`
   are the explicit owned copies). Handles are `Rc`-backed, single-thread
@@ -1309,7 +1309,7 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
 - `rut-host` depends on `rut-abi` (+ its `alloc` feature + validation
   helpers; wasm32-clean): neutral
   `EngineInput`/offer/demand/provider-record records,
-  `HostValue` (handle-backed `Str`/`Bytes`/`Array`/`Map`)/`HostOpaque`/
+  `HostValue` (handle-backed `String`/`Bytes`/`Array`/`Map`)/`HostOpaque`/
   `Rut*Handle` re-exports/`HostArgs`/`HostRet`/`HostShape`/`Trap`,
   `handle_host_row(binding_id, args_bytes: Vec<u8>)`, `ProviderPolicy`,
   `ProviderDriver` (normalized `ProviderOutcome` seam — core adapters
@@ -1378,7 +1378,7 @@ and `rut_runtime_fuel_exhausted`; layout regions below
 shadow stack, fixed trap scratch/slot, guest static data, heap); heap
 pages follow `heap_start = align_up(static_end,16)` + 256 KiB initial +
 `heap_limit_bytes` cap (2 GiB/32768-page clamp); the static pool is
-immutable `str` literals + descriptors only (immortal; weak→nil);
+immutable `string` literals + descriptors only (immortal; weak→nil);
 static type descriptors are 60 bytes with release thunk index at offset
 56 and no disposal slot; value death tears down inline at refcount zero
 (weak watchers nulled first, then the iterative field/array/map/opaque/

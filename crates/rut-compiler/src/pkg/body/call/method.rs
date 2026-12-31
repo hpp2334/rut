@@ -135,7 +135,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // below stays per-instantiation (the concrete member's impl).
         self.check_union_capability(recv, name_sp, sp);
         // the generic-args gate for the CLOSED contracts: the builtin
-        // intrinsics and the str/bytes/trace/weak members declare no
+        // intrinsics and the string/bytes/trace/weak members declare no
         // binders — a spelled list is surplus (the arity gate) and
         // still resolves as types (the unknown-name family at each
         // arg's span). The user-type lanes validate below against
@@ -169,7 +169,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return self.compile_intrinsic_method(i, rt, *rhs, name, sp);
         }
         // primitives have no method syntax beyond their declared
-        // member contracts: the `str`/`bytes` conversions are the
+        // member contracts: the `string`/`bytes` conversions are the
         // GATED free functions (`encode_utf8`/`decode_utf8`/
         // `decode_utf8_lossy` — the ambient-vocabulary law), the
         // numeric widths' methods ride the primitive-impl table above.

@@ -16,7 +16,7 @@ impl Types {
     pub(crate) fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
-                "`Iterable` is gone — `for..of` takes a sequence (`[T]`, `map<K, V>`, `str`, `bytes`); a user type drives its own iteration through ordinary member calls".to_string(),
+                "`Iterable` is gone — `for..of` takes a sequence (`[T]`, `map<K, V>`, `string`, `bytes`); a user type drives its own iteration through ordinary member calls".to_string(),
             );
         }
         None

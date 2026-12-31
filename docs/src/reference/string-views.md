@@ -1,7 +1,7 @@
 # Slicing and copy-on-write
 
 `s.slice(from, to)` — the O(1) string slice. A slice is an ordinary
-`str` cell sharing the original's refcounted block: no octets move or
+`string` cell sharing the original's refcounted block: no octets move or
 copy; the new cell records a byte window on that block. Appending to a
 string someone has sliced copies its own text first, so a slice never
 observes mutation.
@@ -23,17 +23,17 @@ offer function main() {
 world
 ```
 
-- `from`/`to` are **codepoint indices**, `from <= to <= s.len()`;
+- `from`/`to` are **codepoint indices**, `from <= to <= s.length()`;
   bounds violations trap (same as an out-of-range index).
 - The window is recorded internally in **byte offsets** — codepoint
   bounds are resolved once at slice time (a UTF-8 walk only when the
   string is non-ASCII).
-- The result is an ordinary `str`: it prints, compares by content
+- The result is an ordinary `string`: it prints, compares by content
   (`==`), iterates (`for (let c of w)`), renders in f-strings, and
-  `len()` counts its own codepoints. **There is no separate view type
-  on the surface** — a slice of a `str` *is* a `str`.
+  `length()` counts its own codepoints. **There is no separate view type
+  on the surface** — a slice of a `string` *is* a `string`.
 - Binding the slice shares it like every cell (see
-  [By-reference and nullable](by-reference-and-nullable.md)); `str` has
+  [By-reference and nullable](by-reference-and-nullable.md)); `string` has
   no clone — a materializing copy happens only where an operation needs
   one (the append fast path, the host crossing).
 
@@ -44,7 +44,7 @@ import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("t");
     let accented = "héllo!";
-    let v = accented.len(); let v2 = encode_utf8(accented).len(); let v3 = accented.slice(1, 2); log.info(f"{v} {v2} {v3}");
+    let v = accented.length(); let v2 = encode_utf8(accented).length(); let v3 = accented.slice(1, 2); log.info(f"{v} {v2} {v3}");
 }
 ```
 
@@ -54,7 +54,7 @@ offer function main() {
 
 ## The shared block
 
-A slice mints an ordinary `str` cell over the same block as its parent:
+A slice mints an ordinary `string` cell over the same block as its parent:
 the cell holds a window `{ block, off, len, cap }`, and the block header
 carries the reference count.
 
@@ -73,22 +73,22 @@ Every string operation reads the window transparently: content
 equality, codepoint count, indexing, iteration, f-string rendering,
 `encode`, and the host boundary (which copies the window's bytes out).
 
-`str` has no write path on the surface. The engine's in-place append
+`string` has no write path on the surface. The engine's in-place append
 fast path (the `out = f"{out}.."` accumulator) needs **sole ownership** of
 the block: a string someone has sliced copies its own text into a fresh
 block before its first append, leaving every slice unchanged —
 `f"{s}!"` after `w = s.slice(..)` changes `s`, never `w`. Concatenating
 a slice itself copies its bytes out — `f"{view}!"` yields a fresh
 string. The accumulator is linear in the total output — builtin ships no
-string-builder struct; across calls, collect the pieces in a `[str]` and
-join once with `str::join` ([packages](packages.md)).
+string-builder struct; across calls, collect the pieces in a `[string]` and
+join once with `string::join` ([packages](packages.md)).
 
 ## Cost model
 
 | Operation | Cost |
 |---|---|
 | `s.slice(a, b)` | O(1) — one small cell + one block reference (UTF-8 walk only for non-ASCII bounds) |
-| read/compare/render a slice | O(window) — same as any str |
+| read/compare/render a slice | O(window) — same as any string |
 | concat out / the host crossing | O(window) — the materializing copy |
 | parsing a 1 KiB line out of a 1 MiB buffer | one 32-byte cell, zero copies |
 
@@ -103,7 +103,7 @@ pointer pass (no copy) for a reference-element array, whose window
 elements are retained. There is no `?[T]` box and no `!`: the result is
 a plain `[T]`.
 
-- reads: `w[i]`, `w.len()`, `for (let x of w)` — an out-of-bounds index
+- reads: `w[i]`, `w.length()`, `for (let x of w)` — an out-of-bounds index
   traps against the slice's own length (`array index {i} out of bounds
   (len {n})`);
 - the first `set`/`push`/`pop` on either side of a live share copies
@@ -127,7 +127,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let v: [i32] = [1, 2, 3, 4];
+    let v: [int32] = [1, 2, 3, 4];
     let w = v.slice(1, 3);         // [2, 3] — shares v's block
     w[0] = 20;                     // copies w's window; v is unchanged
     w.push(9);                     // [20, 3, 9]

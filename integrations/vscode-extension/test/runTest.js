@@ -192,7 +192,7 @@ async function renameChecks(log, doc) {
         vscode.commands.executeCommand(
             'vscode.executeDocumentRenameProvider',
             doc.uri,
-            posOf('s: str', 3),
+            posOf('s: string', 3),
             'text',
         ),
         /declared in the prelude/,
@@ -628,7 +628,7 @@ async function nestedChecks(log) {
     );
     fs.writeFileSync(
         join(root, 'late', 'src', 'index.rut'),
-        'export function late_fn() -> i32 {\n    return 7;\n}\n',
+        'export function late_fn() -> int32 {\n    return 7;\n}\n',
     );
     const lateProbe = await vscode.workspace.openTextDocument({
         language: 'rut',

@@ -33,7 +33,7 @@ fn module_const_ty(doc: &Doc, index: usize) -> TyRef {
 
 #[test]
 fn record_turbofish_literal_keeps_exact_head_and_argument_spans() {
-    let src = "function f() { let r = a::Box::<i32> { v: 1 }; }";
+    let src = "function f() { let r = a::Box::<int32> { v: 1 }; }";
     let doc = clean(src);
     let ast = doc.ast();
     let body = first_fn_body(ast);
@@ -42,23 +42,23 @@ fn record_turbofish_literal_keeps_exact_head_and_argument_spans() {
         panic!("expected a record literal, got {init:?}");
     };
     let rec = rh.get(ast);
-    assert_eq!(doc.text(rec.span), "a::Box::<i32> { v: 1 }");
+    assert_eq!(doc.text(rec.span), "a::Box::<int32> { v: 1 }");
     let TyRef::Path(th) = rec.ty else {
         panic!("expected a path head");
     };
     let path = th.get(ast);
     let lo = src.find("a::Box").unwrap() as u32;
-    let hi = lo + "a::Box::<i32>".len() as u32;
+    let hi = lo + "a::Box::<int32>".len() as u32;
     assert_eq!(path.span, Span::new(lo, hi), "the head's exact span");
     let names: Vec<&str> = path.segs.iter().map(|s| doc.text(s.name.span)).collect();
     assert_eq!(names, ["a", "Box"]);
-    assert_eq!(doc.text(path.segs[1].generics[0].span(ast)), "i32");
+    assert_eq!(doc.text(path.segs[1].generics[0].span(ast)), "int32");
     assert_eq!(rec.fields.len(), 1);
 }
 
 #[test]
 fn nested_shr_closers_consume_two_virtual_gts_with_exact_spans() {
-    let src = "function f() { let x = Box::<Box<i32>>(nil); }";
+    let src = "function f() { let x = Box::<Box<int32>>(nil); }";
     let doc = clean(src);
     let ast = doc.ast();
     let body = first_fn_body(ast);
@@ -70,7 +70,7 @@ fn nested_shr_closers_consume_two_virtual_gts_with_exact_spans() {
         panic!("expected a path callee");
     };
     let path = ph.get(ast);
-    assert_eq!(doc.text(path.span), "Box::<Box<i32>>");
+    assert_eq!(doc.text(path.span), "Box::<Box<int32>>");
     let first_gt = src.find(">>").unwrap() as u32;
     assert_eq!(
         path.span.hi,
@@ -82,22 +82,22 @@ fn nested_shr_closers_consume_two_virtual_gts_with_exact_spans() {
         panic!("expected a nested path argument");
     };
     let inner_path = inner_h.get(ast);
-    assert_eq!(doc.text(inner_path.span), "Box<i32>");
+    assert_eq!(doc.text(inner_path.span), "Box<int32>");
     assert_eq!(
         inner_path.span.hi,
         first_gt + 1,
         "the inner `>` is the first half of the split `Shr`"
     );
     assert_eq!(doc.text(inner_path.segs[0].name.span), "Box");
-    assert_eq!(doc.text(inner_path.segs[0].generics[0].span(ast)), "i32");
+    assert_eq!(doc.text(inner_path.segs[0].generics[0].span(ast)), "int32");
 }
 
 #[test]
 fn tuple_array_and_generic_type_closers_keep_exact_spans() {
     let src = "\
-const a: Box<Box<i32>> = nil;
-const b: [Box<Box<i32>>] = nil;
-const c: ([i32], Box<Box<i32>>) = nil;
+const a: Box<Box<int32>> = nil;
+const b: [Box<Box<int32>>] = nil;
+const c: ([int32], Box<Box<int32>>) = nil;
 ";
     let doc = clean(src);
     let ast = doc.ast();
@@ -108,43 +108,43 @@ const c: ([i32], Box<Box<i32>>) = nil;
         a.span(ast),
         Span::new(
             src.find("Box<").unwrap() as u32,
-            src.find("Box<Box<i32>>").unwrap() as u32 + "Box<Box<i32>>".len() as u32
+            src.find("Box<Box<int32>>").unwrap() as u32 + "Box<Box<int32>>".len() as u32
         )
     );
     let TyRef::Path(ah) = a else {
         panic!("expected a path type");
     };
-    assert_eq!(doc.text(ah.get(ast).span), "Box<Box<i32>>");
+    assert_eq!(doc.text(ah.get(ast).span), "Box<Box<int32>>");
     let TyRef::Path(inner_h) = ah.get(ast).segs[0].generics[0] else {
         panic!("expected nested generic argument");
     };
-    assert_eq!(doc.text(inner_h.get(ast).span), "Box<i32>");
+    assert_eq!(doc.text(inner_h.get(ast).span), "Box<int32>");
 
     // array type wrapping the nested generic
     let b = module_const_ty(&doc, 1);
     let TyRef::Array(bh) = b else {
         panic!("expected an array type");
     };
-    assert_eq!(doc.text(b.span(ast)), "[Box<Box<i32>>]");
-    assert_eq!(doc.text(bh.get(ast).elem.span(ast)), "Box<Box<i32>>");
+    assert_eq!(doc.text(b.span(ast)), "[Box<Box<int32>>]");
+    assert_eq!(doc.text(bh.get(ast).elem.span(ast)), "Box<Box<int32>>");
 
     // tuple type carrying an array element beside the nested generic
     let c = module_const_ty(&doc, 2);
     let TyRef::Tuple(ch) = c else {
         panic!("expected a tuple type");
     };
-    assert_eq!(doc.text(c.span(ast)), "([i32], Box<Box<i32>>)");
+    assert_eq!(doc.text(c.span(ast)), "([int32], Box<Box<int32>>)");
     let elems = &ch.get(ast).elems;
-    assert_eq!(doc.text(elems[0].span(ast)), "[i32]");
-    assert_eq!(doc.text(elems[1].span(ast)), "Box<Box<i32>>");
+    assert_eq!(doc.text(elems[0].span(ast)), "[int32]");
+    assert_eq!(doc.text(elems[1].span(ast)), "Box<Box<int32>>");
 }
 
 #[test]
 fn parse_window_leaves_the_lexed_token_stream_unchanged() {
     let src = "\
 function f() {
-    let x = Box::<Box<i32>>(nil);
-    let r = a::Box::<i32> { v: 1 };
+    let x = Box::<Box<int32>>(nil);
+    let r = a::Box::<int32> { v: 1 };
 }
 ";
     let (lexed, lex_diags, _, _) = lex_normalized(src, false);
@@ -168,9 +168,10 @@ function f() {
 
 #[test]
 fn nested_closer_edit_equals_cold_parse() {
-    let old = "function f() { let x = Box::<Box<i32>>(nil); let r = a::Box::<i32> { v: 1 }; }\n";
+    let old =
+        "function f() { let x = Box::<Box<int32>>(nil); let r = a::Box::<int32> { v: 1 }; }\n";
     let new = old
-        .replace("Box<i32>>", "Box<u64>>")
+        .replace("Box<int32>>", "Box<uint64>>")
         .replace("v: 1", "v: 2");
     let mut edited = doc(old);
     edited.edit(Edit::between(old, &new), &mut Interner::new());
@@ -204,7 +205,7 @@ fn corpus_parses_clean_and_a_representative_edit_equals_cold() {
         "{rel} must parse clean: {:?}",
         d.ast().errors()
     );
-    let new = format!("{old}\nfunction token_cursor_probe() -> i32 {{ return 42; }}\n");
+    let new = format!("{old}\nfunction token_cursor_probe() -> int32 {{ return 42; }}\n");
     d.edit(Edit::between(&old, &new), &mut Interner::new());
     let cold = doc(&new);
     assert_eq!(

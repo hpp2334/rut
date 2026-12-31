@@ -270,9 +270,9 @@ fn heap_accounting_rounding_peak_kind_and_packet_magic() {
 #[test]
 fn container_churn_realloc_growth_and_state_accounting_return_to_baseline() {
     let mut b = StaticBuilder::new();
-    let arr_ty = b.add_array("ArrI32", TY_I32.0);
-    let map_ty = b.add_map("MapI32I32", TY_I32.0, TY_I32.0);
-    let state_ty = b.add_record("State", &[("n", TY_I32.0)]);
+    let arr_ty = b.add_array("ArrI32", TY_INT32.0);
+    let map_ty = b.add_map("MapI32I32", TY_INT32.0, TY_INT32.0);
+    let state_ty = b.add_record("State", &[("n", TY_INT32.0)]);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
     let base = heap_used(&mut h);
@@ -416,7 +416,7 @@ fn container_churn_realloc_growth_and_state_accounting_return_to_baseline() {
 #[test]
 fn state_alloc_oom_is_terminal_without_partial_state() {
     let mut b = StaticBuilder::new();
-    let fields: Vec<(&str, u32)> = (0..512).map(|_| ("f", TY_I32.0)).collect();
+    let fields: Vec<(&str, u32)> = (0..512).map(|_| ("f", TY_INT32.0)).collect();
     let big = b.add_record("BigState", &fields);
     let sd = b.build();
     let mut h = Harness::new(&sd, Some(1024));

@@ -14,7 +14,7 @@ fn compile_src(src: &str) -> common::GraphOutput {
     {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -24,7 +24,7 @@ fn diag_msgs(src: &str) -> Vec<String> {
     compile_src(src)
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect()
 }
 
@@ -47,7 +47,7 @@ fn run_main(src: &str) -> i32 {
 fn for_c_induction_does_not_leak_after_loop() {
     let v = run_main(
         r#"
-function f(i: i32) -> i32 {
+function f(i: int32) -> int32 {
     let total = 0;
     for (let i = 0; i < 2; i += 1) {
         total += i;
@@ -55,7 +55,7 @@ function f(i: i32) -> i32 {
     return total + i * 10;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(1)
 }
 "#,
@@ -70,7 +70,7 @@ offer function main() -> i32 {
 fn nested_for_c_same_name_restores_outer_binding() {
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let total = 0;
     for (let i = 0; i < 3; i += 1) {
         for (let i = 0; i < 2; i += 1) {
@@ -92,7 +92,7 @@ offer function main() -> i32 {
 fn for_c_induction_is_visible_in_header_body_update() {
     let v = run_main(
         r#"
-offer function main() -> i32 {
+offer function main() -> int32 {
     let total = 0;
     for (let i = 0; i < 4; i += 1) {
         total += i;
@@ -108,12 +108,12 @@ offer function main() -> i32 {
 fn for_c_induction_is_not_visible_after_loop() {
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     for (let i = 0; i < 2; i += 1) { }
     return i;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -128,12 +128,12 @@ offer function main() -> i32 {
 fn for_of_binding_is_not_visible_after_loop() {
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     for (let x of [1, 2]) { }
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -147,14 +147,14 @@ offer function main() -> i32 {
     // panic and without leaking the binder into the sibling after it.
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     for (let x of [1, 2]) {
         let bad = nope;
     }
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -173,14 +173,14 @@ offer function main() -> i32 {
 fn if_arm_let_does_not_escape_arm() {
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     if (true) {
         let x = 1;
     }
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -195,7 +195,7 @@ offer function main() -> i32 {
 fn while_body_let_does_not_escape_loop() {
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     let n = 0;
     while (n < 1) {
         let x = 5;
@@ -204,7 +204,7 @@ function f() -> i32 {
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -219,7 +219,7 @@ offer function main() -> i32 {
 fn when_arm_let_does_not_escape_arm() {
     let msgs = diag_msgs(
         r#"
-function f(c: bool) -> i32 {
+function f(c: boolean) -> int32 {
     when (c) {
         true -> { let x = 1; },
         else -> { },
@@ -227,7 +227,7 @@ function f(c: bool) -> i32 {
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f(true)
 }
 "#,
@@ -242,20 +242,20 @@ offer function main() -> i32 {
 fn same_block_let_shadowing_and_parameter_shadowing_stay_legal() {
     let v = run_main(
         r#"
-function shadow(p: i32) -> i32 {
+function shadow(p: int32) -> int32 {
     let x = 1;
     let x = x + 1;
     let y = if (true) { let x = 10; x } else { 20 };
-    let q = function (p: i32) -> i32 { return p + x; };
+    let q = function (p: int32) -> int32 { return p + x; };
     return x + y + q(p);
 }
 
-function param_shadow(p: i32) -> i32 {
+function param_shadow(p: int32) -> int32 {
     let p = p + 10;
     return p;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     shadow(3) * 100 + param_shadow(5)
 }
 "#,
@@ -269,19 +269,19 @@ fn failed_let_poisons_only_its_scope() {
     // spurious unknown-name for the declared binding.
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
-    let x: i32 = "s";
+function f() -> int32 {
+    let x: int32 = "s";
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
     );
     assert!(
         msgs.iter()
-            .any(|m| m.contains("let `x` is `i32` but the initializer is")),
+            .any(|m| m.contains("let `x` is `int32` but the initializer is")),
         "the type mismatch is reported: {msgs:?}"
     );
     assert!(
@@ -294,14 +294,14 @@ offer function main() -> i32 {
     // unknown-name (not silently suppressed by leaked poison).
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     if (true) {
         let x = nope;
     }
     return x;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,
@@ -319,7 +319,7 @@ offer function main() -> i32 {
     // does not panic.
     let msgs = diag_msgs(
         r#"
-function f() -> i32 {
+function f() -> int32 {
     let total = 0;
     for (let i = 0; i < 2; i += 1) {
         for (let j = 0; j < 2; j += 1) {
@@ -329,7 +329,7 @@ function f() -> i32 {
     return total;
 }
 
-offer function main() -> i32 {
+offer function main() -> int32 {
     f()
 }
 "#,

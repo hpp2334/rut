@@ -32,7 +32,7 @@ fn graph_diags(src: &str) -> Vec<rut_driver::Diag> {
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    graph_diags(src).iter().map(|d| d.msg.clone()).collect()
+    graph_diags(src).iter().map(|d| d.message.clone()).collect()
 }
 
 fn one_diag(src: &str) -> String {
@@ -117,7 +117,7 @@ offer function main() -> nil {
 "#,
     );
     assert!(msg.contains("`await` needs a Future"), "got: {msg}");
-    assert!(msg.contains("i32"), "got: {msg}");
+    assert!(msg.contains("int32"), "got: {msg}");
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn await_on_a_user_type_diagnoses() {
     let msg = one_diag(
         r#"
 struct NotWoven {
-    n: i32 = 0;
+    n: int32 = 0;
 }
 
 async function work(f: NotWoven) -> nil {
@@ -391,7 +391,7 @@ offer function main() -> nil {
 fn mixing_a_future_in_arithmetic_diagnoses_with_the_hint() {
     let msg = one_diag(
         r#"
-async function work() -> i32 { return 1; }
+async function work() -> int32 { return 1; }
 
 offer function main() -> nil {
     let x = 1 + work();
@@ -417,7 +417,7 @@ offer function main() -> nil {
 }
 "#,
     );
-    assert!(msg.contains("argument 1 is `i32`"), "got: {msg}");
+    assert!(msg.contains("argument 1 is `int32`"), "got: {msg}");
     assert!(msg.contains("`Future<..>` expected"), "got: {msg}");
     assert!(!msg.contains("cannot infer"), "got: {msg}");
 }
@@ -427,7 +427,7 @@ fn an_async_fn_parameter_named_cx_is_an_ordinary_value() {
     // law 2: no binding is injected into an async body — `cx` is an
     // ordinary free name, and an async fn parameter may be called `cx`
     let src = r#"
-async function work(cx: i32) -> i32 { return cx + 1; }
+async function work(cx: int32) -> int32 { return cx + 1; }
 
 offer function main() -> nil {
     let _ = work(7);
@@ -512,7 +512,7 @@ offer function main() -> nil {
 }
 
 async function run(log: opaque) -> nil {
-    let v = await g::<str>("x");
+    let v = await g::<string>("x");
     logger_log(log, 2, v);
 }
 "#;
@@ -528,8 +528,8 @@ fn an_async_method_compiles_dead_or_called() {
     // and a dead exported one compile clean (the private member is a
     // dead-code root, the exported one roots beside its struct)
     let srcs = [
-        "struct Wob { n: i32 ;\n\n               \x20   async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n",
-        "struct Wob { n: i32 ;\n\n               \x20   public async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n",
+        "struct Wob { n: int32 ;\n\n               \x20   async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n",
+        "struct Wob { n: int32 ;\n\n               \x20   public async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n",
     ];
     for src in srcs {
         let ds = graph_diags(src);
@@ -543,13 +543,13 @@ fn nullable_future_answer_does_not_widen_to_non_nullable() {
         r#"
 import { Future, select_all, completer, Completer, launch_future } from "builtin";
 
-async function drive_plain(f: Future<(u32, str)>) -> i32 {
+async function drive_plain(f: Future<(uint32, string)>) -> int32 {
     let v = await f;
-    return v.1.len();
+    return v.1.length();
 }
 
 offer function main() -> nil {
-    let (fa, da) = completer::<?str>();
+    let (fa, da) = completer::<?string>();
     let s = select_all([fa]);
     launch_future(drive_plain(s));
     let ok = da.resolve(nil);
@@ -557,9 +557,8 @@ offer function main() -> nil {
 "#,
     );
     assert!(
-        ds.iter()
-            .any(|d| d.contains("`Future<(u32, ?str)>`")
-                && d.contains("`Future<(u32, str)>` expected")),
+        ds.iter().any(|d| d.contains("`Future<(uint32, ?string)>`")
+            && d.contains("`Future<(uint32, string)>` expected")),
         "the nullable element is distinct from the non-nullable one: {ds:?}"
     );
 }
@@ -571,14 +570,14 @@ fn nullable_future_answer_matches_its_own_element() {
         r#"
 import { Future, select_all, completer, Completer, launch_future } from "builtin";
 
-async function drive_nullable(f: Future<(u32, ?str)>) -> i32 {
+async function drive_nullable(f: Future<(uint32, ?string)>) -> int32 {
     let v = await f;
     if (v.1 == nil) { return 0; }
     return 1;
 }
 
 offer function main() -> nil {
-    let (fa, da) = completer::<?str>();
+    let (fa, da) = completer::<?string>();
     let s = select_all([fa]);
     launch_future(drive_nullable(s));
     let ok = da.resolve(nil);
@@ -597,7 +596,7 @@ fn a_cancelled_child_never_wins_a_race() {
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep, select2, Either2, LaunchedFutureHandle } from "builtin";
 
-async function slow_fetch() -> str {
+async function slow_fetch() -> string {
     await sleep(5000);
     return "payload";
 }
@@ -611,7 +610,7 @@ async function go(log: opaque) -> nil {
     // abort a side of the race before it is driven, then race it
     // against the sleep: the cancelled side never wins
     let cancelled = slow_fetch();
-    let ch: LaunchedFutureHandle<str> = launch_future(cancelled);
+    let ch: LaunchedFutureHandle<string> = launch_future(cancelled);
     let _ = ch.abort();
     let w = await select2(sleep(50), cancelled);
     // `a` is the race's first side (the sleep): the cancelled child's
@@ -647,7 +646,7 @@ offer function main() -> nil {
 }
 "#,
     );
-    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    let ms: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
     assert_eq!(ms.len(), 2, "one row per arm, got {ms:?}");
     for m in &ms {
         assert!(
@@ -679,7 +678,7 @@ offer function main() -> nil {
 }
 "#,
     );
-    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    let ms: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
     assert_eq!(ms.len(), 2, "one row per arm, got {ms:?}");
     for m in &ms {
         assert!(
@@ -711,7 +710,7 @@ offer function main() -> nil {
 }
 "#,
     );
-    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    let ms: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
     assert_eq!(ms.len(), 2, "one row per discarded arm, got {ms:?}");
     for m in &ms {
         assert!(m.contains("discarded"), "got: {m}");

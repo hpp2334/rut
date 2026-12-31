@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 
 use rut_driver::{Bundle, Pkg};
-use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStringHandle, Wait};
 
 fn fixture_bundle(name: &str) -> Bundle {
     rut_testkit::fixture_package(name)
@@ -75,11 +75,11 @@ import { http_status, http_err, http_read_err } from "http_fixture";
 import { fixture_request, fixture_calls } from "http_fixture";
 import { print } from "print";
 
-async function probe(url: str) -> nil {
+async function probe(url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
-        let t: str = err!.reason;
+        let t: string = err!.reason;
         print(f"err={t}");
         return;
     }
@@ -89,22 +89,22 @@ async function probe(url: str) -> nil {
     if (rerr == nil) {
         print("read-err=nil");
     } else {
-        let t: str = rerr!;
+        let t: string = rerr!;
         print(f"read-err={t}");
     }
     let b = await resp!.body();
-    let v2 = b.len(); print(f"body={v2}");
+    let v2 = b.length(); print(f"body={v2}");
 }
 
-async function streamed(url: str) -> nil {
+async function streamed(url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let t: str = err!.reason;
+        let t: string = err!.reason;
         print(f"stream-err={t}");
     } else {
         let s = resp!.byte_stream();
-        let total: i32 = 0;
+        let total: int32 = 0;
         let failed = false;
         while (true) {
             let c = await s.next();
@@ -114,26 +114,26 @@ async function streamed(url: str) -> nil {
                 break;
             }
             let chunk: bytes = c!;
-            total += chunk.len();
+            total += chunk.length();
         }
         print(f"stream-total={total}");
         print(f"stream-failed={failed}");
     }
 }
 
-offer function boot(url: str) -> nil {
+offer function boot(url: string) -> nil {
     launch_future(probe(url));
 }
 
-offer function boot_stream(url: str) -> nil {
+offer function boot_stream(url: string) -> nil {
     launch_future(streamed(url));
 }
 
-offer function last(url: str) -> str {
+offer function last(url: string) -> string {
     return fixture_request(url);
 }
 
-offer function calls(url: str) -> i32 {
+offer function calls(url: string) -> int32 {
     return fixture_calls(url);
 }
 "#;
@@ -141,7 +141,7 @@ offer function calls(url: str) -> i32 {
 fn log_probe(src: &str, offer: &str, url: &str) -> Vec<String> {
     let mut engine = engine_for(src, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>(offer, (RutStrHandle::from(url),))
+        .call_offer::<_, ()>(offer, (RutStringHandle::from(url),))
         .expect("call");
     drive(&mut engine)
 }
@@ -150,7 +150,7 @@ fn log_probe(src: &str, offer: &str, url: &str) -> Vec<String> {
 fn the_face_sends_posts_and_drains() {
     let mut engine = engine_for(SRC, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture://ok"),))
+        .call_offer::<_, ()>("boot", (RutStringHandle::from("fixture://ok"),))
         .expect("boot");
     let lines = drive(&mut engine);
     assert_eq!(
@@ -158,8 +158,8 @@ fn the_face_sends_posts_and_drains() {
         vec!["status=200", "err=nil", "read-err=nil", "body=9"],
         "send resolves at headers, body drains through the answer lane"
     );
-    let seen: RutStrHandle = engine
-        .call_offer("last", (RutStrHandle::from("fixture://ok"),))
+    let seen: RutStringHandle = engine
+        .call_offer("last", (RutStringHandle::from("fixture://ok"),))
         .expect("last request");
     assert_eq!(
         seen.as_str(),
@@ -215,26 +215,26 @@ import { launch_future } from "builtin";
 import { HttpClient } from "http_fixture";
 import { print } from "print";
 
-async function probe(url: str) -> nil {
+async function probe(url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let t: str = err!.reason;
+        let t: string = err!.reason;
         print(f"send-err={t}");
         return;
     }
     let b = await resp!.body();
-    let v = b.len(); print(f"drain={v}");
+    let v = b.length(); print(f"drain={v}");
     let re = resp!.read_error();
     if (re != nil) {
-        let t: str = re!;
+        let t: string = re!;
         print(f"read-err={t}");
     } else {
         print("read-err=nil");
     }
 }
 
-offer function boot(url: str) -> nil {
+offer function boot(url: string) -> nil {
     launch_future(probe(url));
 }
 "#;
@@ -253,12 +253,12 @@ import { launch_future } from "builtin";
 import { HttpClient } from "http_fixture";
 import { print } from "print";
 
-async function probe(url: str) -> nil {
+async function probe(url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) { return; }
     let b = await resp!.body();
-    let v2 = b.len(); print(f"body={v2}");
+    let v2 = b.length(); print(f"body={v2}");
     let s = resp!.byte_stream();
     let c = await s.next();
     if (c == nil) { print("late-next-nil=true"); } else { print("late-next-nil=false"); }
@@ -266,27 +266,27 @@ async function probe(url: str) -> nil {
     if (le == nil) { print("late-err=nil"); } else { print("late-err=set"); }
 }
 
-async function probe2(url: str) -> nil {
+async function probe2(url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) { return; }
     let s = resp!.byte_stream();
     let c = await s.next();
-    let n: i32 = -1;
-    if (c != nil) { let v: bytes = c!; n = v.len(); }
+    let n: int32 = -1;
+    if (c != nil) { let v: bytes = c!; n = v.length(); }
     print(f"first-next={n}");
     let b = await resp!.body();
-    let v3 = b.len(); print(f"late-body={v3}");
+    let v3 = b.length(); print(f"late-body={v3}");
 }
 
-offer function boot(url: str) -> nil {
+offer function boot(url: string) -> nil {
     launch_future(probe(url));
     launch_future(probe2(url));
 }
 "#;
     let mut engine = engine_for(src, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture://oneshot"),))
+        .call_offer::<_, ()>("boot", (RutStringHandle::from("fixture://oneshot"),))
         .expect("boot");
     let mut got = drive(&mut engine);
     got.sort();
@@ -330,7 +330,7 @@ async function probe() -> nil {
 }
 
 offer function boot() -> nil { launch_future(probe()); }
-offer function last(url: str) -> str { return fixture_request(url); }
+offer function last(url: string) -> string { return fixture_request(url); }
 "#;
     let mut engine = engine_for(src, &["http_fixture", "print"]);
     engine.call_offer::<_, ()>("boot", ()).expect("boot");
@@ -350,8 +350,8 @@ offer function last(url: str) -> str { return fixture_request(url); }
         ),
     ];
     for (url, line) in want {
-        let got: RutStrHandle = engine
-            .call_offer("last", (RutStrHandle::from(url),))
+        let got: RutStringHandle = engine
+            .call_offer("last", (RutStringHandle::from(url),))
             .expect("last");
         assert_eq!(got.as_str(), line, "{url}");
     }
@@ -399,14 +399,14 @@ fn the_decl_rows_join_both_lanes() {
 fn a_seam_backend_streams_headers_then_chunks() {
     let mut engine = engine_for(SRC, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot_stream", (RutStrHandle::from("fixture://chunks"),))
+        .call_offer::<_, ()>("boot_stream", (RutStringHandle::from("fixture://chunks"),))
         .expect("boot_stream");
     assert_eq!(
         drive(&mut engine),
         vec!["stream-total=6", "stream-failed=false"]
     );
-    let seen: RutStrHandle = engine
-        .call_offer("last", (RutStrHandle::from("fixture://chunks"),))
+    let seen: RutStringHandle = engine
+        .call_offer("last", (RutStringHandle::from("fixture://chunks"),))
         .expect("last");
     assert_eq!(seen.as_str(), "GET fixture://chunks headers=[] body=");
 }
@@ -418,18 +418,18 @@ import { launch_future } from "builtin";
 import { HttpClient } from "http_fixture";
 import { print } from "print";
 
-async function probe(url: str) -> nil {
+async function probe(url: string) -> nil {
     let c = HttpClient::new();
     let (resp, err) = await c.post(url).body(bytes::from([])).build().send();
     if (err != nil) {
-        let t: str = err!.reason;
+        let t: string = err!.reason;
         print(f"err={t}");
-        let gone: bool = resp == nil;
+        let gone: boolean = resp == nil;
         print(f"resp-nil={gone}");
     }
 }
 
-offer function boot(url: str) -> nil { launch_future(probe(url)); }
+offer function boot(url: string) -> nil { launch_future(probe(url)); }
 "#;
     let lines = log_probe(src, "boot", "fixture://bad");
     assert_eq!(
@@ -446,24 +446,24 @@ import { launch_future } from "builtin";
 import { HttpClient } from "http_fixture";
 import { print } from "print";
 
-async function nil_use(url: str) -> nil {
+async function nil_use(url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.post(url).body(bytes::from([])).build().send();
     if (err != nil) {
-        let t: str = err!.reason;
+        let t: string = err!.reason;
         print(f"err={t}");
     }
     let b = await resp!.body();
-    let v = b.len(); print(f"body={v}");
+    let v = b.length(); print(f"body={v}");
 }
 
-offer function boot_nil_use(url: str) -> nil {
+offer function boot_nil_use(url: string) -> nil {
     launch_future(nil_use(url));
 }
 "#;
     let mut engine = engine_for(src, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot_nil_use", (RutStrHandle::from("fixture://bad"),))
+        .call_offer::<_, ()>("boot_nil_use", (RutStringHandle::from("fixture://bad"),))
         .expect("call");
     let _ = engine.drive(Wait::NonBlock);
     let lines = engine.take_output_lines();
@@ -478,11 +478,11 @@ offer function boot_nil_use(url: str) -> nil {
 fn fixture_calls_count_each_url() {
     let mut engine = engine_for(SRC, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture://ok"),))
+        .call_offer::<_, ()>("boot", (RutStringHandle::from("fixture://ok"),))
         .expect("boot");
     let _ = drive(&mut engine);
     let calls: i32 = engine
-        .call_offer("calls", (RutStrHandle::from("fixture://ok"),))
+        .call_offer("calls", (RutStringHandle::from("fixture://ok"),))
         .expect("calls");
     assert_eq!(calls, 1);
 }
@@ -562,17 +562,17 @@ const APP: &str = r#"
 import { HttpClient } from "http";
 import { launch_future } from "builtin";
 
-async function job(url: str) -> i32 {
+async function job(url: string) -> int32 {
     let c = HttpClient::new();
     let (resp, err) = await c.get(url).build().send();
     if (err != nil) {
         return 0;
     }
     let b = await resp!.body();
-    return b.len() as i32;
+    return b.length() as int32;
 }
 
-offer function boot() -> i32 {
+offer function boot() -> int32 {
     launch_future(job("http://127.0.0.1:__PORT__/ok"));
     return 7;
 }
@@ -582,7 +582,7 @@ const APP_ERR: &str = r#"
 import { HttpClient } from "http";
 import { launch_future } from "builtin";
 
-async function job(url: str) -> i32 {
+async function job(url: string) -> int32 {
     let c = HttpClient::new();
     let (resp, err) = await c.get(url).build().send();
     if (err != nil) {
@@ -591,7 +591,7 @@ async function job(url: str) -> i32 {
     return 0;
 }
 
-offer function boot() -> i32 {
+offer function boot() -> int32 {
     launch_future(job("http://127.0.0.1:1/nope"));
     return 3;
 }
@@ -627,7 +627,7 @@ async function job() -> nil {
     let r = resp!;
     let v = r.status(); log.info(f"status={v}");
     let b = await r.body();
-    let v2 = b.len(); log.info(f"body={v2}");
+    let v2 = b.length(); log.info(f"body={v2}");
     let s = r.byte_stream();
     let n = await s.next();
     if (n == nil) {
@@ -635,7 +635,7 @@ async function job() -> nil {
     }
 }
 
-offer function boot() -> i32 {
+offer function boot() -> int32 {
     launch_future(job());
     return 7;
 }
@@ -656,14 +656,14 @@ async function job() -> nil {
     }
     let r = resp!;
     let s = r.byte_stream();
-    let total: i32 = 0;
+    let total: int32 = 0;
     while (true) {
         let c2 = await s.next();
         if (c2 == nil) {
             break;
         }
         let chunk: bytes = c2!;
-        total += chunk.len();
+        total += chunk.length();
     }
     let re = r.read_error();
     if (re == nil) {
@@ -675,7 +675,7 @@ async function job() -> nil {
     }
 }
 
-offer function boot() -> i32 {
+offer function boot() -> int32 {
     launch_future(job());
     return 7;
 }

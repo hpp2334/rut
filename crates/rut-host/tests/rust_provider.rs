@@ -9,7 +9,9 @@ use rut_abi::packet::{
     PacketHeader, ProviderResultStatus, RutPacketStatus, TrapKind, PACKET_HEADER_BYTES,
 };
 use rut_abi::provider::{encode_descriptor, host_binding_id, DescriptorRow, ProviderKind, RowSpec};
-use rut_abi::shape::{Shape, TY_BYTES, TY_I32, TY_I64, TY_NIL, TY_OPAQUE, TY_STR, TY_U32};
+use rut_abi::shape::{
+    Shape, TY_BYTES, TY_INT32, TY_INT64, TY_NIL, TY_OPAQUE, TY_STRING, TY_UINT32,
+};
 use rut_host::rust::{
     cancel_future, poll_future, RustFuture, RustPoll, RustProvider, RustRow, RustWake,
 };
@@ -17,7 +19,7 @@ use rut_host::{
     EngineDemand, EngineInput, HostArgs, HostOpaque, HostRet, HostShape, HostValue,
     ProviderAsyncPoll, ProviderAsyncStart, ProviderDriver, ProviderFactory, ProviderInstance,
     ProviderLoadInfo, ProviderOutcome, ProviderPolicy, ProviderRecord, RutArrayHandle,
-    RutBytesHandle, RutMapHandle, RutStrHandle, Trap,
+    RutBytesHandle, RutMapHandle, RutStringHandle, Trap,
 };
 
 fn row<'a>(provider: &'a RustProvider, leaf: &str) -> &'a RustRow {
@@ -122,8 +124,8 @@ impl RustFuture for CancelPanicFuture {
 #[test]
 fn sync_rows_derive_shared_row_spec_hash_and_descriptor() {
     let provider = RustProvider::new("myhost")
-        .sync_row::<(i32, RutStrHandle), RutStrHandle, _>("index.rut", "echo", |(n, s)| {
-            Ok(RutStrHandle::from(format!("{}:{n}", s.as_str())))
+        .sync_row::<(i32, RutStringHandle), RutStringHandle, _>("index.rut", "echo", |(n, s)| {
+            Ok(RutStringHandle::from(format!("{}:{n}", s.as_str())))
         })
         .sync_row::<(), u32, _>("net/index.rut", "count", |()| Ok(7))
         .build()
@@ -136,16 +138,19 @@ fn sync_rows_derive_shared_row_spec_hash_and_descriptor() {
     assert_eq!(echo.module_path(), "index.rut");
     assert_eq!(echo.leaf(), "echo");
     assert_eq!(echo.type_params(), 0);
-    assert_eq!(echo.params(), &[Shape::elem(TY_I32), Shape::elem(TY_STR)]);
-    assert_eq!(echo.ret(), Shape::elem(TY_STR));
+    assert_eq!(
+        echo.params(),
+        &[Shape::elem(TY_INT32), Shape::elem(TY_STRING)]
+    );
+    assert_eq!(echo.ret(), Shape::elem(TY_STRING));
     assert!(!echo.is_async());
     let expected_hash = rut_abi::provider::row_hash(&RowSpec {
         package_name: "myhost",
         module_path: "index.rut",
         leaf: "echo",
         type_params: 0,
-        params: &[Shape::elem(TY_I32), Shape::elem(TY_STR)],
-        ret: Shape::elem(TY_STR),
+        params: &[Shape::elem(TY_INT32), Shape::elem(TY_STRING)],
+        ret: Shape::elem(TY_STRING),
         is_async: false,
     });
     assert_eq!(echo.row_hash(), expected_hash);
@@ -154,7 +159,7 @@ fn sync_rows_derive_shared_row_spec_hash_and_descriptor() {
     assert_eq!(count.module_path(), "net/index.rut");
     assert_eq!(count.leaf(), "count");
     assert!(count.params().is_empty());
-    assert_eq!(count.ret(), Shape::elem(TY_U32));
+    assert_eq!(count.ret(), Shape::elem(TY_UINT32));
 
     let descriptor = provider.descriptor();
     assert_eq!(u32_at(descriptor, 0), 1);
@@ -170,10 +175,10 @@ fn sync_row_call_decodes_typed_arguments_and_returns_host_values() {
         .sync_row::<((i32, i64),), (i32, i64), _>("index.rut", "swap", |((a, b),)| {
             Ok((b as i32, a as i64))
         })
-        .sync_row::<(Option<RutStrHandle>,), Option<RutStrHandle>, _>(
+        .sync_row::<(Option<RutStringHandle>,), Option<RutStringHandle>, _>(
             "index.rut",
             "upper",
-            |(s,)| Ok(s.map(|s| RutStrHandle::from(s.as_str().to_uppercase()))),
+            |(s,)| Ok(s.map(|s| RutStringHandle::from(s.as_str().to_uppercase()))),
         )
         .sync_row::<(RutBytesHandle,), RutBytesHandle, _>("index.rut", "bytes", |(b,)| Ok(b))
         .sync_row::<(), (), _>("index.rut", "unit", |()| Ok(()))
@@ -182,40 +187,43 @@ fn sync_row_call_decodes_typed_arguments_and_returns_host_values() {
 
     assert!(matches!(
         row(&provider, "ping")
-            .call(vec![HostValue::I32(41)])
+            .call(vec![HostValue::Int32(41)])
             .unwrap(),
-        HostValue::I32(42)
+        HostValue::Int32(42)
     ));
 
     let swap = row(&provider, "swap");
     assert_eq!(
         swap.params(),
-        &[Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])]
+        &[Shape::tuple(&[
+            Shape::elem(TY_INT32),
+            Shape::elem(TY_INT64)
+        ])]
     );
     assert_eq!(
         swap.ret(),
-        Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])
+        Shape::tuple(&[Shape::elem(TY_INT32), Shape::elem(TY_INT64)])
     );
     let swapped = swap
         .call(vec![HostValue::Tuple(vec![
-            HostValue::I32(3),
-            HostValue::I64(9),
+            HostValue::Int32(3),
+            HostValue::Int64(9),
         ])])
         .unwrap();
     assert!(matches!(
         swapped,
         HostValue::Tuple(ref items)
-            if matches!(items.as_slice(), [HostValue::I32(9), HostValue::I64(3)])
+            if matches!(items.as_slice(), [HostValue::Int32(9), HostValue::Int64(3)])
     ));
 
     let upper = row(&provider, "upper");
     let some = upper
-        .call(vec![HostValue::Option(Some(Box::new(HostValue::Str(
-            RutStrHandle::from("hi"),
+        .call(vec![HostValue::Option(Some(Box::new(HostValue::String(
+            RutStringHandle::from("hi"),
         ))))])
         .unwrap();
     assert!(
-        matches!(some, HostValue::Option(Some(ref v)) if matches!(**v, HostValue::Str(ref s) if s.as_str() == "HI"))
+        matches!(some, HostValue::Option(Some(ref v)) if matches!(**v, HostValue::String(ref s) if s.as_str() == "HI"))
     );
     let none = upper.call(vec![HostValue::Option(None)]).unwrap();
     assert!(matches!(none, HostValue::Option(None)));
@@ -238,42 +246,42 @@ fn array_and_map_rows_round_trip_handles() {
         .sync_row::<(RutArrayHandle<i32>,), i32, _>("index.rut", "sum", |(xs,)| {
             Ok(xs.iter().sum())
         })
-        .sync_row::<(), RutMapHandle<RutStrHandle, i32>, _>("index.rut", "labels", |()| {
+        .sync_row::<(), RutMapHandle<RutStringHandle, i32>, _>("index.rut", "labels", |()| {
             Ok(RutMapHandle::from_entries(vec![
-                (RutStrHandle::from("a"), 1),
-                (RutStrHandle::from("b"), 2),
+                (RutStringHandle::from("a"), 1),
+                (RutStringHandle::from("b"), 2),
             ]))
         })
         .sync_row::<(
-            RutMapHandle<RutStrHandle, RutArrayHandle<i32>>,
-        ), RutArrayHandle<RutStrHandle>, _>("index.rut", "keys", |(m,)| {
+            RutMapHandle<RutStringHandle, RutArrayHandle<i32>>,
+        ), RutArrayHandle<RutStringHandle>, _>("index.rut", "keys", |(m,)| {
             Ok(m.iter().map(|(k, _)| k).collect::<RutArrayHandle<_>>())
         })
         .build()
         .unwrap();
 
     let sum = row(&provider, "sum");
-    assert_eq!(sum.params(), &[Shape::array(Shape::elem(TY_I32))]);
+    assert_eq!(sum.params(), &[Shape::array(Shape::elem(TY_INT32))]);
     let out = sum
         .call(vec![HostValue::Array(RutArrayHandle::from_vec(vec![
-            HostValue::I32(1),
-            HostValue::I32(2),
-            HostValue::I32(4),
+            HostValue::Int32(1),
+            HostValue::Int32(2),
+            HostValue::Int32(4),
         ]))])
         .unwrap();
-    assert_eq!(out, HostValue::I32(7));
+    assert_eq!(out, HostValue::Int32(7));
 
     let labels = row(&provider, "labels");
     assert_eq!(
         labels.ret(),
-        Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))
+        Shape::map(Shape::elem(TY_STRING), Shape::elem(TY_INT32))
     );
     match labels.call(vec![]).unwrap() {
         HostValue::Map(m) => {
             assert_eq!(m.len(), 2);
             assert_eq!(
-                m.get(&HostValue::Str(RutStrHandle::from("b"))),
-                Some(HostValue::I32(2))
+                m.get(&HostValue::String(RutStringHandle::from("b"))),
+                Some(HostValue::Int32(2))
             );
         }
         other => panic!("expected map, got {other:?}"),
@@ -283,20 +291,20 @@ fn array_and_map_rows_round_trip_handles() {
     assert_eq!(
         keys.params(),
         &[Shape::map(
-            Shape::elem(TY_STR),
-            Shape::array(Shape::elem(TY_I32))
+            Shape::elem(TY_STRING),
+            Shape::array(Shape::elem(TY_INT32))
         )]
     );
     let out = keys
         .call(vec![HostValue::Map(RutMapHandle::from_entries(vec![(
-            HostValue::Str(RutStrHandle::from("k")),
-            HostValue::Array(RutArrayHandle::from_vec(vec![HostValue::I32(3)])),
+            HostValue::String(RutStringHandle::from("k")),
+            HostValue::Array(RutArrayHandle::from_vec(vec![HostValue::Int32(3)])),
         )]))])
         .unwrap();
     match out {
         HostValue::Array(items) => {
             assert_eq!(items.len(), 1);
-            assert!(matches!(items.get(0).unwrap(), HostValue::Str(s) if s.as_str() == "k"));
+            assert!(matches!(items.get(0).unwrap(), HostValue::String(s) if s.as_str() == "k"));
         }
         other => panic!("expected array, got {other:?}"),
     }
@@ -308,34 +316,37 @@ fn generic_rows_record_type_params_and_prepend_u32_shapes() {
         .sync_generic::<(u32, i32), i32, _>("net/index.rut", "pick", 1, |(tid, x)| {
             Ok(tid as i32 + x)
         })
-        .async_generic::<(u32, u32, RutStrHandle), RutStrHandle, _>(
+        .async_generic::<(u32, u32, RutStringHandle), RutStringHandle, _>(
             "net/index.rut",
             "a_pick",
             2,
-            |(_t0, _t1, s)| Box::new(ReadyFuture::ok(HostValue::Str(s))),
+            |(_t0, _t1, s)| Box::new(ReadyFuture::ok(HostValue::String(s))),
         )
         .build()
         .unwrap();
 
     let pick = row(&provider, "pick");
     assert_eq!(pick.type_params(), 1);
-    assert_eq!(pick.params(), &[Shape::elem(TY_U32), Shape::elem(TY_I32)]);
-    assert_eq!(pick.ret(), Shape::elem(TY_I32));
+    assert_eq!(
+        pick.params(),
+        &[Shape::elem(TY_UINT32), Shape::elem(TY_INT32)]
+    );
+    assert_eq!(pick.ret(), Shape::elem(TY_INT32));
     assert!(!pick.is_async());
     let expected = rut_abi::provider::row_hash(&RowSpec {
         package_name: "myhost",
         module_path: "net/index.rut",
         leaf: "pick",
         type_params: 1,
-        params: &[Shape::elem(TY_U32), Shape::elem(TY_I32)],
-        ret: Shape::elem(TY_I32),
+        params: &[Shape::elem(TY_UINT32), Shape::elem(TY_INT32)],
+        ret: Shape::elem(TY_INT32),
         is_async: false,
     });
     assert_eq!(pick.row_hash(), expected);
     assert!(matches!(
-        pick.call(vec![HostValue::U32(70), HostValue::I32(7)])
+        pick.call(vec![HostValue::Uint32(70), HostValue::Int32(7)])
             .unwrap(),
-        HostValue::I32(77)
+        HostValue::Int32(77)
     ));
 
     let a_pick = row(&provider, "a_pick");
@@ -343,12 +354,12 @@ fn generic_rows_record_type_params_and_prepend_u32_shapes() {
     assert_eq!(
         a_pick.params(),
         &[
-            Shape::elem(TY_U32),
-            Shape::elem(TY_U32),
-            Shape::elem(TY_STR)
+            Shape::elem(TY_UINT32),
+            Shape::elem(TY_UINT32),
+            Shape::elem(TY_STRING)
         ]
     );
-    assert_eq!(a_pick.ret(), Shape::elem(TY_STR));
+    assert_eq!(a_pick.ret(), Shape::elem(TY_STRING));
     assert!(a_pick.is_async());
     let expected = rut_abi::provider::row_hash(&RowSpec {
         package_name: "myhost",
@@ -356,11 +367,11 @@ fn generic_rows_record_type_params_and_prepend_u32_shapes() {
         leaf: "a_pick",
         type_params: 2,
         params: &[
-            Shape::elem(TY_U32),
-            Shape::elem(TY_U32),
-            Shape::elem(TY_STR),
+            Shape::elem(TY_UINT32),
+            Shape::elem(TY_UINT32),
+            Shape::elem(TY_STRING),
         ],
-        ret: Shape::elem(TY_STR),
+        ret: Shape::elem(TY_STRING),
         is_async: true,
     });
     assert_eq!(a_pick.row_hash(), expected);
@@ -371,7 +382,7 @@ fn generic_rows_record_type_params_and_prepend_u32_shapes() {
         .build()
         .err()
         .unwrap();
-    assert!(err.0.contains("TY_U32"), "{err:?}");
+    assert!(err.0.contains("TY_UINT32"), "{err:?}");
 }
 
 #[test]
@@ -400,10 +411,10 @@ fn builder_rejects_duplicates_bad_names_and_async_tuple_answer() {
 
 #[test]
 fn shape_conversions_and_shape_mismatch_errors() {
-    assert_eq!(<i32 as HostShape>::host_shape(), Shape::elem(TY_I32));
+    assert_eq!(<i32 as HostShape>::host_shape(), Shape::elem(TY_INT32));
     assert_eq!(
-        <RutStrHandle as HostShape>::host_shape(),
-        Shape::elem(TY_STR)
+        <RutStringHandle as HostShape>::host_shape(),
+        Shape::elem(TY_STRING)
     );
     assert_eq!(
         <RutBytesHandle as HostShape>::host_shape(),
@@ -411,15 +422,15 @@ fn shape_conversions_and_shape_mismatch_errors() {
     );
     assert_eq!(
         <RutArrayHandle<i32> as HostShape>::host_shape(),
-        Shape::array(Shape::elem(TY_I32))
+        Shape::array(Shape::elem(TY_INT32))
     );
     assert_eq!(
-        <RutMapHandle<RutStrHandle, i32> as HostShape>::host_shape(),
-        Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))
+        <RutMapHandle<RutStringHandle, i32> as HostShape>::host_shape(),
+        Shape::map(Shape::elem(TY_STRING), Shape::elem(TY_INT32))
     );
     assert_eq!(
-        <Option<RutArrayHandle<RutStrHandle>> as HostShape>::host_shape(),
-        Shape::opt(Shape::array(Shape::elem(TY_STR)))
+        <Option<RutArrayHandle<RutStringHandle>> as HostShape>::host_shape(),
+        Shape::opt(Shape::array(Shape::elem(TY_STRING)))
     );
     assert_eq!(
         <HostOpaque as HostShape>::host_shape(),
@@ -428,91 +439,100 @@ fn shape_conversions_and_shape_mismatch_errors() {
     assert_eq!(<() as HostShape>::host_shape(), Shape::elem(TY_NIL));
     assert_eq!(
         <Option<u32> as HostShape>::host_shape(),
-        Shape::opt(Shape::elem(TY_U32))
+        Shape::opt(Shape::elem(TY_UINT32))
     );
     assert_eq!(
-        <(i32, RutStrHandle) as HostShape>::host_shape(),
-        Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_STR)])
+        <(i32, RutStringHandle) as HostShape>::host_shape(),
+        Shape::tuple(&[Shape::elem(TY_INT32), Shape::elem(TY_STRING)])
     );
     assert_eq!(
         <Option<(i32, i64)> as HostShape>::host_shape(),
-        Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)]))
+        Shape::opt(Shape::tuple(&[
+            Shape::elem(TY_INT32),
+            Shape::elem(TY_INT64)
+        ]))
     );
     assert_eq!(
-        <(i32, RutStrHandle) as HostShape>::host_param_shapes(),
-        vec![Shape::elem(TY_I32), Shape::elem(TY_STR)]
+        <(i32, RutStringHandle) as HostShape>::host_param_shapes(),
+        vec![Shape::elem(TY_INT32), Shape::elem(TY_STRING)]
     );
     assert_eq!(
         <((i32, i64),) as HostShape>::host_param_shapes(),
-        vec![Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])]
+        vec![Shape::tuple(&[
+            Shape::elem(TY_INT32),
+            Shape::elem(TY_INT64)
+        ])]
     );
     assert_eq!(<() as HostShape>::host_param_shapes(), Vec::<Shape>::new());
 
-    let args = <(i32, RutStrHandle) as HostArgs>::from_host_values(vec![
-        HostValue::I32(4),
-        HostValue::Str(RutStrHandle::from("x")),
+    let args = <(i32, RutStringHandle) as HostArgs>::from_host_values(vec![
+        HostValue::Int32(4),
+        HostValue::String(RutStringHandle::from("x")),
     ])
     .unwrap();
     assert_eq!((args.0, args.1.as_str()), (4, "x"));
 
     let nested = <((i32, i64),) as HostArgs>::from_host_values(vec![HostValue::Tuple(vec![
-        HostValue::I32(2),
-        HostValue::I64(3),
+        HostValue::Int32(2),
+        HostValue::Int64(3),
     ])])
     .unwrap();
     assert_eq!(nested, ((2, 3),));
 
     let opt = <Option<(i32, i64)> as HostArgs>::from_host_values(vec![HostValue::Option(Some(
-        Box::new(HostValue::Tuple(vec![HostValue::I32(1), HostValue::I64(2)])),
+        Box::new(HostValue::Tuple(vec![
+            HostValue::Int32(1),
+            HostValue::Int64(2),
+        ])),
     ))])
     .unwrap();
     assert_eq!(opt, Some((1, 2)));
 
-    let range_err = <(u8,) as HostArgs>::from_host_values(vec![HostValue::I32(300)]).unwrap_err();
+    let range_err = <(u8,) as HostArgs>::from_host_values(vec![HostValue::Int32(300)]).unwrap_err();
     assert_eq!(range_err.kind, TrapKind::Invalid);
     let type_err =
-        <(RutStrHandle,) as HostArgs>::from_host_values(vec![HostValue::I32(1)]).unwrap_err();
+        <(RutStringHandle,) as HostArgs>::from_host_values(vec![HostValue::Int32(1)]).unwrap_err();
     assert_eq!(type_err.kind, TrapKind::Invalid);
     let arity_err =
-        <(i32,) as HostArgs>::from_host_values(vec![HostValue::I32(1), HostValue::I32(2)])
+        <(i32,) as HostArgs>::from_host_values(vec![HostValue::Int32(1), HostValue::Int32(2)])
             .unwrap_err();
     assert_eq!(arity_err.kind, TrapKind::Invalid);
 
     assert!(matches!(
         <i32 as HostRet>::into_host_value(5).unwrap(),
-        HostValue::I32(5)
+        HostValue::Int32(5)
     ));
     assert!(matches!(
         <() as HostRet>::into_host_value(()).unwrap(),
         HostValue::Nil
     ));
     assert!(matches!(
-        <(i32, RutStrHandle) as HostRet>::into_host_value((5, RutStrHandle::from("a"))).unwrap(),
+        <(i32, RutStringHandle) as HostRet>::into_host_value((5, RutStringHandle::from("a"))).unwrap(),
         HostValue::Tuple(ref items)
-            if matches!(items.as_slice(), [HostValue::I32(5), HostValue::Str(s)] if s.as_str() == "a")
+            if matches!(items.as_slice(), [HostValue::Int32(5), HostValue::String(s)] if s.as_str() == "a")
     ));
     assert!(matches!(
-        <Option<RutStrHandle> as HostRet>::into_host_value(Some(RutStrHandle::from("x"))).unwrap(),
-        HostValue::Option(Some(ref v)) if matches!(**v, HostValue::Str(ref s) if s.as_str() == "x")
+        <Option<RutStringHandle> as HostRet>::into_host_value(Some(RutStringHandle::from("x"))).unwrap(),
+        HostValue::Option(Some(ref v)) if matches!(**v, HostValue::String(ref s) if s.as_str() == "x")
     ));
 
     let provider = RustProvider::new("myhost")
         .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x))
         .async_row::<(i32,), i32, _>("index.rut", "a", |(x,)| {
-            Box::new(ReadyFuture::ok(HostValue::I32(x)))
+            Box::new(ReadyFuture::ok(HostValue::Int32(x)))
         })
         .build()
         .unwrap();
     let mismatch = row(&provider, "ping")
-        .call(vec![HostValue::Str(RutStrHandle::from("no"))])
+        .call(vec![HostValue::String(RutStringHandle::from("no"))])
         .unwrap_err();
     assert_eq!(mismatch.kind, TrapKind::Invalid);
     let async_as_sync = row(&provider, "a")
-        .call(vec![HostValue::I32(1)])
+        .call(vec![HostValue::Int32(1)])
         .unwrap_err();
     assert_eq!(async_as_sync.kind, TrapKind::Invalid);
     let sync_as_async = row(&provider, "ping")
-        .start(vec![HostValue::I32(1)])
+        .start(vec![HostValue::Int32(1)])
         .err()
         .expect("sync row as async");
     assert_eq!(sync_as_async.kind, TrapKind::Invalid);
@@ -530,12 +550,12 @@ fn handler_trap_preserves_fields_and_sync_panic_is_confined() {
                     span_start: 3,
                     span_end: 9,
                     line: 1,
-                    col: 2,
+                    column: 2,
                 }),
                 frames: vec![rut_host::TrapFrame {
                     module: "mod".into(),
                     line: 3,
-                    col: 4,
+                    column: 4,
                 }],
                 truncated: true,
             })
@@ -545,7 +565,7 @@ fn handler_trap_preserves_fields_and_sync_panic_is_confined() {
         .unwrap();
 
     let trap = row(&provider, "fail")
-        .call(vec![HostValue::I32(8)])
+        .call(vec![HostValue::Int32(8)])
         .unwrap_err();
     assert_eq!(trap.kind, TrapKind::Overflow);
     assert_eq!(trap.message, "boom 8");
@@ -553,19 +573,19 @@ fn handler_trap_preserves_fields_and_sync_panic_is_confined() {
     assert_eq!(site.module, "mod");
     assert_eq!(site.span_start, 3);
     assert_eq!(site.span_end, 9);
-    assert_eq!((site.line, site.col), (1, 2));
+    assert_eq!((site.line, site.column), (1, 2));
     assert_eq!(
         trap.frames,
         vec![rut_host::TrapFrame {
             module: "mod".into(),
             line: 3,
-            col: 4,
+            column: 4,
         }]
     );
     assert!(trap.truncated);
 
     let panic = row(&provider, "panic")
-        .call(vec![HostValue::I32(1)])
+        .call(vec![HostValue::Int32(1)])
         .unwrap_err();
     assert_eq!(panic.kind, TrapKind::Panic);
     assert!(panic.message.contains("sync boom"), "{}", panic.message);
@@ -585,7 +605,7 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
 
     let provider = RustProvider::new("myhost")
         .async_row::<(i32,), i32, _>("index.rut", "ready", |(x,)| {
-            Box::new(ReadyFuture::ok(HostValue::I32(x + 1)))
+            Box::new(ReadyFuture::ok(HostValue::Int32(x + 1)))
         })
         .async_row::<(i32,), i32, _>("index.rut", "pending", move |_| {
             Box::new(PendingFuture {
@@ -627,14 +647,14 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
 
     let ready = row(&provider, "ready");
     assert!(ready.is_async());
-    let mut fut = ready.start(vec![HostValue::I32(4)]).unwrap();
+    let mut fut = ready.start(vec![HostValue::Int32(4)]).unwrap();
     match poll_future(fut.as_mut(), &wake) {
-        RustPoll::Ready(Ok(HostValue::I32(5))) => {}
+        RustPoll::Ready(Ok(HostValue::Int32(5))) => {}
         other => panic!("unexpected ready poll: {other:?}"),
     }
 
     let pending_row = row(&provider, "pending");
-    let mut pending = pending_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut pending = pending_row.start(vec![HostValue::Int32(1)]).unwrap();
     match poll_future(pending.as_mut(), &wake) {
         RustPoll::Pending { wakeable: true } => {}
         other => panic!("unexpected pending poll: {other:?}"),
@@ -645,27 +665,27 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
 
     let unwakeable_row = row(&provider, "pending_unwakeable");
-    let mut unwakeable = unwakeable_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut unwakeable = unwakeable_row.start(vec![HostValue::Int32(1)]).unwrap();
     assert!(matches!(
         poll_future(unwakeable.as_mut(), &wake),
         RustPoll::Pending { wakeable: false }
     ));
 
     let cancel_row = row(&provider, "cancel_me");
-    let mut cancel_fut = cancel_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut cancel_fut = cancel_row.start(vec![HostValue::Int32(1)]).unwrap();
     cancel_future(cancel_fut.as_mut()).unwrap();
     cancel_future(cancel_fut.as_mut()).unwrap();
     assert_eq!(cancellations.load(Ordering::SeqCst), 1);
 
     let cancelled_row = row(&provider, "cancelled");
-    let mut cancelled_fut = cancelled_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut cancelled_fut = cancelled_row.start(vec![HostValue::Int32(1)]).unwrap();
     assert!(matches!(
         poll_future(cancelled_fut.as_mut(), &wake),
         RustPoll::Cancelled
     ));
 
     let trap_row = row(&provider, "future_trap");
-    let mut trap_fut = trap_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut trap_fut = trap_row.start(vec![HostValue::Int32(1)]).unwrap();
     match poll_future(trap_fut.as_mut(), &wake) {
         RustPoll::Ready(Err(trap)) => {
             assert_eq!(trap.kind, TrapKind::DivByZero);
@@ -675,7 +695,7 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
     }
 
     let start_panic = row(&provider, "start_panic")
-        .start(vec![HostValue::I32(1)])
+        .start(vec![HostValue::Int32(1)])
         .err()
         .expect("handler panic");
     assert_eq!(start_panic.kind, TrapKind::Panic);
@@ -686,7 +706,7 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
     );
 
     let poll_panic_row = row(&provider, "poll_panic");
-    let mut poll_panic = poll_panic_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut poll_panic = poll_panic_row.start(vec![HostValue::Int32(1)]).unwrap();
     match poll_future(poll_panic.as_mut(), &wake) {
         RustPoll::Ready(Err(trap)) => {
             assert_eq!(trap.kind, TrapKind::Panic);
@@ -696,13 +716,13 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
     }
 
     let cancel_panic_row = row(&provider, "cancel_panic");
-    let mut cancel_panic = cancel_panic_row.start(vec![HostValue::I32(1)]).unwrap();
+    let mut cancel_panic = cancel_panic_row.start(vec![HostValue::Int32(1)]).unwrap();
     let trap = cancel_future(cancel_panic.as_mut()).unwrap_err();
     assert_eq!(trap.kind, TrapKind::Panic);
     assert!(trap.message.contains("cancel boom"), "{}", trap.message);
 
     let bad_args = ready
-        .start(vec![HostValue::Str(RutStrHandle::from("no"))])
+        .start(vec![HostValue::String(RutStringHandle::from("no"))])
         .err()
         .expect("bad args");
     assert_eq!(bad_args.kind, TrapKind::Invalid);
@@ -792,7 +812,7 @@ fn opaque_values_cross_rust_rows_and_nil_faults_invalid() {
             let box_get = row(&provider, "box_get");
             assert!(matches!(
                 box_get.call(vec![HostValue::Opaque(token)]).unwrap(),
-                HostValue::I32(7)
+                HostValue::Int32(7)
             ));
         }
         other => panic!("expected opaque, got {other:?}"),

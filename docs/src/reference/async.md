@@ -47,7 +47,7 @@ launcher/await intrinsics; the runtime mints and owns the cells.
 import { Logger } from "ink";
 import { launch_future, sleep } from "builtin";
 
-async function countdown(n: u32) -> u32 {
+async function countdown(n: uint32) -> uint32 {
     let log = Logger::new("count");
     let i = n;
     while (i > 0) {
@@ -86,7 +86,7 @@ is pure, so an async block is legal in sync code (`launch_future(async
 { .. })`, a `select2` arm); the body runs when driven. Its type is
 `Future<T>` with `T` inferred from the block's `return` statements
 (function-body rules); an annotated position pins it
-(`let f: Future<str> = async { .. }`). The block's reads capture the
+(`let f: Future<string> = async { .. }`). The block's reads capture the
 enclosing locals **by value** at the mint (the capture law: scalars
 copy, ref-headed handles share their cell), and a `return` inside the
 block answers **the future** — not any enclosing function.
@@ -233,8 +233,8 @@ For example:
   ``return type mismatch: `nil` expected, `Future<nil>` returned — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it``
 - `let x: nil = work();`:
   ``let `x` is `nil` but the initializer is `Future<nil>` — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it``
-- `1 + work()` (a `Future<i32>` operand):
-  ``operands cannot mix `i32` and `Future<i32>` — `Future<i32>` is a cold future; `await` it to get `i32`, or `launch_future` it``
+- `1 + work()` (a `Future<int32>` operand):
+  ``operands cannot mix `int32` and `Future<int32>` — `Future<int32>` is a cold future; `await` it to get `int32`, or `launch_future` it``
 - a format-string interpolation reference holding a `Future<T>` or a call
   argument with a future appends/emits the same await/launch hint.
 
@@ -278,8 +278,8 @@ package compile — no package offer and no `deps` row. Its names ride
 
 ```rut
 export function launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T>;
-export function sleep(ms: u32) -> Future<nil>;
-// LaunchedFutureHandle<T>: the receipt — one member, abort() -> bool
+export function sleep(ms: uint32) -> Future<nil>;
+// LaunchedFutureHandle<T>: the receipt — one member, abort() -> boolean
 // Either2<A, B>, select2, select_all, Completer, completer
 ```
 
@@ -292,7 +292,7 @@ offer step. Because `builtin` is auto-mounted, the typed launcher always
 exists; the raw driving doors stay embedder API.
 
 Host async functions declared in any package's source —
-`export host async function fetch(url: str) -> bytes;` — are one demand
+`export host async function fetch(url: string) -> bytes;` — are one demand
 row with `is_async: true` whose guest value is `Future<bytes>`; the
 package's provider (a `wasi`/`web-wasm` artifact or `kind: "rust"` declaration)
 backs it with one async row the host layer drives
@@ -316,7 +316,7 @@ packages (the export row is the body's own).
 The sleep launcher arms its deadline at `now + max(ms, 1)`: a zero sleep
 stays a **real yield** — the task waits, the clock advances one tick,
 and the rest of the queue gets its turn before the sleeper resumes.
-`sleep` accepts the full `u32` range; deadlines cap at `i64::MAX`; a
+`sleep` accepts the full `uint32` range; deadlines cap at `i64::MAX`; a
 timer settles only when the clock lane expires it via
 `rut_runtime_advance(now_ms)`.
 

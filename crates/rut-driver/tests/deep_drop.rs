@@ -8,11 +8,11 @@ use std::rc::Rc;
 
 const LIST: &str = r#"
 struct Node {
-    public v: i32;
+    public v: int32;
     public next: ?Node;
 }
 
-offer function main(depth: i32) -> i32 {
+offer function main(depth: int32) -> int32 {
     let head: ?Node = nil;
     for (let i = 0; i < depth; i += 1) {
         head = Node { v: i, next: head };
@@ -37,7 +37,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = match out {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     };

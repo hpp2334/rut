@@ -30,8 +30,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 const ROOT: &str =
-    "import * as m from \"@/m\";\noffer function main() -> i32 { return m::a::b::bf(); }\n";
-const CHILD: &str = "export function bf() -> i32 { return 1; }\n";
+    "import * as m from \"@/m\";\noffer function main() -> int32 { return m::a::b::bf(); }\n";
+const CHILD: &str = "export function bf() -> int32 { return 1; }\n";
 
 /// The plan's shape: the single-file parent `src/m/a.rut` declaring
 /// `mod b;`. `dir_form` selects the directory-form child
@@ -103,7 +103,7 @@ fn run(program: rut_driver::Bundle) -> i32 {
         common::GraphOutput::from_compiled(c.clone())
             .diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
     );
     let flat = common::GraphOutput::from_compiled(c.clone())

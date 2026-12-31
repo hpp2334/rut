@@ -48,8 +48,8 @@ so it is fuzzable and reusable in an LSP or formatter.
   resolves with one lookahead. Compound assignment operators are one token
   each (`+=`, `<<=`, …), so there is no munch ambiguity.
 - Numeric literals: `0x`/`0b`/`0o`, `_` separators, and per-width suffixes
-  (`u8..u64`, `i8..i64`, `f32`/`f64`). Unsuffixed integers default to
-  `i32`, unsuffixed floats to `f32`.
+  (`uint8..uint64`, `int8..int64`, `float32`/`float64`). Unsuffixed integers default to
+  `int32`, unsuffixed floats to `float32`.
 - Comments are dropped (doc comments are re-attached by the formatter's
   gap-scan, below).
 
@@ -241,16 +241,16 @@ are no balancing scans:
   is only the function/function-type return arrow.
 - **Value generic arguments are turbofish `::<...>`.** A generic
   application in value position marks its type arguments with `::` —
-  `Box::<i32>(...)`, `decode_json::<[DocRow]>(doc)`,
-  `reflect::Value::of::<i32>(5)`, `v.get::<i32>()`,
-  `map::<str, i32>{ "a": 1 }` — and the `::` + `<` pair decides the
-  suffix directly. Type positions (`Box<i32>`, `map<str, i32>`,
-  `Future<(u32, T)>`), generic declarations (`function f<T>(..)`), and
+  `Box::<int32>(...)`, `decode_json::<[DocRow]>(doc)`,
+  `reflect::Value::of::<int32>(5)`, `v.get::<int32>()`,
+  `map::<string, int32>{ "a": 1 }` — and the `::` + `<` pair decides the
+  suffix directly. Type positions (`Box<int32>`, `map<string, int32>`,
+  `Future<(uint32, T)>`), generic declarations (`function f<T>(..)`), and
   pattern paths (`Foo<T>(x)`) keep `<...>`: their grammars have no `<`
-  comparison, so their `<...>` is unambiguous. `Box<i32>(1)` in
+  comparison, so their `<...>` is unambiguous. `Box<int32>(1)` in
   expression position is therefore an ordinary comparison
-  (`(Box < i32) > 1`), never a generic call; nested closing brackets
-  still split `>>` in `expect_gt` (`Box::<Box<i32>>(x)`).
+  (`(Box < int32) > 1`), never a generic call; nested closing brackets
+  still split `>>` in `expect_gt` (`Box::<Box<int32>>(x)`).
 
 Peeking is read-only; save-and-rewind is not — the API does not exist, so
 the monotone-cursor invariant (debug-asserted) cannot be violated, even
@@ -371,18 +371,18 @@ grouping *is* the tree.
 ## Diagnostics
 
 ```rust
-struct Diag { span: Span, msg: String, file: Option<String> }
+struct Diag { span: Span, message: String, file: Option<String> }
 ```
 
 One renderer serves every frontend stage: a primary `error:` line, the
-rustc-style `--> file:line:col` arrow (1-based line and char column), and
+rustc-style `--> file:line:column` arrow (1-based line and char column), and
 the caret line under the span, all over byte offsets
 (`rut_ast::lexer::diag::render_diags` / `render_diags_grouped`). The label
 is the package/session label (`pkg` while unique, else its package key)
 for `rut run`/driver diagnostics, `label/<module>` for a child module,
 or the real input path from `rut fmt` and `rut dump`. Rendering dedups
-exact `(file, span, msg)` rows, sorts by `(file, span start, span hi,
-msg)`, and groups by file, so multi-file output is stable. It is bounded:
+exact `(file, span, message)` rows, sorts by `(file, span start, span hi,
+message)`, and groups by file, so multi-file output is stable. It is bounded:
 at most `DIAG_MAX = 32` rows plus the one summary row `error: too many
 errors — stopped after 32; further errors suppressed`, a 160-column
 snippet window around the span, messages truncated at 200 characters with
@@ -422,7 +422,7 @@ from the AST:
 - **Literals print verbatim** — a paren is kept exactly where the bare
   spelling would not re-parse to the same node; literals (numbers, strings, raw
   strings, f-string template text) reprint VERBATIM from their source
-  spans: `0xF8FAFCFFu64`, `1_000_000`, `2.50`, `"\u{41}"`, and raw hash
+  spans: `0xF8FAFCFFuint64`, `1_000_000`, `2.50`, `"\u{41}"`, and raw hash
   levels survive exactly. Every interpolation is reprinted VERBATIM from
   its `InterpolationExpr.span` source slice (braces, trivia and comments
   preserved) — the formatter re-derives nothing else.

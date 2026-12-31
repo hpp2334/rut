@@ -29,26 +29,26 @@ struct Descs {
 
 fn descriptors() -> (StaticBuilder, Descs) {
     let mut b = StaticBuilder::new();
-    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
-    let arr_str = b.add_array("ArrStr", TY_STR.0);
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let arr_i32 = b.add_array("ArrI32", TY_INT32.0);
+    let arr_str = b.add_array("ArrStr", TY_STRING.0);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
     let pair_ty = b.add_record("Tuple", &[("0", value_ty), ("1", value_ty)]);
     let arr_pair = b.add_array("ArrPair", pair_ty);
-    let map_i32_i32 = b.add_map("MapI32I32", TY_I32.0, TY_I32.0);
-    let map_i64_i32 = b.add_map("MapI64I32", TY_I64.0, TY_I32.0);
-    let map_bool_i32 = b.add_map("MapBoolI32", TY_BOOL.0, TY_I32.0);
-    let map_str_i32 = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
-    let map_bytes_i32 = b.add_map("MapBytesI32", TY_BYTES.0, TY_I32.0);
-    let map_str_str = b.add_map("MapStrStr", TY_STR.0, TY_STR.0);
-    let map_str_arr_str = b.add_map("MapStrArrStr", TY_STR.0, arr_str);
-    let map_str_nil = b.add_map("MapStrNil", TY_STR.0, TY_NIL.0);
-    let map_i32_nil = b.add_map("MapI32Nil", TY_I32.0, TY_NIL.0);
-    let map_str_point = b.add_map("MapStrPoint", TY_STR.0, point);
-    let opt_i32 = b.add_opt("OptI32", TY_I32.0);
+    let map_i32_i32 = b.add_map("MapI32I32", TY_INT32.0, TY_INT32.0);
+    let map_i64_i32 = b.add_map("MapI64I32", TY_INT64.0, TY_INT32.0);
+    let map_bool_i32 = b.add_map("MapBoolI32", TY_BOOLEAN.0, TY_INT32.0);
+    let map_str_i32 = b.add_map("MapStrI32", TY_STRING.0, TY_INT32.0);
+    let map_bytes_i32 = b.add_map("MapBytesI32", TY_BYTES.0, TY_INT32.0);
+    let map_str_str = b.add_map("MapStrStr", TY_STRING.0, TY_STRING.0);
+    let map_str_arr_str = b.add_map("MapStrArrStr", TY_STRING.0, arr_str);
+    let map_str_nil = b.add_map("MapStrNil", TY_STRING.0, TY_NIL.0);
+    let map_i32_nil = b.add_map("MapI32Nil", TY_INT32.0, TY_NIL.0);
+    let map_str_point = b.add_map("MapStrPoint", TY_STRING.0, point);
+    let opt_i32 = b.add_opt("OptI32", TY_INT32.0);
     let opt2_i32 = b.add_opt("Opt2I32", opt_i32);
     let opt3_i32 = b.add_opt("Opt3I32", opt2_i32);
-    let opt_str = b.add_opt("OptStr", TY_STR.0);
+    let opt_str = b.add_opt("OptStr", TY_STRING.0);
     (
         b,
         Descs {

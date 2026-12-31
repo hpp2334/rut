@@ -29,7 +29,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -37,7 +37,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
 
 fn one_diag(src: &str) -> String {
     let d = compiled("app", src);
-    let msgs: Vec<String> = d.diags.iter().map(|d| d.msg.clone()).collect();
+    let msgs: Vec<String> = d.diags.iter().map(|d| d.message.clone()).collect();
     assert_eq!(
         msgs.len(),
         1,
@@ -77,7 +77,7 @@ fn reject_bare_fall_through_min_repro() {
     // to read the never-written answer register
     let msg = one_diag(
         r#"
-function f() -> str {
+function f() -> string {
     let x = 1;
 }
 
@@ -88,7 +88,7 @@ offer function main() -> nil {
     );
     assert!(msg.contains("missing return"), "got: {msg}");
     assert!(msg.contains("`f`"), "got: {msg}");
-    assert!(msg.contains("`-> str`"), "got: {msg}");
+    assert!(msg.contains("`-> string`"), "got: {msg}");
     assert!(
         msg.contains("but a path reaches the end of the body"),
         "got: {msg}"
@@ -100,7 +100,7 @@ fn reject_if_returning_on_one_branch_only() {
     // 2 — the condition-false path falls off the end
     let msg = one_diag(
         r#"
-function pick(c: bool) -> str {
+function pick(c: boolean) -> string {
     if (c) { return "a"; }
 }
 
@@ -119,7 +119,7 @@ fn reject_lambda_block_fall_through() {
     let msg = one_diag(
         r#"
 offer function main() -> nil {
-    let g: function() -> str = function () -> str { let x = 1; };
+    let g: function() -> string = function () -> string { let x = 1; };
     let s = g();
 }
 "#,
@@ -134,7 +134,7 @@ fn reject_format_list_fall_through_names_it() {
     // named by the diagnostic
     let msg = one_diag(
         r#"
-function format_list(items: i32) -> str {
+function format_list(items: int32) -> string {
     let head = "items:";
     let n = items;
 }
@@ -155,7 +155,7 @@ fn reject_while_true_that_break_exits() {
     // applies and the fn must still return after it
     let msg = one_diag(
         r#"
-function read(c: bool) -> str {
+function read(c: boolean) -> string {
     while (true) {
         if (c) { break; }
     }
@@ -177,7 +177,7 @@ fn accept_if_else_both_arms_return() {
     // 8 — the merge point is unreachable: every path returns
     run_ok(
         r#"
-function pick(c: bool) -> str {
+function pick(c: boolean) -> string {
     if (c) { return "a"; } else { return "b"; }
 }
 
@@ -193,7 +193,7 @@ fn accept_nil_fn_falls_off_the_end() {
     // 9 — the implicit return stays: `-> nil` fns are unchanged
     run_ok(
         r#"
-function bump(n: i32) -> nil {
+function bump(n: int32) -> nil {
     let m = n + 1;
 }
 
@@ -211,8 +211,8 @@ fn accept_lambda_forms_that_return() {
     run_ok(
         r#"
 offer function main() -> nil {
-    let g: function() -> str = function () -> str { return "x"; };
-    let h: function() -> str = function () -> str { "y" };
+    let g: function() -> string = function () -> string { return "x"; };
+    let h: function() -> string = function () -> string { "y" };
     let s = g();
     let t = h();
 }
@@ -228,7 +228,7 @@ fn accept_while_true_scan_loop_all_exits_body() {
     // call takes the TRUE path: the loop exits only through `return`.
     run_ok(
         r#"
-function read(c: bool) -> str {
+function read(c: boolean) -> string {
     while (true) {
         if (c) { return "y"; }
         continue;
@@ -248,7 +248,7 @@ fn accept_dead_code_after_return() {
     // the terminating `return` is what the analysis sees
     run_ok(
         r#"
-function dead() -> str {
+function dead() -> string {
     return "x";
     let y = 1;
 }

@@ -17,7 +17,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::{ProviderPolicy, RutStrHandle};
+use rut_host::{ProviderPolicy, RutStringHandle};
 
 use rut_vm::interp::Vm;
 
@@ -45,7 +45,7 @@ fn vm_at() -> Vm {
         compiled
             .diags()
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -64,7 +64,7 @@ fn vm_at() -> Vm {
 fn expect(offer: &str, want: &str) {
     let mut vm = vm_at();
     let out: String = vm
-        .call::<_, RutStrHandle>(offer, ())
+        .call::<_, RutStringHandle>(offer, ())
         .unwrap_or_else(|e| panic!("{offer}: {e:?}"))
         .to_string();
     assert_eq!(out, want, "{offer}");

@@ -283,11 +283,11 @@ pub(crate) fn recv_ty(w: &World, file: FileId, pos: u32, recv: Recv) -> Option<T
                 named_recv_ty(w, file, pos, segs[0].name)
             }
             ExprRef::Lit(h) => match h.get(ast).lit {
-                // every string-literal form is a `str` receiver
-                Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named_wk("str")),
+                // every string-literal form is a `string` receiver
+                Lit::Str(_) | Lit::RawStr(_) => Some(Ty::named_wk("string")),
                 _ => None,
             },
-            ExprRef::FStr(_) => Some(Ty::named_wk("str")),
+            ExprRef::FStr(_) => Some(Ty::named_wk("string")),
             _ => None,
         },
         Recv::Seg(n) => named_recv_ty(w, file, pos, n),
@@ -375,7 +375,7 @@ pub(crate) fn binding_ty(w: &World, file: FileId, b: &Binding) -> Option<Ty> {
 }
 
 /// expand a transparent alias through the queried file's scope — the
-/// member lanes' canonical form (`type Ages = map<str, i32>` resolves
+/// member lanes' canonical form (`type Ages = map<string, int32>` resolves
 /// members/index reads/loops as the table). Only a table target is
 /// substituted; a non-map alias keeps its spelled name.
 pub(crate) fn canonical_ty(w: &World, file: FileId, t: &Ty) -> Ty {

@@ -108,7 +108,7 @@ memory:
 | runtime data | `0x80000` | `0x40000` (256 KiB) | fixed link-script data |
 | shadow stack | `0xC0000` | `0x4000` (16 KiB) | 1024 frames × 16 B; one frame per active function; overflow → `ShadowStackOverflow` |
 | trap scratch/slot | `0xC4000` | `0x10000` + 16 B | terminal trap bytes + length |
-| guest static | `0x400000` | `.. static_end` | immutable `str` literals + descriptors/vtables/trace metadata |
+| guest static | `0x400000` | `.. static_end` | immutable `string` literals + descriptors/vtables/trace metadata |
 | runtime heap | `align_up(static_end, 16)` | initial 256 KiB, limit per `heap_limit_bytes` | all mutable cells/blocks |
 
 The engine creates one Memory and one funcref Table per session. Initial
@@ -120,7 +120,7 @@ initial heap. The maximum pages follow the limit formula
 `Limits.heap_limit_bytes: None` is uncapped; `Some(0)` is refused loud by
 policy; `Some(n > i64::MAX)` clamps to `i64::MAX` for the i64 runtime ABI.
 
-Guest static data is limited to immutable `str` literal cells/buffers
+Guest static data is limited to immutable `string` literal cells/buffers
 plus metadata/descriptors/vtables/trace/release table indices.
 Static addresses are immortal (rc sentinel: clone/drop no-op; weak over
 static yields `nil`; never written or freed). `bytes` and composite

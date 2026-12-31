@@ -17,7 +17,7 @@ use rut_ast::{
 const SRC: &str = "\
 const g = 1;
 
-function area(w: i32, h: i32) -> i32 {
+function area(w: int32, h: int32) -> int32 {
     w * h
 }
 
@@ -30,9 +30,9 @@ function main() {
 }
 
 struct Boxed {
-    v: i32;
+    v: int32;
 
-    function hit(self, v: i32) -> i32 {
+    function hit(self, v: int32) -> int32 {
         v + 1
     }
 }
@@ -87,7 +87,7 @@ fn node_at_lands_on_error_fences() {
     // one fault, one diagnostic: the generic declaration row owns the
     // region (no duplicate generic row from the recovery transaction)
     assert_eq!(diags.len(), 1, "one row for the one garbage item");
-    assert_eq!(diags[0].msg, "expected a declaration, found `oops`");
+    assert_eq!(diags[0].message, "expected a declaration, found `oops`");
     let pos = BROKEN.find("oops").unwrap() as u32;
     let h = ast.node_at(pos).expect("the fence covers the garbage");
     assert!(
@@ -220,8 +220,8 @@ fn subtree_prints_the_closed_positions_and_the_fence() {
         "the arm window opens on the arm row: {json}"
     );
     // a type window (the hit() param's annotation)
-    let ty_pos = SRC.find("self, v: i32").unwrap() as u32 + 9;
-    let ty = ast.node_at(ty_pos).expect("the annotation covers i32");
+    let ty_pos = SRC.find("self, v: int32").unwrap() as u32 + 9;
+    let ty = ast.node_at(ty_pos).expect("the annotation covers int32");
     assert!(
         ty.is::<TyPathNode>(),
         "the param type is a TyPath, got {}",
@@ -310,7 +310,7 @@ fn same_tree_same_bytes() {
 
 #[test]
 fn impl_clause_types_hang_off_the_type_head() {
-    let src = "struct C implement Foo<Bar> { x: i32; }\nstruct S implement A, B { y: i32; }\n";
+    let src = "struct C implement Foo<Bar> { x: int32; }\nstruct S implement A, B { y: int32; }\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -352,7 +352,7 @@ fn impl_clause_types_hang_off_the_type_head() {
 #[test]
 fn impl_clause_names_are_in_the_inventory() {
     let src =
-        "struct C implement Shape<Inner> { x: i32; }\nstruct S implement Marker { y: i32; }\n";
+        "struct C implement Shape<Inner> { x: int32; }\nstruct S implement Marker { y: int32; }\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");

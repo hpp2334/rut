@@ -9,9 +9,9 @@ use rut_abi::static_data::*;
 
 fn build() -> (StaticBuilder, u32) {
     let mut b = StaticBuilder::new();
-    let _arr_i32 = b.add_array("ArrI32", TY_I32.0);
-    let _map_ty = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let _arr_i32 = b.add_array("ArrI32", TY_INT32.0);
+    let _map_ty = b.add_map("MapStrI32", TY_STRING.0, TY_INT32.0);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
     let _color = b.add_enum("Color", &[("Red", 0), ("Green", 1)]);
     let _opt_point = b.add_opt("OptPoint", point);
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
@@ -290,7 +290,7 @@ fn boot_init_heap_and_value_ops() {
         3
     );
     assert_eq!(
-        h.call::<(i64, i64, i32), i32>("rut_runtime_value_equal", (3, 3, TY_I32.0 as i32))
+        h.call::<(i64, i64, i32), i32>("rut_runtime_value_equal", (3, 3, TY_INT32.0 as i32))
             .unwrap(),
         1
     );
@@ -330,7 +330,7 @@ fn boot_init_heap_and_value_ops() {
         .unwrap();
     assert_eq!(h.read_bytes(tsp as u32, tsl as usize), b"Green");
     let nstr = h
-        .call::<(i64, i32), i32>("rut_runtime_value_to_str", (123, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_to_str", (123, TY_INT32.0 as i32))
         .unwrap();
     let np = h
         .call::<(i32,), i32>("rut_runtime_str_ptr", (nstr,))
@@ -342,12 +342,12 @@ fn boot_init_heap_and_value_ops() {
 
     // opaque box + provider handle
     let boxed = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7i64, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7i64, TY_INT32.0 as i32))
         .unwrap();
     let down = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (boxed, TY_I32.0 as i32),
+            (boxed, TY_INT32.0 as i32),
         )
         .unwrap();
     assert!(down > 0);
@@ -415,7 +415,7 @@ fn boot_init_heap_and_value_ops() {
 #[test]
 fn weak_and_stacktrace_and_reflect_rows() {
     let mut b = StaticBuilder::new();
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
     let arr_value = b.add_array("ArrValue", value_ty);
     let opt_point = b.add_opt("OptPoint", point);
@@ -433,7 +433,7 @@ fn weak_and_stacktrace_and_reflect_rows() {
         .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200000, 4))
         .unwrap();
     let weak = h
-        .call::<(i32, i32), i32>("rut_runtime_weak_new", (s, TY_STR.0 as i32))
+        .call::<(i32, i32), i32>("rut_runtime_weak_new", (s, TY_STRING.0 as i32))
         .unwrap();
     assert!(weak > 0);
     let up = h
@@ -465,7 +465,7 @@ fn weak_and_stacktrace_and_reflect_rows() {
         .call::<(), i32>("rut_runtime_stack_trace_capture", ())
         .unwrap();
     assert_eq!(
-        h.call::<(i32,), i32>("rut_runtime_stack_trace_len", (tr,))
+        h.call::<(i32,), i32>("rut_runtime_stack_trace_length", (tr,))
             .unwrap(),
         2
     );
@@ -485,7 +485,7 @@ fn weak_and_stacktrace_and_reflect_rows() {
         22
     );
     assert_eq!(
-        h.call::<(i32, i32), i32>("rut_runtime_stack_trace_col", (tr, 0))
+        h.call::<(i32, i32), i32>("rut_runtime_stack_trace_column", (tr, 0))
             .unwrap(),
         9
     );
@@ -545,12 +545,15 @@ fn weak_and_stacktrace_and_reflect_rows() {
         .unwrap();
     assert!(fty > 0);
     let fbox = h
-        .call::<(i32, i32), i32>("rut_runtime_value_opaque_downcast", (fty, TY_U32.0 as i32))
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_downcast",
+            (fty, TY_UINT32.0 as i32),
+        )
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (fbox,))
             .unwrap(),
-        TY_I32.0 as i64
+        TY_INT32.0 as i64
     );
 
     // reflect value views: record x=3,y=4 wrapped in opaque
@@ -568,7 +571,7 @@ fn weak_and_stacktrace_and_reflect_rows() {
         )
         .unwrap();
     assert_eq!(
-        h.call::<(i32,), i32>("rut_runtime_reflect_value_ty", (boxed,))
+        h.call::<(i32,), i32>("rut_runtime_reflect_value_type", (boxed,))
             .unwrap() as u32,
         point
     );
@@ -582,7 +585,10 @@ fn weak_and_stacktrace_and_reflect_rows() {
         .unwrap();
     assert!(fld > 0);
     let val = h
-        .call::<(i32, i32), i32>("rut_runtime_value_opaque_downcast", (fld, TY_I32.0 as i32))
+        .call::<(i32, i32), i32>(
+            "rut_runtime_value_opaque_downcast",
+            (fld, TY_INT32.0 as i32),
+        )
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (val,))
@@ -594,10 +600,10 @@ fn weak_and_stacktrace_and_reflect_rows() {
         .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_value as i32, 2))
         .unwrap();
     let b3 = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (3i64, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (3i64, TY_INT32.0 as i32))
         .unwrap();
     let b4 = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (4i64, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (4i64, TY_INT32.0 as i32))
         .unwrap();
     let v1 = h
         .call::<(i32,), i32>("rut_runtime_value_new", (value_ty as i32,))
@@ -627,7 +633,7 @@ fn weak_and_stacktrace_and_reflect_rows() {
         .call::<(i32, i32), i32>("rut_runtime_reflect_value_field", (built, 1))
         .unwrap();
     let bv = h
-        .call::<(i32, i32), i32>("rut_runtime_value_opaque_downcast", (bf, TY_I32.0 as i32))
+        .call::<(i32, i32), i32>("rut_runtime_value_opaque_downcast", (bf, TY_INT32.0 as i32))
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (bv,))
@@ -636,7 +642,7 @@ fn weak_and_stacktrace_and_reflect_rows() {
     );
     // opt + enum rows
     let optbox = h
-        .call::<(i32, i32, i32), i32>("rut_runtime_reflect_opt", (opt_point as i32, 0, 0))
+        .call::<(i32, i32, i32), i32>("rut_runtime_reflect_option", (opt_point as i32, 0, 0))
         .unwrap();
     assert!(optbox > 0);
     let _ = site;
@@ -668,7 +674,7 @@ fn trace_site_ids_widen_to_full_u32() {
         44
     );
     assert_eq!(
-        h.call::<(i32, i32), i32>("rut_runtime_stack_trace_col", (tr, 0))
+        h.call::<(i32, i32), i32>("rut_runtime_stack_trace_column", (tr, 0))
             .unwrap(),
         11
     );
@@ -691,7 +697,7 @@ fn trace_site_ids_widen_to_full_u32() {
     let bytes = h.read_bytes(dst as u32, len as usize);
     let tp = TrapPacket::decode(&bytes).unwrap();
     let site = tp.site().expect("trace_meta site");
-    assert_eq!((site.line, site.col), (44, 11));
+    assert_eq!((site.line, site.column), (44, 11));
 }
 
 #[test]
@@ -842,17 +848,17 @@ fn boot_export_call_families_are_present_and_callable() {
         0
     );
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 42, TY_INT32.0 as i32))
             .unwrap(),
         1
     );
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 99, TY_I32.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, 99, TY_INT32.0 as i32))
             .unwrap(),
         0
     );
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_I32.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_INT32.0 as i32))
             .unwrap(),
         42
     );
@@ -1108,18 +1114,18 @@ fn float_rows_are_callable_and_accurate_enough() {
 #[test]
 fn reflect_construction_map_array_enum_opt_and_type_queries() {
     let mut b = StaticBuilder::new();
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
     let color = b.add_enum("Color", &[("Red", 0), ("Green", 1)]);
-    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
-    let map_ty = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
+    let arr_i32 = b.add_array("ArrI32", TY_INT32.0);
+    let map_ty = b.add_map("MapStrI32", TY_STRING.0, TY_INT32.0);
     let opt_point = b.add_opt("OptPoint", point);
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
     let pair_ty = b.add_record("Tuple", &[("0", value_ty), ("1", value_ty)]);
     let arr_value = b.add_array("ArrValue", value_ty);
     let arr_pair = b.add_array("ArrPair", pair_ty);
-    let map_str_ty = b.add_map("MapStrStr", TY_STR.0, TY_STR.0);
-    let map_point_ty = b.add_map("MapStrPoint", TY_STR.0, point);
-    let map_arr_ty = b.add_map("MapStrArrI32", TY_STR.0, arr_i32);
+    let map_str_ty = b.add_map("MapStrStr", TY_STRING.0, TY_STRING.0);
+    let map_point_ty = b.add_map("MapStrPoint", TY_STRING.0, point);
+    let map_arr_ty = b.add_map("MapStrArrI32", TY_STRING.0, arr_i32);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 
@@ -1140,8 +1146,8 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
     let vals = h
         .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_value as i32, 2))
         .unwrap();
-    let v1 = make_value(&mut h, 5, TY_I32.0 as i32);
-    let v2 = make_value(&mut h, 6, TY_I32.0 as i32);
+    let v1 = make_value(&mut h, 5, TY_INT32.0 as i32);
+    let v2 = make_value(&mut h, 6, TY_INT32.0 as i32);
     h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (vals, v1 as i64))
         .unwrap();
     h.call::<(i32, i64), i32>("rut_runtime_value_array_push", (vals, v2 as i64))
@@ -1210,12 +1216,12 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
 
     // type elem/key/val rows box a u32 type id
     let elem_box = h
-        .call::<(i32,), i32>("rut_runtime_reflect_type_elem", (opt_point as i32,))
+        .call::<(i32,), i32>("rut_runtime_reflect_type_element", (opt_point as i32,))
         .unwrap();
     let elem_opt = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (elem_box, TY_U32.0 as i32),
+            (elem_box, TY_UINT32.0 as i32),
         )
         .unwrap();
     assert_eq!(
@@ -1229,27 +1235,27 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
     let key_opt = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (key_box, TY_U32.0 as i32),
+            (key_box, TY_UINT32.0 as i32),
         )
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (key_opt,))
             .unwrap(),
-        TY_STR.0 as i64
+        TY_STRING.0 as i64
     );
     let val_box = h
-        .call::<(i32,), i32>("rut_runtime_reflect_type_val_type", (map_ty as i32,))
+        .call::<(i32,), i32>("rut_runtime_reflect_type_value_type", (map_ty as i32,))
         .unwrap();
     let val_opt = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (val_box, TY_U32.0 as i32),
+            (val_box, TY_UINT32.0 as i32),
         )
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i64>("rut_runtime_value_opt_inner", (val_opt,))
             .unwrap(),
-        TY_I32.0 as i64
+        TY_INT32.0 as i64
     );
 
     // reflect_map from boxed [(Value, Value)]
@@ -1259,8 +1265,8 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
     let key_str = h
         .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200000, 3))
         .unwrap();
-    let kv = make_value(&mut h, key_str as i64, TY_STR.0 as i32);
-    let vv = make_value(&mut h, 9, TY_I32.0 as i32);
+    let kv = make_value(&mut h, key_str as i64, TY_STRING.0 as i32);
+    let vv = make_value(&mut h, 9, TY_INT32.0 as i32);
     let pair = h
         .call::<(i32,), i32>("rut_runtime_value_new", (pair_ty as i32,))
         .unwrap();
@@ -1304,9 +1310,9 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
     );
     assert_eq!(h.read_i64(0x200200), 9);
 
-    // reflect_opt has/false and Some of a point
+    // reflect_option has/false and Some of a point
     let none_box = h
-        .call::<(i32, i32, i32), i32>("rut_runtime_reflect_opt", (opt_point as i32, 0, 0))
+        .call::<(i32, i32, i32), i32>("rut_runtime_reflect_option", (opt_point as i32, 0, 0))
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i32>("rut_runtime_reflect_value_is_nil", (none_box,))
@@ -1320,7 +1326,7 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
         .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (rec as i64, point as i32))
         .unwrap();
     let some_box = h
-        .call::<(i32, i32, i32), i32>("rut_runtime_reflect_opt", (opt_point as i32, 1, rec_box))
+        .call::<(i32, i32, i32), i32>("rut_runtime_reflect_option", (opt_point as i32, 1, rec_box))
         .unwrap();
     assert_eq!(
         h.call::<(i32,), i32>("rut_runtime_reflect_value_is_nil", (some_box,))
@@ -1331,7 +1337,7 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
         .call::<(i32,), i32>("rut_runtime_reflect_value_unwrap", (some_box,))
         .unwrap();
     assert_eq!(
-        h.call::<(i32,), i32>("rut_runtime_reflect_value_ty", (unwrapped,))
+        h.call::<(i32,), i32>("rut_runtime_reflect_value_type", (unwrapped,))
             .unwrap() as u32,
         point
     );
@@ -1342,7 +1348,7 @@ fn reflect_construction_map_array_enum_opt_and_type_queries() {
         .unwrap();
     assert!(got > 0);
     assert_eq!(
-        h.call::<(i32,), i32>("rut_runtime_reflect_value_ty", (got,))
+        h.call::<(i32,), i32>("rut_runtime_reflect_value_type", (got,))
             .unwrap() as u32,
         point
     );
@@ -1709,7 +1715,7 @@ fn fault_new_trace_meta_root_frame_and_invalid_kind() {
     let bytes = h.read_bytes(d as u32, l2 as usize);
     let tp = TrapPacket::decode(&bytes).unwrap();
     let site = tp.site().expect("primary site from trace_meta");
-    assert_eq!((site.line, site.col), (44, 11));
+    assert_eq!((site.line, site.column), (44, 11));
     assert_eq!((site.span_start, site.span_end), (1, 2));
     assert_eq!(tp.frame_count(), 0);
     // invalid trace_meta index -> Invalid trap kind
@@ -1781,12 +1787,12 @@ fn site_set_and_raise_fault_carry_site_and_shadow_frames() {
     let site = tp.site().expect("site register became primary site");
     assert_eq!(site.module, b"");
     assert_eq!((site.span_start, site.span_end), (100, 200));
-    assert_eq!((site.line, site.col), (12, 7));
+    assert_eq!((site.line, site.column), (12, 7));
     assert_eq!(tp.frame_count(), 2);
     let f_inner = tp.frame(0).unwrap();
-    assert_eq!((f_inner.line, f_inner.col), (22, 9));
+    assert_eq!((f_inner.line, f_inner.column), (22, 9));
     let f_outer = tp.frame(1).unwrap();
-    assert_eq!((f_outer.line, f_outer.col), (12, 7));
+    assert_eq!((f_outer.line, f_outer.column), (12, 7));
     h.call::<(i32,), i32>("rut_runtime_temp_free", (dst,))
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_trap_free", (trap,))
@@ -1796,8 +1802,8 @@ fn site_set_and_raise_fault_carry_site_and_shadow_frames() {
 #[test]
 fn remaining_value_and_reflect_rows_are_callable() {
     let mut b = StaticBuilder::new();
-    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let arr_i32 = b.add_array("ArrI32", TY_INT32.0);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
     let color = b.add_enum("Color", &[("Red", 0), ("Green", 1)]);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
@@ -1810,10 +1816,10 @@ fn remaining_value_and_reflect_rows_are_callable() {
     assert_eq!(h.read_i64(0x200000), 0);
     // hash / equal / tuple / field_count
     let h1 = h
-        .call::<(i64, i32), i64>("rut_runtime_value_hash", (5, TY_I32.0 as i32))
+        .call::<(i64, i32), i64>("rut_runtime_value_hash", (5, TY_INT32.0 as i32))
         .unwrap();
     let h2 = h
-        .call::<(i64, i32), i64>("rut_runtime_value_hash", (5, TY_I32.0 as i32))
+        .call::<(i64, i32), i64>("rut_runtime_value_hash", (5, TY_INT32.0 as i32))
         .unwrap();
     assert_eq!(h1, h2);
     let tup = h
@@ -1851,12 +1857,12 @@ fn remaining_value_and_reflect_rows_are_callable() {
         .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (arr as i64, arr_i32 as i32))
         .unwrap();
     let len_box = h
-        .call::<(i32,), i32>("rut_runtime_reflect_value_len", (arr_box,))
+        .call::<(i32,), i32>("rut_runtime_reflect_value_length", (arr_box,))
         .unwrap();
     let len_opt = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (len_box, TY_I32.0 as i32),
+            (len_box, TY_INT32.0 as i32),
         )
         .unwrap();
     assert_eq!(
@@ -1870,7 +1876,7 @@ fn remaining_value_and_reflect_rows_are_callable() {
     let at_opt = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (at_box, TY_I32.0 as i32),
+            (at_box, TY_INT32.0 as i32),
         )
         .unwrap();
     assert_eq!(
@@ -1885,7 +1891,7 @@ fn remaining_value_and_reflect_rows_are_callable() {
         .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (rec as i64, point as i32))
         .unwrap();
     let x_box = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (99, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (99, TY_INT32.0 as i32))
         .unwrap();
     assert_eq!(
         h.call::<(i32, i32, i32), i32>("rut_runtime_reflect_value_set_field", (rec_box, 0, x_box))
@@ -1898,7 +1904,7 @@ fn remaining_value_and_reflect_rows_are_callable() {
     let got_opt = h
         .call::<(i32, i32), i32>(
             "rut_runtime_value_opaque_downcast",
-            (got_x, TY_I32.0 as i32),
+            (got_x, TY_INT32.0 as i32),
         )
         .unwrap();
     assert_eq!(
@@ -2020,14 +2026,14 @@ fn reflect_dispatch_uses_explicit_vtable_entry_table_and_stages_args() {
     let mut b = StaticBuilder::new();
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
     let arr_value = b.add_array("ArrValue", value_ty);
-    let vt = b.add_vtable(0, &[(2, TY_I32.0)]);
+    let vt = b.add_vtable(0, &[(2, TY_INT32.0)]);
     assert_eq!(vt, 0);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
     h.set_table_iface(2);
 
     let vbox = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7, TY_INT32.0 as i32))
         .unwrap();
     let vrec = h
         .call::<(i32,), i32>("rut_runtime_value_new", (value_ty as i32,))
@@ -2104,9 +2110,9 @@ fn byte_copy_equality_and_hash_charge_chunked_fuel() {
 #[test]
 fn field_zeroing_array_slice_and_map_remove_charge_fuel() {
     let mut b = StaticBuilder::new();
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
-    let arr_ty = b.add_array("ArrI32", TY_I32.0);
-    let map_ty = b.add_map("MapI32I32", TY_I32.0, TY_I32.0);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
+    let arr_ty = b.add_array("ArrI32", TY_INT32.0);
+    let map_ty = b.add_map("MapI32I32", TY_INT32.0, TY_INT32.0);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 
@@ -2163,7 +2169,7 @@ fn field_zeroing_array_slice_and_map_remove_charge_fuel() {
     // deterministic FNV-1a over the little-endian scalar bits
     let probe = n + 12345;
     assert_eq!(
-        h.call::<(i64, i32), i64>("rut_runtime_value_hash", (probe, TY_I64.0 as i32))
+        h.call::<(i64, i32), i64>("rut_runtime_value_hash", (probe, TY_INT64.0 as i32))
             .unwrap(),
         fnv1a64(&probe.to_le_bytes()) as i64
     );
@@ -2282,12 +2288,12 @@ fn resolve_carries_full_u64_value_bits() {
     let f = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
     let bits = 0xfedc_ba98_7654_3210u64 as i64;
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, bits, TY_I64.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f, bits, TY_INT64.0 as i32))
             .unwrap(),
         1
     );
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_I64.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f, TY_INT64.0 as i32))
             .unwrap(),
         bits
     );
@@ -2297,12 +2303,12 @@ fn resolve_carries_full_u64_value_bits() {
     let f2 = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
     let pattern = 0x7ff8_0000_0000_0001u64 as i64;
     assert_eq!(
-        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f2, pattern, TY_F64.0 as i32))
+        h.call::<(i32, i64, i32), i32>("rut_runtime_resolve", (f2, pattern, TY_FLOAT64.0 as i32))
             .unwrap(),
         1
     );
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f2, TY_F64.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_future_take", (f2, TY_FLOAT64.0 as i32))
             .unwrap(),
         pattern
     );
@@ -2374,7 +2380,7 @@ fn length_text_weak_and_unbox_laws() {
     assert_eq!(kind, TrapKind::Invalid);
     assert_eq!(msg, "bytes.zeroed: negative length (-1)");
 
-    // str::from_code accepts scalar boundaries and faults on non-scalars.
+    // string::from_code accepts scalar boundaries and faults on non-scalars.
     for code in [0u32, 0xD7FF, 0xE000, 0x10FFFF] {
         let s = h
             .call::<(i32,), i32>("rut_runtime_value_str_from_code", (code as i32,))
@@ -2388,7 +2394,7 @@ fn length_text_weak_and_unbox_laws() {
     );
     let (kind, msg) = take_fault(&mut h);
     assert_eq!(kind, TrapKind::Invalid);
-    assert_eq!(msg, "str::from_code: not a Unicode scalar value: 0xd800");
+    assert_eq!(msg, "string::from_code: not a Unicode scalar value: 0xd800");
     assert_eq!(
         h.call::<(i32,), i32>("rut_runtime_value_str_from_code", (0x110000,))
             .unwrap(),
@@ -2396,7 +2402,10 @@ fn length_text_weak_and_unbox_laws() {
     );
     let (kind, msg) = take_fault(&mut h);
     assert_eq!(kind, TrapKind::Invalid);
-    assert_eq!(msg, "str::from_code: not a Unicode scalar value: 0x110000");
+    assert_eq!(
+        msg,
+        "string::from_code: not a Unicode scalar value: 0x110000"
+    );
 
     // decode_utf8 exact message.
     h.write_bytes(0x200000, &[104, 255, 108]);
@@ -2425,16 +2434,16 @@ fn length_text_weak_and_unbox_laws() {
         (5, 0, "Weak::new: invalid value handle"),
         (
             0,
-            TY_I32.0,
-            "Weak::new needs a reference type — `i32` is not one",
+            TY_INT32.0,
+            "Weak::new needs a reference type — `int32` is not one",
         ),
         (
             5,
-            TY_I32.0,
-            "Weak::new needs a reference type — `i32` is not one",
+            TY_INT32.0,
+            "Weak::new needs a reference type — `int32` is not one",
         ),
-        (0, TY_STR.0, "Weak::new: nil has no cell to watch"),
-        (0x200000, TY_STR.0, "Weak::new: invalid value handle"),
+        (0, TY_STRING.0, "Weak::new: nil has no cell to watch"),
+        (0x200000, TY_STRING.0, "Weak::new: invalid value handle"),
     ] {
         assert_eq!(
             h.call::<(i32, i32), i32>("rut_runtime_weak_new", (value, desc as i32))
@@ -2453,10 +2462,16 @@ fn length_text_weak_and_unbox_laws() {
         .call::<(i32, i32), i32>("rut_runtime_value_new_str", (0x200010, 4))
         .unwrap();
     let boxed = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (s as i64, TY_STR.0 as i32))
+        .call::<(i64, i32), i32>(
+            "rut_runtime_value_opaque_box",
+            (s as i64, TY_STRING.0 as i32),
+        )
         .unwrap();
     let got = h
-        .call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (boxed, TY_STR.0 as i32))
+        .call::<(i32, i32), i64>(
+            "rut_runtime_value_opaque_unbox",
+            (boxed, TY_STRING.0 as i32),
+        )
         .unwrap();
     assert_eq!(got as i32, s);
     // One retained ref from unbox + one from the box: dropping the source and
@@ -2476,18 +2491,21 @@ fn length_text_weak_and_unbox_laws() {
         .unwrap();
 
     let ibox = h
-        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7, TY_I32.0 as i32))
+        .call::<(i64, i32), i32>("rut_runtime_value_opaque_box", (7, TY_INT32.0 as i32))
         .unwrap();
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (ibox, TY_F64.0 as i32))
-            .unwrap(),
+        h.call::<(i32, i32), i64>(
+            "rut_runtime_value_opaque_unbox",
+            (ibox, TY_FLOAT64.0 as i32)
+        )
+        .unwrap(),
         0
     );
     let (kind, msg) = take_fault(&mut h);
     assert_eq!(kind, TrapKind::BadUnbox);
     assert_eq!(
         msg,
-        "BadUnbox: cannot recover `f64` from erased box holding `i32`"
+        "BadUnbox: cannot recover `float64` from erased box holding `int32`"
     );
     let prov = h
         .call::<(i32, i32), i32>(
@@ -2496,7 +2514,7 @@ fn length_text_weak_and_unbox_laws() {
         )
         .unwrap();
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (prov, TY_STR.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_value_opaque_unbox", (prov, TY_STRING.0 as i32))
             .unwrap(),
         0
     );
@@ -2504,7 +2522,7 @@ fn length_text_weak_and_unbox_laws() {
     assert_eq!(kind, TrapKind::BadUnbox);
     assert_eq!(
         msg,
-        "BadUnbox: cannot recover `str` from erased box holding `provider handle`"
+        "BadUnbox: cannot recover `string` from erased box holding `provider handle`"
     );
 }
 
@@ -2585,10 +2603,10 @@ fn rt_host_decode_packet(h: &mut Harness, desc: u32, packet: &[u8]) {
 fn reflect_packet_codec_round_trips_containers_and_dispatch() {
     let mut b = StaticBuilder::new();
     let color = b.add_enum("Color", &[("Red", 0), ("Green", 1), ("Blue", 2)]);
-    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
-    let map_ty = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
-    let opt_i32 = b.add_opt("OptI32", TY_I32.0);
-    let inner = b.add_record("Inner", &[("a", TY_I32.0), ("b", TY_STR.0)]);
+    let arr_i32 = b.add_array("ArrI32", TY_INT32.0);
+    let map_ty = b.add_map("MapStrI32", TY_STRING.0, TY_INT32.0);
+    let opt_i32 = b.add_opt("OptI32", TY_INT32.0);
+    let inner = b.add_record("Inner", &[("a", TY_INT32.0), ("b", TY_STRING.0)]);
     let big = b.add_record(
         "Big",
         &[
@@ -2596,7 +2614,7 @@ fn reflect_packet_codec_round_trips_containers_and_dispatch() {
             ("map", map_ty),
             ("col", color),
             ("opt", opt_i32),
-            ("label", TY_STR.0),
+            ("label", TY_STRING.0),
             ("inner", inner),
         ],
     );
@@ -2878,11 +2896,11 @@ fn reflect_packet_codec_round_trips_containers_and_dispatch() {
 fn reflect_packet_codec_grammar_rows_and_cursor_round_trip() {
     let mut b = StaticBuilder::new();
     let color = b.add_enum("Color", &[("Red", 0), ("Green", 1), ("Blue", 2)]);
-    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
-    let opt_i32 = b.add_opt("OptI32", TY_I32.0);
-    let map_str_i32 = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
-    let map_str_nil = b.add_map("MapStrNil", TY_STR.0, TY_NIL.0);
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
+    let arr_i32 = b.add_array("ArrI32", TY_INT32.0);
+    let opt_i32 = b.add_opt("OptI32", TY_INT32.0);
+    let map_str_i32 = b.add_map("MapStrI32", TY_STRING.0, TY_INT32.0);
+    let map_str_nil = b.add_map("MapStrNil", TY_STRING.0, TY_NIL.0);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 
@@ -2949,18 +2967,18 @@ fn reflect_packet_codec_grammar_rows_and_cursor_round_trip() {
     let f64_bits = (-2.25f64).to_bits();
     let pushes: [(u32, i64); 21] = [
         (TY_NIL.0, 0),
-        (TY_BOOL.0, 1),
-        (TY_I8.0, -5),
-        (TY_U8.0, 250),
-        (TY_I16.0, -1234),
-        (TY_U16.0, 60000),
-        (TY_I32.0, -99999),
-        (TY_U32.0, 4_000_000_000),
-        (TY_F32.0, f32_bits as i64),
-        (TY_I64.0, -1_234_567_890_123),
-        (TY_U64.0, 0xdead_beef_0123_4567u64 as i64),
-        (TY_F64.0, f64_bits as i64),
-        (TY_STR.0, s as i64),
+        (TY_BOOLEAN.0, 1),
+        (TY_INT8.0, -5),
+        (TY_UINT8.0, 250),
+        (TY_INT16.0, -1234),
+        (TY_UINT16.0, 60000),
+        (TY_INT32.0, -99999),
+        (TY_UINT32.0, 4_000_000_000),
+        (TY_FLOAT32.0, f32_bits as i64),
+        (TY_INT64.0, -1_234_567_890_123),
+        (TY_UINT64.0, 0xdead_beef_0123_4567u64 as i64),
+        (TY_FLOAT64.0, f64_bits as i64),
+        (TY_STRING.0, s as i64),
         (TY_BYTES.0, bytes as i64),
         (opt_i32, 0),
         (opt_i32, opt_some as i64),
@@ -2994,18 +3012,18 @@ fn reflect_packet_codec_grammar_rows_and_cursor_round_trip() {
             .unwrap()
     };
     assert_eq!(take(&mut h, TY_NIL.0), 0);
-    assert_eq!(take(&mut h, TY_BOOL.0), 1);
-    assert_eq!(take(&mut h, TY_I8.0), -5);
-    assert_eq!(take(&mut h, TY_U8.0), 250);
-    assert_eq!(take(&mut h, TY_I16.0), -1234);
-    assert_eq!(take(&mut h, TY_U16.0), 60000);
-    assert_eq!(take(&mut h, TY_I32.0), -99999);
-    assert_eq!(take(&mut h, TY_U32.0), 4_000_000_000);
-    assert_eq!(take(&mut h, TY_F32.0) as u64, f32_bits);
-    assert_eq!(take(&mut h, TY_I64.0), -1_234_567_890_123);
-    assert_eq!(take(&mut h, TY_U64.0) as u64, 0xdead_beef_0123_4567u64);
-    assert_eq!(take(&mut h, TY_F64.0) as u64, f64_bits);
-    let sd_str = take(&mut h, TY_STR.0) as i32;
+    assert_eq!(take(&mut h, TY_BOOLEAN.0), 1);
+    assert_eq!(take(&mut h, TY_INT8.0), -5);
+    assert_eq!(take(&mut h, TY_UINT8.0), 250);
+    assert_eq!(take(&mut h, TY_INT16.0), -1234);
+    assert_eq!(take(&mut h, TY_UINT16.0), 60000);
+    assert_eq!(take(&mut h, TY_INT32.0), -99999);
+    assert_eq!(take(&mut h, TY_UINT32.0), 4_000_000_000);
+    assert_eq!(take(&mut h, TY_FLOAT32.0) as u64, f32_bits);
+    assert_eq!(take(&mut h, TY_INT64.0), -1_234_567_890_123);
+    assert_eq!(take(&mut h, TY_UINT64.0) as u64, 0xdead_beef_0123_4567u64);
+    assert_eq!(take(&mut h, TY_FLOAT64.0) as u64, f64_bits);
+    let sd_str = take(&mut h, TY_STRING.0) as i32;
     assert_eq!(rt_str_bytes(&mut h, sd_str), b"hi");
     h.call::<(i32,), ()>("rut_runtime_value_release", (sd_str,))
         .unwrap();
@@ -3127,7 +3145,7 @@ fn reflect_packet_codec_grammar_rows_and_cursor_round_trip() {
 fn reflect_packet_codec_opaque_ref_retain_transfer_and_failure_release() {
     let mut b = StaticBuilder::new();
     let bad = b.add_record("Bad", &[]);
-    let pair = b.add_record("OpaquePair", &[("o", TY_OPAQUE.0), ("n", TY_I32.0)]);
+    let pair = b.add_record("OpaquePair", &[("o", TY_OPAQUE.0), ("n", TY_INT32.0)]);
     let bad_pair = b.add_record("BadPair", &[("o", TY_OPAQUE.0), ("bad", bad)]);
     let mut sd = b.build();
     rt_patch_type_kind(&mut sd, bad, TypeKind::Interface);
@@ -3207,8 +3225,11 @@ fn reflect_packet_codec_opaque_ref_retain_transfer_and_failure_release() {
         h.hooks().opaque_drops.iter().filter(|&&x| x == 88).count(),
         1
     );
-    h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, TY_I32.0 as i32, 9))
-        .unwrap();
+    h.call::<(i32, i32, i64), ()>(
+        "rut_runtime_reflect_packet_push",
+        (enc, TY_INT32.0 as i32, 9),
+    )
+    .unwrap();
     let pkt2 = h
         .call::<(i32,), i32>("rut_runtime_reflect_packet_finish", (enc,))
         .unwrap();
@@ -3219,7 +3240,7 @@ fn reflect_packet_codec_opaque_ref_retain_transfer_and_failure_release() {
         .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt2, total2))
         .unwrap();
     assert_eq!(
-        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur2, TY_I32.0 as i32))
+        h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur2, TY_INT32.0 as i32))
             .unwrap(),
         9
     );
@@ -3314,14 +3335,14 @@ fn reflect_packet_codec_opaque_ref_retain_transfer_and_failure_release() {
 fn reflect_packet_codec_rejects_malformed_and_unsupported() {
     let mut b = StaticBuilder::new();
     let color = b.add_enum("Color", &[("Red", 0), ("Green", 1)]);
-    let point = b.add_record("Point", &[("x", TY_I32.0), ("y", TY_I32.0)]);
-    let map_ty = b.add_map("MapI32I32", TY_I32.0, TY_I32.0);
+    let point = b.add_record("Point", &[("x", TY_INT32.0), ("y", TY_INT32.0)]);
+    let map_ty = b.add_map("MapI32I32", TY_INT32.0, TY_INT32.0);
     let iface_ty = b.add_record("Iface", &[]);
     let fn_ty = b.add_record("FnTy", &[]);
     let fut_ty = b.add_record("FutTy", &[]);
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
     let arr_value = b.add_array("ArrValue", value_ty);
-    let _vt = b.add_vtable(0, &[(2, TY_I32.0)]);
+    let _vt = b.add_vtable(0, &[(2, TY_INT32.0)]);
     let mut sd = b.build();
     rt_patch_type_kind(&mut sd, iface_ty, TypeKind::Interface);
     rt_patch_type_kind(&mut sd, fn_ty, TypeKind::Fn);
@@ -3338,8 +3359,11 @@ fn reflect_packet_codec_rejects_malformed_and_unsupported() {
             .unwrap();
         let (kind, _) = take_fault(&mut h);
         assert_eq!(kind, TrapKind::InvalidPacket);
-        h.call::<(i32, i32, i64), ()>("rut_runtime_reflect_packet_push", (enc, TY_I32.0 as i32, 5))
-            .unwrap();
+        h.call::<(i32, i32, i64), ()>(
+            "rut_runtime_reflect_packet_push",
+            (enc, TY_INT32.0 as i32, 5),
+        )
+        .unwrap();
         let pkt = h
             .call::<(i32,), i32>("rut_runtime_reflect_packet_finish", (enc,))
             .unwrap();
@@ -3350,7 +3374,7 @@ fn reflect_packet_codec_rejects_malformed_and_unsupported() {
             .call::<(i32, i32), i32>("rut_runtime_reflect_packet_decode_new", (pkt, total))
             .unwrap();
         assert_eq!(
-            h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, TY_I32.0 as i32))
+            h.call::<(i32, i32), i64>("rut_runtime_reflect_packet_take", (cur, TY_INT32.0 as i32))
                 .unwrap(),
             5
         );
@@ -3515,8 +3539,8 @@ fn reflect_packet_codec_rejects_malformed_and_unsupported() {
 #[test]
 fn reflect_dispatch_aliases_top_level_struct_args() {
     let mut b = StaticBuilder::new();
-    let counter = b.add_record("Counter", &[("n", TY_I32.0)]);
-    let other = b.add_record("Other", &[("n", TY_I32.0)]);
+    let counter = b.add_record("Counter", &[("n", TY_INT32.0)]);
+    let other = b.add_record("Other", &[("n", TY_INT32.0)]);
     let value_ty = b.add_record("Value", &[("h", TY_OPAQUE.0)]);
     let arr_value = b.add_array("ArrValue", value_ty);
     let _vt = b.add_vtable(0, &[(2, counter)]);
@@ -3754,8 +3778,8 @@ fn reflect_packet_failed_export_builds_canonical_failed_packet() {
 #[test]
 fn reflect_packet_codec_duplicate_map_key_last_wins_and_unit_map_nil() {
     let mut b = StaticBuilder::new();
-    let map_str_i32 = b.add_map("MapStrI32", TY_STR.0, TY_I32.0);
-    let map_str_nil = b.add_map("MapStrNil", TY_STR.0, TY_NIL.0);
+    let map_str_i32 = b.add_map("MapStrI32", TY_STRING.0, TY_INT32.0);
+    let map_str_nil = b.add_map("MapStrNil", TY_STRING.0, TY_NIL.0);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 
@@ -3855,7 +3879,7 @@ fn reflect_packet_codec_duplicate_map_key_last_wins_and_unit_map_nil() {
 #[test]
 fn reflect_packet_codec_heap_accounting_and_terminal_oom() {
     let mut b = StaticBuilder::new();
-    let arr_i32 = b.add_array("ArrI32", TY_I32.0);
+    let arr_i32 = b.add_array("ArrI32", TY_INT32.0);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
     let base = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
@@ -3911,7 +3935,7 @@ fn reflect_packet_codec_heap_accounting_and_terminal_oom() {
     for _ in 0..40_000 {
         if h.call::<(i32, i32, i64), ()>(
             "rut_runtime_reflect_packet_push",
-            (enc, TY_I64.0 as i32, 7),
+            (enc, TY_INT64.0 as i32, 7),
         )
         .is_err()
         {
@@ -3929,9 +3953,9 @@ fn reflect_packet_codec_heap_accounting_and_terminal_oom() {
 #[test]
 fn reflect_packet_codec_duplicate_map_key_drops_overwritten_opaque_pin() {
     let mut b = StaticBuilder::new();
-    let map_str_opaque = b.add_map("MapStrOpaque", TY_STR.0, TY_OPAQUE.0);
+    let map_str_opaque = b.add_map("MapStrOpaque", TY_STRING.0, TY_OPAQUE.0);
     let holder = b.add_record("OptHolder", &[("o", TY_OPAQUE.0)]);
-    let map_str_holder = b.add_map("MapStrHolder", TY_STR.0, holder);
+    let map_str_holder = b.add_map("MapStrHolder", TY_STRING.0, holder);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
 

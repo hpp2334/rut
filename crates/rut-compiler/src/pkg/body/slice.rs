@@ -1,4 +1,4 @@
-//! Sequence surfaces: `s.len()`, `s[i]`, `s[i] = v`, `for (x of s)` —
+//! Sequence surfaces: `s.length()`, `s[i]`, `s[i] = v`, `for (x of s)` —
 //! the typecheck half; lowering expands the fused element ops.
 
 use super::*;
@@ -76,14 +76,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         if ft != TY_I32 && !self.placeholder_mentions(ft) {
                             self.compile
                                 .build
-                                .err(sp, "slice(from, to) takes `i32` bounds");
+                                .err(sp, "slice(from, to) takes `int32` bounds");
                             return Err(());
                         }
                         let tt = self.compile_expr(args[1], Some(TY_I32))?;
                         if tt != TY_I32 && !self.placeholder_mentions(tt) {
                             self.compile
                                 .build
-                                .err(sp, "slice(from, to) takes `i32` bounds");
+                                .err(sp, "slice(from, to) takes `int32` bounds");
                             return Err(());
                         }
                         return Ok(Some(rt));

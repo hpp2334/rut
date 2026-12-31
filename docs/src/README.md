@@ -23,9 +23,9 @@ provider — loaded under host policy.
 ```rut
 import { Logger } from "ink";
 
-function sieve(limit: i32) -> [i32] {
-    let marks: [u8] = [0; limit + 1];
-    let primes: [i32] = [];
+function sieve(limit: int32) -> [int32] {
+    let marks: [uint8] = [0; limit + 1];
+    let primes: [int32] = [];
     for (let i = 2; i <= limit; i += 1) {
         if (marks[i] == 0) {
             primes.push(i);
@@ -42,7 +42,7 @@ function sieve(limit: i32) -> [i32] {
 offer function main() {
     let log = Logger::new("sieve");
     let primes = sieve(100);
-    let v = primes.len(); let v2 = primes[primes.len() - 1]; log.info(f"{v} primes up to 100, last={v2}");
+    let v = primes.length(); let v2 = primes[primes.length() - 1]; log.info(f"{v} primes up to 100, last={v2}");
 }
 ```
 

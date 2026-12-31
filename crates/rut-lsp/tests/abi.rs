@@ -80,7 +80,7 @@ fn the_retired_keys_and_the_error_envelope() {
     // a malformed manifest is the error envelope — the host's hint
     let bad = take(pool.run_until(lsp.parse_manifest("{\"name\": six}".to_string())));
     assert!(
-        bad["error"].as_str().unwrap().starts_with("line 1: "),
+        bad["error"].as_str().unwrap().starts_with("1:10: "),
         "{bad}"
     );
 }
@@ -94,7 +94,7 @@ fn complete_answers_locals_and_members_at_the_end_of_buffer() {
     // tier dropped the receiver (an empty list). The fn body's scope
     // extends through the source end, so the member tier answers
     // through the doc-sync entry — never the bare keyword dump.
-    let doc = "struct List {\n    items: i32;\n\n    function count(self) -> i32 { return 0; }\n}\nfunction go() -> nil {\n    let list = List::new();\n    list.";
+    let doc = "struct List {\n    items: int32;\n\n    function count(self) -> int32 { return 0; }\n}\nfunction go() -> nil {\n    let list = List::new();\n    list.";
     let uri = "file:///ws/eof-member.rut";
     let last = doc.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = doc[..last].matches('\n').count() as u32;
@@ -119,7 +119,7 @@ fn complete_answers_locals_and_members_at_the_end_of_buffer() {
 
     // the locals tier (A1) at the same moment: `che⏐` after
     // `let mut checked …` — the binding rides the variable kind
-    let doc = "function go() -> nil {\n    let checked: str = \" \";\n    che";
+    let doc = "function go() -> nil {\n    let checked: string = \" \";\n    che";
     let uri = "file:///ws/eof-locals.rut";
     let last = doc.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = doc[..last].matches('\n').count() as u32;
@@ -153,7 +153,7 @@ fn complete_answers_the_type_tier_at_an_annotation() {
         .iter()
         .map(|i| i["label"].as_str().unwrap())
         .collect();
-    for want in ["u8", "u16", "u32", "u64"] {
+    for want in ["uint8", "uint16", "uint32", "uint64"] {
         assert!(
             labels.contains(&want),
             "primitive `{want}` completes at the annotation: {labels:?}"
@@ -175,7 +175,7 @@ fn complete_answers_the_type_tier_at_an_annotation() {
         .map(|i| i["label"].as_str().unwrap())
         .collect();
     assert!(
-        labels.contains(&"i32") && labels.contains(&"str"),
+        labels.contains(&"int32") && labels.contains(&"string"),
         "the bare colon tier: {labels:?}"
     );
     assert!(
@@ -203,7 +203,7 @@ fn code_actions_answers_the_quickfix_envelope() {
     io.put("/ws/widgets/rut.jsonc", "{\n  \"name\": \"widgets\"\n}\n");
     io.put(
         "/ws/widgets/src/index.rut",
-        "export struct Widget {\n    n: i32;\n}\n",
+        "export struct Widget {\n    n: int32;\n}\n",
     );
     let (lsp, mut pool) = Lsp::spawn_native();
     pool.run_until(lsp.set_env_io(std::rc::Rc::new(io)));
@@ -255,7 +255,7 @@ fn definition_on_the_mod_edge_names_the_child_file_top() {
     // down, which opening adopts) and the analyzed doc; the namespace
     // row's `helpers` jumps to the mounted child at 0:0
     let root = "export * as helpers from \"./helpers\";\noffer function main() -> nil {\n}\n";
-    let child = "export struct Slot {\n    public n: i32;\n}\n";
+    let child = "export struct Slot {\n    public n: int32;\n}\n";
     let ru = "file:///ws/edgemod/index.rut";
     let cu = "file:///ws/edgemod/helpers/index.rut";
     pool.run_until(lsp.index_file(
@@ -352,7 +352,7 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
 /// plan3 phase 4 (B1+B2): the CHECK LANE through the bindgen face —
 /// a doc whose package is STAMPED (`index_mod_at` named it) compiles
 /// with its dep closure, and the checker's type errors surface with
-/// the right file and range: the bool→str assignment mismatch AND
+/// the right file and range: the boolean→string assignment mismatch AND
 /// the missing record field, the diagnosis pair. An UNSTAMPED doc
 /// with the same text answers parse-only clean — today's behavior,
 /// the corpus lock's foundation.
@@ -361,7 +361,7 @@ fn analyze_runs_the_checker_over_a_stamped_chain() {
     let (lsp, mut pool) = Lsp::spawn_native();
     // the dep: one mod-tree file mounted under its module NAME
     let dep_src =
-        "export struct Task {\n    public id: u32;\n    public title: str;\n    public completed: bool;\n}\n";
+        "export struct Task {\n    public id: uint32;\n    public title: string;\n    public completed: boolean;\n}\n";
     let dep_uri = "file:///ws/chk/dep/index.rut";
     pool.run_until(lsp.index_file(
         dep_uri.to_string(),
@@ -371,7 +371,7 @@ fn analyze_runs_the_checker_over_a_stamped_chain() {
     ));
     // the doc's own pkg root, stamped the same way the extension's
     // workspace indexer stamps it
-    let doc = "import { Task } from \"chkdep\";\nfunction main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n    let t = Task { title: \"x\", completed: false };\n}\n";
+    let doc = "import { Task } from \"chkdep\";\nfunction main() -> nil {\n    let checked: string = \" \";\n    checked = true;\n    let t = Task { title: \"x\", completed: false };\n}\n";
     let app_uri = "file:///ws/chk/app/index.rut";
     pool.run_until(lsp.index_file(
         app_uri.to_string(),
@@ -424,7 +424,7 @@ fn index_file_stamps_the_tree_and_feeds_the_import_walk() {
     // the root: `export * as layout from "./layout";` rides back as
     // the barrel's namespace row
     let root_src =
-        "export * as layout from \"./layout\";\nexport function tag() -> i32 { return 1; }\n";
+        "export * as layout from \"./layout\";\nexport function tag() -> int32 { return 1; }\n";
     let uri_root = "file:///ws/gadgets/index.rut";
     pool.run_until(lsp.index_file(
         uri_root.to_string(),
@@ -434,7 +434,7 @@ fn index_file_stamps_the_tree_and_feeds_the_import_walk() {
     ));
     // the child, stamped at its record
     let layout_src =
-        "export struct Column {\n    public w: i32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n";
+        "export struct Column {\n    public w: int32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n";
     let uri_layout = "file:///ws/gadgets/layout/index.rut";
     pool.run_until(lsp.index_file(
         uri_layout.to_string(),

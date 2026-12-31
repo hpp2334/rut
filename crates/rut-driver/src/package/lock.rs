@@ -19,7 +19,7 @@
 //! object are refused at the second key span alongside the value law's
 //! duplicate-url refusal. Syntax/duplicate diagnostics carry the file
 //! path, 1-based line and 1-based column for the named door
-//! (`path:line:col: msg`) and `line:col: msg` for the unnamed in-memory
+//! (`path:line:column: message`) and `line:column: message` for the unnamed in-memory
 //! door; the value laws are PATH-TARGETED like the manifest's:
 //! `deps[1].sha256: must be 64 hex digits…`, hex stored lowercase
 //! (uppercase input normalizes), a duplicate url across rows refused,
@@ -43,7 +43,7 @@ pub const FORMAT_VERSION: u64 = 2;
 /// never a runtime trap. It carries one diagnostic: an optional file
 /// `path`, optional 1-based `line` and `column` (present for syntax and
 /// duplicate-key refusals), and the message; the display is
-/// `path:line:col: msg` / `line:col: msg` / `path: msg` / `msg` by the
+/// `path:line:column: message` / `line:column: message` / `path: message` / `message` by the
 /// same rule as [`ManifestError`].
 ///
 /// [`ManifestError`]: crate::ManifestError
@@ -147,7 +147,7 @@ fn field<'a>(obj: &'a [JMember], key: &str) -> Option<&'a JNode> {
 }
 
 /// Parse an in-memory lock: **JSONC** syntax through the one located
-/// parser, then the value laws. Syntax errors render `line:col: msg`;
+/// parser, then the value laws. Syntax errors render `line:column: message`;
 /// the value laws are path-targeted.
 pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
     parse_lock_lane(text, None)
@@ -156,7 +156,7 @@ pub fn parse_lock(text: &str) -> Result<LockFile, LockError> {
 /// Parse a lock read from `path`: identical to [`parse_lock`] except
 /// every diagnostic prefixes `path:`, and located syntax/duplicate
 /// errors carry the file's 1-based line and column
-/// (`path:line:col: msg`).
+/// (`path:line:column: message`).
 pub fn parse_lock_named(path: &str, text: &str) -> Result<LockFile, LockError> {
     parse_lock_lane(text, Some(path))
 }

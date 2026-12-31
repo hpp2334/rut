@@ -1,6 +1,6 @@
 //! Static-data schema: type metadata, names, fields, enum members, vtables,
 //! trace metadata, const-string pool and the fixed cell header shared by
-//! static immortal `str` cells and runtime cells.
+//! static immortal `string` cells and runtime cells.
 //!
 //! The guest compiler emits its static pool starting at `STATIC_BASE`;
 //! `rut_runtime_init(static_end, heap_limit)` receives the end of that
@@ -240,7 +240,7 @@ pub mod trace_site_offset {
 }
 
 /// Fixed cell header shape shared by runtime cells and static immortal
-/// `str` cells. Static cells live in `[STATIC_BASE, static_end)` with
+/// `string` cells. Static cells live in `[STATIC_BASE, static_end)` with
 /// `refs = CELL_REFCOUNT_IMMORTAL` and inline data at
 /// `cell_ptr + CELL_HEADER_BYTES`.
 pub const CELL_MAGIC: u32 = 0x4345_4c4c; // "CELL"
@@ -399,7 +399,7 @@ pub fn validate_static_header(bytes: &[u8], static_end: u32) -> Result<(), &'sta
         header_offset::STR_POOL_LEN,
         header_offset::STR_POOL_OFF,
         1,
-        "str pool outside static data",
+        "string pool outside static data",
     )?;
     let _ = (
         type_count,

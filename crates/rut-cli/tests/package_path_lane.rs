@@ -101,14 +101,14 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let x = 3.0f64;
-    let y = 4.0f64;
+    let x = 3.0float64;
+    let y = 4.0float64;
     let d = (x * x + y * y).sqrt();
     let a = x.abs();
     let hf = 2.0.sqrt();
     log.info(f"{d} {a} {hf}");
-    let v = 1.0f64.min(2.0); let v2 = 1.0f64.max(2.0); let v3 = 2.0f64.pow(10.0); log.info(f"{v} {v2} {v3}");
-    let v4 = 2.7f64.floor(); let v5 = 2.1f64.ceil(); let v6 = 2.5f64.round(); log.info(f"{v4} {v5} {v6}");
+    let v = 1.0float64.min(2.0); let v2 = 1.0float64.max(2.0); let v3 = 2.0float64.pow(10.0); log.info(f"{v} {v2} {v3}");
+    let v4 = 2.7float64.floor(); let v5 = 2.1float64.ceil(); let v6 = 2.5float64.round(); log.info(f"{v4} {v5} {v6}");
 }
 "#;
 
@@ -137,43 +137,43 @@ import { Flow, FromFlow, ArrFlow } from "flow";
 import { Logger } from "ink";
 
 function src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(function (emit: function(T) -> bool) -> nil {
+    return Flow::new(function (emit: function(T) -> boolean) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
 offer function main() {
     let log = Logger::new("flow");
-    let nums: [i32] = [];
+    let nums: [int32] = [];
     nums.push(1);
     nums.push(2);
     nums.push(3);
     nums.push(4);
-    let picked: Flow<i32> = src(nums)
-        .map(function(x: i32) -> i32 { return x * 10; })
-        .filter(function(x: i32) -> bool { return x > 15; });
+    let picked: Flow<int32> = src(nums)
+        .map(function(x: int32) -> int32 { return x * 10; })
+        .filter(function(x: int32) -> boolean { return x > 15; });
     let v = picked.count(); log.info(f"picked={v}");
-    let words: [str] = ["ab", "cde"];
-    let lens: Flow<i32> = src(words)
-        .map(function(s: str) -> i32 { return s.len(); });
-    let total = lens.fold(0, function(acc: i32, n: i32) -> i32 { return acc + n; });
+    let words: [string] = ["ab", "cde"];
+    let lens: Flow<int32> = src(words)
+        .map(function(s: string) -> int32 { return s.length(); });
+    let total = lens.fold(0, function(acc: int32, n: int32) -> int32 { return acc + n; });
     log.info(f"total={total}");
-    let out = ArrFlow::<i32>::from_flow(
-        src::<i32>([5, 6, 7])
-            .map(function(x: i32) -> i32 { return x + 1; })
+    let out = ArrFlow::<int32>::from_flow(
+        src::<int32>([5, 6, 7])
+            .map(function(x: int32) -> int32 { return x + 1; })
             .take(2),
     );
-    let got: [i32] = out.collected();
-    let v2 = got[0]; let v3 = got[1]; let v4 = got.len(); log.info(f"got={v2} {v3} {v4}");
-    let joined = Flow::new(function (emit: function(str) -> bool) -> nil { for (let c of "hey") { if (!emit(c)) { return; } } }).fold("", function(acc: str, c: str) -> str { return f"{acc}{c}"; });
+    let got: [int32] = out.collected();
+    let v2 = got[0]; let v3 = got[1]; let v4 = got.length(); log.info(f"got={v2} {v3} {v4}");
+    let joined = Flow::new(function (emit: function(string) -> boolean) -> nil { for (let c of "hey") { if (!emit(c)) { return; } } }).fold("", function(acc: string, c: string) -> string { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
-    let names: Flow<str> = src(words).map(function(s: str) -> str { return f"<{s}>"; });
-    names.for_each(function (w: str) -> nil {
+    let names: Flow<string> = src(words).map(function(s: string) -> string { return f"<{s}>"; });
+    names.for_each(function (w: string) -> nil {
         log.info(f"w={w}");
     });
-    let bag = ArrFlow::<i32>::from_flow(picked);
-    let items: [i32] = bag.collected();
-    let v5 = items.len(); log.info(f"sinklen={v5}");
+    let bag = ArrFlow::<int32>::from_flow(picked);
+    let items: [int32] = bag.collected();
+    let v5 = items.length(); log.info(f"sinklen={v5}");
 }
 "#;
 
@@ -212,7 +212,7 @@ const ASYNC_CONSUMER: &str = r#"
 import { Future, launch_future, sleep, select2, completer, Completer } from "builtin";
 import { Logger } from "ink";
 
-struct P { a: i32 }
+struct P { a: int32 }
 
 async function fut() -> P {
     return P { a: 7 };
@@ -220,20 +220,20 @@ async function fut() -> P {
 
 // the completer tier: a PLAIN function returning a Future — the mint plus
 // the resolution right, settled from a second frame
-function fetch_like(tag: str) -> Future<str> {
-    let (f, done) = completer::<str>();
+function fetch_like(tag: string) -> Future<string> {
+    let (f, done) = completer::<string>();
     launch_future(settle_later(done, tag));
     return f;
 }
 
-async function settle_later(done: Completer<str>, tag: str) -> nil {
+async function settle_later(done: Completer<string>, tag: string) -> nil {
     await sleep(10);
     done.resolve(tag);
 }
 
-// the race's other side — a Future<str>, so select2 mints at
+// the race's other side — a Future<string>, so select2 mints at
 // T = nil, U = str (two distinct type arguments)
-async function word() -> str {
+async function word() -> string {
     return "data";
 }
 
@@ -269,17 +269,17 @@ import { decode_utf8_lossy, launch_future } from "builtin";
 import { HttpClient } from "http";
 import { Logger } from "ink";
 
-async function probe(log: Logger, url: str) -> nil {
+async function probe(log: Logger, url: string) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
-        let why: str = err!.reason;
+        let why: string = err!.reason;
         log.info(why);
         return;
     }
     let v = resp!.status(); log.info(f"status={v}");
     let b = await resp!.body();
-    let v2 = b.len(); log.info(f"body={v2}");
+    let v2 = b.length(); log.info(f"body={v2}");
     let v3 = decode_utf8_lossy(b); log.info(f"text={v3}");
 }
 
@@ -368,29 +368,29 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let (num, en) = decode_json::<i64>("64");
+    let (num, en) = decode_json::<int64>("64");
     if (en == nil) {
         let v = num!; log.info(f"i={v}");
     }
-    let (word, es) = decode_json::<str>("\"hi\"");
+    let (word, es) = decode_json::<string>("\"hi\"");
     if (es == nil) {
         let v2 = word!; log.info(f"s={v2}");
     }
     let (j, ej) = encode_json(7);
     if (ej == nil) {
-        let t: str = j!;
+        let t: string = j!;
         log.info(f"enc={t}");
     }
     let (j2, ej2) = encode_json("out");
     if (ej2 == nil) {
-        let t2: str = j2!;
+        let t2: string = j2!;
         log.info(f"enc2={t2}");
     }
-    let (bad, eb) = decode_json::<i64>("{oops");
+    let (bad, eb) = decode_json::<int64>("{oops");
     if (eb != nil) {
         log.info("bad rejected");
     }
-    let (over, eo) = decode_json::<i64>("99999999999999999999");
+    let (over, eo) = decode_json::<int64>("99999999999999999999");
     if (eo != nil) {
         log.info("overflow rejected");
     }
@@ -426,7 +426,7 @@ import { EncodeJsonError } from "json";
 import { JsonReader, JsonWriter, OverriddenJsonCodec } from "json";
 import { Logger } from "ink";
 
-function dk_name(k: DecodeErrorKind) -> str {
+function dk_name(k: DecodeErrorKind) -> string {
     return
         when (k) {
             DecodeErrorKind::Unexpected -> "Unexpected",
@@ -439,10 +439,10 @@ function dk_name(k: DecodeErrorKind) -> str {
 }
 
 struct Point2 implement OverriddenJsonCodec {
-    public x: i32;
-    public y: i32;
+    public x: int32;
+    public y: int32;
 
-    public function new(x: i32, y: i32) -> Point2 {
+    public function new(x: int32, y: int32) -> Point2 {
         return Point2 { x: x, y: y };
     }
 
@@ -457,9 +457,9 @@ struct Point2 implement OverriddenJsonCodec {
     public function of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
         r.begin_array();
         let more_x = r.more();
-        let x = if (more_x) { r.int() } else { 0i64 };
+        let x = if (more_x) { r.int() } else { 0int64 };
         let more_y = r.more();
-        let y = if (more_y) { r.int() } else { 0i64 };
+        let y = if (more_y) { r.int() } else { 0int64 };
         r.end_array();
         if (r.error() != nil) {
             return (nil, r.error()!);
@@ -476,7 +476,7 @@ struct Point2 implement OverriddenJsonCodec {
                     }
                 );
         }
-        return (Point2::new(x as i32, y as i32), nil);
+        return (Point2::new(x as int32, y as int32), nil);
     }
 }
 
@@ -484,7 +484,7 @@ offer function main() {
     let log = Logger::new("t");
     let (enc, ee) = encode_json(Point2::new(3, 4));
     if (ee == nil) {
-        let doc: str = enc!;
+        let doc: string = enc!;
         log.info(f"encoded={doc}");
         let (dec, ed) = decode_json::<Point2>(doc);
         if (ed == nil) {
@@ -498,7 +498,7 @@ offer function main() {
         let err: DecodeJsonError = eb!;
         let v = dk_name(err.kind); log.info(f"bad=[1] err={v}");
     }
-    let (su, eu) = decode_json::<str>("\"\\u12\"");
+    let (su, eu) = decode_json::<string>("\"\\u12\"");
     let _ = su;
     if (eu != nil) {
         log.info("short-u rejected");
@@ -538,28 +538,28 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let v: [i32] = [];
+    let v: [int32] = [];
     v.push(1);
     v.push(2);
     v.push(3);
     let last = v.pop();
-    let v2 = v.len(); let v3 = v[1]; log.info(f"{v2} {last} {v3}");
-    let total: i32 = 0;
+    let v2 = v.length(); let v3 = v[1]; log.info(f"{v2} {last} {v3}");
+    let total: int32 = 0;
     for (let x of v) {
         total += x;
     }
     log.info(f"sum={total}");
-    let names: [str] = ["a"; 3];
+    let names: [string] = ["a"; 3];
     names.push("c");
     let joined = "";
     for (let n of names) {
         joined = f"{joined}{n}";
     }
-    let v4 = names.len(); log.info(f"{joined} {v4}");
-    let bs: [u8] = [65u8; 3];
-    bs.push(66u8);
+    let v4 = names.length(); log.info(f"{joined} {v4}");
+    let bs: [uint8] = [65uint8; 3];
+    bs.push(66uint8);
     let b = bytes::from(bs);
-    let v5 = b.len(); let v6 = decode_utf8_lossy(b); log.info(f"{v5} {v6}");
+    let v5 = b.length(); let v6 = decode_utf8_lossy(b); log.info(f"{v5} {v6}");
 }
 "#;
 

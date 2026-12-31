@@ -150,7 +150,7 @@ fn the_packer_runs_over_a_fake_fs() {
         .expect("the fake writes");
     fake.write(
         &root.resolve("src/index.rut"),
-        b"export function four() -> i64 { return 4; }\noffer function main() -> i64 { return four(); }\n",
+        b"export function four() -> int64 { return 4; }\noffer function main() -> int64 { return four(); }\n",
     )
     .expect("the fake writes");
     let depot = rut_native::MemDepot::new();

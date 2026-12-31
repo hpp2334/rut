@@ -60,7 +60,7 @@ fn render_compilation(out: &Compilation, src: &str) -> String {
         .map(|d| {
             let diag = rut_ast::lexer::diag::Diag::new(
                 rut_ast::lexer::span::Span::new(d.start, d.end),
-                d.msg.clone(),
+                d.message.clone(),
             );
             if d.file.is_empty() {
                 diag
@@ -148,9 +148,9 @@ fn assert_within(what: &str, elapsed: Duration, budget: Duration) {
 
 fn locals_200_source() -> String {
     const N: usize = 200;
-    let mut src = String::from("offer function main() -> i32 {\n");
+    let mut src = String::from("offer function main() -> int32 {\n");
     for i in 0..N {
-        src.push_str(&format!("    let l{i}: i32 = {i};\n"));
+        src.push_str(&format!("    let l{i}: int32 = {i};\n"));
     }
     src.push_str("    let sum = 0;\n");
     for i in 0..N {
@@ -164,9 +164,9 @@ fn fields_65_source() -> String {
     const N: usize = 65;
     let mut src = String::from("struct Big {\n");
     for i in 0..N {
-        src.push_str(&format!("    public f{i}: i32;\n"));
+        src.push_str(&format!("    public f{i}: int32;\n"));
     }
-    src.push_str("}\noffer function main() -> i32 {\n    let b = Big {\n");
+    src.push_str("}\noffer function main() -> int32 {\n    let b = Big {\n");
     for i in 0..N {
         src.push_str(&format!("        f{i}: {i},\n"));
     }
@@ -187,7 +187,7 @@ fn many_funcs_10000_source() -> String {
 }
 
 fn many_stmts_2000_source() -> String {
-    let mut src = String::from("offer function main() -> i32 {\n    let acc = 0;\n");
+    let mut src = String::from("offer function main() -> int32 {\n    let acc = 0;\n");
     for i in 0..2_000 {
         src.push_str(&format!("    acc += {i};\n"));
     }
@@ -196,9 +196,9 @@ fn many_stmts_2000_source() -> String {
 }
 
 fn many_bindings_1000_source() -> String {
-    let mut src = String::from("offer function main() -> i32 {\n");
+    let mut src = String::from("offer function main() -> int32 {\n");
     for i in 0..1_000 {
-        src.push_str(&format!("    let b{i}: i32 = {i};\n"));
+        src.push_str(&format!("    let b{i}: int32 = {i};\n"));
     }
     src.push_str("    let sum = 0;\n");
     for i in 0..1_000 {
@@ -212,14 +212,14 @@ fn many_bindings_1000_source() -> String {
 /// array huge without turning the debug-host JIT of a 10k-element inline
 /// literal into the measured shape.
 fn huge_array_10000_source() -> String {
-    "offer function main() -> i32 {\n    let a: [i32] = [7; 10_000];\n    return a.len() + a[0] + a[9_999];\n}\n"
+    "offer function main() -> int32 {\n    let a: [int32] = [7; 10_000];\n    return a.length() + a[0] + a[9_999];\n}\n"
         .to_string()
 }
 
 fn maps_type_400_source() -> String {
     format!(
-        "function take(m: {}i32{}) {{}}\n",
-        "map<str, ".repeat(400),
+        "function take(m: {}int32{}) {{}}\n",
+        "map<string, ".repeat(400),
         ">".repeat(400)
     )
 }
@@ -252,7 +252,7 @@ fn maps_type_400_compiles_within_profile_budget_or_refuses_cleanly() {
     let rendered = render_compilation(&out, &src);
     assert_no_internal_error_text(&rendered, "maps_type_400");
 
-    if let Some(depth) = out.diags().iter().find(|d| d.msg == "nesting too deep") {
+    if let Some(depth) = out.diags().iter().find(|d| d.message == "nesting too deep") {
         // The shared parser-depth guard owns this refusal; never add a second
         // limit. It must stay one clean, source-located diagnostic and the
         // compile budget is skipped for this depth.

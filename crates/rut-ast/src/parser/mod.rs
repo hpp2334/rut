@@ -412,9 +412,9 @@ impl<'a> Parser<'a> {
         if self.diags.iter().any(|d| d == &diag) {
             return;
         }
-        let is_nest = diag.msg == "nesting too deep";
+        let is_nest = diag.message == "nesting too deep";
         if self.diag_overflow {
-            if is_nest && !self.diags.iter().any(|d| d.msg == "nesting too deep") {
+            if is_nest && !self.diags.iter().any(|d| d.message == "nesting too deep") {
                 self.diags.push(diag);
             }
             return;
@@ -425,7 +425,7 @@ impl<'a> Parser<'a> {
         }
         self.diag_overflow = true;
         self.diag_overflow_at = Some(span.lo);
-        if is_nest && !self.diags.iter().any(|d| d.msg == "nesting too deep") {
+        if is_nest && !self.diags.iter().any(|d| d.message == "nesting too deep") {
             self.diags.push(diag);
         }
     }
@@ -1129,8 +1129,8 @@ fn is_dep_name(s: &str) -> bool {
 
 /// The primitive type names, in canonical order — the ONE table.
 pub const PRIMITIVE_TYS: &[&str] = &[
-    "bool", "str", "bytes", "nil", "f32", "f64", "i8", "i16", "i32", "i64", "u8", "u16", "u32",
-    "u64", "map",
+    "boolean", "string", "bytes", "nil", "float32", "float64", "int8", "int16", "int32", "int64",
+    "uint8", "uint16", "uint32", "uint64", "map",
 ];
 
 pub fn is_primitive_ty(s: &str) -> bool {

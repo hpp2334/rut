@@ -20,15 +20,15 @@ use std::rc::Rc;
 fn mount_gadget_dep(s: &mut S) {
     s.index_file_at(
         "file:///deps/gadgets/index.rut",
-        "export * as layout from \"./layout\";\nexport function tag() -> i32 { return 1; }\n",
+        "export * as layout from \"./layout\";\nexport function tag() -> int32 { return 1; }\n",
         Some("gadgets"),
         "index.rut",
     );
-    s.index_file_at("file:///deps/gadgets/layout/index.rut", "export * as grid from \"./grid\";\nexport struct Column {\n    w: i32;\n}\nfunction internal() -> i32 { return 2; }\nexport(pkg) function for_parent() -> i32 { return 3; }\n", Some("gadgets"), "layout/index.rut");
-    s.index_file_at("file:///deps/gadgets/layout/grid/index.rut", "export struct Cell {\n    x: i32;\n}\nexport function mk() -> Cell { return Cell { x: 1 }; }\n", Some("gadgets"), "layout/grid/index.rut");
+    s.index_file_at("file:///deps/gadgets/layout/index.rut", "export * as grid from \"./grid\";\nexport struct Column {\n    w: int32;\n}\nfunction internal() -> int32 { return 2; }\nexport(pkg) function for_parent() -> int32 { return 3; }\n", Some("gadgets"), "layout/index.rut");
+    s.index_file_at("file:///deps/gadgets/layout/grid/index.rut", "export struct Cell {\n    x: int32;\n}\nexport function mk() -> Cell { return Cell { x: 1 }; }\n", Some("gadgets"), "layout/grid/index.rut");
     s.index_file_at(
         "file:///deps/gadgets/secret.rut",
-        "export function open() -> i32 { return 4; }\nfunction hidden() -> i32 { return 5; }\n",
+        "export function open() -> int32 { return 4; }\nfunction hidden() -> int32 { return 5; }\n",
         Some("gadgets"),
         "secret/index.rut",
     );
@@ -138,7 +138,7 @@ fn declare_direct(names: &[&str]) -> (Rc<MemIo>, String) {
         );
         io.put(
             &format!("/ws/{n}/src/index.rut"),
-            &format!("export function {n}_tag() -> i32 {{\n    return 1;\n}}\n"),
+            &format!("export function {n}_tag() -> int32 {{\n    return 1;\n}}\n"),
         );
     }
     (Rc::new(io), "/ws/proj".to_string())
@@ -166,7 +166,7 @@ fn transitive_world() -> (Rc<MemIo>, String) {
     );
     io.put(
         "/ws/http/src/index.rut",
-        "export function get() -> str {\n    return \"\";\n}\n",
+        "export function get() -> string {\n    return \"\";\n}\n",
     );
     io.put("/ws/relay/rut.jsonc", "{\n  \"name\": \"relay\"\n}\n");
     io.put(
@@ -176,7 +176,7 @@ fn transitive_world() -> (Rc<MemIo>, String) {
     io.put("/ws/pads/rut.jsonc", "{\n  \"name\": \"pads\"\n}\n");
     io.put(
         "/ws/pads/src/index.rut",
-        "export function pad() -> i32 {\n    return 1;\n}\n",
+        "export function pad() -> int32 {\n    return 1;\n}\n",
     );
     (Rc::new(io), "/ws/proj".to_string())
 }
@@ -184,7 +184,7 @@ fn transitive_world() -> (Rc<MemIo>, String) {
 #[test]
 fn member_completion_lists_body_methods_and_fields() {
     let mut s = S::boot();
-    let src = "struct Counter {\nn: i32;\n\nfunction bump(self) -> i32 { return self.n; }\nfunction reset(self) -> nil { }\n}\nfunction use_it(c: Counter) -> i32 {\nreturn c.\n}\n";
+    let src = "struct Counter {\nn: int32;\n\nfunction bump(self) -> int32 { return self.n; }\nfunction reset(self) -> nil { }\n}\nfunction use_it(c: Counter) -> int32 {\nreturn c.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
     assert!(offers(&items, "bump"), "{:?}", labels(&items));
     assert!(offers(&items, "reset"));
@@ -232,10 +232,10 @@ fn member_completion_gates_a_foreign_struct_privates() {
     // FieldVis law), so the editor never offers them; the pub rungs
     // stay
     let mut s = S::boot();
-    s.index_file_at("file:///deps/http/index.rut", "export struct RequestBuilder {\nc: opaque;\nm: str;\nurl: str;\nheaders: str;\nbody: bytes;\n\n\
-         public function method(self, m: str) -> Self { return self; }\n\
-         public function header(self, n: str) -> Self { return self; }\n\
-         public function build(self) -> i32 { return 0; }\n}\n\
+    s.index_file_at("file:///deps/http/index.rut", "export struct RequestBuilder {\nc: opaque;\nm: string;\nurl: string;\nheaders: string;\nbody: bytes;\n\n\
+         public function method(self, m: string) -> Self { return self; }\n\
+         public function header(self, n: string) -> Self { return self; }\n\
+         public function build(self) -> int32 { return 0; }\n}\n\
          public function builder() -> RequestBuilder { return nil; }\n", Some("http"), "index.rut");
     let src = "import { builder } from \"http\";\nfunction go() -> nil {\n    let b = builder();\n    b.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "b.", 1);
@@ -258,7 +258,7 @@ fn member_completion_keeps_a_foreign_struct_fields() {
     // the struct exemption (the TyForm key — the field law has no dial
     // for structs): a foreign struct's unannotated fields still offer
     let mut s = S::boot();
-    s.index_file_at("file:///deps/boxes/index.rut", "export struct Slot {\npublic x: i32;\n}\nexport function slot() -> Slot { return Slot { x: 1 }; }\n", Some("boxes"), "index.rut");
+    s.index_file_at("file:///deps/boxes/index.rut", "export struct Slot {\npublic x: int32;\n}\nexport function slot() -> Slot { return Slot { x: 1 }; }\n", Some("boxes"), "index.rut");
     let src = "import { slot } from \"boxes\";\nfunction go() -> nil {\n    let sl = slot();\n    sl.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "sl.", 1);
     assert!(
@@ -275,7 +275,7 @@ fn member_completion_gates_a_foreign_struct_private_methods() {
     // a struct's body members take the visibility dial — the compiler
     // refuses a private one cross-module, so completion never offers it
     let mut s = S::boot();
-    s.index_file_at("file:///deps/boxes/index.rut", "export struct Counter {\n    public n: i32;\n\n    public function bump(self) -> i32 { return self.n + 1; }\n    function secret(self) -> i32 { return self.n; }\n}\nexport function mk() -> Counter { return Counter { n: 1 }; }\n", Some("boxes"), "index.rut");
+    s.index_file_at("file:///deps/boxes/index.rut", "export struct Counter {\n    public n: int32;\n\n    public function bump(self) -> int32 { return self.n + 1; }\n    function secret(self) -> int32 { return self.n; }\n}\nexport function mk() -> Counter { return Counter { n: 1 }; }\n", Some("boxes"), "index.rut");
     let src = "import { mk } from \"boxes\";\nfunction go() -> nil {\n    let c = mk();\n    c.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
     let ls = labels(&items);
@@ -290,7 +290,7 @@ fn member_completion_keeps_the_doc_own_struct_privates() {
     // the doc's own struct: module-private members stay offered — the
     // declaring file IS the site, so the dial passes
     let mut s = S::boot();
-    let src = "struct C {\nhidden: i32;\n\nfunction tap(self) -> i32 { return self.hidden; }\n}\n\
+    let src = "struct C {\nhidden: int32;\n\nfunction tap(self) -> int32 { return self.hidden; }\n}\n\
                function mk() -> C { return nil; }\nfunction go() -> nil {\n    let c = mk();\n    c.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
     let ls = labels(&items);
@@ -319,8 +319,8 @@ fn member_completion_gates_by_the_same_package_dial() {
     let mut s = S::boot();
     s.index_file_at("file:///ws/proj/index.rut", "export * as imp from \"./imp\";\n", Some("proj"), "index.rut");
     s.index_file_at("file:///ws/proj/imp/index.rut", "export * as deep from \"./deep\";\nexport * as api from \"./api\";\n", Some("proj"), "imp/index.rut");
-    s.index_file_at("file:///ws/proj/imp/deep/index.rut", "export * as leaf from \"./leaf\";\nexport struct Token {\nsecret: i32;\npublic pkg_wide: i32;\npublic(pkg) tree: i32;\npublic open: i32;\n\n\
-         public function tap(self) -> i32 { return 0; }\nfunction quiet(self) -> i32 { return 1; }\n}\n\
+    s.index_file_at("file:///ws/proj/imp/deep/index.rut", "export * as leaf from \"./leaf\";\nexport struct Token {\nsecret: int32;\npublic pkg_wide: int32;\npublic(pkg) tree: int32;\npublic open: int32;\n\n\
+         public function tap(self) -> int32 { return 0; }\nfunction quiet(self) -> int32 { return 1; }\n}\n\
          public function mk() -> Token { return nil; }\n", Some("proj"), "imp/deep/index.rut");
     let leaf = "offer function main() -> nil {\n}\n";
 
@@ -380,7 +380,7 @@ fn type_head_completion_gates_foreign_statics_and_assoc_fns() {
     // the same law: a private static and a private associated fn never
     // complete cross-package; the pub rows stay
     let mut s = S::boot();
-    s.index_file_at("file:///deps/reg/index.rut", "export struct Registry {\npublic static count: i32;\nstatic secret: i32;\n\n\
+    s.index_file_at("file:///deps/reg/index.rut", "export struct Registry {\npublic static count: int32;\nstatic secret: int32;\n\n\
          public function make() -> Registry { return nil; }\nstatic function buried() -> Registry { return nil; }\n}\n", Some("reg"), "index.rut");
     let src = "import { Registry } from \"reg\";\nfunction go() -> nil {\n    let r = Registry::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Registry::", 1);
@@ -413,7 +413,7 @@ fn type_head_completion_keeps_enum_variants_and_own_statics() {
     let items = s.complete_at("file:///t/main.rut", src, "Hue::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"Red") && ls.contains(&"Blue"), "{ls:?}");
-    let src = "struct K {\nstatic inner: i32;\n}\noffer function main() -> nil {\n    let k = K::\n}\n";
+    let src = "struct K {\nstatic inner: int32;\n}\noffer function main() -> nil {\n    let k = K::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "K::", 1);
     assert!(
         offers(&items, "inner"),
@@ -427,7 +427,7 @@ fn type_head_completion_keeps_enum_variants_and_own_statics() {
 fn bare_completion_has_the_keyword_table_and_decls() {
     let mut s = S::boot();
     let src =
-        "interface Shape {\nfunction area(self) -> f64;\n}\noffer function main() -> nil { }\n";
+        "interface Shape {\nfunction area(self) -> float64;\n}\noffer function main() -> nil { }\n";
     let items = s.complete_at(
         "file:///t/main.rut",
         src,
@@ -483,7 +483,7 @@ fn bare_completion_gates_core_pub_names() {
         );
     }
     assert!(
-        ls.contains(&"str"),
+        ls.contains(&"string"),
         "the ambient primitive still completes: {ls:?}"
     );
 
@@ -519,7 +519,7 @@ fn a_foreign_dep_fn_rides_only_the_import_tier_until_used() {
     let (io, root) = declare_direct(&["gadgets"]);
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
-    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: i32;\n}\nexport function tag() -> i32 { return 1; }\n", Some("gadgets"), "index.rut");
+    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: int32;\n}\nexport function tag() -> int32 { return 1; }\n", Some("gadgets"), "index.rut");
     let uri = "file:///t/main.rut";
     let items = s.complete_at(
         uri,
@@ -566,7 +566,7 @@ fn a_transitive_only_dep_never_auto_imports() {
     let (io, root) = declare_direct(&[]); // the root declares nothing
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
-    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: i32;\n}\nexport function tag() -> i32 { return 1; }\n", Some("gadgets"), "index.rut");
+    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: int32;\n}\nexport function tag() -> int32 { return 1; }\n", Some("gadgets"), "index.rut");
     let items = s.complete_at(
         "file:///t/main.rut",
         "offer function main() -> nil { }\n",
@@ -647,7 +647,7 @@ fn a_name_reachable_two_ways_offers_exactly_one_item() {
     let (io, root) = declare_direct(&["gadgets"]);
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
-    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: i32;\n}\nexport function tag() -> i32 { return 1; }\n", Some("gadgets"), "index.rut");
+    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: int32;\n}\nexport function tag() -> int32 { return 1; }\n", Some("gadgets"), "index.rut");
     let items = s.complete_at(
         "file:///t/main.rut",
         "import { tag } from \"gadgets\";\noffer function main() -> nil { }\n",
@@ -673,7 +673,7 @@ fn the_brace_form_rides_the_names_tier() {
     // filters; an unmounted head stays an honest empty. The dep is
     // the FLAT shape (Widget + tag at the root).
     let mut s = S::boot();
-    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: i32;\n}\nexport function tag() -> i32 { return 1; }\n", Some("gadgets"), "index.rut");
+    s.index_file_at("file:///deps/gadgets/lib.rut", "export struct Widget {\nid: int32;\n}\nexport function tag() -> int32 { return 1; }\n", Some("gadgets"), "index.rut");
     let uri = "file:///t/main.rut";
     for doc in [
         "import {  } from \"gadgets\";",
@@ -706,28 +706,34 @@ fn the_brace_form_rides_the_names_tier() {
 
 #[test]
 fn string_receiver_completes_str_surface() {
-    // the embedded core's `primitive str` contract supplies the member
+    // the embedded core's `primitive string` contract supplies the member
     // list
     let mut s = S::boot();
-    let src = "function f(s: str) -> i32 { return s. }\n";
+    let src = "function f(s: string) -> int32 { return s. }\n";
     let items = s.complete_at("file:///t/main.rut", src, "s.", 1);
-    assert!(offers(&items, "len"), "{:?}", labels(&items));
+    assert!(offers(&items, "length"), "{:?}", labels(&items));
 }
 
 #[test]
 fn str_type_methods_complete_after_colon_colon_only() {
-    // `str::` offers the primitive's type-methods (no `self`); the
+    // `string::` offers the primitive's type-methods (no `self`); the
     // receiver `s.` does NOT — a type-method is not a member call
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "function f(s: str) -> nil {\n    let a = str::jo;\n    let b = s.le;\n}\n";
-    let items = s.complete_at(uri, src, "str::", 1);
+    let src = "function f(s: string) -> nil {\n    let a = string::jo;\n    let b = s.le;\n}\n";
+    let items = s.complete_at(uri, src, "string::", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"join"), "str:: offers join: {ls:?}");
-    assert!(ls.contains(&"from_code"), "str:: offers from_code: {ls:?}");
+    assert!(ls.contains(&"join"), "string:: offers join: {ls:?}");
+    assert!(
+        ls.contains(&"from_code"),
+        "string:: offers from_code: {ls:?}"
+    );
     let items = s.complete_at(uri, src, "s.", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"len"), "the receiver still completes: {ls:?}");
+    assert!(
+        ls.contains(&"length"),
+        "the receiver still completes: {ls:?}"
+    );
     assert!(!ls.contains(&"join"), "s. never offers join: {ls:?}");
     assert!(
         !ls.contains(&"from_code"),
@@ -737,17 +743,20 @@ fn str_type_methods_complete_after_colon_colon_only() {
 
 #[test]
 fn float_receiver_completes_the_math_surface() {
-    // the embedded core's `primitive f64`/`f32` bodies supply the
+    // the embedded core's `primitive float64`/`float32` bodies supply the
     // member list — the receiver tier offers every float math member;
-    // all take `self`, so `f64::` offers NOTHING (the `::` tier's
+    // all take `self`, so `float64::` offers NOTHING (the `::` tier's
     // takes_self skip — no type-method exists on the floats)
     let mut s = S::boot();
-    let src = "function f(x: f64) -> f64 { return x.sq; }\n";
+    let src = "function f(x: float64) -> float64 { return x.sq; }\n";
     let items = s.complete_at("file:///t/main.rut", src, "x.sq", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"sqrt"), "the f64 receiver offers sqrt: {ls:?}");
+    assert!(
+        ls.contains(&"sqrt"),
+        "the float64 receiver offers sqrt: {ls:?}"
+    );
     // the full surface rides the receiver tier — sqrt..signum, 27 rows
-    let src = "function f(x: f64) -> f64 { return x. }\n";
+    let src = "function f(x: float64) -> float64 { return x. }\n";
     let items = s.complete_at("file:///t/main.rut", src, "x.", 1);
     let ls = labels(&items);
     for want in [
@@ -760,20 +769,20 @@ fn float_receiver_completes_the_math_surface() {
             "the receiver tier offers `{want}`: {ls:?}"
         );
     }
-    // the f32 twin: the same shape, the width the receiver's
-    let src = "function f(x: f32) -> f32 { return x.h; }\n";
+    // the float32 twin: the same shape, the width the receiver's
+    let src = "function f(x: float32) -> float32 { return x.h; }\n";
     let items = s.complete_at("file:///t/main.rut", src, "x.h", 1);
     let ls = labels(&items);
     assert!(
         ls.contains(&"hypot"),
-        "the f32 receiver offers hypot: {ls:?}"
+        "the float32 receiver offers hypot: {ls:?}"
     );
-    // `f64::` offers nothing — every member takes `self`
-    let src = "function f() -> f64 { let a = f64::; return a; }\n";
-    let items = s.complete_at("file:///t/main.rut", src, "f64::", 1);
+    // `float64::` offers nothing — every member takes `self`
+    let src = "function f() -> float64 { let a = float64::; return a; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "float64::", 1);
     assert!(
         items.is_empty(),
-        "`f64::` offers nothing (all members take self): {:?}",
+        "`float64::` offers nothing (all members take self): {:?}",
         labels(&items)
     );
 }
@@ -829,9 +838,9 @@ fn clause_completion_lists_the_dep_fns_and_namespaces() {
     // + a mod-carrying dep: the names tier offers the fns
     // and the dep's `export * as` namespace children
     let mut s = S::boot();
-    s.index_file_at("file:///deps/plugin/src/index.rut", "export host function append(b: str) -> str;\n", Some("plugin"), "index.rut");
+    s.index_file_at("file:///deps/plugin/src/index.rut", "export host function append(b: string) -> string;\n", Some("plugin"), "index.rut");
     s.index_file_at("file:///deps/gadgets/index.rut", "export * as math from \"./math\";\n", Some("gadgets"), "index.rut");
-    s.index_file_at("file:///deps/gadgets/math.rut", "export function deg(x: i32) -> i32 { return x; }\n", Some("gadgets"), "math/index.rut");
+    s.index_file_at("file:///deps/gadgets/math.rut", "export function deg(x: int32) -> int32 { return x; }\n", Some("gadgets"), "math/index.rut");
     let uri = "file:///t/main.rut";
     let items = s.complete_at(uri, "import {  } from \"plugin\";", "import { ", 1);
     let ls = labels(&items);
@@ -992,7 +1001,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
     );
 
     // the package's own name is no path head (S7): no surface rides it
-    let doc = "\nexport function root_fn() -> i32 { return 9; }\noffer function main() -> nil {\n    let t: gadgets.\n}\n";
+    let doc = "\nexport function root_fn() -> int32 { return 9; }\noffer function main() -> nil {\n    let t: gadgets.\n}\n";
     stamp(&mut s, doc);
     let items = s.complete_at(uri, doc, "let t: gadgets.", 1);
     let ls = labels(&items);
@@ -1003,7 +1012,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
     // mounted tree: a sibling via the parent scope, the pkg head
     // reaching the root's decls
     let grid_uri = "file:///t/grid.rut";
-    let grid_doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: i32;\n}\noffer function main() -> nil {\n    let c: layout.Column\n}\n";
+    let grid_doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: int32;\n}\noffer function main() -> nil {\n    let c: layout.Column\n}\n";
     s.index_file_at(grid_uri, grid_doc, Some("gadgets"), "layout/grid/index.rut");
     let items = s.complete_at(grid_uri, grid_doc, "let c: layout.", 1);
     let ls = labels(&items);
@@ -1012,7 +1021,7 @@ fn position_path_completion_offers_the_module_members_by_tier() {
         "the sibling-of-parent resolves: {ls:?}"
     );
     // private is file-private: a descendant does NOT read layout's privates
-    let grid_doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: i32;\n}\noffer function main() -> nil {\n    let f: layout.internal\n}\n";
+    let grid_doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: int32;\n}\noffer function main() -> nil {\n    let f: layout.internal\n}\n";
     s.index_file_at(grid_uri, grid_doc, Some("gadgets"), "layout/grid/index.rut");
     let items = s.complete_at(grid_uri, grid_doc, "let f: layout.", 1);
     let ls = labels(&items);
@@ -1039,8 +1048,8 @@ fn the_own_package_specifier_answers_the_head() {
     // exported surface through the position tier
     let mut s = S::boot();
     let uri = "file:///deps/gadgets/main.rut";
-    s.index_file_at("file:///deps/gadgets/layout/index.rut", "export * as grid from \"./grid\";\nexport struct Column {\n    w: i32;\n}\nfunction internal() -> i32 { return 2; }\nexport(pkg) function for_parent() -> i32 { return 3; }\n", Some("gadgets"), "layout/index.rut");
-    s.index_file_at("file:///deps/gadgets/layout/grid/index.rut", "export struct Cell {\n    x: i32;\n}\n", Some("gadgets"), "layout/grid/index.rut");
+    s.index_file_at("file:///deps/gadgets/layout/index.rut", "export * as grid from \"./grid\";\nexport struct Column {\n    w: int32;\n}\nfunction internal() -> int32 { return 2; }\nexport(pkg) function for_parent() -> int32 { return 3; }\n", Some("gadgets"), "layout/index.rut");
+    s.index_file_at("file:///deps/gadgets/layout/grid/index.rut", "export struct Cell {\n    x: int32;\n}\n", Some("gadgets"), "layout/grid/index.rut");
     let doc = "import * as layout from \"@/layout\";\noffer function main() -> nil {\n    let c: layout::\n}\n";
     s.index_file_at(uri, doc, Some("gadgets"), "index.rut");
     let items = s.complete_at(uri, doc, "layout::", 1);
@@ -1135,7 +1144,7 @@ fn colon2_completion_lists_the_dep_module_statics() {
     // module's pub fns and its re-exported consts
     let mut s = S::boot();
     s.index_file_at("file:///deps/gadgets/index.rut", "export * as math from \"./math\";\n", Some("gadgets"), "index.rut");
-    s.index_file_at("file:///deps/gadgets/math.rut", "export { LIMIT } from \"plugin\";\nexport function deg(x: f64) -> f64 { return x; }\n", Some("gadgets"), "math.rut");
+    s.index_file_at("file:///deps/gadgets/math.rut", "export { LIMIT } from \"plugin\";\nexport function deg(x: float64) -> float64 { return x; }\n", Some("gadgets"), "math.rut");
     let uri = "file:///t/main.rut";
     let src = "import * as gadgets from \"gadgets\";\noffer function main() -> nil {\n    let x = gadgets::math::\n}\n";
     let items = s.complete_at(uri, src, "gadgets::math::", 1);
@@ -1163,7 +1172,7 @@ fn colon2_completion_lists_the_type_head_associated_fns() {
     // (the owner string IS the type's name); instance fields stay
     // OFF — they ride a receiver dot, never `::`
     let mut s = S::boot();
-    let src = "struct Counter {\nn: i32;\npublic static COUNT: i32;\n\nfunction bump(self) -> i32 { return self.n; }\nfunction mk() -> Counter { return Counter { n: 0 }; }\n}\noffer function main() -> nil {\n    let c = Counter::\n}\n";
+    let src = "struct Counter {\nn: int32;\npublic static COUNT: int32;\n\nfunction bump(self) -> int32 { return self.n; }\nfunction mk() -> Counter { return Counter { n: 0 }; }\n}\noffer function main() -> nil {\n    let c = Counter::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Counter::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"bump"), "{ls:?}");
@@ -1183,7 +1192,7 @@ fn colon2_static_gate_rides_the_modifier_flag_not_the_render() {
     // prefix string-match on the rendered slice — an odd spelling can
     // no longer hide a static
     let mut s = S::boot();
-    let src = "struct Counter {\npublic  static COUNT: i32;\nstatic OTHER: i32;\n}\noffer function main() -> nil {\n    let c = Counter::\n}\n";
+    let src = "struct Counter {\npublic  static COUNT: int32;\nstatic OTHER: int32;\n}\noffer function main() -> nil {\n    let c = Counter::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Counter::", 1);
     let ls = labels(&items);
     assert!(
@@ -1226,16 +1235,19 @@ fn the_type_tier_answers_a_struct_field_annotation() {
     // (values never ride a type position)
     let mut s = S::boot();
     let src =
-        "struct Slot {\nid: u\n}\nfunction go(ready: bool) -> nil {\n    let count = 1;\n    count\n}\n";
+        "struct Slot {\nid: u\n}\nfunction go(ready: boolean) -> nil {\n    let count = 1;\n    count\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "id: u", 1);
     let ls = labels(&items);
-    for want in ["u8", "u16", "u32", "u64"] {
+    for want in ["uint8", "uint16", "uint32", "uint64"] {
         assert!(
             ls.contains(&want),
             "primitive `{want}` completes at the annotation: {ls:?}"
         );
     }
-    assert!(!ls.contains(&"i32"), "the prefix filters the tier: {ls:?}");
+    assert!(
+        !ls.contains(&"int32"),
+        "the prefix filters the tier: {ls:?}"
+    );
     assert!(
         !ls.contains(&"use"),
         "no keyword tier at a type position: {ls:?}"
@@ -1246,7 +1258,7 @@ fn the_type_tier_answers_a_struct_field_annotation() {
         !ls.contains(&"ready") && !ls.contains(&"count"),
         "no locals at a type position: {ls:?}"
     );
-    let u32 = item(&items, "u32");
+    let u32 = item(&items, "uint32");
     assert_eq!(u32["kind"], k::CLASS, "{}", u32);
 }
 
@@ -1258,8 +1270,14 @@ fn the_type_tier_answers_the_bare_colon_boundary() {
     let src = "enum Color { Red }\noffer function main() -> nil {\n    let c: \n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "let c:", 1);
     let ls = labels(&items);
-    for want in ["bool", "str", "f64", "i32", "nil"] {
+    for want in ["boolean", "string", "float64", "int32", "nil"] {
         assert!(ls.contains(&want), "primitive `{want}` completes: {ls:?}");
+    }
+    for gone in ["str", "bool", "i32", "f64"] {
+        assert!(
+            !ls.contains(&gone),
+            "the retired primitive `{gone}` never completes: {ls:?}"
+        );
     }
     let color = item(&items, "Color");
     assert_eq!(color["kind"], k::CLASS, "{}", color);
@@ -1289,20 +1307,20 @@ fn the_type_tier_answers_the_arrow_boundary() {
     // with the partial ident prefix-filtering
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "struct Thing {\nx: i32;\n}\nfunction f() -> \n";
+    let src = "struct Thing {\nx: int32;\n}\nfunction f() -> \n";
     let items = s.complete_at(uri, src, "-> ", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"i32") && ls.contains(&"Thing"), "{ls:?}");
+    assert!(ls.contains(&"int32") && ls.contains(&"Thing"), "{ls:?}");
     assert!(
         !ls.contains(&"function") && !ls.contains(&"f"),
         "no keywords, no fns: {ls:?}"
     );
-    let src = "struct Thing {\nx: i32;\n}\nfunction f() -> T\n";
+    let src = "struct Thing {\nx: int32;\n}\nfunction f() -> T\n";
     let items = s.complete_at(uri, src, "-> T", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"Thing"), "{ls:?}");
     assert!(
-        !ls.contains(&"i32"),
+        !ls.contains(&"int32"),
         "the prefix filters the primitives: {ls:?}"
     );
 }
@@ -1314,7 +1332,7 @@ fn the_type_tier_answers_a_param_annotation() {
     let src = "function f(x: u) -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", src, "x: u", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"u32") && ls.contains(&"u64"), "{ls:?}");
+    assert!(ls.contains(&"uint32") && ls.contains(&"uint64"), "{ls:?}");
     assert!(!ls.contains(&"function"), "{ls:?}");
 }
 
@@ -1347,7 +1365,7 @@ fn the_type_tier_offers_the_ambient_and_imported_foreign_types() {
     let items = s.complete_at(uri, bare, "let e:", 1);
     let ls = labels(&items);
     assert!(
-        ls.contains(&"str"),
+        ls.contains(&"string"),
         "the ambient primitive type completes: {ls:?}"
     );
     assert!(
@@ -1524,7 +1542,7 @@ fn the_empty_type_slot_offers_the_import() {
     let src = "offer function main() -> nil {\n    let v: \n}\n";
     let items = s.complete_at(uri, src, "let v:", 1);
     assert!(
-        offers(&items, "u32"),
+        offers(&items, "uint32"),
         "the primitives stay: {:?}",
         labels(&items)
     );
@@ -1591,7 +1609,8 @@ fn locals_complete_at_a_bare_position_ahead_of_the_keywords() {
     // `che⏐` mid-block: the fn-local `checked` and the param `ready`
     // ride their own kinds, ahead of the keyword table
     let mut s = S::boot();
-    let src = "function go(ready: bool) -> nil {\n    let checked: str = \" \";\n    che\n}\n";
+    let src =
+        "function go(ready: boolean) -> nil {\n    let checked: string = \" \";\n    che\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "    che", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"checked"), "the local completes: {ls:?}");
@@ -1600,7 +1619,7 @@ fn locals_complete_at_a_bare_position_ahead_of_the_keywords() {
     assert_eq!(checked["kind"], k::VARIABLE, "{}", checked);
     let detail = checked["detail"].as_str().unwrap();
     assert!(
-        detail.contains("let binding") && detail.contains("str"),
+        detail.contains("let binding") && detail.contains("string"),
         "{detail}"
     );
     let ready = item(&items, "ready");
@@ -1622,7 +1641,7 @@ fn locals_offer_loop_variables_where_their_scope_reaches() {
     // cond/update too (its scope is the whole loop statement)
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "function go(xs: [i32]) -> nil {\n    for (let v of xs) {\n        vv\n    }\n}\n";
+    let src = "function go(xs: [int32]) -> nil {\n    for (let v of xs) {\n        vv\n    }\n}\n";
     let items = s.complete_at(uri, src, "        vv", 1);
     let v = item(&items, "v");
     assert_eq!(v["kind"], k::VARIABLE, "{}", v);
@@ -1632,7 +1651,7 @@ fn locals_offer_loop_variables_where_their_scope_reaches() {
         v
     );
 
-    let src = "function go(n: i32) -> nil {\n    let sum = 0;\n    for (let i = 0; i < n; i += su) {\n        sum += i;\n    }\n}\n";
+    let src = "function go(n: int32) -> nil {\n    let sum = 0;\n    for (let i = 0; i < n; i += su) {\n        sum += i;\n    }\n}\n";
     // `su` inside the UPDATE — the counter `i` and the outer `sum`
     // both still in scope
     let items = s.complete_at(uri, src, "i += su", 1);
@@ -1644,7 +1663,7 @@ fn locals_offer_loop_variables_where_their_scope_reaches() {
     assert!(ls.contains(&"sum"), "{ls:?}");
     assert!(ls.contains(&"n"), "the param reaches the loop: {ls:?}");
     let i = item(&items, "i");
-    assert!(i["detail"].as_str().unwrap().contains("i32"), "{}", i);
+    assert!(i["detail"].as_str().unwrap().contains("int32"), "{}", i);
 }
 
 #[test]
@@ -1654,15 +1673,15 @@ fn locals_shadow_inside_and_exit_their_scope() {
     // INSIDE the block is gone past it, while the fn-wide param rides
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "function go(ready: bool) -> nil {\n    let flag: str = \"a\";\n    if (ready) {\n        let flag: i32 = 1;\n        fl\n    }\n    fl\n}\n";
+    let src = "function go(ready: boolean) -> nil {\n    let flag: string = \"a\";\n    if (ready) {\n        let flag: int32 = 1;\n        fl\n    }\n    fl\n}\n";
     let items = s.complete_at(uri, src, "        fl", 1);
     let flag = item(&items, "flag");
     assert!(
-        flag["detail"].as_str().unwrap().contains("i32"),
+        flag["detail"].as_str().unwrap().contains("int32"),
         "the inner shadow wins inside its scope: {}",
         flag
     );
-    let src = "function go(ready: bool) -> nil {\n    if (ready) {\n        let tmp: i32 = 1;\n        tm\n    }\n    tm\n}\n";
+    let src = "function go(ready: boolean) -> nil {\n    if (ready) {\n        let tmp: int32 = 1;\n        tm\n    }\n    tm\n}\n";
     let items = s.complete_at(uri, src, "        tm", 1);
     assert!(
         offers(&items, "tmp"),
@@ -1705,9 +1724,9 @@ fn locals_skip_their_own_declaration_ident() {
 /// method for the member tier to answer with
 const EOF_LIST_HEAD: &str = "\
 struct List {
-    items: i32;
+    items: int32;
 
-    function count(self) -> i32 { return 0; }
+    function count(self) -> int32 { return 0; }
 }
 ";
 
@@ -1753,7 +1772,7 @@ fn locals_complete_at_the_end_of_buffer() {
     // A1 at EOF (post-A7): the doc ends mid-statement
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "function go() -> nil {\n    let checked: str = \" \";\n    che";
+    let src = "function go() -> nil {\n    let checked: string = \" \";\n    che";
     let items = s.complete_at(uri, src, "    che", 1);
     let ls = labels(&items);
     assert!(
@@ -1782,12 +1801,12 @@ fn the_end_of_buffer_extension_never_leaks_a_closed_block() {
     let uri = "file:///t/main.rut";
     for (src, needle, occ) in [
         (
-            "function go() -> nil {\n    let checked: str = \" \";\n}\n",
+            "function go() -> nil {\n    let checked: string = \" \";\n}\n",
             "}\n",
             1usize,
         ),
         (
-            "function go() -> nil {\n    let checked: str = \" \";\n}",
+            "function go() -> nil {\n    let checked: string = \" \";\n}",
             "}",
             1,
         ),
@@ -1800,7 +1819,7 @@ fn the_end_of_buffer_extension_never_leaks_a_closed_block() {
         );
     }
     // and a closed first fn never leaks into an unterminated second
-    let src = "function a() -> nil {\n    let alpha: i32 = 1;\n}\nfunction b() -> nil {\n    let beta: i32 = 2;\n    be";
+    let src = "function a() -> nil {\n    let alpha: int32 = 1;\n}\nfunction b() -> nil {\n    let beta: int32 = 2;\n    be";
     let items = s.complete_at(uri, src, "    be", 1);
     let ls = labels(&items);
     assert!(
@@ -1820,10 +1839,10 @@ fn the_end_of_buffer_extension_never_leaks_a_closed_block() {
 /// two impl methods for the member tier to enumerate
 const RESP_HEAD: &str = "\
 struct Response {
-    n: i32;
+    n: int32;
 
-    public function status(self) -> i32 { return 200; }
-    public function ok(self) -> bool { return true; }
+    public function status(self) -> int32 { return 200; }
+    public function ok(self) -> boolean { return true; }
 }
 ";
 
@@ -1956,7 +1975,7 @@ fn member_completion_steps_through_self_ret_chains() {
     // surface — the single ring and the multi-ring chain alike. The
     // chain's root is the constructor method (no call form exists).
     let mut s = S::boot();
-    s.index_file_at("file:///deps/things/index.rut", "export struct Thing {\n inner: i32;\n public function new(v: i32) -> Self { return Self { inner: v }; }\n public function m(self) -> Self { return self; }\n public function done(self) -> i32 { return 1; }\n}\n", Some("things"), "index.rut");
+    s.index_file_at("file:///deps/things/index.rut", "export struct Thing {\n inner: int32;\n public function new(v: int32) -> Self { return Self { inner: v }; }\n public function m(self) -> Self { return self; }\n public function done(self) -> int32 { return 1; }\n}\n", Some("things"), "index.rut");
     let uri = "file:///t/main.rut";
     let src = "import { Thing } from \"things\";\noffer function main() -> nil {\n    Thing::new(1).m().\n}\n";
     let items = s.complete_at(uri, src, "Thing::new(1).m().", 1);
@@ -2024,18 +2043,18 @@ both_uri_shapes! {
         // as the head binds the same way
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
-        let src = "import { mk } from \"@/m\";\nfunction k() -> i32 { return mk }\n";
+        let src = "import { mk } from \"@/m\";\nfunction k() -> int32 { return mk }\n";
         let items = s.complete_at(&uri, src, "return mk", 1);
         let it = item(&items, "mk");
         assert!(
             it["additionalTextEdits"].is_null(),
             "already bound — no import edit: {it}"
         );
-        let src = "import { rootfn } from \"@\";\nfunction k() -> i32 { return root }\n";
+        let src = "import { rootfn } from \"@\";\nfunction k() -> int32 { return root }\n";
         let items = s.complete_at(&uri, src, "return root", 1);
         let it = item(&items, "rootfn");
         assert!(it["additionalTextEdits"].is_null(), "{it}");
-        let src = "import { Counter } from \"@/m\";\nfunction k(c: Cou) -> i32 { return 0; }\n";
+        let src = "import { Counter } from \"@/m\";\nfunction k(c: Cou) -> int32 { return 0; }\n";
         let items = s.complete_at(&uri, src, "function k(c: Cou", 1);
         assert!(offers(&items, "Counter"), "the use-bound type: {items:?}");
         assert!(!offers(&items, "secret"), "a private never rides: {items:?}");
@@ -2050,11 +2069,11 @@ both_uri_shapes! {
         // document's own decls (what the fuzzy root landing offered)
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/index.rut");
-        let src = "export function ownname() -> i32 { return 1; }\nimport {  } from \"@\";\nfunction k() -> i32 { return 0; }\n";
+        let src = "export function ownname() -> int32 { return 1; }\nimport {  } from \"@\";\nfunction k() -> int32 { return 0; }\n";
         let items = s.complete_at(&uri, src, "import { ", 1);
         assert!(offers(&items, "LIMIT") && offers(&items, "rootfn"), "the root's names: {items:?}");
         assert!(!offers(&items, "ownname"), "the open document's decl is no export of the root: {items:?}");
-        let src = "export function ownname() -> i32 { return 1; }\nimport * as app from \"@\";\nfunction k() -> i32 { return app:: }\n";
+        let src = "export function ownname() -> int32 { return 1; }\nimport * as app from \"@\";\nfunction k() -> int32 { return app:: }\n";
         let items = s.complete_at(&uri, src, "return app::", 1);
         assert!(offers(&items, "LIMIT") && offers(&items, "rootfn"), "{items:?}");
         assert!(!offers(&items, "ownname"), "{items:?}");
@@ -2101,7 +2120,7 @@ fn a_deps_module_const_is_no_bound_name_of_the_bare_tier() {
     // never re-offers a name the document already imports
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/index.rut");
-    let src = "import { CPI } from \"calc\";\nfunction k() -> f64 { return CP }\n";
+    let src = "import { CPI } from \"calc\";\nfunction k() -> float64 { return CP }\n";
     let items = s.complete_at(&uri, src, "return CP", 1);
     assert!(
         !offers(&items, "CPI"),
@@ -2109,7 +2128,7 @@ fn a_deps_module_const_is_no_bound_name_of_the_bare_tier() {
         labels(&items)
     );
     // the control: the same module's export function IS the bound name
-    let src = "import { ctop } from \"calc\";\nfunction k() -> i32 { return cto }\n";
+    let src = "import { ctop } from \"calc\";\nfunction k() -> int32 { return cto }\n";
     let items = s.complete_at(&uri, src, "return cto", 1);
     assert!(offers(&items, "ctop"), "the dep's export function binds: {items:?}");
 }
@@ -2124,7 +2143,7 @@ fn a_computed_head_the_file_never_declares_or_imports_answers_nothing() {
     // nor imports the type answers NOTHING, even when a mounted
     // package carries exactly one same-named type
     let mut s = S::boot();
-    s.index_file_at("file:///deps/aa/index.rut", "export struct Widget {\n    n: i32,\n\n    public function new(n: i32) -> Self { return Self { n: n }; }\n    public function aaa(self) -> i32 { return self.n + 1; }\n}\n", Some("aa"), "index.rut");
+    s.index_file_at("file:///deps/aa/index.rut", "export struct Widget {\n    n: int32,\n\n    public function new(n: int32) -> Self { return Self { n: n }; }\n    public function aaa(self) -> int32 { return self.n + 1; }\n}\n", Some("aa"), "index.rut");
     let uri = "file:///ws/app/src/index.rut";
     let src = "offer function main() -> nil {\n    let w = Widget::new(1);\n    w.\n}\n";
     let items = s.complete_at(uri, src, "w.", 1);
@@ -2134,7 +2153,7 @@ fn a_computed_head_the_file_never_declares_or_imports_answers_nothing() {
         labels(&items)
     );
     // two mounted same-named types answer nothing either
-    s.index_file_at("file:///deps/bb/index.rut", "export struct Widget {\n    n: i32,\n\n    public function new(n: i32) -> Self { return Self { n: n }; }\n    public function bbb(self) -> i32 { return self.n + 2; }\n}\n", Some("bb"), "index.rut");
+    s.index_file_at("file:///deps/bb/index.rut", "export struct Widget {\n    n: int32,\n\n    public function new(n: int32) -> Self { return Self { n: n }; }\n    public function bbb(self) -> int32 { return self.n + 2; }\n}\n", Some("bb"), "index.rut");
     let items = s.complete_at(uri, src, "w.", 1);
     assert!(
         items.is_empty(),
@@ -2159,7 +2178,7 @@ fn an_auto_import_tier_offers_no_foreign_module_const() {
     // are untouched: pub types and fns DO cross packages (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/index.rut");
-    let src = "function k() -> f64 { return CP }\n";
+    let src = "function k() -> float64 { return CP }\n";
     let items = s.complete_at(&uri, src, "return CP", 1);
     assert!(
         import_offer(&items, "CPI").is_none(),
@@ -2167,7 +2186,7 @@ fn an_auto_import_tier_offers_no_foreign_module_const() {
         labels(&items)
     );
     // the control: the same dep's export function still rides the tier
-    let src = "function k() -> i32 { return cm }\n";
+    let src = "function k() -> int32 { return cm }\n";
     let items = s.complete_at(&uri, src, "return cm", 1);
     assert!(
         import_offer(&items, "cmk").is_some(),
@@ -2185,7 +2204,7 @@ fn a_qualified_namespace_tier_answers_the_dep_module_const() {
     // its exported fns/types ride beside it
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/index.rut");
-    let src = "import * as calc from \"calc\";\nfunction k() -> f64 { return calc::math::\n}\n";
+    let src = "import * as calc from \"calc\";\nfunction k() -> float64 { return calc::math::\n}\n";
     let items = s.complete_at(&uri, src, "calc::math::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"CPI"), "the dep namespace's const answers: {ls:?}");

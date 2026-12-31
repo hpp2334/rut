@@ -80,7 +80,7 @@ pub(crate) enum ExportTarget {
     Namespace(crate::keyed::ModuleRef),
 }
 
-/// A module const crosses packages iff its type is `f64` and its
+/// A module const crosses packages iff its type is `float64` and its
 /// value is a float literal (declared or negated) — derived from the
 /// one `DeclSpec::Const` row, never stored.
 pub(crate) fn const_crossable(ty: &TypeKey, value: &ConstValue) -> bool {

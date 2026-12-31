@@ -7,12 +7,12 @@
 // fold.
 //
 // The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes —
-// string codepoint folds (BigInt.asIntN discipline), i64 values, bools
-// 0/1, and f64s through their SHORTEST-ROUND-TRIP DECIMAL (String(v) —
+// string codepoint folds (BigInt.asIntN discipline), int64 values, booleans
+// 0/1, and float64s through their SHORTEST-ROUND-TRIP DECIMAL (String(v) —
 // the same algorithm as rut's f"{v}"; at this doc's magnitudes both
 // print the identical plain decimal). The stringify result itself is
 // kept live through a rep-stable length assert, mirroring the rut
-// side's text.len() gate; it is not part of the checksum. Every rep
+// side's text.length() gate; it is not part of the checksum. Every rep
 // asserts against the first.
 
 const MASK64 = (1n << 64n) - 1n;
@@ -76,8 +76,8 @@ function genDoc(rows, valsN) {
 
 // The value fold — the identical discipline index.rut runs over the
 // decoded rows. Strings fold codepoints (for..of iterates code points,
-// matching rut's str iteration); i64s fold their value; bools fold 0/1;
-// f64s fold String(v) through the string fold (see the header).
+// matching rut's string iteration); int64s fold their value; booleans fold 0/1;
+// float64s fold String(v) through the string fold (see the header).
 function foldStr(h, s) {
   for (const ch of s) {
     h = wrap64(h * 31n + BigInt(ch.codePointAt(0)));

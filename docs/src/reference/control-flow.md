@@ -42,9 +42,9 @@ The laws:
 
 - **Parens are required** — `if (cond)`, never `if cond`. Braces are
   required too, and `else if` chains link arm by arm.
-- **Conditions are exact `bool`** — every `if`, `while`, and C-style
-  `for` condition must have type `bool`; any other concrete type is one
-  compile error: ``condition must be `bool` — found `X`; there is no truthiness coercion``.
+- **Conditions are exact `boolean`** — every `if`, `while`, and C-style
+  `for` condition must have type `boolean`; any other concrete type is one
+  compile error: ``condition must be `boolean` — found `X`; there is no truthiness coercion``.
 - **Arms are blocks, and a block's tail is the arm's value** — the
   expression before the arm's `}`, written without `;`. A block with no
   tail produces `nil`.
@@ -83,12 +83,12 @@ it, so a function with a result arrow can answer without spelling
 ```rut
 import { Logger } from "ink";
 
-function classify(n: i32) -> str {
+function classify(n: int32) -> string {
     let band = if (n > 90) { "hi" } else if (n > 50) { "mid" } else { "lo" };
     band
 }
 
-function fact(n: i32) -> i32 {
+function fact(n: int32) -> int32 {
     if (n <= 1) {
         1
     } else {
@@ -107,7 +107,7 @@ mid 120
 ```
 
 The trailing `if` in `fact` is the statement form in tail position: its
-producing arms agree on `i32` and the merged value is the body's tail.
+producing arms agree on `int32` and the merged value is the body's tail.
 Loop bodies produce values the same way, discarded; `when` arm blocks
 are value blocks too (see [the laws](#the-laws)).
 
@@ -140,8 +140,8 @@ for (let i = 0; i < 3; i += 1) {
 ### `for` — two forms
 
 Iterating form — a **sequence** only: `[T]` (arrays and their slice
-windows), `map<K, V>` (the entry pair per step), `str` (one-codepoint
-`str`s per step), `bytes` (`u8` per step). Anything else refuses —
+windows), `map<K, V>` (the entry pair per step), `string` (one-codepoint
+`string`s per step), `bytes` (`uint8` per step). Anything else refuses —
 `` `for (let .. of ..)` needs a sequence — `X` is not one `` — a user
 type drives its own walk through its members (see
 [Interfaces and dispatch](interfaces.md)). Both spellings
@@ -205,7 +205,7 @@ runs.
 ```rut
 import { Logger } from "ink";
 
-function describe(n: i32) -> str {
+function describe(n: int32) -> string {
     return when (n) {
         0         -> "zero",
         1, 2, 3   -> "small",   // comma-separated alternatives
@@ -251,13 +251,13 @@ member rather than reporting the real member as uncovered.
 - **Exhaustiveness is always enforced.** An enum-typed scrutinee must
   cover every member (then `else` is optional) or add `else` — a partial
   `when` diagnoses `` `when` over an enum must be exhaustive — `Member` is not covered and there is no `else` arm ``,
-  naming every uncovered member. `bool` is the other enumerable
+  naming every uncovered member. `boolean` is the other enumerable
   scrutinee: cover both `true` and `false` with no `else`, or add
   `else`/`_`; a missing literal diagnoses
-  `` `when` over `bool` must cover `true` and `false` — `false` is not covered ``.
+  `` `when` over `boolean` must cover `true` and `false` — `false` is not covered ``.
   Any other scrutinee type (integers, strings, and so on can't be
   enumerated): `else`/`_` is **mandatory**, and its absence diagnoses
-  `` `when` over `i32` needs an `else` arm — only enums and `bool` are enumerable ``.
+  `` `when` over `int32` needs an `else` arm — only enums and `boolean` are enumerable ``.
 - **Expression `when` takes its type from its compiled arms.** With an
   expected type from context (a function return type, an annotated
   `let`, a call argument), every arm is checked against it. Without one,
@@ -306,14 +306,14 @@ offer function main() {
 brake
 ```
 
-A `bool`-typed `when` covers both literals without an `else`, and a
+A `boolean`-typed `when` covers both literals without an `else`, and a
 tail `when` is the function's implicit return; an unannotated `let`
 takes its type from the compiled arms:
 
 ```rut
 import { Logger } from "ink";
 
-function label(flag: bool) -> str {
+function label(flag: boolean) -> string {
     when (flag) {
         true  -> "yes",
         false -> "no",
@@ -337,7 +337,7 @@ A `when` is also the idiomatic nullable guard, together with `!= nil`:
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 
 offer function main() {
     let log = Logger::new("t");

@@ -35,12 +35,12 @@ fn missing_module_names_the_manifest() {
     let d = &common::GraphOutput::from_compiled(compiled.clone()).diags[0];
     assert_eq!(d.file, "app");
     assert!(
-        d.msg.contains("no package of that name is loaded"),
+        d.message.contains("no package of that name is loaded"),
         "{}",
-        d.msg
+        d.message
     );
-    assert!(d.msg.contains("missing"), "{}", d.msg);
-    assert!(d.msg.contains("`rut.jsonc` `deps`"), "{}", d.msg);
+    assert!(d.message.contains("missing"), "{}", d.message);
+    assert!(d.message.contains("`rut.jsonc` `deps`"), "{}", d.message);
 }
 
 #[test]

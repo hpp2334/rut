@@ -320,7 +320,7 @@ fn trap_packet_of(trap: &Trap) -> Vec<u8> {
         span_start: s.span_start,
         span_end: s.span_end,
         line: s.line,
-        col: s.col,
+        column: s.column,
     });
     let frames: Vec<TrapFrameRef<'_>> = trap
         .frames
@@ -328,7 +328,7 @@ fn trap_packet_of(trap: &Trap) -> Vec<u8> {
         .map(|f| TrapFrameRef {
             module: f.module.as_bytes(),
             line: f.line,
-            col: f.col,
+            column: f.column,
         })
         .collect();
     let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];

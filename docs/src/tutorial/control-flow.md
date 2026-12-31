@@ -36,9 +36,9 @@ hits=5 first=false warm=true hot=false
 hits=12 first=false warm=false hot=true
 ```
 
-The condition must be a `bool` — there is no truthiness coercion, and
+The condition must be a `boolean` — there is no truthiness coercion, and
 no parenthesized-assignment footgun. Any other type diagnoses
-``condition must be `bool` — found `X`; there is no truthiness coercion``.
+``condition must be `boolean` — found `X`; there is no truthiness coercion``.
 
 ### `if` is an expression too
 
@@ -50,7 +50,7 @@ one type, and that type is the `if`'s:
 ```rut
 import { Logger } from "ink";
 
-function grade(n: i32) -> str {
+function grade(n: int32) -> string {
     let band = if (n > 90) { "hi" } else if (n > 50) { "mid" } else { "lo" };
     band
 }
@@ -104,8 +104,8 @@ marks[4]=1 marks[5]=0 stopped at m=14
 
 **`for..of`** iterates a sequence: `[T]` (arrays), `map<K, V>`
 (yielding the entry pair in unordered hash-table order, as a snapshot
-taken at loop start), `str` (yielding one-codepoint `str`s), `bytes`
-(yielding `u8`s). Anything else refuses — a user type drives its own
+taken at loop start), `string` (yielding one-codepoint `string`s), `bytes`
+(yielding `uint8`s). Anything else refuses — a user type drives its own
 walk through its members (see
 [interfaces](../reference/interfaces.md)):
 
@@ -116,7 +116,7 @@ offer function main() {
     let log = Logger::new("loops");
     let n = 0;
     for (let w of ["rut", "runs", "rut"]) {
-        // w is a str
+        // w is a string
     }
     for (let c of "héllo") {
         n += 1;             // 5 iterations — codepoints, not the 6 bytes
@@ -144,7 +144,7 @@ import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("loops");
     let xs = [3, 1, 4];
-    let n = xs.len();
+    let n = xs.length();
     let total = 0;
     for (let i = 0; i < n; i += 1) {
         total += xs[i];
@@ -168,7 +168,7 @@ arrow is omitted and `return;` (or simply falling off the end) returns:
 ```rut
 import { Logger } from "ink";
 
-function swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [int32], a: int32, b: int32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
@@ -196,11 +196,11 @@ without one diagnoses `missing return`. The two spellings mix freely:
 ```rut
 import { Logger } from "ink";
 
-function plus_one(n: i32) -> i32 {
+function plus_one(n: int32) -> int32 {
     n + 1
 }
 
-function fact(n: i32) -> i32 {
+function fact(n: int32) -> int32 {
     if (n <= 1) {
         1
     } else {
@@ -232,7 +232,7 @@ matching arm produces the value. No fallthrough — exactly one arm runs.
 ```rut
 import { Logger } from "ink";
 
-function classify(n: i32) -> str {
+function classify(n: int32) -> string {
     return when (n) {
         0       -> "zero",
         1, 2, 3 -> "small",     // comma-separated alternatives
@@ -296,7 +296,7 @@ let w =
 ### Patterns
 
 The patterns are: enum members (`Light::Red`), literals (integers,
-floats, `bool`, `str`, including negative literals such as `-1` and
+floats, `boolean`, `string`, including negative literals such as `-1` and
 `-1.5`), comma-separated alternatives, and the wildcards `else` / `_`.
 A literal pattern must have the scrutinee's type — a mismatch diagnoses
 `` `when` pattern `P` does not match the scrutinee type `T` ``. `nil` is
@@ -311,19 +311,19 @@ missing.
 
 ### Exhaustiveness is enforced
 
-Enums and `bool` are the only enumerable scrutinee types.
+Enums and `boolean` are the only enumerable scrutinee types.
 
 - **Enum scrutinee:** either cover every member or add `else`. A
   partial `when` over an enum diagnoses
   `` `when` over an enum must be exhaustive — `Member` is not covered and there is no `else` arm ``,
   naming every uncovered member — when you add a member later, the
   compiler finds every `when` you must extend.
-- **`bool` scrutinee:** cover both `true` and `false` with no `else`,
+- **`boolean` scrutinee:** cover both `true` and `false` with no `else`,
   or add `else`/`_`. A missing literal diagnoses
-  `` `when` over `bool` must cover `true` and `false` — `false` is not covered ``.
+  `` `when` over `boolean` must cover `true` and `false` — `false` is not covered ``.
 - **Any other scrutinee:** `else`/`_` is mandatory (integers and strings
   cannot be enumerated); its absence diagnoses
-  `` `when` over `i32` needs an `else` arm — only enums and `bool` are enumerable ``.
+  `` `when` over `int32` needs an `else` arm — only enums and `boolean` are enumerable ``.
 
 ```rut
 import { Logger } from "ink";
@@ -342,7 +342,7 @@ function drive(l: Light) {
     }
 }
 
-function describe(n: i32) -> str {
+function describe(n: int32) -> string {
     return when (n) {
         0    -> "zero",
         else -> "not zero",            // integers aren't enumerable: else REQUIRED
@@ -363,13 +363,13 @@ zero
 not zero
 ```
 
-`when` over a `bool` reads nicely as a two-arm check — `true` and
+`when` over a `boolean` reads nicely as a two-arm check — `true` and
 `false` are enumerable, so no `else` is needed:
 
 ```rut
 import { Logger } from "ink";
 
-struct Point { public x: i32; public y: i32 }
+struct Point { public x: int32; public y: int32 }
 
 offer function main() {
     let log = Logger::new("nullable");
@@ -411,7 +411,7 @@ import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-function light_for(i: i32) -> Light {
+function light_for(i: int32) -> Light {
     when (i) {
         0    -> Light::Green,
         1    -> Light::Yellow,
@@ -437,7 +437,7 @@ import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-function action(l: Light) -> str {
+function action(l: Light) -> string {
     return when (l) {
         Light::Green  -> "go",
         Light::Yellow -> "brake",
@@ -445,7 +445,7 @@ function action(l: Light) -> str {
     };
 }
 
-function light_for(i: i32) -> Light {
+function light_for(i: int32) -> Light {
     return when (i) {
         0    -> Light::Green,
         1    -> Light::Yellow,
@@ -453,7 +453,7 @@ function light_for(i: i32) -> Light {
     };
 }
 
-function classify(n: i32) -> str {
+function classify(n: int32) -> string {
     return when (n) {
         0       -> "zero",
         1, 2, 3 -> "small",

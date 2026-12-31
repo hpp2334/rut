@@ -55,8 +55,8 @@ A package's source spells its host rows like any other declaration —
 
 ```rut
 // gfx/src/index.rut
-export host function newCanvas(w: i32, h: i32) -> opaque;
-export host function circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
+export host function newCanvas(w: int32, h: int32) -> opaque;
+export host function circle(h: opaque, x: float32, y: float32, r: float32) -> nil;
 ```
 
 A host row is a package-internal demand regardless of visibility:
@@ -104,8 +104,8 @@ prelude) and declares its rows with the SDK:
 use rut_provider::{provider, sync_row, opaque, Ret, RowOutcome};
 
 provider!(package = "gfx", rows = [
-    sync_row!(module = "index.rut", new_canvas: (i32, i32) -> opaque),
-    sync_row!(module = "index.rut", circle: (opaque, f32, f32, f32) -> ()),
+    sync_row!(module = "index.rut", new_canvas: (int32, int32) -> opaque),
+    sync_row!(module = "index.rut", circle: (opaque, float32, float32, float32) -> ()),
 ]);
 ```
 
@@ -122,7 +122,7 @@ component exports with `wit-bindgen` against the fixed
 payload }` — no raw provider memory or pointers); `async_row!` takes an
 `async fn` handler on the p3 lane and keeps `AsyncPoll<T>` (including
 `Poll` continuations) on the `web-wasm` core lane. Row types share one SDK grammar
-(primitives, `str` → `RutStrHandle`, `bytes` → `RutBytesHandle`, `[T]` →
+(primitives, `string` → `RutStringHandle`, `bytes` → `RutBytesHandle`, `[T]` →
 `RutArrayHandle<T>`, `map<K, V>` → `RutMapHandle<K, V>`, `opaque`, `()`,
 tuples of 1–8, `?T`/`Option<T>` in params and returns) with exact handler
 arity 0–8 on every lane. `on_opaque_drop` hooks fire exactly once when a live handle drops
@@ -159,7 +159,7 @@ missing rust registration) fails boot naming the package `Spec`, kind,
 target, and every affected row (locator, hash, `type_params`, `is_async`,
 `params`, `ret`; never a count-only row error). Shapes format through
 `rut_abi::shape::Shape`'s `Display` in rut spelling (for example `params
-[i32, i32], ret i32`), never a raw Rust `Shape { nodes: … }` debug dump.
+[int32, int32], ret int32`), never a raw Rust `Shape { nodes: … }` debug dump.
 An undeclared extra row in a provider descriptor is refused too. There is
 no static host-body injection API and no entry symbol field: the artifact
 contract owns external provider loading, and rust rows ride the explicit
@@ -191,13 +191,13 @@ What may cross is a **compile-time property of the surface**, not a
 runtime negotiation:
 
 - **Parameters and returns**: every leaf a crossing element — the
-  primitives, `str`, `bytes`, `opaque`, `[T]` where `T` crosses, and
+  primitives, `string`, `bytes`, `opaque`, `[T]` where `T` crosses, and
   `map<K, V>` where `K` is an admitted map key (integer primitives,
-  `bool`, `str`, `bytes`) and `V` crosses — with `?` one level deep over
+  `boolean`, `string`, `bytes`) and `V` crosses — with `?` one level deep over
   an element or a whole tuple, and tuples of 1..=8 elements. `HostValue`,
   `HostArgs`, and `HostRet` in `rut-host` are the typed Rust currency:
   copy leaves as their Rust primitives, `opaque` as `HostOpaque`, and
-  `str`/`bytes`/`[T]`/`map<K, V>` as the shared handles `RutStrHandle` /
+  `string`/`bytes`/`[T]`/`map<K, V>` as the shared handles `RutStringHandle` /
   `RutBytesHandle` / `RutArrayHandle<T>` / `RutMapHandle<K, V>`
   (`HostValue` also carries `Array`, `Map`, `Tuple`, and `Option` for
   generic tooling).
@@ -227,7 +227,7 @@ The wire form is the self-describing normalized packet from
 (`PacketHeader { magic, version, status, payload_len, opaque_ref_count,
 reserved, opaque_refs, payload }`): little-endian, alignment 4,
 `status` = `OK=0`/`FAILED=1`/`CANCELLED=2`. Values encode scalars,
-`str`/`bytes` as `len:u32 + bytes`, option as `present:u8 + payload`,
+`string`/`bytes` as `len:u32 + bytes`, option as `present:u8 + payload`,
 tuple/array as `len:u32 + elements`, map as `len:u32 + (key, value)*`,
 and opaque as a global handle listed in `opaque_refs` (one pinned ref per
 entry).
@@ -265,10 +265,10 @@ across a hop ([the value boundary](../reference/value-boundary.md)).
   self-contained — there is no NEED_MORE/out-cap replay.
 - **`TrapPacket`** (v2): fixed 48-byte header `{kind, flags,
   site_present, site_module, site_span_start, site_span_end, site_line,
-  site_col, message_len, module_count, module_bytes_len, frame_count}` +
+  site_column, message_len, module_count, module_bytes_len, frame_count}` +
   module table `[{off, len}]` + module UTF-8 paths (≤ 512 B each) +
   message (≤ 16 KiB UTF-8-boundary truncated) + frames
-  `[{module_idx, line, col}]` (≤ 64, keep first, drop trailing); max
+  `[{module_idx, line, column}]` (≤ 64, keep first, drop trailing); max
   encoded 51 000 bytes (TRUNCATED flag on message/module/frame
   truncation), always below 64 KiB. Faults, result blocks, and fetch
   errors all share this one schema; no source text or function-name pool
@@ -283,10 +283,10 @@ compiler can see and optimize around:
 ```rut
 struct Canvas {
     h: opaque;
-    function circle(self, x: f32, y: f32, r: f32) -> nil {
+    function circle(self, x: float32, y: float32, r: float32) -> nil {
         canvas_circle(self.h, x, y, r);
     }
-    function hits(self) -> i32 { return canvas_hits(self.h); }
+    function hits(self) -> int32 { return canvas_hits(self.h); }
 }
 ```
 
@@ -301,7 +301,7 @@ the host boundary / provider reset.
 
 A host row never calls back into the guest. The `ProviderDriver` reads
 the packed args packet via the engine's `GuestMemory` adapter during the
-host call, validates shapes, serializes `str`/`bytes`/`[T]`/`map<K, V>`/
+host call, validates shapes, serializes `string`/`bytes`/`[T]`/`map<K, V>`/
 opaque into the provider's args envelope, invokes the provider export (a core call or the
 component `call`/`call-async` on its host worker), and returns a token
 (sync) or host-future handle (async). A provider that returns `Future<T>` delivers completion through the host-future table

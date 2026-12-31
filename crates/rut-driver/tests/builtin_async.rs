@@ -4,11 +4,11 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::RutStrHandle;
+use rut_host::RutStringHandle;
 use rut_vm::interp::{Vm, Wait};
 
 const PROBE_BODY: &str = r#"
-async function worker(f: Future<u32>, ms: u32) -> nil {
+async function worker(f: Future<uint32>, ms: uint32) -> nil {
     await sleep(ms);
     let v = await f;
     if (v != 41) {
@@ -16,9 +16,9 @@ async function worker(f: Future<u32>, ms: u32) -> nil {
     }
 }
 
-offer function main() -> str {
-    let (f, c) = completer::<u32>();
-    let done: Completer<u32> = c;
+offer function main() -> string {
+    let (f, c) = completer::<uint32>();
+    let done: Completer<uint32> = c;
     let first = done.resolve(41);
     let second = done.resolve(7);
     launch_future(worker(f, 10));
@@ -53,7 +53,7 @@ fn run(src: &str) -> (String, u64) {
         .build()
         .expect("vm");
     let answer: String = vm
-        .call::<_, RutStrHandle>("main", ())
+        .call::<_, RutStringHandle>("main", ())
         .expect("main")
         .to_string();
     for _ in 0..100 {

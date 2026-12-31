@@ -31,7 +31,7 @@ fn trace_frames(handle: i32) -> Option<&'static [TraceFrame]> {
     }
 }
 
-pub fn stack_trace_len(handle: i32) -> i32 {
+pub fn stack_trace_length(handle: i32) -> i32 {
     trace_frames(handle).map(|f| f.len() as i32).unwrap_or(0)
 }
 
@@ -63,7 +63,7 @@ pub fn stack_trace_line(handle: i32, i: i32) -> i32 {
     line as i32
 }
 
-pub fn stack_trace_col(handle: i32, i: i32) -> i32 {
+pub fn stack_trace_column(handle: i32, i: i32) -> i32 {
     let Some(f) = trace_frame(handle, i) else {
         return 0;
     };
@@ -186,7 +186,7 @@ pub fn codec_encode_utf8(s: i32) -> i32 {
     match cells::str_bytes(s) {
         Some(b) => cells::bytes_cell(cells::copy_bytes_charged(b, state().alloc)),
         None => {
-            cells::raise_fault(TrapKind::Invalid, "encode_utf8: not a str");
+            cells::raise_fault(TrapKind::Invalid, "encode_utf8: not a string");
             0
         }
     }

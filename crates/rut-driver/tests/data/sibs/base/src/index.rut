@@ -1,5 +1,5 @@
 // base — the core-shaped base pkg: one concrete
 // helper, no generics, linked like `builtin`.
-export function base_tag() -> str {
+export function base_tag() -> string {
     return "base";
 }

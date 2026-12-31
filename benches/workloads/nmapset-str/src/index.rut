@@ -1,15 +1,15 @@
 import { Logger } from "ink";
 
-// nmapset-str — the `map<K, V>` primitive's str-keyed churn row
-// (formerly the HOST-backed twin of the removed `hashmap-str` mapset
-// row). The identical str churn over the VM's ambient `map<str, i32>`.
-// The JS twin (../nmapset-str.js) runs the identical algorithm on
+// nmapset-string — the `map<K, V>` primitive's string-keyed churn row
+// (formerly the HOST-backed twin of the removed `hashmap-string` mapset
+// row). The identical string churn over the VM's ambient `map<string, int32>`.
+// The JS twin (../nmapset-string.js) runs the identical algorithm on
 // `new Map()` with string keys; the checksum must equal the pinned
 // 1264308351 (same FNV-1a hash values, same value-derived sum).
 // Scale: n = 50000 entries.
 
-function churn(n: i32) -> i32 {
-    let m: map<str, i32> = map::<str, i32>::new();
+function churn(n: int32) -> int32 {
+    let m: map<string, int32> = map::<string, int32>::new();
     // build — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {
@@ -70,7 +70,7 @@ function churn(n: i32) -> i32 {
     c = c.wrapping_add(removed.wrapping_mul(47));
     c = c.wrapping_add(present.wrapping_mul(53));
     c = c.wrapping_add(added2.wrapping_mul(59));
-    c = c.wrapping_add(m.len().wrapping_mul(61));
+    c = c.wrapping_add(m.length().wrapping_mul(61));
     return c;
 }
 

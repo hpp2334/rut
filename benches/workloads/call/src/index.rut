@@ -3,7 +3,7 @@ import { Logger } from "ink";
 // call — recursion / call-frame overhead. Scale: fib(28).
 // Canonical reference: fib(28) = 317811.
 
-function fib(n: i32) -> i32 {
+function fib(n: int32) -> int32 {
     if (n < 2) {
         return n;
     }

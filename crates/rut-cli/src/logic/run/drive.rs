@@ -23,7 +23,7 @@ pub fn run_offer(
     let reporter = compiled.clone();
     let input = compiled
         .into_engine_input()
-        .map_err(|e| RunError::Compile(e.msg))?;
+        .map_err(|e| RunError::Compile(e.message))?;
     let limits = Limits {
         fuel: fuel.unwrap_or(0),
         cancel_fuel: 1_000_000,

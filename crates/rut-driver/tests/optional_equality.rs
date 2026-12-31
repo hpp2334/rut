@@ -24,7 +24,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -38,7 +38,7 @@ fn run_main(src: &str) -> i64 {
         "{}",
         out.diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -62,10 +62,10 @@ const HEAD: &str = "\
 enum Light { Green, Yellow, Red }
 
 struct Foo {
-    public x: i64;
+    public x: int64;
 }
 
-function bit(x: bool) -> i64 {
+function bit(x: boolean) -> int64 {
     if (x) {
         return 1;
     }
@@ -76,25 +76,25 @@ function bit(x: bool) -> i64 {
 #[test]
 fn the_guard_holds_for_every_payload_kind() {
     let body = r#"
-offer function main() -> i64 {
-    let a: ?i64 = 5;
-    let s: ?str = "x";
+offer function main() -> int64 {
+    let a: ?int64 = 5;
+    let s: ?string = "x";
     let by: ?bytes = bytes::from([1, 2]);
-    let arr: [i64] = [1];
-    let ar: ?[i64] = arr;
+    let arr: [int64] = [1];
+    let ar: ?[int64] = arr;
     let g: ?Light = Light::Green;
-    let inner: ?i64 = 5;
-    let n: ??i64 = inner;
+    let inner: ?int64 = 5;
+    let n: ??int64 = inner;
     let f: Foo = Foo { x: 1 };
     let p: ?Foo = f;
-    let na: ?i64 = nil;
-    let ns: ?str = nil;
+    let na: ?int64 = nil;
+    let ns: ?string = nil;
     let nby: ?bytes = nil;
-    let nar: ?[i64] = nil;
+    let nar: ?[int64] = nil;
     let ng: ?Light = nil;
-    let nn: ??i64 = nil;
+    let nn: ??int64 = nil;
     let np: ?Foo = nil;
-    let r: i64 = 0;
+    let r: int64 = 0;
     if (a != nil && s != nil && by != nil && ar != nil && g != nil && n != nil && p != nil) {
         r = r.wrapping_add(1);
     }
@@ -113,20 +113,20 @@ offer function main() -> i64 {
 #[test]
 fn an_aliased_binding_compares_true_for_every_kind() {
     let body = r#"
-offer function main() -> i64 {
-    let a: ?i64 = 5;
+offer function main() -> int64 {
+    let a: ?int64 = 5;
     let a2 = a;
-    let s: ?str = "x";
+    let s: ?string = "x";
     let s2 = s;
     let by: ?bytes = bytes::from([1, 2]);
     let by2 = by;
-    let arr: [i64] = [1];
-    let ar: ?[i64] = arr;
+    let arr: [int64] = [1];
+    let ar: ?[int64] = arr;
     let ar2 = ar;
     let g: ?Light = Light::Green;
     let g2 = g;
-    let inner: ?i64 = 5;
-    let n: ??i64 = inner;
+    let inner: ?int64 = 5;
+    let n: ??int64 = inner;
     let n2 = n;
     let o = opaque(5);
     let op: ?opaque = o;
@@ -134,7 +134,7 @@ offer function main() -> i64 {
     let f: Foo = Foo { x: 1 };
     let p: ?Foo = f;
     let p2 = p;
-    let r: i64 = 0;
+    let r: int64 = 0;
     if (a == a2) { r = r.wrapping_add(1); }
     if (s == s2) { r = r.wrapping_add(10); }
     if (by == by2) { r = r.wrapping_add(100); }
@@ -152,11 +152,11 @@ offer function main() -> i64 {
 #[test]
 fn nil_equals_only_nil() {
     let body = r#"
-offer function main() -> i64 {
-    let a: ?i64 = 5;
-    let n: ?i64 = nil;
-    let m: ?i64 = nil;
-    let r: i64 = 0;
+offer function main() -> int64 {
+    let a: ?int64 = 5;
+    let n: ?int64 = nil;
+    let m: ?int64 = nil;
+    let r: int64 = 0;
     r = r.wrapping_add(bit(a == n));
     r = r.wrapping_add(bit(n == a).wrapping_mul(2));
     r = r.wrapping_add(bit(n == m).wrapping_mul(4));
@@ -169,25 +169,25 @@ offer function main() -> i64 {
 }
 
 const BODIES: &str = r#"
-function prim_value(x: i64, y: i64) -> i64 {
-    let a: ?i64 = x;
-    let b: ?i64 = y;
+function prim_value(x: int64, y: int64) -> int64 {
+    let a: ?int64 = x;
+    let b: ?int64 = y;
     return bit(a == b);
 }
 
-function widths() -> i64 {
-    let u: ?u8 = 200;
-    let u2: ?u8 = 200;
-    let u3: ?u8 = 201;
-    let i: ?i8 = -1;
-    let i2: ?i8 = -1;
-    let f: ?f64 = 0.0;
-    let g: ?f64 = -0.0;
-    let h: ?f64 = 1.5;
-    let h2: ?f64 = 1.5;
-    let t: ?bool = true;
-    let t2: ?bool = true;
-    let r: i64 = 0;
+function widths() -> int64 {
+    let u: ?uint8 = 200;
+    let u2: ?uint8 = 200;
+    let u3: ?uint8 = 201;
+    let i: ?int8 = -1;
+    let i2: ?int8 = -1;
+    let f: ?float64 = 0.0;
+    let g: ?float64 = -0.0;
+    let h: ?float64 = 1.5;
+    let h2: ?float64 = 1.5;
+    let t: ?boolean = true;
+    let t2: ?boolean = true;
+    let r: int64 = 0;
     r = r.wrapping_add(bit(u == u2));
     r = r.wrapping_add(bit(u == u3).wrapping_mul(2));
     r = r.wrapping_add(bit(i == i2).wrapping_mul(4));
@@ -197,15 +197,15 @@ function widths() -> i64 {
     return r;
 }
 
-function content() -> i64 {
-    let s: ?str = "x";
-    let s2: ?str = "x";
-    let t: ?str = "y";
+function content() -> int64 {
+    let s: ?string = "x";
+    let s2: ?string = "x";
+    let t: ?string = "y";
     let b: ?bytes = bytes::from([1, 2]);
     let b2: ?bytes = bytes::from([1, 2]);
     let b3: ?bytes = bytes::from([1, 3]);
-    let n: ?str = nil;
-    let r: i64 = 0;
+    let n: ?string = nil;
+    let r: int64 = 0;
     r = r.wrapping_add(bit(s == s2));
     r = r.wrapping_add(bit(s == t).wrapping_mul(2));
     r = r.wrapping_add(bit(b == b2).wrapping_mul(4));
@@ -214,12 +214,12 @@ function content() -> i64 {
     return r;
 }
 
-function identity_kinds() -> i64 {
-    let arr: [i64] = [1];
-    let p: ?[i64] = arr;
-    let q: ?[i64] = arr;
-    let other: [i64] = [1];
-    let r2: ?[i64] = other;
+function identity_kinds() -> int64 {
+    let arr: [int64] = [1];
+    let p: ?[int64] = arr;
+    let q: ?[int64] = arr;
+    let other: [int64] = [1];
+    let r2: ?[int64] = other;
     let g: ?Light = Light::Green;
     let h: ?Light = Light::Green;
     let y: ?Light = Light::Yellow;
@@ -227,7 +227,7 @@ function identity_kinds() -> i64 {
     let op: ?opaque = o;
     let op2: ?opaque = o;
     let o3: ?opaque = opaque(1);
-    let r: i64 = 0;
+    let r: int64 = 0;
     r = r.wrapping_add(bit(p == q));
     r = r.wrapping_add(bit(p == r2).wrapping_mul(2));
     // each enum literal mints its own cell, so two unit-enum literals are
@@ -241,19 +241,19 @@ function identity_kinds() -> i64 {
     return r;
 }
 
-function chained() -> i64 {
-    let i1: ?i64 = 5;
-    let i2: ?i64 = 5;
-    let a: ??i64 = i1;
-    let b: ??i64 = i2;
-    let z: ??i64 = nil;
-    let z2: ??i64 = nil;
-    let n1: ?i64 = nil;
-    let n2: ?i64 = nil;
-    let c: ??i64 = n1;
-    let d: ??i64 = n2;
-    let e: ??i64 = i1;
-    let r: i64 = 0;
+function chained() -> int64 {
+    let i1: ?int64 = 5;
+    let i2: ?int64 = 5;
+    let a: ??int64 = i1;
+    let b: ??int64 = i2;
+    let z: ??int64 = nil;
+    let z2: ??int64 = nil;
+    let n1: ?int64 = nil;
+    let n2: ?int64 = nil;
+    let c: ??int64 = n1;
+    let d: ??int64 = n2;
+    let e: ??int64 = i1;
+    let r: int64 = 0;
     r = r.wrapping_add(bit(a == b));
     r = r.wrapping_add(bit(a == z).wrapping_mul(2));
     r = r.wrapping_add(bit(z == z2).wrapping_mul(4));
@@ -263,13 +263,13 @@ function chained() -> i64 {
     return r;
 }
 
-function array_reads() -> i64 {
-    let a: [?i64] = [nil; 4];
+function array_reads() -> int64 {
+    let a: [?int64] = [nil; 4];
     a[0] = 5;
     a[1] = 5;
     a[2] = 6;
-    let s: [?str] = ["x", "x", "y"];
-    let r: i64 = 0;
+    let s: [?string] = ["x", "x", "y"];
+    let r: int64 = 0;
     r = r.wrapping_add(bit(a[0] == a[0]));
     r = r.wrapping_add(bit(a[0] == a[1]).wrapping_mul(2));
     r = r.wrapping_add(bit(a[0] == a[2]).wrapping_mul(4));
@@ -279,12 +279,12 @@ function array_reads() -> i64 {
     return r;
 }
 
-function alias() -> i64 {
-    let a = opaque::downcast::<i64>(opaque(5i64));
-    let b = opaque::downcast::<i64>(opaque(5i64));
-    let c = opaque::downcast::<i64>(opaque(6i64));
-    let n = opaque::downcast::<i64>(opaque("s"));
-    let r: i64 = 0;
+function alias() -> int64 {
+    let a = opaque::downcast::<int64>(opaque(5int64));
+    let b = opaque::downcast::<int64>(opaque(5int64));
+    let c = opaque::downcast::<int64>(opaque(6int64));
+    let n = opaque::downcast::<int64>(opaque("s"));
+    let r: int64 = 0;
     r = r.wrapping_add(bit(a == b));
     r = r.wrapping_add(bit(a == c).wrapping_mul(2));
     r = r.wrapping_add(bit(a == n).wrapping_mul(4));
@@ -292,13 +292,13 @@ function alias() -> i64 {
     return r;
 }
 
-function orec() -> i64 {
+function orec() -> int64 {
     let f: Foo = Foo { x: 1 };
     let p: ?Foo = f;
     let q: ?Foo = f;
     let other: ?Foo = Foo { x: 1 };
     let n: ?Foo = nil;
-    let out: i64 = 0;
+    let out: int64 = 0;
     out = out.wrapping_add(bit(p == q));
     out = out.wrapping_add(bit(p == other).wrapping_mul(2));
     out = out.wrapping_add(bit(p == n).wrapping_mul(4));
@@ -306,50 +306,50 @@ function orec() -> i64 {
     return out;
 }
 
-function nested_layers() -> i64 {
-    let i1: ?i32 = 5;
-    let i2: ?i32 = 5;
-    let i3: ?i32 = 6;
-    let wa: ??i32 = i1;
-    let wb: ??i32 = i2;
-    let wc: ??i32 = i3;
-    let z1: ??i32 = nil;
-    let z2: ??i32 = nil;
-    let n0: ?i32 = nil;
-    let n1: ?i32 = nil;
-    let wz1: ??i32 = n0;
-    let wz2: ??i32 = n1;
-    let t1: ???i32 = wa;
-    let t2: ???i32 = wb;
-    let t3: ???i32 = wc;
-    let tz1: ???i32 = nil;
-    let tz2: ???i32 = nil;
-    let tn1: ???i32 = wz1;
-    let tn2: ???i32 = wz2;
-    let s1: ?str = "x";
-    let s2: ?str = "x";
-    let s3: ?str = "y";
-    let ws1: ??str = s1;
-    let ws2: ??str = s2;
-    let ws3: ??str = s3;
-    let wsn1: ??str = nil;
-    let wsn2: ??str = nil;
-    let arr: [i64] = [1];
-    let aar: ?[i64] = arr;
-    let bar: ?[i64] = arr;
-    let other_arr: [i64] = [1];
-    let car: ?[i64] = other_arr;
-    let m: map<str, i32> = map::<str, i32>{ "a": 1 };
-    let am: ?map<str, i32> = m;
-    let bm: ?map<str, i32> = m;
-    let other_m: map<str, i32> = map::<str, i32>{ "a": 1 };
-    let cm: ?map<str, i32> = other_m;
+function nested_layers() -> int64 {
+    let i1: ?int32 = 5;
+    let i2: ?int32 = 5;
+    let i3: ?int32 = 6;
+    let wa: ??int32 = i1;
+    let wb: ??int32 = i2;
+    let wc: ??int32 = i3;
+    let z1: ??int32 = nil;
+    let z2: ??int32 = nil;
+    let n0: ?int32 = nil;
+    let n1: ?int32 = nil;
+    let wz1: ??int32 = n0;
+    let wz2: ??int32 = n1;
+    let t1: ???int32 = wa;
+    let t2: ???int32 = wb;
+    let t3: ???int32 = wc;
+    let tz1: ???int32 = nil;
+    let tz2: ???int32 = nil;
+    let tn1: ???int32 = wz1;
+    let tn2: ???int32 = wz2;
+    let s1: ?string = "x";
+    let s2: ?string = "x";
+    let s3: ?string = "y";
+    let ws1: ??string = s1;
+    let ws2: ??string = s2;
+    let ws3: ??string = s3;
+    let wsn1: ??string = nil;
+    let wsn2: ??string = nil;
+    let arr: [int64] = [1];
+    let aar: ?[int64] = arr;
+    let bar: ?[int64] = arr;
+    let other_arr: [int64] = [1];
+    let car: ?[int64] = other_arr;
+    let m: map<string, int32> = map::<string, int32>{ "a": 1 };
+    let am: ?map<string, int32> = m;
+    let bm: ?map<string, int32> = m;
+    let other_m: map<string, int32> = map::<string, int32>{ "a": 1 };
+    let cm: ?map<string, int32> = other_m;
     let rec: Foo = Foo { x: 1 };
     let ar: ?Foo = rec;
     let br: ?Foo = rec;
     let other_rec: Foo = Foo { x: 1 };
     let cr: ?Foo = other_rec;
-    let r: i64 = 0;
+    let r: int64 = 0;
     r = r.wrapping_add(bit(wa == wb));
     r = r.wrapping_add(bit(wa == wc).wrapping_mul(2));
     r = r.wrapping_add(bit(t1 == t2).wrapping_mul(4));
@@ -378,7 +378,7 @@ function nested_layers() -> i64 {
 #[test]
 fn two_present_primitives_compare_by_value() {
     let body = r#"
-offer function main() -> i64 {
+offer function main() -> int64 {
     return prim_value(5, 5).wrapping_add(prim_value(5, 6).wrapping_mul(2));
 }
 "#;
@@ -387,19 +387,19 @@ offer function main() -> i64 {
 
 #[test]
 fn narrow_float_and_bool_payloads_keep_their_law() {
-    let body = "\noffer function main() -> i64 { return widths(); }\n";
+    let body = "\noffer function main() -> int64 { return widths(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 61);
 }
 
 #[test]
 fn optional_str_and_bytes_compare_by_content() {
-    let body = "\noffer function main() -> i64 { return content(); }\n";
+    let body = "\noffer function main() -> int64 { return content(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 5);
 }
 
 #[test]
 fn optional_identity_kinds_compare_the_payload_cell() {
-    let body = "\noffer function main() -> i64 { return identity_kinds(); }\n";
+    let body = "\noffer function main() -> int64 { return identity_kinds(); }\n";
     // arrays alias the same cell (1), opaques alias the same box (16); the
     // two separately minted enum literals are distinct cells (not 4)
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 17);
@@ -407,30 +407,30 @@ fn optional_identity_kinds_compare_the_payload_cell() {
 
 #[test]
 fn a_chained_optional_compares_layer_by_layer() {
-    let body = "\noffer function main() -> i64 { return chained(); }\n";
+    let body = "\noffer function main() -> int64 { return chained(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 13);
 }
 
 #[test]
 fn nested_optionals_compare_layer_by_layer() {
-    let body = "\noffer function main() -> i64 { return nested_layers(); }\n";
+    let body = "\noffer function main() -> int64 { return nested_layers(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 707189);
 }
 
 #[test]
 fn array_reads_compare_by_value() {
-    let body = "\noffer function main() -> i64 { return array_reads(); }\n";
+    let body = "\noffer function main() -> int64 { return array_reads(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 27);
 }
 
 #[test]
 fn a_downcast_alias_compares_by_its_payload() {
-    let body = "\noffer function main() -> i64 { return alias(); }\n";
+    let body = "\noffer function main() -> int64 { return alias(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 9);
 }
 
 #[test]
 fn optional_records_compare_by_reference() {
-    let body = "\noffer function main() -> i64 { return orec(); }\n";
+    let body = "\noffer function main() -> int64 { return orec(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 9);
 }

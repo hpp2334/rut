@@ -61,8 +61,8 @@ import { decode_json, encode_json } from "json";
 import { Logger } from "ink";
 
 struct Point {
-    public x: i32;
-    public y: i32;
+    public x: int32;
+    public y: int32;
 }
 
 offer function main() {
@@ -89,7 +89,7 @@ The walker's shape knowledge is the reflection's kind walk:
   the text against the declaration's members.
 - `?T` encodes `null` when nil; JSON `null` decodes to `nil`.
 - Numbers follow the reader's policy: the expected type decides the
-  grammar (`i64` takes integer lexemes only; `f64` two tiers, best
+  grammar (`int64` takes integer lexemes only; `float64` two tiers, best
   effort beyond exact).
 - Depth caps at 128 in both directions; `bytes` have no JSON spelling.
 
@@ -105,23 +105,23 @@ import { Logger } from "ink";
 enum Shade { Lite, Dark }
 
 struct Row {
-    public name: str;
+    public name: string;
     public shade: Shade;
-    public note: ?str;
+    public note: ?string;
 }
 
 offer function main() {
     let log = Logger::new("json");
-    let ages: map<str, i32> = map::<str, i32>{ "ada": 36 };
-    let tags: map<str, nil> = map::<str, nil>{ "red": nil };
+    let ages: map<string, int32> = map::<string, int32>{ "ada": 36 };
+    let tags: map<string, nil> = map::<string, nil>{ "red": nil };
     let (m, e1) = encode_json(ages);
     let (t, e2) = encode_json(tags);
     let (r, e3) = encode_json(Row { name: "wall", shade: Shade::Dark, note: nil });
     if (e1 != nil || e2 != nil || e3 != nil) { return; }
     let v = m!; let v2 = t!; let v3 = r!; log.info(f"{v} | {v2} | {v3}");
-    let (back, e4) = decode_json::<map<str, nil>>(t!);
+    let (back, e4) = decode_json::<map<string, nil>>(t!);
     if (e4 != nil) { return; }
-    let n = back!.len();
+    let n = back!.length();
     log.info(f"tags={n}");
 }
 ```
@@ -133,7 +133,7 @@ tags=1
 
 - `[T]` encodes and decodes as a JSON array.
 - A `map<K, V>` encodes as an object over the legal key shapes
-  (`str`, `i64`, `u64`, `bool`); decode parses the key text back per
+  (`string`, `int64`, `uint64`, `boolean`); decode parses the key text back per
   the declared key type. A repeated JSON object key is **last-writer-wins**
   in every reflection walker: a repeated struct field keeps the last value
   (validated as that field), a repeated map key keeps the last value and
@@ -157,15 +157,15 @@ and recovery; it never adopts an erased `opaque` box:
 ```rut
 import { reflect } from "builtin";
 
-struct Point { public x: i32; public y: i32; }
+struct Point { public x: int32; public y: int32; }
 
-function inspect(p: Point) -> ?i32 {
+function inspect(p: Point) -> ?int32 {
     let v = reflect::Value::of::<Point>(p);  // the view box (the static type is spelled)
-    let t = v.ty();                     // the type-identity handle ("Point")
+    let t = v.type_of();                     // the type-identity handle ("Point")
     if (v.kind() != reflect::Kind::Struct) { return nil; }
     let fx = v.field(0);                // field 0 (x) — the key is a position
     if (fx == nil) { return nil; }
-    return fx!.get::<i32>();              // exact recovery: the field is declared i32
+    return fx!.get::<int32>();              // exact recovery: the field is declared int32
 }
 ```
 
@@ -176,32 +176,32 @@ The full surface:
 |---|---|
 | `Value::of::<T>(v)` / `Value::of_nil()` | a view of a static value / of `nil` |
 | `reflect::type_of::<T>() -> Type` | the type-identity handle (the gate's entry) |
-| `v.ty()` / `v.kind()` | the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …) |
+| `v.type_of()` / `v.kind()` | the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …) |
 | `v.field(i) -> ?Value` | field `i`'s sub-view (declaration order; non-`public` → `nil`) |
-| `v.set_field(i, x) -> bool` | the one write door — parent-addressed; a const field refuses |
-| `v.len()` | `[T]` and `map` count (`?i32`; non-container → `nil`) |
+| `v.set_field(i, x) -> boolean` | the one write door — parent-addressed; a const field refuses |
+| `v.length()` | `[T]` and `map` count (`?int32`; non-container → `nil`) |
 | `v.at(i) -> ?Value` | `[T]` element `i` (non-array or out of range → `nil`) |
 | `v.entries() -> ?[(Value, Value)]` | a map's entry pairs (unordered) — a fresh snapshot array at call time (non-map → `nil`) |
 | `v.is_nil()` / `v.unwrap()` | `?T` and `opaque` views |
-| `v.get_enum_member() -> ?str` | the enum member's name (non-Enum → `nil`) |
+| `v.get_enum_member() -> ?string` | the enum member's name (non-Enum → `nil`) |
 | `v.get::<T>() -> ?T` | the typed recovery door (below) |
 | `Value::of_struct(t, fields)` | total construction: every field, declaration order, all `public` |
 | `Value::of_array(t, elems)` / `of_map(t, pairs)` | build the containers back; `of_map` inserts pairs with `put` semantics (a repeated key keeps the last value) |
-| `Value::of_enum_member(t, i)` / `of_opt(t, v)` | build an enum member / box a `?T` |
+| `Value::of_enum_member(t, i)` / `of_option(t, v)` | build an enum member / box a `?T` |
 
 `Type` is the identity handle the queries hang on:
 
 | door | answers |
 |---|---|
-| `t.name()` | the display name — `"Point"`, `"map<str, i32>"` |
-| `t.eq(other)` | the identity comparison (a `Value` never compares with `==`) |
+| `t.name()` | the display name — `"Point"`, `"map<string, int32>"` |
+| `t.equals(other)` | the identity comparison (a `Value` never compares with `==`) |
 | `t.field_count()` / `field_name(i)` / `field_type(i)` / `field_visible(i)` | the record's fields — names and types are not secrets; `field_visible(i)` answers the `public` crossing bit |
 | `t.member_count()` / `member_name(i)` | the enum's members |
-| `t.elem()` / `t.key_type()` / `t.val_type()` | `?T`'s payload, `[T]`'s element, `map<K, V>`'s columns |
+| `t.element()` / `t.key_type()` / `t.value_type()` | `?T`'s payload, `[T]`'s element, `map<K, V>`'s columns |
 | `t.dispatch(iface, m, args) -> ?Value` | an interface **static** method, run by declaration (json's decode dispatch) |
 
 Keys are positions everywhere — a field index, a member ordinal, a
-type handle. Names are a read-only projection (`str` only ever
+type handle. Names are a read-only projection (`string` only ever
 leaves): turning a name into a position is the consumer's own loop
 over `field_name`/`member_name`, which is exactly what json's key
 matching does.
@@ -210,7 +210,7 @@ matching does.
 entry pairs (unordered — hash-table iteration order, with no
 insertion-order promise), so a live-map mutation after the call does
 not change the taken snapshot. `of_map` folds its pair list through
-`put`: a repeated key keeps the last value and `len()` counts distinct
+`put`: a repeated key keeps the last value and `length()` counts distinct
 keys.
 
 ## The public face
@@ -241,15 +241,15 @@ initializer's value**, so the view and the constructor are total.
 import { reflect } from "builtin";
 
 struct Step {
-    public const def: i32 = 4;
-    public hits: i32;
+    public const def: int32 = 4;
+    public hits: int32;
 }
 
 function build() -> ?Value {
     let t = reflect::type_of::<Step>();
-    let v = reflect::Value::of_struct(t, [reflect::Value::of::<i32>(4), reflect::Value::of::<i32>(0)]);
+    let v = reflect::Value::of_struct(t, [reflect::Value::of::<int32>(4), reflect::Value::of::<int32>(0)]);
     //            ^^^^^^ total: both fields, declaration order — `def` included
-    let short = reflect::Value::of_struct(t, [reflect::Value::of::<i32>(0)]);
+    let short = reflect::Value::of_struct(t, [reflect::Value::of::<int32>(0)]);
     let _ = short;                       // nil — a literal may omit, reflection may not
     return v;
 }
@@ -269,15 +269,15 @@ both shapes:
 import { reflect } from "builtin";
 
 export interface Shape {
-    function area(self) -> f64;
+    function area(self) -> float64;
 }
 
 export struct Circle implement Shape {
-    public r: f64;
-    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
+    public r: float64;
+    public function area(self) -> float64 { return 3.14159 * self.r * self.r; }
 }
 
-function dispatch_area(v: reflect::Value) -> ?f64 {
+function dispatch_area(v: reflect::Value) -> ?float64 {
     let s = v.get::<Shape>();             // the declaration half: implement on the head
     if (s == nil) { return nil; }
     return s!.area();                   // the ordinary interface call
@@ -285,7 +285,7 @@ function dispatch_area(v: reflect::Value) -> ?f64 {
 ```
 
 - **`T` concrete** — the value's effective type must be exactly `T`:
-  an `i32` box answers `get::<i32>()` and `nil` to `get::<i64>()` (no
+  an `int32` box answers `get::<int32>()` and `nil` to `get::<int64>()` (no
   family widening), and the read pierces an interface seal — a `Shape`
   slot still holds the `Circle` cell, so `get::<Circle>()` hits.
 - **`T` an interface** — the declaration decides: non-nil exactly when

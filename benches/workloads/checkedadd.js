@@ -1,7 +1,7 @@
 // checkedadd.js — the JS twin of checkedadd/src/index.rut. The value lane is
-// ±2^63-scale (b sits at i64::MAX - 1000), so the accumulation runs in
-// BigInt: exact i64 wrapping via BigInt.asIntN, identical bits to rut's.
-const B = 9223372036854774807n; // i64::MAX - 1000
+// ±2^63-scale (b sits at int64::MAX - 1000), so the accumulation runs in
+// BigInt: exact int64 wrapping via BigInt.asIntN, identical bits to rut's.
+const B = 9223372036854774807n; // int64::MAX - 1000
 const MAX = 9223372036854775807n;
 let s = 0n;
 let bad = 0n;

@@ -50,7 +50,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -60,7 +60,7 @@ fn diags_of(src: &str) -> Vec<String> {
     graph_of(compile(src))
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect()
 }
 
@@ -132,7 +132,7 @@ fn const_field_write_runs() {
     // `t.done = true` is not the binding's own reassignment — allowed
     let lines = run_lines(
         r#"
-struct Task { public done: bool }
+struct Task { public done: boolean }
 offer function main() -> nil {
     const t = Task { done: false };
     t.done = true;
@@ -182,7 +182,7 @@ fn for_of_const_field_write_runs() {
     // const element view is author-legal (shallow)
     let lines = run_lines(
         r#"
-struct Task { public done: bool }
+struct Task { public done: boolean }
 offer function main() -> nil {
     const tasks = [Task { done: false }, Task { done: true }];
     for (const t of tasks) {
@@ -205,7 +205,7 @@ fn for_of_const_whole_var_reassign_is_refused() {
     // element view refuses it through the shared direct lane
     let diags = diags_of(
         r#"
-struct Task { public done: bool }
+struct Task { public done: boolean }
 offer function main() -> nil {
     let tasks = [Task { done: false }];
     for (const t of tasks) {
@@ -228,7 +228,7 @@ fn for_of_plain_let_writes_stay_legal() {
     // var reassignment, both legal under the default
     let lines = run_lines(
         r#"
-struct Task { public done: bool }
+struct Task { public done: boolean }
 offer function main() -> nil {
     let tasks = [Task { done: false }];
     for (let t of tasks) {
@@ -314,7 +314,7 @@ fn closure_capture_of_const_reassign_is_refused() {
         r#"
 offer function main() -> nil {
     const base = 10;
-    let bump = function () -> i32 {
+    let bump = function () -> int32 {
         base = base + 1;
         return base;
     };
@@ -337,10 +337,10 @@ fn closure_capture_of_const_write_through_stays_legal() {
     // cell (the capture law is untouched)
     let lines = run_lines(
         r#"
-struct Task { public done: bool }
+struct Task { public done: boolean }
 offer function main() -> nil {
     const t = Task { done: false };
-    let flip = function () -> bool {
+    let flip = function () -> boolean {
         t.done = true;
         return t.done;
     };
@@ -361,7 +361,7 @@ fn async_for_of_const_var_runs() {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-async function flip_all(log: opaque, flags: [bool]) -> nil {
+async function flip_all(log: opaque, flags: [boolean]) -> nil {
     let flipped = 0;
     for (const v of flags) {
         if (v) { flipped += 1; }
@@ -387,7 +387,7 @@ fn async_for_of_const_reassign_diagnoses() {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-async function break_all(log: opaque, flags: [bool]) -> nil {
+async function break_all(log: opaque, flags: [boolean]) -> nil {
     for (const v of flags) {
         v = true;
     }
@@ -414,7 +414,7 @@ fn async_for_of_plain_let_write_stays_legal() {
 import { create_logger, logger_log } from "ink";
 import { launch_future } from "builtin";
 
-async function flip_all(log: opaque, flags: [bool]) -> nil {
+async function flip_all(log: opaque, flags: [boolean]) -> nil {
     for (let v of flags) {
         v = !v;
     }
@@ -440,7 +440,7 @@ fn read_only_loops_stay_legal() {
     // (the `while`-style shape: the condition carries the progress)
     let lines = run_lines(
         r#"
-struct Task { public done: bool }
+struct Task { public done: boolean }
 offer function main() -> nil {
     let tasks = [Task { done: false }, Task { done: true }];
     let trues = 0;
@@ -501,7 +501,7 @@ fn async_diags_of(src: &str) -> Vec<String> {
         .unwrap()
         .diags()
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect()
 }
 

@@ -117,7 +117,7 @@ fn load_compile_run(
     let diags: Vec<String> = common::GraphOutput::from_compiled(g.clone())
         .diags
         .iter()
-        .map(|d| d.msg.clone())
+        .map(|d| d.message.clone())
         .collect();
     Ok((
         diags,
@@ -127,7 +127,7 @@ fn load_compile_run(
 }
 
 /// The consumer-spelled shape served by the hermetic generic fixture.
-const BOX_APP: &str = "import { Box } from \"gen\";\n\noffer function main() -> i32 {\n    let items: Box<i64> = Box::new();\n    items.push(7);\n    return items.len() as i32;\n}\n";
+const BOX_APP: &str = "import { Box } from \"gen\";\n\noffer function main() -> int32 {\n    let items: Box<int64> = Box::new();\n    items.push(7);\n    return items.length() as int32;\n}\n";
 
 #[test]
 fn every_package_zip_mounts_clean() {
@@ -191,7 +191,7 @@ fn the_pin_set_loads_and_duplicates_first_mount_wins() {
         // json's source rows: the Writer struct binds from its source;
         // the interface crosses on the exports; the satisfaction is THIS
         // app's own members (structural, local dispatch)
-        "import { JsonWriter } from \"json\";\n\nstruct Item { name: str; n: i64; \n    public function encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\noffer function main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
+        "import { JsonWriter } from \"json\";\n\nstruct Item { name: string; n: int64; \n    public function encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\noffer function main() -> string {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
     .expect("the sse-pin world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
@@ -210,7 +210,7 @@ fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
         &base,
         &format!("\"gen\": {{\"url\": \"{url}\"}}"),
         table,
-        "import { Box } from \"gen\";\n\noffer function main() -> i32 {\n    let items: Box<i64> = Box::new();\n    items.push(7);\n    items.push(9);\n    return items.len() as i32;\n}\n",
+        "import { Box } from \"gen\";\n\noffer function main() -> int32 {\n    let items: Box<int64> = Box::new();\n    items.push(7);\n    items.push(9);\n    return items.length() as int32;\n}\n",
     )
     .expect("the CDN-gen world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
@@ -256,7 +256,7 @@ fn mixed_dir_and_source_zip_of_one_pkg_mount_per_row() {
         &base,
         &rows,
         table,
-        "import { SseParser } from \"sse\";\n\noffer function main() -> i32 {\n    let p = SseParser::new();\n    if (p.next() == nil) { return 1; }\n    return 0;\n}\n",
+        "import { SseParser } from \"sse\";\n\noffer function main() -> int32 {\n    let p = SseParser::new();\n    if (p.next() == nil) { return 1; }\n    return 0;\n}\n",
     )
     .expect("the mixed world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));

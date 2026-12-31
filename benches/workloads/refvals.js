@@ -9,9 +9,9 @@
 // Scale: n = 100000 entries on the main map, gn = 200000 on the grow
 // sweep. Adaptation (the suite's standing one): JS Map has no
 // insert-or-replace primitive, so the add/replace split costs one extra
-// `has` probe per put compared with rut's `put -> bool`.
+// `has` probe per put compared with rut's `put -> boolean`.
 
-const GOLD = -1640531535; // 0x9E3779B1 read as i32
+const GOLD = -1640531535; // 0x9E3779B1 read as int32
 
 function key(i) {
   return (i * GOLD) | 0;

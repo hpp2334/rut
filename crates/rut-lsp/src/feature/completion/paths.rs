@@ -113,8 +113,8 @@ pub(super) fn type_head_completions(
             // fields gate; the primitive surfaces are compiler-lowered)
             _ => {
                 let record = ty.form() == TyForm::Struct;
-                // a primitive's type-methods (`str::join`,
-                // `str::from_code`) ride the `::` tier
+                // a primitive's type-methods (`string::join`,
+                // `string::from_code`) ride the `::` tier
                 if ty.form() == TyForm::Primitive {
                     for m in ty.methods() {
                         if m.takes_self() {

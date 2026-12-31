@@ -384,7 +384,7 @@ fn a_missing_lock_clears_the_prior_roots_ledger() {
     put(
         &kit_dir,
         &format!("{}/src/index.rut", UNPACK_DIR),
-        "export function kit_tag() -> i32 {\n    return 1;\n}\n",
+        "export function kit_tag() -> int32 {\n    return 1;\n}\n",
     );
     // root 2: the SAME url dep, but NO rut.lock beside its manifest
     project(
@@ -434,12 +434,12 @@ fn kit_store(home: &Path) -> PathBuf {
     put(
         &dir,
         &format!("{}/src/index.rut", UNPACK_DIR),
-        "export * as extra from \"./extra\";\nexport struct KitBox {\n    n: i32;\n}\n",
+        "export * as extra from \"./extra\";\nexport struct KitBox {\n    n: int32;\n}\n",
     );
     put(
         &dir,
         &format!("{}/src/extra/index.rut", UNPACK_DIR),
-        "export function kit_extra() -> i32 {\n    return 7;\n}\n",
+        "export function kit_extra() -> int32 {\n    return 7;\n}\n",
     );
     // the embedded group: a whole package under deps/<identity>/
     let core_dir = dir.join(UNPACK_DIR).join("deps/kitcore@feed0123456789abc");
@@ -447,7 +447,7 @@ fn kit_store(home: &Path) -> PathBuf {
     put(
         &core_dir,
         "src/index.rut",
-        "export function core_tag() -> i32 {\n    return 9;\n}\n",
+        "export function core_tag() -> int32 {\n    return 9;\n}\n",
     );
     dir
 }
@@ -606,7 +606,7 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
     put(
         &dir,
         &format!("{}/src/index.rut", UNPACK_DIR),
-        "export function kit_tag() -> i32 {\n    return 1;\n}\n",
+        "export function kit_tag() -> int32 {\n    return 1;\n}\n",
     );
     let (lsp, mut pool, io) = boot(&home);
 
@@ -662,13 +662,13 @@ fn first_mount_wins_across_roots() {
     put(
         &ws.join("shared-one"),
         "src/index.rut",
-        "export function from_root_one() -> i32 {\n    return 1;\n}\n",
+        "export function from_root_one() -> int32 {\n    return 1;\n}\n",
     );
     put(&ws.join("shared-two"), "rut.jsonc", &manifest("shared", ""));
     put(
         &ws.join("shared-two"),
         "src/index.rut",
-        "export function from_root_two() -> i32 {\n    return 2;\n}\n",
+        "export function from_root_two() -> int32 {\n    return 2;\n}\n",
     );
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
     let out = resolve(
@@ -723,19 +723,19 @@ fn dev_deps_walk_at_the_root_only() {
     put(
         &ws.join("mid"),
         "src/index.rut",
-        "export function mid_tag() -> i32 {\n    return 2;\n}\n",
+        "export function mid_tag() -> int32 {\n    return 2;\n}\n",
     );
     put(&ws.join("devkit"), "rut.jsonc", &manifest("devkit", ""));
     put(
         &ws.join("devkit"),
         "src/index.rut",
-        "export function dev_tag() -> i32 {\n    return 1;\n}\n",
+        "export function dev_tag() -> int32 {\n    return 1;\n}\n",
     );
     put(&ws.join("neverdev"), "rut.jsonc", &manifest("neverdev", ""));
     put(
         &ws.join("neverdev"),
         "src/index.rut",
-        "export function never_tag() -> i32 {\n    return 4;\n}\n",
+        "export function never_tag() -> int32 {\n    return 4;\n}\n",
     );
 
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
@@ -788,19 +788,19 @@ fn direct_deps_accumulate_across_roots() {
     put(
         &ws.join("alpha"),
         "src/index.rut",
-        "export function alpha_tag() -> i32 {\n    return 1;\n}\n",
+        "export function alpha_tag() -> int32 {\n    return 1;\n}\n",
     );
     put(&ws.join("beta"), "rut.jsonc", &manifest("beta", ""));
     put(
         &ws.join("beta"),
         "src/index.rut",
-        "export function beta_tag() -> i32 {\n    return 2;\n}\n",
+        "export function beta_tag() -> int32 {\n    return 2;\n}\n",
     );
     put(&ws.join("gamma"), "rut.jsonc", &manifest("gamma", ""));
     put(
         &ws.join("gamma"),
         "src/index.rut",
-        "export function gamma_tag() -> i32 {\n    return 3;\n}\n",
+        "export function gamma_tag() -> int32 {\n    return 3;\n}\n",
     );
 
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
@@ -908,25 +908,25 @@ fn the_mod_tree_spellings_mount_and_hint_on_both() {
     put(
         &g,
         "src/dirform/nested/index.rut",
-        "export function nested_tag() -> i32 {\n    return 1;\n}\n",
+        "export function nested_tag() -> int32 {\n    return 1;\n}\n",
     );
     // the SINGLE-FILE form: NAME.rut beside the declaring file
     put(
         &g,
         "src/fileform.rut",
-        "export function file_tag() -> i32 {\n    return 2;\n}\n",
+        "export function file_tag() -> int32 {\n    return 2;\n}\n",
     );
     // BOTH under one edge — the loader's loud ambiguity, hinted once,
     // neither mounts
     put(
         &g,
         "src/both/index.rut",
-        "export function dir_spelling() -> i32 {\n    return 3;\n}\n",
+        "export function dir_spelling() -> int32 {\n    return 3;\n}\n",
     );
     put(
         &g,
         "src/both.rut",
-        "export function file_spelling() -> i32 {\n    return 4;\n}\n",
+        "export function file_spelling() -> int32 {\n    return 4;\n}\n",
     );
 
     let (lsp, mut pool, io) = boot(&ws.join("store"));
@@ -993,17 +993,17 @@ fn a_cyclic_pair_hints_once_and_the_other_files_mount() {
     put(
         &g,
         "src/index.rut",
-        "import { a_tag } from \"./a\";\nexport function root_tag() -> i32 {\n    return 0;\n}\nexport { a_tag } from \"./a\";\nexport { b_tag } from \"./b\";\n",
+        "import { a_tag } from \"./a\";\nexport function root_tag() -> int32 {\n    return 0;\n}\nexport { a_tag } from \"./a\";\nexport { b_tag } from \"./b\";\n",
     );
     put(
         &g,
         "src/a.rut",
-        "import { b_tag } from \"./b\";\nexport function a_tag() -> i32 {\n    return 1;\n}\n",
+        "import { b_tag } from \"./b\";\nexport function a_tag() -> int32 {\n    return 1;\n}\n",
     );
     put(
         &g,
         "src/b.rut",
-        "import { a_tag } from \"./a\";\nexport function b_tag() -> i32 {\n    return 2;\n}\n",
+        "import { a_tag } from \"./a\";\nexport function b_tag() -> int32 {\n    return 2;\n}\n",
     );
 
     let (lsp, mut pool, io) = boot(&ws.join("store"));
@@ -1017,7 +1017,7 @@ fn a_cyclic_pair_hints_once_and_the_other_files_mount() {
         notes[0],
         "rut: gadgets — cyclic import: `a.rut` is already being resolved"
     );
-    let doc = "import { a_tag } from \"gadgets\";\nimport { b_tag } from \"gadgets\";\nfunction main() -> i32 {\n    a_tag();\n    b_tag();\n}\n";
+    let doc = "import { a_tag } from \"gadgets\";\nimport { b_tag } from \"gadgets\";\nfunction main() -> int32 {\n    a_tag();\n    b_tag();\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "a_tag"),
         vec![file_uri(walk_path(&root, "../gadgets/src/a.rut"))],
@@ -1052,7 +1052,7 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
     put(
         &dir,
         &format!("{unpack}/index.rut"),
-        "export * as broken from \"./broken\";\nexport function kit_tag() -> i32 {\n    return 1;\n}\n",
+        "export * as broken from \"./broken\";\nexport function kit_tag() -> int32 {\n    return 1;\n}\n",
     );
     // the child: a syntax error BESIDE a further `mod deep;` edge —
     // recovery keeps the edge, and the driver's law says a broken file
@@ -1060,12 +1060,12 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
     put(
         &dir,
         &format!("{unpack}/broken/index.rut"),
-        "export function broken_tag() -> i32 {\n    return 2;\n}\nexport * as deep from \"./deep\";\nfunction broken( {{\n",
+        "export function broken_tag() -> int32 {\n    return 2;\n}\nexport * as deep from \"./deep\";\nfunction broken( {{\n",
     );
     put(
         &dir,
         &format!("{unpack}/broken/deep/index.rut"),
-        "export function deep_tag() -> i32 {\n    return 3;\n}\n",
+        "export function deep_tag() -> int32 {\n    return 3;\n}\n",
     );
 
     let (lsp, mut pool, io) = boot(&home);
@@ -1127,7 +1127,7 @@ fn the_depth_budget_truncates_the_walk() {
         put(
             &dir,
             "src/index.rut",
-            &format!("export function chain{n}_tag() -> i32 {{\n    return {n};\n}}\n"),
+            &format!("export function chain{n}_tag() -> int32 {{\n    return {n};\n}}\n"),
         );
     }
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
@@ -1161,7 +1161,7 @@ fn the_file_budget_truncates_the_walk() {
         put(
             &root,
             &format!("src/kid{n}.rut"),
-            &format!("export function kid{n}_tag() -> i32 {{\n    return {n};\n}}\n"),
+            &format!("export function kid{n}_tag() -> int32 {{\n    return {n};\n}}\n"),
         );
     }
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
@@ -1309,7 +1309,7 @@ fn a_path_dep_feeds_the_use_path_tier() {
     put(
         &ws.join("toolkit"),
         "src/index.rut",
-        "export struct Widget {\n    id: i32;\n}\nexport function tag() -> i32 {\n    return 1;\n}\n",
+        "export struct Widget {\n    id: int32;\n}\nexport function tag() -> int32 {\n    return 1;\n}\n",
     );
     let (lsp, mut pool, io) = boot(&ws.join("store"));
 
@@ -1489,7 +1489,7 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
 
     // the surface resolves and type-checks through the store mount
     let uri = "file:///ws/uses-flow.rut".to_string();
-    let doc = "import { Flow } from \"flow\";\nfunction take(f: Flow<i32>) -> nil {\n}\n";
+    let doc = "import { Flow } from \"flow\";\nfunction take(f: Flow<int32>) -> nil {\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, doc.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
@@ -1636,6 +1636,6 @@ fn a_store_mounted_mod_tree_feeds_completion_and_hover() {
     let (hl, hc) = pos_of(used, "kit_extra", 1);
     let h = take(pool.run_until(lsp.hover(uri, hl, hc)));
     let md = h["contents"]["value"].as_str().unwrap();
-    assert!(md.contains("export function kit_extra() -> i32"), "{md}");
+    assert!(md.contains("export function kit_extra() -> int32"), "{md}");
     assert!(md.contains("extra/index.rut"), "{md}");
 }

@@ -16,7 +16,7 @@ fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common:
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
-            diags: vec![common::test_diag(e.msg)],
+            diags: vec![common::test_diag(e.message)],
             program: None,
         },
     }
@@ -45,7 +45,7 @@ fn run_main(app_src: &str) -> i64 {
         "{}",
         out.diags
             .iter()
-            .map(|d| d.msg.clone())
+            .map(|d| d.message.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
@@ -74,16 +74,16 @@ fn run_main(app_src: &str) -> i64 {
 fn i64_nil_round_trip_and_extremes() {
     let checksum = run_main(
         r#"
-        offer function main() -> i64 {
-            let a: [?i64] = [nil; 16];
+        offer function main() -> int64 {
+            let a: [?int64] = [nil; 16];
             for (let i = 0; i < 16; i += 1) {
                 if (i % 2 == 0) {
-                    a[i] = (i as i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64);
+                    a[i] = (i as int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64);
                 }
             }
             a[4] = nil;
-            a[8] = -9223372036854775807i64;
-            let s: i64 = 0;
+            a[8] = -9223372036854775807int64;
+            let s: int64 = 0;
             let live = 0;
             for (let i = 0; i < 16; i += 1) {
                 let x = a[i];
@@ -96,18 +96,18 @@ fn i64_nil_round_trip_and_extremes() {
             // slots 0,2,6,10,12,14 hold i*2^32 - (2^63-1); slot 8 holds
             // -(2^63-1). (live=7 folded in to bind both counters to the
             // checksum.)
-            let expect: i64 = 0i64;
-            expect = expect.wrapping_add((0i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64));
-            expect = expect.wrapping_add((2i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64));
-            expect = expect.wrapping_add((6i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64));
-            expect = expect.wrapping_add((10i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64));
-            expect = expect.wrapping_add((12i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64));
-            expect = expect.wrapping_add((14i64).wrapping_mul(4294967296i64).wrapping_sub(9223372036854775807i64));
-            expect = expect.wrapping_add(-9223372036854775807i64);
+            let expect: int64 = 0int64;
+            expect = expect.wrapping_add((0int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64));
+            expect = expect.wrapping_add((2int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64));
+            expect = expect.wrapping_add((6int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64));
+            expect = expect.wrapping_add((10int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64));
+            expect = expect.wrapping_add((12int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64));
+            expect = expect.wrapping_add((14int64).wrapping_mul(4294967296int64).wrapping_sub(9223372036854775807int64));
+            expect = expect.wrapping_add(-9223372036854775807int64);
             if (s == expect && live == 7) {
                 return 111;
             }
-            return s.wrapping_sub(expect).wrapping_add(live as i64);
+            return s.wrapping_sub(expect).wrapping_add(live as int64);
         }
     "#,
     );
@@ -121,19 +121,19 @@ fn i64_nil_round_trip_and_extremes() {
 fn u64_high_bit_payloads_round_trip() {
     let checksum = run_main(
         r#"
-        offer function main() -> i64 {
-            let u: [?u64] = [nil; 4];
-            u[0] = 9223372036854775808u64;
-            u[1] = 18446744073709551615u64;
-            u[2] = 9223372036854775807u64;
-            let a: u64 = 0;
+        offer function main() -> int64 {
+            let u: [?uint64] = [nil; 4];
+            u[0] = 9223372036854775808uint64;
+            u[1] = 18446744073709551615uint64;
+            u[2] = 9223372036854775807uint64;
+            let a: uint64 = 0;
             for (let i = 0; i < 4; i += 1) {
                 let x = u[i];
                 if (x != nil) {
                     a = a.wrapping_add(x!);
                 }
             }
-            let want: u64 = 18446744073709551614u64;
+            let want: uint64 = 18446744073709551614uint64;
             if (a == want) {
                 return 111;
             }
@@ -153,31 +153,31 @@ fn u64_high_bit_payloads_round_trip() {
 fn float_and_narrow_int_payloads_round_trip() {
     let checksum = run_main(
         r#"
-        offer function main() -> i64 {
-            let f: [?f64] = [3.5, -0.25, nil];
-            let fs: f64 = 0.0;
+        offer function main() -> int64 {
+            let f: [?float64] = [3.5, -0.25, nil];
+            let fs: float64 = 0.0;
             for (let i = 0; i < 3; i += 1) {
                 let x = f[i];
                 if (x != nil) {
                     fs = fs + x!;
                 }
             }
-            let n: [?i32] = [nil; 3];
+            let n: [?int32] = [nil; 3];
             n[0] = -2147483647;
             n[1] = 2147483647;
-            let ns: i64 = 0;
+            let ns: int64 = 0;
             for (let i = 0; i < 3; i += 1) {
                 if (n[i] != nil) {
-                    ns = ns.wrapping_add(n[i]! as i64);
+                    ns = ns.wrapping_add(n[i]! as int64);
                 }
             }
-            let b: [?i16] = [nil; 2];
+            let b: [?int16] = [nil; 2];
             b[0] = -32767;
             b[1] = 32767;
-            let bs: i64 = 0;
+            let bs: int64 = 0;
             for (let i = 0; i < 2; i += 1) {
                 if (b[i] != nil) {
-                    bs = bs.wrapping_add(b[i]! as i64);
+                    bs = bs.wrapping_add(b[i]! as int64);
                 }
             }
             let fok = fs == 3.25;
@@ -199,20 +199,20 @@ fn float_and_narrow_int_payloads_round_trip() {
 fn iteration_order_unchanged() {
     let checksum = run_main(
         r#"
-        offer function main() -> i64 {
-            let a: [?i32] = [nil; 12];
+        offer function main() -> int64 {
+            let a: [?int32] = [nil; 12];
             for (let i = 0; i < 12; i += 1) {
                 if (i % 3 != 0) {
                     a[i] = i;
                 }
             }
-            let acc: i64 = 0;
+            let acc: int64 = 0;
             for (let i = 0; i < 12; i += 1) {
                 let x = a[i];
                 if (x == nil) {
                     acc = acc.wrapping_mul(31).wrapping_add(7);
                 } else {
-                    acc = acc.wrapping_mul(31).wrapping_add(x! as i64);
+                    acc = acc.wrapping_mul(31).wrapping_add(x! as int64);
                 }
             }
             return acc;
@@ -237,31 +237,31 @@ fn iteration_order_unchanged() {
 fn opt_array_rides_the_prim_store() {
     let checksum = run_main(
         r#"
-        offer function main() -> i64 {
-            let v: [?i64] = [];
+        offer function main() -> int64 {
+            let v: [?int64] = [];
             for (let i = 0; i < 5000; i += 1) {
-                v.push((i as i64).wrapping_mul(3));
+                v.push((i as int64).wrapping_mul(3));
             }
             for (let i = 0; i < 5000; i += 10) {
                 v[i] = -1;
             }
-            let s: i64 = 0;
+            let s: int64 = 0;
             for (let x of v) {
                 s = s.wrapping_add(x!);
             }
-            let want: i64 = 0;
+            let want: int64 = 0;
             for (let i = 0; i < 5000; i += 1) {
                 if (i % 10 == 0) {
                     want = want.wrapping_add(-1);
                 } else {
-                    want = want.wrapping_add((i as i64).wrapping_mul(3));
+                    want = want.wrapping_add((i as int64).wrapping_mul(3));
                 }
             }
             let p1 = v.pop();
             let p2 = v.pop();
             let p3 = v.pop();
             let popped = p1! == 14997 && p2! == 14994 && p3! == 14991;
-            if (s == want && v.len() == 4997 && popped) {
+            if (s == want && v.length() == 4997 && popped) {
                 return 333;
             }
             return -333;
@@ -270,7 +270,7 @@ fn opt_array_rides_the_prim_store() {
     );
     assert_eq!(
         checksum, 333,
-        "a [?i64] array over the raw backing must push/grow/replace/iterate/pop exactly"
+        "a [?int64] array over the raw backing must push/grow/replace/iterate/pop exactly"
     );
 }
 
@@ -281,8 +281,8 @@ fn opt_array_rides_the_prim_store() {
 fn reads_are_values_not_handles() {
     let checksum = run_main(
         r#"
-        offer function main() -> i64 {
-            let a: [?i64] = [nil; 2];
+        offer function main() -> int64 {
+            let a: [?int64] = [nil; 2];
             a[0] = 10;
             let x = a[0];
             a[0] = 20;
@@ -293,8 +293,8 @@ fn reads_are_values_not_handles() {
             let ok2 = y! == 20;
             // an array LITERAL of `?prim` elements rides the same store —
             // and its boxed elements must die with it (release parity)
-            let lit: [?i64] = [70, nil, 7];
-            let s: i64 = 0;
+            let lit: [?int64] = [70, nil, 7];
+            let s: int64 = 0;
             for (let i = 0; i < 3; i += 1) {
                 let e = lit[i];
                 if (e != nil) {
@@ -324,12 +324,12 @@ fn reads_are_values_not_handles() {
 #[test]
 fn prim_store_release_walk_skips_element_slots() {
     let src = r#"
-        offer function main() -> i64 {
-            let v: [?i64] = [];
+        offer function main() -> int64 {
+            let v: [?int64] = [];
             for (let i = 0; i < 100000; i += 1) {
-                v.push(i as i64);
+                v.push(i as int64);
             }
-            let s: i64 = 0;
+            let s: int64 = 0;
             for (let x of v) {
                 s = s.wrapping_add(x!);
             }

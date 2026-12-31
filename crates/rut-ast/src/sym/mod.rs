@@ -21,7 +21,7 @@
 //! use rut_ast::{Interner, sym};
 //! let mut i = Interner::new();
 //! assert_eq!(i.intern("Self"), sym::SELF_TY); // already interned
-//! assert_eq!(i.lookup("len"), Some(sym::LEN));
+//! assert_eq!(i.lookup("length"), Some(sym::LEN));
 //! ```
 
 /// The engine's one package name — the language's own surface. A

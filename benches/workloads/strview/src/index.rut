@@ -1,8 +1,8 @@
 import { Logger } from "ink";
 
-// strview — the nmapset-str six-phase churn (same phases, same counters,
+// strview — the nmapset-string six-phase churn (same phases, same counters,
 // same prime-weight formula) with keys CARVED from one generated parent
-// string instead of built per op, over the primitive `map<str, i32>`.
+// string instead of built per op, over the primitive `map<string, int32>`.
 // The parent is 2n fixed-width 6-char decimal slots (slot(i) =
 // f"{key}", injective): the churn keys read slots 0..n-1, the
 // never-inserted miss keys read slots n..2n-1, and every op cuts the
@@ -15,7 +15,7 @@ import { Logger } from "ink";
 // then ADDED to expected.json as ONE disclosed line.
 // Scale: n = 50000 entries, parent = 600000 chars.
 
-function build_parent(n: i32) -> str {
+function build_parent(n: int32) -> string {
     let p = "";
     for (let i = 0; i < 2 * n; i += 1) {
         let base = 100000 + i;
@@ -24,8 +24,8 @@ function build_parent(n: i32) -> str {
     return p;
 }
 
-function churn(p: str, n: i32) -> i32 {
-    let m: map<str, i32> = map::<str, i32>::new();
+function churn(p: string, n: int32) -> int32 {
+    let m: map<string, int32> = map::<string, int32>::new();
     // build — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {
@@ -86,7 +86,7 @@ function churn(p: str, n: i32) -> i32 {
     c = c.wrapping_add(removed.wrapping_mul(47));
     c = c.wrapping_add(present.wrapping_mul(53));
     c = c.wrapping_add(added2.wrapping_mul(59));
-    c = c.wrapping_add(m.len().wrapping_mul(61));
+    c = c.wrapping_add(m.length().wrapping_mul(61));
     return c;
 }
 

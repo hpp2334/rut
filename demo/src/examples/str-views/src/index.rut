@@ -1,11 +1,11 @@
-// str views — text as data. `s.slice(from, to)` is an O(1)
+// string views — text as data. `s.slice(from, to)` is an O(1)
 // VIEW: no octets move or copy; the view cell records a window over the
 // parent (`from`/`to` are codepoint indices) and there is no separate
-// view type on the surface — a slice of a `str` IS a `str`: it prints,
-// compares by content, iterates, and `len()` counts its own codepoints.
+// view type on the surface — a slice of a `string` IS a `string`: it prints,
+// compares by content, iterates, and `length()` counts its own codepoints.
 // Codepoints, not bytes: `char` is gone — `s.code_at(i)`
-// reads the codepoint at index i as a `u32` and `str::from_code(n)` builds
-// the 1-codepoint str back. Slicing a view flattens onto the root, so
+// reads the codepoint at index i as a `uint32` and `string::from_code(n)` builds
+// the 1-codepoint string back. Slicing a view flattens onto the root, so
 // views never chain.
 
 import { encode_utf8 } from "builtin";
@@ -18,20 +18,20 @@ offer function main() {
     let line = "hello world, rut here";
     let word = line.slice(6, 11);            // "world" — no copy
     let want = "world";
-    let v = word.len(); let v2 = word == want; log.info(f"word={word} len={v} eq={v2}");
+    let v = word.length(); let v2 = word == want; log.info(f"word={word} len={v} eq={v2}");
 
-    // a view IS a str: iterate it, slice it again (flattens to the root)
+    // a view IS a string: iterate it, slice it again (flattens to the root)
     let n = 0;
     for (let c of word) { n += 1; }
     let v3 = word.slice(1, 3); log.info(f"iterated={n} reslice={v3}");
 
     // codepoints vs bytes: the accented string has 6 codepoints, 7 octets
     let accented = "héllo!";
-    let v4 = accented.len(); let v5 = encode_utf8(accented).len(); log.info(f"chars={v4} octets={v5}");
+    let v4 = accented.length(); let v5 = encode_utf8(accented).length(); log.info(f"chars={v4} octets={v5}");
     let v6 = accented.slice(1, 2); log.info(f"accent={v6}");
 
     // the codepoint surface: read the first codepoint, build one back
     let first = accented.code_at(0);
-    let same = str::from_code(first);
+    let same = string::from_code(first);
     let v7 = same == accented.slice(0, 1); log.info(f"code={first} back={same} round={v7}");
 }

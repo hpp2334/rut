@@ -59,14 +59,14 @@ pub struct Emitted {
 /// span and message) the driver renders through its one renderer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmitError {
-    pub msg: String,
+    pub message: String,
     pub diag: Option<Diag>,
 }
 
 impl EmitError {
     pub(crate) fn new(msg: impl Into<String>) -> EmitError {
         EmitError {
-            msg: msg.into(),
+            message: msg.into(),
             diag: None,
         }
     }
@@ -74,7 +74,7 @@ impl EmitError {
 
 impl std::fmt::Display for EmitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.msg)
+        f.write_str(&self.message)
     }
 }
 
@@ -111,7 +111,7 @@ impl EmitFault {
 
 impl From<EmitError> for EmitFault {
     fn from(e: EmitError) -> EmitFault {
-        EmitFault::new(e.msg)
+        EmitFault::new(e.message)
     }
 }
 
@@ -126,7 +126,10 @@ pub(crate) fn emit_wasm(compilation: &Compilation) -> Result<Emitted, EmitError>
             }
             _ => None,
         };
-        EmitError { msg: f.msg, diag }
+        EmitError {
+            message: f.msg,
+            diag,
+        }
     })
 }
 

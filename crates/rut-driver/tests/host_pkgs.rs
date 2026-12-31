@@ -5,7 +5,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_abi::shape::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
+use rut_abi::shape::{Shape, TY_NIL, TY_OPAQUE, TY_STRING};
 use std::collections::BTreeMap;
 
 type DemandMap = BTreeMap<(String, String), (Vec<Shape>, Shape)>;
@@ -57,8 +57,8 @@ fn server_rows_spell_their_crossing_shapes() {
     let want = (
         vec![
             Shape::elem(TY_OPAQUE),
-            Shape::elem(TY_STR),
-            Shape::elem(TY_STR),
+            Shape::elem(TY_STRING),
+            Shape::elem(TY_STRING),
         ],
         Shape::elem(TY_NIL),
     );
@@ -116,7 +116,7 @@ fn a_mistyped_call_is_diagnosed() {
         compiled
             .diags()
             .iter()
-            .any(|d| d.msg.contains("`opaque`") || d.msg.contains("argument")),
+            .any(|d| d.message.contains("`opaque`") || d.message.contains("argument")),
         "the mistyped call must be diagnosed: {:?}",
         compiled.diags()
     );
@@ -132,17 +132,17 @@ fn non_crossing_signatures_refuse_at_compile() {
             .build()
             .compile()
         {
-            Ok(out) => out.diags().iter().map(|d| d.msg.clone()).collect(),
-            Err(e) => vec![e.msg],
+            Ok(out) => out.diags().iter().map(|d| d.message.clone()).collect(),
+            Err(e) => vec![e.message],
         }
     };
-    let diags = compile_diags("export host function bad(v: [str]) -> str;\n");
+    let diags = compile_diags("export host function bad(v: [string]) -> string;\n");
     assert!(
         diags.iter().any(|d| d.contains("bad")),
         "the diag names the offender: {diags:?}"
     );
-    assert!(compile_diags("export host function takes_ptr(p: ?i32);\n").is_empty());
-    let diags = compile_diags("export host function takes_ptr(p: ??i32);\n");
+    assert!(compile_diags("export host function takes_ptr(p: ?int32);\n").is_empty());
+    let diags = compile_diags("export host function takes_ptr(p: ??int32);\n");
     assert!(
         diags.iter().any(|d| d.contains("takes_ptr")),
         "a nested optional refuses: {diags:?}"
@@ -173,7 +173,7 @@ fn ink_fixture_declares_provider_targets() {
 fn ordinary_rows_ride_beside_host_rows() {
     let pkg = rut_driver::Pkg::builder(
         "test",
-        "export const PI: f64 = 3.141592653589793;\nexport host function ping() -> bool;\nexport function ts() -> f64 { return PI; }\n",
+        "export const PI: float64 = 3.141592653589793;\nexport host function ping() -> boolean;\nexport function ts() -> float64 { return PI; }\n",
     )
     .build();
     let program = rut_driver::Bundle::builder()
@@ -181,7 +181,7 @@ fn ordinary_rows_ride_beside_host_rows() {
         .pkg(
             rut_driver::Pkg::builder(
                 "app",
-                "import { ping } from \"test\";\noffer function main() -> bool { ping() }\n",
+                "import { ping } from \"test\";\noffer function main() -> boolean { ping() }\n",
             )
             .manifest(rut_driver::Manifest::lib("app", &["test"]))
             .build(),

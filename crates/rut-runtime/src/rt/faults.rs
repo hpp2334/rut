@@ -37,11 +37,11 @@ pub fn fault_raise(handle: i32) {
 /// Install the current trap site register for later runtime-helper faults.
 pub fn site_set(span_start: i32, span_end: i32, trace_meta: i32) {
     let view = state().view;
-    let (module, line, col): (&'static [u8], u32, u32) = if trace_meta > 0 {
+    let (module, line, column): (&'static [u8], u32, u32) = if trace_meta > 0 {
         match view.trace_site_meta((trace_meta - 1) as u32) {
             Some((fn_id, call_site)) => {
-                let (line, col) = view.trace_pos(fn_id, call_site);
-                (view.trace_module(fn_id), line, col)
+                let (line, column) = view.trace_pos(fn_id, call_site);
+                (view.trace_module(fn_id), line, column)
             }
             None => (b"", 0, 0),
         }
@@ -54,7 +54,7 @@ pub fn site_set(span_start: i32, span_end: i32, trace_meta: i32) {
     st.trap_site.span_start = span_start.max(0) as u32;
     st.trap_site.span_end = span_end.max(0) as u32;
     st.trap_site.line = line;
-    st.trap_site.col = col;
+    st.trap_site.column = column;
 }
 
 fn encode_fault_packet(
@@ -69,11 +69,11 @@ fn encode_fault_packet(
         RVec::with_capacity_in(shadow.len().min(MAX_TRAP_FRAMES), alloc);
     for (fn_id, call_site) in shadow {
         sys::fuel_check(1);
-        let (line, col) = view.trace_pos(fn_id, call_site);
+        let (line, column) = view.trace_pos(fn_id, call_site);
         frames.push(TrapFrameRef {
             module: view.trace_module(fn_id),
             line,
-            col,
+            column,
         });
     }
     let mut buf = RVec::with_capacity_in(MAX_ENCODED_TRAP_PACKET_BYTES, alloc);
@@ -102,7 +102,7 @@ pub fn raise_fault(kind: TrapKind, msg: &str) -> i32 {
             span_start: site_state.span_start,
             span_end: site_state.span_end,
             line: site_state.line,
-            col: site_state.col,
+            column: site_state.column,
         })
     } else {
         None
@@ -142,7 +142,7 @@ pub fn fault_new(
         raw_kind = TrapKind::Invalid.as_u32();
     }
     let mut line = 0u32;
-    let mut col = 0u32;
+    let mut column = 0u32;
     let mut module: &'static [u8] = b"";
     if trace_meta != 0 {
         // trace_meta is 1-based (0 = none); entry 0 is reachable as meta 1.
@@ -150,7 +150,7 @@ pub fn fault_new(
             Some((fn_id, call_site)) => {
                 let (l, c) = view.trace_pos(fn_id, call_site);
                 line = l;
-                col = c;
+                column = c;
                 module = view.trace_module(fn_id);
             }
             None => {
@@ -165,7 +165,7 @@ pub fn fault_new(
             span_start: span_start.max(0) as u32,
             span_end: span_end.max(0) as u32,
             line,
-            col,
+            column,
         })
     } else {
         None

@@ -3,7 +3,7 @@
 
 use rut_abi::packet::TrapKind;
 use rut_abi::provider::{encode_descriptor, row_hash as spec_row_hash, DescriptorRow, RowSpec};
-use rut_abi::shape::{Node, Shape, TY_U32};
+use rut_abi::shape::{Node, Shape, TY_UINT32};
 
 use crate::{HostArgs, HostRet, HostShape, HostValue, PolicyError, Trap};
 
@@ -353,7 +353,7 @@ fn validate_row(row: &RustRow) -> Result<(), PolicyError> {
     }
     if row.type_params > 0 {
         let count = row.type_params as usize;
-        let type_id_shape = Shape::elem(TY_U32);
+        let type_id_shape = Shape::elem(TY_UINT32);
         if row.params.len() < count
             || row.params[..count]
                 .iter()
@@ -361,7 +361,7 @@ fn validate_row(row: &RustRow) -> Result<(), PolicyError> {
         {
             return Err(PolicyError(format!(
                 "rust provider row `{}/{}`: type_params {count} requires that many leading \
-                 TY_U32 type-id parameter shapes",
+                 TY_UINT32 type-id parameter shapes",
                 row.module_path, row.leaf
             )));
         }

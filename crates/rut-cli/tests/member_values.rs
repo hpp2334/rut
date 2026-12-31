@@ -41,9 +41,9 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     program = program.pkg(
         rut_driver::Pkg::builder(
             "libx",
-            "export struct Bar { n: i32;\n\
-             \x20   public function of(n: i32) -> Self { return Self { n: n }; }\n\
-             \x20   public function g(self, x: i32) -> i32 { return self.n + x; }\n\
+            "export struct Bar { n: int32;\n\
+             \x20   public function of(n: int32) -> Self { return Self { n: n }; }\n\
+             \x20   public function g(self, x: int32) -> int32 { return self.n + x; }\n\
              }\n\
              export enum E { A, B }\n\
              export struct Cell<T> { v: T;\n\
@@ -51,14 +51,14 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
              \x20   public function get(self) -> T { return self.v; }\n\
              \x20   public function put(self, x: T) -> T { self.v = x; return self.v; }\n\
              }\n\
-             export interface Shape { function area(self) -> i32; }\n\
-             export struct Circle implement Shape { r: i32;\n\
-             \x20   public function of(r: i32) -> Self { return Self { r: r }; }\n\
-             \x20   public function area(self) -> i32 { return self.r * self.r; }\n\
+             export interface Shape { function area(self) -> int32; }\n\
+             export struct Circle implement Shape { r: int32;\n\
+             \x20   public function of(r: int32) -> Self { return Self { r: r }; }\n\
+             \x20   public function area(self) -> int32 { return self.r * self.r; }\n\
              }\n\
              export struct Holder<T> { v: T;\n\
              \x20   public function of(v: T) -> Self { return Self { v: v }; }\n\
-             \x20   public function show(self, s: Shape) -> i32 { return s.area(); }\n\
+             \x20   public function show(self, s: Shape) -> int32 { return s.area(); }\n\
              }\n",
         )
         .manifest(rut_driver::Manifest::lib("libx", &[]))
@@ -79,8 +79,8 @@ fn diags_dep(src: &str) -> Vec<String> {
         .build()
         .compile()
     {
-        Ok(c) => c.diags().iter().map(|d| d.msg.clone()).collect(),
-        Err(e) => vec![e.msg],
+        Ok(c) => c.diags().iter().map(|d| d.message.clone()).collect(),
+        Err(e) => vec![e.message],
     }
 }
 
@@ -114,8 +114,8 @@ fn diags(src: &str) -> Vec<String> {
         .build()
         .compile()
     {
-        Ok(c) => c.diags().iter().map(|d| d.msg.clone()).collect(),
-        Err(e) => vec![e.msg],
+        Ok(c) => c.diags().iter().map(|d| d.message.clone()).collect(),
+        Err(e) => vec![e.message],
     }
 }
 
@@ -126,8 +126,8 @@ fn diags_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
         .build()
         .compile()
     {
-        Ok(c) => c.diags().iter().map(|d| d.msg.clone()).collect(),
-        Err(e) => vec![e.msg],
+        Ok(c) => c.diags().iter().map(|d| d.message.clone()).collect(),
+        Err(e) => vec![e.message],
     }
 }
 
@@ -136,15 +136,15 @@ fn a_member_value_is_the_unbound_member() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Tally { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function plus(self, k: i32) -> i32 { return self.n + k; }
+struct Tally { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function plus(self, k: int32) -> int32 { return self.n + k; }
 }
 
 offer function main() {
     let log = Logger::new("t");
     let b = Tally::of(1);
-    let f: function(Tally, i32) -> i32 = Tally::plus;   // the member value
+    let f: function(Tally, int32) -> int32 = Tally::plus;   // the member value
     let v = f(b, 2); log.info(f"{v}");
 }
 "#);
@@ -158,9 +158,9 @@ fn a_member_value_takes_the_receiver_as_its_first_parameter() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Bar { n: i32;
-    public function mk(n: i32) -> Self { return Self { n: n }; }
-    public function g(self, x: str) -> i32 { return self.n + x.len(); }
+struct Bar { n: int32;
+    public function mk(n: int32) -> Self { return Self { n: n }; }
+    public function g(self, x: string) -> int32 { return self.n + x.length(); }
 }
 
 offer function main() {
@@ -180,16 +180,16 @@ fn a_struct_method_value_has_no_receiver_slot() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Tally { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function plus(self, k: i32) -> i32 { return self.n + k; }
+struct Tally { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function plus(self, k: int32) -> int32 { return self.n + k; }
 }
 
 offer function main() {
     let log = Logger::new("t");
     let mk = Tally::of;
     let b = mk(4);
-    let f: function(Tally, i32) -> i32 = Tally::plus;
+    let f: function(Tally, int32) -> int32 = Tally::plus;
     let v = f(b, 2); log.info(f"{v}");
 }
 "#);
@@ -201,12 +201,12 @@ fn the_three_spellings_are_one_application() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Tally { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function bump(self) -> i32 { self.n = self.n + 1; return self.n; }
+struct Tally { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function bump(self) -> int32 { self.n = self.n + 1; return self.n; }
 }
 
-function via_value(t: Tally) -> i32 {
+function via_value(t: Tally) -> int32 {
     let f = Tally::bump;          // the value form
     return f(t);
 }
@@ -231,9 +231,9 @@ fn a_struct_member_is_a_value_too() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Pair { public a: i32; public b: i32;
-    public function sum(self) -> i32 { return self.a + self.b; }
-    public function zero() -> i32 { return 0; }
+struct Pair { public a: int32; public b: int32;
+    public function sum(self) -> int32 { return self.a + self.b; }
+    public function zero() -> int32 { return 0; }
 }
 
 offer function main() {
@@ -254,9 +254,9 @@ fn the_value_form_shares_the_receiver_cell() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Counter { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function bump(self) -> i32 { self.n += 1; return self.n; }
+struct Counter { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function bump(self) -> int32 { self.n += 1; return self.n; }
 }
 
 offer function main() {
@@ -284,8 +284,8 @@ struct Box<T> { v: T;
 
 offer function main() {
     let log = Logger::new("t");
-    let f: function(Box<i32>) -> i32 = Box::get;
-    let b = Box::<i32>::make(9);
+    let f: function(Box<int32>) -> int32 = Box::get;
+    let b = Box::<int32>::make(9);
     let v2 = f(b); log.info(f"{v2}");
 }
 "#);
@@ -298,9 +298,9 @@ fn a_generic_member_value_names_the_call_form() {
     // call spelling — the one that parses
     let ds = diags(
         r#"
-struct Bar { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function put<T>(self, v: T) -> i32 { return 1; }
+struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> int32 { return 1; }
 }
 
 offer function main() {
@@ -325,7 +325,7 @@ struct Box<T> { v: T;
 }
 
 offer function main() {
-    let f: function(i32) -> i32 = Box::make;
+    let f: function(int32) -> int32 = Box::make;
 }
 "#,
     );
@@ -341,9 +341,9 @@ offer function main() {
 fn an_async_member_has_a_value() {
     let ds = diags(
         r#"
-struct A { n: i32;
+struct A { n: int32;
     public function of() -> Self { return Self { n: 1 }; }
-    public async function go(self) -> i32 { return self.n; }
+    public async function go(self) -> int32 { return self.n; }
 }
 
 offer function main() {
@@ -367,9 +367,9 @@ offer function main() {
 }
 "#;
     let child = r#"
-struct C { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function g(self) -> i32 { return self.n; }
+struct C { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function g(self) -> int32 { return self.n; }
 }
 "#;
     let ds = diags_with(root_src, &[("a", child)]);
@@ -388,9 +388,9 @@ fn a_same_module_private_member_is_a_value() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct C { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    function secret(self) -> i32 { return self.n; }
+struct C { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    function secret(self) -> int32 { return self.n; }
 }
 
 offer function main() {
@@ -413,14 +413,14 @@ struct Box<T> { v: T;
     public function make(v: T) -> Self { return Self { v: v }; }
 }
 
-struct Pair { public a: i32;
+struct Pair { public a: int32;
     public function make() -> Self { return Self { a: 0 }; }
 }
 
 offer function main() {
-    let f = Box::<i32, str>::make;
+    let f = Box::<int32, string>::make;
     let _ = f;
-    let g = Pair::<i32>::make;
+    let g = Pair::<int32>::make;
     let _ = g;
 }
 "#,
@@ -446,7 +446,7 @@ fn an_enum_head_with_generics_is_refused() {
 enum Color { Red, Blue }
 
 offer function main() {
-    let f = Color::<i32>::red;
+    let f = Color::<int32>::red;
     let _ = f;
 }
 "#,
@@ -494,11 +494,11 @@ import { Cell } from "libx";
 
 offer function main() {
     let log = Logger::new("t");
-    let c = Cell::<i32>::of(4);
-    let f: function(Cell<i32>) -> i32 = Cell::get;
+    let c = Cell::<int32>::of(4);
+    let f: function(Cell<int32>) -> int32 = Cell::get;
     let x = f(c);
-    let d = Cell::<i32>::of(1);
-    let y = Cell::<i32>::put(d, 7);
+    let d = Cell::<int32>::of(1);
+    let y = Cell::<int32>::put(d, 7);
     let v = d.get(); log.info(f"{x} {y} {v}");
 }
 "#,
@@ -519,17 +519,17 @@ import { Circle, Holder } from "libx";
 offer function main() {
     let log = Logger::new("t");
 
-    let h1 = Holder::<i32>::of(0);
+    let h1 = Holder::<int32>::of(0);
     let c1 = Circle::of(4);
-    let a = Holder::<i32>::show(h1, c1);    // direct
+    let a = Holder::<int32>::show(h1, c1);    // direct
 
-    let h2 = Holder::<i32>::of(0);
+    let h2 = Holder::<int32>::of(0);
     let c2 = Circle::of(4);
     let b = h2.show(c2);                  // receiver
 
-    let h3 = Holder::<i32>::of(0);
+    let h3 = Holder::<int32>::of(0);
     let c3 = Circle::of(4);
-    let f = Holder::<i32>::show;            // value
+    let f = Holder::<int32>::show;            // value
     let d = f(h3, c3);
 
     log.info(f"{a} {b} {d}");
@@ -548,7 +548,7 @@ fn a_used_struct_method_read_names_the_value_spelling() {
 import { Holder } from "libx";
 
 offer function main() {
-    let h = Holder::<i32>::of(0);
+    let h = Holder::<int32>::of(0);
     let y = h.show;
     let _ = y;
 }
@@ -556,7 +556,7 @@ offer function main() {
     );
     assert!(
         ds.iter().any(|d| d
-            == "`Holder<i32>` has no field `show` — a method is a value at `Holder::<i32>::show`, or call it (`x.show(..)`)"),
+            == "`Holder<int32>` has no field `show` — a method is a value at `Holder::<int32>::show`, or call it (`x.show(..)`)"),
         "{ds:?}"
     );
 }
@@ -600,9 +600,9 @@ offer function main() {
 }
 "#;
     let child = r#"
-export struct Bar { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function g(self, x: i32) -> i32 { return self.n + x; }
+export struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function g(self, x: int32) -> int32 { return self.n + x; }
 }
 "#;
     let out = run_with(root, &[("m", child)]);
@@ -615,9 +615,9 @@ export struct Bar { n: i32;
 fn a_direct_call_checks_arity_and_argument_types() {
     let ds = diags(
         r#"
-struct Bar { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function g(self, x: i32) -> i32 { return self.n + x; }
+struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function g(self, x: int32) -> int32 { return self.n + x; }
 }
 
 offer function main() {
@@ -635,7 +635,7 @@ offer function main() {
     );
     assert!(
         ds.iter()
-            .any(|d| d == "argument 2 is `str`, `i32` expected"),
+            .any(|d| d == "argument 2 is `string`, `int32` expected"),
         "{ds:?}"
     );
 }
@@ -646,9 +646,9 @@ offer function main() {
 fn a_generic_member_call_names_the_spelling() {
     let ds = diags(
         r#"
-struct Bar { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
+struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> int32 { self.n = self.n + 1; return self.n; }
 }
 
 offer function main() {
@@ -667,15 +667,15 @@ offer function main() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Bar { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
+struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> int32 { self.n = self.n + 1; return self.n; }
 }
 
 offer function main() {
     let log = Logger::new("t");
     let b = Bar::of(0);
-    let x = Bar::put::<i32>(b, 7);
+    let x = Bar::put::<int32>(b, 7);
     let n2 = b.n; log.info(f"{x} {n2}");
 }
 "#);
@@ -688,8 +688,8 @@ offer function main() {
 fn a_self_less_member_through_a_receiver_still_refuses() {
     let ds = diags(
         r#"
-struct Bar { n: i32;
-    public function mk(n: i32) -> Self { return Self { n: n }; }
+struct Bar { n: int32;
+    public function mk(n: int32) -> Self { return Self { n: n }; }
 }
 
 offer function main() {
@@ -713,9 +713,9 @@ offer function main() {
 fn a_method_read_names_the_value_spelling() {
     let ds = diags(
         r#"
-struct Bar { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function g(self, x: i32) -> i32 { return self.n + x; }
+struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function g(self, x: int32) -> int32 { return self.n + x; }
 }
 
 offer function main() {
@@ -737,13 +737,13 @@ fn a_builtin_head_names_the_builtin_type() {
     let ds = diags(
         r#"
 offer function main() {
-    let f = str::len;
+    let f = string::len;
 }
 "#,
     );
     assert_eq!(
         ds,
-        vec!["no member `len` on the builtin type `str`"],
+        vec!["no member `len` on the builtin type `string`"],
         "{ds:?}"
     );
 }
@@ -753,7 +753,7 @@ fn an_interface_head_has_signatures_not_values() {
     let ds = diags(
         r#"
 interface Shape {
-    function area(self) -> i32;
+    function area(self) -> int32;
 }
 
 offer function main() {
@@ -791,14 +791,14 @@ fn the_outer_grouping_parens_and_elided_params_bind() {
     let lines = run(r#"
 import { Logger } from "ink";
 
-struct Tally { n: i32;
-    public function of(n: i32) -> Self { return Self { n: n }; }
-    public function plus(self, k: i32) -> i32 { return self.n + k; }
+struct Tally { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function plus(self, k: int32) -> int32 { return self.n + k; }
 }
 
 offer function main() {
     let log = Logger::new("t");
-    let f: (function (Tally, i32) -> u64) = function (t, n) -> u64 { return t.plus(n) as u64; };
+    let f: (function (Tally, int32) -> uint64) = function (t, n) -> uint64 { return t.plus(n) as uint64; };
     let b = Tally::of(1);
     let v = f(b, 2); log.info(f"{v}");
 }
