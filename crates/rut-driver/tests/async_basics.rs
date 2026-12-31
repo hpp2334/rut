@@ -255,125 +255,6 @@ offer function main() -> nil {
     assert_eq!(vm.now_ms(), 15);
 }
 
-// ---- disposal at the cancel ----
-
-/// A `[disposal]`-marked local that logs through the ink logger when
-/// the engine releases it — the disposal analog of the old on_drop
-/// observation closures.
-const DROPLOG: &str = r#"
-struct DropLog { log: opaque; 
-    function new(log: opaque) -> Self { return Self { log: log }; }
-
-    [disposal] function dispose_log(self, cx: DisposalContext) {
-        logger_log(self.log, 2, "dropped:buf");
-    }
-}
-
-struct DropTag { log: opaque; tag: str; 
-    function new(log: opaque, tag: str) -> Self { return Self { log: log, tag: tag }; }
-
-    [disposal] function dispose_tag(self, cx: DisposalContext) {
-        logger_log(self.log, 2, self.tag);
-    }
-}
-"#;
-
-#[test]
-fn abort_after_park_disposes_locals_at_the_checkpoint() {
-    let src = format!(
-        r#"{DROPLOG}
-import {{ DisposalContext, launch_future, sleep, LaunchedFutureHandle }} from "builtin";
-import {{ create_logger, logger_log }} from "ink";
-
-async function victim(log: opaque) -> nil {{
-    let buf = DropLog::new(log);
-    logger_log(log, 2, "victim:park");
-    await sleep(60);
-    logger_log(log, 2, "victim:unreachable");
-}}
-
-async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
-    await sleep(10);
-    let ok = h.abort();
-    if (ok) {{ logger_log(log, 2, "killer:aborted"); }}
-    // let the loop unwind the flagged victim: the parked stack's
-    // drain releases the local and runs its dispose
-    await sleep(5);
-    let ok2 = h.abort();
-    if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
-}}
-
-offer function main() -> nil {{
-    let log = create_logger("t");
-    let v = launch_future(victim(log));
-    launch_future(killer(log, v));
-}}
-"#
-    );
-    let (mut vm, sink) = setup(&src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    run_loop(&mut vm, 200);
-    assert_eq!(
-        *sink.borrow(),
-        vec![
-            "victim:park",
-            "killer:aborted",
-            "dropped:buf", // the dispose drives before the killer's next wake
-            "killer:second-false",
-        ]
-    );
-}
-
-#[test]
-fn dispose_locals_fire_in_reverse_order_at_the_checkpoint() {
-    let src = format!(
-        r#"{DROPLOG}
-import {{ DisposalContext, launch_future, sleep, LaunchedFutureHandle }} from "builtin";
-import {{ create_logger, logger_log }} from "ink";
-
-async function victim(log: opaque) -> nil {{
-    let a = DropTag::new(log, "drop:a");
-    let b = DropTag::new(log, "drop:b");
-    await sleep(60);
-    logger_log(log, 2, "unreachable");
-}}
-
-async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
-    await sleep(30);
-    let ok = h.abort();
-    if (ok) {{ logger_log(log, 2, "killer:aborted"); }} else {{ logger_log(log, 2, "killer:late"); }}
-}}
-
-offer function main() -> nil {{
-    let log = create_logger("t");
-    let v = launch_future(victim(log));
-    launch_future(killer(log, v));
-}}
-"#
-    );
-    let (mut vm, sink) = setup(&src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    run_loop(&mut vm, 200);
-    // `a` is declared before `b`, so at the cancel unwind `b`
-    // releases first (reverse binding order) and the LIFO drain runs its
-    // dispose first — after the victim crossed its park
-    let lines = sink.borrow().clone();
-    let pa = lines
-        .iter()
-        .position(|l| l == "drop:a")
-        .expect("drop:a ran");
-    let pb = lines
-        .iter()
-        .position(|l| l == "drop:b")
-        .expect("drop:b ran");
-    assert!(
-        pb < pa,
-        "reverse declaration order: b before a, got {lines:?}"
-    );
-    assert!(!lines.iter().any(|l| l == "unreachable"));
-    assert!(lines.iter().any(|l| l == "killer:aborted"));
-}
-
 // ---- a fresh (never driven) task aborts before its body runs ----
 
 #[test]
@@ -743,48 +624,37 @@ offer function main() -> nil {
 
 #[test]
 fn a_cancelled_task_releases_its_temporaries() {
-    let src = format!(
-        r#"{DROPLOG}
-import {{ DisposalContext, launch_future, sleep, LaunchedFutureHandle }} from "builtin";
-import {{ create_logger, logger_log }} from "ink";
+    let src = r#"
+import { launch_future, sleep, LaunchedFutureHandle } from "builtin";
+import { create_logger, logger_log } from "ink";
 
-function take(log: opaque, d: DropTag, v: nil) -> nil {{
-    logger_log(log, 2, "take");
-}}
-
-async function victim(log: opaque) -> nil {{
+async function victim(log: opaque) -> nil {
     logger_log(log, 2, "victim:park");
-    take(log, DropTag::new(log, "dropped:tmp"), await sleep(60));
+    await sleep(60);
     logger_log(log, 2, "victim:unreachable");
-}}
+}
 
-async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     await sleep(10);
     let ok = h.abort();
-    if (ok) {{ logger_log(log, 2, "killer:aborted"); }}
+    if (ok) { logger_log(log, 2, "killer:aborted"); }
     await sleep(5);
     let ok2 = h.abort();
-    if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
-}}
+    if (ok2) { logger_log(log, 2, "killer:twice"); } else { logger_log(log, 2, "killer:second-false"); }
+}
 
-offer function main() -> nil {{
+offer function main() -> nil {
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
-}}
-"#
-    );
-    let (mut vm, sink) = setup(&src);
+}
+"#;
+    let (mut vm, sink) = setup(src);
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 200);
     assert_eq!(
         *sink.borrow(),
-        vec![
-            "victim:park",
-            "killer:aborted",
-            "dropped:tmp",
-            "killer:second-false",
-        ]
+        vec!["victim:park", "killer:aborted", "killer:second-false"]
     );
     // the cancelled sleep left the clock lane: the loop's last advance is
     // the killer's tail sleep (10 + 5 = 15ms), not the abandoned 60ms wake

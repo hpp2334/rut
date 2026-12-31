@@ -235,8 +235,6 @@ pub(crate) enum TableTarget {
     FnValue(BodyKey),
     /// async release thunk `(state_ptr) -> ()`
     Release(BodyKey),
-    /// `[disposal]` body thunk `(value_ptr) -> ()`
-    Disposal(u32),
     /// uniform interface adapter `(args_ptr, args_len) -> i32`
     Interface(u32),
 }
@@ -606,7 +604,7 @@ pub(crate) enum FuncKind {
     Poll,
     /// async release thunk `(state_ptr) -> ()`
     Release,
-    /// release/disposal/interface adapter generated functions
+    /// async release/interface adapter generated functions
     Adapter,
 }
 

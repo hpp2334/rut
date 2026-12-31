@@ -1,6 +1,6 @@
 //! The pass-2 member walk (`members`): a type's own body declares its
-//! methods, so marker validation and the disposal registration read
-//! the keyed `DeclSpec` rows directly.
+//! methods, so the contract and member checks read the keyed `DeclSpec`
+//! rows directly.
 
 use super::*;
 use crate::keyed::DeclSpec;
@@ -28,161 +28,7 @@ impl PkgScope<'_> {
     }
 }
 
-/// The bracket-inclusive span and word of a method's marker modifier.
-fn marker_modifier(md: &MethodDeclNode) -> Option<(Span, rut_ast::Name)> {
-    md.modifiers.iter().find_map(|m| match &m.kind {
-        ModKind::Marker(word) => Some((m.span, *word)),
-        _ => None,
-    })
-}
-
 impl Compile<'_> {
-    /// The bracket markers' CHECKER half: the parser accepts any
-    /// `[word]`, this validates the DESIGNATED SURFACE's closed set
-    /// and its law.
-    ///
-    /// - the set: `[disposal]` — the one designated surface (v31
-    ///   retired `[iterable]` and `[constructor]`), nothing else
-    ///   marks;
-    /// - at most one per struct (a second `[disposal]` member has no
-    ///   slot to fill);
-    /// - body-members-only (a type carries its own members, nowhere
-    ///   else);
-    /// - the signature: `[disposal] fn <free>(mut self,
-    ///   cx: DisposalContext)` — the name is FREE, the bracket
-    ///   designates; the engine calls it at refcount zero, so the
-    ///   target must be a CONCRETE struct (the row keys the
-    ///   cell's type id; a generic type has no single concrete cell
-    ///   type).
-    fn validate_markers(
-        &mut self,
-        m: ModuleId,
-        entry: &crate::keyed::DeclEntry,
-        _struct_node: &rut_ast::StructNode,
-        generics: &[crate::vocab::Name],
-        mths: &[(crate::vocab::Name, InFile<Handle<MethodDeclNode>>)],
-        param_env: &[(crate::vocab::Name, TypeId)],
-    ) {
-        let ty = self.types.decl_ty(entry);
-        let disposal = sym::DISPOSAL_MARKER;
-        for (i, (n, mnode)) in mths.iter().enumerate() {
-            let md = mnode.get(self.scope.files());
-            let Some((marker_span, word)) = marker_modifier(md) else {
-                continue;
-            };
-            let word_id = word.ident;
-            // the marker's own spelling: the method's file's text —
-            // the filed node carries it; the diagnostic anchors the
-            // bracket-inclusive modifier span
-            let word_text = self
-                .scope
-                .files()
-                .text(InFile::new(mnode.file, word.span))
-                .to_string();
-            let anchor = InFile::new(mnode.file, marker_span);
-            if word_id != disposal {
-                self.build.err(
-                    anchor,
-                    format!(
-                        "`[{word_text}]` is not a designated surface — the only marker is `[disposal]`"
-                    ),
-                );
-                continue;
-            }
-            if md.is_async() {
-                self.build.err(
-                    anchor,
-                    format!(
-                        "`[{word_text}]` marks a synchronous contract — `async` is not allowed here"
-                    ),
-                );
-            }
-            // at most one per type — only an EARLIER member makes this
-            // one a duplicate (the later member is the one the
-            // diagnostic names)
-            let already = mths[..i].iter().any(|(pn, mh)| {
-                let other = mh.get(self.scope.files());
-                pn.id != n.id && other.marker().map(|w| w.ident) == Some(word_id)
-            });
-            if already {
-                self.build.err(
-                    anchor,
-                    format!(
-                        "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
-                        entry.name.text,
-                        word_text
-                    ),
-                );
-            }
-            match word_id {
-                w if w == disposal => {
-                    if !generics.is_empty() {
-                        self.build.err(
-                            anchor,
-                            format!(
-                                "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct's own body (the engine's row keys the cell's type id)",
-                                entry.name.text
-                            ),
-                        );
-                        continue;
-                    }
-                    if !matches!(self.types.table().kind(ty), TyKind::Struct { .. }) {
-                        self.build.err(
-                            anchor,
-                            format!(
-                                "`{}` cannot carry `[disposal]` — only a struct can (the engine calls the member on the record's cell at refcount zero)",
-                                entry.name.text
-                            ),
-                        );
-                        continue;
-                    }
-                    // signature: `(self, cx: DisposalContext)` -> nil
-                    let mut params = md.params.iter();
-                    let takes_self = params.next().is_some_and(|p| self.scope.is_self_param(*p));
-                    if !takes_self {
-                        self.build.err(
-                            anchor,
-                            "a `[disposal]` member takes `self` first — the engine calls it on the pinned cell",
-                        );
-                    }
-                    let cx_ok = match params.next().and_then(|p| self.scope.param_ty(m, *p)) {
-                        Some(t) => {
-                            let ty = self.resolve_type(m, t, param_env, None);
-                            self.types.table().type_at(ty).name.id == sym::DISPOSAL_CONTEXT
-                        }
-                        None => false,
-                    };
-                    if !cx_ok {
-                        self.build.err(
-                            anchor,
-                            "a `[disposal]` member's second parameter is `cx: DisposalContext` — the engine mints it per call",
-                        );
-                    }
-                    if params.next().is_some() {
-                        self.build.err(
-                            anchor,
-                            "a `[disposal]` member takes exactly `(self, cx: DisposalContext)`",
-                        );
-                    }
-                    if md
-                        .ret
-                        .map(|r| self.resolve_type(m, r, param_env, None))
-                        .unwrap_or(TY_NIL)
-                        != TY_NIL
-                    {
-                        self.build.err(
-                            anchor,
-                            "a `[disposal]` member returns nil — the engine ignores any answer",
-                        );
-                    }
-                    // (the engine calls the member with NO call site;
-                    // the eager queue happens in validate_data_members)
-                }
-                _ => {}
-            }
-        }
-    }
-
     /// Prove one listed interface against the type's body: every member
     /// present and public, and the signature matching under the head's
     /// parameters with `Self` the applied head.
@@ -485,18 +331,14 @@ impl Compile<'_> {
         }
     }
 
-    /// Pass 2 — a struct decl's body members: the marker
-    /// validation (the closed set and the disposal contract's
-    /// signature) and the eager `[disposal]` queue.
+    /// Pass 2 — a struct decl's body members: the interface conformance
+    /// and intrinsic-struct contract checks.
     pub(crate) fn validate_data_members(&mut self, m: ModuleId, name: IdentId) {
         let Some(entry) = self.build.find_data(&self.scope, name).cloned() else {
             return;
         };
         let DeclSpec::Struct {
-            generics,
-            linkage,
-            methods,
-            ..
+            generics, linkage, ..
         } = &entry.kind
         else {
             return;
@@ -518,38 +360,16 @@ impl Compile<'_> {
         let Some(struct_node) = struct_node else {
             return;
         };
-        let mths: Vec<(crate::vocab::Name, InFile<Handle<MethodDeclNode>>)> = methods
-            .iter()
-            .filter_map(|mk| {
-                let md = self.build.decl(mk)?;
-                let any = rut_ast::AnyHandle {
-                    kind: mk.node.kind,
-                    idx: mk.node.idx,
-                };
-                let h = any.downcast::<rut_ast::MethodDeclNode>()?;
-                Some((md.name.clone(), InFile::new(mk.module, h)))
-            })
-            .collect();
         let impl_nodes: Vec<InFile<TyRef>> = struct_node
             .impls
             .iter()
             .map(|t| InFile::new(m, *t))
             .collect();
-        if linkage == Linkage::Intrinsic {
-            if !impl_nodes.is_empty() {
-                self.build.err(
-                    self.scope.files().module_file_span(entry.key.module),
-                    "an intrinsic struct carries no user contract",
-                );
-            }
-            for (_, mh) in &mths {
-                if let Some((marker_span, _)) = marker_modifier(mh.get(self.scope.files())) {
-                    self.build.err(
-                        InFile::new(mh.file, marker_span),
-                        "an intrinsic struct carries no user contract",
-                    );
-                }
-            }
+        if linkage == Linkage::Intrinsic && !impl_nodes.is_empty() {
+            self.build.err(
+                self.scope.files().module_file_span(entry.key.module),
+                "an intrinsic struct carries no user contract",
+            );
         }
         let param_env: Vec<(crate::vocab::Name, TypeId)> = generics
             .iter()
@@ -562,7 +382,6 @@ impl Compile<'_> {
                 )
             })
             .collect();
-        self.validate_markers(m, &entry, &struct_node, &generics, &mths, &param_env);
         // the head's declared contracts: resolve each named interface and
         // prove the whole body against it ONCE, here (the declared-
         // conformance law — import sites never re-run the member-set search)

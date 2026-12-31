@@ -185,7 +185,6 @@ pub(crate) struct MemberSig {
     pub(crate) takes_self: bool,
     pub(crate) params: Vec<TypeKey>,
     pub(crate) ret: TypeKey,
-    pub(crate) marker: Option<crate::vocab::Name>,
     pub(crate) requires: Vec<BoundRow>,
     pub(crate) vis: crate::vocab::types::FieldVis,
 }
@@ -403,7 +402,6 @@ impl MemberSig {
             takes_self: self.takes_self,
             params: self.params.iter().map(|t| t.in_names(names)).collect(),
             ret: self.ret.in_names(names),
-            marker: self.marker.as_ref().map(|n| n.in_names(names)),
             requires: self.requires.iter().map(|r| r.in_names(names)).collect(),
             vis: self.vis,
         }

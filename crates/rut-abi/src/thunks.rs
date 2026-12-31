@@ -14,8 +14,6 @@ pub const THUNK_INDEX_NONE: u32 = 0;
 pub const OFFER_ADAPTER: Sig = Sig::new(&[Val::I32, Val::I32], Some(Val::I32));
 /// `release(state_ptr:i32) -> ()`
 pub const RELEASE: Sig = Sig::void(&[Val::I32]);
-/// `disposal(value_ptr:i32) -> ()`
-pub const DISPOSAL: Sig = Sig::void(&[Val::I32]);
 /// `interface(args_ptr:i32, args_len:i32) -> i32 packet_ptr` (uniform
 /// interface-method adapter over packed packets).
 pub const INTERFACE_METHOD: Sig = Sig::new(&[Val::I32, Val::I32], Some(Val::I32));
@@ -41,10 +39,6 @@ pub const THUNK_SIGS: &[ThunkSig] = &[
     ThunkSig {
         name: "release",
         sig: RELEASE,
-    },
-    ThunkSig {
-        name: "disposal",
-        sig: DISPOSAL,
     },
     ThunkSig {
         name: "interface_method",

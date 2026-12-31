@@ -399,18 +399,18 @@ program *calls* is `builtin`'s exported surface and resolves only
 through an edge from `"builtin"`: the gated names — `panic`, the codec
 functions (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`) — plus
 every opt-in struct and the constant `NAN`: `StackTrace` (with
-`StackTrace::capture()`), the disposal context `DisposalContext`, the
-weak reference `Weak<T>`, the engine's `Future<T>`, and the typed async
-surface (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`,
-`select2`, `select_all`, `Completer`, `completer`).
+`StackTrace::capture()`), the weak reference `Weak<T>`, the engine's
+`Future<T>`, and the typed async surface (`LaunchedFutureHandle`,
+`launch_future`, `sleep`, `Either2`, `select2`, `select_all`,
+`Completer`, `completer`).
 
 `builtin` is the language's one engine-surface package, auto-mounted
 into every package compile and reserved against user packages, so its
 names follow the same import law; the engine never needs the
 import, only source that spells one of the names does. Its root barrel
 carries **namespace rows** for its own modules — `math`, `reflect`,
-`stacktrace`, `weak`, `future`, `disposal`, `codec`, `ty` — imported by
-name (`import { math } from "builtin"`, reached as `math::PI`), beside
+`stacktrace`, `weak`, `future`, `codec`, `ty` — imported by name
+(`import { math } from "builtin"`, reached as `math::PI`), beside
 its flat re-exports (`import { panic, NAN } from "builtin"`).
 
 The reflection surface is additionally **capability-gated**: the
@@ -424,9 +424,7 @@ at every qualified use —
 
 — the declaration does not travel: a consumer of a package that uses
 reflection spells its own row when it uses the doors itself
-([reflection](reflect.md)). The `[disposal]` marker needs no import —
-the marker word is the designation, not a name ([Host
-functions](host-fns.md)). Package code (`flow`, `ink`, `json`, ...)
+([reflection](reflect.md)). Package code (`flow`, `ink`, `json`, ...)
 mounts only through an edge from its name.
 
 ## Paths: `::` and `.`

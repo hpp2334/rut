@@ -39,8 +39,6 @@
 
 mod common;
 use common as rut_vm;
-use std::cell::RefCell;
-use std::rc::Rc;
 
 fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
@@ -107,38 +105,6 @@ fn run_trap(src: &str) -> rut_vm::Trap {
 fn compile_diags(src: &str) -> Vec<String> {
     let out = compiled("app_main", src);
     out.diags.iter().map(|d| format!("{d:?}")).collect()
-}
-
-/// The logged lane (the e2e harness shape): ink's Logger captures lines
-/// — the observation channel for `dispose` bodies, which run at the
-/// root call's drain (or a drive's, on the async lanes).
-fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
-    let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
-    let world: Vec<rut_driver::Pkg> = common::zip_pkgs("ink");
-    let program = world
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder().root("app_main"), |b, p| {
-            b.pkg(p)
-        })
-        .pkg(
-            rut_driver::Pkg::builder("app_main", &combined)
-                .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
-                .build(),
-        )
-        .build();
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(2_000_000),
-        heap_limit_bytes: Some(16 * 1024 * 1024),
-    };
-    let mut vm = common::boot_program(program, limits, Some(lines.clone()));
-    let trap = match vm.call::<_, ()>("main", ()) {
-        Ok(_) => None,
-        Err(t) => Some(t.name()),
-    };
-    let out_lines = lines.borrow().clone();
-    (out_lines, trap)
 }
 
 const TILE: &str = r#"
@@ -216,54 +182,49 @@ offer function main() -> i32 {{
     assert_eq!(run_main(&src), 10);
 }
 
-// ---- the cycle law (the logged lane — dispose is the observer) ------------
+// ---- the cycle law ---------------------------------------------------------
 
 #[test]
-fn weak_back_pointer_breaks_the_cycle_and_dispose_sees_nil() {
+fn weak_back_pointer_breaks_the_cycle() {
     // The pair is BUILT in a callee (its temps die at the ret), the
-    // parent handle comes back fused (the sole reference), and the sever
-    // is `parent = nil` in main: parent dies → its dispose runs → the
-    // field release kills the child → the child's dispose runs (the
-    // drain loops). The child's dispose UPGRADES its weak back-pointer
-    // from INSIDE dispose: the parent's weak list was nulled before any
-    // user code ran, so the answer is nil — the deterministic-ordering
-    // pin (no resurrection, the shape frees to the last cell).
+    // parent handle comes back (the sole strong reference), and the
+    // sever is `parent = nil` in main. The child's weak back-pointer
+    // closes no cycle: the strong edge drops the whole shape and the
+    // weak's upgrade answers nil.
     let src = r#"
-import { DisposalContext, Weak, panic } from "builtin";
+import { Weak } from "builtin";
 struct Node {
     name: str;
     other: ?Node = nil;            // the STRONG edge (parent -> child)
     back: ?Weak<?Node> = nil;      // the WEAK edge (child -> parent): the cycle cannot close
 
     function new(name: str) -> Self { return Self { name: name, other: nil, back: nil }; }
-    [disposal] function dispose_node(self, cx: DisposalContext) {
-        if (self.back != nil) {
-            let b = self.back!.upgrade();  // INSIDE dispose: the parent's box died first —
-            if (b != nil) { panic("cycle resurrected"); }   // the nulling preceded user code
-        }
-        let name2 = self.name; Logger::new("w").info(f"{name2} gone");
-    }
 }
-function build() -> ?Node {
+function build() -> (?Node, ?Weak<?Node>) {
     let p: ?Node = Node::new("p");
     let c: ?Node = Node::new("c");
     let oc: ?Node = c;
     p!.other = oc;                 // the STRONG edge
     let wp: ?Weak<?Node> = Weak::new(p);
     c!.back = wp;                   // the WEAK edge — the cycle cannot close
-    return p;                      // the parent handle crosses; the child rides p.other
+    return (p, wp);                // the parent handle crosses; the child rides p.other
 }
-offer function main() -> nil {
-    let parent = build();      // fused: parent is the ONLY reference
-    parent = nil;                  // sever: the whole shape must free, in order
+function probe(w: ?Weak<?Node>) -> i32 {
+    if (w == nil) { return 2; }
+    let b = w!.upgrade();
+    if (b == nil) { return 42; }
+    return 1;
+}
+offer function main() -> i32 {
+    let (parent, wp) = build();
+    parent = nil;                  // sever: the whole shape must free
+    return probe(wp);
 }
 "#;
-    let (lines, trap) = run_logged(src);
-    assert_eq!(trap, None, "dispose ran without trapping (no resurrection)");
     assert_eq!(
-        lines,
-        vec!["p gone", "c gone"],
-        "both nodes freed — the weak back-pointer closed no cycle"
+        run_main(src),
+        42,
+        "the weak back-pointer closed no cycle and upgrades nil"
     );
 }
 

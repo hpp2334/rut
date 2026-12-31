@@ -86,8 +86,8 @@ re-export edges, namespaces, visibility and capability gates), `decls`,
 `types` (each row is its key, its `TyKind`, and a stored label only for
 `CaptureCell`/`Derived`), `ifaces`, `bodies` (`BodyKey` plus retained
 typed IR body or host declaration), `consts`, `templates`,
-`specializations`, `offers`, `dispatch` (vtables, disposals, type-impl
-pairs), and `host_rows` (`HostRowRecord { key, decl, host_key, params,
+`specializations`, `offers`, `dispatch` (vtables, type-impl pairs), and
+`host_rows` (`HostRowRecord { key, decl, host_key, params,
 ret, type_params }`). One key has one body program-wide (K5).
 
 Everything crossing data carries is a `Name` (its spelling beside the
@@ -120,7 +120,6 @@ diagnostics are one list that stops the schedule.
 | `Compile::typecheck_templates` | `Compile` | exported generics, public generic methods, initializers, reachable generics | records the template closure; emits nothing |
 | `Compile::lower_bodies` (published) | `Compile` | published bodies → retained typed IR body entries | there is no op lowering; bodies are retained as typed IR; specializations are recorded where asked |
 | `Compile::build_vtables` | `Compile` | dispatch pairs → vtable fills | idempotent by key |
-| `Compile::disposal_impls` | `Compile` | disposal bodies | fills disposal rows |
 | `build.record_offers` | `Compile` | `offer function` rows → offer table | |
 | `Compile::mint_rows` | `Compile` | surfaces → `Compile.surfaces` | the snapshot seam |
 | `Compile::lower_bodies` (private) | `Compile` | private bodies → retained typed IR body entries | |
@@ -128,7 +127,7 @@ diagnostics are one list that stops the schedule.
 | `Compile::build_vtables` | `Compile` | settled dispatch tables | fills pairs added by private bodies and closed unions |
 | `Compile::specialize` | `Compile` | `(Template, type_args)` → `LocalBody` | asked at the call/member sites |
 | `Compile::snapshot` | `Compile` | package state → `PkgCompiledData` | the compile's one read-half door |
-| `Linker::link` | `rut-compiler/link` | compiled data graph → `Linked` | assigns final ids, maps `HostKey → HostBindingId`, lays types/ifaces/dispatch/host rows, renumbers bodies (retains typed IR), missing-body/vtable/disposal/host-constraint/duplicate-`HostKey` checks |
+| `Linker::link` | `rut-compiler/link` | compiled data graph → `Linked` | assigns final ids, maps `HostKey → HostBindingId`, lays types/ifaces/dispatch/host rows, renumbers bodies (retains typed IR), missing-body/vtable/host-constraint/duplicate-`HostKey` checks |
 | `Compilation::emit_wasm` | `rut-compiler/wasm` | `Linked` (+ retained typed bodies) → `Emitted` | place `FuelTick`/`CancelCheck` on emitted copies; async state-machine transform; structured wasm encode; static image; element/table layout; offers; host demands; binding-id collision check |
 
 The middle stages are deliberately **one crate**: `Compile` is the
@@ -323,9 +322,9 @@ wasm must be right the first time. The fixed pass set has no flags:
 5. **Fuel placement** — `FuelTick { cost: 1 }` at every function entry
    and loop-body entry on the emitted copy; no pass reorders/removes/
    folds checkpoints.
-6. **Static image** — string literals + descriptor/vtable/trace/release/
-   disposal tables are built into static data (`static_end`); composite
-   literals allocate fresh heap cells.
+6. **Static image** — string literals + descriptor/vtable/trace/release
+   tables are built into static data (`static_end`); composite literals
+   allocate fresh heap cells.
 7. **Interface dispatch / pattern lowering** — interface calls become
    table-indexed `call_indirect`; enum `when` becomes a `br_table` over
    the tag; downcast chains become descriptor comparisons.
@@ -345,8 +344,8 @@ The Linker reads compiled data only and mints every program id:
    map each package's local slot offsets into it;
 4. renumber each kept body's types and retained typed-IR references and
    record each package's `Numbering`;
-5. run the missing-body, missing vtable/disposal-fill, host-constraint,
-   and duplicate `HostKey` checks, prove no unsettled reference remains,
+5. run the missing-body, missing vtable-fill, host-constraint, and
+   duplicate `HostKey` checks, prove no unsettled reference remains,
    and answer `Linked` (retained typed IR bodies + host rows). An
    unresolved-body linker failure is a source-spanned diagnostic from the
    reserving call site (`file:line:col`) naming the target

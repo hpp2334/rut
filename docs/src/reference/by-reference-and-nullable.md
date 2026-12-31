@@ -114,7 +114,7 @@ offer function main() -> nil {
 
 - `p == nil` / `p != nil` compare against the null slot — the guard;
   `?T == ?T` compares as `T | nil` (see
-  [Rc, dispose, and identity](rc-dispose-identity.md)); a MIXED
+  [Rc and identity](rc-identity.md)); a MIXED
   `?T`/`T` compare is a compile error —
   ``mixed optional compare — spell `p! == t` or compare the optional with `nil` ``.
 - The guard idiom: `if (f != nil) { let t = f!; t.x(); }` — inside a
@@ -128,10 +128,9 @@ offer function main() -> nil {
   `let p: ?Node = nil` and a `left: nil` field in a literal just work.
   Absence reads plainly: a lookup returns `?V`, and `nil` means "not
   found".
-- When the cell's refcount reaches zero, the engine queues the type's
-  `[disposal]` member — the cell-death hook — to run at the next drain
-  boundary (weak boxes null first; see
-  [Rc, dispose, and identity](rc-dispose-identity.md)).
+- When the cell's refcount reaches zero the cell is torn down inline —
+  weak boxes null first, then its ref-typed fields release (see
+  [the Rc heap](rc-heap.md)); there is no destructor hook.
 - Across the host boundary a crossing `?T` carries an explicit present
   tag (`present:u8 + payload`) — an `offer function -> (?T, err)` is a
   first-struct host answer whose `err` crosses as a `RutStrHandle`.
@@ -151,7 +150,7 @@ deep walk; compare content where content is the contract (a loop, or a
 hash/eq interface contract for keys). `?T == ?T` compares as `T | nil`:
 two `nil`s are equal, a `nil` and a present value are not, and two
 present values compare exactly as their `T` does. See
-[Rc, dispose, and identity](rc-dispose-identity.md) for the full law.
+[Rc and identity](rc-identity.md) for the full law.
 
 ## `bytes` is immutable — no copy member
 

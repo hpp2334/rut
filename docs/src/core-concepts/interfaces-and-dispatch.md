@@ -22,11 +22,9 @@ they are worth internalizing before any syntax:
   a member home for a type that cannot carry one (a primitive, a
   composite); the call site spells the manufacture through the
   wrapper's own constructor method (`NumI64::new(..)`), every time.
-- **marker = designation** — the one bracket marker, `[disposal]`, is
-  an engine hook (the cell-death call), not polymorphism; no marker
-  arms a call form (v31 retired `[constructor]`/`[iterable]`). An empty
-  interface is the other kind of marker: a type designates itself by
-  naming it.
+- **designation is by declaration** — there are no bracket markers and
+  no marked member syntax. An empty interface is the designation: a
+  type opts in by naming it on its head.
 - **engine type = engine value** — `Future<T>` is the engine's own
   type kind in `builtin`: no source field, no source constructor, and
   the engine mints every cell, so no user
@@ -37,7 +35,7 @@ And the corollaries that keep the model honest:
 - **Scope changes spelling, never meaning.** What a module imports
   changes which names resolve, never what a type implements.
 - **One job per mechanism.** The declared pair admits; the itable
-  dispatches; the marker designates. No mechanism does two jobs.
+  dispatches; the declared head designates. No mechanism does two jobs.
 - **No mechanism may make a type's capability depend on imports.** A
   type's members and its `implement` list are where the type is declared;
   no `import` anywhere can add or remove them.
@@ -253,14 +251,11 @@ The `flow` package's `Flow<E>` packages the shape with the adapters chained on �
 ## Engine contracts are not interfaces
 
 The engine's own contracts stand alone — no polymorphism machinery,
-no member-set checks: the one bracket marker `[disposal]` designates a
-body method (one per struct, the signature checked against the
-contract — dispatched through a designated descriptor slot, never an
-itable lookup), and the async protocol lives on the engine's own type in
-`builtin`, `Future<T>` — one cell the compiler/runtime mints when an
-async body runs and the await intrinsics operate on. Its source declares
-no field and no constructor, so a user type cannot BE one. See
-[the async model](async-model.md),
+no member-set checks, and no bracket-marked member hooks. The async
+protocol lives on the engine's own type in `builtin`, `Future<T>` — one
+cell the compiler/runtime mints when an async body runs and the await
+intrinsics operate on. Its source declares no field and no constructor,
+so a user type cannot BE one. See [the async model](async-model.md),
 [interfaces](../reference/interfaces.md),
 and [the Rc heap](../reference/rc-heap.md).
 

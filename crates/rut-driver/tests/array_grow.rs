@@ -7,7 +7,6 @@
 
 mod common;
 use common as rut_vm;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 /// One source pkg over the auto core — the chain's graph. Parse/check
@@ -183,67 +182,36 @@ offer function main() -> i32 {
     assert_eq!(run_main(src), 5);
 }
 
-/// The `[disposal]` struct logs its death through ink; the array's retain
-/// keeps the pushed value alive after the local rebinds, `pop` transfers
-/// it out, and each value disposes exactly once at the frame end.
-fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
-    let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
-    let world: Vec<rut_driver::Pkg> = common::zip_pkgs("ink");
-    let program = world
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .pkg(
-            rut_driver::Pkg::builder("app_main", &combined)
-                .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
-                .build(),
-        )
-        .root("app_main")
-        .build();
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(2_000_000),
-        heap_limit_bytes: Some(16 * 1024 * 1024),
-    };
-    let mut vm = common::boot_program(program, limits, Some(lines.clone()));
-    vm.call::<_, i32>("main", ()).expect("run");
-    let out_lines = lines.borrow().clone();
-    (vm, out_lines)
-}
-
 #[test]
 fn ref_retain_and_transfer() {
+    // The array's retain keeps the pushed value alive after the local
+    // rebinds and `pop` transfers ownership out; the last strong handle
+    // dropping makes the weak's upgrade answer nil.
     let src = r#"
-import { DisposalContext } from "builtin";
+import { Weak } from "builtin";
 struct A {
     n: i32 = 0;
-    [disposal] function release(self, cx: DisposalContext) {
-        let n2 = self.n; Logger::new("t").info(f"gone {n2}");
-    }
+}
+function alive(w: Weak<A>) -> bool {
+    let b = w.upgrade();
+    return b != nil;
 }
 offer function main() -> i32 {
     let a: [A] = [];
     let x = A { n: 1 };
+    let w = Weak::new(x);
     a.push(x);
     x = A { n: 2 };
+    if (!alive(w)) { return -1; }
     let y = a.pop();
-    if (y.n != 1) { return -1; }
-    if (a.len() != 0) { return -2; }
+    if (y.n != 1) { return -2; }
+    if (a.len() != 0) { return -3; }
+    y = A { n: 3 };
+    if (alive(w)) { return -4; }
     return 0;
 }
 "#;
-    let (_vm, lines) = run_logged(src);
-    assert_eq!(lines.len(), 2, "each value disposes once: {lines:?}");
-    assert_eq!(
-        lines.iter().filter(|l| *l == "gone 1").count(),
-        1,
-        "the pushed value survives the local rebind and disposes once: {lines:?}"
-    );
-    assert_eq!(
-        lines.iter().filter(|l| *l == "gone 2").count(),
-        1,
-        "the rebound local disposes once: {lines:?}"
-    );
+    assert_eq!(run_main(src), 0);
 }
 
 #[test]

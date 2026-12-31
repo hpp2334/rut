@@ -27,7 +27,6 @@ const BUILTIN_PRIMITIVES: &str = include_str!("../builtin/src/primitives.rut");
 const BUILTIN_STACKTRACE: &str = include_str!("../builtin/src/stacktrace.rut");
 const BUILTIN_WEAK: &str = include_str!("../builtin/src/weak.rut");
 const BUILTIN_FUTURE: &str = include_str!("../builtin/src/future.rut");
-const BUILTIN_DISPOSAL: &str = include_str!("../builtin/src/disposal.rut");
 const BUILTIN_CODEC: &str = include_str!("../builtin/src/codec.rut");
 const BUILTIN_MATH: &str = include_str!("../builtin/src/math.rut");
 const BUILTIN_TY: &str = include_str!("../builtin/src/ty.rut");
@@ -44,7 +43,6 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
     ("src/stacktrace.rut", BUILTIN_STACKTRACE),
     ("src/weak.rut", BUILTIN_WEAK),
     ("src/future.rut", BUILTIN_FUTURE),
-    ("src/disposal.rut", BUILTIN_DISPOSAL),
     ("src/codec.rut", BUILTIN_CODEC),
     ("src/math.rut", BUILTIN_MATH),
     ("src/ty.rut", BUILTIN_TY),
@@ -140,7 +138,6 @@ pub(crate) fn builtin_pkg() -> PackageData {
         ("stacktrace", BUILTIN_STACKTRACE),
         ("weak", BUILTIN_WEAK),
         ("future", BUILTIN_FUTURE),
-        ("disposal", BUILTIN_DISPOSAL),
         ("codec", BUILTIN_CODEC),
         ("math", BUILTIN_MATH),
         ("ty", BUILTIN_TY),

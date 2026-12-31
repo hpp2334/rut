@@ -128,7 +128,6 @@ pub(crate) enum DeclSpec {
         owner: NodeKey,
         takes_self: bool,
         vis: FieldVis,
-        marker: Option<Name>,
         generics: Vec<Name>,
         params: Vec<TypeKey>,
         ret: TypeKey,
@@ -266,7 +265,6 @@ pub(crate) struct Template {
 pub(crate) struct DispatchRows {
     #[allow(clippy::type_complexity)] // the row pair is named by the contract
     pub(crate) vtables: Vec<(LocalTy, LocalIface, Vec<(LocalSlot, LocalBody)>)>,
-    pub(crate) disposals: Vec<(LocalTy, LocalBody)>,
     pub(crate) type_impls: Vec<(LocalTy, LocalIface)>,
 }
 
@@ -656,7 +654,6 @@ fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
             owner,
             takes_self,
             vis,
-            marker,
             generics,
             params,
             ret,
@@ -666,7 +663,6 @@ fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
             owner: owner.clone(),
             takes_self: *takes_self,
             vis: *vis,
-            marker: marker.as_ref().map(|n| n.in_names(names)),
             generics: generics.iter().map(|n| n.in_names(names)).collect(),
             params: params.iter().map(|t| t.in_names(names)).collect(),
             ret: ret.in_names(names),

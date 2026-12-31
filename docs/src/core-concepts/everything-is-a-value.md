@@ -208,6 +208,6 @@ boundary the same pair crosses field by field, which makes
   [`opaque`](../reference/opaque.md).
 
 The memory machinery under all of this — refcounts, deterministic
-destructors, weak references — is the next chapter's subject:
+inline teardown, weak references — is the next chapter's subject:
 [memory](memory.md). The exact rules live in the reference on
 [by-reference and nullable](../reference/by-reference-and-nullable.md).

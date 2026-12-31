@@ -261,9 +261,12 @@ pipeline lives in the `Doc`.
 - **The modifier-node law**: modifiers are spanned child nodes
   (`ModifierNode`/`ModKind`) riding the decl in source order; the old
   flag fields are gone — flags are DERIVED accessors on the node
-  structs (`vis()`/`is_async()`/`is_static()`/`marker()`/`linkage()`/
-  `ambient()`), single truth in the tree. Views derive `ambient`/vis
-  the same way — nothing stored, nothing stale.
+  structs (`vis()`/`is_async()`/`is_static()`/`linkage()`/`ambient()`),
+  single truth in the tree. Views derive `ambient`/vis the same way —
+  nothing stored, nothing stale. There is no bracket-marker syntax:
+  only the visibility/`async`/`static`/`const`/`offer`/`host`/
+  `intrinsic` keywords ride a declaration or member, and any bracketed
+  member word is an ordinary parse error.
 - **The one-record law**: `struct` is the only user-defined record
   declaration — `class` is an ordinary identifier, not a keyword, not
   a declaration, not a node. Field visibility is the seal on the
@@ -271,9 +274,11 @@ pipeline lives in the `Doc`.
   visible there (the one home is `Compile::field_vis_err`), and the
   every-field-covered law still applies once it is legal.
   No struct has a call form: construction is a struct method
-  (`C::new(..)`) or a record literal where every field is visible —
-  `[constructor]` and `[iterable]` are retired (v31), `[disposal]` is
-  the one marker.
+  (`C::new(..)`) or a record literal where every field is visible, and
+  no bracket marker designates a member. **The no-disposal law**: a
+  value has no user-defined death hook — at refcount zero the runtime
+  nulls weak watchers and tears the cell down inline through the
+  iterative worklist, with no user code and no guest drain.
 - **The node law** — a module is a FILE keyed by its **module path** —
   the file's path under `src/` (`index.rut`, `a/b.rut`,
   `a/b/index.rut`) — one row of its package's `ModuleTree` (the
@@ -543,8 +548,8 @@ pipeline lives in the `Doc`.
   `Compile::lay_hosts` → `Compile::bind_deps`/`Compile::check_bound` →
   `Compile::declare_all` → `Compile::typecheck_own` →
   `Compile::typecheck_templates` → `Compile::lower_bodies(Published)` →
-  `Compile::build_vtables` → `Compile::disposal_impls` →
-  `build.record_offers` → `Compile::mint_rows` →
+  `Compile::build_vtables` → `build.record_offers` →
+  `Compile::mint_rows` →
   `Compile::lower_bodies(Private)` → `Compile::enumerate_closed_unions` →
   `Compile::build_vtables` → `Compile::snapshot`; the two bands keep each
   package's body order, and there is no instantiation queue (`mono` holds
@@ -651,7 +656,7 @@ pipeline lives in the `Doc`.
   One row per structure (`TypeKey` is the identity; `TypeTable::intern`
   over the one program table), one body per key (`BodyKey`; the earliest
   kept copy ships). The Linker's last acts are the missing-body/vtable/
-  disposal/host-constraint/duplicate-`HostKey` checks and an
+  host-constraint/duplicate-`HostKey` checks and an
   unsettled-reference proof (an unresolved body is a source-spanned
   diagnostic naming the target package/declaration, never an internal
   tag); `Compilation::emit_wasm` then places
@@ -990,12 +995,14 @@ pipeline lives in the `Doc`.
   `(deadline, seq)` with `sleep(0)=sleep(1)`. Cancellation is a flag
   checked at poll entry/awaits/return plus detaching waiting tasks and
   waking them to a check; a cold cancelled task never runs its body;
-  state release + `[disposal]` run through the queued drain. Catchable
-  language faults travel the runtime fault slot (`fault_pending`/
-  `fault_take`/`fault_raise`/`terminal_trap`); cleanup faults escalate
-  with the full trap handle; futures reject/re-raise; terminal traps
-  (`OutOfFuel`/`OutOfMemory`/`ShadowStackOverflow`/wasm traps) hard-reset
-  and skip guest disposal. A `host async function` is one host row with
+  state release runs through the generated release thunk and cells tear
+  down inline at refcount zero (no user death hook, no guest drain).
+  Catchable language faults travel the runtime fault slot
+  (`fault_pending`/`fault_take`/`fault_raise`/`terminal_trap`); cleanup
+  faults escalate with the full trap handle; futures reject/re-raise;
+  terminal traps (`OutOfFuel`/`OutOfMemory`/`ShadowStackOverflow`/wasm
+  traps) hard-reset and discard guest state without running guest code.
+  A `host async function` is one host row with
   `is_async: true` and answer-only inner `T` (no `HostFamily`/suffix
   rows); the provider declaration carries one `async_row!` (p3 async
   handler on the component lane, `AsyncPoll<T>` incl `Poll(continuation)`
@@ -1005,7 +1012,7 @@ pipeline lives in the `Doc`.
   `UnwakeablePending` reset. `async` stays sugar read only where it
   expands. Gates: compiler wasm/async/fuel tests, runtime/engine fixture
   tests (`rut-runtime`, `rut-wasmi`, `rut-wasmtime`), driver `async_*`/
-  `select`/`disposal`/`weak` tests, `rut-wasm` envelope tests.
+  `select`/`weak`/`no_disposal` tests, `rut-wasm` envelope tests.
 - **The instrumented-fuel law**: fuel is compiler/runtime `FuelTick { cost: 1 }`
   checkpoints over exported mutable i64 globals `__fuel`/`__fuel_used` —
   at every typed function entry (incl. poll functions, release thunks,
@@ -1136,7 +1143,7 @@ pipeline lives in the `Doc`.
   `Compile::bind_deps` → `Compile::check_bound` → `Compile::declare_all`
   → `Compile::typecheck_own` → `Compile::typecheck_templates` →
   `Compile::lower_bodies(Published)` → `Compile::build_vtables` →
-  `Compile::disposal_impls` → `build.record_offers` → `Compile::mint_rows`
+  `build.record_offers` → `Compile::mint_rows`
   → `Compile::lower_bodies(Private)` → `Compile::enumerate_closed_unions`
   → `Compile::build_vtables` → `Compile::snapshot`; a stage reads only
   what earlier stages handed it as a named record (`CompileInputs`,
@@ -1174,7 +1181,7 @@ pipeline lives in the `Doc`.
   method on it (`Compile::lay_hosts`, `Compile::bind_deps`,
   `Compile::check_bound`, `Compile::declare_all`, `Compile::typecheck_own`,
   `Compile::typecheck_templates`, `Compile::lower_bodies`,
-  `Compile::build_vtables`, `Compile::disposal_impls`, `Compile::mint_rows`,
+  `Compile::build_vtables`, `Compile::mint_rows`,
   `Compile::enumerate_closed_unions`, `Compile::snapshot`,
   `Compile::specialize`, `Compile::body_fid`, `Compile::lower_body`,
   `Compile::place`). A stage is never a free function taking the tables as
@@ -1203,9 +1210,9 @@ pipeline lives in the `Doc`.
   tree, `pkg/`: `pipeline` is the schedule; `bind`, `bodies`, `roots`,
   `exports`, `templates`, `typecheck`, `data`, `label` are the stage
   files; `build` is the emit handle and code sink (`ProgramCode`);
-  `mono` holds the dispatch-table fills (`build_vtables`,
-  `disposal_impls`; no instantiation queue — specializations lower where
-  they are asked through `Compile::specialize`);
+  `mono` holds the dispatch-table fills (`build_vtables`; no
+  instantiation queue — specializations lower where they are asked
+  through `Compile::specialize`);
   `declare/` and `resolve/` are the declaration and resolution stages;
   `state/` keeps the checker's type tables, one owner per file (`mod.rs`,
   `types.rs`, `conformance.rs`, `composing.rs`, `keys.rs`); `body/` is
@@ -1279,10 +1286,12 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   `glue.wat` + committed `artifacts/rut_runtime.wasm`
   (`scripts/build-runtime-wasm.sh`; feature `embed` gates only the
   include_bytes). It owns the heap/value/future/task/clock/fault/
-  queued-disposal/opaque/builtin-intrinsic/launcher exports over the
-  shared Memory + funcref Table, the exported mutable i64 globals
-  `__fuel`/`__fuel_used`, and `rut_runtime_fuel_exhausted`; runtime loops
-  carry the same fuel checkpoint (`docs/src/reference/engine.md`).
+  opaque/builtin-intrinsic/launcher exports over the shared Memory +
+  funcref Table, the exported mutable i64 globals `__fuel`/`__fuel_used`,
+  and `rut_runtime_fuel_exhausted`; value death tears cells down inline
+  at refcount zero (weak watchers nulled first, then the iterative
+  field worklist; no user hook or guest drain); runtime loops carry the
+  same fuel checkpoint (`docs/src/reference/engine.md`).
 - `rut-provider` depends on `rut-abi` (+ its `alloc` feature;
   target-gated `wit-bindgen`/`wasip3` for the component lane): the
   provider-author SDK (explicit imports, no prelude; `provider!`/
@@ -1329,7 +1338,7 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   no `Shape` duplicate (Shape lives in `rut-abi`).
 - `rut-compiler` depends on `rut-ast`, `rut-abi` and `wasm-encoder`:
   front end over rut-ast, its private compiled-language vocabulary
-  (`vocab/`: `Name`, types, ops, primitives, linkage, disposal markers)
+  (`vocab/`: `Name`, types, ops, primitives, linkage)
   and minimal package key `Spec` (`Spec::new`/`pkg`/`hash`/`Display`),
   typed IR, templates, private Linker, private `wasm/` backend,
   `Emitted`/`OfferSig`/`HostDemandRow`/`EmitError`, fed only
@@ -1367,14 +1376,20 @@ shadow stack, fixed trap scratch/slot, guest static data, heap); heap
 pages follow `heap_start = align_up(static_end,16)` + 256 KiB initial +
 `heap_limit_bytes` cap (2 GiB/32768-page clamp); the static pool is
 immutable `str` literals + descriptors only (immortal; weak→nil);
-disposal is queued and drained at call/drive boundaries (LIFO); catchable
-faults use the runtime fault slot (take/clear/cleanup/re-escalate with
-the full trap handle); terminal traps (`OutOfFuel`/`OutOfMemory`/
-`ShadowStackOverflow`/host wasm trap) encode bounded `TrapPacket`s into
-fixed scratch and hard-reset (guest disposal skipped); reset bumps the
-`OpaqueTable` generation as sole release authority and drops remaining
-handles/providers once. Provider selection/binding/state lives in
-`ProviderDriver` (`rut-host`); engines supply only adapters. `Shape` and
+static type descriptors are 60 bytes with release thunk index at offset
+56 and no disposal slot; value death tears down inline at refcount zero
+(weak watchers nulled first, then the iterative field/array/map/opaque/
+closure worklist — no user code runs and no guest drain exists); host
+opaque payload drops are flushed by `flush_drops` at offer/drive
+boundaries, and async release thunks plus `__rut_call_thunk1` remain;
+catchable faults use the runtime fault slot (take/clear/cleanup/
+re-escalate with the full trap handle); terminal traps (`OutOfFuel`/
+`OutOfMemory`/`ShadowStackOverflow`/host wasm trap) encode bounded
+`TrapPacket`s into fixed scratch and hard-reset (guest cells are
+discarded with the Store/Memory/Table; no user hook runs); reset bumps
+the `OpaqueTable` generation as sole release authority and drops
+remaining handles/providers once. Provider selection/binding/state lives
+in `ProviderDriver` (`rut-host`); engines supply only adapters. `Shape` and
 all wire tables have ONE home (`rut-abi`); no crate re-implements them.
 The block law still holds (refcounted blocks, COW append, flat primitive
 element runs, no interior pointers).
@@ -1400,15 +1415,16 @@ thunk, and a generated poll function selected by `br_table`; tasks are
 handles (no suspended wasm stack); the ready queue is two-level priority
 (cold children/woken waiters) ahead of unrelated tasks; waiter keys use
 current-task generations; cancellation is a flag checked at poll entry/
-awaits/return plus detach/wake, with queued-drain cleanup; catchable
-faults reject futures; host async rows settle via host-future records.
+awaits/return plus detach/wake; dropped state tears down inline through
+its release thunk (no guest drain); catchable faults reject futures;
+host async rows settle via host-future records.
 Fuel is compiler/runtime `FuelTick` checkpoints over exported i64 globals,
 `0`/`-1` = uncapped, positive clamps to `i64::MAX`, per-session budget,
 `set_fuel` idle-only renewal, `cancel_fuel` save/restore for graceful
 cancel, `resume` never refuels; exhaustion is a terminal trap + reset. No
 per-op tick, no fuel resume, no wasmi internal fuel meter. Gates:
 `rut-abi`/`rut-runtime` tests, compiler wasm/fuel/async tests, engine
-fixture tests, driver async/disposal/weak tests, CLI dump/book blocks,
+fixture tests, driver async/weak/no-disposal tests, CLI dump/book blocks,
 `rut-wasm` envelope tests, demo smoke/e2e.
 
 **The browser outer-module law** (`docs/src/reference/browser.md`):

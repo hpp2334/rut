@@ -1,7 +1,6 @@
 //! Collection: four passes over the root items — import rows (read off
 //! the index), type declarations, field and signature resolution,
-//! members/functions/consts. A `[disposal]` member queues eagerly;
-//! generic instantiation is `pkg::resolve::inst`.
+//! members/functions/consts; generic instantiation is `pkg::resolve::inst`.
 
 use super::*;
 use crate::keyed::IfaceDesc;
@@ -888,7 +887,7 @@ impl Compile<'_> {
         }
         // pass 2: data-body members are validated by `declare_all`
         // after `build_methods` has laid the method DeclSpec rows the
-        // member pass reads (markers, duplicate names, contracts).
+        // member pass reads (duplicate names, contracts).
         let mut seen_fns: Vec<(crate::vocab::Name, InFile<Handle<FnNode>>)> = Vec::new();
         for m in self.scope.files().modules() {
             let ast = self.scope.ast(m);

@@ -96,8 +96,6 @@ impl Compile<'_> {
         self.stop_on_diags()?;
         self.build_vtables()?;
         self.stop_on_diags()?;
-        self.disposal_impls()?;
-        self.stop_on_diags()?;
         let offers = self.build.offers_table();
         self.build.record_offers(offers);
 

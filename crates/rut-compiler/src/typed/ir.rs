@@ -786,7 +786,6 @@ impl Subst<'_> {
                 takes_self: mk.sig.takes_self,
                 params: mk.sig.params.iter().map(|t| self.key(t)).collect(),
                 ret: self.key(&mk.sig.ret),
-                marker: mk.sig.marker.clone(),
                 requires: mk.sig.requires.iter().map(|b| self.bound(b)).collect(),
                 vis: mk.sig.vis,
             },

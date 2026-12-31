@@ -69,7 +69,7 @@ fuel is checkpoint units; positive `heapBytes` passes through (values >
   capability-host reset → drop/recreate external provider instances and
   the guest Store, Memory, and Table. No frame remains suspended;
   `resume()` never continues a fuel trap; a fresh `call`/`run` retries
-  with a new budget. Guest `[disposal]` does not run on a terminal reset.
+  with a new budget. The reset tears the guest down wholesale.
 - **Reporting.** Native `HostEngine::fuel_used()` is cumulative across
   calls and automatic trap resets since creation or the last explicit
   `reset()` (automatic reset snapshots/adds `__fuel_used` before
@@ -83,12 +83,11 @@ fuel is checkpoint units; positive `heapBytes` passes through (values >
 - **Graceful cancel allowance.** `Limits.cancel_fuel` (default
   1_000_000) is a separate fresh allowance independent of remaining
   session fuel. The host protocol: save session `__fuel`/`__fuel_used`,
-  set `__fuel` to the cancel allowance (`-1` if 0), drive cancel to idle
-  (so queued disposal runs even after session fuel reached 0), restore
-  the saved session counters discarding cancel increments, and discard
-  the cancelled session. Cancel-allowance exhaustion or a terminal fault
-  during cancel escalates to a hard reset preserving the full trap
-  handle.
+  set `__fuel` to the cancel allowance (`-1` if 0), drive cancel to idle,
+  restore the saved session counters discarding cancel increments, and
+  discard the cancelled session. Cancel-allowance exhaustion or a
+  terminal fault during cancel escalates to a hard reset preserving the
+  full trap handle.
 
 ## The heap budget
 
@@ -182,7 +181,7 @@ and no `alloc::*` containers. The pieces are:
 
 `OutOfMemory` is always terminal: there is no partial-allocation cleanup
 or rollback path and no allocation API that returns an error to guest or
-host code. Cell teardown drains container children through an explicit
+host code. Cell teardown releases container children through an explicit
 runtime worklist (`RVec<i32, HeapAlloc>` over `state().alloc`), never
 recursive `release` calls on the wasm stack: a deep linked list drops
 cleanly without a raw wasm `Invalid`/backtrace, and a genuine resource

@@ -109,12 +109,12 @@ struct Sink {
 #[test]
 fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // span law v3.1: a decl's span starts at its FIRST source token —
-    // the leading modifier when one is spelled, `fn` otherwise — and
-    // every modifier rides the node as a spanned child in source
-    // order (the marker's span covers its brackets; the flags a
-    // checker asks for are the node's own derived accessors)
+    // the leading modifier when one is spelled, `function` otherwise —
+    // and every modifier rides the node as a spanned child in source
+    // order (the flags a checker asks for are the node's own derived
+    // accessors)
     let src =
-        "struct C { public static ready: bool;\n    [disposal] public async function drop_it(self) { }\n}\n";
+        "struct C { public static ready: bool;\n    public async function drop_it(self) { }\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -145,40 +145,31 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
         panic!("a method");
     };
     let md = mh.get(ast);
-    let m_lo = src.find("[disposal]").unwrap() as u32;
+    let m_lo = src.find("public async").unwrap() as u32;
     assert_eq!(
         md.span.lo, m_lo,
-        "the method span starts at the bracket marker, never at `function`"
+        "the method span starts at its first modifier, never at `function`"
     );
     assert!(
-        md.span
-            .text(src)
-            .starts_with("[disposal] public async function"),
+        md.span.text(src).starts_with("public async function"),
         "the span covers the whole member prefix: {}",
         md.span.text(src)
     );
-    assert_eq!(
-        md.modifiers.len(),
-        3,
-        "marker, public, async — source order"
-    );
-    let rut_ast::ModKind::Marker(word) = md.modifiers[0].kind else {
-        panic!("a marker modifier, got {:?}", md.modifiers[0].kind);
+    assert_eq!(md.modifiers.len(), 2, "public, async — source order");
+    let rut_ast::ModKind::Public(v) = md.modifiers[0].kind else {
+        panic!("a public modifier, got {:?}", md.modifiers[0].kind);
     };
-    assert_eq!(doc.text(word.span), "disposal");
-    assert_eq!(
-        md.modifiers[0].span.text(src),
-        "[disposal]",
-        "the marker's span covers the brackets"
-    );
-    assert_eq!(md.modifiers[1].span.text(src), "public");
-    assert_eq!(md.modifiers[2].span.text(src), "async");
-    assert_eq!(
-        md.marker(),
-        Some(word),
-        "the marker accessor derives from the nodes"
-    );
+    assert_eq!(v, Vis::Pub);
+    assert_eq!(md.modifiers[0].span.text(src), "public");
+    assert!(matches!(md.modifiers[1].kind, rut_ast::ModKind::Async));
+    assert_eq!(md.modifiers[1].span.text(src), "async");
     assert!(md.vis() == Some(Vis::Pub) && md.is_async());
+
+    let (_, diags) = parse("struct C { [disposal] function m(self) { } }");
+    assert!(
+        !diags.is_empty(),
+        "bracket marker syntax is no longer grammar: {diags:?}"
+    );
 }
 
 #[test]
@@ -626,14 +617,19 @@ fn interface_member_pub_is_diagnosed() {
 }
 
 #[test]
-fn interface_member_marker_is_diagnosed() {
-    // `[marker]` is an inherent-impl spelling — never an interface's
+fn interface_bracket_marker_is_an_ordinary_syntax_error() {
+    // `[word]` is no member marker at all — the interface body refuses it
+    // as an ordinary syntax error, never an inherent-member diagnostic
     let (_, diags) = parse("interface I { [disposal] function it(self) -> i32; }");
+    assert!(
+        !diags.is_empty(),
+        "a bracket marker must be a parse error: {diags:?}"
+    );
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("marks an inherent member")),
-        "an interface-body marker must diagnose: {diags:?}"
+            .all(|d| !d.msg.contains("marks an inherent member")),
+        "the retired marker diagnostic must not appear: {diags:?}"
     );
 }
 

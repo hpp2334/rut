@@ -1561,7 +1561,7 @@ impl Compile<'_> {
                 // `Weak<T>` resolves like every prelude struct now —
                 // the pre-weak M5 stub ("not supported in this build") that
                 // pre-reserved the name is gone; the gated prelude structs
-                // (`Weak`, `StackTrace`, `DisposalContext`, …) bind under
+                // (`Weak`, `StackTrace`, …) bind under
                 // the ordinary imported-exports path: only once the unit's
                 // `import` bound the name (the primitives — `opaque`, `[T]`'s
                 // `TyArray` — bind in every unit without it).
@@ -1692,13 +1692,12 @@ impl Compile<'_> {
                             }
                         }
                     }
-                    // the removed engine-contract names (v20): a spelled
-                    // `Disposal` in type position names its marker; a
-                    // spelled `Iterable` reads the sequence hint.
-                    // (`Future` resolves through the native-type match
-                    // above when bound; unbound it falls to the
-                    // use-gate's scope fix like any gated name.)
-                    if name == sym::ITERABLE || name == sym::DISPOSAL {
+                    // the removed engine-contract name (v20): a spelled
+                    // `Iterable` reads the sequence hint. (`Future`
+                    // resolves through the native-type match above when
+                    // bound; unbound it falls to the use-gate's scope fix
+                    // like any gated name.)
+                    if name == sym::ITERABLE {
                         if let Some(msg) = self.types.engine_contract_head_error(name) {
                             self.build.err(sp, msg);
                             return TY_ERR;

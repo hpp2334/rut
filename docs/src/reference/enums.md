@@ -174,9 +174,6 @@ Green
 Yellow
 ```
 
-One limit stays: `[disposal]` is for structs only — the
-engine disposes a record's cell, and an enum member is immortal.
-
 ## Boundaries
 
 - Where another language would use a union of literals

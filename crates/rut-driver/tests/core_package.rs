@@ -1,6 +1,6 @@
 //! `builtin` is a package: the engine surface compiled once per session,
 //! its rows lowered by the compiler's intrinsic table. This gate proves
-//! the compiled exports — the four intrinsic structs, the codec fns,
+//! the compiled exports — the three intrinsic structs, the codec fns,
 //! `NAN` — the hidden-slot law, the source-literal ban, and the two
 //! runtime contracts that moved from the engine's old builtin lanes:
 //! `str::join` is a type-method and `Weak<i32>` compiles but traps in
@@ -56,7 +56,7 @@ fn builtin_compiles_clean_and_publishes_its_exports() {
     // structs, the stack snapshot pair, the codec intrinsics, and NAN
     let out = compiled(
         "app_main",
-        "import { StackTrace, Weak, Future, DisposalContext, \
+        "import { StackTrace, Weak, Future, \
          panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN } from \"builtin\";\n\
          offer function main() -> i32 { return 0; }\n",
     );
@@ -239,18 +239,18 @@ fn unresolved_assert_is_an_ordinary_unknown_fn() {
 // ---- the intrinsic engine surface (phase 4) ----
 
 #[test]
-fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
+fn the_three_engine_structs_carry_one_hidden_private_opaque_slot() {
     let out = compiled(
         "app_main",
-        "import { StackTrace, Weak, Future, DisposalContext } from \"builtin\";\n\
-         function probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, d: DisposalContext) -> i32 {\n\
+        "import { StackTrace, Weak, Future } from \"builtin\";\n\
+         function probe(s: StackTrace, w: Weak<i32>, f: Future<i32>) -> i32 {\n\
              return 0;\n\
          }\n\
          offer function main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
-        "the four engine types bind: {:?}",
+        "the three engine types bind: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }

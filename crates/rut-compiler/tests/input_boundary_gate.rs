@@ -390,3 +390,52 @@ fn intrinsic_lowering_view_uses_the_canonical_abi_catalog() {
         }
     }
 }
+
+/// The no-destructor law: the compiler carries no marker, context,
+/// per-type dispatch row, stage or wasm target for user teardown, and
+/// the linked program has no such field. Comments count.
+#[test]
+fn compiler_carries_no_teardown_plumbing() {
+    let compiler = crate_src("rut-compiler");
+    let tokens: [(&str, &str); 9] = [
+        ("Disposal", "Context"),
+        ("DIS", "POSAL"),
+        ("MARKER_DIS", "POSAL"),
+        ("disposal_", "impls"),
+        ("set_", "disposal"),
+        ("validate_", "markers"),
+        ("refuse_", "disposal_call"),
+        ("TableTarget::", "Disposal"),
+        ("DispatchRows.", "disposals"),
+    ];
+    let mut hits = Vec::new();
+    for path in rs_files(&compiler) {
+        let rel = path
+            .strip_prefix(&compiler)
+            .expect("under compiler src")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read_to_string(&path).expect("read compiler file");
+        for (a, b) in tokens {
+            let token = format!("{a}{b}");
+            if text.contains(&token) {
+                hits.push(format!("{rel}: `{token}`"));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "the compiler holds no retired teardown plumbing:\n{}",
+        hits.join("\n")
+    );
+    let link = code_only(
+        &std::fs::read_to_string(compiler.join("link/mod.rs")).expect("read link/mod.rs"),
+    );
+    let start = link.find("struct Linked").expect("Linked struct");
+    let body = &link[start..];
+    let end = body.find('}').expect("Linked body end");
+    assert!(
+        !body[..end].contains("disposal"),
+        "the linked program carries no teardown field"
+    );
+}

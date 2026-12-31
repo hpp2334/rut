@@ -2888,13 +2888,13 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
 }
 
 #[test]
-fn marked_members_resolve_in_their_own_module() {
+fn members_resolve_in_their_own_module() {
     // a member's signature types resolve in ITS module, not the
-    // module the last pass-1b item happened to visit: the marked
-    // struct lives in `a`, and a later `b` data decl must not
-    // steal the resolution context
+    // module the last pass-1b item happened to visit: the struct lives
+    // in `a`, and a later `b` data decl must not steal the resolution
+    // context
     let root = "\noffer function main() -> i32 { return 0; }\n";
-    let a = "import { DisposalContext } from \"builtin\";\n             export struct Row { public n: i32; }\n             export struct A { public n: i32; [disposal] public function close(self, cx: DisposalContext) { } }\n             export struct Rows { public function iterate(self, emit: function(Row) -> bool) { emit(Row { n: 1 }); } }\n";
+    let a = "import { Weak } from \"builtin\";\n             export struct Row { public n: i32; }\n             export struct A { public n: i32; public function close(self, r: Weak<Row>) -> i32 { return self.n; } }\n             export struct Rows { public function iterate(self, emit: function(Row) -> bool) { emit(Row { n: 1 }); } }\n";
     let b = "export struct B { public n: i32; }\n";
     let ds = compile_with_diags(
         &[modpkg("app", root, vec![("a.rut", a), ("b.rut", b)])],

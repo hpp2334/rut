@@ -582,9 +582,6 @@ fn method_decl_dump(doc: &Doc, h: Handle<MethodDeclNode>, next: &mut u32, depth:
     if d.is_async() {
         fields.push(field("async", PrintVal::Flag(true)));
     }
-    if let Some(m) = d.marker() {
-        fields.push(field("marker", PrintVal::Str(doc.text(m.span).to_string())));
-    }
     fields.push(field(
         "name",
         PrintVal::Str(doc.text(d.name.span).to_string()),

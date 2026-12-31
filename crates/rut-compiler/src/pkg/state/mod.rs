@@ -76,10 +76,6 @@ pub(crate) struct Types {
     /// table's length by [`Types::intern_row`]/[`Types::push_row`];
     /// grown to the final slot count by the walk's finish.
     vtables: Vec<Vec<Option<u32>>>,
-    /// per-type disposal rows: `disposal[t.as_bits()]` —
-    /// `Some(dispose func id)` when the type carries a `[disposal]`
-    /// member (the release path's table)
-    disposal: Vec<Option<u32>>,
     /// the generic-body check's foreign scratch rows — they stay; the
     /// check runs after every real compile, so no later compile reads
     /// them
@@ -148,7 +144,6 @@ impl Types {
             iface_inst: std::collections::HashMap::new(),
             type_impls: Vec::new(),
             vtables: Vec::new(),
-            disposal: Vec::new(),
             foreign_type_impls: std::collections::HashMap::new(),
             intrinsic_types: std::collections::HashSet::new(),
             inst_data: std::collections::HashMap::new(),
@@ -431,15 +426,12 @@ impl Types {
         ty
     }
 
-    /// Keep the three dispatch rows as long as the type table after a
-    /// mint — a fresh row starts empty (`None` everywhere).
+    /// Keep the vtable rows as long as the type table after a mint — a
+    /// fresh row starts empty (`None` everywhere).
     fn grow_dispatch(&mut self, ty: TypeId) {
         let i = ty.as_bits() as usize;
         while self.vtables.len() <= i {
             self.vtables.push(Vec::new());
-        }
-        while self.disposal.len() <= i {
-            self.disposal.push(None);
         }
     }
 

@@ -91,16 +91,14 @@ type term that follows:
   arithmetic on the payload.
 - `p == nil` / `p != nil` compare against the null slot; `?T == ?T`
   compares as `T | nil` — `nil` equals only `nil`, two present values
-  by `T`'s own `==` (see [Rc, dispose, and identity](rc-dispose-identity.md)).
+  by `T`'s own `==` (see [Rc and identity](rc-identity.md)).
 - A `?T` binding IS the cell reference — writes through it hit the
   shared cell (gated only by the `const` opt-out, see
   [Modules and visibility](modules-and-visibility.md)).
-- When the cell's refcount reaches zero, the engine queues the type's
-  `[disposal]` member (`<free>(self, cx)`) — the cell-death hook, not a
-  per-value attach ([the Rc heap](rc-heap.md)). The hook is engine-only:
-  a source method call to it is refused at compile time with
-  `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``;
-  `DisposalContext` is engine-minted, so no user call target exists.
+- When the cell's refcount reaches zero the cell is torn down inline:
+  weak boxes null first, then its ref-typed fields release through the
+  iterative worklist ([the Rc heap](rc-heap.md)); there is no user
+  destructor hook.
 - Across the host boundary a crossing `?T` carries an explicit present
   tag (`present:u8 + payload`), so a present nil is distinct from
   absence (`Option<Option<T>>` is representable on the wire).
@@ -146,7 +144,7 @@ offer function main() {
   region, and `upgrade()` answers `nil` deterministically once the last
   strong reference is released.
 - A weak edge closes no cycle: strong cycles still leak — see
-  [Rc, dispose, and identity](rc-dispose-identity.md).
+  [Rc and identity](rc-identity.md).
 
 ## Keyed collections
 
@@ -194,4 +192,4 @@ ada=37 total=82 count=2
 `?T == ?T` compares as `T | nil` — `nil` equals only `nil`, two present
 values by `T`'s own `==`; enum members compare by identity. Test absence
 with a `nil`/`!= nil` guard or the payload, and enum values with `when`
-(see [Rc, dispose, and identity](rc-dispose-identity.md)).
+(see [Rc and identity](rc-identity.md)).

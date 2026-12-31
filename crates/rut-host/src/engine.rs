@@ -71,7 +71,6 @@ pub trait GuestRuntime: GuestMemory {
     fn next_deadline(&mut self) -> Result<i64, Trap>;
     fn advance(&mut self, now_ms: i64) -> Result<i32, Trap>;
     fn cancel_all(&mut self) -> Result<i32, Trap>;
-    fn drain(&mut self) -> Result<(), Trap>;
     fn temp_alloc(&mut self, len: i32) -> Result<i32, Trap>;
     fn temp_free(&mut self, ptr: i32) -> Result<i32, Trap>;
     fn packet_free(&mut self, ptr: i32) -> Result<i32, Trap>;
@@ -220,7 +219,6 @@ impl HostCore {
         if self.now_ms > 0 {
             let _ = rt.advance(self.now_ms as i64)?;
         }
-        rt.drain()?;
         self.update_counters(rt);
         Ok(())
     }
@@ -511,20 +509,9 @@ impl HostCore {
             .map_err(HostError::terminal)?;
         self.wasm_active = true;
         let res = self.call_offer_inner(rt, offer_name, args);
-        // Every non-terminal offer boundary drains queued guest disposal and
-        // cleanup before returning (terminal traps skip drain; reset drops the
-        // whole guest memory).
-        let res = match res {
-            Ok(v) => match rt.drain() {
-                Ok(()) => Ok(v),
-                Err(e) => Err(HostError::terminal(e)),
-            },
-            Err(e) if !e.terminal => match rt.drain() {
-                Ok(()) => Err(e),
-                Err(de) => Err(HostError::terminal(de)),
-            },
-            Err(e) => Err(e),
-        };
+        // Every non-terminal offer boundary flushes host opaque drops before
+        // returning (terminal traps skip flush; reset drops the whole guest
+        // memory).
         self.wasm_active = false;
         let res = match res {
             Ok(v) => match self.flush_drops() {
@@ -576,7 +563,6 @@ impl HostCore {
                 }
                 rt.complete_poll(task, status)
                     .map_err(HostError::terminal)?;
-                rt.drain().map_err(HostError::terminal)?;
                 self.flush_drops().map_err(HostError::terminal)?;
                 continue;
             }
@@ -619,14 +605,12 @@ impl HostCore {
                             )))
                         }
                     }
-                    rt.drain().map_err(HostError::terminal)?;
                     self.flush_drops().map_err(HostError::terminal)?;
                 }
                 continue;
             }
             let pending = rt.pending().map_err(HostError::terminal)?;
             if pending <= 0 {
-                rt.drain().map_err(HostError::terminal)?;
                 self.flush_drops().map_err(HostError::terminal)?;
                 return Ok(DriveOutcome::Idle);
             }

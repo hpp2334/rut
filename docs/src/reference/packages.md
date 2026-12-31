@@ -94,7 +94,7 @@ production user packages.
 
 | package | kind | carries |
 |---|---|---|
-| `builtin` | engine surface (rut source) | the primitives, the three intrinsic structs (`DisposalContext`, `StackTrace`, `Weak<T>`) beside the engine's `Future<T>` and its typed async surface (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`, `select2`, `select_all`, `Completer`, `completer`), the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
+| `builtin` | engine surface (rut source) | the primitives, the two intrinsic structs (`StackTrace`, `Weak<T>`) beside the engine's `Future<T>` and its typed async surface (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`, `select2`, `select_all`, `Completer`, `completer`), the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
 
 The **name prelude is exactly the primitive items**: `intrinsic
 primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
@@ -107,17 +107,14 @@ surface and resolves only through `import { .. } from "builtin"` — the
 import-gated spellings: `panic`, the codec family
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), `StackTrace` (whose
 `StackTrace::capture()` is the capture entry), and the constant `NAN`,
-plus every opt-in struct — the stack snapshot `StackTrace`, the
-disposal context `DisposalContext`, the weak reference `Weak<T>`, the
-engine's `Future<T>`, and the typed async surface laid beside it
-(`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`,
-`select2`, `select_all`, `Completer`, `completer`). The engine mints
-futures itself — only source that spells `Future` needs the import;
-the typed async names ride `builtin`'s root exports with no package
-offer and no `deps` row.
-The `[disposal]` marker needs
-NO import — the marker word is the designation, not a name. The
-ambient/gated split is documented in
+plus every opt-in struct — the stack snapshot `StackTrace`, the weak
+reference `Weak<T>`, the engine's `Future<T>`, and the typed async
+surface laid beside it (`LaunchedFutureHandle`, `launch_future`,
+`sleep`, `Either2`, `select2`, `select_all`, `Completer`,
+`completer`). The engine mints futures itself — only source that spells
+`Future` needs the import; the typed async names ride `builtin`'s root
+exports with no package offer and no `deps` row. The ambient/gated split
+is documented in
 [Host functions](host-fns.md) and
 [Modules and visibility](modules-and-visibility.md).
 
@@ -191,16 +188,14 @@ so the source shows no field. The engine mints each struct by its type name + sl
 |---|---|
 | `StackTrace` | `StackTrace::capture()` plus `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated**: `import { StackTrace } from "builtin"` |
 | `Weak<T>` | `Weak::new(v)` checks the reference descriptor before the handle: a non-reference type (primitive, `function`, non-cell — even value `0`) traps `Invalid` with `Weak::new needs a reference type — \`i32\` is not one` (or `a primitive or function value is not a reference type` when the type name is absent); a nil value traps `Weak::new: nil has no cell to watch`; a bogus positive handle traps `Weak::new: invalid value handle`; `upgrade() -> ?T` answers `nil` once the referent died. **import-gated** — `import { Weak } from "builtin"` |
-| `DisposalContext` | no public members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
-### Engine contracts — the marker and the future
+### Engine contracts — the future
 
-The engine's contracts are spellings on types, standing alone — no
-interface machinery behind them:
+The engine's contract is a spelling on a type, standing alone — no
+interface machinery behind it:
 
 | contract | spelling | notes |
 |---|---|---|
-| `[disposal]` | `function <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine queues it at refcount zero ([the Rc heap](rc-heap.md)); it is **engine-only** — every source method call is refused at compile time with `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``, and `DisposalContext` is **import-gated** (engine-minted) — `import { DisposalContext } from "builtin"`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
 | `Future<T>` | the engine's own type kind — one cell: a source (guest poll function/state record, host future, timer, race, completer), its settled answer or trap, its waiter registrations | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"`. The typed async names (`launch_future`, `sleep`, `select2`, `select_all`, `completer`, `Completer`, `Either2`, `LaunchedFutureHandle`) ride the same `builtin` exports. No source field, no source constructor — the engine mints the cell |
 
 The ENGINE runs without any of them — async tasks and the fused
@@ -714,7 +709,7 @@ out=count: 1 2 3 joined=rutruns
   transport waits and retries; the re-sends carry `Last-Event-ID`
   from the carried buffer (no header when nil); `close()` is
   best-effort — a waiting `next()` task reaches its cancel check and
-  unwinds through the queued disposal drain.
+  unwinds as its state record releases its initialized refs.
   `last_event_id()`/`retry_hint()` are observability readbacks of the
   spec's buffer and reconnection time. For non-http byte sources,
   `SseParser` is the sync engine — `feed(chunk)` / `next()` — the

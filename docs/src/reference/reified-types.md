@@ -89,7 +89,7 @@ header + (vtable, when the type fills interface slots) + the payload.
 
 ```text
 RutCell := Header { rc, type id } VTable* Payload
-VTable := { exact type id, dispose trampoline, interface member slots }
+VTable := { exact type id, interface member slots }
 ```
 
 - The **exact runtime type** lives in the cell (via the vtable when

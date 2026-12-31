@@ -315,7 +315,6 @@ fn the_package_compiles_as_one_schedule() {
             "templates::typecheck(",
             "bodies::run(",
             "mono::build_vtables(",
-            "mono::disposal_impls(",
             "exports::mint_rows(",
             "templates::enumerate_closed_unions(",
             "data::snapshot(",

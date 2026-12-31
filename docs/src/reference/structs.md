@@ -497,7 +497,7 @@ fields and elements are pointer-sized handle slots.
 
 A struct body declares its **fields first, then its methods**; a field
 after a method diagnoses. A method is an ordinary body member —
-`[disposal]? [public]? [async]? function ..` — and the body is its one home. A
+`[public]? [async]? function ..` — and the body is its one home. A
 struct names its contracts on its own head (`struct Point implement
 Shape`), never in a separate `implement I for T` form (see
 [Interfaces and dispatch](interfaces.md)):
@@ -560,12 +560,12 @@ Limits, exhaustively:
   there constructs through its own struct methods (`Point { x: 1, y: 2 }`
   for an open record, `Rect::new(3, 4)` for a sealed one).
 
-Everything else struct-shaped is allowed — `Self`, body methods, and
-`[disposal]`. And the old "no destructor" limit is gone: a shared value
-dies exactly when its cell's refcount reaches zero, so cleanup is one
-body member away — mark a `[disposal]` member on the type and the
-engine calls `dispose` at that moment (see
-[Rc, dispose, and identity](rc-dispose-identity.md)).
+Everything else struct-shaped is allowed — `Self` and body methods. A
+shared value is torn down inline when its cell's refcount reaches zero —
+weak boxes null first, then its ref-typed fields release through the
+iterative worklist ([the Rc heap](rc-heap.md)); there is no destructor
+hook. Identity and equality semantics are covered in
+[Rc and identity](rc-identity.md).
 
 - **No `extends`** — no base-struct constructors (`super(..)`), no method
   overriding, no `super.m()`, no `protected`.

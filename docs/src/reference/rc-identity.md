@@ -1,4 +1,4 @@
-# Rc, dispose, and identity
+# Rc and identity
 
 One memory regime: every non-primitive value is a shared, refcounted
 heap cell; destruction is deterministic; `==` is identity for cells.
@@ -38,71 +38,6 @@ fields and elements are pointer-sized handle slots, and the refcount
 walk sees every handle field via the compile-time field table (see
 [Reified types and layout](reified-types.md)).
 
-## Disposal — the cell-death contract (the `[disposal]` marker)
-
-Destructors are implemented, not attached. A type opts in with one
-`[disposal]`-marked member in its body (the name is free — the bracket
-designates):
-
-```rut
-import { DisposalContext } from "builtin";
-import { Logger } from "ink";
-
-struct Conn { public log: Logger; public url: str;
-
-    [disposal] function close(self, cx: DisposalContext) {
-        let url2 = self.url; self.log.info(f"closed {url2}");
-    }
-}
-
-
-offer function main() {
-    let log = Logger::new("t");
-    let c = Conn { log: log, url: "tcp://edge" };
-    log.info("main is done");
-}   // c's refcount reaches zero here; dispose runs at the call boundary
-```
-
-```text
-main is done
-closed tcp://edge
-```
-
-- A `[disposal]` member is queued when the cell's refcount reaches
-  **zero** and runs at the next drain boundary — deterministic
-  destruction, not a collector callback. The dying value arrives as
-  `self`; the fields release after the body returns. The member's NAME
-  IS FREE — the bracket designates, the spelling never does (one
-  `[disposal]` member per struct).
-- The hook is **engine-only** and not callable: every source method-call
-  spelling is refused at compile time with
-  `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``.
-- `cx: DisposalContext` is **engine-minted**, one per call. It is
-  empty today — the parameter exists so the context can grow
-  additively without ever touching the marker's signature.
-- `DisposalContext` is the **import-gated** builtin `intrinsic struct`:
-  `import { DisposalContext } from "builtin";` brings it in
-  ([builtin and the packages](packages.md)). Using it without the
-  import line diagnoses
-  `` `DisposalContext` is not in scope — `import { DisposalContext } from "builtin"` ``.
-  The marker stands alone — there is no `Disposal` interface behind it
-  and no import for the bracket word itself.
-- One marked member per struct, by the marker's own law — there is no
-  per-value attach and nothing to attach twice.
-- The body runs at a call boundary, not re-entrantly inside the
-  release; the full sequence — weak boxes nulled first, then
-  `dispose`, then the iterative field walk — is
-  [the Rc heap](rc-heap.md)'s destruction order. The field walk drains
-  children through an explicit runtime worklist, never recursive
-  `release` calls on the wasm stack, so a deep linked list completes
-  without a raw wasm trap.
-- The host side of the same law: a host payload's finalizer runs at
-  cell death, before the payload's own Rust `Drop`.
-
-Because every shared value now has a single knowable death — its
-refcount reaching zero — a struct can carry its own destructor: no
-wrapper struct and no mint-site bookkeeping, just the body member.
-
 ## Weak references
 
 `Weak<T>` (see [Built-in generic types](builtin-generic-types.md))
@@ -131,7 +66,8 @@ A weak only watches a cell: `Weak::new` over a non-reference descriptor
 traps `Invalid` with
 ``Weak::new needs a reference type — `T` is not one`` (naming the
 type), and a nil value traps `Weak::new: nil has no cell to watch`.
-The referent's death nulls every weak box before any user code runs.
+The referent's death nulls every weak box before its fields are
+released, so `upgrade()` sees `nil` immediately and deterministically.
 A weak edge closes no cycle: strong cycles (two records holding each
 other, a container that holds its own observer) still leak to engine
 shutdown — the memory law is the program's; break cycles with `Weak`.

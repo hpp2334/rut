@@ -56,7 +56,7 @@
 - [Literals and inference](reference/literals-and-inference.md)
 - [Control flow and when](reference/control-flow.md)
 - [Structs and records](reference/structs.md)
-- [Rc, dispose, and identity](reference/rc-dispose-identity.md)
+- [Rc and identity](reference/rc-identity.md)
 - [Interfaces and dispatch](reference/interfaces.md)
 - [Functions, closures, and generics](reference/functions-closures-generics.md)
 - [opaque — erasure and downcast](reference/opaque.md)
@@ -68,7 +68,7 @@
 
 ## Runtime and memory
 
-- [The Rc heap and destructors](reference/rc-heap.md)
+- [The Rc heap](reference/rc-heap.md)
 - [Weak references and the cycle collector](reference/weak-refs.md)
 - [The runtime and core wasm](reference/engine.md)
 - [Resource limits and fuel](reference/resource-limits.md)

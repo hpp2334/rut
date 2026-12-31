@@ -249,10 +249,6 @@ pub const RUNTIME_EXPORTS: &[FnSig] = &[
         name: FUEL_EXHAUSTED_EXPORT,
         sig: S_VOID,
     },
-    FnSig {
-        name: "rut_runtime_drain",
-        sig: S_VOID,
-    },
     // faults
     FnSig {
         name: "rut_runtime_fault_pending",

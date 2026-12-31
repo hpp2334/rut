@@ -15,7 +15,7 @@ back host async rows).
 | created | starts executing on the next microtask | **cold** — nothing runs until awaited or launched |
 | completion | pushes callbacks through a job queue | nobody drives ⇒ nobody pays |
 | storage | promise + reaction lists | one heap state record per async body instance; tasks are handles |
-| cancellation | abort flag / never settles | flag checked at poll entry / awaits; state released through the queue drain |
+| cancellation | abort flag / never settles | flag checked at poll entry / awaits; state released through the release thunk once |
 | host integration | the host must drain a job queue | the engine drives: `call_offer`, then `drive(wait)`; raw doors stay public for hand-driving |
 
 ## `Future<T>` — the one async type
@@ -102,14 +102,14 @@ Rules:
   type identity, since every producer mints the same type kind.
 - `launch_future(launch_future(f))` is a **type error**: the receipt is
   not a `Future` ([launched futures](launched-futures.md)).
-- Cancellation is a flag plus a drain ([launched futures](launched-futures.md)): a running task is flagged and checks
+- Cancellation is a flag plus release cleanup ([launched futures](launched-futures.md)): a running task is flagged and checks
   cancellation at poll entry, each await, and its return boundary; a
   waiting task is detached from its wait list and marked ready to reach
   a cancel check; a cold task cancelled before first drive never runs
   its body, and its Guest state is released through the release thunk
   once. Its state record releases initialized refs through the release
-  thunk, `[disposal]` bodies run in the queue drain, and its future
-  settles `Cancelled`; a cancelled owner recursively cancels its owned
+  thunk, and its future settles `Cancelled`; a cancelled owner
+  recursively cancels its owned
   child futures — even when another reference retains the child —
   flagging, detaching and requeueing a running child task on the
   priority FIFO and releasing a cold child's state through its release
@@ -342,7 +342,7 @@ res?;
 3. poll pending host-future records via `ProviderDriver`; stage ready
    results into the runtime temp buffer and deliver with
    `rut_runtime_host_future_settle`;
-4. drain queued disposal at boundaries; repeat.
+4. repeat from step 2.
 
 `Wait::Block` (the native lane) parks on real wake sources when nothing
 else is ready — a host wake registration, a signal from a provider

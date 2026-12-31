@@ -1,5 +1,5 @@
-//! The compiler's retained semantic vocabulary: declaration linkage and
-//! disposal marker wire codes. No executable layers live here.
+//! The compiler's retained semantic vocabulary: declaration linkage.
+//! No executable layers live here.
 
 /// The declaration's linkage as it rides a compiled row. `Plain` is
 /// an ordinary source declaration; `Host` is the embedder's linkage;
@@ -10,6 +10,3 @@ pub(crate) enum Linkage {
     Host,
     Intrinsic,
 }
-
-/// The marker wire codes.
-pub(crate) const MARKER_DISPOSAL: u8 = 1;

@@ -1,8 +1,8 @@
-//! The dispatch-table stages: vtable fills (`build_vtables`) and the
-//! per-type disposal rows (`disposal_impls`). A specialization is
-//! lowered where it is asked; there is no instantiation queue.
+//! The dispatch-table stages: vtable fills (`build_vtables`). A
+//! specialization is lowered where it is asked; there is no
+//! instantiation queue.
 
-use crate::keyed::{BodyKey, DeclSpec, LocalBody, LocalIface, LocalSlot, LocalTy};
+use crate::keyed::{LocalBody, LocalIface, LocalSlot, LocalTy};
 use crate::pkg::state::TcResult;
 use crate::pkg::Compile;
 
@@ -50,51 +50,5 @@ impl Compile<'_> {
         } else {
             Ok(())
         }
-    }
-
-    pub(crate) fn disposal_impls(&mut self) -> TcResult<()> {
-        let decls: Vec<crate::keyed::DeclEntry> = self.build.decls().to_vec();
-        let disposal = rut_ast::sym::DISPOSAL_MARKER;
-        for d in &decls {
-            let DeclSpec::Struct { methods, .. } = &d.kind else {
-                continue;
-            };
-            let mut chosen = None;
-            for mkey in methods {
-                let Some(m) = decls.iter().find(|e| &e.key == mkey) else {
-                    continue;
-                };
-                if let DeclSpec::Method {
-                    marker: Some(n), ..
-                } = &m.kind
-                {
-                    if n.id == disposal {
-                        chosen = Some((d.key.clone(), m.key.clone()));
-                        break;
-                    }
-                }
-            }
-            let Some((skey, mkey)) = chosen else {
-                continue;
-            };
-            let ty_key = crate::keyed::TypeKey::Decl {
-                decl: skey,
-                type_args: Vec::new(),
-            };
-            let Some(ty) = self.types.lookup_key(&ty_key) else {
-                continue;
-            };
-            let key = BodyKey::Node {
-                node: mkey,
-                type_args: Vec::new(),
-            };
-            match self.body_fid(&key, crate::session::files::ModuleFileSpan::NONE) {
-                Ok(fid) => self
-                    .build
-                    .set_disposal(LocalTy(ty.as_bits()), LocalBody(fid)),
-                Err(()) => return Err(()),
-            }
-        }
-        Ok(())
     }
 }

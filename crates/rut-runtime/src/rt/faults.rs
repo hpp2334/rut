@@ -1,5 +1,4 @@
-//! The explicit fault channel, bounded trap packets, terminal traps and the
-//! queued disposal drain.
+//! The explicit fault channel, bounded trap packets and terminal traps.
 
 use rut_abi::packet::{
     encode_trap_packet, TrapFrameRef, TrapKind, TrapSiteRef, MAX_ENCODED_TRAP_PACKET_BYTES,
@@ -236,32 +235,4 @@ pub fn escalate_if_fault() {
         let h = fault_take();
         terminal_trap(h);
     }
-}
-
-pub fn drain() {
-    let st = state();
-    if st.draining {
-        return;
-    }
-    st.draining = true;
-    loop {
-        sys::fuel_check(1);
-        let Some(handle) = st.disposal_queue.pop() else {
-            break;
-        };
-        let Some(h) = cells::header(handle) else {
-            continue;
-        };
-        let idx = cells::desc_disposal_idx(h.ty);
-        if idx != 0 {
-            sys::call_thunk1(idx as i32, handle);
-            if fault_pending() != 0 {
-                let fault = fault_take();
-                st.draining = false;
-                terminal_trap(fault);
-            }
-        }
-        cells::release_armed_after_disposal(handle);
-    }
-    state().draining = false;
 }

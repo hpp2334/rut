@@ -148,14 +148,12 @@ pub mod type_flag {
     pub const MANUAL_FIELD_DROP: u32 = 1 << 1;
     /// static/immortal type marker
     pub const STATIC: u32 = 1 << 2;
-    /// has a guest `[disposal]` body (disposal_fn_idx nonzero)
-    pub const DISPOSAL: u32 = 1 << 3;
     /// has a guest release thunk (release_fn_idx nonzero)
-    pub const RELEASE: u32 = 1 << 4;
+    pub const RELEASE: u32 = 1 << 3;
 }
 
-pub const TYPE_DESC_BYTES: usize = 64;
-/// Field offsets of the 64-byte `TypeDesc`.
+pub const TYPE_DESC_BYTES: usize = 60;
+/// Field offsets of the 60-byte `TypeDesc`.
 pub mod type_desc_offset {
     pub const NAME_OFF: usize = 0;
     pub const NAME_LEN: usize = 4;
@@ -171,8 +169,7 @@ pub mod type_desc_offset {
     pub const LAYOUT_SIZE: usize = 44;
     pub const REF_MASK_OFF: usize = 48;
     pub const REF_MASK_WORDS: usize = 52;
-    pub const DISPOSAL_FN_IDX: usize = 56;
-    pub const RELEASE_FN_IDX: usize = 60;
+    pub const RELEASE_FN_IDX: usize = 56;
 }
 
 /// One field descriptor: 16 bytes.
@@ -306,8 +303,6 @@ impl CellKind {
 pub mod cell_flag {
     /// state cell whose field drop is handled by its guest release thunk
     pub const MANUAL_FIELD_DROP: u32 = 1 << 0;
-    /// cell is pinned while its disposal body is queued/running
-    pub const DISPOSAL_ARMED: u32 = 1 << 1;
     /// opaque cell's provider handle is owned by this cell (drop on release)
     pub const OWNS_OPAQUE_HANDLE: u32 = 1 << 2;
 }

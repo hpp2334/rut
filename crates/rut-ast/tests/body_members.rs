@@ -6,7 +6,7 @@ mod common;
 
 use common::parse;
 
-use rut_ast::ItemRef;
+use rut_ast::{AstPrinter, ItemRef};
 
 #[test]
 fn struct_body_methods_attach() {
@@ -50,14 +50,34 @@ fn fields_after_methods_diagnose() {
 }
 
 #[test]
-fn marker_before_visibility_is_the_law() {
-    let (_, diags) = parse("struct C { public [disposal] function m(self) { } }");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("the bracket marker comes first")),
-        "{diags:?}"
-    );
+fn bracket_marker_syntax_is_not_grammar() {
+    for src in [
+        "struct C { public [disposal] function m(self) { } }",
+        "struct C { [disposal] public function m(self) { } }",
+    ] {
+        let (_, diags) = parse(src);
+        assert!(!diags.is_empty(), "`{src}` must not parse: {diags:?}");
+        assert!(
+            diags
+                .iter()
+                .all(|d| !d.msg.contains("bracket marker comes first")),
+            "the retired marker diagnostic must not appear: {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn all_bracket_markers_fail_at_the_parser_with_no_marker_node() {
+    for word in ["fragile", "constructor", "iterable", "disposal"] {
+        let src = format!("struct C {{ [{word}] function m(self) {{ }} }}");
+        let (doc, diags) = parse(&src);
+        assert!(!diags.is_empty(), "`[{word}]` must fail: {diags:?}");
+        let json = AstPrinter::json_of(&doc);
+        assert!(
+            !json.contains("\"marker\""),
+            "no AST node may carry a marker field for `[{word}]`: {json}"
+        );
+    }
 }
 
 #[test]

@@ -9,20 +9,14 @@ use crate::pkg::Compile;
 
 impl Types {
     /// The impl-head / naming-position diagnostic for a spelled engine
-    /// contract: the old trait row kind is gone, and each of the two
-    /// gated names has exactly one replacement. `Future` and
-    /// `DisposalContext` are ordinary prelude source structs, not
-    /// traits — an unbound spelling of either falls to the ordinary
+    /// contract: the old trait row kind is gone, and the gated name has
+    /// exactly one replacement. `Future` is an ordinary prelude source
+    /// struct, not a trait — an unbound spelling falls to the ordinary
     /// use-gate.
     pub(crate) fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
                 "`Iterable` is gone — `for..of` takes a sequence (`[T]`, `map<K, V>`, `str`, `bytes`); a user type drives its own iteration through ordinary member calls".to_string(),
-            );
-        }
-        if name == sym::DISPOSAL {
-            return Some(
-                "`Disposal` is gone — mark the member: `struct T { [disposal] function dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
             );
         }
         None

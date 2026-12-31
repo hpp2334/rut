@@ -30,7 +30,6 @@ struct TypeRow {
     key_ty: u32,
     val_ty: u32,
     layout_size: u32,
-    disposal_idx: u32,
     release_idx: u32,
 }
 
@@ -147,7 +146,6 @@ impl StaticBuilder {
                 key_ty: 0,
                 val_ty: 0,
                 layout_size: 0,
-                disposal_idx: 0,
                 release_idx: 0,
             });
         }
@@ -179,7 +177,6 @@ impl StaticBuilder {
             key_ty: 0,
             val_ty: 0,
             layout_size: fields.len() as u32 * 8,
-            disposal_idx: 0,
             release_idx: 0,
         })
     }
@@ -189,7 +186,6 @@ impl StaticBuilder {
         name: &str,
         fields: &[(&str, u32, u32)],
         flags: u32,
-        disposal_idx: u32,
         release_idx: u32,
     ) -> u32 {
         let field_start = self.fields.len() as u32;
@@ -212,7 +208,6 @@ impl StaticBuilder {
             key_ty: 0,
             val_ty: 0,
             layout_size: fields.len() as u32 * 8,
-            disposal_idx,
             release_idx,
         })
     }
@@ -230,7 +225,6 @@ impl StaticBuilder {
             key_ty: 0,
             val_ty: 0,
             layout_size: 0,
-            disposal_idx: 0,
             release_idx: 0,
         })
     }
@@ -248,7 +242,6 @@ impl StaticBuilder {
             key_ty: key,
             val_ty: val,
             layout_size: 0,
-            disposal_idx: 0,
             release_idx: 0,
         })
     }
@@ -273,7 +266,6 @@ impl StaticBuilder {
             key_ty: 0,
             val_ty: 0,
             layout_size: 0,
-            disposal_idx: 0,
             release_idx: 0,
         })
     }
@@ -291,7 +283,6 @@ impl StaticBuilder {
             key_ty: 0,
             val_ty: 0,
             layout_size: 0,
-            disposal_idx: 0,
             release_idx: 0,
         })
     }
@@ -509,8 +500,7 @@ impl StaticBuilder {
             put_u32(&mut bytes, a + 44, t.layout_size);
             put_u32(&mut bytes, a + 48, 0);
             put_u32(&mut bytes, a + 52, 0);
-            put_u32(&mut bytes, a + 56, t.disposal_idx);
-            put_u32(&mut bytes, a + 60, t.release_idx);
+            put_u32(&mut bytes, a + 56, t.release_idx);
         }
         for (i, f) in self.fields.iter().enumerate() {
             let a = fields_off + i as u32 * FIELD_DESC_BYTES as u32;

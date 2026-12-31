@@ -158,21 +158,18 @@ const FUEL_COST_CHECK: [u8; 5] = [0x23, 0x00, 0x42, 0x01, 0x53];
 
 fn rich_source() -> (&'static str, &'static str) {
     let builtin_src = "export intrinsic struct Future<T> {}\n\
-export intrinsic struct DisposalContext {}\n\
 export intrinsic function sleep(ms: u32) -> Future<nil>;\n";
-    let src = "import { Future, sleep, DisposalContext } from \"builtin\";\n\
+    let src = "import { Future, sleep } from \"builtin\";\n\
 interface I { function m(self) -> i32; }\n\
 struct S implement I { x: i32; public function m(self) -> i32 { return self.x; } }\n\
-struct D { public n: i32; [disposal] function dispose(self, cx: DisposalContext) { } }\n\
 function add(x: i32) -> i32 { return x + 1; }\n\
 async function job() -> i32 { let _ = await sleep(1); return 1; }\n\
 offer function main() -> i32 {\n\
     let a: I = S { x: 1 };\n\
-    let d = D { n: 2 };\n\
     let f = add;\n\
     let g = function (v: i32) -> i32 { return v; };\n\
     let _ = a.m();\n\
-    return f(g(1)) + d.n;\n\
+    return f(g(1)) + 2;\n\
 }\n";
     (builtin_src, src)
 }

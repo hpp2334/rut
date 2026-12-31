@@ -44,7 +44,7 @@
     unreachable)
 
   ;; Guest table thunk trampoline: call_indirect (i32)->() at guest table
-  ;; index `idx` with `arg` (release / disposal thunks).
+  ;; index `idx` with `arg` (release / interface thunks).
   (func $__rut_call_thunk1 (export "__rut_call_thunk1") (param $idx i32) (param $arg i32)
     local.get $arg
     local.get $idx

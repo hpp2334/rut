@@ -174,10 +174,11 @@ only peel is the assert, and inside a true guard it cannot trap.
 A struct is sealed at a site when not every field is visible there: an
 unannotated field is file-private (and `public(pkg)` is package-only),
 so outside code cannot spell the literal — the only way to build the
-value is to call a struct method that chooses to. (Cleanup hooks are
-not a struct privilege: mark a `[disposal]` member on any struct, and
-the engine calls it when the value's cell refcount reaches zero — see
-[Rc, dispose, and identity](../reference/rc-dispose-identity.md).)
+value is to call a struct method that chooses to. (Cleanup is not a
+special hook: a type that owns a resource exposes an ordinary method and
+the caller invokes it explicitly — cells tear down inline at their last
+release, with no user death hook; see
+[Rc and identity](../reference/rc-identity.md).)
 
 ```rut
 import { Logger } from "ink";

@@ -16,8 +16,8 @@ loop runs it.
 | created | starts on the next microtask | cold — nothing runs until awaited or launched |
 | idle cost | reactions and queues exist whether or not anyone waits | nobody drives ⇒ nobody pays |
 | per-await allocation | promise + callback lists | one state record per async body instance; tasks are handles, not stacks |
-| cancellation | abort flags layered on top | flag checked at poll entry / each await / return boundary; queued cleanup drains |
-| host integration | the host must drain a job queue | the engine drives: `call_offer` then `drive(wait)`; raw doors stay public for hand-driving |
+| cancellation | abort flags layered on top | flag checked at poll entry / each await / return boundary; dropped state tears down inline |
+| host integration | the host must run a job queue | the engine drives: `call_offer` then `drive(wait)`; raw doors stay public for hand-driving |
 
 ## The surface
 
@@ -136,7 +136,7 @@ ordinary FIFO; `launch_future` enqueues its task on that ordinary FIFO),
 preserving depth-first continuation and timer `(deadline, seq)` order;
 `sleep(0)` is `sleep(1)`. At most one task per future ever exists.
 
-## Cancellation is a flag plus a drain
+## Cancellation is a flag plus inline teardown
 
 `abort()` returns `true` only on the call that initiates cancellation
 of an unsettled future; every later call and an abort after settle
@@ -146,22 +146,23 @@ await, and its return boundary; a waiting task is detached from its
 wait list and marked ready so it reaches a cancel check; a cold task
 cancelled before its first drive never runs its body, and a cold Guest
 child releases its state through `release_fn` once. Cancellation
-releases the state record's initialized refs through `release_fn`,
-recursively cancels the owner's owned child futures — flagging,
-detaching and requeueing a running child task on the priority FIFO even
-when another reference retains the child — runs `[disposal]` bodies in
-the queued drain, and settles the future `Cancelled` — which cancels
-tasks waiting on it, so a chain of awaiters cancels too; a retained
-alias observes `Cancelled` and a later joiner never receives a `Done`
-answer. A failed future does the same walk, and the trap re-raises in
-each waiter.
+releases the state record's initialized refs through `release_fn` (the
+generated release thunk; cells tear down inline at their last release,
+and no user death hook exists), recursively cancels the owner's owned
+child futures — flagging, detaching and requeueing a running child task
+on the priority FIFO even when another reference retains the child — and
+settles the future `Cancelled` — which cancels tasks waiting on it, so a
+chain of awaiters cancels too; a retained alias observes `Cancelled` and
+a later joiner never receives a `Done` answer. A failed future does the
+same walk, and the trap re-raises in each waiter.
 
 A **catchable language fault** (overflow, nil deref, panic, …) is never
 a wasm trap: the runtime sets a fault slot, the generated cleanup takes
 and clears it, runs the release pass, and rejects the future (or
 propagates up the caller). Only **terminal traps** — `OutOfFuel`,
 `OutOfMemory`, shadow-stack overflow, host wasm traps — unwind to the
-host, which performs the ordered hard reset (skipping guest disposal).
+host, which performs the ordered hard reset (guest cells are discarded
+with the Store/Memory/Table; no user code runs).
 
 ## The driving loop
 
@@ -185,7 +186,8 @@ The driver's steps repeat until idle, blocked, or unwakeable:
    result is staged into the runtime temp buffer and delivered with
    `rut_runtime_host_future_settle(handle, ptr, len)` (status lives in
    the packet header);
-4. repeat; drain queued disposal at each boundary.
+4. repeat; the host flushes its opaque drop queue (`flush_drops`) at
+   each boundary.
 
 A pending host future with no wake source (no native wake registration,
 no browser fetch id, no timer) is `DriveOutcome::Unwakeable`: the
@@ -245,8 +247,8 @@ ownership graph cancels a task's own minted children when the task is
 cancelled (while `launch_future` detaches a future and an externally
 minted future awaited as a parameter is a join), and the launch/abort
 receipt gives you explicit control of background work with
-flag-plus-drain cancellation as its off switch. See the reference
-on [async and await](../reference/async.md), [launched
+flag-based cancellation with inline state teardown as its off switch. See
+the reference on [async and await](../reference/async.md), [launched
 futures](../reference/launched-futures.md), and the
 [host futures bridge](../reference/host-futures.md); the
 [GitHub viewer CLI](../examples/06-github-viewer-cli.md) example shows a

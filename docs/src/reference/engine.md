@@ -4,7 +4,7 @@ A rut program does not run in a custom instruction interpreter. The
 compiler emits **structured core wasm** for the program, and a separate,
 precompiled **`rut-runtime`** core module — committed as
 `crates/rut-runtime/artifacts/rut_runtime.wasm` — provides the heap,
-values, futures/tasks, disposal, faults, and builtin intrinsics. Both the
+values, futures/tasks, faults, and builtin intrinsics. Both the
 native engine (`rut-wasmtime`, wasmtime JIT + `wasmtime-wasi` p3 for
 WASI 0.3 component providers + `wasmtime-wasi-http` p3) and the browser
 engine (`rut-wasmi` inside `rut-wasm`) instantiate the exact same runtime
@@ -85,10 +85,10 @@ in-process code, no linear-memory bounds claim).
 The static pool holds only **immutable language data and metadata**:
 
 - `str` literal cells and their UTF-8 buffers;
-- descriptors (type layout, ref-field masks, disposal/release table
-  indices, weak flags), vtables / member-slot tables, trace metadata
-  (function names, module paths, spans and call-site tables),
-  release/disposal indices, const string pool entries.
+- descriptors (type layout, ref-field masks, release table indices,
+  weak flags), vtables / member-slot tables, trace metadata (function
+  names, module paths, spans and call-site tables), const string pool
+  entries.
 
 Static addresses carry the rc sentinel: clone/drop are no-ops, a `Weak`
 watching static yields `nil`, and static data is never written or freed.
@@ -131,7 +131,7 @@ The runtime exports:
   `rut_runtime_complete_poll(task, status)`, `rut_runtime_pending`,
   `rut_runtime_next_deadline`, `rut_runtime_advance(now_ms)`,
   `rut_runtime_cancel_all`, `rut_runtime_cancel_task`,
-  `rut_runtime_future_cancelled`, `rut_runtime_drain`,
+  `rut_runtime_future_cancelled`,
   `rut_runtime_temp_alloc/temp_free`, `rut_runtime_packet_alloc/
   packet_free`, `rut_runtime_host_buffer`,
   `rut_runtime_host_future_settle`;
@@ -181,9 +181,9 @@ may renew it only while no wasm frame is active (`set_fuel`). A
 top-level invocation/session consumes one budget; `resume` never
 refuels. `Limits.cancel_fuel` is a separate fresh allowance for graceful
 cancellation (`0` = uncapped): the host saves session counters, sets
-`__fuel` to the cancel allowance, drives cancel to idle (disposal still
-runs even if the session fuel was zero), restores the saved counters
-discarding cancel increments, and discards the cancelled session.
+`__fuel` to the cancel allowance, drives cancel to idle, restores the
+saved counters discarding cancel increments, and discards the cancelled
+session.
 
 ## Faults and traps
 
@@ -213,8 +213,8 @@ in the fixed slot; the engine reads `terminal_trap_take()` +
 `terminal_trap_len()` **before** reset directly via `GuestMemory` (no
 guest allocation, no checkpoint, no heap access — so OutOfFuel/OutOfMemory
 cannot re-trap during readback), then performs the ordered hard reset.
-The packet carries the last known site/frames. Guest `[disposal]` does
-not run on reset; provider finalizers/reset still run in teardown.
+The packet carries the last known site/frames. The hard reset tears the
+guest down wholesale; provider finalizers/reset still run in teardown.
 
 `TrapPacket` v2 layout (little-endian):
 
@@ -237,34 +237,9 @@ than 64 frames, or the 64 KiB total cap) sets `TRUNCATED` and drops
 trailing frames. No source text or function-name pool rides in the
 packet; only module paths, the message, and frame positions.
 
-## Queued disposal
-
-Refcount-to-zero destroys a cell through the **queued disposal law**:
-
-1. a refcount hit zero pins the cell and nulls its weak watchers before
-   any user code runs;
-2. the cell is queued (not disposed inline);
-3. `rut_runtime_drain()` drains the queue LIFO, looping until empty, and
-   is called at call/drive boundaries (after each offer/poll turn, before
-   returning);
-4. a dispose body runs with the pinned cell; after the body, fields
-   release in declaration/sum/array/opaque/closure order through an
-   explicit iterative runtime worklist (`RVec<i32, HeapAlloc>` over
-   `state().alloc`), never recursive `release` calls on the wasm stack;
-   worklist allocation failure is terminal `OutOfMemory`, and a deep
-   linked list completes without a raw wasm trap;
-5. cancellation drops locals at suspension points through the same
-   queue/drain; static/immortal cells skip disposal;
-6. a catchable fault inside a dispose body escalates to a terminal reset
-   preserving the full trap handle.
-
-A `[disposal]` hook is engine-only: every source method call to it is
-refused at compile time naming the cell-death hook, and `DisposalContext`
-is engine-minted.
-
-The host's opaque last-drop release queue is flushed at the same
-boundaries, so provider drops are deterministic without running inline
-inside guest release.
+The host's opaque last-drop release queue is flushed at call/drive
+boundaries (`flush_drops`), so provider drops are deterministic without
+running inline inside guest release.
 
 ## Opaque handoff
 

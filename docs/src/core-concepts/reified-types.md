@@ -12,9 +12,10 @@ out.
 The guest module carries a **static type-descriptor table** (`rut-abi::
 static_data`): one descriptor per instantiated type — its kind, its field
 list, its interface-member fills, its reference-field mask, and its
-disposal/release table index. Every heap cell's header names one
-descriptor. A value never "forgets" its type, because its type is one
-descriptor read away.
+release thunk index (the descriptor is 60 bytes, release at offset 56,
+with no disposal slot). Every heap cell's header names one descriptor. A
+value never "forgets" its type, because its type is one descriptor read
+away.
 
 Types themselves are not first-struct script values — you cannot put a
 type in a variable or write a function over types. What you get is the

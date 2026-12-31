@@ -164,11 +164,8 @@ pub(crate) fn lower_program(
             }
         }
     }
-    // runtime table targets: every disposal thunk and every filled
-    // interface method body gets a guest funcref table slot.
-    for d in connected_disposal_bodies(linked) {
-        builder.table_slot(TableTarget::Disposal(d))?;
-    }
+    // runtime table targets: every filled interface method body gets a
+    // guest funcref table slot.
     for b in connected_interface_bodies(linked) {
         builder.table_slot(TableTarget::Interface(b))?;
     }
@@ -244,10 +241,6 @@ impl KeyDesc for BodyKey {
             ),
         }
     }
-}
-
-fn connected_disposal_bodies(linked: &Linked) -> Vec<u32> {
-    linked.disposal_impls.iter().flatten().copied().collect()
 }
 
 fn connected_interface_bodies(linked: &Linked) -> Vec<u32> {

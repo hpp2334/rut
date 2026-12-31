@@ -246,9 +246,9 @@ Rules:
   native-record shape.** Native state crosses as an `opaque` handle,
   and rut wraps the handle in a struct of its own — the wrapper-struct
   pattern ([native containers API surface](native-containers.md)).
-  Destructors still run deterministically: when a box's rc hits 0, the
+  Teardown still runs deterministically: when a box's rc hits 0, the
   host opaque table's refcount drops and the provider handle release is
-  queued at the boundary.
+  queued at the next call/drive boundary.
 
 builtin's exported names — the intrinsics and the structs — are
 **import-gated**: they resolve only through `import { .. } from "builtin"`,

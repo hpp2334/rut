@@ -281,14 +281,6 @@ pub fn desc_layout_size(ty: u32, field_count: u32) -> u32 {
     field_count.saturating_mul(8)
 }
 
-pub fn desc_disposal_idx(ty: u32) -> u32 {
-    let st = state();
-    if let Some(a) = st.view.type_addr(ty) {
-        return sys::read_u32(a + type_desc_offset::DISPOSAL_FN_IDX as u32);
-    }
-    0
-}
-
 #[derive(Clone, Copy)]
 pub struct FieldDesc {
     pub name_off: u32,
@@ -519,33 +511,9 @@ pub fn release(handle: i32) {
             return;
         }
     }
-    // refs == 1 -> death (null weaks before any user code)
+    // refs == 1 -> death (null weaks, then tear down inline)
     state::null_weaks(state(), handle);
-    let disposal_idx = desc_disposal_idx(h.ty);
-    if disposal_idx != 0 && h.flags & cell_flag::DISPOSAL_ARMED == 0 {
-        unsafe {
-            (*ptr).hdr.flags |= cell_flag::DISPOSAL_ARMED;
-            (*ptr).hdr.refs = 1;
-        }
-        state().disposal_queue.push(handle);
-        return;
-    }
     teardown(handle);
-}
-
-pub fn release_armed_after_disposal(handle: i32) {
-    let Some(h) = header(handle) else {
-        return;
-    };
-    if h.refs > 1 {
-        if let Some(ptr) = cell_ptr(handle) {
-            unsafe {
-                (*ptr).hdr.refs = h.refs - 1;
-            }
-        }
-    } else {
-        teardown(handle);
-    }
 }
 
 pub fn teardown(handle: i32) {
@@ -574,19 +542,8 @@ pub fn teardown(handle: i32) {
             }
             continue;
         }
-        // refs == 1 -> death (null weaks before any user code)
+        // refs == 1 -> death (null weaks before teardown)
         state::null_weaks(state(), h_handle);
-        let disposal_idx = desc_disposal_idx(h.ty);
-        if disposal_idx != 0 && h.flags & cell_flag::DISPOSAL_ARMED == 0 {
-            if let Some(ptr) = cell_ptr(h_handle) {
-                unsafe {
-                    (*ptr).hdr.flags |= cell_flag::DISPOSAL_ARMED;
-                    (*ptr).hdr.refs = 1;
-                }
-            }
-            state().disposal_queue.push(h_handle);
-            continue;
-        }
         let Some(ptr) = cell_ptr(h_handle) else {
             continue;
         };

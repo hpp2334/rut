@@ -547,9 +547,6 @@ impl GuestRuntime for GuestRt {
     fn cancel_all(&mut self) -> Result<i32, Trap> {
         self.rt_call("rut_runtime_cancel_all", ())
     }
-    fn drain(&mut self) -> Result<(), Trap> {
-        self.rt_call("rut_runtime_drain", ())
-    }
     fn temp_alloc(&mut self, len: i32) -> Result<i32, Trap> {
         self.rt_call("rut_runtime_temp_alloc", (len,))
     }

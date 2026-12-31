@@ -87,21 +87,16 @@ fn interface_member_resolves_through_the_interface() {
 #[test]
 fn body_method_hover_shows_the_modifier_prefix_verbatim() {
     // the decl span starts at the member's FIRST token, so the verbatim
-    // signature IS the whole prefix — the `[disposal]` marker (the one
-    // left), `pub`, `async` ride the slice
+    // signature IS the whole prefix — `public`, `async` ride the slice
     let mut s = S::boot();
-    let src = "import { DisposalContext } from \"builtin\";\nstruct Ctx {\ninternal: opaque;\n\n[disposal] public function close(self, cx: DisposalContext) -> nil { return; }\npublic async function open(cap: i32) -> Self { return Self { internal: cap }; }\n}\noffer function main() -> nil {\nlet c = Ctx::open(1);\n}\n";
-    let md = markdown(s.hover_at("file:///t/hov.rut", src, "close", 1));
-    assert!(
-        md.contains("[disposal] public function close(self, cx: DisposalContext) -> nil"),
-        "{md}"
-    );
-    // the marker-less prefix rides whole too — `pub`, `async` alone
+    let src = "struct Ctx {\ninternal: opaque;\n\npublic async function open(cap: i32) -> Self { return Self { internal: cap }; }\npublic function close(self) -> nil { return; }\n}\noffer function main() -> nil {\nlet c = Ctx::open(1);\n}\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "open", 1));
     assert!(
         md.contains("public async function open(cap: i32) -> Self"),
         "{md}"
     );
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "close", 1));
+    assert!(md.contains("public function close(self) -> nil"), "{md}");
 }
 
 #[test]

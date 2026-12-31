@@ -1,16 +1,16 @@
 //! The struct call form — REFUSED everywhere. No call form survives
 //! the law chain: the newtype mint died with the positional grammar
-//! (the one-construction law), and v31's marker cut retired the
-//! `[constructor]` designation — `[disposal]` is the one marker left.
-//! A struct constructs through a struct method or a visible record
-//! literal, never `Type(..)`. The pins here:
+//! (the one-construction law), and every bracket marker is gone from
+//! the grammar (the no-disposal law). A struct constructs through a
+//! struct method or a visible record literal, never `Type(..)`. The
+//! pins here:
 //!
 //! - the refusal: `Type(..)` names the fix — the struct-method and
 //!   record-literal surfaces — locally, through a module path, and
 //!   across a used surface;
-//! - the marker set: `[constructor]`/`[iterable]`/any word but
-//!   `[disposal]` is not a designated surface (the checker names the
-//!   one marker);
+//! - the marker grammar: every bracket marker word (`[disposal]`,
+//!   `[constructor]`, `[iterable]`, `[fragile]`) is a parse error, not a
+//!   designated surface;
 //! - resolution: a free fn named like the struct is a duplicate-name
 //!   refusal (the one-name law, per file) — no call form competes;
 //! - cross-module: the construction surface that crosses is the `pub`
@@ -168,104 +168,52 @@ fn the_arity_voice_is_the_member_calls() {
 // ---- the closed marker set -----------------------------------------------
 
 #[test]
-fn the_retired_marker_words_name_the_one_left() {
-    // v31: `[constructor]` (and any word but `disposal`) is no longer
-    // a designated surface — the checker names the one marker left
-    for word in ["constructor", "iterable", "fragile"] {
+fn bracket_marker_words_are_parse_errors() {
+    // the no-disposal law: every bracket marker word is a parse error,
+    // never a designated surface
+    for word in ["disposal", "constructor", "iterable", "fragile"] {
         let src = format!(
-            "struct P {{ public x: i32; \n             [{word}] public function m(self) -> i32 {{ return self.x; }}         }}                  offer function main() {{ }}\n"
+            "struct P {{ public x: i32; [{word}] public function m(self) -> i32 {{ return self.x; }} }} offer function main() {{ }}\n"
         );
-        let g = compile(&src);
-        let ds: Vec<String> = g.diags.iter().map(|d| d.msg.clone()).collect();
-        let want =
-            format!("`[{word}]` is not a designated surface — the only marker is `[disposal]`");
-        let d =
-            g.diags.iter().find(|d| d.msg == want).unwrap_or_else(|| {
-                panic!("`[{word}]` must be refused naming the one marker: {ds:?}")
-            });
-        let needle = format!("[{word}]");
-        let at = src.find(&needle).expect("marker in source") as u32;
-        assert_eq!(
-            (d.start, d.end),
-            (at, at + needle.len() as u32),
-            "`[{word}]` diagnostic must anchor the bracket-inclusive marker span"
+        let p = rut_ast::parser::parse_with_recover(src, &mut rut_ast::Interner::new());
+        assert!(
+            !p.ast().is_clean(),
+            "`[{word}]` must be a parse error: {:?}",
+            p.ast().errors()
         );
-        if word == "fragile" {
-            assert_eq!(d.end - d.start, 9, "`[fragile]` spans exactly 9 bytes");
-        }
-    }
-}
-
-#[test]
-fn disposal_signature_rows_anchor_the_marker_span() {
-    // every `[disposal]` signature refusal anchors the marker modifier,
-    // never the enclosing method declaration
-    let src = "struct P { public x: i32; \n      [disposal] public function close(self) -> i32 { return self.x; } }\n      offer function main() { }\n";
-    let g = compile(src);
-    let needle = "[disposal]";
-    let at = src.find(needle).expect("marker in source") as u32;
-    let marker = (at, at + needle.len() as u32);
-    let sig: Vec<_> = g
-        .diags
-        .iter()
-        .filter(|d| d.msg.contains("[disposal]"))
-        .collect();
-    assert!(
-        sig.len() >= 2,
-        "the second parameter and return refusals both fire: {:?}",
-        g.diags
-    );
-    for d in sig {
-        assert_eq!(
-            (d.start, d.end),
-            marker,
-            "`[disposal]` signature row must anchor the marker span: {}",
-            d.msg
+        let errors = p.ast().errors().to_vec();
+        assert!(
+            errors
+                .iter()
+                .all(|d| !d.msg.contains("not a designated surface")),
+            "`[{word}]` is a parse error, not the old checker marker message: {errors:?}"
         );
     }
 }
 
 #[test]
 fn markers_outside_body_members_stay_parse_rejects() {
-    // parse_member_marker only runs in a type body — an interface
-    // member's marker dies at the parser
-    let p = rut_ast::parser::parse_with_recover(
-        "interface I { [disposal] function make() -> i32; }".to_string(),
-        &mut rut_ast::Interner::new(),
-    );
-    let diags = p.ast().errors().to_vec();
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("marks an inherent member")),
-        "an interface-body marker must diagnose: {diags:?}"
-    );
-    // a free fn's marker never parses either (the top level takes no
-    // bracket groups)
-    let p = rut_ast::parser::parse_with_recover(
-        "[disposal] fn make() -> i32 { return 0; }".to_string(),
-        &mut rut_ast::Interner::new(),
-    );
-    assert!(
-        !p.ast().is_clean(),
-        "a free-fn marker must diagnose: {:?}",
-        p.ast().errors()
-    );
-    // the trait-impl spelling is gone entirely — the marker never
-    // reaches a `for` body
-    let p = rut_ast::parser::parse_with_recover(
-        "struct C { }\ninterface I { function m(self); }\nimpl I for C { [disposal] function m(self) { } }"
-            .to_string(),
-        &mut rut_ast::Interner::new(),
-    );
-    assert!(
-        p.ast()
-            .errors()
-            .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `impl`")),
-        "the trait-impl spelling dies at the parser: {:?}",
-        p.ast().errors()
-    );
+    // every bracket marker is a parse error everywhere: an interface
+    // member, a free fn, and the retired trait-impl spelling
+    for src in [
+        "interface I { [disposal] function make() -> i32; }",
+        "[disposal] function make() -> i32 { return 0; }",
+        "struct C { }\ninterface I { function m(self); }\nimpl I for C { [disposal] function m(self) { } }",
+    ] {
+        let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut rut_ast::Interner::new());
+        assert!(
+            !p.ast().is_clean(),
+            "a bracket marker must diagnose: {src:?} -> {:?}",
+            p.ast().errors()
+        );
+        let errors = p.ast().errors().to_vec();
+        assert!(
+            errors
+                .iter()
+                .all(|d| !d.msg.contains("not a designated surface")),
+            "no old checker marker message: {errors:?}"
+        );
+    }
 }
 
 // ---- resolution order ----------------------------------------------------

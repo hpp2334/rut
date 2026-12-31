@@ -62,8 +62,7 @@ pub(crate) enum TyKind {
     /// one-record law's row: `struct` is the only user-defined record,
     /// and this kind carries every record shape the engine mints —
     /// user records, anonymous tuples, capture records, the core
-    /// `DisposalContext`/`Future<T>` structs, and the
-    /// member-stub shells.
+    /// `Future<T>` struct, and the member-stub shells.
     Struct {
         fields: Vec<FieldInfo>,
     },

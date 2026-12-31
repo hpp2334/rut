@@ -164,11 +164,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let (field_list, _struct_subst, _cross_package, _owner, foreign_ctx) =
             self.record_field_list(sty, sp)?;
         // THE LITERAL BAN — an intrinsic type's layout belongs to the
-        // engine; the engine mints it (for the hidden-slot trio
-        // `StackTrace`/`Weak`/`DisposalContext`: type name + hidden slot 0;
-        // for the engine's `Future<T>`: the one cell the ops
-        // mint), never a source literal (this holds inside the engine
-        // package too).
+        // engine; the engine mints it (for the hidden-slot pair
+        // `StackTrace`/`Weak`: type name + hidden slot 0; for the
+        // engine's `Future<T>`: the one cell the ops mint), never a
+        // source literal (this holds inside the engine package too).
         if self.compile.type_is_intrinsic(sty) {
             self.compile.build.err(
                 sp,

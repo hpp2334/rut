@@ -304,9 +304,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
-        let is_disposal = m.marker == crate::vocab::MARKER_DISPOSAL;
         let (name, mgen) = (m.name, m.generics);
-        self.refuse_disposal_call(is_disposal, &name.text, member_span)?;
         // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
         let site_args = self.check_method_generics(&name.text, mgen.len(), member_generics)?;

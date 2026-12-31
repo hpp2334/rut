@@ -1,7 +1,7 @@
 # Memory: the Rc heap, weak refs, and cycles
 
 rut's memory management is **reference counting with deterministic
-destructors and no collector**. An object is destroyed the moment its
+teardown and no collector**. An object is destroyed the moment its
 last strong reference goes away — at a knowable statement, not "at some
 future GC". An owned non-persistent reference temporary is released at
 the end of the evaluation region that consumed it (a statement,
@@ -48,22 +48,16 @@ moves only where references flow; scalar code pays nothing. Function
 boundaries do the paired inc/dec; a flat primitive buffer's element
 traffic is plain slot moves.
 
-## Deterministic destruction — queued disposal
+## Deterministic teardown — no disposal hook
 
-When a count reaches zero, destruction runs in a fixed order:
+A value's death is **memory ownership only**: there is no user-defined
+destructor, no bracket marker, no disposal context, no queue, and no
+boundary drain. When a strong count reaches zero, the runtime tears the
+cell down **inline and immediately** in a fixed order:
 
-1. **Weak boxes null first, then the cell is pinned and queued.** A type
-   carrying a `[disposal]` member gets it called — the signature is
-   `(self, cx: DisposalContext)`, the engine minting the cx. Cell death
-   does not re-enter user code inline: the dying cell is pinned, every
-   weak watching it is nulled *before any user code runs*, and the cell
-   is queued. The runtime drains the disposal queue at call and drive
-   boundaries (`rut_runtime_drain`), LIFO, looping until it is empty; the
-   dispose body runs with the pinned cell, then fields release in
-   declaration / sum / array / opaque / closure order. The hook is
-   engine-only — source method calls to a `[disposal]` member are refused
-   at compile time naming the cell-death hook.
-2. **Fields release**, through an explicit iterative runtime worklist
+1. **Weak boxes null first, then the cell tears down inline.** Every
+   `Weak` watching the cell is nulled before any field is released.
+2. **Fields release** through an explicit iterative runtime worklist
    (`RVec<i32, HeapAlloc>` over `state().alloc`), never recursive
    `release` calls on the wasm stack — a dying record's strings, arrays,
    and boxes release their own references, so nothing is pinned until
@@ -74,14 +68,16 @@ When a count reaches zero, destruction runs in a fixed order:
 3. **Provider opaque handles are host-table handles.** A provider
    handle's translation/refcount table lives in `rut-host`
    (`OpaqueTable`); the last guest drop decrements the global refcount,
-   and a queued normal last-drop release is flushed at the same ordered
-   boundary (or by the terminal reset transaction). Provider-local
-   handles are dropped through the provider contract (core ABI
-   `opaque_drop` or component `opaque-drop`); provider resources
-   release deterministically at reset/drop.
+   and the host's queued opaque normal-last-drop releases are flushed by
+   `flush_drops` at offer/drive boundaries (or by the terminal reset
+   transaction). Provider-local handles are dropped through the provider
+   contract (core ABI `opaque_drop` or component `opaque-drop`); provider
+   resources release deterministically at reset/drop.
+
+No user code runs at cell death. Resource cleanup is an ordinary method
+call at a point you choose:
 
 ```rut
-import { DisposalContext } from "builtin";
 import { Logger } from "ink";
 
 struct Connection {
@@ -91,22 +87,24 @@ struct Connection {
     function open(url: str, log: Logger) -> Connection {
         return Connection { url: url, log: log };
     }
+}
 
-    [disposal] function close(self, cx: DisposalContext) {
-        let url2 = self.url; self.log.info(f"closed {url2}");
-    }
+function close(c: Connection) {
+    let url2 = c.url;
+    c.log.info(f"closed {url2}");
 }
 
 offer function main() {
     let log = Logger::new("rc");
     let conn = Connection::open("tcp://edge", log);
-    log.info("main is done — the count hits zero at the boundary");
+    close(conn);
+    log.info("main is done");
 }
 ```
 
 ```text
-main is done — the count hits zero at the boundary
 closed tcp://edge
+main is done
 ```
 
 Compare this with finalizer-based designs: there is no finalizer that
@@ -119,7 +117,7 @@ Two edge rules worth knowing:
   the object is deliberately immortalized rather than wrapping.
 - **Static data is immortal.** The static pool holds only immutable
   language data — `str` literal cells/buffers — plus metadata,
-  descriptors, vtables, trace/release/disposal table indices. Static
+  descriptors, vtables, trace/release table indices. Static
   addresses carry the rc sentinel: clone and drop are no-ops, a weak
   watching static yields `nil`, and static data is never written or
   freed. `bytes` and composites allocate fresh heap cells at their
@@ -177,11 +175,13 @@ does not close a strong cycle.
 
 **A strong cycle is a leak — deterministically.** Its members live
 until the engine session is dropped; no collector ever runs, no pass
-interrupts execution, and destructor ordering never surprises you.
+interrupts execution, and teardown ordering never surprises you.
 Guidance is lint-level, not runtime:
 
-- resource-holding types (types with `[disposal]` members or provider
-  handles) must not participate in strong cycles;
+- resource-holding types (types holding provider handles or owning
+  external resources released by explicit methods) must not participate
+  in strong cycles, and release their resources through an ordinary
+  cleanup method rather than a death hook;
 - parent/child and observer shapes take `Weak` back-pointers;
 - pure-data cycles are harmless — they cost only memory.
 
@@ -223,7 +223,7 @@ Why self-manage instead of using the host's allocator?
    and table (and resets providers) — nothing per-object leaks past the
    session — important for wasm pages and plugin hosts that spawn and
    kill scripts.
-3. **Static/weak/disposal discipline** needs the runtime's own headers
+3. **Static/weak/teardown discipline** needs the runtime's own headers
    everywhere.
 
 See the reference on [resource limits](../reference/resource-limits.md)
@@ -232,11 +232,12 @@ runtime/layout contract.
 
 ## What this buys you
 
-- **Deterministic resource release** — the property the whole design
-  is organized around. If your script opened something, the closing
-  statement is knowable.
-- **No pauses.** There is no collection pass; destruction happens
-  through a boundary drain, so nothing ever interrupts a frame.
+- **Deterministic memory release** — the property the whole design
+  is organized around. A cell is torn down inline at its last release,
+  and explicit cleanup of an external resource is an ordinary method
+  call whose statement is knowable.
+- **No pauses.** There is no collection pass; teardown happens inline at
+  the last release, so nothing ever interrupts a frame.
 - **A small, honest mental model.** Sharing is by reference, copies are
   built explicitly (see [everything is a value](everything-is-a-value.md)),
   lifetimes are refcounts, and the one thing refcounts cannot do —

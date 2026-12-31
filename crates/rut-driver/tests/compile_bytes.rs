@@ -1,4 +1,4 @@
-//! The byte baseline (Phase 0, Task B): nine in-file source packages
+//! The byte baseline (Phase 0, Task B): eight in-file source packages
 //! compiled through the run chain, each pinned to one hex digest of
 //! its linked `ir_dump`. The plan's judge of "the bytes do not move" —
 //! a later phase re-pins a digest only where its text declares the
@@ -15,8 +15,10 @@
 //!
 //! The fixtures are the language's ordinary surfaces — a flat package,
 //! a module tree with a `pub use`, a dependency pair, generics (struct,
-//! fn, method, cross-package), a host-row package, an async fn, and a
-//! `[disposal]` member. No fixture contains an exported generic that
+//! fn, method, cross-package), a host-row package, and an async fn. No
+//! fixture contains an exported generic that nothing instantiates: those
+//! bodies join the check surface in Phase 7, and their window's death is
+//! that phase's declared delta.
 //!
 //! The unified-host cutover (phase 1) re-pinned every digest: the
 //! host-backed `reflect_*` rows are now plain `Func::Host` rows laid
@@ -24,8 +26,6 @@
 //! host-row indices named by `call fN` operands follow the structured
 //! binding/layout order instead of the retired registration strings —
 //! old and new dumps differ only in those `call fNN` operands.
-//! nothing instantiates: those bodies join the check surface in Phase 7,
-//! and their window's death is that phase's declared delta.
 
 mod common;
 use std::collections::BTreeMap;
@@ -288,27 +288,6 @@ fn async_fn() -> Bundle {
     BundleBuilder::module("afn", ASYNC_FN_SRC).build()
 }
 
-/// an `[disposal]` member — the cell-death contract on a struct.
-const DISPOSAL_SRC: &str = r#"
-import { DisposalContext } from "builtin";
-
-struct A {
-    public n: i32 = 0;
-
-    [disposal] function release(self, cx: DisposalContext) {
-        let _ = cx;
-    }
-}
-
-offer function main() -> i64 {
-    return 1;
-}
-"#;
-
-fn disposal() -> Bundle {
-    BundleBuilder::module("disp", DISPOSAL_SRC).build()
-}
-
 /// the cross-package instantiation — a consumer of another package's
 /// generic struct, its method called (Phase 9's declared delta lands
 /// on this fixture's digest).
@@ -343,14 +322,14 @@ fn cross_pkg_generics() -> Bundle {
 // ---- the pins -------------------------------------------------------------
 
 //
-// Phase 3's switch re-pins all nine (the plan's declared deltas, which are
+// Phase 3's switch re-pins all eight (the plan's declared deltas, which are
 // five, program-wide: every type id is a row index — boot rows unchanged,
 // package rows in compile order; function order is compile order; an
 // anonymous structure is one row, the first asker's; one const pool; no
 // bodyless stub ships). What each digest here actually moved by, re-derived
 // from the phase-2 and phase-3 dumps of these same fixtures (each fixture's
 // `main` still answers its pre-switch value — flat 5, two_modules 7,
-// dep_pair 42, generic_struct 19, generic_fns 5, async_fn 3, disposal 1,
+// dep_pair 42, generic_struct 19, generic_fns 5, async_fn 3,
 // cross_pkg_generics 42; host_rows has no main, its behavior is the
 // rut-compiler `host_rows` suite's):
 //
@@ -469,16 +448,6 @@ fn bytes_async_fn() {
     // its body mints the `async@` child row, and the child carries the
     // await.
     pin("async_fn", compile_bytes(async_fn()), "eef5302fa58faebe");
-}
-
-#[test]
-fn bytes_disposal_member() {
-    // Phase A1 delta: small helpers are `Op::Call`s with their own
-    // `FuncCode`s (the free-function inliner is gone).
-    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
-    // the `reflect_*` rows become host thunks reserved before bodies,
-    // and the Linker lays rows by key.
-    pin("disposal", compile_bytes(disposal()), "c44977ee30cccfed");
 }
 
 #[test]

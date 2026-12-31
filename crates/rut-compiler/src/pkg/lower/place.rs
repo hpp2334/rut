@@ -598,7 +598,6 @@ impl Compile<'_> {
             let DeclSpec::Method {
                 takes_self,
                 vis,
-                marker,
                 generics: mgen,
                 params,
                 ret,
@@ -635,7 +634,6 @@ impl Compile<'_> {
                 takes_self: *takes_self,
                 params: params.iter().map(|k| subst.key(k)).collect(),
                 ret: subst.key(ret),
-                marker: marker.clone(),
                 requires: requires.iter().map(|b| subst.bound(b)).collect(),
                 vis: *vis,
             };

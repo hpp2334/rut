@@ -72,9 +72,10 @@ Two consume paths:
   `false` immediately). A running task is flagged and dies at its next
   cancel check, a waiting task is detached and marked ready to reach
   one, a cold Guest child's state releases through its release thunk
-  once, and `[disposal]` bodies run in the queued drain. Aborting a
-  parent also cancels its owned child futures — even when another
-  reference retains them — while a future handed to `launch_future` is
+  once; cells tear down inline at their last release and no user death
+  hook runs. Aborting a parent also cancels its owned child futures —
+  even when another reference retains them — while a future handed to
+  `launch_future` is
   detached and survives; an externally minted future awaited as a
   parameter is a join and is not owned.
 
@@ -93,7 +94,7 @@ import { launch_future, sleep } from "builtin";
 
 You never write a driving loop — and neither does the embedder: the
 *engine* owns it. The `rut run` CLI boots the program, calls the offer,
-and `drive(Wait::Block)`: the engine drains ready tasks, advances the
+and `drive(Wait::Block)`: the engine runs ready tasks, advances the
 clock to timer deadlines, polls host futures, and waits only on real
 wake sources, until nothing is pending
 ([the embedder's driving
@@ -219,8 +220,8 @@ while (true) {
 
 `select2(a, b)` races two futures and answers the first-ready side as
 an `Either2` (`is_a()`/`a_value()` or `is_b()`/`b_value()`); the losers
-are cancelled through the flag + queued drain. A cancelled child never
-wins a race.
+are cancelled through the abort flag plus inline state teardown. A
+cancelled child never wins a race.
 `select_all(futs)` extends the race to a cohort, answering `(i, v)`.
 Joining a launched future's value is live: `await f` on a future
 another task drives **joins** it — the awaiting task registers and wakes

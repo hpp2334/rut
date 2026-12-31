@@ -367,8 +367,8 @@ no message, site, or frames ([the browser wasm engine](browser.md)).
 ## Where the surfaces live
 
 - `panic(msg)` — the builtin intrinsic that raises (import-gated:
-  `import { panic } from "builtin"`); the `[disposal]` marker is the
-  cleanup surface ([The Rc heap and destructors](rc-heap.md)).
+  `import { panic } from "builtin"`); cells tear down inline at refcount
+  zero ([The Rc heap](rc-heap.md)).
 - `StackTrace::capture()` and the `StackTrace` struct — import-gated
   builtin names: `import { StackTrace } from "builtin"`
   ([builtin and the packages](packages.md)).

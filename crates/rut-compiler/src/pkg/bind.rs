@@ -848,7 +848,6 @@ impl Compile<'_> {
                 params,
                 ret,
                 generics: mgen,
-                marker,
                 vis,
                 ..
             } = &m.kind
@@ -879,11 +878,6 @@ impl Compile<'_> {
                 ret: rty,
                 fid,
                 generics: mgen.clone(),
-                marker: if marker.as_ref().map(|n| n.id) == Some(rut_ast::sym::DISPOSAL_MARKER) {
-                    1
-                } else {
-                    0
-                },
                 vis: *vis,
             });
             keys.push(Some(mkey.clone()));

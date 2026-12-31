@@ -6,7 +6,6 @@ export * as primitives from "./primitives";
 export * as stacktrace from "./stacktrace";
 export * as weak from "./weak";
 export * as future from "./future";
-export * as disposal from "./disposal";
 export * as codec from "./codec";
 // The math constants are import-gated (`import { math } from "builtin"`)
 // or qualified (`math::PI`) — the namespace row is the spelling; no
@@ -26,6 +25,5 @@ export { StackTrace } from "@/stacktrace";
 export { Weak } from "@/weak";
 export { Future } from "@/future";
 export { LaunchedFutureHandle, launch_future, sleep, Either2, select2, select_all, Completer, completer } from "@/async";
-export { DisposalContext } from "@/disposal";
 export { panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN } from "@/codec";
 export { is_same_type } from "@/ty";

@@ -476,7 +476,7 @@ fn bare_completion_gates_core_pub_names() {
     let bare = "offer function main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", bare, "offer function main() -> nil { }", 1);
     let ls = labels(&items);
-    for absent in ["StackTrace", "DisposalContext", "Weak", "panic"] {
+    for absent in ["StackTrace", "Weak", "panic"] {
         assert!(
             !ls.contains(&absent),
             "the gated core name `{absent}` must not complete: {ls:?}"
@@ -487,15 +487,22 @@ fn bare_completion_gates_core_pub_names() {
         "the ambient primitive still completes: {ls:?}"
     );
 
-    let imported = "import { StackTrace, DisposalContext, Weak, panic } from \"builtin\";\nfunction main() -> nil { }\n";
+    let imported = "import { StackTrace, Weak, panic } from \"builtin\";\nfunction main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", imported, "function main() -> nil { }", 1);
     let ls = labels(&items);
-    for want in ["StackTrace", "DisposalContext", "Weak", "panic"] {
+    for want in ["StackTrace", "Weak", "panic"] {
         assert!(
             ls.contains(&want),
             "the imported `{want}` completes: {ls:?}"
         );
     }
+    let gone = "import { DisposalContext } from \"builtin\";\nfunction main() -> nil { }\n";
+    let items = s.complete_at("file:///t/main.rut", gone, "function main() -> nil { }", 1);
+    let ls = labels(&items);
+    assert!(
+        !ls.contains(&"DisposalContext"),
+        "the removed `DisposalContext` never completes: {ls:?}"
+    );
 }
 }
 

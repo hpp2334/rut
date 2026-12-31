@@ -82,22 +82,6 @@ fn compile_app(src: &str) -> rut_driver::CompiledRun {
         .expect("the module composes")
 }
 
-/// A `[disposal]`-marked struct that logs through the ink logger when
-/// the engine releases it.
-const DROPLOG: &str = r#"
-struct DropLog { log: opaque; tag: str;
-    function new(log: opaque, tag: str) -> Self { return Self { log: log, tag: tag }; }
-
-    [disposal] function dispose_log(self, cx: DisposalContext) {
-        logger_log(self.log, 2, self.tag);
-    }
-}
-"#;
-
-fn with_droplog(body: &str) -> String {
-    format!("{DROPLOG}{body}")
-}
-
 // ---- 1. Scratch/state ----------------------------------------------------
 
 fn live_strings_src(n: usize) -> (String, i32) {
@@ -132,56 +116,6 @@ fn live_string_locals_across_await_scale_without_a_scratch_pool() {
         assert_eq!(lines, vec![format!("sum={want}")], "{n} live strings");
         assert_eq!(vm.now_ms(), 5);
     }
-}
-
-#[test]
-fn conditional_disposal_across_await_fires_once_at_cancel() {
-    let body = r#"
-import { DisposalContext, launch_future, sleep, LaunchedFutureHandle } from "builtin";
-import { create_logger, logger_log } from "ink";
-
-async function victim(log: opaque, take: bool, tag: str) -> nil {
-    let d: ?DropLog = nil;
-    if (take) {
-        d = DropLog::new(log, tag);
-    }
-    logger_log(log, 2, f"park:{tag}");
-    await sleep(60);
-    logger_log(log, 2, f"unreachable:{tag}");
-}
-
-async function killer(log: opaque, a: LaunchedFutureHandle<nil>, b: LaunchedFutureHandle<nil>) -> nil {
-    await sleep(10);
-    let _ = a.abort();
-    let _ = b.abort();
-    await sleep(5);
-    logger_log(log, 2, "killer:done");
-}
-
-offer function main() -> nil {
-    let log = create_logger("t");
-    let a = launch_future(victim(log, true, "drop:taken"));
-    let b = launch_future(victim(log, false, "drop:never"));
-    launch_future(killer(log, a, b));
-}
-"#;
-    let (vm, lines) = run_main(&with_droplog(body), 200);
-    assert_eq!(
-        count(&lines, "drop:taken"),
-        1,
-        "initialized conditional local disposes once: {lines:?}"
-    );
-    assert_eq!(
-        count(&lines, "drop:never"),
-        0,
-        "uninitialized branch must not dispose: {lines:?}"
-    );
-    assert!(
-        !lines.iter().any(|l| l.starts_with("unreachable:")),
-        "{lines:?}"
-    );
-    assert!(lines.contains(&"killer:done".to_string()), "{lines:?}");
-    assert_eq!(vm.now_ms(), 15, "cancelled sleep left the timer lane");
 }
 
 #[test]
@@ -238,13 +172,12 @@ offer function main() -> nil {
 #[test]
 fn parent_abort_cancels_retained_child_and_observers_see_cancelled() {
     let body = r#"
-import { DisposalContext, Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
+import { Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 struct Slot { public f: ?Future<i32>; }
 
 async function child(log: opaque) -> i32 {
-    let c = DropLog::new(log, "drop:child");
     logger_log(log, 2, "child:start");
     await sleep(60);
     logger_log(log, 2, "child:end");
@@ -252,7 +185,6 @@ async function child(log: opaque) -> i32 {
 }
 
 async function parent(log: opaque, seen: Slot) -> nil {
-    let p = DropLog::new(log, "drop:parent");
     let f = child(log);
     seen.f = f;
     logger_log(log, 2, "parent:await");
@@ -261,7 +193,6 @@ async function parent(log: opaque, seen: Slot) -> nil {
 }
 
 async function joiner(log: opaque, f: Future<i32>, tag: str) -> nil {
-    let j = DropLog::new(log, f"drop:joiner-{tag}");
     logger_log(log, 2, f"joiner:wait:{tag}");
     let v = await f;
     logger_log(log, 2, f"joiner:got:{tag}:{v}");
@@ -288,7 +219,7 @@ offer function main() -> nil {
     launch_future(killer(log, h, seen));
 }
 "#;
-    let (vm, lines) = run_main(&with_droplog(body), 400);
+    let (vm, lines) = run_main(body, 400);
     assert!(lines.contains(&"aborted".to_string()), "{lines:?}");
     assert!(!lines.iter().any(|l| l == "child:end"), "{lines:?}");
     assert!(!lines.iter().any(|l| l == "parent:got 5"), "{lines:?}");
@@ -296,44 +227,20 @@ offer function main() -> nil {
         !lines.iter().any(|l| l.starts_with("joiner:got:")),
         "{lines:?}"
     );
-    assert_eq!(count(&lines, "drop:parent"), 1, "{lines:?}");
-    assert_eq!(count(&lines, "drop:child"), 1, "{lines:?}");
-    assert_eq!(count(&lines, "drop:joiner-pre"), 1, "{lines:?}");
-    assert_eq!(
-        count(&lines, "drop:joiner-post"),
-        1,
-        "later slot.f! resolves Cancelled and cancels its awaiter: {lines:?}"
+    assert!(
+        lines.contains(&"killer:done".to_string()),
+        "killer finished: {lines:?}"
     );
-    let done_at = lines
-        .iter()
-        .position(|l| l == "killer:done")
-        .unwrap_or_else(|| panic!("killer did not finish: {lines:?}"));
-    for tag in [
-        "drop:parent",
-        "drop:child",
-        "drop:joiner-pre",
-        "drop:joiner-post",
-    ] {
-        let at = lines
-            .iter()
-            .position(|l| l == tag)
-            .unwrap_or_else(|| panic!("{tag} missing: {lines:?}"));
-        assert!(
-            at < done_at,
-            "{tag} disposed at the abort checkpoint, before the killer's tail: {lines:?}"
-        );
-    }
     assert_eq!(vm.now_ms(), 20, "child's 60ms timer was cancelled");
 }
 
 #[test]
 fn externally_minted_completer_survives_awaiter_abort() {
     let body = r#"
-import { DisposalContext, Future, launch_future, sleep, completer, Completer, LaunchedFutureHandle } from "builtin";
+import { Future, launch_future, sleep, completer, Completer, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 async function awaiter(log: opaque, f: Future<i32>) -> nil {
-    let d = DropLog::new(log, "drop:awaiter");
     logger_log(log, 2, "awaiter:wait");
     let v = await f;
     logger_log(log, 2, f"awaiter:got {v}");
@@ -355,7 +262,7 @@ offer function main() -> nil {
     launch_future(killer(log, h, done));
 }
 "#;
-    let (vm, lines) = run_main(&with_droplog(body), 200);
+    let (vm, lines) = run_main(body, 200);
     assert!(lines.contains(&"awaiter:wait".to_string()), "{lines:?}");
     assert!(lines.contains(&"aborted".to_string()), "{lines:?}");
     assert!(
@@ -366,18 +273,16 @@ offer function main() -> nil {
         !lines.iter().any(|l| l.starts_with("awaiter:got")),
         "{lines:?}"
     );
-    assert_eq!(count(&lines, "drop:awaiter"), 1, "{lines:?}");
     assert_eq!(vm.now_ms(), 15);
 }
 
 #[test]
 fn child_handed_to_launch_future_survives_parent_abort() {
     let body = r#"
-import { DisposalContext, Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
+import { Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 async function child(log: opaque) -> str {
-    let c = DropLog::new(log, "drop:child");
     logger_log(log, 2, "child:start");
     await sleep(40);
     logger_log(log, 2, "child:end");
@@ -385,7 +290,6 @@ async function child(log: opaque) -> str {
 }
 
 async function parent(log: opaque) -> nil {
-    let p = DropLog::new(log, "drop:parent");
     let f: Future<str> = child(log);
     let _h = launch_future(f);
     logger_log(log, 2, "parent:join");
@@ -405,11 +309,9 @@ offer function main() -> nil {
     launch_future(killer(log, h));
 }
 "#;
-    let (vm, lines) = run_main(&with_droplog(body), 400);
+    let (vm, lines) = run_main(body, 400);
     assert!(lines.contains(&"aborted".to_string()), "{lines:?}");
     assert!(lines.contains(&"child:end".to_string()), "{lines:?}");
-    assert_eq!(count(&lines, "drop:parent"), 1, "{lines:?}");
-    assert_eq!(count(&lines, "drop:child"), 1, "{lines:?}");
     assert!(
         !lines.iter().any(|l| l.starts_with("parent:got")),
         "{lines:?}"
@@ -420,7 +322,7 @@ offer function main() -> nil {
 #[test]
 fn completer_minted_inside_parent_is_cancelled_with_parent() {
     let body = r#"
-import { DisposalContext, launch_future, sleep, completer, Completer, LaunchedFutureHandle } from "builtin";
+import { launch_future, sleep, completer, Completer, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 struct CBox { public done: ?Completer<str>; }
@@ -450,7 +352,7 @@ offer function main() -> nil {
     launch_future(killer(log, h, box));
 }
 "#;
-    let (_vm, lines) = run_main(&with_droplog(body), 200);
+    let (_vm, lines) = run_main(body, 200);
     assert!(lines.contains(&"aborted".to_string()), "{lines:?}");
     assert!(
         lines.contains(&"resolve=false".to_string()),
@@ -542,9 +444,9 @@ offer function main() -> nil {
 // ---- 4. Abort/scheduling -------------------------------------------------
 
 #[test]
-fn abort_is_one_shot_immediate_and_after_settle_with_one_disposal() {
+fn abort_is_one_shot_immediate_and_after_settle() {
     let body = r#"
-import { DisposalContext, launch_future, sleep, LaunchedFutureHandle } from "builtin";
+import { launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 async function quick(log: opaque) -> nil {
@@ -553,7 +455,6 @@ async function quick(log: opaque) -> nil {
 }
 
 async function slow(log: opaque) -> nil {
-    let d = DropLog::new(log, "drop:slow");
     await sleep(60);
     logger_log(log, 2, "slow:unreachable");
 }
@@ -576,14 +477,13 @@ offer function main() -> nil {
     launch_future(killer(log, q, s));
 }
 "#;
-    let (vm, lines) = run_main(&with_droplog(body), 200);
+    let (vm, lines) = run_main(body, 200);
     assert!(lines.contains(&"quick:done".to_string()), "{lines:?}");
     assert!(
         lines.contains(&"immediate=true,false".to_string()),
         "{lines:?}"
     );
     assert!(lines.contains(&"after=false".to_string()), "{lines:?}");
-    assert_eq!(count(&lines, "drop:slow"), 1, "{lines:?}");
     assert!(!lines.iter().any(|l| l == "slow:unreachable"), "{lines:?}");
     assert_eq!(vm.now_ms(), 16, "cancelled slow timer left the clock lane");
 }

@@ -8,7 +8,6 @@
 
 mod common;
 use common as rut_vm;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 fn compiled(spec: &str, src: &str) -> common::GraphOutput {
@@ -55,36 +54,6 @@ fn run_main(src: &str) -> i32 {
         .expect("vm")
         .call::<_, i32>("main", ())
         .expect("run")
-}
-
-/// The logged lane (ink Logger): capture disposal-hook lines.
-fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
-    let combined = format!("{src}\nimport {{ Logger }} from \"ink\";\n");
-    let world: Vec<rut_driver::Pkg> = common::zip_pkgs("ink");
-    let program = world
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder().root("app_main"), |b, p| {
-            b.pkg(p)
-        })
-        .pkg(
-            rut_driver::Pkg::builder("app_main", &combined)
-                .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
-                .build(),
-        )
-        .build();
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(5_000_000),
-        heap_limit_bytes: Some(16 * 1024 * 1024),
-    };
-    let mut vm = common::boot_program(program, limits, Some(lines.clone()));
-    let trap = match vm.call::<_, i32>("main", ()) {
-        Ok(_) => None,
-        Err(t) => Some(t.name()),
-    };
-    let out_lines = lines.borrow().clone();
-    (out_lines, trap)
 }
 
 const TILE: &str = r#"
@@ -496,49 +465,4 @@ offer function main() -> i32 {{
 "#
     );
     assert_eq!(run_main(&src), 0);
-}
-
-// ---- disposal count and timing -------------------------------------------
-
-#[test]
-fn disposal_runs_once_at_the_drain_after_early_death() {
-    let src = r#"
-import { DisposalContext, Weak } from "builtin";
-struct R {
-    public n: i32 = 0;
-    [disposal] function release(self, cx: DisposalContext) {
-        let n2 = self.n; Logger::new("t").info(f"gone {n2}");
-    }
-}
-offer function main() -> i32 {
-    let log = Logger::new("t");
-    let r = R { n: 1 };
-    let w = Weak::new(r);
-    let o: ?R = r;
-    r = R { n: 2 };
-    let present = (o != nil);
-    if (!present) { return 1; }
-    o = nil;
-    if (w.upgrade() != nil) { return 2; }
-    log.info("still in main");
-    r = R { n: 3 };
-    return 0;
-}
-"#;
-    let (lines, trap) = run_logged(src);
-    assert_eq!(trap, None, "no trap");
-    assert_eq!(lines.first().map(String::as_str), Some("still in main"));
-    assert_eq!(lines.len(), 4, "exactly three disposals once: {lines:?}");
-    for n in 1..=3 {
-        assert_eq!(
-            lines.iter().filter(|l| *l == &format!("gone {n}")).count(),
-            1,
-            "gone {n} logged once: {lines:?}"
-        );
-    }
-    assert_eq!(lines[1..].len(), 3);
-    assert!(
-        lines[1..].iter().all(|l| l.starts_with("gone ")),
-        "all disposals drain after main's log: {lines:?}"
-    );
 }

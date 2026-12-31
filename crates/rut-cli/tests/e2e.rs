@@ -2186,25 +2186,63 @@ offer function main() -> nil {
 }
 
 #[test]
-fn a_retired_marker_word_is_refused() {
-    // `[disposal]` is the only bracket marker (v31): a retired word —
-    // `[iterable]` here, `[constructor]` identically — parses but is
-    // refused as not a designated surface
+fn a_bracket_marker_is_a_parse_error() {
+    // the no-disposal law: every bracket marker word is a parser error,
+    // never a designated surface
+    for word in ["disposal", "constructor", "iterable", "fragile"] {
+        let out = compile(
+            &format!(
+                r#"
+struct CountUp {{
+    n: i32;
+    [{word}] function iterate(self, emit: function(i32) -> bool) {{ }}
+}}
+offer function main() -> nil {{ }}
+"#
+            ),
+            "main",
+        );
+        let ds = out.diags();
+        assert!(!ds.is_empty(), "`[{word}]` must fail to parse: {ds:?}");
+        assert!(
+            !ds.iter()
+                .any(|d| d.msg.contains("not a designated surface")),
+            "`[{word}]` is a parse error, not the old checker marker message: {ds:?}"
+        );
+    }
+}
+
+#[test]
+fn disposal_context_is_not_exported_and_a_disposal_member_is_rejected() {
+    // `DisposalContext` is gone from builtin: the import is unresolved,
+    // and a `[disposal]` member is a parse error (not a checker marker).
+    let out = compile(
+        "import { DisposalContext } from \"builtin\";\noffer function main() -> nil { }\n",
+        "main",
+    );
+    assert!(
+        out.diags().iter().any(|d| d
+            .msg
+            .contains("`DisposalContext` is not exported by `builtin`")),
+        "{:?}",
+        out.diags()
+    );
     let out = compile(
         r#"
-struct CountUp {
-    n: i32;
-    [iterable] function iterate(self, emit: function(i32) -> bool) { }
+struct P {
+    x: i32 = 0;
+    [disposal] function dispose(self) { }
 }
 offer function main() -> nil { }
 "#,
         "main",
     );
+    let ds = out.diags();
+    assert!(!ds.is_empty(), "the `[disposal]` member is rejected");
     assert!(
-        out.diags().iter().any(|d| d.msg
-            == "`[iterable]` is not a designated surface — the only marker is `[disposal]`"),
-        "{:?}",
-        out.diags()
+        !ds.iter()
+            .any(|d| d.msg.contains("not a designated surface")),
+        "the marker dies at the parser: {ds:?}"
     );
 }
 
@@ -2393,185 +2431,6 @@ offer function main() -> nil {
         100_000,
     );
     assert_eq!(trap.as_deref(), Some("NilDeref"));
-}
-
-// ---- Disposal: the engine calls the `[disposal]` member at refcount zero ----
-
-#[test]
-fn disposal_runs_at_refcount_zero() {
-    let src = r#"
-import { DisposalContext } from "builtin";
-struct P { x: i32 = 0; 
- [disposal] function dispose(self, cx: DisposalContext) { let x2 = self.x; Logger::new("t").info(f"dropped {x2}"); } }
-offer function main() -> nil { let p = P { x: 9 }; Logger::new("t").info("body done"); }
-"#;
-    let (lines, trap, _) = run_case(src, 100_000);
-    assert_eq!(trap, None);
-    assert_eq!(lines, vec!["body done", "dropped 9"]);
-}
-
-#[test]
-fn disposal_fires_in_reverse_binding_order_at_frame_end() {
-    // two locals, two types, each with a dispose: the frame-end release
-    // walks the registers in binding order, the drain pops LIFO — the
-    // later local's dispose runs first
-    let src = r#"
-import { DisposalContext } from "builtin";
-struct A { 
- [disposal] function dispose_a(self, cx: DisposalContext) { Logger::new("t").info("dispose:a"); } }
-struct B { 
- [disposal] function dispose_b(self, cx: DisposalContext) { Logger::new("t").info("dispose:b"); } }
-offer function main() -> nil {
-    let a = A { };
-    let b = B { };
-    Logger::new("t").info("body done");
-}
-"#;
-    let (lines, trap, _) = run_case(src, 100_000);
-    assert_eq!(trap, None);
-    assert_eq!(lines, vec!["body done", "dispose:b", "dispose:a"]);
-}
-
-#[test]
-fn dispose_runs_when_a_binding_is_rebound_mid_frame() {
-    // the rebind drops the old cell's last strong handle INSIDE the
-    // frame; the drain at the root call's end runs its dispose
-    let src = r#"
-import { DisposalContext } from "builtin";
-struct A { n: i32 = 0; 
- [disposal] function release(self, cx: DisposalContext) { let n2 = self.n; Logger::new("t").info(f"gone {n2}"); } }
-offer function main() -> nil {
-    let a = A { n: 1 };
-    a = A { n: 2 };
-    Logger::new("t").info("body done");
-}
-"#;
-    let (lines, trap, _) = run_case(src, 100_000);
-    assert_eq!(trap, None);
-    // cell 1 dies at the rebind (mid-frame), cell 2 at the frame end —
-    // the LIFO drain runs the younger cell's dispose first
-    assert_eq!(lines, vec!["body done", "gone 2", "gone 1"]);
-}
-
-#[test]
-fn dispose_cascades_through_a_record_field() {
-    // the parent outlives the call; the child dies at the callee's ret —
-    // its dispose queues mid-run and drains at the root call's end
-    let src = r#"
-import { DisposalContext } from "builtin";
-struct Kid { 
- [disposal] function release_kid(self, cx: DisposalContext) { Logger::new("t").info("kid gone"); } }
-struct Parent { kid: ?Kid = nil; }
-offer function main() -> nil {
-    let p = Parent { kid: Kid { } };
-    Logger::new("t").info("body done");
-}
-"#;
-    let (lines, trap, _) = run_case(src, 100_000);
-    assert_eq!(trap, None);
-    assert_eq!(lines, vec!["body done", "kid gone"]);
-}
-
-#[test]
-fn a_trap_in_dispose_propagates() {
-    let src = r#"
-import { DisposalContext, panic } from "builtin";
-struct A { 
- [disposal] function boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
-offer function main() -> nil {
-    let a = A { };
-    Logger::new("t").info("body done");
-}
-"#;
-    let (lines, trap, _) = run_case(src, 100_000);
-    assert_eq!(lines, vec!["body done"]);
-    assert_eq!(trap.as_deref(), Some("Panic"));
-}
-
-#[test]
-fn the_engine_survives_a_trapping_dispose_for_the_next_call() {
-    // the trapping dispose surfaces as a trap AND leaves the engine
-    // usable: the next call on the same engine runs to completion
-    let src = r#"
-import { DisposalContext, panic } from "builtin";
-struct A { 
- [disposal] function boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
-offer function main() -> nil {
-    let a = A { };
-    Logger::new("t").info("body done");
-}
-offer function next_call() -> i64 {
-    Logger::new("t").info("still here");
-    return 7;
-}
-"#;
-    let out = compile(src, "main");
-    assert!(
-        out.diags().is_empty(),
-        "unexpected diags:\n{}",
-        out.render_diags()
-    );
-    let cache = common::test_module_cache();
-    let mut engine = common::build_engine(
-        &cache,
-        out,
-        ProviderPolicy::new(),
-        100_000,
-        Some(4 * 1024 * 1024),
-    );
-    let trap = engine
-        .call_offer::<_, ()>("main", ())
-        .err()
-        .map(|t| t.kind.name().to_string());
-    assert_eq!(engine.take_output_lines(), vec!["body done".to_string()]);
-    assert_eq!(trap.as_deref(), Some("Panic"));
-    assert_eq!(
-        engine
-            .call_offer::<_, i64>("next_call", ())
-            .expect("engine survives the trapping dispose"),
-        7
-    );
-    assert_eq!(engine.take_output_lines(), vec!["still here".to_string()]);
-}
-
-#[test]
-fn disposal_takes_self_first() {
-    // the engine calls the `[disposal]` member on the pinned cell — a
-    // receiver-less spelling refuses (the cx param + nil ret are the
-    // ordinary descriptor signature check; the NAME stays free). The
-    // receiver itself is a plain `self` — the `mut self` form is gone.
-    let src = r#"
-import { DisposalContext } from "builtin";
-struct P { x: i32 = 0; 
- [disposal] function dispose(cx: DisposalContext) { } }
-offer function main() -> nil { }
-"#;
-    let out = compile(src, "main");
-    assert!(
-        out.diags()
-            .iter()
-            .any(|d| d.msg.contains("`[disposal]` member takes `self` first")),
-        "{:?}",
-        out.diags()
-    );
-}
-
-#[test]
-fn disposal_refuses_a_generic_target() {
-    let src = r#"
-import { DisposalContext } from "builtin";
-struct Box2<T> { v: T; 
- [disposal] function dispose(self, cx: DisposalContext) { } }
-offer function main() -> nil { }
-"#;
-    let out = compile(src, "main");
-    assert!(
-        out.diags().iter().any(|d| d
-            .msg
-            .contains("a generic type has no single concrete cell type")),
-        "{:?}",
-        out.diags()
-    );
 }
 
 #[test]

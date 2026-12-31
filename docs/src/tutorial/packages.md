@@ -145,19 +145,19 @@ faults `Invalid` with `bytes.zeroed: negative length ({n})`. Bindings
 share the buffer like every cell — `bytes` is immutable and has no
 copy member (`bytes::concat(a, b)` is the one materializer).
 
-### Erasure and cleanup
+### Erasure, identity, and cleanup
 
 `opaque(v)` seals any value (interface objects included) for recovery
 with `opaque::downcast::<T>(o) -> ?T` / `unopaque::<T>(o) -> T` under its
-exact static spelling — see [errors and optionality](errors.md). Marking
-a `[disposal]` member on a type gives it a cleanup hook that is
-engine-only: it runs when its cell's refcount reaches zero (drained at a
-call/drive boundary), and source method calls to it are refused at
-compile time naming the cell-death hook. `Weak::new(v)` holds a
-non-keeping reference (`upgrade() -> ?T`, `nil` once the referent died) —
-the memory stories live in
-[the Rc heap and destructors](../reference/rc-heap.md) and
-[weak references](../reference/weak-refs.md).
+exact static spelling — see [errors and optionality](errors.md). Cells
+tear down inline at their last release, with no user death hook: a type
+that owns a resource exposes an ordinary method (such as `close`) and
+the caller invokes it explicitly at the point cleanup belongs.
+`Weak::new(v)` holds a non-keeping reference (`upgrade() -> ?T`, `nil`
+once the referent died) — the memory stories live in
+[the Rc heap](../reference/rc-heap.md),
+[weak references](../reference/weak-refs.md), and
+[Rc and identity](../reference/rc-identity.md).
 
 ### Async: futures and the launcher
 

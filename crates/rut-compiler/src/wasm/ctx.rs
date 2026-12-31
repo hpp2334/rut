@@ -75,7 +75,6 @@ pub(crate) struct Ctx<'a> {
     pub(crate) next_poll_id: u32,
     pub(crate) program_name: String,
     pub(crate) has_builtin: bool,
-    pub(crate) disposal_ctx_ty: Option<TypeId>,
     pub(crate) map_entry_cache: Option<(TypeId, TypeId)>,
 }
 
@@ -128,17 +127,10 @@ impl<'a> Ctx<'a> {
             next_poll_id: 1,
             program_name: linked.name.clone(),
             has_builtin: false,
-            disposal_ctx_ty: None,
             map_entry_cache: None,
         };
-        // locate builtin marker and DisposalContext row
+        // record whether the builtin package is linked
         ctx.has_builtin = linked.numbers.keys().any(|s| s.pkg() == "builtin");
-        ctx.disposal_ctx_ty = linked
-            .types
-            .rows
-            .iter()
-            .position(|r| r.name.id == rut_ast::sym::DISPOSAL_CONTEXT)
-            .map(|i| TypeId::from_bits(i as u32));
 
         // host rows: user host bodies carry a demand; builtins do not.
         let mut seen: HashMap<u32, HostDemandRow> = HashMap::new();
@@ -988,19 +980,7 @@ pub(crate) fn build_static(
         put32(&mut img, da, no);
         put32(&mut img, da + 4, nl);
         put32(&mut img, da + 8, d.kind);
-        let mut flags = d.flags;
-        let disposal_table = ctx
-            .linked
-            .disposal_impls
-            .get(ti)
-            .and_then(|x| *x)
-            .and_then(|b| table_index(&crate::wasm::plan::TableTarget::Disposal(b)));
-        if let Some(di) = disposal_table {
-            flags |= type_flag::DISPOSAL;
-            put32(&mut img, da + 56, di);
-        } else {
-            put32(&mut img, da + 56, 0);
-        }
+        let flags = d.flags;
         put32(&mut img, da + 12, flags);
         put32(&mut img, da + 16, field_cursor);
         put32(&mut img, da + 20, d.fields.len() as u32);
@@ -1012,7 +992,7 @@ pub(crate) fn build_static(
         put32(&mut img, da + 44, d.layout_size);
         put32(&mut img, da + 48, 0);
         put32(&mut img, da + 52, 0);
-        put32(&mut img, da + 60, 0);
+        put32(&mut img, da + 56, 0);
         for f in &d.fields {
             let fa = fields_off + field_cursor * FIELD_DESC_BYTES as u32;
             let (fo, fl) = name_offsets[&format!("f:{}", f.name)];

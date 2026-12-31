@@ -379,7 +379,8 @@ fn boot_init_heap_and_value_ops() {
         .unwrap();
     assert_eq!(h.hooks().opaque_drops, vec![55]);
 
-    // release everything and drain; heap used shrinks
+    // release everything; teardown is inline and heap used shrinks immediately
+    let used_before = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     for x in [
         s,
         sl,
@@ -406,8 +407,8 @@ fn boot_init_heap_and_value_ops() {
         h.call::<(i32,), ()>("rut_runtime_value_release", (x,))
             .unwrap();
     }
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     let used1 = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
+    assert!(used1 < used_before);
     assert!(used1 < used0 + 1_000_000);
 }
 
@@ -2012,7 +2013,6 @@ fn enum_clone_and_array_push_retain_ref_payloads() {
     h.call::<(i32,), ()>("rut_runtime_value_release", (arr,))
         .unwrap();
     assert!(h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap() < used_before_arr);
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -2308,7 +2308,6 @@ fn resolve_carries_full_u64_value_bits() {
     );
     h.call::<(i32,), ()>("rut_runtime_future_release", (f2,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 fn take_fault(h: &mut Harness) -> (TrapKind, String) {
@@ -2868,7 +2867,6 @@ fn reflect_packet_codec_round_trips_containers_and_dispatch() {
         h.call::<(i32,), ()>("rut_runtime_value_release", (v,))
             .unwrap();
     }
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
         base_used,
@@ -3123,7 +3121,6 @@ fn reflect_packet_codec_grammar_rows_and_cursor_round_trip() {
         h.call::<(i32,), ()>("rut_runtime_value_release", (v,))
             .unwrap();
     }
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -3311,7 +3308,6 @@ fn reflect_packet_codec_opaque_ref_retain_transfer_and_failure_release() {
         h.hooks().opaque_drops.iter().filter(|&&x| x == 122).count(),
         2
     );
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -3514,7 +3510,6 @@ fn reflect_packet_codec_rejects_malformed_and_unsupported() {
     );
     let (kind, _) = take_fault(&mut h);
     assert_eq!(kind, TrapKind::InvalidPacket);
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -3682,7 +3677,6 @@ fn reflect_dispatch_aliases_top_level_struct_args() {
 
     h.call::<(i32,), ()>("rut_runtime_value_release", (args_box,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
         base
@@ -3755,7 +3749,6 @@ fn reflect_packet_failed_export_builds_canonical_failed_packet() {
     );
     let (kind, _) = take_fault(&mut h);
     assert_eq!(kind, TrapKind::InvalidPacket);
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -3857,7 +3850,6 @@ fn reflect_packet_codec_duplicate_map_key_last_wins_and_unit_map_nil() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_value_release", (umap,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -4084,5 +4076,4 @@ fn reflect_packet_codec_duplicate_map_key_drops_overwritten_opaque_pin() {
     h.call::<(i32,), ()>("rut_runtime_future_release", (fut,))
         .unwrap();
     assert_eq!(drops(&h, 222), 1);
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }

@@ -602,7 +602,7 @@ fn static_data_header_and_cell_constants() {
     assert_eq!(CELL_HEADER_BYTES, 32);
     assert_eq!(CELL_MAGIC, 0x4345_4c4c);
     assert_eq!(STATIC_DATA_HEADER_BYTES, 96);
-    assert_eq!(TYPE_DESC_BYTES, 64);
+    assert_eq!(TYPE_DESC_BYTES, 60);
     assert_eq!(FIELD_DESC_BYTES, 16);
     assert_eq!(MEMBER_DESC_BYTES, 16);
     assert_eq!(VTABLE_DESC_BYTES, 16);
@@ -685,6 +685,7 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
             .sig,
         S_I32X3_I32
     );
+    assert!(runtime_export("rut_runtime_drain").is_none());
     assert_eq!(FLOAT_EXPORTS.len(), 54);
     assert_eq!(VALUES.len(), 50);
     assert_eq!(rut_abi::runtime::values::ACCESSORS.len(), 7);
@@ -779,12 +780,11 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
         Sig::new(&[Val::I32, Val::I32], Some(Val::I32))
     );
     assert_eq!(RELEASE, Sig::void(&[Val::I32]));
-    assert_eq!(DISPOSAL, Sig::void(&[Val::I32]));
     assert_eq!(
         POLL_SELECTOR,
         Sig::new(&[Val::I32, Val::I32, Val::I32], Some(Val::I32))
     );
-    assert_eq!(THUNK_SIGS.len(), 6);
+    assert_eq!(THUNK_SIGS.len(), 5);
     assert_eq!(rut_abi::thunks::THUNK_INDEX_NONE, 0);
     // hash helpers deterministic
     assert_eq!(fnv1a64(b"rut"), fnv1a64_str(FNV_OFFSET_BASIS, "rut"));

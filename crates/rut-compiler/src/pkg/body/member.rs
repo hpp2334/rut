@@ -48,11 +48,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .files()
             .text(InFile::new(mnode.file, md.name.span))
             .to_string();
-        self.refuse_disposal_call(
-            md.marker().is_some_and(|m| m.ident == sym::DISPOSAL_MARKER),
-            &mtext,
-            sp,
-        )?;
         // the member dial, exactly as on a call — asked from the
         // walk's module (the caller's side of the crossing predicate)
         if let Some(msg) = self.compile.scope.member_vis_err(

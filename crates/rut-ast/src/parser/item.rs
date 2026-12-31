@@ -202,55 +202,6 @@ pub(crate) fn item_head(p: &Parser) -> ItemHead {
     }
 }
 
-/// The shared bracket-marker parse half: `[word]` before a member's
-/// modifiers — any contextual ident (the checker validates the closed
-/// set). Returns the bracket-inclusive span, the word as a `Name`, and
-/// the word's token text (a diagnostic's verbatim slice).
-pub(crate) fn parse_member_marker(p: &mut Parser) -> Option<(Span, Name, String)> {
-    if !matches!(p.tok(), Tok::LBracket) {
-        return None;
-    }
-    let br = p.span(); // the `[` token — the diag anchor
-    let lo = br.lo;
-    p.bump(); // [
-    let text = match p.tok() {
-        Tok::Ident(s) => s.clone(),
-        _ => String::new(),
-    };
-    let word = p.expect_ident("a marker name after `[`").unwrap_or(Name {
-        ident: IdentId(0),
-        span: Span::new(lo, lo),
-    });
-    if p.expect(Tok::RBracket).is_none() {
-        p.err(br, "unterminated marker — `[disposal]`");
-    }
-    Some((Span::new(lo, p.prev_end.max(lo)), word, text))
-}
-
-/// Skip a free function's decorated declaration after its refused
-/// bracket marker: optional modifiers/name/params/generic head, then
-/// the balanced body or its `;` at top level, so the following item
-/// parses clean.
-fn skip_decorated_decl(p: &mut Parser) {
-    loop {
-        match p.tok() {
-            Tok::Eof | Tok::RBrace => return,
-            Tok::Semi => {
-                p.bump();
-                return;
-            }
-            Tok::LBrace => {
-                p.skim_delimited();
-                return;
-            }
-            Tok::LParen | Tok::LBracket => p.skim_delimited(),
-            _ => {
-                p.bump();
-            }
-        }
-    }
-}
-
 pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
     loop {
         let sp = p.span();
@@ -353,21 +304,6 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
                 _ => unreachable!("declaration / module-let heads"),
             },
             ItemHead::None => {
-                // the free-function marker lane: one row at the
-                // bracket-inclusive marker span, then the decorated
-                // declaration is fenced whole
-                if matches!(p.tok(), Tok::LBracket) {
-                    if let Some((span, _word, text)) = parse_member_marker(p) {
-                        p.err(
-                            span,
-                            format!(
-                                "`[{text}]` marks an inherent member — engine contracts are declared on a struct's own body, never a free function"
-                            ),
-                        );
-                        skip_decorated_decl(p);
-                    }
-                    return None;
-                }
                 let msg = if p.at_kw("class") {
                     Some(
                         "expected a declaration, found `class` — rut has no `class`: the only record declaration is `struct` (`struct Foo { .. }`)",
@@ -1562,12 +1498,6 @@ impl TypeBodyFrame {
             BodyMode::IntrinsicStruct => {
                 let lo = p.span();
                 let mut mods: Vec<ModifierNode> = Vec::new();
-                if let Some((span, word, _)) = parse_member_marker(p) {
-                    mods.push(ModifierNode {
-                        span,
-                        kind: ModKind::Marker(word),
-                    });
-                }
                 loop {
                     if p.at_kw("public") {
                         let m_lo = p.span().lo;
@@ -1630,12 +1560,6 @@ impl TypeBodyFrame {
             BodyMode::Struct => {
                 let lo = p.span();
                 let mut mods: Vec<ModifierNode> = Vec::new();
-                if let Some((span, word, _)) = parse_member_marker(p) {
-                    mods.push(ModifierNode {
-                        span,
-                        kind: ModKind::Marker(word),
-                    });
-                }
                 loop {
                     if p.at_kw("public") {
                         let m_lo = p.span().lo;
@@ -1670,9 +1594,6 @@ impl TypeBodyFrame {
                         break;
                     }
                 }
-                if matches!(p.tok(), Tok::LBracket) {
-                    p.err(lo, "the bracket marker comes first — e.g. `[disposal] public function ..` (marker-before-visibility)");
-                }
                 if p.at_kw("function") {
                     if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
                         p.err(
@@ -1692,12 +1613,6 @@ impl TypeBodyFrame {
                 }
                 if mods.iter().any(|m| matches!(m.kind, ModKind::Async)) {
                     p.err(lo, "unexpected `async` — a type body field cannot be async");
-                }
-                if mods.iter().any(|m| matches!(m.kind, ModKind::Marker(_))) {
-                    p.err(
-                        lo,
-                        "a bracket marker belongs to a method — `[disposal] function ..`",
-                    );
                 }
                 if self.seen_method {
                     p.err(
@@ -1739,7 +1654,6 @@ impl TypeBodyFrame {
             BodyMode::Interface => {
                 let lo = p.span();
                 let mut mods: Vec<ModifierNode> = Vec::new();
-                let marker = parse_member_marker(p);
                 loop {
                     if p.at_kw("public") || p.at_kw("export") {
                         p.bump();
@@ -1755,11 +1669,6 @@ impl TypeBodyFrame {
                     } else {
                         break;
                     }
-                }
-                if let Some((mspan, _word, text)) = marker {
-                    p.err(mspan, format!(
-                            "`[{text}]` marks an inherent member — engine contracts are declared on the type's own body, never an interface"
-                        ));
                 }
                 if p.at_kw("function") {
                     self.stage = TbStage::Method;

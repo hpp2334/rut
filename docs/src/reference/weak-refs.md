@@ -4,7 +4,7 @@ Reference counting frees an object when its strong count reaches zero
 ([the Rc heap](rc-heap.md)). A strong cycle never reaches zero — so
 **strong cycles leak until the engine session is torn down**. rut states
 this as a rule instead of hiding it behind a collector: the heap stays
-trivially simple, destructors stay exactly deterministic, and `Weak<T>`
+trivially simple, teardown stays exactly deterministic, and `Weak<T>`
 gives the two shapes that cause accidental cycles — back-pointers and
 caches — a first-struct answer.
 
@@ -12,8 +12,8 @@ caches — a first-struct answer.
 
 | Rule | Content |
 |---|---|
-| No collector | No mark bits, no colors, no pauses beyond destructor chains. What leaks leaks wholly and predictably. |
-| Resource holders | Structs holding resources (`[disposal]` members, host boxes) must **not** participate in strong cycles. |
+| No collector | No mark bits, no colors, no pauses beyond teardown chains. What leaks leaks wholly and predictably. |
+| Resource holders | Structs holding resources (host boxes and other owned handles) must **not** participate in strong cycles and must not rely on a destructor — teardown runs no user code, so release resources explicitly. |
 | Back-pointers | Parent/child and observer shapes take a `Weak` back-pointer. |
 | Pure-data cycles | Harmless — memory only, freed wholesale at teardown. |
 | Lints | The compiler may warn on obvious self-reference (a value stored into its own field through a handle path); general cycle detection stays out of scope. |
@@ -130,28 +130,12 @@ the evaluation region that consumed it — a statement body, an
 a return expression — and early `break`/`continue`/`return` drops the
 active regions first. Persistent bindings, parameters, captures and async
 state slots are not temporaries. When that release is a referent's last
-strong reference, its death **nulls every weak box before anything that
-runs user code** — before the dispose pin, before payload teardown. A
-dispose body that calls `upgrade()` sees `nil`, with no window:
+strong reference, its death **nulls every weak box first** — before its
+ref-typed fields release through the iterative worklist. Any later
+`upgrade()` sees `nil`, with no window and no user code in between.
 
-```rut
-import { DisposalContext, Weak } from "builtin";
-
-struct Node  { child: ?Node; }
-struct Child { back: ?Weak<Node>; 
-
-    [disposal] function release(self, cx: DisposalContext) {
-        // the parent's death released self through the field walk,
-        // and the parent's weak list was nulled before any of that
-        // user code ran — the back-pointer reads nil from in here:
-        if (self.back.upgrade() == nil) { /* always taken here */ }
-    }
-}   // the observer's weak back-pointer
-
-```
-
-Weak references are **not** destructors — they observe; they never run
-code. They exist for caches, observers, and back-pointers.
+Weak references never run code — they only observe. They exist for
+caches, observers, and back-pointers.
 
 ## Leak reporting
 

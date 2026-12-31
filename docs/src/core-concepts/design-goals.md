@@ -43,11 +43,13 @@ native/wasm stack, no promise, and no microtask queue. See [the async
 model](async-model.md).
 
 **Reference counting; no collector.** Objects die when their last
-reference goes away, so destructors are deterministic — host resources
-(threads, sockets, textures) release at a knowable point, not "sometime
-at GC". Strong cycles leak by design; weak references are the
-first-struct answer. Disposal is queued at cell death and drained at
-call/drive boundaries. See [memory](memory.md).
+reference goes away, and memory teardown is deterministic and inline:
+there is no user-defined death hook, no queue, and no guest drain.
+Cells tear down at refcount zero (weak watchers nulled first, then the
+iterative field worklist); resource cleanup is an ordinary explicit
+method call at a knowable point, not "sometime at GC". Strong cycles
+leak by design; weak references are the first-struct answer. See
+[memory](memory.md).
 
 **Two engines, the same guest artifact.** Native execution runs the
 emitted core wasm module under **wasmtime JIT** (Cranelift by default)
@@ -155,7 +157,8 @@ source ──► lexer/parser ──► typecheck ──► typed IR ──► a
   bounds, explicit `panic`) travel an explicit runtime fault slot and
   are catchable by the runtime's cleanup/result paths; terminal traps
   (`OutOfFuel`, `OutOfMemory`, shadow-stack overflow, host/wasm traps)
-  unwind to the host and skip guest `[disposal]` on reset.
+  unwind to the host and hard-reset without running guest code (there
+  is no guest death hook).
 - **Provider isolation.** Every provider instance runs outside the
   guest Store: `wasi` 0.3 components in their own Store/component
   instance (driven by a host worker thread; no raw provider memory
@@ -165,10 +168,12 @@ source ──► lexer/parser ──► typecheck ──► typed IR ──► a
 
 ## What this buys you
 
-If you are **writing scripts**: assignments never deep-copy; cleanup
-runs when the last reference dies; a miss is `nil`, a failure is a
-returned `err` string, and a crash is a loud trap with a real stack
-trace. If you are **embedding**: you declare your API once in a rut
+If you are **writing scripts**: assignments never deep-copy; memory
+tears down inline when the last reference dies, while resource cleanup
+is an ordinary method call you write explicitly; a miss is `nil`, a
+failure is a returned `err` string, and a crash is a loud trap with a
+real stack trace. If you are **embedding**: you declare your API once in
+a rut
 package's source (as host rows), implement it in a package-local
 provider crate, and the compiler rejects every mismatched shape before
 any script runs — there is no bridge boilerplate to maintain.

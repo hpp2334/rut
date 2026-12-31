@@ -17,7 +17,7 @@ use crate::session::files::ModuleFileSpan;
 impl<'a> PkgScope<'a> {
     /// The prelude's not-in-scope diagnostic (S1): an import-gated
     /// prelude name names the fix exactly —
-    /// `` `DisposalContext` is not in scope — `import { DisposalContext } from "builtin"` ``.
+    /// `` `Name` is not in scope — `import { Name } from "builtin"` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to
     /// the caller's plain unknown-name diagnostic). Every prelude name

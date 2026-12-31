@@ -67,9 +67,8 @@ cancelled:
   alias cannot keep the child alive or let it settle `Done`; a later
   joiner observes cancellation);
 - a cancelled task's state record releases its initialized refs through
-  `release_fn`, `[disposal]` bodies run in the queued drain, and the
-  future settles `Cancelled` — which cancels the tasks waiting on it,
-  so a chain of awaiters cancels too;
+  `release_fn`, and the future settles `Cancelled` — which cancels the
+  tasks waiting on it, so a chain of awaiters cancels too;
 - an engine-sourced future (timer, race, host future) settles
   `Cancelled` directly — a pending `sleep`'s timer entry is dropped, a
   race cancels/detaches its inline children, a host future calls the
@@ -80,21 +79,11 @@ value. Cancellation is not a wasm trap: it is a status the poll function
 returns.
 
 ```rut
-import { DisposalContext } from "builtin";
-
-struct Drops {
-    n: u32;
-
-
-    [disposal] function release(self, cx: DisposalContext) { self.n += 1; }
-}
-
-
 async function job() -> nil {
-    let buf = Drops { n: 0 };
+    let buf = [1, 2, 3];
     await sleep(5000);
     // if `job` is aborted while suspended here, its state record releases
-    // `buf` through the queued drain, and the future settles Cancelled
+    // `buf` through its release thunk, and the future settles Cancelled
 }
 ```
 
@@ -102,7 +91,8 @@ A catchable fault (including `panic`) inside a launched future does the
 same walk with `Failed`: cleanup releases the state, the future rejects
 with the trap, and waiters re-raise a clone. Only a terminal trap
 (`OutOfFuel`, `OutOfMemory`, shadow overflow, host wasm trap) unwinds to
-the host and triggers the ordered hard reset, which skips guest disposal.
+the host and triggers the ordered hard reset, which tears the guest down
+wholesale.
 
 ## Join
 
@@ -171,7 +161,8 @@ offer function main() {
   is the function signature's `Either2<T, U>` — computed at the call site,
   never a cast.
 - The **losers are cancelled** the moment a winner settles: their state
-  records release through the queued drain, pending sleeps are dropped.
+  records release through their release thunks, pending sleeps are
+  dropped.
   A cancelled child never wins a race — a loser's cancellation is never
   read as a result; a `Cancelled` child never decides, and a race with
   every child cancelled settles `Cancelled`, while `Done`/`Failed` decide

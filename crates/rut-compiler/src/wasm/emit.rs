@@ -38,10 +38,6 @@ enum GenKind {
         direct: usize,
     },
     PollSelector,
-    Disposal {
-        body: usize,
-        cx_ty: TypeId,
-    },
     Interface {
         body: usize,
         params: Vec<TypeId>,
@@ -195,7 +191,6 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
         });
     }
     let mut fnvalue_gen: HashMap<BodyKey, usize> = HashMap::new();
-    let mut disposal_gen: HashMap<u32, usize> = HashMap::new();
     let mut interface_gen: HashMap<u32, usize> = HashMap::new();
     for target in &prog.tables {
         match target {
@@ -224,29 +219,6 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
                         type_idx,
                     });
                     fnvalue_gen.insert(key.clone(), idx);
-                }
-            }
-            TableTarget::Disposal(body_id) => {
-                if !disposal_gen.contains_key(body_id) {
-                    let body = *body_id as usize;
-                    let bx = scope_plan(linked, &prog, &ctx, body)?;
-                    let cx_ty = ctx.disposal_ctx_ty;
-                    let cx_ty = match cx_ty {
-                        Some(t) => t,
-                        None => {
-                            let t = ctx.state_type(0, 0);
-                            ctx.disposal_ctx_ty = Some(t);
-                            t
-                        }
-                    };
-                    let params = vec![WasmTy::I32];
-                    let type_idx = type_reg.intern(&params, None);
-                    let idx = gen_funcs.len();
-                    gen_funcs.push(GenFunc {
-                        kind: GenKind::Disposal { body: bx, cx_ty },
-                        type_idx,
-                    });
-                    disposal_gen.insert(*body_id, idx);
                 }
             }
             TableTarget::Interface(body_id) if !interface_gen.contains_key(body_id) => {
@@ -354,10 +326,6 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
                 .get(key)
                 .copied()
                 .ok_or_else(|| EmitFault::new("release table target has no function")),
-            TableTarget::Disposal(id) => disposal_gen
-                .get(id)
-                .copied()
-                .ok_or_else(|| EmitFault::new("disposal table target has no adapter")),
             TableTarget::Interface(id) => interface_gen
                 .get(id)
                 .copied()
@@ -852,7 +820,6 @@ fn emit_gen_func(env: &Env<'_>, idx: usize, g: &GenFunc) -> Result<Function, Emi
         GenKind::ClosureWrap { direct } => emit_closure_wrap(env, *direct),
         GenKind::Offer { offer, direct } => emit_offer(env, *offer, *direct),
         GenKind::PollSelector => emit_poll_selector(env),
-        GenKind::Disposal { body, cx_ty } => emit_disposal(env, *body, *cx_ty),
         GenKind::Interface { body, params, ret } => {
             emit_interface_adapter(env, *body, params, *ret)
         }
@@ -5249,49 +5216,6 @@ fn emit_poll_selector(env: &Env<'_>) -> Result<Function, EmitFault> {
         f.instruction(&I::End);
     }
     f.instruction(&I::I32Const(0));
-    f.instruction(&I::End);
-    Ok(f)
-}
-
-fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, EmitFault> {
-    let plan = &env.prog.funcs[body];
-    let wasm_params: Vec<WasmTy> = plan
-        .params
-        .iter()
-        .map(|s| plan.slots[*s as usize].wasm)
-        .collect();
-    let mut f = Function::new_with_locals_types([ValType::I32, ValType::I32]);
-    emit_fuel_tick_ins(env, &mut f, 1)?;
-    let self_ret = 1u32;
-    let cx = 2u32;
-    f.instruction(&I::LocalGet(0));
-    // call value_retain
-    let rt_retain = *env
-        .runtime_func
-        .get("rut_runtime_value_retain")
-        .ok_or_else(|| EmitFault::new("retain import missing"))?;
-    f.instruction(&I::Call(rt_retain));
-    f.instruction(&I::LocalSet(self_ret));
-    // create DisposalContext cell
-    f.instruction(&I::I32Const(cx_ty.as_bits() as i32));
-    let rt_new = *env
-        .runtime_func
-        .get("rut_runtime_value_new")
-        .ok_or_else(|| EmitFault::new("value_new import missing"))?;
-    f.instruction(&I::Call(rt_new));
-    f.instruction(&I::LocalSet(cx));
-    // call body with (self_ret, cx) matching plan params (if body expects 2);
-    if wasm_params.len() >= 2 {
-        f.instruction(&I::LocalGet(self_ret));
-        f.instruction(&I::LocalGet(cx));
-    } else if wasm_params.len() == 1 {
-        f.instruction(&I::LocalGet(self_ret));
-    }
-    let wasm_idx = env.import_funcs + body as u32;
-    f.instruction(&I::Call(wasm_idx));
-    if plan_sig(plan)?.1.is_some() {
-        f.instruction(&I::Drop);
-    }
     f.instruction(&I::End);
     Ok(f)
 }

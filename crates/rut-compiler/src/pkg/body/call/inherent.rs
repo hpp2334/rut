@@ -50,7 +50,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             };
         let md = mnode.get(self.compile.scope.files()).clone();
         let member_is_async = md.is_async();
-        let is_disposal = md.marker().is_some_and(|m| m.ident == sym::DISPOSAL_MARKER);
         let (params, ret) = (md.params, md.ret);
         let dtext = self.type_label_text(dname);
         // the method's name spells against ITS file's text (the member
@@ -61,7 +60,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .files()
             .text(InFile::new(mnode.file, md.name.span))
             .to_string();
-        self.refuse_disposal_call(is_disposal, &mtext, sp)?;
         // a receiver call resolves a SELF-BEARING method: a self-less
         // method is a static — addressed by its owner, never through a
         // receiver. `params.len() - 1` below is safe only under this
@@ -279,28 +277,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(ret_ty)
     }
 
-    /// Law 3: `[disposal]` designates the engine's cell-death hook — the
-    /// engine alone calls it at refcount zero. No source call target
-    /// exists; every method-call lane asks this gate before it
-    /// materializes a target.
-    pub(crate) fn refuse_disposal_call(
-        &mut self,
-        is_disposal: bool,
-        name: &str,
-        sp: ModuleFileSpan,
-    ) -> TcResult<()> {
-        if is_disposal {
-            self.compile.build.err(
-                sp,
-                format!(
-                    "`{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called"
-                ),
-            );
-            return Err(());
-        }
-        Ok(())
-    }
-
     fn key_of_node<T: rut_ast::NodeKind>(&self, at: InFile<Handle<T>>) -> NodeKey {
         self.compile.scope.node_key(at.file, at.value.any())
     }
@@ -399,9 +375,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .is_some_and(|p| self.compile.scope.is_self_param(*p)),
             params: ptys.iter().map(|t| self.compile.types.key_of(*t)).collect(),
             ret: self.compile.types.key_of(ret),
-            marker: md
-                .marker()
-                .map(|m| self.compile.scope.ir_name(mnode.file, m)),
             requires,
             vis: match md.vis() {
                 Some(Vis::Pub) => FieldVis::Pub,

@@ -104,7 +104,6 @@ Contextual words — ordinary identifiers elsewhere:
 | `intrinsic` | the engine's linkage — `intrinsic function` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host functions](host-fns.md)) |
 | `implement` | the head's interface clause — `struct C implement I, J { .. }` / `struct S implement I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host functions](host-fns.md)) |
-| `disposal` | the one bracket marker — `[disposal] function` designates a body method as the cell-death hook (before visibility: `[disposal] public function ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
 
 `panic(msg)` is an import-gated builtin function —
 `import { panic } from "builtin";` resolves it — not a keyword.

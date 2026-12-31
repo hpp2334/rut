@@ -17,8 +17,8 @@ fn compile(src: &str) -> rut_driver::CompiledRun {
 #[test]
 fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
     let out = compile(
-        "import { StackTrace, Weak, Future, DisposalContext } from \"builtin\";\n\
-         function probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, d: DisposalContext) -> i32 { return 0; }\n\
+        "import { StackTrace, Weak, Future } from \"builtin\";\n\
+         function probe(s: StackTrace, w: Weak<i32>, f: Future<i32>) -> i32 { return 0; }\n\
          offer function main() -> i32 { return 0; }\n",
     );
     assert!(out.diags().is_empty(), "{:?}", out.diags());

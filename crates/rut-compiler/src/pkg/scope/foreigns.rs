@@ -398,9 +398,7 @@ impl<'a> PkgScope<'a> {
 
     /// Bind a used struct's inherent-method rows: `methods` ride the
     /// exports verbatim,
-    /// each fn id scope-qualified with the exporter's scope. (The
-    /// rows' marker byte rides along for the consumer's own reads;
-    /// since v31 the closed set is `{none, [disposal]}`.)
+    /// each fn id scope-qualified with the exporter's scope.
     pub(crate) fn record_members(
         &mut self,
         target: TypeId,
@@ -568,7 +566,6 @@ pub(crate) struct GenMethodRow {
     pub(crate) ret: TypeId,
     pub(crate) fid: u32,
     pub(crate) generics: Vec<crate::vocab::Name>,
-    pub(crate) marker: u8,
     pub(crate) vis: crate::vocab::types::FieldVis,
 }
 

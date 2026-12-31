@@ -65,9 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
-        let is_disposal = m.marker == crate::vocab::MARKER_DISPOSAL;
         let (name, func, mgen) = (m.name, m.fid, m.generics);
-        self.refuse_disposal_call(is_disposal, &name.text, sp)?;
         // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
         // IS the signature's params[0] (the one-signature law) — spelled
@@ -538,11 +536,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             takes_self,
             params: ptys.iter().map(|t| self.compile.types.key_of(*t)).collect(),
             ret: self.compile.types.key_of(ret),
-            marker: if m.marker == crate::vocab::MARKER_DISPOSAL {
-                Some(crate::vocab::Name::new(sym::DISPOSAL_MARKER, "disposal"))
-            } else {
-                None
-            },
             requires: Vec::new(),
             vis: FieldVis::Pub,
         };

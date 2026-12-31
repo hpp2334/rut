@@ -414,7 +414,7 @@ declarations and serves a mixed `rust` + `web-wasm` package through its
 fails browser boot loudly missing a `web-wasm` provider.
 
 `drive` runs turns: clock advance → ready task polls → host-future polls
-→ settle → drain → repeat, until `Idle`, `Blocked { next_deadline }`
+→ settle → repeat, until `Idle`, `Blocked { next_deadline }`
 (virtual-clock host), or `Unwakeable`. The browser's `RutEngine` runs the
 same driver with `ClockMode::Virtual`/`Wait::NonBlock` and `Date.now`
 ([the browser wasm engine](browser.md)).

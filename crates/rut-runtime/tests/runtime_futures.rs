@@ -65,7 +65,6 @@ fn guest_task_poll_flow_and_inline_child_priority() {
     );
     h.call::<(i32,), ()>("rut_runtime_future_release", (fut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 
     // cold launched task cancelled before first drive via cancel_all
     let state2 = h
@@ -215,53 +214,44 @@ fn guest_task_poll_flow_and_inline_child_priority() {
         h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
             .unwrap();
     }
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
-fn queued_disposal_runs_lifo_and_fields_release() {
+fn release_tears_down_fields_immediately() {
     let mut b = StaticBuilder::new();
-    let ptr_ty = b.add_array("ArrI32", 7);
-    let rec = b.add_record_with(
-        "DropMe",
-        &[("x", 7, field_flag::PUBLIC)],
-        type_flag::DISPOSAL,
-        1, // guest table slot 1 is the disposal thunk
-        0,
-    );
+    let arr_ty = b.add_array("ArrI32", 7);
+    let rec = b.add_record_with("Rec", &[("x", arr_ty, field_flag::PUBLIC)], 0, 0);
     let sd = b.build();
     let mut h = Harness::new(&sd, None);
-    let order = Arc::new(Mutex::new(Vec::<i32>::new()));
-    let order2 = order.clone();
-    h.set_table_fn1(1, move |arg| {
-        order2.lock().unwrap().push(arg);
-    });
+    let calls = Arc::new(Mutex::new(Vec::<i32>::new()));
+    let calls2 = calls.clone();
+    h.set_table_fn1(1, move |arg| calls2.lock().unwrap().push(arg));
+    let baseline = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     let arr = h
-        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (ptr_ty as i32, 0))
+        .call::<(i32, i32), i32>("rut_runtime_value_new_array", (arr_ty as i32, 8))
         .unwrap();
-    let r1 = h
-        .call::<(i32,), i32>("rut_runtime_value_new", (rec as i32,))
-        .unwrap();
-    let r2 = h
+    let rec_handle = h
         .call::<(i32,), i32>("rut_runtime_value_new", (rec as i32,))
         .unwrap();
     // reference field retains its child ownership
-    h.call::<(i32, i32, i64, i32), i32>("rut_runtime_value_field_set", (r1, 0, arr as i64, 0))
+    h.call::<(i32, i32, i64, i32), i32>(
+        "rut_runtime_value_field_set",
+        (rec_handle, 0, arr as i64, 0),
+    )
+    .unwrap();
+    // drop the direct array handle; the record's field owns the last strong ref
+    h.call::<(i32,), ()>("rut_runtime_value_release", (arr,))
         .unwrap();
     let used_before = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
-    h.call::<(i32,), ()>("rut_runtime_value_release", (r1,))
+    assert!(used_before > baseline);
+    h.call::<(i32,), ()>("rut_runtime_value_release", (rec_handle,))
         .unwrap();
-    h.call::<(i32,), ()>("rut_runtime_value_release", (r2,))
-        .unwrap();
-    // cells are pinned/queued until drain
-    assert!(order.lock().unwrap().is_empty());
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
-    let seen = order.lock().unwrap().clone();
-    assert_eq!(seen.len(), 2);
-    assert_eq!(seen[0], r2, "drain is LIFO");
-    assert_eq!(seen[1], r1);
     let used_after = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
-    assert!(used_after < used_before);
+    assert_eq!(
+        used_after, baseline,
+        "record and field teardown are inline at release"
+    );
+    assert!(calls.lock().unwrap().is_empty(), "no thunk runs at death");
 }
 
 fn ok_packet_i32(v: i32) -> Vec<u8> {
@@ -435,7 +425,6 @@ fn host_future_immediate_and_running_settle() {
     );
     h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 
     // drop of a running host future calls cancel + release
     let hf = h
@@ -560,7 +549,6 @@ fn opaque_packet_pins_transfer_to_cells_and_release_once() {
     assert!(h.hooks().opaque_drops.is_empty());
     h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(h.hooks().opaque_drops, vec![42]);
 }
 
@@ -649,7 +637,6 @@ fn resolve_first_wins_on_settled_and_ownership() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (f2,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -679,7 +666,6 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
             .unwrap();
         h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
             .unwrap();
-        h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     }
     let baseline = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     let child = h.call::<(), i32>("rut_runtime_completer", ()).unwrap();
@@ -768,7 +754,6 @@ fn multi_waiter_wakes_in_order_and_takes_cloned_answers() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (p2,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
         baseline,
@@ -865,7 +850,6 @@ fn cancel_task_detaches_waits_and_requeues_cancelled_task() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -930,7 +914,6 @@ fn cancel_all_detaches_waiting_tasks_and_clears_timers() {
         h.call::<(), i64>("rut_runtime_next_deadline", ()).unwrap(),
         -1
     );
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -1003,7 +986,6 @@ fn teardown_guest_cell_detaches_timer_wait_and_releases_state_once() {
         h.call::<(), i64>("rut_runtime_next_deadline", ()).unwrap(),
         -1
     );
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
 }
 
 #[test]
@@ -1119,7 +1101,6 @@ fn waiter_teardown_leaves_host_future_and_other_waiter_alive() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (hf,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1186,7 +1167,6 @@ fn waiter_cancel_leaves_timer_for_other_waiter() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (timer,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1243,7 +1223,6 @@ fn race_settle_cancels_losers_drops_child_refs_and_clears_source() {
         .unwrap();
     let used_after_race = h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap();
     assert!(used_after_race < used_after_children);
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1278,7 +1257,6 @@ fn abort_cold_race_cancels_externally_held_children() {
     assert!(h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap() < used_before);
     h.call::<(i32,), ()>("rut_runtime_future_release", (race,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1363,7 +1341,6 @@ fn cancel_future_tears_down_timer_host_and_race_sources() {
     assert!(h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap() < used_before);
     h.call::<(i32,), ()>("rut_runtime_future_release", (race,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1426,7 +1403,6 @@ fn parent_cancel_recursively_cancels_retained_cold_child() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1509,7 +1485,6 @@ fn parent_cancel_recursively_cancels_grandchild() {
         h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
             .unwrap();
     }
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1574,7 +1549,6 @@ fn launched_child_is_detached_and_survives_parent_cancel() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (cfut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1625,7 +1599,6 @@ fn externally_minted_child_is_a_join_and_stays_resolvable() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (child,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1677,7 +1650,6 @@ fn task_answer_future_transfers_ownership_and_is_not_cancelled() {
         .unwrap();
     h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1752,7 +1724,6 @@ fn abort_is_one_shot_on_repeat_and_after_settle() {
     assert_eq!(*calls.lock().unwrap(), vec![cstate, pstate]);
     h.call::<(i32,), ()>("rut_runtime_future_release", (pfut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i32>("rut_runtime_fault_pending", ()).unwrap(),
         0
@@ -1796,7 +1767,6 @@ fn resolve_borrows_caller_value_and_owns_answer_copy() {
     }
     h.call::<(i32,), ()>("rut_runtime_future_release", (f,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(
         h.call::<(), i64>("rut_runtime_heap_used", ()).unwrap(),
         baseline,

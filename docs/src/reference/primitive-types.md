@@ -151,7 +151,7 @@ There
 is no `&`/`*` syntax anywhere.
 `==` on cells is **identity** (the raw slot compare); `str`/`bytes`
 compare by content — the full table is in
-[Rc, dispose, and identity](rc-dispose-identity.md).
+[Rc and identity](rc-identity.md).
 
 No `box<T>`, no loans: a loan needs an exclusivity proof, and rut has
 no borrow checker. The construct is rejected, not deferred. The only

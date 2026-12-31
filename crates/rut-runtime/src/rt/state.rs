@@ -1,6 +1,6 @@
 //! The runtime's single mutable state capsule: static-data view, fault
 //! slot, pinned heap/allocator, task table, ready queues, timers, host-future
-//! map, disposal queue and weak-reference lists.
+//! map and weak-reference lists.
 
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
@@ -107,8 +107,6 @@ pub struct RuntimeState {
     pub next_timer_seq: u64,
     pub now_ms: u64,
     pub host_futures: RSortedMap<u32, i32>,
-    pub disposal_queue: RVec<i32>,
-    pub draining: bool,
     pub weak_lists: RSortedMap<i32, RVec<i32>>,
 }
 
@@ -168,11 +166,6 @@ pub fn init(static_end: u32, heap_limit_bytes: i64) {
             ptr::addr_of_mut!((*ptr).host_futures),
             RSortedMap::new_in(alloc),
         );
-        ptr::write(
-            ptr::addr_of_mut!((*ptr).disposal_queue),
-            RVec::new_in(alloc),
-        );
-        ptr::write(ptr::addr_of_mut!((*ptr).draining), false);
         ptr::write(
             ptr::addr_of_mut!((*ptr).weak_lists),
             RSortedMap::new_in(alloc),

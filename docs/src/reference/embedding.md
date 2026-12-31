@@ -427,7 +427,7 @@ let mut engine = rut_wasmtime::Engine::builder(input)
 | `set_fuel(u64) -> Result<(), FuelError>` | idle-only renewal of the persisted starting budget |
 | `fuel_used() -> u64`, `heap_used() -> u64` | cumulative fuel / current live heap bytes |
 | `take_output_lines() -> Vec<String>` | drain captured provider/browser output |
-| `cancel_all() -> Result<(), Trap>` | graceful cancel under the `cancel_fuel` allowance (queued disposal runs) |
+| `cancel_all() -> Result<(), Trap>` | graceful cancel under the `cancel_fuel` allowance |
 | `reset() -> Result<(), Trap>` | ordered teardown; failure still drops/recreates and reports |
 
 `call_offer` requires idle (`pending() == 0`, else `Err(Trap { kind: Busy,

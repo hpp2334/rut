@@ -410,7 +410,6 @@ fn container_churn_realloc_growth_and_state_accounting_return_to_baseline() {
     assert!(fut > 0);
     h.call::<(i32,), ()>("rut_runtime_future_release", (fut,))
         .unwrap();
-    h.call::<(), ()>("rut_runtime_drain", ()).unwrap();
     assert_eq!(heap_used(&mut h), base);
 }
 

@@ -417,14 +417,6 @@ impl<'a> Build<'a> {
         }
     }
 
-    pub(crate) fn set_disposal(&mut self, ty: LocalTy, body: LocalBody) {
-        if let Some(e) = self.dispatch.disposals.iter_mut().find(|(t, _)| *t == ty) {
-            e.1 = body;
-        } else {
-            self.dispatch.disposals.push((ty, body));
-        }
-    }
-
     pub(crate) fn dispatch(&self) -> &DispatchRows {
         &self.dispatch
     }

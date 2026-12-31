@@ -43,11 +43,6 @@ pub extern "C" fn rut_runtime_heap_peak() -> i64 {
     heap::peak() as i64
 }
 
-#[no_mangle]
-pub extern "C" fn rut_runtime_drain() {
-    faults::drain();
-}
-
 // ---- faults / traps ----
 
 #[no_mangle]

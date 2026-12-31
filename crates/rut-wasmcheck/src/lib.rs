@@ -695,7 +695,7 @@ pub fn validate_runtime(bytes: &[u8]) -> Result<Report> {
     }
 
     // Glue thunk trampolines: every call_indirect targets the one table and
-    // the pinned thunk signatures (release/disposal/interface).
+    // the pinned thunk signatures (release/interface).
     let mut saw_unary = false;
     let mut saw_iface = false;
     for ops in operator_sequences(bytes)? {
@@ -712,9 +712,7 @@ pub fn validate_runtime(bytes: &[u8]) -> Result<Report> {
                     .types
                     .get(type_index as usize)
                     .ok_or_else(|| ValidationError("runtime: bad call_indirect type".into()))?;
-                if func_sig_matches(fty, rut_abi::thunks::RELEASE)
-                    || func_sig_matches(fty, rut_abi::thunks::DISPOSAL)
-                {
+                if func_sig_matches(fty, rut_abi::thunks::RELEASE) {
                     saw_unary = true;
                 } else if func_sig_matches(fty, rut_abi::thunks::INTERFACE_METHOD) {
                     saw_iface = true;
@@ -725,7 +723,7 @@ pub fn validate_runtime(bytes: &[u8]) -> Result<Report> {
         }
     }
     if !(saw_unary && saw_iface) {
-        return err("runtime: thunk trampolines missing (release/disposal/interface)");
+        return err("runtime: thunk trampolines missing (release/interface)");
     }
 
     // Every write to the stack pointer global must be followed by the

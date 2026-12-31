@@ -69,17 +69,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match member {
             crate::pkg::resolve::MemberSrc::Local { node, env, data } => {
                 let md = node.get(self.compile.scope.files()).clone();
-                let mtext = self
-                    .compile
-                    .scope
-                    .files()
-                    .text(crate::filed::InFile::new(node.file, md.name.span))
-                    .to_string();
-                self.refuse_disposal_call(
-                    md.marker().is_some_and(|m| m.ident == sym::DISPOSAL_MARKER),
-                    &mtext,
-                    sp,
-                )?;
                 // the method's signature resolves in ITS own file (the
                 // impl's decl scope — this lane may reach a member of
                 // another module); the window names it
@@ -147,14 +136,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .find_map(|ih| ih.methods.iter().find(|m| m.name.id == name))
                     .cloned();
                 let (ptys, ret_ty) = match md_sig {
-                    Some(m) => {
-                        self.refuse_disposal_call(
-                            m.marker == crate::vocab::MARKER_DISPOSAL,
-                            &m.name.text,
-                            sp,
-                        )?;
-                        (m.params, m.ret)
-                    }
+                    Some(m) => (m.params, m.ret),
                     None => (vec![], TY_NIL),
                 };
                 if let Some((ih, midx)) = self
@@ -590,14 +572,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .types
                 .find_foreign_method(&self.compile.scope, concrete, name)
         {
-            let (is_disposal, mname) = {
-                let m = &self.compile.scope.foreign_inherents()[ih].methods[midx];
-                (
-                    m.marker == crate::vocab::MARKER_DISPOSAL,
-                    m.name.text.to_string(),
-                )
-            };
-            self.refuse_disposal_call(is_disposal, &mname, sp)?;
             let takes_self = self.compile.types.exported_method_takes_self(
                 self.compile.scope.foreign_inherents()[ih].target,
                 &self.compile.scope.foreign_inherents()[ih].methods[midx],

@@ -60,7 +60,6 @@ pub(crate) struct Linked {
     pub(crate) iface_slots: Vec<(u32, u32)>,
     pub(crate) type_impls: Vec<(TypeId, u32)>,
     pub(crate) vtables: Vec<Vec<Option<u32>>>,
-    pub(crate) disposal_impls: Vec<Option<u32>>,
     pub(crate) offers: Vec<(String, u32)>,
     pub(crate) bodies: Vec<LinkedBody>,
     pub(crate) numbers: HashMap<Spec, Numbering>,
@@ -496,7 +495,6 @@ impl<'w> Linker<'w> {
         let ntypes = type_table.rows.len();
         let nslots = final_slots.len();
         let mut vtables: Vec<Vec<Option<u32>>> = vec![vec![None; nslots]; ntypes];
-        let mut disposals: Vec<Option<u32>> = vec![None; ntypes];
         for (_spec, data) in &packages {
             let nums = numbers.get(&data.spec).expect("numbering");
             let dispatch: &DispatchRows = &data.dispatch;
@@ -522,13 +520,6 @@ impl<'w> Linker<'w> {
                 }
                 if !type_impls.contains(&(t, iface)) {
                     type_impls.push((t, iface));
-                }
-            }
-            for &(LocalTy(t), LocalBody(b)) in &dispatch.disposals {
-                let t = map_ty_raw(nums, t);
-                let fid = nums.bodies.get(b as usize).copied().unwrap_or(0);
-                if (t.as_bits() as usize) < ntypes && disposals[t.as_bits() as usize].is_none() {
-                    disposals[t.as_bits() as usize] = Some(fid);
                 }
             }
         }
@@ -607,7 +598,6 @@ impl<'w> Linker<'w> {
             iface_slots: final_slots,
             type_impls,
             vtables,
-            disposal_impls: disposals,
             offers,
             bodies,
             numbers,

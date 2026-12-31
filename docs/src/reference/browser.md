@@ -200,10 +200,9 @@ class RutEngine {
   pending controllers), and invalidates compiled state (`runnable=false`
   until recompile under the new grants).
 - `abandon()` → `{ ok: boolean, trap: string | null }`; graceful cancel
-  using a fresh `cancel_fuel` allowance with save/restore (queued
-  disposal runs even if session fuel was 0); bumps session generation,
-  resets the capability host, and discards the session. A cancel-fuel
-  exhaustion or disposal fault escalates a hard reset and is reported as
+  using a fresh `cancel_fuel` allowance with save/restore; bumps session
+  generation, resets the capability host, and discards the session. A
+  cancel-fuel exhaustion escalates a hard reset and is reported as
   `trap` (the trap kind name, `ok: false`); cancel fuel is not charged to
   session `fuelUsed`.
 - `RunResult { lines: string[], trap: string | null, err: string | null,
@@ -330,8 +329,7 @@ remaining guest/`HostOpaque`/token/result/packet refs/provider resources
 once → provider reset final sweep (draining any remaining mapped fetch
 ids and clearing provider wake state) → drop/recreate external provider
 instances, Store, Memory, Table. Reset failure still drops/recreates and
-reports. Guest `[disposal]` does not run on terminal reset. Catchable
-language faults are runtime fault-slot propagation (release/reject
-waiters), not wasmi traps. Normal completion/cancel/`abandon()` runs
-queued disposal via `rut_runtime_drain` at boundaries; a disposal fault
-escalates terminal reset preserving the full trap handle.
+reports. The reset tears the guest down wholesale. Catchable language
+faults are runtime fault-slot propagation (release/reject waiters), not
+wasmi traps. Normal completion/cancel/`abandon()` returns to the host
+with cells torn down inline.

@@ -37,12 +37,6 @@ fn well_known_consts_match_the_table() {
         ("race_all", RACE_ALL),
         ("completer", COMPLETER),
         ("resolve", RESOLVE),
-        // the disposal surface
-        ("Disposal", DISPOSAL),
-        ("DisposalContext", DISPOSAL_CONTEXT),
-        // the marker vocabulary + the cx name
-        ("disposal", DISPOSAL_MARKER),
-        ("cx", CX),
         // the erasure box's inverse
         ("unopaque", UNOPAQUE),
         // the bytes pair's fresh owned join
@@ -70,11 +64,12 @@ fn well_known_consts_match_the_table() {
         assert_eq!(i.lookup(text), Some(*id));
         assert_eq!(i.intern(text), *id, "intern must not re-assign");
     }
-    // the table is the row source of truth: ids are wire vocabulary and
-    // never move, while a row's Rust-side alias dies when no code reads
-    // it — so every case above answers through the FORWARD door: the
-    // well-known text looks up (and interns) to its pinned id on a
-    // fresh interner, the prefix boundary the whole session shares.
+    // the table is the row source of truth: it is dense and a row's
+    // position is its id — when a convention dies its row is deleted and
+    // the survivors renumber, so every case above answers through the
+    // FORWARD door: the well-known text looks up (and interns) to its
+    // pinned id on a fresh interner, the prefix boundary the whole
+    // session shares.
     let i = Interner::new();
     for (text, id) in cases {
         assert_eq!(i.lookup(text), Some(*id), "table and cases disagree");

@@ -56,8 +56,7 @@ export interface Decoder<E> {
   sets.
 - Interfaces are ordinary declarations — any module of any package may
   declare one; builtin carries none
-  (the engine's contracts are the `[disposal]` marker and the closed
-  intrinsic structs below).
+  (the engine's contracts are the closed intrinsic structs below).
 
 ## The `implement` clause — the declaration
 
@@ -393,41 +392,11 @@ The `flow` package's `Flow<E>` is this shape industrialized:
 loop it fused ([builtin and the packages](packages.md)). The four
 sequences' loops are fused index walks — never a per-element call.
 
-## Engine contracts — the marker and closed structs
+## Engine contracts — the closed structs
 
 The engine's own contracts stand alone — they are neither interfaces
 nor user-visible polymorphism, and they share no machinery with the
-declared-conformance law. Two mechanisms, one job each:
-
-**The bracket marker** — `[disposal]` designates a body method. The
-parser accepts any contextual word in the brackets; the checker
-validates the engine's CLOSED set — one marker, `[disposal]` — so
-every other word refuses:
-
-```text
-`[fragile]` is not a designated surface — the only marker is `[disposal]`
-```
-
-At most one `[disposal]` member per struct, inherent-members-only,
-the signature checked against the contract. The descriptor ABI is a
-designated slot per struct — the engine's release path reads its slot
-directly, never an itable lookup:
-
-```rut
-struct Db {
-    [disposal] function dispose_db(self, cx: DisposalContext) {  // name FREE —
-        self.file.close();                                      // the bracket
-    }                                                           // designates
-}
-```
-
-`[disposal]`'s contract: `function <free>(self, cx: DisposalContext)` —
-the engine calls it when a value of the type reaches refcount zero
-([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
-The hook is **engine-only**: every source method-call spelling is refused
-at compile time with
-`` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``,
-and `DisposalContext` is engine-minted, so no user call target exists.
+declared-conformance law:
 
 **The engine's async type** — `Future<T>` is the one engine type kind
 in `builtin` that carries
@@ -468,6 +437,6 @@ The model trades three guarantees for its one mechanism, on purpose:
 `==` is a built-in operator with no dynamic dispatch: primitives by
 value, `str`/`bytes` by content, everything else — records included —
 by cell identity, and an optional `?T` is exactly `T | nil` — see
-[Rc, dispose, and identity](rc-dispose-identity.md). Field-wise
+[Rc and identity](rc-identity.md). Field-wise
 comparison is an interface-shaped contract implemented per type; it
 is not connected to `==`.

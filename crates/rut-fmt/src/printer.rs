@@ -1328,13 +1328,6 @@ impl<'a> P<'a> {
 
     fn method_decl(&mut self, h: Handle<MethodDeclNode>) {
         let d = h.get(self.a);
-        // the bracket marker comes FIRST (marker-before-visibility)
-        if let Some(mk) = d.marker() {
-            self.text("[");
-            self.text(self.doc.text(mk.span));
-            self.text("]");
-            self.sp();
-        }
         if let Some(v) = d.vis().and_then(member_vis_opt) {
             self.text(v);
             self.sp();

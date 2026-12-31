@@ -68,9 +68,10 @@ guest-owned table indices). The runtime core holds:
   heap_limit_bytes)`; `0` = uncapped) before any write, and any failure
   is a direct terminal `OutOfMemory` (no `Option`/null/cleanup/rollback
   path); byte accounting is `heap_used`/`heap_peak`;
-- values: tagged cells + static type descriptors (layout, ref-field mask,
-  disposal/release table indices), clone/retain/release/move, records,
-  arrays, strings/bytes, maps, options, tuples;
+- values: tagged cells + static type descriptors (60-byte `TypeDesc`:
+  layout, ref-field mask, release thunk index at offset 56, no disposal
+  slot), clone/retain/release/move, records, arrays, strings/bytes,
+  maps, options, tuples;
 - future/task/clock machinery: future cells, a two-level ready queue,
   waiter registrations, a timer wheel ordered by `(deadline, seq)`, the
   virtual clock (`advance`, `next_deadline`), `sleep`, `race2`,
@@ -78,12 +79,19 @@ guest-owned table indices). The runtime core holds:
 - fault pairs (`fault_pending`/`fault_take`/`fault_raise`, normal trap
   handles, fixed `TRAP_SCRATCH`/`TRAP_SLOT` terminal encoding) and
   `terminal_trap`;
-- queued disposal (`drain`), opaque retain/drop wrappers, host-future
+- inline value teardown at refcount zero (weak nulling first, then the
+  iterative field/array/map/opaque/closure worklist — no user hook
+  runs), opaque retain/drop wrappers (host opaque payload drops are
+  flushed by `flush_drops` at offer/drive boundaries), host-future
   settle, temp buffers, packet allocation, value accessors, trace push/
   site/pop;
 - builtin intrinsic exports (`rut_runtime_reflect_*`, stack-trace,
   weak, codec, and launcher rows) — builtin rows are lowered to these
   runtime calls and never become provider demands.
+
+There is no guest-disposal hook or drain export: refcount zero is the
+entire death path, and cells tear down inline through the iterative
+worklist.
 
 Both compiler checkpoints and runtime loops decrement `__fuel` and
 increment `__fuel_used` (saturating at `i64::MAX`) via the same globals.
@@ -113,7 +121,7 @@ initial heap. The maximum pages follow the limit formula
 policy; `Some(n > i64::MAX)` clamps to `i64::MAX` for the i64 runtime ABI.
 
 Guest static data is limited to immutable `str` literal cells/buffers
-plus metadata/descriptors/vtables/trace/release/disposal table indices.
+plus metadata/descriptors/vtables/trace/release table indices.
 Static addresses are immortal (rc sentinel: clone/drop no-op; weak over
 static yields `nil`; never written or freed). `bytes` and composite
 literals allocate fresh heap cells. Shadow-stack frames record one
@@ -141,12 +149,12 @@ Exhaustion is a **terminal trap** (`TrapKind::OutOfFuel`): the engine
 reads the bounded terminal `TrapPacket` from fixed scratch before
 teardown (checkpoint-free and heap-free), then runs the ordered hard
 reset — quiesce/cancel provider futures/wakes, bump the `OpaqueTable`
-generation and flush queued releases/drop remaining live handles once,
-call provider `rut_host_reset_v1`, drop/recreate providers and the
-Store/Memory/Table. Guest `[disposal]` does **not** run on a terminal
-reset; normal completion, cancellation, and graceful `abandon()` run
-queued disposal. A disposal body that raises a catchable fault escalates
-to terminal reset with the full trap handle preserved.
+generation and flush queued host opaque drops and drop remaining live
+handles once, call provider `rut_host_reset_v1`, drop/recreate providers
+and the Store/Memory/Table. There is no guest death hook: normal
+completion, cancellation, and graceful `abandon()` tear cells down
+inline at their last release, and a terminal reset discards the guest
+Store/Memory/Table without running guest code.
 
 Catchable language faults (`DivByZero`, `Overflow`, `IndexOutOfBounds`,
 `NilDeref`, `BadUnbox`, `Panic`, `Invalid`, …) use the runtime fault
@@ -183,7 +191,7 @@ let heap = engine.heap_used();
 | `pending()`, `next_deadline()` | unfinished task/timer/host counts and earliest deadline |
 | `set_fuel(u64) -> Result<(), FuelError>` | idle-only renewal of the persisted starting budget |
 | `fuel_used()`, `heap_used()` | telemetry |
-| `take_output_lines()` | captured provider/browser lines since last drain |
+| `take_output_lines()` | captured provider/browser lines since last take |
 | `cancel_all() -> Result<(), Trap>` | graceful cancellation under the `cancel_fuel` allowance |
 | `reset() -> Result<(), Trap>` | ordered teardown; failure still drops/recreates and reports |
 

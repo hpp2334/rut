@@ -351,9 +351,9 @@ impl RutEngine {
     }
 
     /// Gracefully cancel any pending tasks/timers/host futures with the
-    /// fresh cancel-fuel allowance (queued disposal runs), bump the
-    /// session generation and discard the session. Traps during cancel
-    /// are reported in the JSON result.
+    /// fresh cancel-fuel allowance (dropped async state tears down inline;
+    /// there is no guest drain), bump the session generation and discard
+    /// the session. Traps during cancel are reported in the JSON result.
     pub fn abandon(&self) -> String {
         let mut inner = self.inner.borrow_mut();
         let mut ok = true;

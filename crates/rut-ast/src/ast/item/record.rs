@@ -142,10 +142,9 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
 /// the item modifier set. The visibility dials are two: `Export`
 /// rides ROOT items only (`export`, `export(pkg)`); `Public` rides
 /// struct members only (`public`, `public(pkg)`) — the member dial.
-/// The other member kinds (`static`/`const`/`marker`) land on the
-/// decls inside type bodies; the item kinds (`offer`/`host`/
-/// `intrinsic`) belong to the module-level item decls and land with
-/// them.
+/// The other member kinds (`static`/`const`) land on the decls inside
+/// type bodies; the item kinds (`offer`/`host`/`intrinsic`) belong to
+/// the module-level item decls and land with them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
     /// `export`, `export(pkg)` — the ROOT item's visibility spelling
@@ -160,10 +159,6 @@ pub enum ModKind {
     Static,
     /// `const` — the member's const dial, the const law's member half
     Const,
-    /// `[disposal]` etc. — the span covers the brackets; the inner
-    /// `Name` carries the WORD's own token span (the source door:
-    /// `Doc::text(word.span)` reads the marker's spelling)
-    Marker(Name),
     /// `offer function` — the host-callable declaration surface
     Offer,
     /// `host` — the native linkage (the embedding host package)
@@ -208,14 +203,14 @@ impl FieldDeclNode {
     }
 }
 
-/// `public(..)`? `[marker]`? `async`? function name<..>(self, ..) -> T { .. }`
+/// `public(..)`? `async`? function name<..>(self, ..) -> T { .. }`
 #[derive(Clone, Debug)]
 pub struct MethodDeclNode {
     /// starts at the member's FIRST token — the leading modifier when
     /// one is spelled, `function` otherwise
     pub span: Span,
-    /// the modifier chain in source order — `vis()`/`is_async()`/
-    /// `marker()` derive from it
+    /// the modifier chain in source order — `vis()`/`is_async()` derive
+    /// from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub generics: Vec<Name>,
@@ -242,14 +237,6 @@ impl MethodDeclNode {
         self.modifiers
             .iter()
             .any(|m| matches!(m.kind, ModKind::Async))
-    }
-    /// the designated surface the member fills (`[disposal]`) —
-    /// validated by the checker
-    pub fn marker(&self) -> Option<Name> {
-        self.modifiers.iter().find_map(|m| match m.kind {
-            ModKind::Marker(w) => Some(w),
-            _ => None,
-        })
     }
 }
 

@@ -452,10 +452,18 @@ fn engine_contract_hints_spell_the_body_form() {
     );
     let ds =
         diags_of("function f(x: Disposal) -> i32 { return 0; }\noffer function main() -> i32 { return 0; }\n");
+    let plain =
+        diags_of("function f(x: NoSuchType) -> i32 { return 0; }\noffer function main() -> i32 { return 0; }\n");
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    assert_eq!(
+        ds[0].replace("Disposal", "NoSuchType"),
+        plain[0],
+        "`Disposal` is an ordinary unknown type with no `[disposal]` hint: {ds:?}"
+    );
     assert!(
-        ds.iter()
-            .any(|d| d.contains("[disposal]") && d.contains("struct T") && !d.contains("impl T")),
-        "the Disposal hint names the body form: {ds:?}"
+        !ds.iter().any(|d| d.contains("[disposal]")),
+        "the `Disposal` hint is gone: {ds:?}"
     );
 }
 
