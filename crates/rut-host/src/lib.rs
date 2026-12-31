@@ -22,8 +22,8 @@ mod value;
 pub use capability::{CapabilityHost, DenyAllCapabilityHost, OutputCapture};
 pub use engine::{GuestMemory, GuestRuntime, HostCore, HostEngine, HostError, TrapSignals};
 pub use input::{
-    host_target_triple, rust_declaration_from_record, ClockMode, DriveOutcome, EngineDemand,
-    EngineInput, EngineOffer, Limits, ProviderRecord, RustProviderDecl, Wait,
+    rust_declaration_from_record, ClockMode, DriveOutcome, EngineDemand, EngineInput, EngineOffer,
+    Limits, ProviderRecord, RustProviderDecl, Wait,
 };
 pub use policy::ProviderPolicy;
 pub use provider::{

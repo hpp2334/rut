@@ -2,7 +2,7 @@
 //! runtime composition gate (reconnect, retry, mid-read death, close,
 //! carried facts) moved off the retired static host callbacks.
 
-use rut_driver::{Bundle, Pkg, ProviderKind};
+use rut_driver::{Bundle, Pkg};
 use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
 
 const SRC: &str = r#"
@@ -98,14 +98,7 @@ fn engine_for(src: &str) -> rut_wasmtime::Engine {
         .compile()
         .expect("compile");
     assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
-    let mut policy = ProviderPolicy::new();
-    for t in compiled.provider_targets() {
-        if t.kind == ProviderKind::Native {
-            policy
-                .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
-                .expect("native allow");
-        }
-    }
+    let policy = ProviderPolicy::new();
     let limits = Limits {
         fuel: 80_000_000,
         cancel_fuel: 1_000_000,

@@ -138,7 +138,7 @@ fn pkg_host_offers_the_host_bodies() {
     assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
     let mut vm = common::TestVm::new_from_compiled(compiled)
         .expect("compiled")
-        .policy(common::fixture_policy("myhost"))
+        .policy(rut_host::ProviderPolicy::new())
         .build()
         .expect("boot");
     let got: i64 = vm.call("go", ()).expect("run");

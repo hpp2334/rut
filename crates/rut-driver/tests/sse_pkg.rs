@@ -17,7 +17,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_host::RutStrHandle;
+use rut_host::{ProviderPolicy, RutStrHandle};
 
 use rut_vm::interp::Vm;
 
@@ -33,7 +33,7 @@ fn vm_at() -> Vm {
                 .build(),
         )
         .build();
-    let policy = common::policy_for_bundle(&program);
+    let policy = ProviderPolicy::new();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()

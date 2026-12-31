@@ -1,3 +1,5 @@
+// Host-target clippy sees the wasm row table's manual dispatch helpers as unused.
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use rut_abi::shape::{TY_I32, TY_I64};
 use rut_fixture_behavior::last_effect;
 use rut_provider::{
@@ -6,36 +8,31 @@ use rut_provider::{
 };
 
 fn qstr_pick() -> RowOutcome<Option<RutStrHandle>> {
-    // Some for the default fixture; an env toggle selects the nil flavor.
-    if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
-        RowOutcome::Ok(None)
-    } else {
-        RowOutcome::Ok(Some(RutStrHandle::from("ada")))
-    }
+    RowOutcome::Ok(Some(RutStrHandle::from("ada")))
+}
+fn qstr_pick_nil() -> RowOutcome<Option<RutStrHandle>> {
+    RowOutcome::Ok(None)
 }
 fn qbytes_pick() -> RowOutcome<Option<RutBytesHandle>> {
-    if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
-        RowOutcome::Ok(None)
-    } else {
-        RowOutcome::Ok(Some(RutBytesHandle::from(vec![9, 8])))
-    }
+    RowOutcome::Ok(Some(RutBytesHandle::from(vec![9, 8])))
+}
+fn qbytes_pick_nil() -> RowOutcome<Option<RutBytesHandle>> {
+    RowOutcome::Ok(None)
 }
 fn qopaque_pick() -> RowOutcome<Option<Opaque>> {
-    if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
-        RowOutcome::Ok(None)
-    } else {
-        RowOutcome::Ok(Some(opaque()))
-    }
+    RowOutcome::Ok(Some(opaque()))
+}
+fn qopaque_pick_nil() -> RowOutcome<Option<Opaque>> {
+    RowOutcome::Ok(None)
 }
 fn bytes_give() -> RowOutcome<RutBytesHandle> {
     RowOutcome::Ok(RutBytesHandle::from(vec![1, 2, 3]))
 }
 fn qi32_pick() -> RowOutcome<Option<i32>> {
-    if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
-        RowOutcome::Ok(None)
-    } else {
-        RowOutcome::Ok(Some(7))
-    }
+    RowOutcome::Ok(Some(7))
+}
+fn qi32_pick_nil() -> RowOutcome<Option<i32>> {
+    RowOutcome::Ok(None)
 }
 fn qi32_give(v: Option<i32>) -> RowOutcome<i64> {
     RowOutcome::Ok(i64::from(v.unwrap_or(-1)))
@@ -44,11 +41,10 @@ fn pair_give() -> RowOutcome<(i32, i64)> {
     RowOutcome::Ok((3, 9))
 }
 fn qpair_pick() -> RowOutcome<Option<(i32, i64)>> {
-    if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
-        RowOutcome::Ok(None)
-    } else {
-        RowOutcome::Ok(Some((7, 4)))
-    }
+    RowOutcome::Ok(Some((7, 4)))
+}
+fn qpair_pick_nil() -> RowOutcome<Option<(i32, i64)>> {
+    RowOutcome::Ok(None)
 }
 fn pair_take(p: (i32, i64)) -> RowOutcome<i64> {
     let _ = last_effect();
@@ -83,17 +79,29 @@ fn async_only(_f: u32, _b: &[u8]) -> Result<(), Trap> {
 fn call_opt_str(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<RutStrHandle>>(bytes, qstr_pick)
 }
+fn call_opt_str_nil(bytes: &[u8]) -> rut_provider::RowCallResult {
+    sync0::<Option<RutStrHandle>>(bytes, qstr_pick_nil)
+}
 fn call_opt_bytes(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<RutBytesHandle>>(bytes, qbytes_pick)
 }
+fn call_opt_bytes_nil(bytes: &[u8]) -> rut_provider::RowCallResult {
+    sync0::<Option<RutBytesHandle>>(bytes, qbytes_pick_nil)
+}
 fn call_opt_opaque(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<Opaque>>(bytes, qopaque_pick)
+}
+fn call_opt_opaque_nil(bytes: &[u8]) -> rut_provider::RowCallResult {
+    sync0::<Option<Opaque>>(bytes, qopaque_pick_nil)
 }
 fn call_bytes(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<RutBytesHandle>(bytes, bytes_give)
 }
 fn call_opt_i32(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<i32>>(bytes, qi32_pick)
+}
+fn call_opt_i32_nil(bytes: &[u8]) -> rut_provider::RowCallResult {
+    sync0::<Option<i32>>(bytes, qi32_pick_nil)
 }
 fn call_opt_i32_i64(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync1::<Option<i32>, i64>(bytes, qi32_give)
@@ -103,6 +111,9 @@ fn call_pair(bytes: &[u8]) -> rut_provider::RowCallResult {
 }
 fn call_opt_pair(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<(i32, i64)>>(bytes, qpair_pick)
+}
+fn call_opt_pair_nil(bytes: &[u8]) -> rut_provider::RowCallResult {
+    sync0::<Option<(i32, i64)>>(bytes, qpair_pick_nil)
 }
 fn call_take_pair(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync1::<(i32, i64), i64>(bytes, pair_take)
@@ -125,6 +136,18 @@ provider!(
         },
         RowDef {
             module: "index.rut",
+            leaf: "qstr_pick_nil",
+            type_params: 0,
+            is_async: false,
+            params_shape: || Vec::new(),
+            ret_shape: || Shape::opt(Shape::elem(TY_STR)),
+            call_sync: call_opt_str_nil,
+            call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
+        },
+        RowDef {
+            module: "index.rut",
             leaf: "qbytes_pick",
             type_params: 0,
             is_async: false,
@@ -137,12 +160,36 @@ provider!(
         },
         RowDef {
             module: "index.rut",
+            leaf: "qbytes_pick_nil",
+            type_params: 0,
+            is_async: false,
+            params_shape: || Vec::new(),
+            ret_shape: || Shape::opt(Shape::elem(TY_BYTES)),
+            call_sync: call_opt_bytes_nil,
+            call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
+        },
+        RowDef {
+            module: "index.rut",
             leaf: "qopaque_pick",
             type_params: 0,
             is_async: false,
             params_shape: || Vec::new(),
             ret_shape: || Shape::opt(Shape::elem(TY_OPAQUE)),
             call_sync: call_opt_opaque,
+            call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
+        },
+        RowDef {
+            module: "index.rut",
+            leaf: "qopaque_pick_nil",
+            type_params: 0,
+            is_async: false,
+            params_shape: || Vec::new(),
+            ret_shape: || Shape::opt(Shape::elem(TY_OPAQUE)),
+            call_sync: call_opt_opaque_nil,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
             call_async_p3: rut_provider::component::not_async_row,
@@ -167,6 +214,18 @@ provider!(
             params_shape: || Vec::new(),
             ret_shape: || Shape::opt(Shape::elem(TY_I32)),
             call_sync: call_opt_i32,
+            call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
+        },
+        RowDef {
+            module: "index.rut",
+            leaf: "qi32_pick_nil",
+            type_params: 0,
+            is_async: false,
+            params_shape: || Vec::new(),
+            ret_shape: || Shape::opt(Shape::elem(TY_I32)),
+            call_sync: call_opt_i32_nil,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
             call_async_p3: rut_provider::component::not_async_row,
@@ -203,6 +262,18 @@ provider!(
             params_shape: || Vec::new(),
             ret_shape: || Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])),
             call_sync: call_opt_pair,
+            call_async: async_only,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: rut_provider::component::not_async_row,
+        },
+        RowDef {
+            module: "index.rut",
+            leaf: "qpair_pick_nil",
+            type_params: 0,
+            is_async: false,
+            params_shape: || Vec::new(),
+            ret_shape: || Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])),
+            call_sync: call_opt_pair_nil,
             call_async: async_only,
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
             call_async_p3: rut_provider::component::not_async_row,

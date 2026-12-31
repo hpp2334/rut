@@ -92,6 +92,10 @@ fn allowed_features_exclude_wasm_threads() {
     assert!(features.contains(wasmparser::WasmFeatures::SIGN_EXTENSION));
     assert!(features.contains(wasmparser::WasmFeatures::MULTI_VALUE));
     assert!(features.contains(wasmparser::WasmFeatures::BULK_MEMORY));
+    // rustc emits an overlong zero LEB table index on `call_indirect`; the
+    // parser accepts that encoding without enabling reference-types semantics.
+    assert!(features.contains(wasmparser::WasmFeatures::CALL_INDIRECT_OVERLONG));
+    assert!(!features.contains(wasmparser::WasmFeatures::REFERENCE_TYPES));
 }
 
 fn assert_single_thread_refusal(label: &str, result: Result<Report>) {
@@ -221,10 +225,17 @@ fn result_block_header_helpers_validate_pointer_bounds() {
     assert!(validate_wasm_result_block(&mem, 0x101).is_err()); // not 8-aligned
     assert!(validate_wasm_result_block(&mem, 0x1_0000).is_err());
     assert!(validate_wasm_result_block(&mem, 0x7fff_fff8).is_err());
-    assert!(validate_result_block_header(&hb).is_ok());
-    assert!(validate_native_result_block_header(&hb, 0).is_err());
-    assert!(validate_native_result_block_header(&hb, 0x101).is_err());
-    assert!(validate_native_result_block_header(&hb, 0x100).is_ok());
+    // a payload length past the 256 MiB cap or the memory end is refused
+    let mut huge = [0u8; 16];
+    let huge_hdr = ResultBlockHeader::new(ProviderResultStatus::Ok, u64::from(u32::MAX));
+    huge_hdr.encode(&mut huge).unwrap();
+    mem[0x200..0x210].copy_from_slice(&huge);
+    assert!(validate_wasm_result_block(&mem, 0x200).is_err());
+    let mut truncated = [0u8; 16];
+    let trunc_hdr = ResultBlockHeader::new(ProviderResultStatus::Ok, 4096);
+    trunc_hdr.encode(&mut truncated).unwrap();
+    mem[0x300..0x310].copy_from_slice(&truncated);
+    assert!(validate_wasm_result_block(&mem, 0x300).is_err());
 }
 
 fn static_header_bytes() -> Vec<u8> {

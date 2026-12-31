@@ -1,12 +1,12 @@
 {
   // rgh_host/ — example 06's CLI-I/O package: out/eprint/write_file/
-  // append_file/exit rows with a package-local native provider artifact.
+  // append_file/exit rows supplied in-process by the embedding binary's
+  // typed `kind: "rust"` rows (no artifact, no provider crate).
   "name": "rgh_host",
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-        "artifact": "host/native/x86_64-unknown-linux-gnu/librgh_host_provider.so", "abi": 1 }
+      { "kind": "rust", "abi": 1 }
     ]
   }
 }

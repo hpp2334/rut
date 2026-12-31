@@ -6,14 +6,16 @@ async free function**: argv carving, the URL building, the tree JSON
 decode, the human-size formatter, every message and exit code run in
 the guest core-wasm module. The Rust half is a pure embedder: pack the
 local package closure, compile it to one guest module + metadata,
-convert to `EngineInput`, allowlist the declared native providers,
-build the wasmtime engine, launch the brain, ride the driving loop to
-idle, exit with the brain's i32 (`0` ok, `1` runtime error, `2` usage).
-This is the worked example for the `http` package — `HttpClient`,
-builder-style construction, and async-only send with true streaming,
-implemented by its portable WASI 0.3 component (`wasi:http`) on the
-native engine — and for an example-local trusted-native provider
-(`rgh_host`).
+convert to `EngineInput`, boot the wasmtime engine under the default
+provider policy, register the example-local `rgh_host` in-process Rust
+provider by exact package `Spec` hash, launch the brain, ride the
+driving loop to idle, exit with the brain's i32 (`0` ok, `1` runtime
+error, `2` usage). This is the worked example for the `http` package —
+`HttpClient`, builder-style construction, and async-only send with true
+streaming, implemented by its portable WASI 0.3 component (`wasi:http`)
+on the native engine — and for a `kind: "rust"` package (`rgh_host`)
+whose typed rows the embedding binary registers on the native engine
+builder.
 
 ## Run it
 
@@ -21,7 +23,6 @@ native engine — and for an example-local trusted-native provider
 cargo run -p rgh -- --repo=jquery/jquery --ref=3.7.1 list
 cargo run -p rgh -- --repo=jquery/jquery --ref=3.7.1 download test/data/1x1.jpg
 cargo nextest run -p rgh                  # the offline suite — zero network
-RGH_LIVE=1 cargo nextest run -p rgh live_smoke   # opt-in live CDN check
 ```
 
 `list` prints one line per file, depth-first in the API's own order
@@ -35,10 +36,13 @@ The size ladder is `N B` under 1024, then KiB/MiB/GiB with one
 decimal only when the remainder is nonzero (`1536` → `1.5 KiB`,
 `1048577` → `1.0 MiB`); the last column is the first 8 characters of
 the entry's base64 integrity hash, or `-` when absent. The offline
-suite rides a **fixture lane** keyed on method + URL with a virtual
-clock — the fixture map's keys ARE the assertions — and covers every
-usage error, the boundary tree's exact output, streamed binary
+suite points the brain at a **local loopback HTTP server** serving the
+fixture files in `tests/fixtures/` — zero external network — and covers
+every usage error, the boundary tree's exact output, streamed binary
 downloads verified byte-verbatim, wire deaths, and status mappings.
+Test output and exit codes are observed through env-named sink files
+(`RUT_RGH_OUT`, `RUT_RGH_ERR`, `RUT_RGH_EXIT`); the real binary writes
+stdout/stderr and exits with the brain's code.
 
 ## Code tour
 
@@ -66,6 +70,8 @@ contract](../reference/embedding.md#the-embedders-driving-contract)).
 `src/main.rs` is:
 
 ```rust
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
+
 let program = world::load_project()?;
 let compiled = rut_driver::Session::builder()
     .bundle(program)
@@ -75,27 +81,27 @@ if !compiled.diags().is_empty() {
     eprint!("{}", compiled.render_diags());
     std::process::exit(1);
 }
-let targets = compiled.provider_targets().to_vec();
-let mut policy = rut_host::ProviderPolicy::new();
-for t in &targets {
-    if t.kind == rut_driver::ProviderKind::Native {
-        policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
-            .expect("native provider allowlist");
-    }
-}
-let mut engine = rut_wasmtime::Engine::builder(compiled.into_engine_input()?)
-    .provider_policy(policy)
-    .limits(rut_host::Limits {
-        fuel: 250_000_000,
-        cancel_fuel: 1_000_000,
-        heap_limit_bytes: Some(64 * 1024 * 1024),
-    })
+let rust_targets = compiled.rust_provider_targets().to_vec();
+let limits = Limits {
+    fuel: 250_000_000,
+    cancel_fuel: 1_000_000,
+    heap_limit_bytes: Some(64 * 1024 * 1024),
+};
+let input = compiled.into_engine_input()?;
+let target = rust_targets
+    .iter()
+    .find(|t| t.package_name == "rgh_host")
+    .expect("rgh_host rust provider target");
+let mut engine = rut_wasmtime::Engine::builder(input)
+    .provider_policy(ProviderPolicy::new())
+    .rust_provider_for(target.package_hash, rgh::provider())
+    .limits(limits)
     .build()?;
-if let Err(t) = engine.call_offer::<_, ()>("boot", (args,)) {
+if let Err(t) = engine.call_offer::<_, ()>("boot", (RutStrHandle::from(args),)) {
     eprintln!("rgh: boot function: {:?} — {}", t.kind, t.message);
     std::process::exit(1);
 }
-match engine.drive(rut_host::Wait::Block) {
+match engine.drive(Wait::Block) {
     Ok(rut_host::DriveOutcome::Idle) => {
         eprintln!("rgh: the brain retired without exit (a brain bug)");
         std::process::exit(1);
@@ -234,22 +240,25 @@ pub fn load_project() -> Result<rut_driver::Bundle, String> {
 ```
 
 `rut.jsonc` declares local path rows to `rgh_host` and the repo packages
-`json`, `http`, `ink`; `rgh_host`'s own manifest declares a `native`
-provider target (`x86_64-unknown-linux-gnu`), whose crate lives under
-`rgh_host/provider/` and whose committed artifact lives under
-`rgh_host/host/native/x86_64-unknown-linux-gnu/`. `http` and `ink` ship
+`json`, `http`, `ink`. `rgh_host`'s own manifest declares
+`{ "kind": "rust", "abi": 1 }` — a declaration with no artifact file or
+provider crate; its rows live in `src/rgh.rs`'s `rgh::provider()`
+(`RustProvider::new("rgh_host")` with `sync_row` entries for `out` /
+`eprint` / `write_file` / `append_file` / `exit`). `http` and `ink` ship
 their own declared `wasi` 0.3 component (`host/wasi/wasm32-wasip3/…`) and
-`web-wasm` artifacts. The embedder writes no host closures:
-`ProviderPolicy::allow_native` allowlists every declared native target by
-exact `(package, Spec hash, sha256)`, while `http`'s WASI component runs
-under the default `wasi:http` grant with no allowlist entry; and
+`web-wasm` artifacts. The embedder writes no host bodies:
+`ProviderPolicy::new()` grants the `http` component's `wasi:http`
+capability under the default catalog v2 grants, while
+`CompiledRun::rust_provider_targets()` enumerates the `kind: "rust"`
+declarations and the embedder registers `rgh::provider()` by exact package
+`Spec` hash with `.rust_provider_for(target.package_hash, rgh::provider())`.
 `Session::compile` / `Engine::builder` validate the provider contracts
 against the compiled demands before the first row runs
-([providers](../reference/providers.md)). Because `rgh_host` is
-example-local, `rut run` cannot host `rgh` itself (its native provider
-would be denied by default unless allowlisted with
-`--allow-native-provider`), while ordinary `http` programs run under
-plain `rut run` (the portable component needs no native allowlist).
+([providers](../reference/providers.md)). Because the CLI has no Rust
+provider registration door, `rut run` cannot host `rgh` itself (its rust
+provider would fail boot with the missing-registration error), while
+ordinary `http` programs run under plain `rut run` (the portable
+component needs no registration).
 
 ## Takeaways
 
@@ -261,11 +270,13 @@ plain `rut run` (the portable component needs no native allowlist).
   chunk by chunk.
 - **Failures are values end to end**: transport errors, 404s, wire
   deaths, and io errors all become messages plus exit codes.
-- **The fixture lane is the test gate**: recorded replies keyed on
-  method + URL, deterministic chunks on a virtual clock, zero
-  network.
-- **Providers are manifest-declared artifacts**: the embedder asks for
-  targets and writes policy, never host bodies.
+- **The offline suite is the test gate**: a local loopback HTTP server
+  serves the fixture files, exercising the same WASI `http` component
+  and in-process `rgh_host` rows with zero external network.
+- **Providers are manifest-declared**: `http` and `ink` ship `wasi`
+  components and `web-wasm` artifacts, while `rgh_host` declares
+  `{ "kind": "rust", "abi": 1 }` and the embedder registers its typed rows
+  by exact package `Spec` — never static host bodies.
 
 The `http` package's declarations live in `pkgs/http/rut`; for the
 runner behind `rut run`, see [the rut CLI](../reference/cli.md).

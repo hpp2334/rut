@@ -1,10 +1,9 @@
 //! `rut-wasmtime` — the native wasmtime JIT engine adapter for rut
-//! runtime/guest core wasm and wasi/native providers.
+//! runtime/guest core wasm and wasi/rust providers.
 
 mod component;
 mod module_cache;
 pub mod module_cache_api;
-mod native;
 mod provider;
 
 use std::sync::{Arc, Mutex};

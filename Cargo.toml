@@ -3,7 +3,6 @@ resolver = "2"
 members = [
     "crates/*",
     "pkgs/*/host",
-    "examples/*/*/provider",
     "crates/rut-testkit/tests/data/provider-fixtures/*/provider",
     "examples/00-todolist",
     "examples/01-sort",

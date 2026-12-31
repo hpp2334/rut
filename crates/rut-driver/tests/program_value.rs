@@ -368,16 +368,16 @@ fn bundle_builder_provider_files_names_an_absent_package() {
 fn pkg_builder_refuses_a_hand_built_manifest_outside_its_channel() {
     let mut manifest = rut_driver::Manifest::lib("pkg", &[]);
     manifest.host.providers.push(rut_driver::ProviderDecl {
-        kind: rut_driver::ProviderKind::WebWasm,
-        target: "wasm32-unknown-unknown".to_string(),
-        artifact: "host/native/x86_64-unknown-linux-gnu/p.web.wasm".to_string(),
+        kind: rut_driver::ProviderKind::Wasi,
+        target: "wasm32-wasip3".to_string(),
+        artifact: "host/web-wasm/p.web.wasm".to_string(),
         abi: 1,
         imports: Vec::new(),
     });
     let _ = rut_driver::Pkg::builder("pkg", "export host function f();\n")
         .manifest(manifest)
         .provider_files(vec![rut_driver::ProviderFileRecord {
-            path: "host/native/x86_64-unknown-linux-gnu/p.web.wasm".to_string(),
+            path: "host/web-wasm/p.web.wasm".to_string(),
             bytes: b"one".to_vec(),
         }])
         .build();

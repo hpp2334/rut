@@ -198,7 +198,7 @@ rows and descriptor hashing.
 ## In-process Rust provider rows
 
 A `kind: "rust"` package's rows are registered as a `rut_host::rust::RustProvider`
-value on the native engine builder. Its typed rows cross directly through
+value on the host engine builder. Its typed rows cross directly through
 this boundary — no `rut-abi` provider wire call/result block and no
 provider artifact:
 
@@ -215,10 +215,10 @@ provider artifact:
 - `A` is `HostArgs + HostShape`; `R` is `HostRet + HostShape`. The driver
   decodes guest args straight to `Vec<HostValue>`/`A` and normalizes the
   result value/trap into the same internal normalized packet/token path
-  used by the runtime adapter — `native`/`web-wasm` core-lane providers
-  stay on the ABI v1 result-block/call/poll/cancel wire, and a `wasi`
-  provider is a 0.3 component speaking the `rut:provider@1.0.0` WIT
-  contract (`list<u8>` envelopes + `outcome { status, refs, payload }`).
+  used by the runtime adapter — `web-wasm` core-lane providers stay on
+  the ABI v1 result-block/call/poll/cancel wire, and a `wasi` provider is
+  a 0.3 component speaking the `rut:provider@1.0.0` WIT contract
+  (`list<u8>` envelopes + `outcome { status, refs, payload }`).
 - `RustFuture::poll(&mut self, wake: &RustWake) -> RustPoll` returns
   `Pending { wakeable }`, `Ready(Result<HostValue, Trap>)`, or
   `Cancelled`; `cancel(&mut self)` is the idempotent cancel barrier.
@@ -287,7 +287,7 @@ payload as its opaque-table reference. Status-dependent decode:
 A core-lane provider result block carries a 16-byte `ResultBlockHeader {
 status: u32, reserved: u32, payload_len: u64 }` followed by the raw
 provider payload (local opaque handles for OK, `TrapPacket` for FAILED,
-empty for CANCELLED). This ABI is the `native`/`web-wasm` artifact wire;
+empty for CANCELLED). This ABI is the `web-wasm` artifact wire;
 a `wasi` 0.3 component returns the same status/payload codec as a WIT
 `outcome { status: u8, refs: list<u32>, payload: list<u8> }` across the
 canonical ABI (no raw memory/pointers). The adapter returns a normalized
@@ -300,7 +300,7 @@ invokes the Rust row, then encodes its `HostValue`/`Trap` result into the
 same normalized packet/token path so the runtime adapter does not
 special-case Rust providers. Protocol/pointer validation, free-once
 semantics, and status tables live in
-[providers](providers.md#result-blocks-and-packet-format-core-lanes).
+[providers](providers.md#result-blocks-and-packet-format-core-lane).
 
 ### Two hops, receiver-side backing
 
@@ -437,7 +437,7 @@ engine.call_offer::<_, ()>("push", (container.clone(), 7))?;
 
 The `rut-provider` crate is the external artifact provider authoring SDK
 (exposing `Wire`/`Cursor` for external row handlers): core ABI v1 exports
-for `native`/`web-wasm`, and `wit-bindgen` component exports for the
+for `web-wasm`, and `wit-bindgen` component exports for the
 `wasm32-wasip3` lane against `rut:provider@1.0.0`; `rut-abi::packet`/
 `provider` and the WIT file own the byte formats and shapes. Row handlers
 receive `RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle`

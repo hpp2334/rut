@@ -57,8 +57,6 @@ fn host_providers_render_canonically_in_declaration_order() {
         r#"{
             "host": {
                 "providers": [
-                    { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-                      "artifact": "host/native/x86_64-unknown-linux-gnu/libp.so", "abi": 1 },
                     { "kind": "wasi", "target": "wasm32-wasip3",
                       "artifact": "host/wasi/wasm32-wasip3/p.wasm", "abi": 1,
                       "imports": ["wasi:cli", "wasi:clocks", "wasi:http"] }
@@ -70,7 +68,7 @@ fn host_providers_render_canonically_in_declaration_order() {
     .expect("provider manifest parses");
     assert_eq!(
         render_manifest(&m),
-        r#"{"name":"pkg","host":{"providers":[{"kind":"native","target":"x86_64-unknown-linux-gnu","artifact":"host/native/x86_64-unknown-linux-gnu/libp.so","abi":1},{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip3/p.wasm","abi":1,"imports":["wasi:cli","wasi:clocks","wasi:http"]}]}}"#
+        r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip3/p.wasm","abi":1,"imports":["wasi:cli","wasi:clocks","wasi:http"]}]}}"#
     );
     let round = parse_manifest(&render_manifest(&m)).expect("rendered canonical text parses");
     assert_eq!(round, m);

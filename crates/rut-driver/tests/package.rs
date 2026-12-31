@@ -49,7 +49,7 @@ fn a_package_folds_its_source_and_provider_rows() {
         "unexpected diags: {:?}",
         compiled.diags()
     );
-    let policy = rut_testkit::fixture_policy("weak_host");
+    let policy = rut_host::ProviderPolicy::new();
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")
         .policy(policy)

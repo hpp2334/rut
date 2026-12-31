@@ -20,10 +20,6 @@ pub(crate) struct RunArgs {
     /// cap the checkpoint budget per top-level invocation (absent = uncapped)
     #[arg(long, value_name = "N")]
     fuel: Option<u64>,
-    /// allow this package's native provider artifact (repeatable; exact
-    /// Spec/sha resolved from the bundle)
-    #[arg(long = "allow-native-provider", value_name = "PACKAGE")]
-    allow_native_provider: Vec<String>,
 }
 
 /// The run face's streams: a run streams no events of its own (the
@@ -42,7 +38,6 @@ pub(crate) fn run(args: &RunArgs) {
         path: &args.path,
         offer: args.offer.clone(),
         fuel: args.fuel,
-        allow_native_provider: args.allow_native_provider.clone(),
     };
     let mut sink = Printer;
     if let Err(e) = logic::run::execute(&req, &mut sink, |s| println!("{s}")) {

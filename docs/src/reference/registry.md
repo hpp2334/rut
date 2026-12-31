@@ -12,12 +12,11 @@ its digest, and pack/install/publish round-trip the declaration unchanged
 triggers `.github/workflows/publish-package.yml`, which pins stable
 `1.100.0` with the wasm32 targets (`wasm32-unknown-unknown` +
 `wasm32-wasip3`), **builds `rut` first**, rebuilds the package's declared
-external provider artifacts with the direct cargo recipes and flags from
-`scripts/wasm-flags.env` (copying them to their declared channel paths),
-verifies native artifacts in the pinned container from
-`scripts/provider-builder.env`, and asserts `git diff --exit-code --
-"$pkg/host" provider.lock.json`; a rust row has no artifact to build or
-check and no `provider.lock.json` entry. It then mints a GitHub OIDC
+`wasi`/`web-wasm` provider artifacts with the direct cargo recipes and
+flags from `scripts/wasm-flags.env` (copying them to their declared
+channel paths), and asserts `git diff --exit-code -- "$pkg/host"
+provider.lock.json`; a rust row has no artifact to build or check and no
+`provider.lock.json` entry. It then mints a GitHub OIDC
 token with audience `REGISTRY_ORIGIN`, and runs `rut publish
 pkgs/<name>/rut --registry <REGISTRY_ORIGIN> --tag "$GITHUB_REF_NAME"`
 ([the rut CLI](cli.md#publish)). Published versions are immutable: `201`

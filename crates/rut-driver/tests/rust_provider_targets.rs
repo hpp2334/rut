@@ -185,8 +185,7 @@ fn pure_rut_has_no_provider_targets_or_rust_declarations() {
 }
 
 #[test]
-fn wasi_and_native_provider_targets_stay_artifact_only() {
-    let triple = rut_host::host_target_triple().to_string();
+fn wasi_and_web_wasm_provider_targets_stay_artifact_only() {
     let rows = vec![
         (
             ProviderKind::Wasi,
@@ -194,9 +193,9 @@ fn wasi_and_native_provider_targets_stay_artifact_only() {
             "host/wasi/wasm32-wasip3/w.wasm".to_string(),
         ),
         (
-            ProviderKind::Native,
-            triple.clone(),
-            format!("host/native/{triple}/w.so"),
+            ProviderKind::WebWasm,
+            "wasm32-unknown-unknown".to_string(),
+            "host/web-wasm/w.wasm".to_string(),
         ),
     ];
     for (kind, target, artifact) in rows {

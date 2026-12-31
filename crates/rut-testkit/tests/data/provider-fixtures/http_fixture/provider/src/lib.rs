@@ -2,6 +2,9 @@
 //! request count, sharing the real `http` package's seven-row facade.
 //! Tests observe requests through the two fixture control rows.
 
+// Host-target clippy sees the wasm row table's manual dispatch helpers as unused.
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 

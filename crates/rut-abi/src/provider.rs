@@ -1,6 +1,6 @@
-//! Provider ABI v1: fixed exports, per-target signatures, result-block
-//! framing, host API vtable, descriptor rows and shared RowHash /
-//! HostBindingId encoding.
+//! Provider ABI v1: fixed exports, core wasm ABI v1 (`web-wasm`) and
+//! component ABI (`wasi`) signatures, result-block framing, descriptor rows
+//! and shared RowHash / HostBindingId encoding.
 //!
 //! All strings, statuses and layouts are defined here once; `rut-provider`
 //! re-exports them, `rut-wasmcheck` validates the exact wasm export set and
@@ -18,7 +18,6 @@ pub use crate::packet::RESULT_BLOCK_HEADER_BYTES;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum ProviderKind {
     Wasi,
-    Native,
     WebWasm,
     /// In-process Rust host row: a manifest declaration with no artifact.
     Rust,
@@ -28,7 +27,6 @@ impl ProviderKind {
     pub const fn name(self) -> &'static str {
         match self {
             ProviderKind::Wasi => "wasi",
-            ProviderKind::Native => "native",
             ProviderKind::WebWasm => "web-wasm",
             ProviderKind::Rust => "rust",
         }
@@ -37,8 +35,6 @@ impl ProviderKind {
     pub const fn from_name(name: &str) -> Option<ProviderKind> {
         if str_eq(name, "wasi") {
             Some(ProviderKind::Wasi)
-        } else if str_eq(name, "native") {
-            Some(ProviderKind::Native)
         } else if str_eq(name, "web-wasm") {
             Some(ProviderKind::WebWasm)
         } else if str_eq(name, "rust") {
@@ -54,7 +50,6 @@ impl ProviderKind {
         match self {
             ProviderKind::Wasi => str_eq(target, WASI_TARGET),
             ProviderKind::WebWasm => str_eq(target, WEB_WASM_TARGET),
-            ProviderKind::Native => is_canonical_target_triple(target),
             ProviderKind::Rust => false,
         }
     }
@@ -62,7 +57,6 @@ impl ProviderKind {
     pub const fn artifact_channel(self) -> &'static str {
         match self {
             ProviderKind::Wasi => "host/wasi/wasm32-wasip3",
-            ProviderKind::Native => "host/native",
             ProviderKind::WebWasm => "host/web-wasm",
             ProviderKind::Rust => "",
         }
@@ -110,34 +104,6 @@ pub fn is_rut_provider_api_export(name: &str) -> bool {
     str_eq(name, RUT_PROVIDER_API_EXPORT) || str_eq(name, RUT_PROVIDER_API_EXPORT_VERSIONED)
 }
 
-/// Canonical rustc target-triple spelling: lowercase ascii/digits/_/-,
-/// 2..=4 hyphen-separated non-empty segments, no slash/dot/whitespace.
-pub fn is_canonical_target_triple(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    if bytes.len() < 3 || bytes.len() > 64 {
-        return false;
-    }
-    let mut segments = 1usize;
-    let mut seg_len = 0usize;
-    for &b in bytes {
-        if b == b'-' {
-            if seg_len == 0 {
-                return false;
-            }
-            segments += 1;
-            seg_len = 0;
-        } else if b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' {
-            seg_len += 1;
-        } else {
-            return false;
-        }
-    }
-    if seg_len == 0 {
-        return false;
-    }
-    (2..=4).contains(&segments)
-}
-
 const fn str_eq(a: &str, b: &str) -> bool {
     let ab = a.as_bytes();
     let bb = b.as_bytes();
@@ -179,56 +145,12 @@ pub const ABI_VERSION: u32 = 1;
 pub type LocalOpaque = u32;
 pub const LOCAL_OPAQUE_NULL: LocalOpaque = 0;
 
-/// The native host vtable passed to `rut_host_init_v1` on native target.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct RutHostApiV1 {
-    pub version: u32,
-    pub userdata: *mut core::ffi::c_void,
-    pub wake: extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
-}
-
-unsafe impl Send for RutHostApiV1 {}
-unsafe impl Sync for RutHostApiV1 {}
-
-/// Per-target provider export signature entry.
+/// Provider export signature entry (core wasm ABI v1).
 #[derive(Clone, Copy, Debug)]
 pub struct ProviderExport {
     pub name: &'static str,
-    /// Exact wasm core signature (`None` for exports not present in wasm?
-    /// all v1 exports are present in wasm).
+    /// Exact core wasm signature.
     pub wasm: Sig,
-    /// Native exact `extern "C"` signature spelling (pinned by tests).
-    pub native: &'static str,
-}
-
-/// Typed native `extern "C"` signatures pinned for provider exports on
-/// native targets (the exact out-param forms beside the wasm signatures).
-pub mod native_abi {
-    use super::RutHostApiV1;
-
-    pub type AbiV1 = unsafe extern "C" fn() -> u32;
-    pub type InitV1 = unsafe extern "C" fn(api: *const RutHostApiV1) -> i32;
-    pub type ResetV1 = unsafe extern "C" fn() -> i32;
-    pub type AllocV1 = unsafe extern "C" fn(len: usize) -> *mut u8;
-    pub type FreeV1 = unsafe extern "C" fn(ptr: *mut u8, len: usize) -> i32;
-    pub type ResultFreeV1 = unsafe extern "C" fn(ptr: *mut u8) -> i32;
-    pub type DescribeV1 = unsafe extern "C" fn(out_block: *mut *mut u8) -> i32;
-    pub type CallV1 = unsafe extern "C" fn(
-        row_hash: u64,
-        args_ptr: *const u8,
-        args_len: usize,
-        out_block: *mut *mut u8,
-    ) -> i32;
-    pub type CallAsyncV1 = unsafe extern "C" fn(
-        row_hash: u64,
-        args_ptr: *const u8,
-        args_len: usize,
-        fut_id: u32,
-    ) -> i32;
-    pub type PollAsyncV1 = unsafe extern "C" fn(fut_id: u32, out_block: *mut *mut u8) -> i32;
-    pub type CancelAsyncV1 = unsafe extern "C" fn(fut_id: u32) -> i32;
-    pub type OpaqueDropV1 = unsafe extern "C" fn(local: u32) -> i32;
 }
 
 const S_VOID_I32: Sig = Sig::new(&[], Some(Val::I32));
@@ -237,68 +159,55 @@ const S_I32X2_I32: Sig = Sig::new(&[Val::I32, Val::I32], Some(Val::I32));
 const S_I64_I32X2_I32: Sig = Sig::new(&[Val::I64, Val::I32, Val::I32], Some(Val::I32));
 const S_I64_I32X3_I32: Sig = Sig::new(&[Val::I64, Val::I32, Val::I32, Val::I32], Some(Val::I32));
 
-/// Exact fixed provider exports v1 (wasm forms). Native forms pin the
-/// out-param signatures and live beside each entry.
+/// Exact fixed provider exports v1 (core wasm ABI v1 forms).
 pub const PROVIDER_EXPORTS: &[ProviderExport] = &[
     ProviderExport {
         name: EXPORT_ABI_V1,
         wasm: S_VOID_I32,
-        native: "rut_host_abi_v1() -> u32",
     },
     ProviderExport {
         name: EXPORT_INIT_V1,
         wasm: S_VOID_I32,
-        native: "rut_host_init_v1(api:*const RutHostApiV1) -> i32",
     },
     ProviderExport {
         name: EXPORT_RESET_V1,
         wasm: S_VOID_I32,
-        native: "rut_host_reset_v1() -> i32",
     },
     ProviderExport {
         name: EXPORT_ALLOC_V1,
         wasm: S_I32_I32,
-        native: "rut_host_alloc_v1(len:usize) -> *mut u8",
     },
     ProviderExport {
         name: EXPORT_FREE_V1,
         wasm: S_I32X2_I32,
-        native: "rut_host_free_v1(ptr:*mut u8, len:usize) -> i32",
     },
     ProviderExport {
         name: EXPORT_RESULT_FREE_V1,
         wasm: S_I32_I32,
-        native: "rut_host_result_free_v1(ptr:*mut u8) -> i32",
     },
     ProviderExport {
         name: EXPORT_DESCRIBE_V1,
         wasm: S_VOID_I32,
-        native: "rut_host_describe_v1(out_block:*mut *mut u8) -> i32",
     },
     ProviderExport {
         name: EXPORT_CALL_V1,
         wasm: S_I64_I32X2_I32,
-        native: "rut_host_call_v1(row_hash:u64, args_ptr:*const u8, args_len:usize, out_block:*mut *mut u8) -> i32",
     },
     ProviderExport {
         name: EXPORT_CALL_ASYNC_V1,
         wasm: S_I64_I32X3_I32,
-        native: "rut_host_call_async_v1(row_hash:u64, args_ptr:*const u8, args_len:usize, fut_id:u32) -> i32",
     },
     ProviderExport {
         name: EXPORT_POLL_ASYNC_V1,
         wasm: S_I32_I32,
-        native: "rut_host_poll_async_v1(fut_id:u32, out_block:*mut *mut u8) -> i32",
     },
     ProviderExport {
         name: EXPORT_CANCEL_ASYNC_V1,
         wasm: S_I32_I32,
-        native: "rut_host_cancel_async_v1(fut_id:u32) -> i32",
     },
     ProviderExport {
         name: EXPORT_OPAQUE_DROP_V1,
         wasm: S_I32_I32,
-        native: "rut_host_opaque_drop_v1(local:u32) -> i32",
     },
 ];
 

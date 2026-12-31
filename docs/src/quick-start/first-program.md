@@ -12,7 +12,7 @@ the fastest lane for learning the language ([installation](installation.md),
 which also lists the stable `1.100.0` toolchain, wasm targets, and
 `scripts/preflight-toolchains.sh` preflight).
 A real project embeds the engine instead and calls it from Rust
-([embedding and native modules](../reference/embedding.md)); the
+([embedding and host modules](../reference/embedding.md)); the
 language, the types, and the workflow below are the same either way.
 
 ```rut

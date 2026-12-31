@@ -3,8 +3,6 @@
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-        "artifact": "host/native/x86_64-unknown-linux-gnu/librets_provider.so", "abi": 1 },
       { "kind": "wasi", "target": "wasm32-wasip3",
         "artifact": "host/wasi/wasm32-wasip3/rets.wasi.wasm", "abi": 1,
         "imports": ["wasi:cli", "wasi:clocks", "wasi:random"] },

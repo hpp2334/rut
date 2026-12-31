@@ -181,7 +181,7 @@ offer function put(c: opaque) -> u32 {
     let mut engine = common::build_engine(
         &cache,
         compiled,
-        rut_testkit::fixture_policy("boxes"),
+        ProviderPolicy::new(),
         1_000_000,
         Some(4 * 1024 * 1024),
     );
@@ -319,7 +319,7 @@ offer function get(o: opaque, k: str) -> i64 { return store_get(o, k); }
     let mut engine = common::build_engine(
         &cache,
         compiled,
-        rut_testkit::fixture_policy("boxes"),
+        ProviderPolicy::new(),
         1_000_000,
         Some(4 * 1024 * 1024),
     );

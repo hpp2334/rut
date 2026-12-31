@@ -56,7 +56,7 @@ where everything lives in the repo.
 }
 
 // a package whose host rows the embedding Rust binary supplies in-process
-// (no artifact file/bytes; may coexist with web-wasm rows, never wasi/native)
+// (no artifact file/bytes; may coexist with web-wasm rows, never wasi)
 {
   "name": "myhost",
   "version": "0.2.0",
@@ -85,7 +85,7 @@ The keys, all of them:
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only** ([dependency kinds](dependency-kinds.md)) |
 | `style` | formatter knobs, **quoted decimal strings**: `"indent_width"` (`"1"`–`"8"`, default `"4"`) and `"max_width"` (≥ `"20"`, default `"100"`), as in `"style": { "indent_width": "2", "max_width": "40" }`. Unquoted numbers refuse naming `rut.jsonc` and the key; nearest ancestor manifest of the formatted file (no manifest → defaults) |
 | `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` lets THIS pkg import the gated `reflect` namespace (`import { reflect } from "builtin"`) (default false; the declaration does not travel) |
-| `host` | `host.providers`: the package's provider declarations. The only allowed key inside `host` is `providers`; each external-artifact row is `{ kind: "wasi" \| "native" \| "web-wasm", target, artifact, abi: 1, imports?: [..] }` ([providers](providers.md)) — `wasi` target `wasm32-wasip3` (WASI 0.3 component, channel `host/wasi/wasm32-wasip3/…`), `web-wasm` target `wasm32-unknown-unknown`, `native` a canonical host triple; `imports` are catalog v2 names (wasi package groups / browser groups). The in-process Rust row is the exact closed shape `{ "kind": "rust", "abi": 1 }` with no `target`/`artifact`/`imports` ([host functions](host-fns.md)). `kind` is exactly those four; duplicate rust rows and rust + `wasi`/`native` coexistence refuse, while rust + `web-wasm` coexists (native Rust host + browser web-wasm host). A rust row adds no provider file to the tree or `Spec` (manifest bytes only) |
+| `host` | `host.providers`: the package's provider declarations. The only allowed key inside `host` is `providers`; each external-artifact row is `{ kind: "wasi" \| "web-wasm", target, artifact, abi: 1, imports?: [..] }` ([providers](providers.md)) — `wasi` target `wasm32-wasip3` (WASI 0.3 component, channel `host/wasi/wasm32-wasip3/…`), `web-wasm` target `wasm32-unknown-unknown` (channel `host/web-wasm/…`); `imports` are catalog v2 names (wasi package groups / browser groups). The in-process Rust row is the exact closed shape `{ "kind": "rust", "abi": 1 }` with no `target`/`artifact`/`imports` ([host functions](host-fns.md)). `kind` is exactly those three; duplicate rust rows and rust + `wasi` coexistence refuse, while rust + `web-wasm` coexists (Rust provider on the native engine + browser `web-wasm` provider). A rust row adds no provider file to the tree or `Spec` (manifest bytes only) |
 
 The manifest carries no `format`/`format_version` keys at any lane —
 both are ordinary unknown keys and refuse loudly (`manifest: unknown
@@ -260,8 +260,8 @@ repo/
 │   │                     #   reset/fuel/heap); native fixture tests too
 │   ├── rut-wasmtime/     # the native engine: wasmtime JIT + wasmtime-wasi
 │   │                     #   p3 + wasmtime-wasi-http p3, WASI 0.3 component
-│   │                     #   provider adapter + host worker, native provider
-│   │                     #   loader, memfd/native extraction, wake vtable
+│   │                     #   provider adapter + host worker, explicit
+│   │                     #   in-process rust registration
 │   ├── rut-compiler/     # pure library: parsed `PackageInput` in, private
 │   │                     #   vocab/ (Name, types, ops, primitives, linkage),
 │   │                     #   typed IR, templates, Linker, private wasm/

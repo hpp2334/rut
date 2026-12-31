@@ -1,4 +1,4 @@
-# Embedding and native modules
+# Embedding and host modules
 
 The host is a Rust program. It composes or unpacks the program's source
 packages, compiles them to **one guest core-wasm module plus metadata**,
@@ -74,9 +74,9 @@ let program = rut_driver::Bundle::parse(
         .bytes(),
 )?;
 
-// 2. Compile once. Diagnostics ride CompiledRun::diags(); provider targets
-//    are visible for policy authoring. External artifacts ride
-//    provider_targets(); kind:"rust" declarations ride rust_provider_targets().
+// 2. Compile once. Diagnostics ride CompiledRun::diags(); external
+//    provider targets ride provider_targets() and kind:"rust"
+//    declarations ride rust_provider_targets().
 let compiled = rut_driver::Session::builder()
     .bundle(program)
     .build()
@@ -85,18 +85,11 @@ if !compiled.diags().is_empty() {
     eprint!("{}", compiled.render_diags());
     std::process::exit(1);
 }
-let targets = compiled.provider_targets().to_vec();
-let rust_targets = compiled.rust_provider_targets().to_vec();
 
-// 3. Author the host policy (native providers are default-denied;
-//    ProviderPolicy::new grants wasi cli/clocks/random/http by default;
-//    filesystem needs a preopen/grant and sockets an explicit grant).
-let mut policy = rut_host::ProviderPolicy::new();
-for t in &targets {
-    if t.kind == rut_driver::ProviderKind::Native {
-        policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256)?;
-    }
-}
+// 3. Author the host policy: ProviderPolicy::new grants wasi
+//    cli/clocks/random/http by default; filesystem needs a preopen/grant
+//    and sockets an explicit grant.
+let policy = rut_host::ProviderPolicy::new();
 
 // 4. Convert to the engine-neutral input, boot the engine, call, drive.
 let input = compiled.into_engine_input()?;
@@ -178,7 +171,7 @@ let answer: i32 = engine.call_offer("ping_offer", (41,))?;
   carries `RustProviderDecl { package_name, package_hash, abi }`.
 - `rut_wasmtime::Engine::builder(input)` exposes exactly
   `.rust_provider(provider)` and `.rust_provider_for(package_hash,
-  provider)`. Registration is native-only, explicit trusted-code
+  provider)`. Registration is host-engine-only, explicit trusted-code
   authorization (no `ProviderPolicy` allowlist/sha applies to `kind:
   "rust"`). If several loaded specs share a package name, bare
   `.rust_provider` is ambiguous and refuses naming the candidate hashes;
@@ -194,7 +187,7 @@ let answer: i32 = engine.call_offer("ping_offer", (41,))?;
   `(module_path, leaf, row_hash, type_params, params, ret, is_async)`,
   with every missing/extra row reported by locator/hash (never a
   count-only error) and mismatches naming the locator and both row
-  hashes. No fallback to `wasi`/`native` exists.
+  hashes. No fallback to `wasi` exists.
 - Mixed `rust` + `web-wasm` package: the same `EngineInput` carries both
   the rust declaration and the web-wasm artifact record. Native wasmtime
   binds the Rust provider; the browser does not load Rust, ignores the
@@ -223,16 +216,16 @@ let answer: i32 = engine.call_offer("ping_offer", (41,))?;
   providers are WASI 0.3 components implementing `rut:provider@1.0.0`
   (`describe`/`call`/`call-async`/`cancel`/`opaque-drop`), driven by the
   native engine's component adapter on a host-owned worker thread
-  (`WakeSource::WasiComponent` on completion); `native` dylibs and
-  `web-wasm` core modules keep the core ABI v1 artifact lane. Both adapt
-  into the normalized `ProviderOutcome { status, refs, payload }` seam,
-  so guest-visible behavior and policy authoring are identical. The
+  (`WakeSource::WasiComponent` on completion); `web-wasm` core modules
+  keep the core ABI v1 artifact lane and are loaded by the browser engine.
+  Both adapt into the normalized `ProviderOutcome { status, refs, payload }`
+  seam, so guest-visible behavior and policy authoring are identical. The
   portable default is the WASI 0.3 component (`wasi` target
-  `wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `native` and
-  `rust` are trusted-host exceptions and `web-wasm` is the browser
-  exception. The component and native/rust worker threads are host-side
-  and allowed by the single-threaded-language law; guest execution stays
-  single-threaded on the engine thread.
+  `wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `rust` is the
+  explicit trusted-host in-process row joined by embedder registration and
+  `web-wasm` is the browser exception. The component and Rust worker
+  threads are host-side and allowed by the single-threaded-language law;
+  guest execution stays single-threaded on the engine thread.
 
 ## The program value vs the chain
 
@@ -353,7 +346,7 @@ zip](source-zip.md).
 | `Session::builder()` | the compose lane: `.bundle(program)` consumes the frozen program into the run (mounts in order, duplicate row keys dedup; the last rooted bundle claims the entrypoint), `.build()`, `.compile()` |
 | `CompiledRun` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `rust_provider_targets() -> &[RustProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
 | `Diag { file, start, end, kind, msg }` | the public package-keyed diagnostic record |
-| `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | external provider policy authoring data for one declared artifact target (`wasi`/`native`/`web-wasm`); no rust row |
+| `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | external provider policy authoring data for one declared artifact target (`wasi`/`web-wasm`); no rust row |
 | `RustProviderTarget { package_name, package_hash, row_count }` | exact-`Spec` in-process Rust provider registration target from a `kind: "rust"` declaration (no artifact path/sha) |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip once (placement grammar, dep/provider identity); clones across runs |
 | `Bundle::builder()` / `BundleBuilder::module/root/manifest/pkg/build` | the compose lane over hands |
@@ -481,17 +474,17 @@ recorded by `rut_runtime_init` and mirrored by the engine memory maximum
 uncapped fuel/heap with a 1_000_000 cancel allowance. Browser
 `run(fuel, heapBytes)` maps `0n` to uncapped.
 
-## Native function rules
+## Provider function rules
 
 - Provider rows run **outside** the guest Store. For external artifact
   kinds, a `sync_row!` body is an ordinary Rust function of the row's
   concrete parameters (no `&mut` engine/guest context, no callback into
-  the guest) returning `RowOutcome<T>`. On the core lanes (native and
-  `web-wasm`) an `async_row!` body returns an `AsyncPoll<T>` and resolves
-  later through `resolve_async`/`current_fut_id` (or a worker thread that
-  signals the provider's wake hook), or returns a `Poll(continuation)`
-  re-polled by the engine. On the `wasm32-wasip3` component lane
-  `async_row!` takes an `async fn` handler; the component's async
+  the guest) returning `RowOutcome<T>`. On the core lane (`web-wasm`) an
+  `async_row!` body returns an `AsyncPoll<T>` and resolves later through
+  `resolve_async`/`current_fut_id` (or a worker thread that signals the
+  provider's wake hook), or returns a `Poll(continuation)` re-polled by
+  the engine. On the `wasm32-wasip3` component lane `async_row!` takes an
+  `async fn` handler; the component's async
   `call-async(token, row-hash, args)` runs on the `rut-wasmtime` host
   worker (standard WASI 0.3 component async), and completion records
   `WakeSource::WasiComponent`. The host pre-registers the future id
@@ -519,12 +512,11 @@ uncapped fuel/heap with a 1_000_000 cancel allowance. Browser
   pointer 0, out-of-bounds) are loud boot/reset failures or a terminal
   host trap (`ProviderProtocol`/`ProviderResetRequired`), never silent
   retries.
-- Native provider crates catch unwinding panics at the ABI boundary and
-  map them to FAILED results or negative statuses. Wasm32 provider
-  instances install the SDK's silent recording panic hook so a row panic
-  never prints default panic text or a backtrace. On the component lane a
-  row trap is a contained FAILED/Panic outcome and the adapter recreates
-  the poisoned component Store before the next command or reset, so reset
+- Wasm32 provider instances install the SDK's silent recording panic hook
+  so a row panic never prints default panic text or a backtrace, and the
+  row answers FAILED with `TrapKind::Panic`. On the component lane a row
+  trap is a contained FAILED/Panic outcome and the adapter recreates the
+  poisoned component Store before the next command or reset, so reset
   succeeds after a trapped row. The Rust host boundary likewise catches
   panics in a Rust row handler, async future construction, or
   `RustFuture::poll` and maps them to `TrapKind::Panic`; a panic in
@@ -571,8 +563,10 @@ inline wasm. None mint a host row or require a provider.
   the host as oracle, mounting the pure-rut `json` package.
 - [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md): an async
   rut brain over the `http` package (portable WASI 0.3 component +
-  `web-wasm`) and the example-local trusted-native `rgh_host` provider
-  artifact, with `ProviderPolicy` allowlisting for `rgh_host`.
+  `web-wasm`) and the example-local `rgh_host` package declaring
+  `{ "kind": "rust", "abi": 1 }`, registered in-process with
+  `.rust_provider_for(target.package_hash, rgh::provider())` under
+  `ProviderPolicy::new()`.
 - `examples/rust-embed-host` (in-tree): a Rust binary wrapping a local
   `rust_host` package whose manifest declares `{ "kind": "rust", "abi":
   1 }`; the example supplies its sync `ping`, async `load`, and opaque

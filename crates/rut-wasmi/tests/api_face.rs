@@ -1,7 +1,7 @@
 //! The `rut-wasmi` face has no Rust host provider registration API: the
 //! browser engine builder/factory never exposes `RustProvider`/`rust_provider`
-//! and never reaches the native provider join. Native Rust host rows are
-//! registered only on `rut-wasmtime`'s engine builder.
+//! and never reaches the host-engine provider join. In-process Rust host rows
+//! are registered only on `rut-wasmtime`'s engine builder.
 
 use std::path::{Path, PathBuf};
 

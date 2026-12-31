@@ -1,14 +1,17 @@
-//! Example 06 offline session gate: the real rgh_host/http native provider
-//! lane over a local loopback HTTP server (no external network).
+//! Example 06 offline session gate: the wasi http component and the
+//! in-process rust rgh_host rows over a local loopback HTTP server (no
+//! external network).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 
-use rut_driver::{Bundle, Pkg, ProviderKind};
+use rut_driver::{Bundle, Pkg};
 use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle};
 
+#[path = "../src/rgh.rs"]
+mod rgh;
 #[path = "../src/world.rs"]
 mod world;
 
@@ -120,22 +123,19 @@ fn run_with_sinks(src: &str, args: &[&str], sinks: Sinks) -> Run {
         .compile()
         .expect("compile brain");
     assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
-    let targets = compiled.provider_targets().to_vec();
-    let mut policy = ProviderPolicy::new();
-    for t in &targets {
-        if t.kind == ProviderKind::Native {
-            policy
-                .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
-                .unwrap();
-        }
-    }
+    let rust_targets = compiled.rust_provider_targets().to_vec();
     let limits = Limits {
         fuel: 250_000_000,
         cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(64 * 1024 * 1024),
     };
+    let target = rust_targets
+        .iter()
+        .find(|t| t.package_name == "rgh_host")
+        .expect("rgh_host rust provider target");
     let mut engine = rut_wasmtime::Engine::builder(compiled.into_engine_input().unwrap())
-        .provider_policy(policy)
+        .provider_policy(ProviderPolicy::new())
+        .rust_provider_for(target.package_hash, rgh::provider())
         .limits(limits)
         .build()
         .expect("engine");

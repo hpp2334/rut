@@ -63,7 +63,12 @@ fn wasmi_config() -> Config {
         .wasm_sign_extension(true)
         .wasm_multi_value(true)
         .wasm_bulk_memory(true)
-        .wasm_reference_types(false)
+        // wasmi's Config has no standalone CALL_INDIRECT_OVERLONG toggle, and
+        // wasm_reference_types(true) is the only way to accept rustc's
+        // overlong zero table-index LEB on call_indirect. The authoritative
+        // rut-wasmcheck feature allowlist still refuses reference-types
+        // semantics before Module::new.
+        .wasm_reference_types(true)
         .wasm_saturating_float_to_int(false)
         .wasm_multi_memory(false)
         .wasm_tail_call(false)

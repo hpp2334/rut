@@ -29,9 +29,9 @@ Manifest — declares the provider artifacts implementing the rows:
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-        "artifact": "host/native/x86_64-unknown-linux-gnu/libmy_map_provider.so",
-        "abi": 1 },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/my_map.wasi.wasm", "abi": 1,
+        "imports": ["wasi:cli", "wasi:clocks", "wasi:random"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/my_map.web.wasm", "abi": 1 }
     ]
@@ -39,11 +39,10 @@ Manifest — declares the provider artifacts implementing the rows:
 }
 ```
 
-That example uses the trusted-host `native` exception; a portable package
-instead declares a WASI 0.3 component (`kind: "wasi"`, target
+The portable default is the WASI 0.3 component (`kind: "wasi"`, target
 `wasm32-wasip3`, artifact `host/wasi/wasm32-wasip3/…`, catalog v2
-`imports`) and builds the same rows for the component lane (the default
-portable provider shape; `web-wasm` is the browser exception).
+`imports`), built for the component lane; `web-wasm` is the browser
+exception. Both implement the same rows.
 
 Implementation — a `rut-provider` crate (kept at `my_map/provider/` or
 `pkgs/my_map/host/` for repo packages; see [providers](providers.md)):
@@ -126,7 +125,7 @@ mismatch, checked, never a trap ([opaque](opaque.md)).
 |---|---|---|---|
 | **compile** | compile | every call vs the declared host rows: concrete shapes over the crossing set. Checking needs no Rust/provider. | rut author |
 | **descriptor/row binding** | engine build / boot | provider descriptor package name + rows match the compiled demands for the exact `Spec` one-for-one (hash, type_params, shapes, is_async); package manifest/channel/target/abi/imports valid | loader / host developer |
-| **provider validation** | engine build / boot | artifact sha256 vs record (+ policy allowlist for native); `web-wasm` core features/start/memory max/exports/memory/imports or `wasi` component features/`rut:provider/api` exports/declared+granted WASI imports pass `rut-wasmcheck` | host developer / operator |
+| **provider validation** | engine build / boot | artifact sha256 vs record; `web-wasm` core features/start/memory max/exports/memory/imports or `wasi` component features/`rut:provider/api` exports/declared+granted WASI imports pass `rut-wasmcheck` | host developer / operator |
 
 Any mismatch fails boot before a provider body runs. There is no
 re-entrant call from a provider into the guest and no engine handle in
@@ -154,7 +153,7 @@ provider owns its resources behind its local handle table; the host's
 |---|---|
 | `HostOpaque` (rut-host) | handle token for a host/provided opaque; clone retains; last drop queues a release |
 | `OpaqueTable` (rut-host) | global refcount/local-mapping table; generation bumps on reset; stale drops are no-ops, stale token use is `Err(Trap)` |
-| provider local `Opaque(u32)` | provider-owned handle (0 = null); dropped through `rut_host_opaque_drop_v1` (core lanes) or the component `opaque-drop` WIT export |
+| provider local `Opaque(u32)` | provider-owned handle (0 = null); dropped through `rut_host_opaque_drop_v1` (the `web-wasm` core lane) or the component `opaque-drop` WIT export |
 | `opaque(nil)` / null handle | encodable value; routes as provider null handle 0 and round-trips to `opaque(nil)` |
 | non-nil rut erasure box without provider handle | crossing a provider row faults `Invalid` |
 
@@ -175,13 +174,14 @@ provider owns its resources behind its local handle table; the host's
   rut.
 - **Memory**: provider resources are released by provider `opaque_drop`
   when the global refcount reaches zero (queued/flushed at engine
-  boundaries), and by the provider's `rut_host_reset_v1` final sweep on
-  reset — no collector involvement ([the Rc heap](rc-heap.md)).
+  boundaries), and by the `rut_host_reset_v1` final sweep on reset on the
+  core lane (a WASI component cancels/drops and recreates its instance) —
+  no collector involvement ([the Rc heap](rc-heap.md)).
 - **Provider async rows**: `async_row!` in the same declaration — on the
   `wasm32-wasip3` component lane an `async fn` handler returning
-  `RowOutcome<T>`; on the core lanes (native/`web-wasm`) the
-  `AsyncPoll<T>` state-machine form; the host future bridge handles the
-  type fact ([host futures](host-futures.md)).
+  `RowOutcome<T>`; on the core lane (`web-wasm`) the `AsyncPoll<T>`
+  state-machine form; the host future bridge handles the type fact
+  ([host futures](host-futures.md)).
 
 ## In-tree consumers
 

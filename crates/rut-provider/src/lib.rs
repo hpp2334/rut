@@ -1,10 +1,11 @@
 //! `rut-provider` — the provider-author SDK for rut ABI v1.
 //!
 //! Explicit imports only (no prelude). The SDK re-exports the wire types from
-//! `rut-abi` and generates the fixed ABI v1 exports:
+//! `rut-abi` and generates the fixed ABI v1 exports for the two supported
+//! targets: the core wasm ABI v1 (`web-wasm`, wasm32 core module exports
 //! `rut_host_{abi_v1,init_v1,reset_v1,alloc_v1,free_v1,result_free_v1,
 //! describe_v1,call_v1,call_async_v1,poll_async_v1,cancel_async_v1,
-//! opaque_drop_v1}`.
+//! opaque_drop_v1}`) and the `rut:provider/api` component ABI (`wasm32-wasip3`).
 //!
 //! Row bodies are ordinary Rust functions named after the row leaf. Sync
 //! rows return [`RowOutcome<T>`]. Async rows return [`AsyncPoll<T>`] (a
@@ -20,8 +21,8 @@
 //! the WASI 0.3 component async lane. [`on_reset`] registers reset hooks and
 //! [`on_opaque_drop`] registers per-handle opaque-drop hooks. On wasm32 a
 //! silent recording panic hook is installed once per provider instance at SDK
-//! entry; native builds leave the host panic hook untouched and contain row
-//! panics into `TrapKind::Panic` failures.
+//! entry; host (non-wasm) builds leave the host panic hook untouched and
+//! contain row panics into `TrapKind::Panic` failures.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -39,8 +40,8 @@ pub use wasip3;
 
 pub use codec::{Cursor, Wire};
 pub use rut_abi::provider::{
-    LocalOpaque, ProviderKind, RowSpec, RutHostApiV1, ABI_VERSION, LOCAL_OPAQUE_NULL,
-    MEMORY_EXPORT, PROVIDER_API_MODULE, WAKE_IMPORT,
+    LocalOpaque, ProviderKind, RowSpec, ABI_VERSION, LOCAL_OPAQUE_NULL, MEMORY_EXPORT,
+    PROVIDER_API_MODULE, WAKE_IMPORT,
 };
 pub use rut_abi::refs::{
     RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle,
@@ -525,12 +526,7 @@ pub fn resolve_current<T: Wire>(outcome: RowOutcome<T>) -> bool {
     resolve_async(id, outcome)
 }
 
-// ---- host API vtable / wake ----
-
-fn host_api() -> &'static Mutex<Option<RutHostApiV1>> {
-    static API: OnceLock<Mutex<Option<RutHostApiV1>>> = OnceLock::new();
-    API.get_or_init(|| Mutex::new(None))
-}
+// ---- wake ----
 
 /// Signal the host that async row `fut_id` has a result ready.
 pub fn wake(fut_id: u32) -> i32 {
@@ -552,11 +548,7 @@ pub fn wake(fut_id: u32) -> i32 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let api = host_api().lock().unwrap().as_ref().copied();
-        match api {
-            Some(api) => (api.wake)(api.userdata, fut_id),
-            None => 0,
-        }
+        0
     }
 }
 
@@ -656,9 +648,9 @@ fn reset_hooks() -> &'static ResetHookList {
     HOOKS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// Register a reset hook invoked by `rut_host_reset_v1` before the SDK state
-/// is cleared (used by native providers to join background worker threads
-/// before library unload). Hooks run without any SDK state lock held.
+/// Register a reset hook invoked by `rut_host_reset_v1` (core wasm lane) /
+/// `reset_state` before the SDK state is cleared. Hooks run without any SDK
+/// state lock held.
 pub fn on_reset(hook: fn()) {
     reset_hooks().lock().unwrap().push(hook);
 }
@@ -672,9 +664,9 @@ fn opaque_drop_hooks() -> &'static OpaqueDropHookList {
 
 /// Register a per-handle opaque-drop hook. The hook is invoked at most once
 /// for each live provider-local opaque handle, either when the handle is
-/// dropped via `rut_host_opaque_drop_v1` / the component `opaque-drop` export
-/// or when [`reset_state`] releases every still-live handle. Hooks run
-/// without any SDK state lock held.
+/// dropped via the core wasm `rut_host_opaque_drop_v1` export / the component
+/// `opaque-drop` export or when [`reset_state`] releases every still-live
+/// handle. Hooks run without any SDK state lock held.
 pub fn on_opaque_drop(hook: fn(u32)) {
     opaque_drop_hooks().lock().unwrap().push(hook);
 }
@@ -851,17 +843,6 @@ pub fn start_async_row(row: &RowEntry, fut_id: u32, args: &[u8]) -> Result<(), T
         let removed = with_global(|map| map.remove(&fut_id));
         drop(removed);
         drop_polling(fut_id);
-    } else {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let pending =
-                with_global(|map| matches!(map.get(&fut_id), Some(GlobalAsyncState::Pending)));
-            if pending {
-                // Native SDK rows that are pending register a native wake
-                // source on the host vtable (the host tracks it per future).
-                let _ = wake(fut_id);
-            }
-        }
     }
     res
 }
@@ -886,7 +867,8 @@ fn dispatch_call_owned(
 }
 
 /// Sync entry point for an owned args buffer (the component lane moves its
-/// WIT `list<u8>` args here without copying).
+/// WIT `list<u8>` args here without copying; the core wasm lane copies its
+/// slice once into the cursor's shared backing).
 #[doc(hidden)]
 pub fn call_sync_entry(
     rows: &[RowEntry],
@@ -907,8 +889,8 @@ pub fn call_sync_entry(
     )
 }
 
-/// Sync entry point for a borrowed args slice (the core wasm/native lanes
-/// copy the slice once into the cursor's shared backing).
+/// Sync entry point for a borrowed args slice (the core wasm lane copies the
+/// slice once into the cursor's shared backing).
 fn call_sync_entry_slice(
     rows: &[RowEntry],
     package: &str,
@@ -950,7 +932,7 @@ mod panic_capture {
     //! Silent recording panic hook for wasm provider instances: the default
     //! Rust panic printer would write backtrace text to WASI/browser stderr,
     //! so the SDK replaces it once with a hook that only records a bounded
-    //! panic message. Native builds never touch the host panic hook.
+    //! panic message. Non-wasm builds never touch the host panic hook.
 
     use std::sync::{Mutex, Once};
 
@@ -988,7 +970,7 @@ mod panic_capture {
 }
 
 /// Install the SDK's silent recording panic hook on wasm32 targets (once per
-/// provider instance). Native builds leave the host panic hook untouched.
+/// provider instance). Non-wasm builds leave the host panic hook untouched.
 /// Every `provider!` export calls this before dispatching.
 #[doc(hidden)]
 pub fn install_panic_hook() {
@@ -1634,8 +1616,12 @@ macro_rules! async_row {
 /// `[T]`, `map<K, V>`, `opaque`, `()`, tuples of 1-8) and 0-8 argument arity
 /// on all lanes. `str`/`bytes`/`[T]`/`map<K, V>` cross as the shared
 /// `RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` handles.
-/// Every export installs the wasm32 silent panic hook once before dispatch;
-/// hooks are registered through [`on_reset`] and [`on_opaque_drop`].
+/// The macro expands exports for the core wasm ABI v1 (`wasm32` core module)
+/// and the `rut:provider/api` component ABI (`wasm32-wasip3`) only; on
+/// non-wasm targets it defines only the row statics (`RUT_PROVIDER_PACKAGE`,
+/// `RUT_PROVIDER_ROWS`). Every export installs the wasm32 silent panic hook
+/// once before dispatch; hooks are registered through [`on_reset`] and
+/// [`on_opaque_drop`].
 #[macro_export]
 macro_rules! provider {
     (package = $pkg:literal, rows = [ $($row:expr),* $(,)? ]) => {
@@ -1650,14 +1636,6 @@ macro_rules! provider {
             $crate::install_panic_hook();
             $crate::ABI_VERSION as i32
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_abi_v1() -> u32 {
-            $crate::install_panic_hook();
-            $crate::ABI_VERSION
-        }
-
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
@@ -1665,15 +1643,11 @@ macro_rules! provider {
             $crate::install_panic_hook();
             0
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_init_v1(api: *const $crate::RutHostApiV1) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(move || $crate::init_native(api), -1)
-        }
 
-        #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
+        #[cfg(all(
+            target_arch = "wasm32",
+            not(all(target_os = "wasi", target_env = "p3"))
+        ))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
         pub extern "C" fn rut_host_reset_v1() -> i32 {
@@ -1702,22 +1676,6 @@ macro_rules! provider {
                 0,
             )
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_alloc_v1(len: usize) -> *mut u8 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    if len == 0 {
-                        return ::std::ptr::null_mut();
-                    }
-                    $crate::alloc_raw(len)
-                },
-                ::std::ptr::null_mut(),
-            )
-        }
-
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
@@ -1729,22 +1687,6 @@ macro_rules! provider {
                         return -1;
                     }
                     $crate::free_raw(ptr as usize as *mut u8, len as usize);
-                    0
-                },
-                -1,
-            )
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_free_v1(ptr: *mut u8, len: usize) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    if ptr.is_null() {
-                        return -1;
-                    }
-                    $crate::free_raw(ptr, len);
                     0
                 },
                 -1,
@@ -1766,13 +1708,6 @@ macro_rules! provider {
                 -1,
             )
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_result_free_v1(ptr: *mut u8) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(move || $crate::free_result_block(ptr), -1)
-        }
 
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -1788,32 +1723,6 @@ macro_rules! provider {
                     None => 0,
                 },
                 0,
-            )
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_describe_v1(out_block: *mut *mut u8) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    if out_block.is_null() {
-                        return -1;
-                    }
-                    match $crate::describe_payload(RUT_PROVIDER_PACKAGE, RUT_PROVIDER_ROWS) {
-                        Some(payload) => {
-                            let ptr = $crate::describe_block(payload);
-                            if ptr.is_null() {
-                                -1
-                            } else {
-                                unsafe { *out_block = ptr };
-                                0
-                            }
-                        }
-                        None => -1,
-                    }
-                },
-                -1,
             )
         }
 
@@ -1835,31 +1744,6 @@ macro_rules! provider {
                 -1,
             )
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_call_v1(
-            row_hash: u64,
-            args_ptr: *const u8,
-            args_len: usize,
-            out_block: *mut *mut u8,
-        ) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    $crate::native_call(
-                        RUT_PROVIDER_PACKAGE,
-                        RUT_PROVIDER_ROWS,
-                        row_hash,
-                        args_ptr,
-                        args_len,
-                        out_block,
-                    )
-                },
-                -1,
-            )
-        }
-
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
@@ -1884,31 +1768,6 @@ macro_rules! provider {
                 -1,
             )
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_call_async_v1(
-            row_hash: u64,
-            args_ptr: *const u8,
-            args_len: usize,
-            fut_id: u32,
-        ) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    $crate::native_call_async(
-                        RUT_PROVIDER_PACKAGE,
-                        RUT_PROVIDER_ROWS,
-                        row_hash,
-                        args_ptr,
-                        args_len,
-                        fut_id,
-                    )
-                },
-                -1,
-            )
-        }
-
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         #[no_mangle]
@@ -1919,33 +1778,6 @@ macro_rules! provider {
                 -1,
             )
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_poll_async_v1(
-            fut_id: u32,
-            out_block: *mut *mut u8,
-        ) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    let ptr = $crate::poll_result_block(fut_id);
-                    let bad = (-1isize) as *mut u8;
-                    if ptr == bad {
-                        -1
-                    } else if ptr.is_null() {
-                        0
-                    } else if out_block.is_null() {
-                        let _ = $crate::free_result_block(ptr);
-                        -1
-                    } else {
-                        unsafe { *out_block = ptr };
-                        1
-                    }
-                },
-                -1,
-            )
-        }
 
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -1953,13 +1785,6 @@ macro_rules! provider {
         pub extern "C" fn rut_host_cancel_async_v1(fut_id: i32) -> i32 {
             $crate::install_panic_hook();
             $crate::catch_native(move || $crate::cancel_async_id(fut_id as u32), -1)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_cancel_async_v1(fut_id: u32) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(move || $crate::cancel_async_id(fut_id), -1)
         }
 
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
@@ -1973,21 +1798,6 @@ macro_rules! provider {
                         return 0;
                     }
                     $crate::opaque_drop_local(local as u32)
-                },
-                -1,
-            )
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        #[no_mangle]
-        pub extern "C" fn rut_host_opaque_drop_v1(local: u32) -> i32 {
-            $crate::install_panic_hook();
-            $crate::catch_native(
-                move || {
-                    if local == 0 {
-                        return 0;
-                    }
-                    $crate::opaque_drop_local(local)
                 },
                 -1,
             )
@@ -2049,33 +1859,6 @@ macro_rules! provider {
     };
 }
 
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // fixed ABI helpers take raw provider pointers by contract
-#[doc(hidden)]
-pub fn init_native(api: *const RutHostApiV1) -> i32 {
-    if api.is_null() {
-        return -1;
-    }
-    let api = unsafe { *api };
-    if api.version != ABI_VERSION {
-        return -1;
-    }
-    *host_api().lock().unwrap() = Some(api);
-    0
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __rut_init_native {
-    ($api:expr) => {
-        $crate::init_native($api)
-    };
-}
-
-#[doc(hidden)]
-pub fn describe_block(payload: Vec<u8>) -> *mut u8 {
-    make_block(RowCallResult::ok_bytes(payload))
-}
-
 impl RowCallResult {
     #[doc(hidden)]
     pub fn ok_from_payload(payload: Vec<u8>) -> RowCallResult {
@@ -2127,68 +1910,6 @@ pub fn wasm_call_async(
         &[]
     } else {
         unsafe { std::slice::from_raw_parts(args_ptr as usize as *const u8, args_len as usize) }
-    };
-    let res = catch_native(
-        move || call_async_entry(rows, package, row_hash, args, fut_id),
-        Err(Trap::new(TrapKind::Panic, "provider async start panicked")),
-    );
-    match res {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
-}
-
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // fixed ABI helpers take raw provider pointers by contract
-#[doc(hidden)]
-pub fn native_call(
-    package: &str,
-    rows: &[RowEntry],
-    row_hash: u64,
-    args_ptr: *const u8,
-    args_len: usize,
-    out_block: *mut *mut u8,
-) -> i32 {
-    if out_block.is_null() {
-        return -1;
-    }
-    if args_len > 0 && args_ptr.is_null() {
-        return -1;
-    }
-    let args: &[u8] = if args_len == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(args_ptr, args_len) }
-    };
-    let result = catch_native(
-        move || call_sync_entry_slice(rows, package, row_hash, args),
-        panic_result(),
-    );
-    let ptr = make_block(result);
-    if ptr.is_null() {
-        -1
-    } else {
-        unsafe { *out_block = ptr };
-        0
-    }
-}
-
-#[allow(clippy::not_unsafe_ptr_arg_deref)] // fixed ABI helpers take raw provider pointers by contract
-#[doc(hidden)]
-pub fn native_call_async(
-    package: &str,
-    rows: &[RowEntry],
-    row_hash: u64,
-    args_ptr: *const u8,
-    args_len: usize,
-    fut_id: u32,
-) -> i32 {
-    if fut_id == 0 || (args_len > 0 && args_ptr.is_null()) {
-        return -1;
-    }
-    let args: &[u8] = if args_len == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(args_ptr, args_len) }
     };
     let res = catch_native(
         move || call_async_entry(rows, package, row_hash, args, fut_id),

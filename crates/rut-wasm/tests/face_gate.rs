@@ -1,7 +1,7 @@
 //! The browser-face API law: `rut-wasm` and `rut-wasmi` expose no Rust host
 //! provider registration door (`RustProvider`/`rust_provider`), and neither
-//! source reaches the native provider join. Browser mount/selection skips
-//! `kind: "rust"` declarations; only `rut-wasmtime`'s native builder accepts
+//! source reaches the host-engine provider join. Browser mount/selection skips
+//! `kind: "rust"` declarations; only `rut-wasmtime`'s host builder accepts
 //! registrations.
 
 use std::path::{Path, PathBuf};
@@ -68,7 +68,7 @@ fn browser_crates_expose_no_rust_provider_registration_api() {
     assert!(
         failures.is_empty(),
         "rut-wasm/rut-wasmi expose no RustProvider registration API; \
-         only the native rut-wasmtime builder registers a rust provider:\n{}",
+         only the wasmtime host builder registers a rust provider:\n{}",
         failures.join("\n")
     );
 }

@@ -142,10 +142,7 @@ fn provider_artifact_path_and_bytes_enter_the_package_fingerprint() {
         manifest,
         &src,
         &[
-            (
-                "host/native/x86_64-unknown-linux-gnu/a.so".to_string(),
-                b"a".to_vec(),
-            ),
+            ("host/wasi/wasm32-wasip3/a.wasm".to_string(), b"a".to_vec()),
             ("host/web-wasm/p.web.wasm".to_string(), b"one".to_vec()),
         ],
     );
@@ -154,10 +151,7 @@ fn provider_artifact_path_and_bytes_enter_the_package_fingerprint() {
         &src,
         &[
             ("host/web-wasm/p.web.wasm".to_string(), b"one".to_vec()),
-            (
-                "host/native/x86_64-unknown-linux-gnu/a.so".to_string(),
-                b"a".to_vec(),
-            ),
+            ("host/wasi/wasm32-wasip3/a.wasm".to_string(), b"a".to_vec()),
         ],
     );
     assert_eq!(reordered, reordered_other, "provider order is normalized");

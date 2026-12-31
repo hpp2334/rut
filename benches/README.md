@@ -51,9 +51,10 @@ inside the guest linear memory.
 
 The probe embeds the provider-bearing `ink` package and the pure-rut
 `json` package through the ONE packer's build door (`embed_zip` in
-`probe/build.rs`), and allows declared native provider targets through
-`ProviderPolicy`. The runner executes the rut workload through the
-probe binary; the JS twins run under `node` and the vendored `qjs`.
+`probe/build.rs`), and runs under the default `ProviderPolicy` (the ink
+package's wasi component carries its host rows). The runner executes the
+rut workload through the probe binary; the JS twins run under `node` and
+the vendored `qjs`.
 
 ## Prerequisites
 

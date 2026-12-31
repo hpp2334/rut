@@ -83,27 +83,3 @@ pub fn fixture_package(pkg: &str) -> rut_driver::Bundle {
     rut_driver::Bundle::parse(&bytes)
         .unwrap_or_else(|e| panic!("rut-testkit: parse fixture {pkg}: {e}"))
 }
-
-/// A host `ProviderPolicy` allowing every native provider target declared
-/// by the named fixture package (WASI-default grants stay in `new()`). The
-/// exact package `Spec` hash and artifact sha256 are derived from the
-/// committed fixture package bytes.
-pub fn fixture_policy(pkg: &str) -> rut_host::ProviderPolicy {
-    let bundle = fixture_package(pkg);
-    let mut policy = rut_host::ProviderPolicy::new();
-    for entry in bundle.pkgs() {
-        for decl in &entry.manifest().host.providers {
-            if decl.kind != rut_driver::ProviderKind::Native {
-                continue;
-            }
-            let Some(file) = entry.providers().iter().find(|f| f.path == decl.artifact) else {
-                continue;
-            };
-            let sha = rut_host::sha256(&file.bytes);
-            policy
-                .allow_native(entry.name(), entry.spec().hash(), sha)
-                .unwrap_or_else(|e| panic!("rut-testkit: fixture_policy({pkg}): {e}"));
-        }
-    }
-    policy
-}

@@ -46,7 +46,7 @@ offer function main() -> i32 {
     );
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")
-        .policy(common::fixture_policy("myhost"))
+        .policy(rut_host::ProviderPolicy::new())
         .build()
         .expect("vm");
     assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 1);

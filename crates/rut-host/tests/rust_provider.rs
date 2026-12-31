@@ -935,9 +935,9 @@ fn payload_entries_share_driver_table_and_reset_drains_once() {
     let record = ProviderRecord {
         package_name: "p".into(),
         package_hash,
-        kind: ProviderKind::Native,
-        target: rut_host::host_target_triple().to_owned(),
-        artifact_path: format!("host/native/{}/p.so", rut_host::host_target_triple()),
+        kind: ProviderKind::Wasi,
+        target: "wasm32-wasip3".into(),
+        artifact_path: "host/wasi/wasm32-wasip3/p.wasm".into(),
         abi: 1,
         imports: Vec::new(),
         artifact_sha256,
@@ -964,14 +964,10 @@ fn payload_entries_share_driver_table_and_reset_drains_once() {
         providers: vec![record],
         rust_declarations: Vec::new(),
     };
-    let mut policy = ProviderPolicy::new();
-    policy
-        .allow_native("p", package_hash, artifact_sha256)
-        .unwrap();
     let provider_drops = Arc::new(Mutex::new(Vec::new()));
     let mut driver = ProviderDriver::load_native(
         &input,
-        policy,
+        ProviderPolicy::new(),
         Arc::new(LocalOpaqueFactory {
             row_hash,
             ret,

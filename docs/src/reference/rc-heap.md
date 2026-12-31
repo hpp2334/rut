@@ -74,9 +74,10 @@ inline — there is no destructor hook and no deferred queue. The order:
    without a raw wasm `Invalid`/backtrace.
 3. Provider opaque handles decrement the host `OpaqueTable` refcount; a
    last drop queues the provider `opaque_drop` release, flushed at the
-   next call/drive boundary. Native provider resources live outside the
-   guest and are released by their provider (and by
-   `rut_host_reset_v1` on reset).
+   next call/drive boundary. Host provider resources (`wasi` components,
+   `web-wasm` modules, in-process Rust rows) live outside the guest and
+   are released by their provider (and by `rut_host_reset_v1` or
+   component cancel/recreate on reset).
 4. The cell slot returns to the runtime heap and is reused by the next
    allocation.
 

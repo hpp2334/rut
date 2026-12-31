@@ -1,10 +1,10 @@
 # The host futures bridge
 
 A rut `host async function` is backed by an async row of a package-local
-provider artifact (`wasi` 0.3 component / `native` / `web-wasm`) or of an
+provider artifact (`wasi` 0.3 component / `web-wasm`) or of an
 in-process Rust provider (`{ "kind": "rust", "abi": 1 }`, registered
-through `rut_host::rust::RustProvider` on the native engine builder).
-Core-lane providers (`native` dylibs and `web-wasm` core modules) are
+through `rut_host::rust::RustProvider` on the host engine builder).
+Core-lane providers (`web-wasm` core modules) are
 fixed-ABI rows that return a future id, are polled by the host layer, and
 deliver their result through the runtime's host-future hooks; a `wasi`
 0.3 component implements the same async row as WIT `call-async(token,
@@ -49,7 +49,7 @@ Rules:
 On the `wasm32-wasip3` component lane `async_row!` takes an `async fn`
 handler returning `RowOutcome<T>` (or a future resolving to it); the
 component's `call-async` awaits it and returns the encoded `outcome`. On
-the core lanes (`native` and `web-wasm`) the handler uses the
+the core lane (`web-wasm`) the handler uses the
 `AsyncPoll<T>` state machine below. Row declarations share the SDK's full
 type grammar — primitives, `str` (→ `RutStrHandle`), `bytes` (→
 `RutBytesHandle`), `[T]` (→ `RutArrayHandle<T>`), `map<K, V>` (→
@@ -60,10 +60,10 @@ exact handler arity 0–8 on every lane. Handles are `Rc`-backed
 single-thread (`!Send`/`!Sync`) snapshots over receiver-side backing and
 never cross threads; a worker thread receives owned data only.
 
-A provider row panic/trap is contained: native `catch_unwind` and the
-wasm32 SDK's silent recording panic hook turn a row panic into a
-FAILED `TrapKind::Panic` outcome with no default panic text or backtrace
-on stderr; a component-lane `call`/`call-async` trap becomes a FAILED
+A provider row panic/trap is contained: the wasm32 SDK's silent recording
+panic hook turns a row panic into a FAILED `TrapKind::Panic` outcome with
+no default panic text or backtrace on stderr; a component-lane
+`call`/`call-async` trap becomes a FAILED
 outcome for that call (a `cancel`/`opaque-drop` or session trap stays a
 contained command failure, never a worker/reset failure), the adapter
 poisons and drops the component Store and creates a fresh session before
@@ -111,8 +111,8 @@ handler, and:
   hold handles) as `AsyncState::Polling` for the current `fut_id` and
   returns `Ok(())` without running the continuation inline.
 
-The continuation state machine is the SDK's one driver for both wasm
-`rut_host_poll_async_v1` and native polling (`poll_result_block`):
+The continuation state machine is the SDK's one driver for the wasm
+`rut_host_poll_async_v1` export (`poll_result_block`):
 
 - The initial `call_async` does **not** execute the continuation inline;
   the host's eager first `poll_async` invokes its first step.
@@ -130,10 +130,10 @@ The continuation state machine is the SDK's one driver for both wasm
   returns false on an unknown or already-`Done` id. Cancellation
   (`cancel_async_id`/`rut_host_cancel_async_v1`) and provider reset/drop
   remove and drop the stored continuation (idempotent).
-- `Poll` is legal on native providers too (same state machine and native
-  wake registration for `Pending`/`Polling` unchanged). No ABI/wire
-  change is involved: `rut_host_poll_async_v1(fut_id)`, the result-block
-  format, and capability imports are unchanged.
+- `Poll` is legal on core-lane `web-wasm` providers (same state machine;
+  `Pending`/`Polling` wake the host through `rut:provider_api.wake`). No
+  ABI/wire change is involved: `rut_host_poll_async_v1(fut_id)`, the
+  result-block format, and capability imports are unchanged.
 
 A wasm provider has no threads, so a pending capability (such as
 `browser:fetch`) cannot call `resolve_async` from a worker and must return
@@ -160,10 +160,8 @@ stays single-threaded on the engine thread; the engine polls and settles
 host-future records on its own turn.
 
 For core-lane external providers, `rut_provider::wake(fut_id)` is the
-only provider→host signal: for a native provider it calls the host
-vtable's `wake(userdata, fut_id)`; for a wasm provider it imports
-`rut:provider_api.wake(fut_id)`. `wake`
-returns `0` accepted / negative invalid. A `wasi` 0.3 component has no
+only provider→host signal: it imports `rut:provider_api.wake(fut_id)`.
+`wake` returns `0` accepted / negative invalid. A `wasi` 0.3 component has no
 `wake` import: its `call-async` runs on the component adapter's host
 worker and completion records `WakeSource::WasiComponent`, then wakes the
 engine to poll the host future; cancellation invokes WIT
@@ -265,8 +263,9 @@ table. On `call_async`:
      `ProviderDriver` normalizes either into a packet (`PacketHeader`
      status + `opaque_refs`, translating local opaque handles);
    - pending — still running; the record stays in the host table with an
-     explicit wake source (native wake registration, browser pending
-     fetch id, timer, or `WakeSource::WasiComponent` for a component
+     explicit wake source (`WakeSource::WebWake` via
+     `rut:provider_api.wake`, browser pending fetch id, timer,
+     `WakeSource::Rust`, or `WakeSource::WasiComponent` for a component
      `call-async`). For a `Polling` provider future the stored
      continuation stays in the provider SDK for the next `poll_async`
      turn (repeated `Pending` keeps it; nested `Poll` replaces it);
@@ -366,8 +365,9 @@ cancelled success).
 
 ## Wake sources and the unwakeable rule
 
-Every running host-future record tracks explicit wake sources: native
-wake registration (`RutHostApiV1.wake` → engine wake queue), browser
+Every running host-future record tracks explicit wake sources:
+`WakeSource::WebWake` (a core-lane `web-wasm` provider's
+`rut:provider_api.wake(fut_id)` import → engine wake queue), browser
 pending fetch ids (`BrowserFetch(id)` from the provider's `fetch_by_fut`
 mapping; the JS Promise resolves the generation-fenced table and invokes
 the wake callback, scheduling a later `resume()` that re-invokes the
@@ -388,7 +388,7 @@ wakeable sources; the browser drives `Wait::NonBlock` exclusively with
 
 External artifact providers are bound entirely by manifest/policy — the
 embedder writes no handler closures; `kind: "rust"` rows require one
-explicit native-only `rust_provider`/`rust_provider_for` registration per
+explicit host-engine-only `rust_provider`/`rust_provider_for` registration per
 exact package `Spec` (enumerable through `CompiledRun::rust_provider_targets`):
 
 ```rust
@@ -396,13 +396,13 @@ let compiled = rut_driver::Session::builder()
     .bundle(program)
     .build()
     .compile()?;
-// provider_targets() -> allowlist any native artifacts
+// provider_targets() -> external artifact rows (wasi / web-wasm)
 // rust_provider_targets() -> exact package_hash/row_count per kind:"rust" package
 let input = compiled.into_engine_input()?;
 let mut engine = rut_wasmtime::Engine::builder(input)
     .provider_policy(policy)
     .limits(limits)
-    .rust_provider(myhost_provider) // native-only; or .rust_provider_for(hash, provider)
+    .rust_provider(myhost_provider) // host engine; or .rust_provider_for(hash, provider)
     .build()?;
 engine.call_offer::<_, ()>("main", ())?;
 engine.drive(rut_host::Wait::Block)?;      // idle or trap
@@ -432,17 +432,17 @@ capability. The wasm `http_send` starts the fetch once and returns an
 register `BrowserFetch(id)` wake sources and are polled through
 `rut_provider::fetch::poll_fetch` on engine turns until a terminal take
 consumes the id, while cancellation/reset cancels mapped fetch ids.
-Mount `pkgs/http/rut` (or its source zip); the native host's default
-`wasi:http` grant needs no allowlist — the full walkthrough is
+Mount `pkgs/http/rut` (or its source zip); the host grants `wasi:http` by
+default — the full walkthrough is
 [the GitHub viewer example](../examples/06-github-viewer-cli.md).
 
 Plain `host function` rows (synchronous, run to completion inside the
-crossing) are the other half of the boundary — see [embedding and native
+crossing) are the other half of the boundary — see [embedding and host
 modules](embedding.md) and [providers](providers.md).
 
 `examples/rust-embed-host` exercises the in-process Rust path: its
 `rust_host` package declares `{ "kind": "rust", "abi": 1 }` and the
 example's `RustProvider` supplies a sync `ping`, an async `load`
 (`RustFuture`), and opaque `box_new`/`box_get` rows with no artifact
-file; the native engine registers it with
+file; the host engine registers it with
 `.rust_provider_for(package_hash, provider)`.

@@ -208,8 +208,9 @@ charged.
 Every provider instance runs outside the guest: a `wasi` 0.3 component
 has its own wasmtime Store/component instance on the component
 adapter's host worker thread (no raw memory exposure), a `web-wasm`
-core module has its own wasmi Store/Memory, and a `native` provider is a
-loaded library. `ProviderDriver` in `rut-host` owns selection/policy,
+core module has its own wasmi Store/Memory, and an in-process `rust`
+provider runs directly in the embedding process with no Store or
+artifact. `ProviderDriver` in `rut-host` owns selection/policy,
 descriptor-row binding, normalized `ProviderOutcome` handling
 (core-ABI adapters decode/free their own result blocks; the component
 adapter returns canonical-ABI values), async host-future records (with
@@ -220,6 +221,6 @@ and [the browser wasm engine](../reference/browser.md).
 
 The full details live in the reference: [resource limits and
 fuel](../reference/resource-limits.md), [the runtime and core
-wasm](../reference/engine.md), [embedding and native
+wasm](../reference/engine.md), [embedding and host
 modules](../reference/embedding.md), and [async and
 await](../reference/async.md).

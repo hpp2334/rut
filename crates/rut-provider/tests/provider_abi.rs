@@ -1,8 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-//! Provider SDK ABI v1 export-surface tests: result blocks, statuses, async
-//! pending/wake, opaque local handles, panic confinement, descriptor framing
-//! and the shared RowHash encoder.
+//! Provider SDK ABI v1 tests through the public SDK helpers: result blocks,
+//! statuses, async pending/resolve, opaque local handles, panic confinement,
+//! descriptor framing and the shared RowHash encoder.
 
 use rut_abi::packet::{
     ProviderResultStatus, ResultBlockHeader, TrapKind, TrapPacket, RESULT_BLOCK_HEADER_BYTES,
@@ -187,22 +187,11 @@ fn row_hash_for(leaf: &str, module: &str, params: &[Shape], ret: Shape, is_async
     })
 }
 
-fn native_call(rh: u64, args: &[u8]) -> (ResultBlockHeader, Vec<u8>) {
-    let (ptr, len) = if args.is_empty() {
-        (std::ptr::null_mut::<u8>(), 0)
-    } else {
-        let ptr = rut_host_alloc_v1(args.len());
-        assert!(!ptr.is_null());
-        unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-        (ptr, args.len())
-    };
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_call_v1(rh, ptr as *const u8, len, &mut block), 0);
-    if len > 0 {
-        assert_eq!(rut_host_free_v1(ptr, len), 0);
-    }
+fn sdk_call(rh: u64, args: &[u8]) -> (ResultBlockHeader, Vec<u8>) {
+    let result = rut_provider::call_sync_entry(RUT_PROVIDER_ROWS, "abi_test", rh, args.to_vec());
+    let block = rut_provider::make_result_block(result);
     let out = block_bytes(block);
-    assert_eq!(rut_host_result_free_v1(block), 0);
+    assert_eq!(rut_provider::free_result_block(block), 0);
     out
 }
 
@@ -213,37 +202,14 @@ fn decode_payload<T: Wire>(payload: &[u8]) -> T {
     value
 }
 
-extern "C" fn test_wake(userdata: *mut std::os::raw::c_void, fut_id: u32) -> i32 {
-    if userdata.is_null() || fut_id == 0 {
-        return -1;
-    }
-    unsafe {
-        (*(userdata as *const std::sync::Mutex<Vec<u32>>))
-            .lock()
-            .unwrap()
-            .push(fut_id);
-    }
-    0
-}
-
 #[test]
-fn native_provider_abi_v1_exports_and_descriptor() {
-    let wakes = Box::new(std::sync::Mutex::new(Vec::<u32>::new()));
-    let api = rut_abi::provider::RutHostApiV1 {
-        version: 1,
-        userdata: (&*wakes as *const std::sync::Mutex<Vec<u32>>) as *mut std::os::raw::c_void,
-        wake: test_wake,
-    };
-    assert_eq!(rut_host_abi_v1(), 1);
-    assert_eq!(rut_host_init_v1(&api as *const _), 0);
-    assert_eq!(rut_host_reset_v1(), 0);
+fn core_provider_abi_v1_descriptor_and_result_blocks() {
+    rut_provider::reset_state();
 
     // describe produces the exact shared `encode_descriptor` framing and row
     // hashes (including nested module path).
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_describe_v1(&mut block), 0);
-    let (hdr, payload) = block_bytes(block);
-    assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
+    let payload = rut_provider::describe_payload("abi_test", RUT_PROVIDER_ROWS)
+        .expect("provider descriptor payload");
     let i32_shape = Shape::elem(TY_I32);
     let i64_shape = Shape::elem(TY_I64);
     let str_shape = Shape::elem(TY_STR);
@@ -506,7 +472,6 @@ fn native_provider_abi_v1_exports_and_descriptor() {
     let mut expected = vec![0u8; 4096];
     let n = encode_descriptor("abi_test", &rows, &mut expected).unwrap();
     assert_eq!(payload, expected[..n]);
-    assert_eq!(rut_host_result_free_v1(block), 0);
 
     // binding id distinct per package hash while row hash is spec-independent
     let rh = rows[0].row_hash;
@@ -515,79 +480,38 @@ fn native_provider_abi_v1_exports_and_descriptor() {
 
 #[test]
 fn sync_rows_result_blocks_statuses_and_panic_confinement() {
-    let wakes = Box::new(std::sync::Mutex::new(Vec::<u32>::new()));
-    let api = rut_abi::provider::RutHostApiV1 {
-        version: 1,
-        userdata: (&*wakes as *const std::sync::Mutex<Vec<u32>>) as *mut std::os::raw::c_void,
-        wake: test_wake,
-    };
-    assert_eq!(rut_host_init_v1(&api as *const _), 0);
-    assert_eq!(rut_host_reset_v1(), 0);
+    rut_provider::reset_state();
     let i32_shape = Shape::elem(TY_I32);
 
     // OK row
     let rh = row_hash_for("add_one", "index.rut", &[i32_shape], i32_shape, false);
     let args = 41i32.to_le_bytes();
-    let ptr = rut_host_alloc_v1(args.len());
-    assert!(!ptr.is_null());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(rh, ptr as *const u8, args.len(), &mut block),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let (hdr, payload) = block_bytes(block);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(payload, 42i32.to_le_bytes());
-    assert_eq!(rut_host_result_free_v1(block), 0);
 
     // FAILED row -> FAILED block carrying bounded TrapPacket
     let rh_fail = row_hash_for("fail_row", "index.rut", &[i32_shape], i32_shape, false);
-    let ptr = rut_host_alloc_v1(args.len());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(rh_fail, ptr as *const u8, args.len(), &mut block),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let (hdr, payload) = block_bytes(block);
+    let (hdr, payload) = sdk_call(rh_fail, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Failed as u32);
     let tp = TrapPacket::decode(&payload).expect("trap packet");
     assert_eq!(tp.kind(), TrapKind::Panic);
     assert_eq!(tp.message(), b"bad row");
-    assert_eq!(rut_host_result_free_v1(block), 0);
 
     // CANCELLED row -> empty CANCELLED block
     let rh_cancel = row_hash_for("cancel_row", "index.rut", &[], i32_shape, false);
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(rh_cancel, std::ptr::null(), 0, &mut block),
-        0
-    );
-    let (hdr, payload) = block_bytes(block);
+    let (hdr, payload) = sdk_call(rh_cancel, &[]);
     assert_eq!(hdr.status, ProviderResultStatus::Cancelled as u32);
     assert!(payload.is_empty());
-    assert_eq!(rut_host_result_free_v1(block), 0);
 
-    // panic is confined to a FAILED Panic result block (no unwind across FFI)
+    // panic is confined to a FAILED Panic result block
     let rh_panic = row_hash_for("panic_row", "index.rut", &[i32_shape], i32_shape, false);
-    let ptr = rut_host_alloc_v1(args.len());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(rh_panic, ptr as *const u8, args.len(), &mut block),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let (hdr, payload) = block_bytes(block);
+    let (hdr, payload) = sdk_call(rh_panic, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Failed as u32);
     let tp = TrapPacket::decode(&payload).expect("panic trap packet");
     assert_eq!(tp.kind(), TrapKind::Panic);
-    assert_eq!(rut_host_result_free_v1(block), 0);
 
-    // direct SDK dispatch contains the panic on native as a Panic failure
+    // direct SDK dispatch contains the panic on the host target as a Panic failure
     let direct =
         rut_provider::call_sync_entry(RUT_PROVIDER_ROWS, "abi_test", rh_panic, args.to_vec());
     let block = rut_provider::make_result_block(direct);
@@ -615,14 +539,8 @@ fn sync_rows_result_blocks_statuses_and_panic_confinement() {
     assert_eq!(rut_provider::free_result_block(block), 0);
 
     // unknown row hash synthesizes FAILED
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(0xdead_beef, std::ptr::null(), 0, &mut block),
-        0
-    );
-    let (hdr, _) = block_bytes(block);
+    let (hdr, _) = sdk_call(0xdead_beef, &[]);
     assert_eq!(hdr.status, ProviderResultStatus::Failed as u32);
-    assert_eq!(rut_host_result_free_v1(block), 0);
 
     // string arg/result roundtrip
     let rh_str = row_hash_for(
@@ -635,31 +553,15 @@ fn sync_rows_result_blocks_statuses_and_panic_confinement() {
     let mut args = Vec::new();
     args.extend_from_slice(&2u32.to_le_bytes());
     args.extend_from_slice(b"hi");
-    let ptr = rut_host_alloc_v1(args.len());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(rh_str, ptr as *const u8, args.len(), &mut block),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let (hdr, payload) = block_bytes(block);
+    let (hdr, payload) = sdk_call(rh_str, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(&payload[..4], &4u32.to_le_bytes());
     assert_eq!(&payload[4..], b"p:hi");
-    assert_eq!(rut_host_result_free_v1(block), 0);
 }
 
 #[test]
-fn async_rows_eager_poll_pending_resolve_wake_and_opaque_drop() {
-    let wakes = Box::new(std::sync::Mutex::new(Vec::<u32>::new()));
-    let api = rut_abi::provider::RutHostApiV1 {
-        version: 1,
-        userdata: (&*wakes as *const std::sync::Mutex<Vec<u32>>) as *mut std::os::raw::c_void,
-        wake: test_wake,
-    };
-    assert_eq!(rut_host_init_v1(&api as *const _), 0);
-    assert_eq!(rut_host_reset_v1(), 0);
+fn async_rows_eager_poll_pending_resolve_and_opaque_drop() {
+    rut_provider::reset_state();
     let i32_shape = Shape::elem(TY_I32);
 
     // immediate ready async row
@@ -671,22 +573,16 @@ fn async_rows_eager_poll_pending_resolve_wake_and_opaque_drop() {
         true,
     );
     let args = 5i32.to_le_bytes();
-    let ptr = rut_host_alloc_v1(args.len());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    assert_eq!(
-        rut_host_call_async_v1(rh, ptr as *const u8, args.len(), 7),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(7, &mut out), 1);
+    assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, "abi_test", rh, &args, 7).is_ok());
+    let out = rut_provider::poll_result_block(7);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(payload, 15i32.to_le_bytes());
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
 
-    // pending row: poll returns 0; external resolve stores Done and wakes;
-    // poll returns 1 with the resolved block.
+    // pending row: poll returns null; external resolve stores Done; poll
+    // returns the resolved block.
     let rh_pending = row_hash_for(
         "async_pending",
         "net/index.rut",
@@ -694,24 +590,17 @@ fn async_rows_eager_poll_pending_resolve_wake_and_opaque_drop() {
         i32_shape,
         true,
     );
-    let ptr = rut_host_alloc_v1(args.len());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    assert_eq!(
-        rut_host_call_async_v1(rh_pending, ptr as *const u8, args.len(), 8),
-        0
+    assert!(
+        rut_provider::call_async_entry(RUT_PROVIDER_ROWS, "abi_test", rh_pending, &args, 8).is_ok()
     );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(8, &mut out), 0);
-    wakes.lock().unwrap().clear();
+    assert!(rut_provider::poll_result_block(8).is_null());
     assert!(resolve_async(8, RowOutcome::Ok::<i32>(99)));
-    assert_eq!(&wakes.lock().unwrap()[..], &[8u32]);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(8, &mut out), 1);
+    let out = rut_provider::poll_result_block(8);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(payload, 99i32.to_le_bytes());
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
 
     // inline resolve from inside the handler (pre-registered fut id accepted)
     let rh_inline = row_hash_for(
@@ -721,49 +610,32 @@ fn async_rows_eager_poll_pending_resolve_wake_and_opaque_drop() {
         i32_shape,
         true,
     );
-    let ptr = rut_host_alloc_v1(args.len());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    assert_eq!(
-        rut_host_call_async_v1(rh_inline, ptr as *const u8, args.len(), 9),
-        0
+    assert!(
+        rut_provider::call_async_entry(RUT_PROVIDER_ROWS, "abi_test", rh_inline, &args, 9).is_ok()
     );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(9, &mut out), 1);
+    let out = rut_provider::poll_result_block(9);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(payload, 5i32.to_le_bytes());
-    assert_eq!(rut_host_result_free_v1(out), 0);
-    assert_eq!(rut_host_cancel_async_v1(999), 0);
-    assert_eq!(rut_host_poll_async_v1(999, &mut out), -1);
+    assert_eq!(rut_provider::free_result_block(out), 0);
+    assert_eq!(rut_provider::cancel_async_id(999), 0);
+    assert_eq!(rut_provider::poll_result_block(999), usize::MAX as *mut u8);
 
     // opaque local mint + idempotent drop
     let rh_opaque = row_hash_for("store_new", "index.rut", &[], Shape::elem(TY_OPAQUE), false);
-    let mut block: *mut u8 = std::ptr::null_mut();
-    assert_eq!(
-        rut_host_call_v1(rh_opaque, std::ptr::null(), 0, &mut block),
-        0
-    );
-    let (hdr, payload) = block_bytes(block);
+    let (hdr, payload) = sdk_call(rh_opaque, &[]);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let local = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
     assert!(local > 0);
-    assert_eq!(rut_host_result_free_v1(block), 0);
-    assert_eq!(rut_host_opaque_drop_v1(local), 0);
-    assert_eq!(rut_host_opaque_drop_v1(local), 0);
-    assert_eq!(rut_host_opaque_drop_v1(0), 0);
+    assert_eq!(rut_provider::opaque_drop_local(local), 0);
+    assert_eq!(rut_provider::opaque_drop_local(local), 0);
+    assert_eq!(rut_provider::opaque_drop_local(0), 0);
 }
 
 #[test]
 fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
-    let wakes = Box::new(std::sync::Mutex::new(Vec::<u32>::new()));
-    let api = rut_abi::provider::RutHostApiV1 {
-        version: 1,
-        userdata: (&*wakes as *const std::sync::Mutex<Vec<u32>>) as *mut std::os::raw::c_void,
-        wake: test_wake,
-    };
-    assert_eq!(rut_host_init_v1(&api as *const _), 0);
-    assert_eq!(rut_host_reset_v1(), 0);
+    rut_provider::reset_state();
     let i32_shape = Shape::elem(TY_I32);
     let str_shape = Shape::elem(TY_STR);
     let opt_str_shape = Shape::opt(str_shape);
@@ -774,7 +646,7 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
 
     // zero-argument sync row
     let rh = row_hash_for("zero_args", "index.rut", &[], i32_shape, false);
-    let (hdr, payload) = native_call(rh, &[]);
+    let (hdr, payload) = sdk_call(rh, &[]);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i32>(&payload), 7);
 
@@ -784,7 +656,7 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     for v in 1..=8i32 {
         v.encode(&mut args);
     }
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i32>(&payload), 36);
 
@@ -798,12 +670,12 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     );
     let mut args = Vec::new();
     Option::<RutStrHandle>::None.encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<Option<RutStrHandle>>(&payload), None);
     let mut args = Vec::new();
     Some(RutStrHandle::from("hi")).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(
         decode_payload::<Option<RutStrHandle>>(&payload),
@@ -820,12 +692,12 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     );
     let mut args = Vec::new();
     Some(21i32).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<Option<i32>>(&payload), Some(42));
     let mut args = Vec::new();
     Option::<i32>::None.encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<Option<i32>>(&payload), None);
 
@@ -839,7 +711,7 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     );
     let mut args = Vec::new();
     (5i32, RutStrHandle::from("xy")).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(
         decode_payload::<(RutStrHandle, i32)>(&payload),
@@ -848,19 +720,19 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     let rh = row_hash_for("one_tuple", "index.rut", &[one_shape], one_shape, false);
     let mut args = Vec::new();
     (4i32,).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<(i32,)>(&payload), (5,));
 
     // async 0 args, 8 args, and Option param/return
     let rh = row_hash_for("async_zero", "net/index.rut", &[], i32_shape, true);
-    assert_eq!(rut_host_call_async_v1(rh, std::ptr::null(), 0, 70), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(70, &mut out), 1);
+    assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, "abi_test", rh, &[], 70).is_ok());
+    let out = rut_provider::poll_result_block(70);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i32>(&payload), 9);
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
 
     let rh = row_hash_for(
         "async_eight",
@@ -873,20 +745,13 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     for v in 1..=8i32 {
         v.encode(&mut args);
     }
-    let ptr = rut_host_alloc_v1(args.len());
-    assert!(!ptr.is_null());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    assert_eq!(
-        rut_host_call_async_v1(rh, ptr as *const u8, args.len(), 71),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(71, &mut out), 1);
+    assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, "abi_test", rh, &args, 71).is_ok());
+    let out = rut_provider::poll_result_block(71);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i32>(&payload), 36);
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
 
     let rh = row_hash_for(
         "async_opt",
@@ -897,20 +762,13 @@ fn row_type_grammar_option_tuples_and_arity_zero_to_eight() {
     );
     let mut args = Vec::new();
     Some(41i32).encode(&mut args);
-    let ptr = rut_host_alloc_v1(args.len());
-    assert!(!ptr.is_null());
-    unsafe { std::ptr::copy_nonoverlapping(args.as_ptr(), ptr, args.len()) };
-    assert_eq!(
-        rut_host_call_async_v1(rh, ptr as *const u8, args.len(), 72),
-        0
-    );
-    assert_eq!(rut_host_free_v1(ptr, args.len()), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(72, &mut out), 1);
+    assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, "abi_test", rh, &args, 72).is_ok());
+    let out = rut_provider::poll_result_block(72);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<Option<i32>>(&payload), Some(42));
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
 }
 
 static DROP_HOOKS_ONCE: std::sync::Once = std::sync::Once::new();
@@ -952,8 +810,8 @@ fn drop_count(local: u32) -> (usize, usize) {
 fn opaque_drop_hooks_fire_once_for_live_ids_and_reset_release() {
     ensure_drop_hooks();
     let unknown = 0x7fff_ff01u32;
-    assert_eq!(rut_host_opaque_drop_v1(0), 0);
-    assert_eq!(rut_host_opaque_drop_v1(unknown), 0);
+    assert_eq!(rut_provider::opaque_drop_local(0), 0);
+    assert_eq!(rut_provider::opaque_drop_local(unknown), 0);
     assert_eq!(drop_count(unknown), (0, 0));
     assert_eq!(drop_count(0), (0, 0));
 
@@ -961,14 +819,14 @@ fn opaque_drop_hooks_fire_once_for_live_ids_and_reset_release() {
     let second = rut_provider::opaque().local();
     assert!(first > 0 && second > 0 && first != second);
 
-    assert_eq!(rut_host_opaque_drop_v1(first), 0);
+    assert_eq!(rut_provider::opaque_drop_local(first), 0);
     assert_eq!(drop_count(first), (1, 1));
-    assert_eq!(rut_host_opaque_drop_v1(first), 0);
+    assert_eq!(rut_provider::opaque_drop_local(first), 0);
     assert_eq!(drop_count(first), (1, 1));
 
-    assert_eq!(rut_host_reset_v1(), 0);
+    rut_provider::reset_state();
     assert_eq!(drop_count(second), (1, 1));
-    assert_eq!(rut_host_opaque_drop_v1(second), 0);
+    assert_eq!(rut_provider::opaque_drop_local(second), 0);
     assert_eq!(drop_count(second), (1, 1));
 }
 
@@ -1174,14 +1032,7 @@ fn malformed_shapes_and_truncated_array_map_payloads_are_invalid() {
 
 #[test]
 fn array_and_map_sync_and_async_rows_roundtrip() {
-    let wakes = Box::new(std::sync::Mutex::new(Vec::<u32>::new()));
-    let api = rut_abi::provider::RutHostApiV1 {
-        version: 1,
-        userdata: (&*wakes as *const std::sync::Mutex<Vec<u32>>) as *mut std::os::raw::c_void,
-        wake: test_wake,
-    };
-    assert_eq!(rut_host_init_v1(&api as *const _), 0);
-    assert_eq!(rut_host_reset_v1(), 0);
+    rut_provider::reset_state();
 
     let i32_shape = Shape::elem(TY_I32);
     let i64_shape = Shape::elem(TY_I64);
@@ -1200,7 +1051,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     );
     let mut args = Vec::new();
     RutArrayHandle::from_vec(vec![10i32, 20, 30]).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i64>(&payload), 60);
 
@@ -1213,7 +1064,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
         (RutStrHandle::from("bb"), 2i32),
     ])
     .encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let labels = decode_payload::<RutArrayHandle<RutStrHandle>>(&payload);
     assert_eq!(
@@ -1249,7 +1100,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
         ),
     ]);
     RutArrayHandle::from_vec(vec![inner_map]).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(decode_payload::<i64>(&payload), 3);
 
@@ -1268,7 +1119,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
         (RutStrHandle::from("none"), None),
     ]);
     input.encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let decoded = decode_payload::<RutMapHandle<RutStrHandle, Option<i32>>>(&payload);
     assert_eq!(decoded.get(&RutStrHandle::from("some")), Some(Some(7)));
@@ -1302,7 +1153,7 @@ fn array_and_map_sync_and_async_rows_roundtrip() {
     );
     let mut args = Vec::new();
     RutBytesHandle::from([1u8, 2].as_slice()).encode(&mut args);
-    let (hdr, payload) = native_call(rh, &args);
+    let (hdr, payload) = sdk_call(rh, &args);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     assert_eq!(
         decode_payload::<RutBytesHandle>(&payload).as_slice(),

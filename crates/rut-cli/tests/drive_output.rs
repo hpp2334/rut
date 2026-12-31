@@ -30,7 +30,7 @@ fn compile(src: &str) -> rut_driver::CompiledRun {
 fn run_with_logs(src: &str) -> (Result<(), RunError>, Vec<String>) {
     let compiled = compile(src);
     let mut lines = Vec::new();
-    let result = run_offer(compiled, "main", Some(4_000_000), &[], &mut |line| {
+    let result = run_offer(compiled, "main", Some(4_000_000), &mut |line| {
         lines.push(line.to_string());
     });
     (result, lines)

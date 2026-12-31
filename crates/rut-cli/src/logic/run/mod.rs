@@ -215,7 +215,6 @@ pub struct Request<'a> {
     pub path: &'a str,
     pub offer: Option<String>,
     pub fuel: Option<u64>,
-    pub allow_native_provider: Vec<String>,
 }
 
 /// `rut run <path>` — a directory packs a source zip in memory (the
@@ -251,13 +250,7 @@ pub fn execute(
         path: path.to_string(),
         why: e.to_string(),
     })?;
-    run_program(
-        archive,
-        req.offer.clone(),
-        req.fuel,
-        &req.allow_native_provider,
-        log,
-    )
+    run_program(archive, req.offer.clone(), req.fuel, log)
 }
 
 /// The one program lane: a decoded source program compiles through the
@@ -268,7 +261,6 @@ fn run_program(
     archive: rut_driver::Bundle,
     offer: Option<String>,
     fuel: Option<u64>,
-    allow_native: &[String],
     mut log: impl FnMut(&str) + 'static,
 ) -> Result<(), RunError> {
     let compiled = rut_driver::Session::builder()
@@ -284,5 +276,5 @@ fn run_program(
     };
     let offers: Vec<String> = emitted.offers.iter().map(|o| o.name.clone()).collect();
     let offer_name = offer::designate(offer, &offers)?;
-    drive::run_offer(compiled, &offer_name, fuel, allow_native, &mut log)
+    drive::run_offer(compiled, &offer_name, fuel, &mut log)
 }

@@ -9,7 +9,6 @@ use rut_abi::shape::{Shape, TY_BOOL, TY_BYTES, TY_I32, TY_I64, TY_NIL, TY_OPAQUE
 use rut_host::rust::RustProvider;
 use rut_host::{HostEngine as _, RutArrayHandle, RutMapHandle, RutStrHandle};
 use std::collections::BTreeMap;
-use std::sync::{Mutex, OnceLock};
 
 use rut_vm::interp::Vm;
 
@@ -179,29 +178,16 @@ fn nesting_beyond_the_answer_optionals_still_refuses() {
     );
 }
 
-fn env_lock() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-}
-
 /// Mount the fixture `rets` pkg + its consumer, run `main`, answer the
 /// result and the heap balance.
-fn run_app(src: &str, some: bool) -> (i64, u64) {
-    let _guard = env_lock();
-    if some {
-        std::env::remove_var("RUT_FIXTURE_NIL");
-    } else {
-        std::env::set_var("RUT_FIXTURE_NIL", "1");
-    }
+fn run_app(src: &str) -> (i64, u64) {
     let mut bb = rut_driver::BundleBuilder::module("app", src)
         .manifest(rut_driver::Manifest::lib("app", &["rets"]));
     for p in common::fixture_pkgs("rets") {
         bb = bb.pkg(p);
     }
     let program = bb.build();
-    let policy = common::fixture_policy("rets");
+    let policy = rut_host::ProviderPolicy::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -225,7 +211,6 @@ fn run_app(src: &str, some: bool) -> (i64, u64) {
     let base = vm.heap_usage();
     let answer: i64 = vm.call("main", ()).expect("run");
     let delta = vm.heap_usage() - base;
-    std::env::remove_var("RUT_FIXTURE_NIL");
     (answer, delta)
 }
 
@@ -243,7 +228,6 @@ fn the_some_shapes_cross_back_through_compiled_rut() {
          \x20   let raw = bytes_give();\n\
          \x20   return raw.len() as i64;\n\
          }\n",
-        true,
     );
     assert_eq!(
         answer, 3,
@@ -254,13 +238,12 @@ fn the_some_shapes_cross_back_through_compiled_rut() {
 #[test]
 fn the_nil_shapes_answer_the_flat_nil_through_compiled_rut() {
     let (answer, _delta) = run_app(
-        "import { qstr_pick, qbytes_pick, qopaque_pick, bytes_give } from \"rets\";\n\
+        "import { qstr_pick_nil } from \"rets\";\n\
          offer function main() -> i64 {\n\
-         \x20   let s = qstr_pick();\n\
+         \x20   let s = qstr_pick_nil();\n\
          \x20   if (s == nil) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
-        false,
     );
     assert_eq!(answer, 1, "the miss crossed as the flat nil");
 }
@@ -274,17 +257,15 @@ fn the_qi32_shapes_cross_back_through_compiled_rut() {
          \x20   if (v == nil) { return -1; }\n\
          \x20   return v! as i64;\n\
          }\n",
-        true,
     );
     assert_eq!(answer, 7, "the ?i32 Some crossed back");
     let (answer, _delta) = run_app(
-        "import { qi32_pick } from \"rets\";\n\
+        "import { qi32_pick_nil } from \"rets\";\n\
          offer function main() -> i64 {\n\
-         \x20   let v = qi32_pick();\n\
+         \x20   let v = qi32_pick_nil();\n\
          \x20   if (v == nil) { return -1; }\n\
          \x20   return v! as i64;\n\
          }\n",
-        false,
     );
     assert_eq!(answer, -1, "the nil answer is the flat nil");
 }
@@ -298,7 +279,6 @@ fn the_qi32_param_crosses_both_ways_through_compiled_rut() {
          \x20   let b = qi32_give(nil);\n\
          \x20   return a + b;\n\
          }\n",
-        true,
     );
     assert_eq!(answer, 6, "the ?i32 param crossed both ways");
 }
@@ -311,7 +291,6 @@ fn a_pair_answer_reads_both_fields_home() {
          \x20   let p = pair_give();\n\
          \x20   return p.0 as i64 + p.1;\n\
          }\n",
-        true,
     );
     assert_eq!(answer, 12, "3 + 9 — both fields read home");
 }
@@ -319,13 +298,12 @@ fn a_pair_answer_reads_both_fields_home() {
 #[test]
 fn the_nil_qpair_answers_the_flat_nil() {
     let (answer, _delta) = run_app(
-        "import { qpair_pick } from \"rets\";\n\
+        "import { qpair_pick_nil } from \"rets\";\n\
          offer function main() -> i64 {\n\
-         \x20   let p = qpair_pick();\n\
+         \x20   let p = qpair_pick_nil();\n\
          \x20   if (p == nil) { return 42; }\n\
          \x20   return 0;\n\
          }\n",
-        false,
     );
     assert_eq!(answer, 42, "the nil ?pair is the flat nil");
 }
@@ -339,7 +317,6 @@ fn the_some_qpair_answer_boxes_the_pair() {
          \x20   if (p == nil) { return -1; }\n\
          \x20   return p!.0 as i64 + p!.1;\n\
          }\n",
-        true,
     );
     assert_eq!(answer, 11, "7 + 4 — the boxed pair flattened on the deref");
 }
@@ -351,7 +328,6 @@ fn a_pair_param_crosses_into_the_binding() {
          offer function main() -> i64 {\n\
          \x20   return pair_take((3, 4));\n\
          }\n",
-        true,
     );
     assert_eq!(answer, 4, "the pair param read home field by field");
 }
@@ -488,7 +464,7 @@ fn arrays_and_maps_cross_host_rows() {
          export host function labels(m: map<str, i32>) -> [str];\n",
         "import { sum, labels } from \"rets\";\n\
          offer function main() -> i64 {\n\
-         \x20   let m = map<str, i32>{ \"a\": 1 };\n\
+         \x20   let m = map::<str, i32>{ \"a\": 1 };\n\
          \x20   let _ = labels(m);\n\
          \x20   return sum([1, 2, 3]);\n\
          }\n",

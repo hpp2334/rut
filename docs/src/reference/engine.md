@@ -20,7 +20,7 @@ contract exposes no wasm threads, atomics, shared memory, spawn/join, or
 parallel-loop surface, and guest modules stay within the portable
 feature allowlist that excludes `threads` and atomics; guest state is
 engine-thread-owned and reached only by the engine's driving thread.
-Host-side work (native provider workers, the WASI component adapter's
+Host-side work (Rust provider workers, the WASI component adapter's
 host worker, browser callbacks, embedder Rust) may run on OS threads, but
 host threads never read or write guest cells or linear memory; a
 host-future wake is a host-side signal only, queueing work for the engine
@@ -76,9 +76,9 @@ runtime regions, static data, and aligned heap start); maximum =
 saturating add and a 2 GiB / 32768-page cap (`0` uncapped ⇒ 2 GiB;
 `u64` > `i64::MAX` clamps to `i64::MAX` for the i64 runtime ABI). All
 valid wasm pointers stay < 2 GiB so they remain positive `i32`; only `0`
-is null. Native provider result pointers are target-width `*mut u8`
-(non-null, 8-aligned, header readable, payload ≤ 256 MiB; trusted
-in-process code, no linear-memory bounds claim).
+is null. Core-lane (`web-wasm`) provider result blocks live in provider
+wasm memory and follow the same `i32` pointer rules (nonzero, 8-aligned,
+header and payload within the exported memory, payload ≤ 256 MiB).
 
 ## Static data
 

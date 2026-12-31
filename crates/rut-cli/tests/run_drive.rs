@@ -18,7 +18,7 @@ fn a_missing_provider_is_the_boot_class() {
         .compile()
         .expect("the world composes");
     assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
-    match run_offer(compiled, "main", None, &[], &mut |_| {}) {
+    match run_offer(compiled, "main", None, &mut |_| {}) {
         Err(RunError::Boot(msg)) => {
             assert!(msg.contains("provider") || msg.contains("missing"), "{msg}");
         }

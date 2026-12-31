@@ -5,7 +5,7 @@ The `rut` binary is the toolchain's command-line face. It is also a
 the whole closure to structured core wasm, selects/binds manifest-
 declared external provider artifacts under policy, boots the native
 wasmtime engine, and drives the async loop — the same contract an
-embedded host implements ([embedding and native modules](embedding.md)).
+embedded host implements ([embedding and host modules](embedding.md)).
 The CLI has no Rust host-provider registration door: a program whose
 demands are covered only by a `{ "kind": "rust", "abi": 1 }` package
 fails at boot with the missing-registration error naming the package,
@@ -17,14 +17,13 @@ packed source zips, `fmt`, `dump`, `pack`, `new`, `install`, and `publish`.
 The intended consumption path is depending on the
 engine crates from your own project through a Cargo git dependency
 ([installation](../quick-start/installation.md)) and embedding the
-engine ([embedding and native modules](embedding.md)) — this page
+engine ([embedding and host modules](embedding.md)) — this page
 documents the binary itself. To get the binary: `cargo install` from
 git (stable `1.100.0`), `cargo install --path` from a checkout, or a
 plain `cargo build --release` ([installation](../quick-start/installation.md)).
 
 ```sh
 rut run [<dir | package.zip>] [--offer <function>] [--fuel N]
-        [--allow-native-provider <package>]
 rut new <dir>
 rut install [<dir>] [--locked]
 rut publish <dir> --registry <origin> [--tag <name>@v<version>]
@@ -83,23 +82,24 @@ Flags and defaults:
 |---|---|
 | `--offer <function>` | name the `offer function` to run. Without the flag: exactly one `offer function` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `offer function` — nothing to run (declare one: `offer function main() { .. }`)`. A named function that is not an offer function is a loud error |
 | `--fuel N` | cap the checkpoint budget for the top-level invocation/session. Fuel is opt-in: without the flag the run is uncapped (`0`); a missing or unparsable value is exit 2. A positive count is **checkpoint units** (compiler-inserted function-entry/loop ticks plus runtime loop checkpoints), not an op count; exhaustion is a terminal `OutOfFuel` trap + ordered reset |
-| `--allow-native-provider <package>` | allowlist one package's declared `native` provider target; repeatable, one package per occurrence. Resolves the exact `(package, Spec hash, artifact sha256)` from the compiled bundle and adds a `ProviderPolicy::allow_native` entry. Packages with no declared native target refuse; `wasi` 0.3 component providers need no flag (default grants cover `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http`; `wasi:filesystem` needs an embedder preopen/grant and `wasi:sockets` an explicit grant — the CLI exposes no grant flags) |
 | heap limit | fixed at 64 MiB, charged at every runtime allocation; exceeding it is a terminal `OutOfMemory` reset |
 | interrupts | no interrupt lane and no interrupt knob: a runaway program is bounded by the opt-in fuel budget, never preempted |
 
-Providers bound by `run`: the program's own manifest-declared external
-provider artifacts. `ink`'s `wasi` component logger and `http`'s `wasi`
+Providers bound by `run`: the program's own manifest-declared `wasi` 0.3
+component artifacts. `ink`'s `wasi` component logger and `http`'s `wasi`
 component transport (`wasi:http`) are part of the packages' zips and run
-under the default component grants — no native allowlist is needed for
-either; `--allow-native-provider <package>` is only for a package that
-declares a trusted-host `native` target (the CLI does not auto-allow
-native providers — default-deny policy). A `kind: "rust"` manifest declaration
-has no artifact and no CLI registration flag: `rut run` fails boot with
-the missing-registration error (`missing rust provider registration for
-package ... spec ... (row count ...)`) and directs the program to a Rust
-embedder with `rust_provider`/`rust_provider_for`
-([embedding and native modules](embedding.md)). The program's own
-sources come from its manifest.
+under the default component grants (`wasi:cli`/`wasi:clocks`/`wasi:random`/
+`wasi:http`; `wasi:filesystem` needs an embedder preopen/grant and
+`wasi:sockets` an explicit grant — the CLI exposes no grant flags).
+`ProviderPolicy::new()` has no provider allowlist and the CLI has no
+provider-allowlist flag (an unknown argument is a clap usage error, exit
+2), and a `web-wasm` row is never loaded by the native engine. A
+`kind: "rust"` manifest declaration has no artifact and no CLI registration
+flag: `rut run` fails boot with the missing-registration error (`missing
+rust provider registration for package ... spec ... (row count ...)`) and
+directs the program to a Rust embedder with
+`rust_provider`/`rust_provider_for` ([embedding and host
+modules](embedding.md)). The program's own sources come from its manifest.
 
 Execution: the **designated offer function** is called once with no
 arguments; an offer function that declares parameters or a non-`nil`
@@ -454,11 +454,10 @@ fragment, or trailing slash).
 
 The machine token comes only from `RUT_OIDC_TOKEN` (never argv or
 logs); the release workflow mints it with audience equal to the registry
-origin after building `rut`, rebuilding the package's declared external
-provider artifacts with the direct cargo recipes, verifying the
-committed artifacts and `provider.lock.json` with `git diff --exit-code`
-(plus the pinned-container native verification from
-`scripts/provider-builder.env`). The command first GETs the public exact
+origin after building `rut`, rebuilding the package's declared
+`wasi`/`web-wasm` provider artifacts with the direct cargo recipes,
+verifying the committed artifacts and `provider.lock.json` with
+`git diff --exit-code`. The command first GETs the public exact
 metadata at
 `/api/v1/packages/<name>/versions/<version>`: an existing version exits
 `0` without packing or uploading. A `404` packs that one package with
@@ -551,17 +550,19 @@ Diagnostics go to stderr; success summaries (`pack`'s packed line,
   program did not declare: a program that never spells
   `import { Logger } from "ink"` gets no logger. The async surface is
   `builtin`'s own, auto-mounted into every compile.
-- Native providers are default-deny for every host, CLI included: pass
-  `--allow-native-provider <package>` for a package whose native target
-  the program needs. WASI 0.3 component providers are the portable
-  default and need no flag under the default `wasi:cli`/`wasi:clocks`/
-  `wasi:random`/`wasi:http` grants; filesystem/sockets capabilities need
-  embedder policy grants/preopens. Browser `web-wasm` providers are
-  selected by the wasm engines and need no flag. A `kind: "rust"` declaration is
-  declaration-only in `pack`/`publish`/`install`, but the CLI has no
-  in-process Rust provider registration: running a rust-declared demand
-  here fails at boot and belongs to a Rust embedder
-  ([embedding and native modules](embedding.md)).
+- Provider declarations come in three kinds: `wasi`, `web-wasm`, and
+  `rust`. WASI 0.3 component providers are the portable default and need
+  no flag under the default `wasi:cli`/`wasi:clocks`/`wasi:random`/
+  `wasi:http` grants; filesystem/sockets capabilities need embedder policy
+  grants/preopens. Browser `web-wasm` providers are selected by the
+  browser wasm engines and are not loaded by the CLI's native engine.
+  There is no native kind and no provider allowlist; an unknown provider
+  flag is a clap usage error (exit 2). A
+  `kind: "rust"` declaration is declaration-only in
+  `pack`/`publish`/`install`, but the CLI has no in-process Rust provider
+  registration: running a rust-declared demand here fails at boot and
+  belongs to a Rust embedder ([embedding and host
+  modules](embedding.md)).
 - `run` on a module directory is the deployment path for development;
   `pack` + `run <mod.zip>` is the shipping path — both run the identical
   contract ([loading and the embed loop](loading.md)).

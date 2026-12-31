@@ -2,7 +2,6 @@
 //! build a native wasmtime engine under the host policy/limits, call the
 //! designated offer, and drive pending work to idle.
 
-use rut_driver::ProviderKind;
 use rut_host::{DriveOutcome, HostEngine, Limits, ProviderPolicy, Wait};
 
 use super::RunError;
@@ -18,27 +17,9 @@ pub fn run_offer(
     compiled: rut_driver::CompiledRun,
     offer: &str,
     fuel: Option<u64>,
-    allow_native: &[String],
     log: &mut dyn FnMut(&str),
 ) -> Result<(), RunError> {
-    let targets = compiled.provider_targets().to_vec();
-    let mut policy = ProviderPolicy::new();
-    for name in allow_native {
-        let mut found = false;
-        for t in &targets {
-            if &t.package_name == name && t.kind == ProviderKind::Native {
-                policy
-                    .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
-                    .map_err(|e| RunError::Policy(e.0))?;
-                found = true;
-            }
-        }
-        if !found {
-            return Err(RunError::Policy(format!(
-                "package `{name}` declares no native provider target in this bundle"
-            )));
-        }
-    }
+    let policy = ProviderPolicy::new();
     let reporter = compiled.clone();
     let input = compiled
         .into_engine_input()

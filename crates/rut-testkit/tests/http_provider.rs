@@ -1,12 +1,13 @@
 //! The repo `http` package's WASI 0.3 component provider lane over loopback
-//! (default `wasi:http` grant, exact-Spec policy refusals) plus the canned
-//! fixture HTTP provider: the runtime face/stream/seam suite moved off the
-//! retired static host callbacks onto the committed `http_fixture` package.
+//! (default `wasi:http` grant, exact-Spec policy refusals) plus the
+//! committed `http_fixture` package's wasi component + web-wasm rows: the
+//! runtime face/stream/seam suite moved off the retired static host
+//! callbacks onto the committed `http_fixture` package.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
-use rut_driver::{Bundle, Pkg, ProviderKind};
+use rut_driver::{Bundle, Pkg};
 use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
 
 fn fixture_bundle(name: &str) -> Bundle {
@@ -32,18 +33,6 @@ fn fixture_app(src: &str, deps: &[&str]) -> Bundle {
     program.pkg(app).root("app").build()
 }
 
-fn policy_for(compiled: &rut_driver::CompiledRun) -> ProviderPolicy {
-    let mut policy = ProviderPolicy::new();
-    for t in compiled.provider_targets() {
-        if t.kind == ProviderKind::Native {
-            policy
-                .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
-                .expect("native allow");
-        }
-    }
-    policy
-}
-
 fn engine_for(src: &str, deps: &[&str]) -> rut_wasmtime::Engine {
     let program = fixture_app(src, deps);
     let compiled = rut_driver::Session::builder()
@@ -52,7 +41,7 @@ fn engine_for(src: &str, deps: &[&str]) -> rut_wasmtime::Engine {
         .compile()
         .expect("compile");
     assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
-    let policy = policy_for(&compiled);
+    let policy = ProviderPolicy::new();
     let limits = Limits {
         fuel: 50_000_000,
         cancel_fuel: 1_000_000,
@@ -724,19 +713,22 @@ fn wasi_http_policy_defaults_grant_http_and_refuse_sockets_and_filesystem() {
     use rut_driver::ProviderKind;
 
     let compiled = compile_http_app(APP_ERR);
-    let target = compiled
+    let http_targets: Vec<_> = compiled
         .provider_targets()
         .iter()
-        .find(|t| t.package_name == "http" && t.kind == ProviderKind::Wasi)
+        .filter(|t| t.package_name == "http")
+        .collect();
+    assert!(
+        http_targets
+            .iter()
+            .all(|t| matches!(t.kind, ProviderKind::Wasi | ProviderKind::WebWasm)),
+        "http targets are wasi + web-wasm only"
+    );
+    let target = http_targets
+        .iter()
+        .find(|t| t.kind == ProviderKind::Wasi)
         .expect("http declares its wasm32-wasip3 component provider");
     assert_eq!(target.target.as_str(), "wasm32-wasip3");
-    assert!(
-        !compiled
-            .provider_targets()
-            .iter()
-            .any(|t| t.package_name == "http" && t.kind == ProviderKind::Native),
-        "http no longer ships a native row"
-    );
 
     let mut policy = ProviderPolicy::new();
     for cap in [

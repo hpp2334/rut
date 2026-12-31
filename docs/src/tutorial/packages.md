@@ -12,7 +12,10 @@ scope in every package compile, no `import` needed. Everything a program
 Everything else is one of the repo's **packages** — one directory in
 `pkgs/` whose `rut/` is the rut source (an ordinary package directory;
 a package with host rows declares its package-local provider artifacts
-in `host.providers`, with the provider source crate beside the package)
+in `host.providers` — a `wasi` 0.3 component or browser `web-wasm` core
+module, with the provider source crate beside the package — or the
+declaration-only `{ "kind": "rust", "abi": 1 }` row supplied by the
+embedding Rust binary)
 — and a program that wants one says so: an `import` line in the
 source and the package's `deps` row in its `rut.jsonc` ([project
 structure](../reference/project-structure.md), [providers](../reference/providers.md)). Any of them can be replaced wholesale; the
@@ -496,7 +499,7 @@ pattern — declare host rows in a package's source, declare its provider
 artifacts, wrap the `opaque` handle in a rut struct — is how *any*
 embedder package reaches rut code; see
 [providers](../reference/providers.md) and
-[embedding and native modules](../reference/embedding.md).
+[embedding and host modules](../reference/embedding.md).
 
 ## `http`
 

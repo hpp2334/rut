@@ -1,6 +1,6 @@
 //! Native-engine provider factory: WASI 0.3 component providers (dedicated
-//! host worker + component-model-async Store) and allowlisted native
-//! providers (in-memory extraction + dlopen + wake vtable).
+//! host worker + component-model-async Store) and explicit in-process Rust
+//! provider rows.
 
 use std::sync::Arc;
 
@@ -11,7 +11,6 @@ use rut_host::{
 };
 
 use crate::component::ComponentProviderInstance;
-use crate::native::NativeProviderInstance;
 
 pub(crate) struct WasmtimeProviderFactory {
     policy: ProviderPolicy,
@@ -36,21 +35,6 @@ impl ProviderFactory for WasmtimeProviderFactory {
         match info.record.kind {
             ProviderKind::Wasi => {
                 let inst = ComponentProviderInstance::load(&self.policy, &self.output, info)?;
-                Ok(Box::new(inst))
-            }
-            ProviderKind::Native => {
-                let r = &info.record;
-                if !self
-                    .policy
-                    .native_allowed(&r.package_name, r.package_hash, r.artifact_sha256)
-                {
-                    return Err(proto(format!(
-                        "native provider {} spec {:016x} is not allowlisted",
-                        r.package_name, r.package_hash
-                    )));
-                }
-                let tag = format!("{}-{:016x}", r.package_name, r.package_hash);
-                let inst = NativeProviderInstance::load(&r.artifact_bytes, &tag)?;
                 Ok(Box::new(inst))
             }
             ProviderKind::WebWasm => Err(proto("native engine never loads web-wasm providers")),

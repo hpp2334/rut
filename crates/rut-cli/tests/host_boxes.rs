@@ -6,7 +6,7 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, RutStrHandle};
+use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy, RutStrHandle};
 
 const SRC: &str = r#"
 import { store_new, store_set, store_get, store_size } from "boxes";
@@ -61,7 +61,7 @@ fn boxes_engine() -> rut_wasmtime::Engine {
     common::build_engine(
         &cache,
         compiled,
-        rut_testkit::fixture_policy("boxes"),
+        ProviderPolicy::new(),
         1_000_000,
         Some(4 * 1024 * 1024),
     )

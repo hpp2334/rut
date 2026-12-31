@@ -3,7 +3,7 @@ name = "rgh"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "06-github-viewer-cli — a GitHub viewer CLI whose brain is rut (rgh.rut): argv carving, the jsDelivr tree JSON decode, and the human-size formatter all run in the VM; the Rust host only mounts the package closure, allows the declared native providers (http and the example-local rgh_host) under exact-Spec policy, and drives the brain to its i32 exit"
+description = "06-github-viewer-cli — a GitHub viewer CLI whose brain is rut (rgh.rut): argv carving, the jsDelivr tree JSON decode, and the human-size formatter all run in the VM; the Rust host mounts the package closure, boot-ups the committed WASI http component, registers the example-local rust rgh_host rows, and drives the brain to its i32 exit"
 
 [dependencies]
 rut-ast = { path = "../../crates/rut-ast" }

@@ -5,7 +5,7 @@
 //! honest compensation for the AST's absent paren nodes: only the VM
 //! can prove the re-paren table preserved meaning.
 
-use rut_host::{HostEngine, Limits};
+use rut_host::{HostEngine, Limits, ProviderPolicy};
 
 /// compile + run `main`, returning the printed lines in order
 fn run(src: &str) -> Result<Vec<String>, String> {
@@ -35,7 +35,7 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     };
     let mut engine =
         rut_wasmtime::Engine::builder(compiled.into_engine_input().map_err(|e| e.msg)?)
-            .provider_policy(rut_testkit::fixture_policy("print"))
+            .provider_policy(ProviderPolicy::new())
             .limits(limits)
             .build()
             .map_err(|t| format!("boot: {}", t.message))?;

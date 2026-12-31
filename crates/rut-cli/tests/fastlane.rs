@@ -7,7 +7,9 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, RutBytesHandle, RutStrHandle, TrapKind};
+use rut_host::{
+    HostEngine as _, HostOpaque, ProviderPolicy, RutBytesHandle, RutStrHandle, TrapKind,
+};
 
 const SRC: &str = r#"
 import { id_i8, id_i64, id_u64, id_f64, id_bool, len_str,
@@ -44,7 +46,7 @@ fn engine() -> rut_wasmtime::Engine {
     common::build_engine(
         &cache,
         compiled,
-        rut_testkit::fixture_policy("fastlane"),
+        ProviderPolicy::new(),
         20_000_000,
         Some(16 * 1024 * 1024),
     )

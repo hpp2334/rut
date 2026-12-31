@@ -63,12 +63,12 @@ and [the browser wasm engine](../reference/browser.md).
 **Embeddable by contract.** Host rows are declared in rut source and
 implemented by manifest-declared, package-local **provider artifacts** —
 ideally a portable `wasi` WASI 0.3 component implementing the fixed
-`rut:provider@1.0.0` WIT contract, or a trusted `native` library / browser
-`web-wasm` core module on the shared core ABI v1 — loaded under host
-policy; an in-process `rust` declaration is the trusted-host exception.
-Every crossing is type-checked against reified shapes; providers bind to
-the exact package `Spec`, and the host owns time, I/O, budgets, and
-policies. See [the host boundary](host-boundary.md).
+`rut:provider@1.0.0` WIT contract, or a browser `web-wasm` core module on
+the shared core ABI v1 — loaded under host policy; an in-process `rust`
+declaration is the trusted-host exception. Every crossing is
+type-checked against reified shapes; providers bind to the exact package
+`Spec`, and the host owns time, I/O, budgets, and policies. See [the host
+boundary](host-boundary.md).
 
 ## Why not JavaScript
 
@@ -138,8 +138,8 @@ source ──► lexer/parser ──► typecheck ──► typed IR ──► a
   tasks are cooperative interleaving on that thread, never parallel
   execution. The language and guest-wasm contract expose no threads,
   atomics, shared memory, or parallel-loop surface. Providers run in
-  their own isolated Stores/Memories; native provider workers, the WASI
-  component adapter's host worker, browser callbacks, and embedder Rust
+  their own isolated Stores/Memories; the WASI component adapter's host
+  worker, Rust provider workers, browser callbacks, and embedder Rust
   may run on host threads (not rut language threads) and deliver results
   through host futures — guest cells are never shared.
 - **The host owns time.** The engine has a virtual clock fed by the
@@ -163,8 +163,9 @@ source ──► lexer/parser ──► typecheck ──► typed IR ──► a
   guest Store: `wasi` 0.3 components in their own Store/component
   instance (driven by a host worker thread; no raw provider memory
   exported), `web-wasm` core modules in their own Store with bounded
-  memory, `native` libraries through fixed C exports. Host state (opaque
-  table, result tokens, host futures, policy) lives in `rut-host`.
+  memory, and in-process `rust` rows directly in the embedding process.
+  Host state (opaque table, result tokens, host futures, policy) lives
+  in `rut-host`.
 
 ## What this buys you
 

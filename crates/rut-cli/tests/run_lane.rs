@@ -585,6 +585,30 @@ fn run_of_a_rust_declared_package_fails_boot_naming_the_rust_provider_registrati
     );
 }
 
+/// The CLI has no native-provider flag: the retired spelling is refused
+/// as an unknown argument (exit 2).
+#[test]
+fn the_retired_allow_native_provider_flag_is_an_unknown_argument() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home");
+    let root = hello_world("no-native-flag");
+    let dir = root.join("hello");
+    let out = rut_cmd(&home)
+        .args([
+            "run",
+            "--allow-native-provider",
+            "foo",
+            dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run rut run --allow-native-provider foo");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--allow-native-provider"),
+        "the retired flag is refused as an unknown argument: {stderr}"
+    );
+}
+
 /// The run door's help names exactly the two accepted shapes, and the
 /// top-level help names the same: a package directory or a packed
 /// source zip — no compiled archive, no bin mode.

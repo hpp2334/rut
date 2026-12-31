@@ -10,7 +10,7 @@ pub use rut_abi::provider::ProviderKind;
 use super::version::{Version, VersionRequest};
 
 /// One manifest-declared provider row (`host.providers[]`). Artifact rows
-/// (`wasi`/`native`/`web-wasm`) carry `target`/`artifact`/`imports`; the
+/// (`wasi`/`web-wasm`) carry `target`/`artifact`/`imports`; the
 /// in-process Rust host row (`kind: "rust"`) has the exact closed shape
 /// `{ "kind": "rust", "abi": 1 }` and leaves `target`/`artifact`/`imports`
 /// empty.

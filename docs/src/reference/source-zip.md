@@ -31,8 +31,8 @@ The root's `rut.jsonc` is the only manifest at the zip root, and
 `src/` is the only place `.rut` code rides. A package that declares
 `host function` rows either declares external provider artifacts under
 `host/<channel>/…` (the zip carries those commit bytes — opaque provider
-binaries: WASI 0.3 components, web-wasm core wasm, or a native library;
-never compiled guest output and never package JS glue), or declares the
+binaries: WASI 0.3 components or `web-wasm` core wasm; never compiled
+guest output and never package JS glue), or declares the
 declaration-only
 `{ "kind": "rust", "abi": 1 }` row. A `rust` row has no artifact file,
 adds no file under `host/` or `host/rust/` (any file there is refused),
@@ -117,12 +117,13 @@ reader would refuse:
 - **`.rut` code only under a `src/` shell** — a `.rut` entry outside one
   refuses (``rut code rides only under a `src/` shell``);
 - **declared external provider artifacts live only under their channel
-  dirs** — `host/wasi/wasm32-wasip3/…`, `host/web-wasm/…`,
-  `host/native/<target-triple>/…` — and must match the manifest's
-  `host.providers` rows; missing/undeclared/extra files there refuse. A
-  `kind: "rust"` row has no artifact path/file; any file under
-  `host/rust/` is undeclared and refuses, and extra rust provider files
-  refuse;
+  dirs** — `host/wasi/wasm32-wasip3/…`, `host/web-wasm/…` — and must
+  match the manifest's `host.providers` rows; missing/undeclared/extra
+  files there refuse. Any file under another channel directory (such as
+  a leftover `host/<other>/` path) is undeclared and refuses at
+  pack/load. A `kind: "rust"` row has no artifact path/file; any file
+  under `host/rust/` is undeclared and refuses, and extra rust provider
+  files refuse;
 - **dep directories are identity-shaped** — `deps/<name>@<16 lowercase
   hex>/`;
 - **inert files ride only at a package root** — any file name is fine
@@ -246,9 +247,9 @@ scripts are gone from the tree; per-package releases publish through the
 registry and consumers use the manifest `registry` + `version`
 descriptors and the lock-v2 pins ([the package registry and
 consumption](registry.md)). The release workflow builds `rut` first,
-rebuilds the package's declared external provider artifacts with the
-direct cargo recipes and flags, copies them to their channel paths,
-verifies native artifacts in the pinned builder container, and asserts
+rebuilds the package's declared `wasi`/`web-wasm` provider artifacts
+with the direct cargo recipes and flags, copies them to their channel
+paths, and asserts
 `git diff --exit-code -- "$pkg/host" provider.lock.json` before
 publishing. `provider.lock.json` has no rust entries; a rust row is
 declaration-only, has nothing to build or check, and the manifest bytes

@@ -22,9 +22,10 @@ pub struct ProviderFileRecord {
 
 /// The channel roots a package's provider artifacts may live under; any
 /// undeclared file beneath one is a source-tree violation. The retired
-/// preview1 channel stays listed so any file left there is refused as
-/// undeclared, never packed inert; `host/rust` is scanned too because a
-/// rust row is declaration-only (any artifact there is undeclared).
+/// preview1 and native channels stay listed so any file left there is
+/// refused as undeclared, never packed inert; `host/rust` is scanned too
+/// because a rust row is declaration-only (any artifact there is
+/// undeclared).
 pub(crate) const PROVIDER_CHANNELS: &[&str] = &[
     "host/wasi/wasm32-wasip3",
     "host/wasi/wasm32-wasip1",
@@ -81,10 +82,7 @@ pub(crate) fn validate_provider_files(
                     "package `{package}`: duplicate row for kind 'rust'"
                 ));
             }
-            if let Some(j) = declared
-                .iter()
-                .position(|p| matches!(p.kind, ProviderKind::Wasi | ProviderKind::Native))
-            {
+            if let Some(j) = declared.iter().position(|p| p.kind == ProviderKind::Wasi) {
                 return Err(format!(
                     "package `{package}`: provider row host.providers[{i}] kind 'rust' cannot coexist with host.providers[{j}] kind '{}' — a rust in-process host row may coexist with web-wasm rows only",
                     declared[j].kind.name()

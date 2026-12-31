@@ -3,14 +3,13 @@ name = "rut-wasmtime"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "the native wasmtime JIT engine adapter for rut runtime/guest core wasm and wasi/native providers"
+description = "the native wasmtime JIT engine adapter for rut runtime/guest core wasm and wasi/rust providers"
 
 [lib]
 name = "rut_wasmtime"
 path = "src/lib.rs"
 
 [dependencies]
-libc = "0.2"
 rut-abi = { path = "../rut-abi" }
 rut-host = { path = "../rut-host" }
 rut-runtime = { path = "../rut-runtime", features = ["embed"] }
@@ -25,6 +24,7 @@ wasmtime-wasi = { version = "51", default-features = false, features = ["p3"] }
 wasmtime-wasi-http = { version = "51", default-features = false, features = ["p3", "default-send-request"] }
 
 [dev-dependencies]
+libc = "0.2"
 wat = { workspace = true }
 rut-driver = { path = "../rut-driver" }
 rut-testkit = { workspace = true }

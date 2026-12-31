@@ -6,8 +6,9 @@
 use rut_abi::provider::ProviderKind;
 
 /// One compiled provider target, exposed for host policy authoring
-/// (`ProviderPolicy::allow_native` / grants). Carries the exact package
-/// identity hash and artifact sha256.
+/// (`ProviderPolicy` grants and preopens). Carries the exact package
+/// identity hash and artifact sha256; the artifact kinds are `wasi` and
+/// `web-wasm` only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderTarget {
     pub package_name: String,

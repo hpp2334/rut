@@ -16,9 +16,9 @@ plus metadata per program: native execution runs it under **wasmtime JIT**
 with WASI 0.3 (`wasmtime-wasi` p3) component providers, and browser
 execution runs it under **wasmi** inside one `rut-wasm` outer module.
 Host rows are backed by manifest-declared, package-local, exact-`Spec`
-**provider artifacts** — a portable WASI 0.3 component, or the
-trusted-host `native` / browser `web-wasm` exceptions — or an in-process
-`rust` declaration, loaded under host policy.
+providers of three kinds — the portable `wasi` WASI 0.3 component, the
+browser `web-wasm` core module, or the in-process declaration-only `rust`
+provider — loaded under host policy.
 
 ```rut
 import { Logger } from "ink";

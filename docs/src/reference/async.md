@@ -294,8 +294,9 @@ exists; the raw driving doors stay embedder API.
 Host async functions declared in any package's source —
 `export host async function fetch(url: str) -> bytes;` — are one demand
 row with `is_async: true` whose guest value is `Future<bytes>`; the
-package's provider artifact backs it with one async row the host layer
-drives ([the host futures bridge](host-futures.md)).
+package's provider (a `wasi`/`web-wasm` artifact or `kind: "rust"` declaration)
+backs it with one async row the host layer drives
+([the host futures bridge](host-futures.md)).
 
 ## Generic async functions and async methods
 
@@ -344,7 +345,7 @@ res?;
    `rut_runtime_host_future_settle`;
 4. repeat from step 2.
 
-`Wait::Block` (the native lane) parks on real wake sources when nothing
+`Wait::Block` (the native engine's blocking lane) parks on real wake sources when nothing
 else is ready — a host wake registration, a signal from a provider
 worker, or a timer. `Wait::NonBlock` never blocks: a virtual-clock host
 gets `Blocked { next_deadline }` and calls `set_now`/`drive` again (the
@@ -361,4 +362,4 @@ resets — no task step is suspended at a pc; there is no fuel resume.
 See [launched futures](launched-futures.md) for receipts, cancellation,
 and the race/completer tier (`select2` / `select_all` / `completer`);
 [the host futures bridge](host-futures.md) for backing a host async
-function with a provider artifact.
+function with a provider artifact or `kind: "rust"` declaration.

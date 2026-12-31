@@ -305,17 +305,16 @@ The package story is a deliberate split:
 Provider selection in the browser: every manifest provider row is
 validated (metadata, duplicates, capability policy, exact `Spec`), but
 `rut-wasmi` selects and instantiates only `web-wasm` rows targeting
-`wasm32-unknown-unknown`. `wasi` component rows and `native` rows are
-validated and ignored (never loaded in the browser). Rust
-`{ "kind": "rust", "abi": 1 }` declarations are validated and ignored
-(the browser exposes no Rust provider registration API and never loads
-them); a mixed rust + `web-wasm` package runs through its `web-wasm`
-provider, while a package whose demands are covered only by `rust`
-(or only by `wasi`/`native`) fails mount/boot loudly naming the missing
-`web-wasm` provider (the boot error is `no web-wasm provider for demanded
-package …`). Declared capability imports must each be granted; default
-grants cover `browser:console` and `browser:fetch`, and
-`set_capabilities` replaces them.
+`wasm32-unknown-unknown`. `wasi` component rows are validated and ignored
+(never loaded in the browser). Rust `{ "kind": "rust", "abi": 1 }`
+declarations are validated and ignored (the browser exposes no Rust
+provider registration API and never loads them); a mixed rust +
+`web-wasm` package runs through its `web-wasm` provider, while a package
+whose demands are covered only by `rust` (or only by `wasi`) fails
+mount/boot loudly naming the missing `web-wasm` provider (the boot error
+is `no web-wasm provider for demanded package …`). Declared capability
+imports must each be granted; default grants cover `browser:console` and
+`browser:fetch`, and `set_capabilities` replaces them.
 
 ## Error paths and reset
 

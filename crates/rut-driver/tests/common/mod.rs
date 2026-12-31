@@ -247,30 +247,6 @@ pub fn zip_pkgs(name: &str) -> Vec<rut_driver::Pkg> {
         .to_vec()
 }
 
-/// A policy allowing every native provider declared by the given pkgs.
-pub fn policy_for_pkgs(pkgs: &[rut_driver::Pkg]) -> ProviderPolicy {
-    let mut policy = ProviderPolicy::new();
-    for pkg in pkgs {
-        for decl in &pkg.manifest().host.providers {
-            if decl.kind != rut_driver::ProviderKind::Native {
-                continue;
-            }
-            let Some(file) = pkg.providers().iter().find(|f| f.path == decl.artifact) else {
-                continue;
-            };
-            let sha = rut_host::sha256(&file.bytes);
-            policy
-                .allow_native(pkg.name(), pkg.spec().hash(), sha)
-                .unwrap_or_else(|e| panic!("policy_for_pkgs({}): {e}", pkg.name()));
-        }
-    }
-    policy
-}
-
-pub fn policy_for_bundle(bundle: &rut_driver::Bundle) -> ProviderPolicy {
-    policy_for_pkgs(bundle.pkgs())
-}
-
 fn to_ast_diag(d: &rut_driver::Diag) -> rut_ast::lexer::diag::Diag {
     let mut out = rut_ast::lexer::diag::Diag::new(
         rut_ast::lexer::span::Span::new(d.start, d.end),
@@ -296,48 +272,20 @@ pub fn render_diags_grouped(
     rut_ast::lexer::diag::render_diags_grouped(&old, sources, default_label)
 }
 
-/// A committed fixture package with only its native provider rows kept
-/// (the native engine selects a declared wasi row first even when it is
-/// sync-only; the fixture policy allowlists native).
+/// A committed fixture package's full rows (wasi/web-wasm artifacts or
+/// the in-process rust declaration); host tests use the default policy.
 pub fn fixture_pkgs(name: &str) -> Vec<rut_driver::Pkg> {
-    let bundle = rut_testkit::fixture_package(name);
-    bundle
-        .pkgs()
-        .iter()
-        .map(|p| {
-            let mut manifest = p.manifest().clone();
-            manifest
-                .host
-                .providers
-                .retain(|d| d.kind == rut_driver::ProviderKind::Native);
-            let files: Vec<rut_driver::ProviderFileRecord> = p
-                .providers()
-                .iter()
-                .filter(|f| manifest.host.providers.iter().any(|d| d.artifact == f.path))
-                .cloned()
-                .collect();
-            rut_driver::Pkg::builder(p.name(), p.src())
-                .children(p.children())
-                .manifest(manifest)
-                .provider_files(files)
-                .build()
-        })
-        .collect()
-}
-
-pub fn fixture_policy(name: &str) -> ProviderPolicy {
-    policy_for_pkgs(&fixture_pkgs(name))
+    rut_testkit::fixture_package(name).pkgs().to_vec()
 }
 
 /// The demand rows of a bundle compiled as its own rooted program.
-/// Compile and boot a whole bundle with the provider policy its native
-/// provider rows require.
+/// Compile and boot a whole bundle under the default provider policy.
 pub fn boot_program(
     program: rut_driver::Bundle,
     limits: Limits,
     sink: Option<Rc<RefCell<Vec<String>>>>,
 ) -> TestVm {
-    let policy = policy_for_bundle(&program);
+    let policy = ProviderPolicy::new();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()

@@ -116,8 +116,8 @@ Launched work outlives `main`: `rut run` drives every launched future
 to completion before exiting — **host-backed included**. A launched
 host async function ([the host futures
 bridge](../reference/host-futures.md)) waits on a host-future record
-whose provider worker signals the engine's wake source (native vtable,
-component worker completion, browser fetch wake, or Rust wake); the CLI
+whose provider worker signals the engine's wake source (component worker
+completion, browser fetch wake, or Rust wake); the CLI
 waits on the engine's wake sources until those answers land, so the run
 ends only at idle or trap. The flip side is law, not a bug: pending work
 with no wake source is `Unwakeable` and becomes a terminal
@@ -244,9 +244,9 @@ one runtime heap ([the execution engine](../core-concepts/the-engine.md));
 async is the whole concurrency story — futures and tasks are cooperative
 interleaving, never parallel execution. The language exposes no threads,
 atomics, shared memory, or parallel-loop surface. A host that wants
-parallelism runs separate engine sessions, and host-side adapters —
-native provider workers, the WASI component adapter's host worker,
-browser callbacks — may run on OS threads; those are host implementation
+parallelism runs separate engine sessions, and host-side adapters — the
+WASI component adapter's host worker, Rust provider workers, browser
+callbacks — may run on OS threads; those are host implementation
 threads, not rut language threads, and they never share guest cells or
 linear memory (results cross only through host futures and wakes on the
 engine thread). rut defines no surface for sharing guest cells.

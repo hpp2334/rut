@@ -1,3 +1,5 @@
+// Host-target clippy sees the wasm row table's manual dispatch helpers as unused.
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use rut_provider::{opaque, provider, Opaque, RowDef, RowOutcome, RutStrHandle, Trap, TrapKind};
 
 pub fn ping() -> RowOutcome<bool> {

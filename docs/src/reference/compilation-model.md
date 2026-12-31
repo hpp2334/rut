@@ -53,7 +53,7 @@ composes intent-level verbs — a directory is packed to bytes in memory,
 a source zip is read as bytes, and both end at `Bundle::parse`; then
 `Session::builder().bundle(..).compile()` runs the compile chain and
 `CompiledRun::into_engine_input()` feeds an engine
-([Embedding and native modules](embedding.md)).
+([Embedding and host modules](embedding.md)).
 
 **Compilation is manifest-driven.** The graph compiles the root and the
 closure of every manifest-declared dependency — every `deps` row (and the

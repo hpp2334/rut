@@ -18,7 +18,7 @@ use rut_abi::layout::{
     MAX_MEMORY_PAGES, MAX_POINTER, RUNTIME_DATA_BASE, RUNTIME_STACK_TOP, SHADOW_STACK_BASE,
     STATIC_BASE,
 };
-use rut_abi::packet::{ResultBlockHeader, MAX_PROVIDER_RESULT_BYTES, RESULT_BLOCK_HEADER_BYTES};
+use rut_abi::packet::{ResultBlockHeader, MAX_PROVIDER_RESULT_BYTES};
 use rut_abi::provider::{
     provider_export, MEMORY_EXPORT, PROVIDER_API_MODULE, PROVIDER_EXPORTS, WAKE_IMPORT,
     WAKE_WASM_SIG,
@@ -60,7 +60,12 @@ pub fn allowed_features() -> wasmparser::WasmFeatures {
             | wasmparser::WasmFeatures::SIGN_EXTENSION
             | wasmparser::WasmFeatures::MULTI_VALUE
             | wasmparser::WasmFeatures::BULK_MEMORY
-            | wasmparser::WasmFeatures::FLOATS,
+            | wasmparser::WasmFeatures::FLOATS
+            // Binary-encoding compatibility only: wasmparser reads the
+            // `call_indirect` table index as a LEB that may be overlong for a
+            // zero immediate, which rustc emits even with `-reference-types`
+            // disabled. This flag does not enable reference-types semantics.
+            | wasmparser::WasmFeatures::CALL_INDIRECT_OVERLONG,
     );
     f
 }
@@ -1729,31 +1734,6 @@ pub fn validate_component_provider(
 pub fn validate_wasm_result_block(memory: &[u8], ptr: u32) -> Result<ResultBlockHeader> {
     let (hdr, _) = rut_abi::provider::validate_wasm_result_block(memory, ptr)
         .map_err(|e| ValidationError(e.to_string()))?;
-    Ok(hdr)
-}
-
-/// Validate result-block header bytes copied from native memory.
-pub fn validate_result_block_header(bytes: &[u8]) -> Result<ResultBlockHeader> {
-    if bytes.len() < RESULT_BLOCK_HEADER_BYTES {
-        return err("result-block header truncated");
-    }
-    ResultBlockHeader::decode(bytes)
-        .ok_or_else(|| ValidationError("invalid result-block header".into()))
-}
-
-/// Validate a native provider result block pointer's header from a caller
-/// supplied byte at the pointer; bounds/alignment are the caller's read.
-pub fn validate_native_result_block_header(bytes: &[u8], ptr: usize) -> Result<ResultBlockHeader> {
-    if ptr == 0 {
-        return err("native result-block pointer is null");
-    }
-    if ptr & 7 != 0 {
-        return err("native result-block pointer not 8-aligned");
-    }
-    let hdr = validate_result_block_header(bytes)?;
-    if hdr.payload_len > MAX_PROVIDER_RESULT_BYTES as u64 {
-        return err("native result-block payload exceeds 256 MiB");
-    }
     Ok(hdr)
 }
 

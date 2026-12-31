@@ -55,7 +55,7 @@
       "properties": {
         "providers": {
           "type": "array",
-          "description": "Declared provider rows: artifact rows (kind wasi/native/web-wasm) with exact (kind, target) uniqueness, canonical channel artifact paths, abi 1, optional catalog-v2 imports; or the in-process Rust host declaration with the exact closed shape { kind: \"rust\", abi: 1 } (no target/artifact/imports; a rust row may coexist with web-wasm rows only).",
+          "description": "Declared provider rows: artifact rows (kind wasi/web-wasm) with exact (kind, target) uniqueness, canonical channel artifact paths, abi 1, optional catalog-v2 imports; or the in-process Rust host declaration with the exact closed shape { kind: \"rust\", abi: 1 } (no target/artifact/imports; a rust row may coexist with web-wasm rows only).",
           "items": {
             "oneOf": [
               {
@@ -141,36 +141,6 @@
                       ]
                     },
                     "description": "Catalog v2 browser capability names."
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "kind",
-                  "target",
-                  "artifact",
-                  "abi"
-                ],
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "native"
-                  },
-                  "target": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9_]+(?:-[a-z0-9_]+){1,3}$",
-                    "description": "A canonical rustc target triple for kind native."
-                  },
-                  "artifact": {
-                    "type": "string",
-                    "pattern": "^host/native/[a-z0-9_]+(?:-[a-z0-9_]+){1,3}/.+",
-                    "description": "Package-relative regular file under host/native/<target>/."
-                  },
-                  "abi": {
-                    "type": "integer",
-                    "const": 1
                   }
                 }
               },

@@ -24,15 +24,9 @@ if !compiled.diags().is_empty() {
     std::process::exit(1);
 }
 
-// 2. read provider targets and author the host policy (native providers
-//    are default-denied; WASI defaults grant cli/clocks/random/http;
+// 2. author the host policy (WASI defaults grant cli/clocks/random/http;
 //    filesystem needs a preopen/grant and sockets an explicit grant)
-let mut policy = rut_host::ProviderPolicy::new();
-for t in compiled.provider_targets() {
-    if t.kind == rut_driver::ProviderKind::Native {
-        policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256)?;
-    }
-}
+let policy = rut_host::ProviderPolicy::new();
 
 // 3. convert to EngineInput, build the engine, call offers, drive
 let input = compiled.into_engine_input()?;
@@ -74,27 +68,27 @@ inside its own package. A provider implementation needs no `export` or
 The package manifest declares **provider artifacts** — package-local
 files under exact channel directories, selected by kind and target. The
 portable default is a WASI 0.3 component (`kind: "wasi"`, target
-`wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `native` is the
-trusted native-artifact exception and `web-wasm` the browser exception.
-The declaration-only in-process row is the exact closed shape
-`{ "kind": "rust", "abi": 1 }`: no target, artifact, imports, bytes, or
-`provider.lock.json` entry; it may coexist only with `web-wasm` rows in
-the same manifest and is supplied by the embedding Rust via
-`rut_wasmtime::Engine::builder(input).rust_provider(provider)` or
-`.rust_provider_for(package_hash, provider)` (see below). A native-lane
-trusted host can still declare its dylib under the exact channel:
+`wasm32-wasip3`, channel `host/wasi/wasm32-wasip3/…`); `web-wasm`
+(target `wasm32-unknown-unknown`, channel `host/web-wasm/…`) is the
+browser exception. The declaration-only in-process row is the exact closed
+shape `{ "kind": "rust", "abi": 1 }`: no target, artifact, imports,
+bytes, or `provider.lock.json` entry; it may coexist only with
+`web-wasm` rows in the same manifest and is supplied by the embedding
+Rust via `rut_wasmtime::Engine::builder(input).rust_provider(provider)`
+or `.rust_provider_for(package_hash, provider)` (see below). A package
+targeting both the native engine and the browser declares its `wasi`
+component and `web-wasm` core module under the exact channels:
 
 ```jsonc
-// gfx/rut.jsonc — trusted host + browser exception; a portable package
-// would declare kind:"wasi" target:"wasm32-wasip3" with catalog v2 imports
+// gfx/rut.jsonc — portable WASI component + browser core module
 {
   "name": "gfx",
   "version": "0.2.0",
   "host": {
     "providers": [
-      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
-        "artifact": "host/native/x86_64-unknown-linux-gnu/libgfx_provider.so",
-        "abi": 1 },
+      { "kind": "wasi", "target": "wasm32-wasip3",
+        "artifact": "host/wasi/wasm32-wasip3/gfx.wasi.wasm",
+        "abi": 1, "imports": ["wasi:cli", "wasi:clocks"] },
       { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
         "artifact": "host/web-wasm/gfx.web.wasm", "abi": 1,
         "imports": ["browser:console"] }
@@ -115,7 +109,7 @@ provider!(package = "gfx", rows = [
 ]);
 ```
 
-The macro is target-specific: on the core lanes (native and `web-wasm`)
+The macro is target-specific: on the core lane (`web-wasm` core wasm)
 it expands the fixed ABI v1 exports (`rut_host_abi_v1`,
 `rut_host_init_v1`, `rut_host_reset_v1`, `rut_host_alloc_v1`,
 `rut_host_free_v1`, `rut_host_result_free_v1`, `rut_host_describe_v1`,
@@ -127,7 +121,7 @@ component exports with `wit-bindgen` against the fixed
 `cancel`/`opaque-drop`, a `list<u8>` envelope and `outcome { status, refs,
 payload }` — no raw provider memory or pointers); `async_row!` takes an
 `async fn` handler on the p3 lane and keeps `AsyncPoll<T>` (including
-`Poll` continuations) on the core lanes. Row types share one SDK grammar
+`Poll` continuations) on the `web-wasm` core lane. Row types share one SDK grammar
 (primitives, `str` → `RutStrHandle`, `bytes` → `RutBytesHandle`, `[T]` →
 `RutArrayHandle<T>`, `map<K, V>` → `RutMapHandle<K, V>`, `opaque`, `()`,
 tuples of 1–8, `?T`/`Option<T>` in params and returns) with exact handler
@@ -146,7 +140,8 @@ A `kind: "rust"` declaration is served by the native engine's typed
 in-process `rut_host::rust::RustProvider` (`RustProvider::new(package)`
 with `sync_row`/`sync_generic`/`async_row`/`async_generic` rows deriving
 the same `RowSpec`/`row_hash` contract). Registration is explicit and
-native-only: `Engine::builder(input).rust_provider(provider)` or
+requires the native engine (`rut-wasmtime`):
+`Engine::builder(input).rust_provider(provider)` or
 `.rust_provider_for(package_hash, provider)`;
 `CompiledRun::rust_provider_targets()` enumerates `{ package_name,
 package_hash, row_count }` for packages needing registration. Missing,
@@ -174,8 +169,8 @@ typed registration above.
 
 | host | selected kinds | policy |
 |---|---|---|
-| native (`rut-wasmtime`) | `wasi` preferred; `native` only by exact allowlist (target triple, `allow_native`); never `web-wasm`; `rust` declarations served only by explicit `rust_provider`/`rust_provider_for` registration | `ProviderPolicy::new()` grants `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http` on declared imports, denies `wasi:filesystem` until a preopen/grant, denies `wasi:sockets` until an explicit `grant_wasi_capability`, denies all `native` until `allow_native(package, spec_hash, artifact_sha256)` |
-| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm` (target `wasm32-unknown-unknown`); `wasi` components, `native` rows, and `rust` declarations are validated but never loaded | default grants catalog v2 browser capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_browser_grants`/`set_capabilities` replaces the allowed set while idle |
+| native engine (`rut-wasmtime`) | `wasi` 0.3 components; `rust` declarations served only by explicit `rust_provider`/`rust_provider_for` registration; never `web-wasm` | `ProviderPolicy::new()` grants `wasi:cli`/`wasi:clocks`/`wasi:random`/`wasi:http` on declared imports, denies `wasi:filesystem` until a preopen/grant, and denies `wasi:sockets` until an explicit `grant_wasi_capability`; no policy allowlist applies to `rust` (explicit registration is authorization) |
+| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm` (target `wasm32-unknown-unknown`); `wasi` components and `rust` declarations are validated but never loaded | default grants catalog v2 browser capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_browser_grants`/`set_capabilities` replaces the allowed set while idle |
 
 Every `wasi` component and `web-wasm` provider instantiates in its
 **own** Store, separate from the runtime+guest Store, and the
@@ -183,9 +178,8 @@ Every `wasi` component and `web-wasm` provider instantiates in its
 A `wasi` component has no raw memory export and runs its component calls
 on the native engine's host worker thread (sync `call` blocks only that
 caller; async `call-async` settles via `WakeSource::WasiComponent`);
-`web-wasm` is a core module with bounded exported memory; native
-providers are loaded libraries invoked through fixed C signatures with a
-host vtable (wake callback pointer) and exact result-block validation.
+`web-wasm` is a core module with bounded exported memory invoked through
+the fixed core ABI v1 and exact result-block validation.
 An in-process `rust` provider has no Store or artifact: its typed rows
 run directly in the embedding process under the same single-threaded
 guest discipline (host work may use threads, but never touches guest
@@ -326,7 +320,7 @@ give up to the checked boundary buy the property that makes embedding
 pleasant — every mismatch is a named, typed, load-time diagnostic
 instead of a runtime mystery.
 
-The full details live in the reference: [embedding and native
+The full details live in the reference: [embedding and host
 modules](../reference/embedding.md), [the value boundary and
 handles](../reference/value-boundary.md), [host functions](../reference/host-fns.md),
 and [providers — manifest, ABI, and build](../reference/providers.md).

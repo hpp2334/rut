@@ -156,13 +156,7 @@ fn main() {
     };
     let compile_ms = t0.elapsed().as_secs_f64() * 1e3;
 
-    let targets = compiled.provider_targets().to_vec();
-    let mut policy = rut_host::ProviderPolicy::new();
-    for t in &targets {
-        if t.kind == rut_driver::ProviderKind::Native {
-            let _ = policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256);
-        }
-    }
+    let policy = rut_host::ProviderPolicy::new();
     let input = compiled
         .into_engine_input()
         .unwrap_or_else(|e| fail(format!("engine input: {e}")));

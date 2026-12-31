@@ -172,7 +172,7 @@ impl CompiledRun {
 
     /// Each declared provider target `{package_name, package_hash, kind,
     /// target, artifact_path, artifact_sha256}` for host policy authoring.
-    /// Artifact kinds only (`wasi`/`native`/`web-wasm`); a `rust`
+    /// Artifact kinds only (`wasi`/`web-wasm`); a `rust`
     /// declaration has no artifact target row and rides
     /// [`CompiledRun::rust_provider_targets`].
     pub fn provider_targets(&self) -> &[ProviderTarget] {

@@ -31,8 +31,9 @@ The CLI template scaffolds per-package registry version rows (`0.2.0`,
 canonical placeholder origin `https://registry.example`) pinned in
 `rut.lock` format v2; `rut new` + `rut install` use the immutable
 per-package registry release zips. Example 06 uses local `path` rows to
-the provider-bearing repo packages plus its own `rgh_host/provider`
-native provider crate. Provider artifacts are rebuilt with plain cargo
+the provider-bearing repo packages plus its own `rgh_host` package whose
+CLI-I/O rows are typed in-process `kind: "rust"` rows supplied by the
+example's Rust binary. Provider artifacts are rebuilt with plain cargo
 using the pinned `1.100.0` toolchain and the target/flags/channel recipes
 in [building provider artifacts with
 cargo](../docs/src/reference/providers.md#building-provider-artifacts-with-cargo);

@@ -5,9 +5,11 @@
 # Fixture provider crates are workspace members (root member glob added by
 # the final Phase 2 integration): clippy runs through the workspace
 # (`cargo clippy -p <crate> --all-targets --locked`), and each declared
-# artifact is built with plain cargo (pinned stable 1.100.0 + the recipes in
-# scripts/wasm-flags.env) and copied to its manifest channel path; --check
-# byte-compares the rebuild against the committed artifact.
+# external artifact (wasi component on wasm32-wasip3 or web-wasm core
+# module on wasm32-unknown-unknown) is built with plain cargo (pinned stable
+# 1.100.0 + the recipes in scripts/wasm-flags.env) and copied to its
+# manifest channel path; --check byte-compares the rebuild against the
+# committed artifact.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -169,23 +171,8 @@ for dir in "${fixture_dirs[@]}"; do
                         --manifest-path "$provider_manifest"
                 built="$ROOT/target/$RUT_WASM_TARGET_UNKNOWN/release/${lib}.wasm"
                 ;;
-            native)
-                RUSTFLAGS="" \
-                    cargo "+${RUT_STABLE_TOOLCHAIN}" build --release --locked \
-                        --target "$target" \
-                        --target-dir "$ROOT/target" \
-                        --manifest-path "$provider_manifest"
-                built=""
-                for name in "lib${lib}.so" "lib${lib}.dylib" "${lib}.dll"; do
-                    if [[ -f "$ROOT/target/$target/release/$name" ]]; then
-                        built="$ROOT/target/$target/release/$name"
-                        break
-                    fi
-                done
-                [[ -n "$built" ]] || { echo "build-fixture-providers: native artifact for $dir ($target) not found" >&2; exit 1; }
-                ;;
             *)
-                echo "build-fixture-providers: unsupported provider kind '$kind' in $dir/rut.jsonc" >&2
+                echo "build-fixture-providers: unsupported provider kind '$kind' (wasi/web-wasm only) in $dir/rut.jsonc" >&2
                 exit 1
                 ;;
         esac

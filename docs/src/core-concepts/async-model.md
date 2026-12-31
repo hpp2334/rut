@@ -189,8 +189,8 @@ The driver's steps repeat until idle, blocked, or unwakeable:
 4. repeat; the host flushes its opaque drop queue (`flush_drops`) at
    each boundary.
 
-A pending host future with no wake source (no native wake registration,
-no browser fetch id, no timer) is `DriveOutcome::Unwakeable`: the
+A pending host future with no wake source (no component completion, no
+browser fetch id, no Rust wake, no timer) is `DriveOutcome::Unwakeable`: the
 top-level driver turns it into a terminal `UnwakeablePending` trap and
 hard reset instead of blocking or spinning. Native hosts pass
 `Wait::Block` with `ClockMode::Real` (or a virtual clock) and sleep/wait
@@ -200,7 +200,7 @@ a generation-fenced JS callback that schedules a later `resume()`.
 
 ## Host futures: `export host async function`
 
-Native code joins the same model through a **provider artifact**. Any
+Host code joins the same model through a **provider artifact**. Any
 package's source spells the row:
 
 ```rut
@@ -208,16 +208,17 @@ export host async function http_stream_next(s: opaque) -> ?bytes;
 ```
 
 and the package manifest declares provider artifacts (`wasi` 0.3
-component, `native`, `web-wasm`) that implement it. The provider SDK
-declares one async row per spelling (`async_row!(module =
-"stream/index.rut", http_stream_next: (opaque) -> bytes)`) — an `async
-fn` handler on the `wasm32-wasip3` component lane, or the `AsyncPoll<T>`
-state machine on the core lanes. The host layer (`ProviderDriver`)
-invokes it via core ABI v1 or the component WIT `call-async`, performs
-an **eager first poll at mint** (ready outcomes/result blocks settle
-immediately; pending becomes a host-future record with an explicit wake
-source — native vtable, browser fetch wake, Rust wake, or
-`WakeSource::WasiComponent` from the component host worker), and
+component, `web-wasm` core module) or a `kind: "rust"` declaration that
+implement it. The provider SDK declares one async row per spelling
+(`async_row!(module = "stream/index.rut", http_stream_next: (opaque) ->
+bytes)`) — an `async fn` handler on the `wasm32-wasip3` component lane,
+or the `AsyncPoll<T>` state machine on the `web-wasm` core lane. The
+host layer (`ProviderDriver`) invokes it via core ABI v1 or the component
+WIT `call-async`, performs an **eager first poll at mint** (ready
+outcomes/result blocks settle immediately; pending becomes a
+host-future record with an explicit wake source — browser fetch wake,
+Rust wake, or `WakeSource::WasiComponent` from the component host
+worker), and
 delivers terminal records into the runtime through the settle call
 above. Cancelling the rut future calls the host-future cancel hook,
 which reaches the provider's `cancel_async` barrier or component WIT

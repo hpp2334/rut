@@ -17,9 +17,7 @@ pub fn fixture_artifact(name: &str) -> Vec<u8> {
     } else if name.contains(".web.") {
         base.join("host/web-wasm").join(name)
     } else {
-        base.join("host/native")
-            .join(rut_host::host_target_triple())
-            .join(name)
+        panic!("fixture artifact {name} is neither a .wasi. nor a .web. artifact");
     };
     std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
@@ -39,7 +37,7 @@ pub fn fixture_record(
             "wasi:random".to_owned(),
         ],
         ProviderKind::WebWasm => vec!["browser:fetch".to_owned()],
-        ProviderKind::Native | ProviderKind::Rust => Vec::new(),
+        ProviderKind::Rust => Vec::new(),
     };
     ProviderRecord {
         package_name: "fixture".into(),
@@ -454,9 +452,7 @@ pub fn provider_record(
     } else if artifact_file.contains(".web.") {
         base.join("host/web-wasm").join(artifact_file)
     } else {
-        base.join("host/native")
-            .join(rut_host::host_target_triple())
-            .join(artifact_file)
+        panic!("fixture artifact {artifact_file} is neither a .wasi. nor a .web. artifact");
     };
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let sha = rut_host::sha256(&bytes);

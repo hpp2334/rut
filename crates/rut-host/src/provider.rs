@@ -31,8 +31,6 @@ use crate::{DriveOutcome, EngineDemand, EngineInput, ProviderRecord, RustProvide
 /// One explicit wake source registered on a running host-future record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WakeSource {
-    /// Native provider registered a fut_id via its wake vtable.
-    NativeWake,
     /// Web-wasm provider registered a fut_id via `rut:provider_api.wake`.
     WebWake,
     /// Web-wasm provider has a pending browser fetch id for this future.
@@ -142,7 +140,7 @@ pub trait ProviderFactory {
 
 /// The direct `HostValue` call boundary of one in-process Rust provider
 /// instance (no provider packet wire): same role as [`ProviderInstance`] for
-/// external wasi/native/web-wasm artifacts.
+/// external wasi/web-wasm artifacts.
 struct RustProviderInstance {
     provider: RustProvider,
     futures: BTreeMap<u32, RustFutureSlot>,
@@ -553,7 +551,6 @@ fn validate_record_metadata(record: &ProviderRecord) -> Result<(), Trap> {
         )));
     }
     let channel_prefix = match record.kind {
-        ProviderKind::Native => format!("host/native/{}/", record.target),
         ProviderKind::Wasi => format!("{}/", ProviderKind::Wasi.artifact_channel()),
         ProviderKind::WebWasm => format!("{}/", ProviderKind::WebWasm.artifact_channel()),
         ProviderKind::Rust => String::new(),
@@ -564,12 +561,6 @@ fn validate_record_metadata(record: &ProviderRecord) -> Result<(), Trap> {
         return Err(protocol(format!(
             "provider {} artifact {} is outside its channel directory {}",
             record.package_name, record.artifact_path, channel_prefix
-        )));
-    }
-    if record.kind == ProviderKind::Native && !record.imports.is_empty() {
-        return Err(protocol(format!(
-            "native provider {} must not declare imports",
-            record.package_name
         )));
     }
     let mut seen = Vec::new();
@@ -583,7 +574,7 @@ fn validate_record_metadata(record: &ProviderRecord) -> Result<(), Trap> {
         let ok_kind = match record.kind {
             ProviderKind::Wasi => cap.is_wasi(),
             ProviderKind::WebWasm => cap.is_browser(),
-            ProviderKind::Native | ProviderKind::Rust => false,
+            ProviderKind::Rust => false,
         };
         if !ok_kind {
             return Err(protocol(format!(
@@ -687,42 +678,9 @@ fn select_records(
                 if let Some(w) = wasi {
                     Some(w)
                 } else {
-                    let natives: Vec<&ProviderRecord> = candidates
-                        .iter()
-                        .copied()
-                        .filter(|r| r.kind == ProviderKind::Native)
-                        .collect();
-                    if natives.is_empty() {
-                        return Err(protocol(format!(
-                            "no provider selected for demanded package {package_name} spec {package_hash:016x}"
-                        )));
-                    }
-                    let matching_target: Vec<&ProviderRecord> = natives
-                        .into_iter()
-                        .filter(|r| r.target == crate::host_target_triple())
-                        .collect();
-                    if matching_target.is_empty() {
-                        return Err(protocol(format!(
-                            "no native provider for host target {} for package {package_name} spec {package_hash:016x}",
-                            crate::host_target_triple()
-                        )));
-                    }
-                    let allowed: Vec<&ProviderRecord> = matching_target
-                        .into_iter()
-                        .filter(|r| {
-                            policy.native_allowed(
-                                &r.package_name,
-                                r.package_hash,
-                                r.artifact_sha256,
-                            )
-                        })
-                        .collect();
-                    if allowed.is_empty() {
-                        return Err(protocol(format!(
-                            "native provider for package {package_name} spec {package_hash:016x} is not allowlisted by policy"
-                        )));
-                    }
-                    Some(allowed[0])
+                    return Err(protocol(format!(
+                        "no wasi provider selected for demanded package {package_name} spec {package_hash:016x}"
+                    )));
                 }
             }
             Flavor::Browser => {
@@ -759,7 +717,7 @@ fn select_records(
             let granted = match record.kind {
                 ProviderKind::Wasi => policy.wasi_granted(&package_name, package_hash, cap),
                 ProviderKind::WebWasm => policy.browser_granted(cap),
-                ProviderKind::Native | ProviderKind::Rust => false,
+                ProviderKind::Rust => false,
             };
             if !granted {
                 return Err(protocol(format!(

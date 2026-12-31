@@ -1,6 +1,6 @@
 //! The one provider policy home: exact `(package_name, spec_hash)` keys,
-//! default WASI catalog grants, explicit preopens, native allowlist and the
-//! global browser capability grant set.
+//! default WASI catalog grants, explicit preopens and the global browser
+//! capability grant set.
 
 use std::path::PathBuf;
 
@@ -17,17 +17,9 @@ struct Preopen {
 }
 
 #[derive(Clone, Debug)]
-struct NativeAllow {
-    package: String,
-    spec_hash: u64,
-    sha256: [u8; 32],
-}
-
-#[derive(Clone, Debug)]
 pub struct ProviderPolicy {
     wasi_grants: Vec<(String, u64, Capability)>,
     preopens: Vec<Preopen>,
-    native_allow: Vec<NativeAllow>,
     browser_grants: Vec<Capability>,
 }
 
@@ -41,15 +33,13 @@ impl ProviderPolicy {
     /// Default policy (catalog v2): grants `wasi:cli`/`wasi:clocks`/
     /// `wasi:random`/`wasi:http` for `wasi` providers, denies
     /// `wasi:filesystem` until an explicit grant/preopen, denies
-    /// `wasi:sockets` until an explicit `grant_wasi_capability`, denies all
-    /// `native` providers until `allow_native`, and defaults the global
-    /// browser grants to the catalog browser set (console + fetch;
-    /// `set_browser_grants(&[])` denies all).
+    /// `wasi:sockets` until an explicit `grant_wasi_capability`, and
+    /// defaults the global browser grants to the catalog browser set
+    /// (console + fetch; `set_browser_grants(&[])` denies all).
     pub fn new() -> ProviderPolicy {
         ProviderPolicy {
             wasi_grants: Vec::new(),
             preopens: Vec::new(),
-            native_allow: Vec::new(),
             browser_grants: vec![Capability::BrowserConsole, Capability::BrowserFetch],
         }
     }
@@ -99,27 +89,6 @@ impl ProviderPolicy {
             host_path,
             guest_path,
         });
-        Ok(())
-    }
-
-    pub fn allow_native(
-        &mut self,
-        package: &str,
-        spec_hash: u64,
-        artifact_sha256: [u8; 32],
-    ) -> Result<(), PolicyError> {
-        if package.is_empty() {
-            return Err(PolicyError("empty package name".into()));
-        }
-        if !self.native_allow.iter().any(|n| {
-            n.package == package && n.spec_hash == spec_hash && n.sha256 == artifact_sha256
-        }) {
-            self.native_allow.push(NativeAllow {
-                package: package.to_owned(),
-                spec_hash,
-                sha256: artifact_sha256,
-            });
-        }
         Ok(())
     }
 
@@ -173,12 +142,6 @@ impl ProviderPolicy {
         &self.browser_grants
     }
 
-    pub fn native_allowed(&self, package: &str, spec_hash: u64, sha256: [u8; 32]) -> bool {
-        self.native_allow
-            .iter()
-            .any(|n| n.package == package && n.spec_hash == spec_hash && n.sha256 == sha256)
-    }
-
     pub fn preopens_for(&self, package: &str, spec_hash: u64) -> Vec<(PathBuf, String)> {
         self.preopens
             .iter()
@@ -216,23 +179,6 @@ impl ProviderPolicy {
                     format!(
                         "policy preopen for unknown wasi package {} spec {:016x}",
                         p.package, p.spec_hash
-                    ),
-                ));
-            }
-        }
-        for n in &self.native_allow {
-            let found = records.iter().any(|r| {
-                r.package_name == n.package
-                    && r.package_hash == n.spec_hash
-                    && r.kind == rut_abi::provider::ProviderKind::Native
-                    && r.artifact_sha256 == n.sha256
-            });
-            if !found {
-                return Err(Trap::new(
-                    TrapKind::Invalid,
-                    format!(
-                        "native allowlist entry for unknown package {} spec {:016x} sha mismatch",
-                        n.package, n.spec_hash
                     ),
                 ));
             }

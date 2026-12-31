@@ -755,6 +755,26 @@ fn the_embedded_zip_is_the_packers_bytes() {
         );
         let decls = &root_pkg.manifest().host.providers;
         assert!(!decls.is_empty(), "fixture {id} declares its provider rows");
+        for decl in decls {
+            assert!(
+                matches!(
+                    decl.kind,
+                    rut_driver::ProviderKind::Wasi
+                        | rut_driver::ProviderKind::WebWasm
+                        | rut_driver::ProviderKind::Rust
+                ),
+                "fixture {id}: provider row is wasi, web-wasm or rust (no native lane)"
+            );
+        }
+        let native = dir.join("host").join("native");
+        let mut native_files = Vec::new();
+        if native.exists() {
+            walk_files(&native, &mut native_files);
+        }
+        assert!(
+            native_files.is_empty(),
+            "fixture {id}: no host/native artifact files remain: {native_files:?}"
+        );
         let rust_only = decls
             .iter()
             .all(|d| d.kind == rut_driver::ProviderKind::Rust);
@@ -784,8 +804,39 @@ fn the_embedded_zip_is_the_packers_bytes() {
                 "fixture {id} carries its provider file records"
             );
         }
-        let policy = rut_testkit::fixture_policy(&id);
-        drop(policy);
+    }
+}
+
+/// The retired native lane is gone from shipped package trees and the
+/// ledger: no `host/native/**` file under `pkgs/`, the fixtures or the
+/// examples, and `provider.lock.json` carries no native row.
+#[test]
+fn no_native_provider_artifacts_or_ledger_rows_remain() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    walk_files(&root.join("pkgs"), &mut files);
+    walk_files(&root.join("examples"), &mut files);
+    walk_files(
+        &root.join("crates/rut-testkit/tests/data/provider-fixtures"),
+        &mut files,
+    );
+    let hits: Vec<String> = files
+        .iter()
+        .map(|file| relative(file))
+        .filter(|rel| rel.contains("/host/native/"))
+        .collect();
+    assert!(
+        hits.is_empty(),
+        "the native provider lane is gone from package trees:\n{}",
+        hits.join("\n")
+    );
+    let ledger =
+        std::fs::read_to_string(root.join("provider.lock.json")).expect("read provider.lock.json");
+    for needle in ["\"kind\": \"native\"", "\"artifact_path\": \"host/native/"] {
+        assert!(
+            !ledger.contains(needle),
+            "provider.lock.json carries no native row (`{needle}`)"
+        );
     }
 }
 

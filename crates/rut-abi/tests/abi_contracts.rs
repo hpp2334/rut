@@ -327,14 +327,11 @@ fn provider_binding_and_row_hash_contract() {
     assert_eq!(fn_len, hn + n);
     assert_eq!(&full[0..hn], &hbuf[..hn]);
     assert_eq!(&full[hn..fn_len], &dbuf[..n]);
-    let _: Option<native_abi::CallV1> = None;
-    let _: Option<native_abi::InitV1> = None;
 
-    // provider export table exact set + init wasm/native forms
+    // provider export table exact set + wasm forms
     assert_eq!(PROVIDER_EXPORTS.len(), 12);
     let init = provider_export("rut_host_init_v1").unwrap();
     assert_eq!(init.wasm, Sig::new(&[], Some(Val::I32)));
-    assert!(init.native.contains("*const RutHostApiV1"));
     let call = provider_export("rut_host_call_v1").unwrap();
     assert_eq!(
         call.wasm,
@@ -342,6 +339,14 @@ fn provider_binding_and_row_hash_contract() {
     );
     assert!(provider_export("nope").is_none());
     assert_eq!(WASI_TARGET, "wasm32-wasip3");
+    assert_eq!(WEB_WASM_TARGET, "wasm32-unknown-unknown");
+    assert_eq!(ProviderKind::from_name("native"), None);
+    assert_eq!(ProviderKind::from_name("wasi"), Some(ProviderKind::Wasi));
+    assert_eq!(
+        ProviderKind::from_name("web-wasm"),
+        Some(ProviderKind::WebWasm)
+    );
+    assert_eq!(ProviderKind::from_name("rust"), Some(ProviderKind::Rust));
     assert!(ProviderKind::Wasi.accepts_target("wasm32-wasip3"));
     assert!(!ProviderKind::Wasi.accepts_target("wasm32-wasip1"));
     assert!(!ProviderKind::Wasi.accepts_target("wasm32-unknown-unknown"));
@@ -349,10 +354,9 @@ fn provider_binding_and_row_hash_contract() {
         ProviderKind::Wasi.artifact_channel(),
         "host/wasi/wasm32-wasip3"
     );
+    assert_eq!(ProviderKind::WebWasm.artifact_channel(), "host/web-wasm");
     assert!(ProviderKind::WebWasm.accepts_target("wasm32-unknown-unknown"));
     assert!(!ProviderKind::WebWasm.accepts_target("wasm32-wasip3"));
-    assert!(ProviderKind::Native.accepts_target("x86_64-unknown-linux-gnu"));
-    assert!(!ProviderKind::Native.accepts_target("../bad"));
     // the rust host kind: closed name set, no target, no artifact
     assert_eq!(ProviderKind::Rust.name(), "rust");
     assert_eq!(ProviderKind::from_name("rust"), Some(ProviderKind::Rust));
@@ -364,7 +368,6 @@ fn provider_binding_and_row_hash_contract() {
     assert_eq!(ProviderKind::from_name("host"), None);
     for kind in [
         ProviderKind::Wasi,
-        ProviderKind::Native,
         ProviderKind::WebWasm,
         ProviderKind::Rust,
     ] {

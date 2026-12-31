@@ -1914,15 +1914,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rut-rgh-host-provider"
-version = "0.2.0"
-dependencies = [
- "rut-abi",
- "rut-fixture-behavior",
- "rut-provider",
-]
-
-[[package]]
 name = "rut-runtime"
 version = "0.2.0"
 dependencies = [

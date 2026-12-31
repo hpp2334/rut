@@ -212,14 +212,15 @@ with no wake source makes the driver answer `DriveOutcome::Unwakeable`,
 which the top-level driver converts to a terminal `UnwakeablePending`
 trap + ordered reset. A provider row that returns
 `AsyncPoll::PendingUnwakeable` is exactly such a zero-wake-source future
-on the core lanes. WASI 0.3 component async rows are wakeable
+on the `web-wasm` core lane. WASI 0.3 component async rows are wakeable
 (`WakeSource::WasiComponent` from the component adapter's host worker),
 and a browser fetch carries `BrowserFetch(id)`; a pending fetch with no
 wake callback still parks until a later `resume()`.
 
 Anything blocking that cannot be bounded by fuel (IO, locks) belongs on a
-native provider worker thread that signals the host wake hook and
-delivers through a host future — the guest thread never blocks on it
+host worker thread — the WASI component adapter's host worker or a Rust
+provider/embedder worker — that signals the host wake hook and delivers
+through a host future; the guest thread never blocks on it
 ([the host futures bridge](host-futures.md)).
 
 ## Fairness

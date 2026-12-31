@@ -189,9 +189,3 @@ pub enum DriveOutcome {
     Blocked { next_deadline: Option<u64> },
     Unwakeable,
 }
-
-/// The compile-time host target triple (for native provider exact target
-/// selection).
-pub fn host_target_triple() -> &'static str {
-    env!("RUT_HOST_TARGET")
-}

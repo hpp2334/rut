@@ -4,7 +4,7 @@ Each surface declaration has one implementer:
 
 | keyword | implementation lives in | bound at boot against |
 |---|---|---|
-| `host function` / `host async function` | a package-local **provider artifact** (WASI 0.3 component / native / `web-wasm`) declared in the manifest, or an in-process **Rust provider** (`{ "kind": "rust", "abi": 1 }`) registered on the native engine builder | the loader's exact-`Spec` demand/descriptor/row check (below) |
+| `host function` / `host async function` | a package-local **provider artifact** (WASI 0.3 component / `web-wasm`) declared in the manifest, or an in-process **Rust provider** (`{ "kind": "rust", "abi": 1 }`) registered on the host engine builder | the loader's exact-`Spec` demand/descriptor/row check (below) |
 | `offer function` | the package's own rut source — a body | nothing; the embedder looks the name up |
 | `intrinsic primitive <boot> { .. }` | the **compiler/runtime** — the ambient boot vocabulary | nothing; the decl is the primitive's member contract |
 | `intrinsic function` / `intrinsic struct` | the **compiler/runtime** — lowered to runtime exports / inline wasm, legal only in `builtin` | nothing; the gate is the import line |
@@ -63,8 +63,7 @@ manifest, choosing either **provider artifacts** or the in-process
 
 ```jsonc
 // server/rut.jsonc — external artifact rows: a portable WASI 0.3
-// component (the default) beside the browser web-wasm exception; a
-// trusted host may instead declare a `native` dylib target.
+// component (the default) beside the browser web-wasm exception.
 {
   "name": "server",
   "version": "0.2.0",
@@ -89,22 +88,22 @@ manifest, choosing either **provider artifacts** or the in-process
 }
 ```
 
-`host.providers` accepts exactly four kinds: `"wasi" | "native" |
-"web-wasm" | "rust"`. A `rust` row has the exact closed shape
+`host.providers` accepts exactly three kinds: `"wasi" | "web-wasm" |
+"rust"`. A `rust` row has the exact closed shape
 `{ "kind": "rust", "abi": 1 }` — `target`, `artifact`, `imports`, `entry`,
 `url`, `path`, and any unknown field are refused, `abi` must be `1`, and
 duplicates are refused. A `rust` row may coexist with `web-wasm` rows
-(native in-process host + browser web host), never with `wasi` or
-`native` rows in the same package manifest. A pure-rut package has no
-`host` block.
+(host-engine in-process host + browser web host), never with `wasi`
+rows in the same package manifest. A pure-rut package has no `host`
+block.
 
 `rust` is a **declaration, not an artifact**: it adds no file under
 `host/` (any file under `host/rust/` is an undeclared provider file and
 refuses), no provider bytes to the packer or `Spec` provider-file set,
 and no entry to `provider.lock.json`. Its manifest bytes still ride the
 package manifest, so changing the rust row changes `Spec`/the source-zip
-digest. It has nothing to build or check: external `wasi`/`web-wasm`/
-`native` artifacts are committed files rebuilt with the plain cargo
+digest. It has nothing to build or check: external `wasi`/`web-wasm`
+artifacts are committed files rebuilt with the plain cargo
 recipe in [building provider artifacts with
 cargo](providers.md#building-provider-artifacts-with-cargo), and the
 `rut` CLI has no artifact-build/check command.
@@ -283,9 +282,9 @@ provider!(package = "server", rows = [
 `module` is required because `RowHash` includes the module path under
 `src/` (a literal precomputed `row_hash = 0x…` escape exists for
 special cases; the fixture suite covers nested modules). The macro
-expands target-specifically: the fixed core ABI v1 exports (native and
-`web-wasm`), or the `rut:provider/api` component exports for
-`wasm32-wasip3` (via `wit-bindgen` against the WIT contract); there is no
+expands target-specifically: the fixed core ABI v1 exports (`web-wasm`),
+or the `rut:provider/api` component exports for `wasm32-wasip3` (via
+`wit-bindgen` against the WIT contract); there is no
 locator-string API, no per-package `register!` macro, and no dense-id raw
 lane. For the external artifact kinds, the implementation is a provider
 artifact loaded under policy — the external SDK does not take host
@@ -304,9 +303,9 @@ closures supplied by the embedding binary (next section).
   admitted set (integer primitives, `bool`, `str`, `bytes`). Nested
   options and unsupported types are clear `compile_error!`s at the macro
   site. `sync_row!` and `async_row!` accept exact handler arity 0–8 on
-  native, `web-wasm`, and `wasm32-wasip3`.
+  `web-wasm` and `wasm32-wasip3`.
 - A sync row returns `RowOutcome<T>`: `Ok(v)`, `Failed(Trap)`, or
-  `Cancelled`. On the core lanes (native/`web-wasm`) an async row
+  `Cancelled`. On the core lane (`web-wasm`) an async row
   returns `AsyncPoll<T>`: `Ready(outcome)`, `Pending`, `PendingUnwakeable`,
   or `Poll(continuation)`; a pending row resolves later with
   `resolve_async`/`resolve_current` or re-polls a stored continuation. On
@@ -320,11 +319,10 @@ closures supplied by the embedding binary (next section).
   last reference drops (unknown or 0 ids call nothing), and reset invokes
   the hooks for every still-live id before clearing the handle set.
 - A provider row panic is a contained row failure: wasm32 builds install
-  the SDK's silent recording panic hook once per provider instance, native
-  builds leave the host panic hook untouched and catch unwinding at the
-  boundary, and the row answers FAILED with `TrapKind::Panic` — no default
-  panic text or backtrace reaches stderr, and reset never fails because a
-  row panicked. On the component lane a trapped/poisoned Store is
+  the SDK's silent recording panic hook once per provider instance, and
+  the row answers FAILED with `TrapKind::Panic` — no default panic text or
+  backtrace reaches stderr, and reset never fails because a row panicked.
+  On the component lane a trapped/poisoned Store is
   recreated before the next command or reset, so reset succeeds and a
   fresh session serves the next call.
 - Every provider instance runs **outside** the guest Store; a row body
@@ -429,7 +427,7 @@ Handler outcomes and faults:
   reset's generation bump and release-once, and async argument opaque pins
   (live for the future's lifetime) are the shared table rules.
 
-Native-only registration and the exact-`Spec` boot join:
+Host-engine registration and the exact-`Spec` boot join:
 
 ```rust
 let compiled = Session::builder().bundle(program).build().compile()?;
@@ -472,7 +470,7 @@ let engine = rut_wasmtime::Engine::builder(input)
   message; shape/async mismatches name the locator and both row hashes.
   No partial bind exists. A rust declaration with zero demands is valid
   and requires a zero-row provider.
-- There is no fallback to `wasi`/`native` when registration is missing.
+- There is no fallback to `wasi` when registration is missing.
   `rut run` has no Rust provider registration door, so running a package
   whose demands are rust-declared fails boot with the missing-registration
   error naming the package, `Spec`, and row count — run it from a Rust
@@ -509,8 +507,8 @@ artifacts and the host policy **bind**. The loader checks each exact
    `EngineInput.rust_declarations` carries `RustProviderDecl {
    package_name, package_hash, abi }`.
 3. An engine builder validates each selected external provider before
-   instantiation: artifact sha256 matches the record (and the native
-   policy allowlist where applicable), manifest rows/kind/target/ABI and
+   instantiation: artifact sha256 matches the record, manifest
+   rows/kind/target/ABI and
    channel paths are valid, and the artifact passes `rut-wasmcheck`
    — a `wasi` component through the component provider validator
    (component-model + async features; GC/SIMD/threads/memory64 refused;
@@ -531,11 +529,10 @@ artifacts and the host policy **bind**. The loader checks each exact
    and every affected row (locator/hash/type_params/is_async; never a
    count-only row error) — **before** any provider row body runs. A host demand with no
    matching selected provider (including a denied capability, a missing
-   native allowlist entry, a missing rust registration, or a browser
-   package with only a rust declaration) is a boot failure. Unselected
-   rows (e.g. `wasi`/`native` on the browser, `rust` on the browser) are
-   ignored; the browser selects `web-wasm` for a mixed rust + `web-wasm`
-   package.
+   rust registration, or a browser package with only a rust declaration)
+   is a boot failure. Unselected rows (e.g. `wasi` on the browser, `rust`
+   on the browser) are ignored; the browser selects `web-wasm` for a
+   mixed rust + `web-wasm` package.
 
 The law follows the offer: **offer what you bind** — a rut row with no
 matching provider fails loudly; providers cannot declare rows the
@@ -586,10 +583,10 @@ host creates a host-future record and eager-polls at mint:
   immediate host future (the guest's `FutureFromHost` reads it via the
   runtime hooks);
 - pending stays a running host-future record until the engine polls it
-  or a wake source signals. Native providers register a wake source via
-  the vtable; browser `web-wasm` providers signal through the capability
-  bridge / JS Promise wake (`AsyncPoll::Poll` continuation re-polled on
-  engine wakes); a WASI 0.3 component runs `call-async` on the adapter's
+  or a wake source signals. `web-wasm` providers wake through the
+  `rut:provider_api.wake` import and browser capability bridge / JS Promise
+  wakes, re-polling an `AsyncPoll::Poll` continuation on engine wakes; a
+  WASI 0.3 component runs `call-async` on the adapter's
   host worker and completion records `WakeSource::WasiComponent`; a Rust
   provider returns `RustPoll::Pending { wakeable }` and its `RustWake`
   callback signals `WakeSource::Rust` (host-bridge, never synchronous

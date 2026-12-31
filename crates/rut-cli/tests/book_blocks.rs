@@ -87,16 +87,8 @@ fn collect_markdown(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-fn provider_policy(compiled: &rut_driver::CompiledRun) -> Result<ProviderPolicy, String> {
-    let mut policy = ProviderPolicy::new();
-    for t in compiled.provider_targets() {
-        if t.kind == rut_driver::ProviderKind::Native {
-            policy
-                .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
-                .map_err(|e| format!("policy: {}", e.0))?;
-        }
-    }
-    Ok(policy)
+fn provider_policy(_compiled: &rut_driver::CompiledRun) -> Result<ProviderPolicy, String> {
+    Ok(ProviderPolicy::new())
 }
 
 #[test]
@@ -239,7 +231,7 @@ fn book_blocks_compile_and_run() {
                         now = match next_deadline {
                             Some(d) => d.max(now + 1),
                             None => {
-                                // a host wake source: let a native provider
+                                // a host wake source: let a host-side provider
                                 // worker settle, then advance a millisecond.
                                 std::thread::sleep(std::time::Duration::from_millis(1));
                                 now + 1

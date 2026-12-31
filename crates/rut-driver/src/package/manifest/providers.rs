@@ -1,5 +1,5 @@
 //! The `host.providers` grammar: package-local provider rows — artifact
-//! declarations (`wasi`/`native`/`web-wasm`) and the in-process Rust host
+//! declarations (`wasi`/`web-wasm`) and the in-process Rust host
 //! declaration (`rust`). Strict keys, exact channel placement, catalog-v2
 //! capability names and kind/target validation — completed when the owning
 //! package's files are staged (a source tree, directory walk, or
@@ -56,7 +56,7 @@ fn walk_providers(value: &JNode, out: &mut HostProviders) -> Result<(), Manifest
                     let text = expect_field_string(&path, key, v)?;
                     let parsed = ProviderKind::from_name(&text).ok_or_else(|| {
                         ManifestError::new(format!(
-                            "{path}: kind must be \"wasi\", \"native\", \"web-wasm\", or \"rust\", found '{text}'"
+                            "{path}: kind must be \"wasi\", \"web-wasm\", or \"rust\", found '{text}'"
                         ))
                     })?;
                     kind = Some(parsed);
@@ -135,7 +135,6 @@ fn walk_providers(value: &JNode, out: &mut HostProviders) -> Result<(), Manifest
             let expected = match kind {
                 ProviderKind::Wasi => WASI_TARGET,
                 ProviderKind::WebWasm => WEB_WASM_TARGET,
-                ProviderKind::Native => "a canonical rustc target triple",
                 ProviderKind::Rust => unreachable!("rust rows returned above"),
             };
             return Err(ManifestError::new(format!(
@@ -143,7 +142,7 @@ fn walk_providers(value: &JNode, out: &mut HostProviders) -> Result<(), Manifest
                 kind.name()
             )));
         }
-        // capability family matches the provider kind; native declares none
+        // capability family matches the provider kind; rust declares none
         validate_decl_imports(kind, &imports, &path).map_err(ManifestError::new)?;
         // canonical package-relative channel placement
         validate_provider_artifact_path(kind, &target, &artifact).map_err(|why| {
@@ -205,7 +204,7 @@ fn parse_imports(path: &str, value: &JNode) -> Result<Vec<String>, ManifestError
 
 /// Refuse a capability name outside its provider kind's catalog family:
 /// `wasi` rows declare catalog-v2 WASI package groups only, `web-wasm`
-/// rows browser groups only, and `native`/`rust` rows no imports.
+/// rows browser groups only, and `rust` rows no imports.
 pub(crate) fn validate_decl_imports(
     kind: ProviderKind,
     imports: &[String],
@@ -217,12 +216,10 @@ pub(crate) fn validate_decl_imports(
         let ok = match kind {
             ProviderKind::Wasi => cap.is_wasi(),
             ProviderKind::WebWasm => cap.is_browser(),
-            ProviderKind::Native => false,
             ProviderKind::Rust => false,
         };
         if !ok {
             let what = match kind {
-                ProviderKind::Native => "native providers must not declare imports",
                 ProviderKind::Wasi => "a wasi provider declares wasi capabilities only",
                 ProviderKind::WebWasm => "a web-wasm provider declares browser capabilities only",
                 ProviderKind::Rust => "a rust provider declares no imports",
@@ -236,9 +233,9 @@ pub(crate) fn validate_decl_imports(
     Ok(())
 }
 
-/// A `rust` row may coexist with `web-wasm` rows (native in-process host +
-/// browser artifact host) but never with `wasi`/`native` artifacts: native
-/// selection would be ambiguous. The refusal names both rows.
+/// A `rust` row may coexist with `web-wasm` rows (in-process host +
+/// browser artifact host) but never with `wasi` artifacts: host selection
+/// would be ambiguous. The refusal names both rows.
 fn reject_rust_mix(
     out: &HostProviders,
     path: &str,
@@ -247,13 +244,7 @@ fn reject_rust_mix(
     let conflicts = |other: ProviderKind| {
         matches!(
             (kind, other),
-            (
-                ProviderKind::Rust,
-                ProviderKind::Wasi | ProviderKind::Native
-            ) | (
-                ProviderKind::Wasi | ProviderKind::Native,
-                ProviderKind::Rust
-            )
+            (ProviderKind::Rust, ProviderKind::Wasi) | (ProviderKind::Wasi, ProviderKind::Rust)
         )
     };
     if let Some((j, prev)) = out
@@ -281,7 +272,6 @@ pub(crate) fn validate_provider_artifact_path(
 ) -> Result<(), String> {
     let channel = match kind {
         ProviderKind::Wasi | ProviderKind::WebWasm => kind.artifact_channel().to_string(),
-        ProviderKind::Native => format!("host/native/{target}"),
         ProviderKind::Rust => return Err("kind 'rust' carries no artifact path".into()),
     };
     if artifact.starts_with('/') || artifact.contains('\\') {

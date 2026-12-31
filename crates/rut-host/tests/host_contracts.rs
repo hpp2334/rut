@@ -169,15 +169,6 @@ fn provider_policy_exact_api_defaults_and_refusals() {
     assert!(policy
         .preopen("p", 1, std::path::PathBuf::from("/tmp/opencode"), "".into())
         .is_err());
-    assert!(policy.allow_native("", 1, [0u8; 32]).is_err());
-
-    // native default-deny, exact (package, spec, sha) allowlist
-    let sha = [3u8; 32];
-    assert!(!policy.native_allowed("http", 12, sha));
-    policy.allow_native("http", 12, sha).unwrap();
-    assert!(policy.native_allowed("http", 12, sha));
-    assert!(!policy.native_allowed("http", 12, [4u8; 32]));
-    assert!(!policy.native_allowed("http", 13, sha));
 
     // browser grants: default grants console+fetch, set replaces, empty denies
     assert!(policy.browser_granted(Capability::BrowserConsole));
@@ -492,9 +483,9 @@ fn provider_descriptor_row_count_is_checked_before_allocation() {
     let record = rut_host::ProviderRecord {
         package_name: "p".into(),
         package_hash,
-        kind: rut_abi::provider::ProviderKind::Native,
-        target: rut_host::host_target_triple().to_owned(),
-        artifact_path: format!("host/native/{}/p.so", rut_host::host_target_triple()),
+        kind: rut_abi::provider::ProviderKind::Wasi,
+        target: "wasm32-wasip3".into(),
+        artifact_path: "host/wasi/wasm32-wasip3/p.wasm".into(),
         abi: 1,
         imports: Vec::new(),
         artifact_sha256,
@@ -530,13 +521,9 @@ fn provider_descriptor_row_count_is_checked_before_allocation() {
         providers: vec![record],
         rust_declarations: Vec::new(),
     };
-    let mut policy = ProviderPolicy::new();
-    policy
-        .allow_native("p", package_hash, artifact_sha256)
-        .unwrap();
     let err = rut_host::ProviderDriver::load_native(
         &input,
-        policy,
+        ProviderPolicy::new(),
         std::sync::Arc::new(HugeDescriptorFactory),
     )
     .err()

@@ -121,18 +121,19 @@ name. `cargo run` prints `42`: a rut value crossed into Rust unchanged,
 no extra host bindings involved.
 
 When the program uses a package with host rows (`ink`, `http`), add the
-package to the manifest. Provider artifacts are committed inside the
-package directory under `host/<channel>/…`; the portable providers are
-WASI 0.3 components (`kind: "wasi"`, target `wasm32-wasip3`) and use
+package to the manifest. Providers come in three kinds. Provider
+artifacts are committed inside the package directory under
+`host/<channel>/…`: the portable providers are WASI 0.3 components
+(`kind: "wasi"`, target `wasm32-wasip3`) and use
 `ProviderPolicy::new()`'s default `wasi:cli`/`wasi:clocks`/`wasi:random`/
 `wasi:http` grants (filesystem needs an explicit preopen or grant;
-sockets need an explicit grant). A `native` provider is a trusted-host
-exception and must be allowlisted by exact package `Spec` hash and
-artifact sha256 through `ProviderPolicy::allow_native` (or the CLI's
-`--allow-native-provider <package>`), and `{ "kind": "rust", "abi": 1 }`
-rows are supplied in-process by the embedding binary. A pure-rut package
-(`flow`, `json`, `sse`) needs no provider artifact and no crate — its
-`deps` row is the whole mount. The [embedding and native
+sockets need an explicit grant); browser providers are `web-wasm` core
+modules (`kind: "web-wasm"`, target `wasm32-unknown-unknown`).
+`{ "kind": "rust", "abi": 1 }` rows are declaration-only and supplied
+in-process by the embedding binary through `rut_host::rust::RustProvider`
+registered on the native engine builder. A pure-rut package (`flow`,
+`json`, `sse`) needs no provider artifact and no crate — its `deps` row
+is the whole mount. The [embedding and host
 modules](../reference/embedding.md) and [providers](../reference/providers.md)
 pages are the full contract.
 
@@ -175,16 +176,15 @@ rebuilt with plain cargo using the pinned `1.100.0` toolchain, the flags
 in `scripts/wasm-flags.env`, and the recipes in [building provider
 artifacts with cargo](../reference/providers.md#building-provider-artifacts-with-cargo):
 `RUT_PROVIDER_WASIP3_RUSTFLAGS cargo build --release --locked --target
-wasm32-wasip3` for `wasi` components, `RUT_PROVIDER_RUSTFLAGS cargo
+wasm32-wasip3` for `wasi` components and `RUT_PROVIDER_RUSTFLAGS cargo
 build --release --locked --target wasm32-unknown-unknown` for `web-wasm`
-core modules, and the host-triple cdylib recipe for `native`. The release
-workflow `.github/workflows/publish-package.yml` performs these direct
-cargo builds for the released package, copies each artifact to its
-declared `host/<channel>/…` path, verifies native artifacts in the pinned
-container from `scripts/provider-builder.env`, and asserts `git diff
---exit-code -- "$pkg/host" provider.lock.json` before publishing. The
-fixture lane's direct-cargo check is
-`scripts/build-fixture-providers.sh --check`. Commit any rebuilt bytes.
+core modules. The release workflow
+`.github/workflows/publish-package.yml` performs these direct cargo
+builds for the released package, copies each artifact to its declared
+`host/<channel>/…` path, and asserts `git diff --exit-code --
+"$pkg/host" provider.lock.json` before publishing. The fixture lane's
+direct-cargo check is `scripts/build-fixture-providers.sh --check`. Commit
+any rebuilt bytes.
 
 All three lanes end in the same `rut` binary — call it by path or put
 it on your `PATH` (the pages here use the bare name). `rut --help`

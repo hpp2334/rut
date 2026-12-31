@@ -2,8 +2,8 @@
 
 //! Provider SDK async continuation state machine tests: `AsyncPoll::Poll`
 //! storage, repeated/nested polling, unwakeable transition, cancellation,
-//! `resolve_async` override, native wake registration, and the native fetch
-//! poll helper surface.
+//! `resolve_async` override, cross-thread resolution and the fetch poll helper
+//! surface.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -146,7 +146,16 @@ fn row_hash_for(leaf: &str) -> u64 {
 
 fn start(leaf: &str, fut_id: u32, x: i32) -> i32 {
     let args = x.to_le_bytes();
-    rut_host_call_async_v1(row_hash_for(leaf), args.as_ptr(), args.len(), fut_id)
+    match rut_provider::call_async_entry(
+        RUT_PROVIDER_ROWS,
+        PACKAGE,
+        row_hash_for(leaf),
+        &args,
+        fut_id,
+    ) {
+        Ok(()) => 0,
+        Err(_) => -1,
+    }
 }
 
 fn block_bytes(ptr: *mut u8) -> (ResultBlockHeader, Vec<u8>) {
@@ -165,15 +174,17 @@ fn block_bytes(ptr: *mut u8) -> (ResultBlockHeader, Vec<u8>) {
 }
 
 fn poll_block(fut_id: u32) -> Result<i32, i32> {
-    let mut out: *mut u8 = std::ptr::null_mut();
-    let code = rut_host_poll_async_v1(fut_id, &mut out);
-    if code != 1 {
-        return Err(code);
+    let out = rut_provider::poll_result_block(fut_id);
+    if out.is_null() {
+        return Err(0);
+    }
+    if out == usize::MAX as *mut u8 {
+        return Err(-1);
     }
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let value = i32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
     Ok(value)
 }
 
@@ -181,7 +192,15 @@ fn poll_block(fut_id: u32) -> Result<i32, i32> {
 fn poll_continuation_runs_once_per_poll_and_ready_produces_block_once() {
     assert_eq!(start("poll_ready", 100, 5), 0);
     assert_eq!(READY_POLLS.load(Ordering::SeqCst), 0);
-    assert_eq!(poll_block(100), Ok(6));
+    let out = rut_provider::poll_result_block(100);
+    assert!(!out.is_null());
+    let (hdr, payload) = block_bytes(out);
+    assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
+    assert_eq!(
+        i32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]),
+        6
+    );
+    assert_eq!(rut_provider::free_result_block(out), 0);
     assert_eq!(READY_POLLS.load(Ordering::SeqCst), 1);
     assert_eq!(poll_block(100), Err(-1));
     assert_eq!(READY_POLLS.load(Ordering::SeqCst), 1);
@@ -234,9 +253,9 @@ fn poll_pending_unwakeable_transition_drops_continuation() {
 fn poll_cancel_drops_continuation_and_is_idempotent() {
     assert_eq!(start("poll_cancel", 104, 1), 0);
     assert_eq!(CANCEL_DROPS.load(Ordering::SeqCst), 0);
-    assert_eq!(rut_host_cancel_async_v1(104), 0);
+    assert_eq!(rut_provider::cancel_async_id(104), 0);
     assert_eq!(CANCEL_DROPS.load(Ordering::SeqCst), 1);
-    assert_eq!(rut_host_cancel_async_v1(104), 0);
+    assert_eq!(rut_provider::cancel_async_id(104), 0);
     assert_eq!(CANCEL_DROPS.load(Ordering::SeqCst), 1);
     assert_eq!(CANCEL_POLLS.load(Ordering::SeqCst), 0);
     assert_eq!(poll_block(104), Err(-1));
@@ -263,38 +282,17 @@ fn resolve_async_overrides_polling_and_drops_continuation() {
     assert_eq!(RESOLVE_POLLS.load(Ordering::SeqCst), 1);
 }
 
-extern "C" fn test_wake(userdata: *mut std::os::raw::c_void, fut_id: u32) -> i32 {
-    if userdata.is_null() || fut_id == 0 {
-        return -1;
-    }
-    unsafe {
-        (*(userdata as *const std::sync::Mutex<Vec<u32>>))
-            .lock()
-            .unwrap()
-            .push(fut_id);
-    }
-    0
-}
-
 #[test]
-fn native_poll_continuation_wakes_and_does_not_run_inline() {
-    let wakes = Box::new(std::sync::Mutex::new(Vec::<u32>::new()));
-    let api = rut_abi::provider::RutHostApiV1 {
-        version: 1,
-        userdata: (&*wakes as *const std::sync::Mutex<Vec<u32>>) as *mut std::os::raw::c_void,
-        wake: test_wake,
-    };
-    assert_eq!(rut_host_init_v1(&api as *const _), 0);
+fn poll_continuation_ready_does_not_run_inline() {
     assert_eq!(start("poll_wake", 107, 4), 0);
     assert_eq!(WAKE_POLLS.load(Ordering::SeqCst), 0);
-    assert_eq!(&wakes.lock().unwrap()[..], &[107u32]);
     assert_eq!(poll_block(107), Ok(7));
     assert_eq!(WAKE_POLLS.load(Ordering::SeqCst), 1);
     assert_eq!(poll_block(107), Err(-1));
 }
 
 #[test]
-fn fetch_poll_helper_native_invalid() {
+fn fetch_poll_helper_invalid() {
     use rut_provider::fetch::{self, FetchPoll};
     assert_eq!(fetch::poll_fetch(0), FetchPoll::Invalid);
     assert_eq!(fetch::poll_fetch(1), FetchPoll::Invalid);
@@ -322,10 +320,7 @@ fn cross_thread_resolve_updates_shared_state_and_drops_local_continuation() {
     });
     let mut args = Vec::new();
     RutStrHandle::from("yo").encode(&mut args);
-    assert_eq!(
-        rut_host_call_async_v1(rh, args.as_ptr(), args.len(), 110),
-        0
-    );
+    assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, PACKAGE, rh, &args, 110).is_ok());
     let worker = std::thread::spawn(|| {
         // The handle is constructed and encoded entirely on the worker
         // thread; only the encoded payload reaches shared SDK state.
@@ -333,15 +328,15 @@ fn cross_thread_resolve_updates_shared_state_and_drops_local_continuation() {
         assert!(resolve_async(110, RowOutcome::Ok(value)));
     });
     worker.join().unwrap();
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(110, &mut out), 1);
+    let out = rut_provider::poll_result_block(110);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let mut cur = Cursor::new(&payload);
     let value = RutStrHandle::decode(&mut cur).unwrap();
     cur.finish().unwrap();
     assert_eq!(value.as_str(), "from-worker");
-    assert_eq!(rut_host_result_free_v1(out), 0);
+    assert_eq!(rut_provider::free_result_block(out), 0);
 }
 
 #[test]
@@ -357,13 +352,10 @@ fn non_send_handle_continuation_survives_argument_cursor() {
     });
     let mut args = Vec::new();
     RutStrHandle::from("hi").encode(&mut args);
-    assert_eq!(
-        rut_host_call_async_v1(rh, args.as_ptr(), args.len(), 108),
-        0
-    );
+    assert!(rut_provider::call_async_entry(RUT_PROVIDER_ROWS, PACKAGE, rh, &args, 108).is_ok());
     assert_eq!(HANDLE_POLLS.load(Ordering::SeqCst), 0);
-    let mut out: *mut u8 = std::ptr::null_mut();
-    assert_eq!(rut_host_poll_async_v1(108, &mut out), 1);
+    let out = rut_provider::poll_result_block(108);
+    assert!(!out.is_null());
     let (hdr, payload) = block_bytes(out);
     assert_eq!(hdr.status, ProviderResultStatus::Ok as u32);
     let mut cur = Cursor::new(&payload);
@@ -371,6 +363,6 @@ fn non_send_handle_continuation_survives_argument_cursor() {
     cur.finish().unwrap();
     assert_eq!(value.as_str(), "r:hi");
     assert_eq!(HANDLE_POLLS.load(Ordering::SeqCst), 1);
-    assert_eq!(rut_host_result_free_v1(out), 0);
-    assert_eq!(rut_host_poll_async_v1(108, &mut out), -1);
+    assert_eq!(rut_provider::free_result_block(out), 0);
+    assert_eq!(rut_provider::poll_result_block(108), usize::MAX as *mut u8);
 }
