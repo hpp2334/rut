@@ -16,7 +16,8 @@ use rut_host::rust::{
 use rut_host::{
     EngineDemand, EngineInput, HostArgs, HostOpaque, HostRet, HostShape, HostValue,
     ProviderAsyncPoll, ProviderAsyncStart, ProviderDriver, ProviderFactory, ProviderInstance,
-    ProviderLoadInfo, ProviderOutcome, ProviderPolicy, ProviderRecord, Trap,
+    ProviderLoadInfo, ProviderOutcome, ProviderPolicy, ProviderRecord, RutArrayHandle,
+    RutBytesHandle, RutMapHandle, RutStrHandle, Trap,
 };
 
 fn row<'a>(provider: &'a RustProvider, leaf: &str) -> &'a RustRow {
@@ -121,7 +122,9 @@ impl RustFuture for CancelPanicFuture {
 #[test]
 fn sync_rows_derive_shared_row_spec_hash_and_descriptor() {
     let provider = RustProvider::new("myhost")
-        .sync_row::<(i32, String), String, _>("index.rut", "echo", |(n, s)| Ok(format!("{s}:{n}")))
+        .sync_row::<(i32, RutStrHandle), RutStrHandle, _>("index.rut", "echo", |(n, s)| {
+            Ok(RutStrHandle::from(format!("{}:{n}", s.as_str())))
+        })
         .sync_row::<(), u32, _>("net/index.rut", "count", |()| Ok(7))
         .build()
         .expect("valid provider");
@@ -167,10 +170,12 @@ fn sync_row_call_decodes_typed_arguments_and_returns_host_values() {
         .sync_row::<((i32, i64),), (i32, i64), _>("index.rut", "swap", |((a, b),)| {
             Ok((b as i32, a as i64))
         })
-        .sync_row::<(Option<String>,), Option<String>, _>("index.rut", "upper", |(s,)| {
-            Ok(s.map(|s| s.to_uppercase()))
-        })
-        .sync_row::<(Vec<u8>,), Vec<u8>, _>("index.rut", "bytes", |(b,)| Ok(b))
+        .sync_row::<(Option<RutStrHandle>,), Option<RutStrHandle>, _>(
+            "index.rut",
+            "upper",
+            |(s,)| Ok(s.map(|s| RutStrHandle::from(s.as_str().to_uppercase()))),
+        )
+        .sync_row::<(RutBytesHandle,), RutBytesHandle, _>("index.rut", "bytes", |(b,)| Ok(b))
         .sync_row::<(), (), _>("index.rut", "unit", |()| Ok(()))
         .build()
         .unwrap();
@@ -206,20 +211,20 @@ fn sync_row_call_decodes_typed_arguments_and_returns_host_values() {
     let upper = row(&provider, "upper");
     let some = upper
         .call(vec![HostValue::Option(Some(Box::new(HostValue::Str(
-            "hi".into(),
+            RutStrHandle::from("hi"),
         ))))])
         .unwrap();
     assert!(
-        matches!(some, HostValue::Option(Some(ref v)) if matches!(**v, HostValue::Str(ref s) if s == "HI"))
+        matches!(some, HostValue::Option(Some(ref v)) if matches!(**v, HostValue::Str(ref s) if s.as_str() == "HI"))
     );
     let none = upper.call(vec![HostValue::Option(None)]).unwrap();
     assert!(matches!(none, HostValue::Option(None)));
 
     assert!(matches!(
         row(&provider, "bytes")
-            .call(vec![HostValue::Bytes(vec![1, 2, 3])])
+            .call(vec![HostValue::Bytes(RutBytesHandle::from(vec![1, 2, 3]))])
             .unwrap(),
-        HostValue::Bytes(ref b) if b == &vec![1, 2, 3]
+        HostValue::Bytes(ref b) if b.as_slice() == [1, 2, 3]
     ));
     assert!(matches!(
         row(&provider, "unit").call(vec![]).unwrap(),
@@ -228,12 +233,82 @@ fn sync_row_call_decodes_typed_arguments_and_returns_host_values() {
 }
 
 #[test]
+fn array_and_map_rows_round_trip_handles() {
+    let provider = RustProvider::new("myhost")
+        .sync_row::<(RutArrayHandle<i32>,), i32, _>("index.rut", "sum", |(xs,)| {
+            Ok(xs.iter().sum())
+        })
+        .sync_row::<(), RutMapHandle<RutStrHandle, i32>, _>("index.rut", "labels", |()| {
+            Ok(RutMapHandle::from_entries(vec![
+                (RutStrHandle::from("a"), 1),
+                (RutStrHandle::from("b"), 2),
+            ]))
+        })
+        .sync_row::<(
+            RutMapHandle<RutStrHandle, RutArrayHandle<i32>>,
+        ), RutArrayHandle<RutStrHandle>, _>("index.rut", "keys", |(m,)| {
+            Ok(m.iter().map(|(k, _)| k).collect::<RutArrayHandle<_>>())
+        })
+        .build()
+        .unwrap();
+
+    let sum = row(&provider, "sum");
+    assert_eq!(sum.params(), &[Shape::array(Shape::elem(TY_I32))]);
+    let out = sum
+        .call(vec![HostValue::Array(RutArrayHandle::from_vec(vec![
+            HostValue::I32(1),
+            HostValue::I32(2),
+            HostValue::I32(4),
+        ]))])
+        .unwrap();
+    assert_eq!(out, HostValue::I32(7));
+
+    let labels = row(&provider, "labels");
+    assert_eq!(
+        labels.ret(),
+        Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))
+    );
+    match labels.call(vec![]).unwrap() {
+        HostValue::Map(m) => {
+            assert_eq!(m.len(), 2);
+            assert_eq!(
+                m.get(&HostValue::Str(RutStrHandle::from("b"))),
+                Some(HostValue::I32(2))
+            );
+        }
+        other => panic!("expected map, got {other:?}"),
+    }
+
+    let keys = row(&provider, "keys");
+    assert_eq!(
+        keys.params(),
+        &[Shape::map(
+            Shape::elem(TY_STR),
+            Shape::array(Shape::elem(TY_I32))
+        )]
+    );
+    let out = keys
+        .call(vec![HostValue::Map(RutMapHandle::from_entries(vec![(
+            HostValue::Str(RutStrHandle::from("k")),
+            HostValue::Array(RutArrayHandle::from_vec(vec![HostValue::I32(3)])),
+        )]))])
+        .unwrap();
+    match out {
+        HostValue::Array(items) => {
+            assert_eq!(items.len(), 1);
+            assert!(matches!(items.get(0).unwrap(), HostValue::Str(s) if s.as_str() == "k"));
+        }
+        other => panic!("expected array, got {other:?}"),
+    }
+}
+
+#[test]
 fn generic_rows_record_type_params_and_prepend_u32_shapes() {
     let provider = RustProvider::new("myhost")
         .sync_generic::<(u32, i32), i32, _>("net/index.rut", "pick", 1, |(tid, x)| {
             Ok(tid as i32 + x)
         })
-        .async_generic::<(u32, u32, String), String, _>(
+        .async_generic::<(u32, u32, RutStrHandle), RutStrHandle, _>(
             "net/index.rut",
             "a_pick",
             2,
@@ -326,9 +401,26 @@ fn builder_rejects_duplicates_bad_names_and_async_tuple_answer() {
 #[test]
 fn shape_conversions_and_shape_mismatch_errors() {
     assert_eq!(<i32 as HostShape>::host_shape(), Shape::elem(TY_I32));
-    assert_eq!(<String as HostShape>::host_shape(), Shape::elem(TY_STR));
-    assert_eq!(<&str as HostShape>::host_shape(), Shape::elem(TY_STR));
-    assert_eq!(<Vec<u8> as HostShape>::host_shape(), Shape::elem(TY_BYTES));
+    assert_eq!(
+        <RutStrHandle as HostShape>::host_shape(),
+        Shape::elem(TY_STR)
+    );
+    assert_eq!(
+        <RutBytesHandle as HostShape>::host_shape(),
+        Shape::elem(TY_BYTES)
+    );
+    assert_eq!(
+        <RutArrayHandle<i32> as HostShape>::host_shape(),
+        Shape::array(Shape::elem(TY_I32))
+    );
+    assert_eq!(
+        <RutMapHandle<RutStrHandle, i32> as HostShape>::host_shape(),
+        Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))
+    );
+    assert_eq!(
+        <Option<RutArrayHandle<RutStrHandle>> as HostShape>::host_shape(),
+        Shape::opt(Shape::array(Shape::elem(TY_STR)))
+    );
     assert_eq!(
         <HostOpaque as HostShape>::host_shape(),
         Shape::elem(TY_OPAQUE)
@@ -339,7 +431,7 @@ fn shape_conversions_and_shape_mismatch_errors() {
         Shape::opt(Shape::elem(TY_U32))
     );
     assert_eq!(
-        <(i32, String) as HostShape>::host_shape(),
+        <(i32, RutStrHandle) as HostShape>::host_shape(),
         Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_STR)])
     );
     assert_eq!(
@@ -347,7 +439,7 @@ fn shape_conversions_and_shape_mismatch_errors() {
         Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)]))
     );
     assert_eq!(
-        <(i32, String) as HostShape>::host_param_shapes(),
+        <(i32, RutStrHandle) as HostShape>::host_param_shapes(),
         vec![Shape::elem(TY_I32), Shape::elem(TY_STR)]
     );
     assert_eq!(
@@ -356,12 +448,12 @@ fn shape_conversions_and_shape_mismatch_errors() {
     );
     assert_eq!(<() as HostShape>::host_param_shapes(), Vec::<Shape>::new());
 
-    let args = <(i32, String) as HostArgs>::from_host_values(vec![
+    let args = <(i32, RutStrHandle) as HostArgs>::from_host_values(vec![
         HostValue::I32(4),
-        HostValue::Str("x".into()),
+        HostValue::Str(RutStrHandle::from("x")),
     ])
     .unwrap();
-    assert_eq!(args, (4, "x".to_string()));
+    assert_eq!((args.0, args.1.as_str()), (4, "x"));
 
     let nested = <((i32, i64),) as HostArgs>::from_host_values(vec![HostValue::Tuple(vec![
         HostValue::I32(2),
@@ -378,7 +470,8 @@ fn shape_conversions_and_shape_mismatch_errors() {
 
     let range_err = <(u8,) as HostArgs>::from_host_values(vec![HostValue::I32(300)]).unwrap_err();
     assert_eq!(range_err.kind, TrapKind::Invalid);
-    let type_err = <(String,) as HostArgs>::from_host_values(vec![HostValue::I32(1)]).unwrap_err();
+    let type_err =
+        <(RutStrHandle,) as HostArgs>::from_host_values(vec![HostValue::I32(1)]).unwrap_err();
     assert_eq!(type_err.kind, TrapKind::Invalid);
     let arity_err =
         <(i32,) as HostArgs>::from_host_values(vec![HostValue::I32(1), HostValue::I32(2)])
@@ -394,13 +487,13 @@ fn shape_conversions_and_shape_mismatch_errors() {
         HostValue::Nil
     ));
     assert!(matches!(
-        <(i32, String) as HostRet>::into_host_value((5, "a".into())).unwrap(),
+        <(i32, RutStrHandle) as HostRet>::into_host_value((5, RutStrHandle::from("a"))).unwrap(),
         HostValue::Tuple(ref items)
-            if matches!(items.as_slice(), [HostValue::I32(5), HostValue::Str(s)] if s == "a")
+            if matches!(items.as_slice(), [HostValue::I32(5), HostValue::Str(s)] if s.as_str() == "a")
     ));
     assert!(matches!(
-        <Option<String> as HostRet>::into_host_value(Some("x".into())).unwrap(),
-        HostValue::Option(Some(ref v)) if matches!(**v, HostValue::Str(ref s) if s == "x")
+        <Option<RutStrHandle> as HostRet>::into_host_value(Some(RutStrHandle::from("x"))).unwrap(),
+        HostValue::Option(Some(ref v)) if matches!(**v, HostValue::Str(ref s) if s.as_str() == "x")
     ));
 
     let provider = RustProvider::new("myhost")
@@ -411,7 +504,7 @@ fn shape_conversions_and_shape_mismatch_errors() {
         .build()
         .unwrap();
     let mismatch = row(&provider, "ping")
-        .call(vec![HostValue::Str("no".into())])
+        .call(vec![HostValue::Str(RutStrHandle::from("no"))])
         .unwrap_err();
     assert_eq!(mismatch.kind, TrapKind::Invalid);
     let async_as_sync = row(&provider, "a")
@@ -609,7 +702,7 @@ fn async_rows_poll_wake_cancel_and_confine_panics() {
     assert!(trap.message.contains("cancel boom"), "{}", trap.message);
 
     let bad_args = ready
-        .start(vec![HostValue::Str("no".into())])
+        .start(vec![HostValue::Str(RutStrHandle::from("no"))])
         .err()
         .expect("bad args");
     assert_eq!(bad_args.kind, TrapKind::Invalid);
@@ -891,7 +984,7 @@ fn payload_entries_share_driver_table_and_reset_drains_once() {
     PacketHeader::new(RutPacketStatus::Ok, 0, 0)
         .encode(&mut args)
         .unwrap();
-    let result_token = driver.handle_host_row(binding_id, &args).unwrap();
+    let result_token = driver.handle_host_row(binding_id, args.to_vec()).unwrap();
     assert!(result_token > 0);
     let len = driver.host_result_len(result_token);
     assert!(len >= PACKET_HEADER_BYTES as i64);

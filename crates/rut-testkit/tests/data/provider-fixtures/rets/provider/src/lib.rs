@@ -1,23 +1,23 @@
 use rut_abi::shape::{TY_I32, TY_I64};
 use rut_fixture_behavior::last_effect;
 use rut_provider::{
-    encode_outcome, opaque, provider, Cursor, Opaque, RowDef, RowOutcome, Shape, Trap, TrapKind,
-    Wire, TY_BYTES, TY_OPAQUE, TY_STR,
+    encode_outcome, opaque, provider, Cursor, Opaque, RowDef, RowOutcome, RutBytesHandle,
+    RutStrHandle, Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STR,
 };
 
-fn qstr_pick() -> RowOutcome<Option<String>> {
+fn qstr_pick() -> RowOutcome<Option<RutStrHandle>> {
     // Some for the default fixture; an env toggle selects the nil flavor.
     if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
         RowOutcome::Ok(None)
     } else {
-        RowOutcome::Ok(Some("ada".to_string()))
+        RowOutcome::Ok(Some(RutStrHandle::from("ada")))
     }
 }
-fn qbytes_pick() -> RowOutcome<Option<Vec<u8>>> {
+fn qbytes_pick() -> RowOutcome<Option<RutBytesHandle>> {
     if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
         RowOutcome::Ok(None)
     } else {
-        RowOutcome::Ok(Some(vec![9, 8]))
+        RowOutcome::Ok(Some(RutBytesHandle::from(vec![9, 8])))
     }
 }
 fn qopaque_pick() -> RowOutcome<Option<Opaque>> {
@@ -27,8 +27,8 @@ fn qopaque_pick() -> RowOutcome<Option<Opaque>> {
         RowOutcome::Ok(Some(opaque()))
     }
 }
-fn bytes_give() -> RowOutcome<Vec<u8>> {
-    RowOutcome::Ok(vec![1, 2, 3])
+fn bytes_give() -> RowOutcome<RutBytesHandle> {
+    RowOutcome::Ok(RutBytesHandle::from(vec![1, 2, 3]))
 }
 fn qi32_pick() -> RowOutcome<Option<i32>> {
     if std::env::var_os("RUT_FIXTURE_NIL").is_some() {
@@ -55,10 +55,6 @@ fn pair_take(p: (i32, i64)) -> RowOutcome<i64> {
     RowOutcome::Ok(p.1)
 }
 
-fn dec<T: Wire>(cur: &mut Cursor<'_>) -> Result<T, Trap> {
-    T::decode(cur)
-}
-
 fn sync0<T: Wire>(bytes: &[u8], f: fn() -> RowOutcome<T>) -> rut_provider::RowCallResult {
     if !bytes.is_empty() {
         return encode_outcome::<T>(RowOutcome::Failed(Trap::new(
@@ -70,7 +66,7 @@ fn sync0<T: Wire>(bytes: &[u8], f: fn() -> RowOutcome<T>) -> rut_provider::RowCa
 }
 fn sync1<A: Wire, T: Wire>(bytes: &[u8], f: fn(A) -> RowOutcome<T>) -> rut_provider::RowCallResult {
     let mut cur = Cursor::new(bytes);
-    let Ok(a) = dec::<A>(&mut cur) else {
+    let Ok(a) = A::decode(&mut cur) else {
         return encode_outcome::<T>(RowOutcome::Failed(Trap::new(TrapKind::Invalid, "bad args")));
     };
     if cur.finish().is_err() {
@@ -85,16 +81,16 @@ fn async_only(_f: u32, _b: &[u8]) -> Result<(), Trap> {
     Err(Trap::new(TrapKind::Invalid, "sync row called async"))
 }
 fn call_opt_str(bytes: &[u8]) -> rut_provider::RowCallResult {
-    sync0::<Option<String>>(bytes, qstr_pick)
+    sync0::<Option<RutStrHandle>>(bytes, qstr_pick)
 }
 fn call_opt_bytes(bytes: &[u8]) -> rut_provider::RowCallResult {
-    sync0::<Option<Vec<u8>>>(bytes, qbytes_pick)
+    sync0::<Option<RutBytesHandle>>(bytes, qbytes_pick)
 }
 fn call_opt_opaque(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<Opaque>>(bytes, qopaque_pick)
 }
 fn call_bytes(bytes: &[u8]) -> rut_provider::RowCallResult {
-    sync0::<Vec<u8>>(bytes, bytes_give)
+    sync0::<RutBytesHandle>(bytes, bytes_give)
 }
 fn call_opt_i32(bytes: &[u8]) -> rut_provider::RowCallResult {
     sync0::<Option<i32>>(bytes, qi32_pick)

@@ -406,7 +406,7 @@ impl Compile<'_> {
                     self.build.err(
                         self.scope.at_any(m, p.any()),
                         format!(
-                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and anonymous tuples of crossable types cross the host boundary",
                             self.scope.spelling(m, pd.get(self.scope.ast(m)).name),
                             self.ty_name(ty).text
                         ),
@@ -422,7 +422,7 @@ impl Compile<'_> {
                     self.build.err(
                         self.scope.at_any(m, r.any()),
                         format!(
-                            "`offer function {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            "`offer function {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and anonymous tuples of crossable types cross the host boundary",
                             self.ty_name(ty).text
                         ),
                     );

@@ -17,7 +17,7 @@ use rut_abi::shape::{Shape, TY_I32, TY_NIL, TY_STR};
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 use rut_host::{
     ClockMode, DriveOutcome, EngineDemand, EngineInput, HostEngine, HostOpaque, ProviderPolicy,
-    ProviderRecord, TrapKind, Wait,
+    ProviderRecord, RutStrHandle, TrapKind, Wait,
 };
 use rut_wasmtime::Engine;
 
@@ -722,7 +722,7 @@ fn answering_server() -> u16 {
 
 fn start_pending_request(engine: &mut Engine, server: &HangingServer, path: &str) {
     let out: i32 = engine
-        .call_offer("boot", (server.url(path),))
+        .call_offer("boot", (RutStrHandle::from(server.url(path)),))
         .expect("boot pending http request");
     assert_eq!(out, 7);
     assert!(engine.pending() > 0);
@@ -769,7 +769,10 @@ fn component_wasi_pending_async_cancel_and_reset() {
     // The recreated component session still serves a fresh async HTTP row.
     let port = answering_server();
     let out: i32 = engine
-        .call_offer("boot", (format!("http://127.0.0.1:{port}/ok"),))
+        .call_offer(
+            "boot",
+            (RutStrHandle::from(format!("http://127.0.0.1:{port}/ok")),),
+        )
         .expect("boot after reset");
     assert_eq!(out, 7);
     let _ = engine.drive(Wait::Block).expect("drive fresh request");

@@ -22,6 +22,7 @@
 
 mod common;
 use common as rut_vm;
+use rut_host::RutStrHandle;
 /// Compile one root pkg over the auto core with the reflect capability
 /// declared, flatten, verify, and hand back a live VM.
 fn vm_for(src: &str) -> rut_vm::interp::Vm {
@@ -66,7 +67,9 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
 fn probe(src: &str, offer: &str) -> String {
     let full = format!("{}{}", DUMP_LIB, src);
     let mut vm = vm_for(&full);
-    vm.call::<_, String>(offer, ()).expect("run")
+    vm.call::<_, RutStrHandle>(offer, ())
+        .expect("run")
+        .to_string()
 }
 
 /// A two-package world: `probe_dep` (plain types, NO reflect
@@ -112,7 +115,9 @@ fn probe_world(root_src: &str, dep_src: &str, offer: &str) -> String {
         .hosts(hosts)
         .build()
         .expect("vm");
-    vm.call::<_, String>(offer, ()).expect("run")
+    vm.call::<_, RutStrHandle>(offer, ())
+        .expect("run")
+        .to_string()
 }
 
 /// The shared probe renderer. `dump` walks `reflect::Kind` and renders every

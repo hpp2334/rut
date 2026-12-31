@@ -65,9 +65,10 @@ slot offset with no runtime tag:
   at machine width; composite-element buffers (`[Point]`) hold one handle
   per element; `[?prim]` stores the raw payload plus a one-byte nil tag.
 
-The tagged world — `HostValue`, packets, `HostOpaque` — exists only at
-the host boundary and in the provider/tooling codecs, where Rust receives
-checked values.
+The tagged world — `HostValue`, packets, `HostOpaque`, and the shared
+`RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` handles —
+exists only at the host boundary and in the provider/tooling codecs,
+where Rust receives checked values.
 
 ## Record layout: one slot per field
 

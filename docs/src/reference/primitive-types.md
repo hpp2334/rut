@@ -155,8 +155,8 @@ compare by content — the full table is in
 
 No `box<T>`, no loans: a loan needs an exclusivity proof, and rut has
 no borrow checker. The construct is rejected, not deferred. The only
-borrows anywhere are host-side, call-scoped ones at the embedding
-boundary.
+borrows anywhere are host-side `as_str`/`as_slice` views over a boundary
+handle's receiver-local backing.
 
 ## Tuples and the answer channel
 

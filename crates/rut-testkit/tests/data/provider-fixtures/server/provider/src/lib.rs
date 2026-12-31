@@ -1,9 +1,9 @@
-use rut_provider::{provider, sync_row, Opaque, RowOutcome};
+use rut_provider::{provider, sync_row, Opaque, RowOutcome, RutStrHandle};
 
-pub fn subscribe(_bus: Opaque, _topic: String, _handler: String) -> RowOutcome<()> {
+pub fn subscribe(_bus: Opaque, _topic: RutStrHandle, _handler: RutStrHandle) -> RowOutcome<()> {
     RowOutcome::Ok(())
 }
-pub fn emit(_bus: Opaque, _topic: String, _handler: String) -> RowOutcome<()> {
+pub fn emit(_bus: Opaque, _topic: RutStrHandle, _handler: RutStrHandle) -> RowOutcome<()> {
     RowOutcome::Ok(())
 }
 

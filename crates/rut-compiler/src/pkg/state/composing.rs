@@ -234,6 +234,15 @@ pub(crate) fn shape(s: &rut_abi::shape::Shape, i: &mut usize) -> TypeComposing {
             let child = shape(s, i);
             TypeComposing::future(child)
         }
+        rut_abi::shape::Node::Array => {
+            let child = shape(s, i);
+            TypeComposing::array(child)
+        }
+        rut_abi::shape::Node::Map => {
+            let key = shape(s, i);
+            let val = shape(s, i);
+            TypeComposing::map(key, val)
+        }
         rut_abi::shape::Node::Tuple(n) => {
             let mut elems = Vec::with_capacity(n as usize);
             for _ in 0..n {

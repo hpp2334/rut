@@ -38,7 +38,9 @@ rut-ast      = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash
 filesystem/wire half (packer seam, depot, `pack_dir`/`embed_zip`,
 `dir_pkgs`); `rut-host` owns the boundary records, provider driver,
 policy, `HostEngine` trait, and the `rut_host::rust` in-process provider
-API (`RustProvider`/`RustFuture`/`HostShape`/`HostOpaque` payloads);
+API (`RustProvider`/`RustFuture`/`HostShape`/`HostOpaque` payloads and the
+`RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` shared
+handles);
 `rut-wasmtime` is the native engine; `rut-ast`/`rut-provider` are needed
 only for frontend/external-provider-authoring work. A host that mounts
 source zips by hand (a wasm page, an in-memory test) depends on
@@ -204,8 +206,14 @@ let answer: i32 = engine.call_offer("ping_offer", (41,))?;
   Cancelled}`, eager first poll at mint, `WakeSource::Rust`,
   cancel/settle through the shared host-future record, and panic
   confinement to `TrapKind::Panic` ([host functions](host-fns.md),
-  [the host futures bridge](host-futures.md)). Opaque values cross
-  directly as `HostValue::Opaque(HostOpaque)` through the shared
+  [the host futures bridge](host-futures.md)). Rust rows cross directly
+  over `HostValue` with the shared handles (`str` → `RutStrHandle`,
+  `bytes` → `RutBytesHandle`, `[T]` → `RutArrayHandle<T>`,
+  `map<K, V>` → `RutMapHandle<K, V>`) and `HostOpaque`; handles are
+  `Rc`-backed single-thread (`!Send`/`!Sync`) receiver-side snapshots,
+  `.to_string()`/`.to_vec()` are the explicit owned copies, and `RustWake`
+  remains thread-safe. Opaque values cross directly as
+  `HostValue::Opaque(HostOpaque)` through the shared
   `OpaqueTable` ([opaque](opaque.md), [the value
   boundary](value-boundary.md)).
 - External providers implement one of the two artifact shapes: `wasi`
@@ -559,7 +567,10 @@ symbolication](diagnostics.md); the soft-fail `(?T, err)` two-channel
 rule is:
 
 - A returned `err` string in a `(?T, err)` offer answer is **data**: it
-  crosses in the tuple; `call_offer::<_, (Option<T>, String)>` reads it.
+  crosses in the tuple as a `RutStrHandle`;
+  `call_offer::<_, (Option<T>, RutStrHandle)>` reads it. `err.is_empty()`
+  and `err.as_str()` work directly on the handle; an owned `String` is
+  obtained only by the explicit `err.to_string()`.
 - A trap is **drift**: an `Err(Trap)` from the engine, never merged into
   an err field. In the browser envelope, `err` and `trap` are separate
   keys (`trap` never fills `err`).

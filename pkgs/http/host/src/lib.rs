@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use rut_provider::AsyncPoll;
 use rut_provider::{
     async_row, encode_outcome, opaque, provider, sync_row, Cursor, Opaque, RowDef, RowOutcome,
-    Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STR,
+    RutBytesHandle, RutStrHandle, Shape, Trap, TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STR,
 };
 
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
@@ -273,26 +273,26 @@ fn wasi_method(method: &str) -> Result<wasip3::http::types::Method, ()> {
 
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
 async fn send_wasi(
-    method: String,
-    url: String,
-    headers: String,
-    body: Vec<u8>,
+    method: RutStrHandle,
+    url: RutStrHandle,
+    headers: RutStrHandle,
+    body: RutBytesHandle,
 ) -> RowOutcome<Opaque> {
     use wasip3::http::types::{ErrorCode, Fields, Request, Response, Trailers};
 
     let fail = |msg: String| RowOutcome::Ok(new_response(0, Vec::new(), Some(msg), false));
 
-    let (scheme, authority, path) = match parse_url(&url) {
+    let (scheme, authority, path) = match parse_url(url.as_str()) {
         Ok(v) => v,
         Err(e) => return fail(e),
     };
-    let method = match wasi_method(&method) {
+    let method = match wasi_method(method.as_str()) {
         Ok(m) => m,
-        Err(()) => return fail(format!("bad method `{method}`")),
+        Err(()) => return fail(format!("bad method `{}`", method.as_str())),
     };
 
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-    for line in headers.split('\n') {
+    for line in headers.as_str().split('\n') {
         if line.trim().is_empty() {
             continue;
         }
@@ -312,6 +312,7 @@ async fn send_wasi(
         drop(trailers_writer);
         (None, trailers_reader)
     } else {
+        let body = body.to_vec();
         let (mut stream_writer, stream_reader) = wasip3::wit_stream::new::<u8>();
         let (trailers_writer, trailers_reader) =
             wasip3::wit_future::new::<Result<Option<Trailers>, ErrorCode>>(|| Ok(None));
@@ -329,13 +330,13 @@ async fn send_wasi(
         return fail(format!("bad method `{method:?}`"));
     }
     if req.set_scheme(Some(&scheme)).is_err() {
-        return fail(format!("bad url `{url}`: invalid scheme"));
+        return fail(format!("bad url `{}`: invalid scheme", url.as_str()));
     }
     if req.set_authority(Some(&authority)).is_err() {
-        return fail(format!("bad url `{url}`: invalid authority"));
+        return fail(format!("bad url `{}`: invalid authority", url.as_str()));
     }
     if req.set_path_with_query(Some(&path)).is_err() {
-        return fail(format!("bad url `{url}`: invalid path"));
+        return fail(format!("bad url `{}`: invalid path", url.as_str()));
     }
 
     let resp = match wasip3::http::client::send(req).await {
@@ -357,16 +358,16 @@ async fn send_wasi(
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
 pub async fn http_send(
     _c: Opaque,
-    method: String,
-    url: String,
-    headers: String,
-    body: Vec<u8>,
+    method: RutStrHandle,
+    url: RutStrHandle,
+    headers: RutStrHandle,
+    body: RutBytesHandle,
 ) -> RowOutcome<Opaque> {
     send_wasi(method, url, headers, body).await
 }
 
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
-pub async fn http_body(r: Opaque) -> RowOutcome<Vec<u8>> {
+pub async fn http_body(r: Opaque) -> RowOutcome<RutBytesHandle> {
     let incoming = {
         let mut map = responses().lock().unwrap();
         match map.get_mut(&r.local()) {
@@ -383,7 +384,7 @@ pub async fn http_body(r: Opaque) -> RowOutcome<Vec<u8>> {
         }
     };
     let Some(mut incoming) = incoming else {
-        return RowOutcome::Ok(Vec::new());
+        return RowOutcome::Ok(RutBytesHandle::from(Vec::new()));
     };
     let mut out = Vec::new();
     let mut read_err = None;
@@ -410,11 +411,11 @@ pub async fn http_body(r: Opaque) -> RowOutcome<Vec<u8>> {
     if let Some(msg) = read_err {
         set_read_error(r, msg);
     }
-    RowOutcome::Ok(out)
+    RowOutcome::Ok(RutBytesHandle::from(out))
 }
 
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
-async fn http_stream_next_p3(s: Opaque) -> RowOutcome<Option<Vec<u8>>> {
+async fn http_stream_next_p3(s: Opaque) -> RowOutcome<Option<RutBytesHandle>> {
     let resp = {
         let mut streams_map = streams().lock().unwrap();
         match streams_map.get_mut(&s.local()) {
@@ -448,7 +449,7 @@ async fn http_stream_next_p3(s: Opaque) -> RowOutcome<Option<Vec<u8>>> {
             let (status, buf) = stream.read(Vec::with_capacity(4096)).await;
             match status {
                 StreamResult::Complete(n) if n > 0 => {
-                    chunk = Some(buf);
+                    chunk = Some(RutBytesHandle::from(buf));
                     break;
                 }
                 StreamResult::Complete(_) => continue,
@@ -491,20 +492,20 @@ async fn http_stream_next_p3(s: Opaque) -> RowOutcome<Option<Vec<u8>>> {
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
 fn call_stream_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFuture {
     Box::pin(async move {
-        let mut cur = Cursor::new(&bytes);
+        let mut cur = Cursor::from_vec(bytes);
         let body = async {
             let s = <Opaque as Wire>::decode(&mut cur)?;
-            let out: RowOutcome<Option<Vec<u8>>> = http_stream_next_p3(s).await;
+            let out: RowOutcome<Option<RutBytesHandle>> = http_stream_next_p3(s).await;
             Ok::<_, Trap>(out)
         }
         .await;
         match body {
-            Ok(out) if cur.finish().is_ok() => encode_outcome::<Option<Vec<u8>>>(out),
-            Ok(_) => encode_outcome::<Option<Vec<u8>>>(RowOutcome::Failed(Trap::new(
+            Ok(out) if cur.finish().is_ok() => encode_outcome::<Option<RutBytesHandle>>(out),
+            Ok(_) => encode_outcome::<Option<RutBytesHandle>>(RowOutcome::Failed(Trap::new(
                 TrapKind::Invalid,
                 "trailing row args",
             ))),
-            Err(t) => encode_outcome::<Option<Vec<u8>>>(RowOutcome::Failed(t)),
+            Err(t) => encode_outcome::<Option<RutBytesHandle>>(RowOutcome::Failed(t)),
         }
     })
 }
@@ -517,14 +518,14 @@ fn call_stream_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFut
 ))]
 pub fn http_send(
     _c: Opaque,
-    method: String,
-    url: String,
-    headers: String,
-    body: Vec<u8>,
+    method: RutStrHandle,
+    url: RutStrHandle,
+    headers: RutStrHandle,
+    body: RutBytesHandle,
 ) -> AsyncPoll<Opaque> {
     use rut_provider::fetch;
     let mut hs = Vec::new();
-    for line in headers.split('\n') {
+    for line in headers.as_str().split('\n') {
         if line.trim().is_empty() {
             continue;
         }
@@ -538,7 +539,7 @@ pub fn http_send(
         };
         hs.push((name.trim().to_string(), value.trim().to_string()));
     }
-    let id = fetch::start(&method, &url, &hs, &body);
+    let id = fetch::start(method.as_str(), url.as_str(), &hs, body.as_slice());
     if id <= 0 {
         return AsyncPoll::Ready(RowOutcome::Ok(new_response(
             0,
@@ -589,16 +590,16 @@ fn poll_http_fetch(id: i32) -> AsyncPoll<Opaque> {
     target_arch = "wasm32",
     not(all(target_os = "wasi", target_env = "p3"))
 ))]
-pub fn http_body(r: Opaque) -> AsyncPoll<Vec<u8>> {
-    AsyncPoll::Ready(RowOutcome::Ok(take_body(r)))
+pub fn http_body(r: Opaque) -> AsyncPoll<RutBytesHandle> {
+    AsyncPoll::Ready(RowOutcome::Ok(RutBytesHandle::from(take_body(r))))
 }
 
 #[cfg(all(
     target_arch = "wasm32",
     not(all(target_os = "wasi", target_env = "p3"))
 ))]
-pub fn http_stream_next(s: Opaque) -> AsyncPoll<Option<Vec<u8>>> {
-    AsyncPoll::Ready(RowOutcome::Ok(next_chunk(s)))
+pub fn http_stream_next(s: Opaque) -> AsyncPoll<Option<RutBytesHandle>> {
+    AsyncPoll::Ready(RowOutcome::Ok(next_chunk(s).map(RutBytesHandle::from)))
 }
 
 // ---- non-wasm host build (compile-only stub; NOT a provider lane) ----
@@ -610,10 +611,10 @@ pub fn http_stream_next(s: Opaque) -> AsyncPoll<Option<Vec<u8>>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn http_send(
     _c: Opaque,
-    _method: String,
-    _url: String,
-    _headers: String,
-    _body: Vec<u8>,
+    _method: RutStrHandle,
+    _url: RutStrHandle,
+    _headers: RutStrHandle,
+    _body: RutBytesHandle,
 ) -> AsyncPoll<Opaque> {
     AsyncPoll::Ready(RowOutcome::Ok(new_response(
         0,
@@ -624,13 +625,13 @@ pub fn http_send(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn http_body(r: Opaque) -> AsyncPoll<Vec<u8>> {
-    AsyncPoll::Ready(RowOutcome::Ok(take_body(r)))
+pub fn http_body(r: Opaque) -> AsyncPoll<RutBytesHandle> {
+    AsyncPoll::Ready(RowOutcome::Ok(RutBytesHandle::from(take_body(r))))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn http_stream_next(s: Opaque) -> AsyncPoll<Option<Vec<u8>>> {
-    AsyncPoll::Ready(RowOutcome::Ok(next_chunk(s)))
+pub fn http_stream_next(s: Opaque) -> AsyncPoll<Option<RutBytesHandle>> {
+    AsyncPoll::Ready(RowOutcome::Ok(next_chunk(s).map(RutBytesHandle::from)))
 }
 
 // ---- shared sync rows ---------------------------------------------------
@@ -639,12 +640,12 @@ pub fn http_status(r: Opaque) -> RowOutcome<i32> {
     RowOutcome::Ok(status_of(r))
 }
 
-pub fn http_err(r: Opaque) -> RowOutcome<Option<String>> {
-    RowOutcome::Ok(err_of(r))
+pub fn http_err(r: Opaque) -> RowOutcome<Option<RutStrHandle>> {
+    RowOutcome::Ok(err_of(r).map(RutStrHandle::from))
 }
 
-pub fn http_read_err(r: Opaque) -> RowOutcome<Option<String>> {
-    RowOutcome::Ok(read_err_of(r))
+pub fn http_read_err(r: Opaque) -> RowOutcome<Option<RutStrHandle>> {
+    RowOutcome::Ok(read_err_of(r).map(RutStrHandle::from))
 }
 
 pub fn http_resp_stream(r: Opaque) -> RowOutcome<Opaque> {
@@ -661,32 +662,24 @@ fn async_reply<T: Wire + 'static>(fut: u32, out: AsyncPoll<T>) {
     }
 }
 
-fn decode_opaque(cur: &mut Cursor<'_>) -> Result<Opaque, Trap> {
-    <Opaque as Wire>::decode(cur)
-}
-
-fn decode_trailing(cur: &Cursor<'_>) -> Result<(), Trap> {
-    cur.finish()
-}
-
 fn call_opt_str(
     bytes: &[u8],
-    f: fn(Opaque) -> RowOutcome<Option<String>>,
+    f: fn(Opaque) -> RowOutcome<Option<RutStrHandle>>,
 ) -> rut_provider::RowCallResult {
     let mut cur = Cursor::new(bytes);
-    let Ok(r) = decode_opaque(&mut cur) else {
-        return encode_outcome::<Option<String>>(RowOutcome::Failed(Trap::new(
+    let Ok(r) = <Opaque as Wire>::decode(&mut cur) else {
+        return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(Trap::new(
             TrapKind::Invalid,
             "bad args",
         )));
     };
-    if decode_trailing(&cur).is_err() {
-        return encode_outcome::<Option<String>>(RowOutcome::Failed(Trap::new(
+    if cur.finish().is_err() {
+        return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(Trap::new(
             TrapKind::Invalid,
             "trailing row args",
         )));
     }
-    encode_outcome::<Option<String>>(f(r))
+    encode_outcome::<Option<RutStrHandle>>(f(r))
 }
 
 const fn opt_bytes_shape() -> Shape {
@@ -694,7 +687,7 @@ const fn opt_bytes_shape() -> Shape {
 }
 
 fn call_stream_sync(_bytes: &[u8]) -> rut_provider::RowCallResult {
-    encode_outcome::<Option<Vec<u8>>>(RowOutcome::Failed(Trap::new(
+    encode_outcome::<Option<RutBytesHandle>>(RowOutcome::Failed(Trap::new(
         TrapKind::Invalid,
         "async row called sync",
     )))
@@ -711,12 +704,12 @@ fn call_send_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
     #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
     {
         let mut cur = Cursor::new(bytes);
-        let c = decode_opaque(&mut cur)?;
-        let method = <String as Wire>::decode(&mut cur)?;
-        let url = <String as Wire>::decode(&mut cur)?;
-        let headers = <String as Wire>::decode(&mut cur)?;
-        let body = <Vec<u8> as Wire>::decode(&mut cur)?;
-        if decode_trailing(&cur).is_err() {
+        let c = <Opaque as Wire>::decode(&mut cur)?;
+        let method = <RutStrHandle as Wire>::decode(&mut cur)?;
+        let url = <RutStrHandle as Wire>::decode(&mut cur)?;
+        let headers = <RutStrHandle as Wire>::decode(&mut cur)?;
+        let body = <RutBytesHandle as Wire>::decode(&mut cur)?;
+        if cur.finish().is_err() {
             return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
         }
         async_reply(fut, http_send(c, method, url, headers, body));
@@ -735,13 +728,13 @@ fn call_send_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
 #[cfg(all(target_os = "wasi", target_env = "p3"))]
 fn call_send_async_p3(_token: u32, bytes: Vec<u8>) -> rut_provider::P3AsyncFuture {
     Box::pin(async move {
-        let mut cur = Cursor::new(&bytes);
+        let mut cur = Cursor::from_vec(bytes);
         let body = async {
             let c = <Opaque as Wire>::decode(&mut cur)?;
-            let method = <String as Wire>::decode(&mut cur)?;
-            let url = <String as Wire>::decode(&mut cur)?;
-            let headers = <String as Wire>::decode(&mut cur)?;
-            let body = <Vec<u8> as Wire>::decode(&mut cur)?;
+            let method = <RutStrHandle as Wire>::decode(&mut cur)?;
+            let url = <RutStrHandle as Wire>::decode(&mut cur)?;
+            let headers = <RutStrHandle as Wire>::decode(&mut cur)?;
+            let body = <RutBytesHandle as Wire>::decode(&mut cur)?;
             if cur.finish().is_err() {
                 return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
             }
@@ -759,8 +752,8 @@ fn call_stream_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
     #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
     {
         let mut cur = Cursor::new(bytes);
-        let s = decode_opaque(&mut cur)?;
-        if decode_trailing(&cur).is_err() {
+        let s = <Opaque as Wire>::decode(&mut cur)?;
+        if cur.finish().is_err() {
             return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
         }
         async_reply(fut, http_stream_next(s));

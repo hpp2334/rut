@@ -31,6 +31,9 @@ pub use provider::{
     ProviderLoadInfo, ProviderOutcome, RustProviderRegistration, WakeSource,
 };
 pub use rut_abi::packet::TrapKind;
+pub use rut_abi::refs::{
+    RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle,
+};
 pub use rut_abi::shape::Shape;
 pub use value::{
     FuelError, HostArgs, HostOpaque, HostRet, HostShape, HostValue, PolicyError, Trap, TrapFrame,

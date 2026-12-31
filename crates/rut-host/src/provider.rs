@@ -12,10 +12,11 @@ use rut_abi::packet::{
     MAX_ENCODED_TRAP_PACKET_BYTES,
 };
 use rut_abi::provider::{ProviderKind, ABI_VERSION};
+use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle};
 
 use crate::codec::{
     build_packet, decode_normalized_payload, decode_provider_payload, encode_normalized_payload,
-    encode_provider_payload, host_values_to_pvals, parse_packet, pval_single_to_host_value,
+    encode_provider_payload, host_values_to_pvals, parse_owned_packet, pval_single_to_host_value,
     trap_from_packet_bytes, trap_packet_bytes, PVal,
 };
 use crate::opaque::OpaqueTable;
@@ -103,7 +104,7 @@ pub enum ProviderAsyncPoll {
 /// Adapters own their artifact-specific decoding/freeing (core-ABI result
 /// blocks, component canonical-ABI values) and return the normalized
 /// [`ProviderOutcome`] shape.
-pub trait ProviderInstance: Send {
+pub trait ProviderInstance {
     fn call(&mut self, row_hash: u64, args: &[u8]) -> Result<ProviderOutcome, Trap>;
     fn call_async(
         &mut self,
@@ -135,7 +136,7 @@ pub struct ProviderLoadInfo {
 }
 
 /// Engine-specific provider instance factory (instantiate/load/validate).
-pub trait ProviderFactory: Send + Sync {
+pub trait ProviderFactory {
     fn create(&self, info: &ProviderLoadInfo) -> Result<Box<dyn ProviderInstance>, Trap>;
 }
 
@@ -349,15 +350,22 @@ fn trap_packet_of(trap: &Trap) -> Vec<u8> {
 fn validate_host_value_opaque(value: &HostValue) -> Result<(), Trap> {
     match value {
         HostValue::Opaque(opaque) => opaque.assert_current(),
-        HostValue::Array(items) | HostValue::Tuple(items) => {
+        HostValue::Array(items) => {
+            for item in items.iter() {
+                validate_host_value_opaque(&item)?;
+            }
+            Ok(())
+        }
+        HostValue::Tuple(items) => {
             for item in items {
                 validate_host_value_opaque(item)?;
             }
             Ok(())
         }
-        HostValue::Record { fields, .. } => {
-            for (_, field) in fields {
-                validate_host_value_opaque(field)?;
+        HostValue::Map(entries) => {
+            for (key, value) in entries.iter() {
+                validate_host_value_opaque(&key)?;
+                validate_host_value_opaque(&value)?;
             }
             Ok(())
         }
@@ -400,7 +408,11 @@ fn shape_bytes_end(bytes: &[u8], at: &mut usize, depth: usize) -> Option<()> {
             *at = end;
             Some(())
         }
-        1 | 2 => shape_bytes_end(bytes, at, depth + 1),
+        1 | 2 | 4 => shape_bytes_end(bytes, at, depth + 1),
+        5 => {
+            shape_bytes_end(bytes, at, depth + 1)?;
+            shape_bytes_end(bytes, at, depth + 1)
+        }
         3 => {
             let count = *bytes.get(*at)?;
             *at += 1;
@@ -1469,23 +1481,28 @@ impl ProviderDriver {
         outcome: ProviderOutcome,
         sync: bool,
     ) -> Result<Packet, Trap> {
-        let Some(status) = ProviderResultStatus::from_u32(outcome.status) else {
+        let ProviderOutcome {
+            status: status_raw,
+            refs: outcome_refs,
+            payload: outcome_payload,
+        } = outcome;
+        let Some(status) = ProviderResultStatus::from_u32(status_raw) else {
             return Err(protocol("invalid provider result-block status"));
         };
         match status {
             ProviderResultStatus::Ok => {
                 let shapes = [demand.ret];
-                let mut vals = if outcome.refs.is_empty() {
-                    decode_provider_payload(&shapes, &outcome.payload).map_err(|e| {
+                let backing = RutBytesHandle::from(outcome_payload);
+                let mut vals = if outcome_refs.is_empty() {
+                    decode_provider_payload(&shapes, backing).map_err(|e| {
                         protocol(format!("provider result decode failed: {}", e.message))
                     })?
                 } else {
-                    let (vals, used) =
-                        decode_normalized_payload(&shapes, &outcome.payload, &outcome.refs)
-                            .map_err(|e| {
-                                protocol(format!("provider result decode failed: {}", e.message))
-                            })?;
-                    if used != outcome.refs.len() {
+                    let (vals, used) = decode_normalized_payload(&shapes, backing, &outcome_refs)
+                        .map_err(|e| {
+                        protocol(format!("provider result decode failed: {}", e.message))
+                    })?;
+                    if used != outcome_refs.len() {
                         return Err(protocol("provider outcome opaque_refs count mismatch"));
                     }
                     vals
@@ -1506,12 +1523,12 @@ impl ProviderDriver {
                 })
             }
             ProviderResultStatus::Failed => {
-                trap_from_packet_bytes(&outcome.payload)
+                trap_from_packet_bytes(&outcome_payload)
                     .map_err(|_| protocol("provider FAILED payload is not a valid trap packet"))?;
                 Ok(Packet {
                     status: RutPacketStatus::Failed,
                     refs: Vec::new(),
-                    payload: outcome.payload,
+                    payload: outcome_payload,
                     pins_owned: true,
                 })
             }
@@ -1551,9 +1568,9 @@ impl ProviderDriver {
     fn decode_provider_args(
         &mut self,
         binding: &Binding,
-        args_bytes: &[u8],
+        args_bytes: Vec<u8>,
     ) -> Result<(Vec<u8>, Vec<u32>), Trap> {
-        let (hdr, refs, payload) = match parse_packet(args_bytes) {
+        let (hdr, refs, payload) = match parse_owned_packet(args_bytes) {
             Ok(v) => v,
             Err(e) => return Err(Trap::new(TrapKind::InvalidPacket, e.message)),
         };
@@ -1603,9 +1620,9 @@ impl ProviderDriver {
     fn decode_rust_args(
         &mut self,
         binding: &Binding,
-        args_bytes: &[u8],
+        args_bytes: Vec<u8>,
     ) -> Result<(Vec<HostValue>, Vec<u32>), Trap> {
-        let (hdr, refs, payload) = match parse_packet(args_bytes) {
+        let (hdr, refs, payload) = match parse_owned_packet(args_bytes) {
             Ok(v) => v,
             Err(e) => return Err(Trap::new(TrapKind::InvalidPacket, e.message)),
         };
@@ -1811,7 +1828,7 @@ impl ProviderDriver {
     }
 
     /// Handle one guest `h{:08x}(args_ptr,args_len)` host-row import call.
-    pub fn handle_host_row(&mut self, binding_id: u32, args_bytes: &[u8]) -> Result<i32, Trap> {
+    pub fn handle_host_row(&mut self, binding_id: u32, args_bytes: Vec<u8>) -> Result<i32, Trap> {
         let binding = self
             .bindings
             .get(&binding_id)
@@ -2486,7 +2503,7 @@ impl ProviderDriver {
     pub(crate) fn decode_and_translate_for_engine(
         &self,
         shapes: &[rut_abi::shape::Shape],
-        payload: &[u8],
+        payload: RutBytesHandle,
         refs: &[u32],
     ) -> Result<Vec<HostValue>, Trap> {
         let (vals, used) = decode_normalized_payload(shapes, payload, refs)?;
@@ -2552,6 +2569,25 @@ fn translate_pval_local_to_global(
             }
             Ok(())
         }
+        PVal::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for mut item in items.iter() {
+                translate_pval_local_to_global(&mut item, provider, table)?;
+                out.push(item);
+            }
+            *items = RutArrayHandle::from_vec(out);
+            Ok(())
+        }
+        PVal::Map(entries) => {
+            let mut out = Vec::with_capacity(entries.len());
+            for (mut key, mut value) in entries.iter() {
+                translate_pval_local_to_global(&mut key, provider, table)?;
+                translate_pval_local_to_global(&mut value, provider, table)?;
+                out.push((key, value));
+            }
+            *entries = RutMapHandle::from_entries(out);
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -2572,6 +2608,25 @@ fn translate_pval_global_to_local(
             for i in items {
                 translate_pval_global_to_local(i, provider, table)?;
             }
+            Ok(())
+        }
+        PVal::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for mut item in items.iter() {
+                translate_pval_global_to_local(&mut item, provider, table)?;
+                out.push(item);
+            }
+            *items = RutArrayHandle::from_vec(out);
+            Ok(())
+        }
+        PVal::Map(entries) => {
+            let mut out = Vec::with_capacity(entries.len());
+            for (mut key, mut value) in entries.iter() {
+                translate_pval_global_to_local(&mut key, provider, table)?;
+                translate_pval_global_to_local(&mut value, provider, table)?;
+                out.push((key, value));
+            }
+            *entries = RutMapHandle::from_entries(out);
             Ok(())
         }
         _ => Ok(()),

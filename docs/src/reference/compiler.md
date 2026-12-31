@@ -203,8 +203,9 @@ Laws enforced here:
   package or expose it through a function ``.
 - **The crossing rule** — an `offer function`'s published signature may
   only use types that cross the host boundary: primitives, `str`,
-  `bytes`, `opaque`, `?T` over a crossing type, and tuples of crossing
-  types ([The host boundary](../core-concepts/host-boundary.md)).
+  `bytes`, `opaque`, `[T]` where `T` crosses, `map<K, V>` with an
+  admitted map key and crossing `V`, `?T` over a crossing type, and
+  tuples of crossing types ([The host boundary](../core-concepts/host-boundary.md)).
 
 There is no orphan rule to enforce — nothing registers. Conformance is
 proved once at the type's `implement` clause; every boundary and generic

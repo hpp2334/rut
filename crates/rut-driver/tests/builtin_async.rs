@@ -4,6 +4,7 @@
 
 mod common;
 use common as rut_vm;
+use rut_host::RutStrHandle;
 use rut_vm::interp::{Vm, Wait};
 
 const PROBE_BODY: &str = r#"
@@ -51,7 +52,10 @@ fn run(src: &str) -> (String, u64) {
         .expect("compiled parts")
         .build()
         .expect("vm");
-    let answer: String = vm.call::<_, String>("main", ()).expect("main");
+    let answer: String = vm
+        .call::<_, RutStrHandle>("main", ())
+        .expect("main")
+        .to_string();
     for _ in 0..100 {
         vm.run_until_idle(Wait::NonBlock).expect("drive tasks");
         if vm.pending_tasks() == 0 {

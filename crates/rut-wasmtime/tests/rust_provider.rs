@@ -14,7 +14,7 @@ use rut_abi::shape::{Shape, TY_I32, TY_OPAQUE};
 use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustWake};
 use rut_host::{
     ClockMode, DriveOutcome, EngineDemand, EngineInput, EngineOffer, HostEngine, HostOpaque,
-    HostValue, ProviderRecord, RustProviderDecl, Trap, TrapKind, Wait,
+    HostValue, ProviderRecord, RustProviderDecl, RutStrHandle, Trap, TrapKind, Wait,
 };
 use rut_wasmtime::Engine;
 
@@ -500,7 +500,9 @@ fn rust_provider_boot_join_errors_surface_from_build() {
     let err = Engine::builder(input)
         .rust_provider(
             RustProvider::new("fixture")
-                .sync_row::<(i32,), String, _>("index.rut", "ping", |(x,)| Ok(x.to_string()))
+                .sync_row::<(i32,), RutStrHandle, _>("index.rut", "ping", |(x,)| {
+                    Ok(RutStrHandle::from(x.to_string()))
+                })
                 .build()
                 .unwrap(),
         )
@@ -685,7 +687,9 @@ fn mixed_rust_and_web_wasm_binds_rust_on_native() {
     let err = Engine::builder(input.clone())
         .rust_provider(
             RustProvider::new("fixture")
-                .sync_row::<(i32,), String, _>("index.rut", "ping", |(x,)| Ok(x.to_string()))
+                .sync_row::<(i32,), RutStrHandle, _>("index.rut", "ping", |(x,)| {
+                    Ok(RutStrHandle::from(x.to_string()))
+                })
                 .build()
                 .unwrap(),
         )
@@ -1367,7 +1371,7 @@ offer function boot(url: str) -> nil {
         9
     );
     engine
-        .call_offer::<_, ()>("boot", ("fixture",))
+        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture"),))
         .expect("boot async fixture job");
     for _ in 0..200 {
         let _ = engine.drive(Wait::NonBlock).expect("drive");

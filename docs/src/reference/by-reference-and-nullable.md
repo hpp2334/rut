@@ -132,8 +132,9 @@ offer function main() -> nil {
   `[disposal]` member — the cell-death hook — to run at the next drain
   boundary (weak boxes null first; see
   [Rc, dispose, and identity](rc-dispose-identity.md)).
-- Across the host boundary `?T` crosses nil-flattened when its element
-  crosses — an `offer function -> (?T, err)` is a first-struct host answer.
+- Across the host boundary a crossing `?T` carries an explicit present
+  tag (`present:u8 + payload`) — an `offer function -> (?T, err)` is a
+  first-struct host answer whose `err` crosses as a `RutStrHandle`.
 
 ## `==` — identity for cells, content for text
 

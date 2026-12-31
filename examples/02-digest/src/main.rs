@@ -15,7 +15,7 @@
 
 use base64::Engine as _;
 use md5::Digest as _;
-use rut_host::{HostEngine, Limits, ProviderPolicy};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutBytesHandle, RutStrHandle};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -67,31 +67,42 @@ fn sdbm(b: &[u8]) -> u64 {
 
 // offer shorthands (the session pattern from 00-todolist / 01-sort)
 fn rut_hex_enc(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> String {
-    vm.call_offer("hex_enc", (data.to_vec(),)).unwrap()
+    let out: RutStrHandle = vm
+        .call_offer("hex_enc", (RutBytesHandle::from(data),))
+        .unwrap();
+    out.to_string()
 }
 
 fn rut_b64_enc(vm: &mut rut_wasmtime::Engine, data: &[u8], url: bool) -> String {
-    vm.call_offer("b64_enc", (data.to_vec(), url)).unwrap()
+    let out: RutStrHandle = vm
+        .call_offer("b64_enc", (RutBytesHandle::from(data), url))
+        .unwrap();
+    out.to_string()
 }
 
 fn rut_crc32(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u32 {
-    vm.call_offer("crc32", (data.to_vec(),)).unwrap()
+    vm.call_offer("crc32", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 
 fn rut_fnv1a32(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u32 {
-    vm.call_offer("fnv1a32", (data.to_vec(),)).unwrap()
+    vm.call_offer("fnv1a32", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 
 fn rut_fnv1a64(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
-    vm.call_offer("fnv1a64", (data.to_vec(),)).unwrap()
+    vm.call_offer("fnv1a64", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 
 fn rut_djb2(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
-    vm.call_offer("djb2", (data.to_vec(),)).unwrap()
+    vm.call_offer("djb2", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 
 fn rut_sdbm(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
-    vm.call_offer("sdbm", (data.to_vec(),)).unwrap()
+    vm.call_offer("sdbm", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 
 /// The embedder's ENTIRE load half — the packer's one door: pack the
@@ -172,27 +183,35 @@ fn main() {
         ] {
             let before = vm.fuel_used();
             // v1.1 error convention: `(T, err)` — the tuple crosses typed
-            let (got, _err): (Vec<u8>, String) =
-                vm.call_offer("digest", (algo, data.clone())).unwrap();
-            let ok = hex(&got) == want;
+            let (got, _err): (RutBytesHandle, RutStrHandle) = vm
+                .call_offer(
+                    "digest",
+                    (
+                        RutStrHandle::from(algo),
+                        RutBytesHandle::from(data.as_slice()),
+                    ),
+                )
+                .unwrap();
+            let got = hex(got.as_slice());
+            let ok = got == want;
             all_ok &= ok;
             println!(
                 "  {algo:<7} {label:<13} fuel {:>7}  {}  {}",
                 vm.fuel_used() - before,
-                hex(&got),
+                got,
                 verdict(ok)
             );
         }
     }
 
     // ---- hash keys over real data: a JSON document ------------------
-    let json_text: String = vm.call_offer("sample_doc", ()).unwrap();
-    println!("sample_doc -> {json_text}");
+    let json_text: RutStrHandle = vm.call_offer("sample_doc", ()).unwrap();
+    println!("sample_doc -> {}", json_text.as_str());
     println!(
         "serde_json parses it: {}",
-        verdict(serde_json::from_str::<serde_json::Value>(&json_text).is_ok())
+        verdict(serde_json::from_str::<serde_json::Value>(json_text.as_str()).is_ok())
     );
-    let data = json_text.as_bytes();
+    let data = json_text.as_str().as_bytes();
     println!("hash keys over that JSON text:");
     let rows: Vec<(&str, u64, u64)> = vec![
         (
@@ -226,28 +245,38 @@ fn main() {
 
     // ---- JSON round-trip --------------------------------------------
     let tricky = r#"{"a":[1,2.5,-3e2],"s":"quote \" back \\ nl \n end","n":null,"t":true,"f":false,"o":{"x":[]}}"#;
-    let (rt, _err): (String, String) = vm.call_offer("json_roundtrip", (tricky,)).unwrap();
-    let equal = serde_json::from_str::<serde_json::Value>(&rt).unwrap()
+    let (rt, _err): (RutStrHandle, RutStrHandle) = vm
+        .call_offer("json_roundtrip", (RutStrHandle::from(tricky),))
+        .unwrap();
+    let equal = serde_json::from_str::<serde_json::Value>(rt.as_str()).unwrap()
         == serde_json::from_str::<serde_json::Value>(tricky).unwrap();
     all_ok &= equal;
-    println!("json_roundtrip(tricky) = {rt}");
+    println!("json_roundtrip(tricky) = {}", rt.as_str());
     println!("  semantically equal to serde_json: {}", verdict(equal));
 
     // ---- error paths are values, not traps --------------------------
-    let (_v, err): (Vec<u8>, String) = vm.call_offer("hex_dec", ("zz",)).unwrap();
-    println!("hex_dec(\"zz\")   = {err:?}");
-    let (_v, err): (Vec<u8>, String) = vm.call_offer("b64_dec", ("!*", false)).unwrap();
-    println!("b64_dec(\"!*\")   = {err:?}");
+    let (_v, err): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("hex_dec", (RutStrHandle::from("zz"),))
+        .unwrap();
+    println!("hex_dec(\"zz\")   = {:?}", err.as_str());
+    let (_v, err): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("b64_dec", (RutStrHandle::from("!*"), false))
+        .unwrap();
+    println!("b64_dec(\"!*\")   = {:?}", err.as_str());
     // the offer-err shape: json_dec crosses as `(?str, str)` — the
     // failure leg is (None, why), the success leg (Some(text), "") — the
     // nil-flattened decode, pinned by this demo
-    let (o, err): (Option<String>, String) = vm.call_offer("json_dec", ("{,}",)).unwrap();
+    let (o, err): (Option<RutStrHandle>, RutStrHandle) = vm
+        .call_offer("json_dec", (RutStrHandle::from("{,}"),))
+        .unwrap();
     assert!(
         o.is_none() && !err.is_empty(),
         "a failed json_dec is (nil, why)"
     );
-    println!("json_dec(\"{{,}}\") = {err:?}");
-    let (o, err): (Option<String>, String) = vm.call_offer("json_dec", (r#"{"a":1}"#,)).unwrap();
+    println!("json_dec(\"{{,}}\") = {:?}", err.as_str());
+    let (o, err): (Option<RutStrHandle>, RutStrHandle) = vm
+        .call_offer("json_dec", (RutStrHandle::from(r#"{"a":1}"#),))
+        .unwrap();
     assert!(
         o.is_some() && err.is_empty(),
         "a good json_dec is (Some, \"\") — exactly-one-non-nil"

@@ -3,7 +3,7 @@
 //! provider, CLI I/O is the example-local `rgh_host` native provider.
 
 use rut_driver::ProviderKind;
-use rut_host::{HostEngine, Limits, ProviderPolicy, Wait};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
 
 mod world;
 
@@ -63,7 +63,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if let Err(t) = engine.call_offer::<_, ()>("boot", (args,)) {
+    if let Err(t) = engine.call_offer::<_, ()>("boot", (RutStrHandle::from(args),)) {
         eprintln!("rgh: boot function: {:?} — {}", t.kind, t.message);
         std::process::exit(1);
     }

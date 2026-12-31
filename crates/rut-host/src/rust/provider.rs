@@ -22,8 +22,8 @@ pub struct RustRow {
     kind: RustRowKind,
 }
 
-type SyncHandler = Box<dyn Fn(Vec<HostValue>) -> Result<HostValue, Trap> + Send + Sync>;
-type AsyncHandler = Box<dyn Fn(Vec<HostValue>) -> Result<Box<dyn RustFuture>, Trap> + Send + Sync>;
+type SyncHandler = Box<dyn Fn(Vec<HostValue>) -> Result<HostValue, Trap>>;
+type AsyncHandler = Box<dyn Fn(Vec<HostValue>) -> Result<Box<dyn RustFuture>, Trap>>;
 
 enum RustRowKind {
     Sync(SyncHandler),
@@ -150,7 +150,7 @@ impl RustProviderBuilder {
     where
         A: HostArgs + HostShape + 'static,
         R: HostRet + HostShape + 'static,
-        F: Fn(A) -> Result<R, Trap> + Send + Sync + 'static,
+        F: Fn(A) -> Result<R, Trap> + 'static,
     {
         let row = sync_row_of(&self.package_name, module_path, leaf, 0, f);
         self.rows.push(row);
@@ -169,7 +169,7 @@ impl RustProviderBuilder {
     where
         A: HostArgs + HostShape + 'static,
         R: HostRet + HostShape + 'static,
-        F: Fn(A) -> Result<R, Trap> + Send + Sync + 'static,
+        F: Fn(A) -> Result<R, Trap> + 'static,
     {
         let row = sync_row_of(&self.package_name, module_path, leaf, type_params, f);
         self.rows.push(row);
@@ -181,7 +181,7 @@ impl RustProviderBuilder {
     where
         A: HostArgs + HostShape + 'static,
         R: HostRet + HostShape + 'static,
-        F: Fn(A) -> Box<dyn RustFuture> + Send + Sync + 'static,
+        F: Fn(A) -> Box<dyn RustFuture> + 'static,
     {
         let row = async_row_of::<A, R, F>(&self.package_name, module_path, leaf, 0, f);
         self.rows.push(row);
@@ -200,7 +200,7 @@ impl RustProviderBuilder {
     where
         A: HostArgs + HostShape + 'static,
         R: HostRet + HostShape + 'static,
-        F: Fn(A) -> Box<dyn RustFuture> + Send + Sync + 'static,
+        F: Fn(A) -> Box<dyn RustFuture> + 'static,
     {
         let row = async_row_of::<A, R, F>(&self.package_name, module_path, leaf, type_params, f);
         self.rows.push(row);
@@ -264,7 +264,7 @@ fn sync_row_of<A, R, F>(
 where
     A: HostArgs + HostShape + 'static,
     R: HostRet + HostShape + 'static,
-    F: Fn(A) -> Result<R, Trap> + Send + Sync + 'static,
+    F: Fn(A) -> Result<R, Trap> + 'static,
 {
     let params = A::host_param_shapes();
     let ret = R::host_shape();
@@ -303,7 +303,7 @@ fn async_row_of<A, R, F>(
 where
     A: HostArgs + HostShape + 'static,
     R: HostRet + HostShape + 'static,
-    F: Fn(A) -> Box<dyn RustFuture> + Send + Sync + 'static,
+    F: Fn(A) -> Box<dyn RustFuture> + 'static,
 {
     let params = A::host_param_shapes();
     let ret = R::host_shape();

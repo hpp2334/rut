@@ -10,12 +10,13 @@ use rut_abi::shape::{
 };
 
 use rut_abi::packet::TrapPacket;
+use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle};
 
 use crate::opaque::OpaqueOwner;
 use crate::TrapKind;
 
 /// One host-boundary value (encoded into normalized packets by `rut-host`).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum HostValue {
     Nil,
     Bool(bool),
@@ -29,16 +30,81 @@ pub enum HostValue {
     U64(u64),
     F32(f32),
     F64(f64),
-    Str(String),
-    Bytes(Vec<u8>),
-    Array(Vec<HostValue>),
+    Str(RutStrHandle),
+    Bytes(RutBytesHandle),
+    Array(RutArrayHandle<HostValue>),
     Tuple(Vec<HostValue>),
-    Record {
-        type_name: String,
-        fields: Vec<(String, HostValue)>,
-    },
+    Map(RutMapHandle<HostValue, HostValue>),
     Option(Option<Box<HostValue>>),
     Opaque(HostOpaque),
+}
+
+impl fmt::Debug for HostValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            HostValue::Nil => f.write_str("Nil"),
+            HostValue::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
+            HostValue::I8(x) => f.debug_tuple("I8").field(x).finish(),
+            HostValue::I16(x) => f.debug_tuple("I16").field(x).finish(),
+            HostValue::I32(x) => f.debug_tuple("I32").field(x).finish(),
+            HostValue::I64(x) => f.debug_tuple("I64").field(x).finish(),
+            HostValue::U8(x) => f.debug_tuple("U8").field(x).finish(),
+            HostValue::U16(x) => f.debug_tuple("U16").field(x).finish(),
+            HostValue::U32(x) => f.debug_tuple("U32").field(x).finish(),
+            HostValue::U64(x) => f.debug_tuple("U64").field(x).finish(),
+            HostValue::F32(x) => f.debug_tuple("F32").field(x).finish(),
+            HostValue::F64(x) => f.debug_tuple("F64").field(x).finish(),
+            HostValue::Str(s) => f.debug_tuple("Str").field(&s.as_str()).finish(),
+            HostValue::Bytes(b) => f.debug_tuple("Bytes").field(&b.as_slice()).finish(),
+            HostValue::Array(items) => {
+                let items: Vec<HostValue> = items.iter().collect();
+                f.debug_tuple("Array").field(&items).finish()
+            }
+            HostValue::Tuple(items) => f.debug_tuple("Tuple").field(items).finish(),
+            HostValue::Map(entries) => {
+                let entries: Vec<(HostValue, HostValue)> = entries.iter().collect();
+                f.debug_tuple("Map").field(&entries).finish()
+            }
+            HostValue::Option(v) => f.debug_tuple("Option").field(v).finish(),
+            HostValue::Opaque(o) => f.debug_tuple("Opaque").field(o).finish(),
+        }
+    }
+}
+
+impl PartialEq for HostValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (HostValue::Nil, HostValue::Nil) => true,
+            (HostValue::Bool(a), HostValue::Bool(b)) => a == b,
+            (HostValue::I8(a), HostValue::I8(b)) => a == b,
+            (HostValue::I16(a), HostValue::I16(b)) => a == b,
+            (HostValue::I32(a), HostValue::I32(b)) => a == b,
+            (HostValue::I64(a), HostValue::I64(b)) => a == b,
+            (HostValue::U8(a), HostValue::U8(b)) => a == b,
+            (HostValue::U16(a), HostValue::U16(b)) => a == b,
+            (HostValue::U32(a), HostValue::U32(b)) => a == b,
+            (HostValue::U64(a), HostValue::U64(b)) => a == b,
+            (HostValue::F32(a), HostValue::F32(b)) => a == b,
+            (HostValue::F64(a), HostValue::F64(b)) => a == b,
+            (HostValue::Str(a), HostValue::Str(b)) => a == b,
+            (HostValue::Bytes(a), HostValue::Bytes(b)) => a == b,
+            (HostValue::Array(a), HostValue::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
+            }
+            (HostValue::Tuple(a), HostValue::Tuple(b)) => a == b,
+            (HostValue::Map(a), HostValue::Map(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b.iter())
+                        .all(|((ak, av), (bk, bv))| ak == bk && av == bv)
+            }
+            (HostValue::Option(a), HostValue::Option(b)) => a == b,
+            (HostValue::Opaque(a), HostValue::Opaque(b)) => {
+                a.handle == b.handle && a.generation == b.generation
+            }
+            _ => false,
+        }
+    }
 }
 
 /// A host opaque token: one OpaqueTable ref, generation-checked against reset.
@@ -337,10 +403,25 @@ host_shape_elem!(u32, TY_U32);
 host_shape_elem!(u64, TY_U64);
 host_shape_elem!(f32, TY_F32);
 host_shape_elem!(f64, TY_F64);
-host_shape_elem!(String, TY_STR);
-host_shape_elem!(&str, TY_STR);
-host_shape_elem!(Vec<u8>, TY_BYTES);
+host_shape_elem!(RutStrHandle, TY_STR);
+host_shape_elem!(RutBytesHandle, TY_BYTES);
 host_shape_elem!(HostOpaque, TY_OPAQUE);
+
+impl<T: HostShape> HostShape for RutArrayHandle<T> {
+    fn host_shape() -> Shape {
+        Shape::array(T::host_shape())
+    }
+}
+
+impl<T: HostShape> HostOptInner for RutArrayHandle<T> {}
+
+impl<K: HostShape, V: HostShape> HostShape for RutMapHandle<K, V> {
+    fn host_shape() -> Shape {
+        Shape::map(K::host_shape(), V::host_shape())
+    }
+}
+
+impl<K: HostShape, V: HostShape> HostOptInner for RutMapHandle<K, V> {}
 
 impl HostShape for () {
     fn host_shape() -> Shape {
@@ -411,8 +492,8 @@ host_args_scalar!(u32, U32);
 host_args_scalar!(u64, U64);
 host_args_scalar!(f32, F32);
 host_args_scalar!(f64, F64);
-host_args_scalar!(String, Str);
-host_args_scalar!(Vec<u8>, Bytes);
+host_args_scalar!(RutStrHandle, Str);
+host_args_scalar!(RutBytesHandle, Bytes);
 host_args_scalar!(HostOpaque, Opaque);
 
 impl HostArgs for () {
@@ -433,39 +514,6 @@ impl HostArgs for () {
             HostValue::Nil => Ok(()),
             _ => Err(bad_value("expected nil argument")),
         }
-    }
-}
-
-impl HostArgs for &str {
-    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
-        Ok(vec![HostValue::Str(self.to_owned())])
-    }
-
-    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
-        let _ = single_arg(values)?;
-        Err(bad_value(
-            "cannot decode an owned str argument into &str; use String",
-        ))
-    }
-
-    fn from_host_arg_value(_v: HostValue) -> Result<Self, Trap> {
-        Err(bad_value(
-            "cannot decode an owned str argument into &str; use String",
-        ))
-    }
-}
-
-impl HostArgs for Vec<HostValue> {
-    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
-        Ok(self)
-    }
-
-    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
-        Ok(values)
-    }
-
-    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
-        Ok(vec![v])
     }
 }
 
@@ -510,6 +558,76 @@ impl<T: HostArgs> HostArgs for Option<T> {
     }
 }
 
+impl<T: HostArgs + Clone> HostArgs for RutArrayHandle<T> {
+    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
+        let mut items = Vec::with_capacity(self.len());
+        for item in self.iter() {
+            let mut values = item.into_host_values()?;
+            if values.len() != 1 {
+                return Err(bad_value("array element must be one value"));
+            }
+            items.push(values.remove(0));
+        }
+        Ok(vec![HostValue::Array(RutArrayHandle::from_vec(items))])
+    }
+
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        Self::from_host_arg_value(single_arg(values)?)
+    }
+
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+        match v {
+            HostValue::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items.iter() {
+                    out.push(T::from_host_arg_value(item)?);
+                }
+                Ok(RutArrayHandle::from_vec(out))
+            }
+            _ => Err(bad_value("expected array argument")),
+        }
+    }
+}
+
+impl<K, V> HostArgs for RutMapHandle<K, V>
+where
+    K: HostArgs + PartialEq + Clone,
+    V: HostArgs + Clone,
+{
+    fn into_host_values(self) -> Result<Vec<HostValue>, Trap> {
+        let mut entries = Vec::with_capacity(self.len());
+        for (key, value) in self.iter() {
+            let mut keys = key.into_host_values()?;
+            if keys.len() != 1 {
+                return Err(bad_value("map key must be one value"));
+            }
+            let mut values = value.into_host_values()?;
+            if values.len() != 1 {
+                return Err(bad_value("map value must be one value"));
+            }
+            entries.push((keys.remove(0), values.remove(0)));
+        }
+        Ok(vec![HostValue::Map(RutMapHandle::from_entries(entries))])
+    }
+
+    fn from_host_values(values: Vec<HostValue>) -> Result<Self, Trap> {
+        Self::from_host_arg_value(single_arg(values)?)
+    }
+
+    fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
+        match v {
+            HostValue::Map(entries) => {
+                let mut out = Vec::with_capacity(entries.len());
+                for (key, value) in entries.iter() {
+                    out.push((K::from_host_arg_value(key)?, V::from_host_arg_value(value)?));
+                }
+                Ok(RutMapHandle::from_entries(out))
+            }
+            _ => Err(bad_value("expected map argument")),
+        }
+    }
+}
+
 macro_rules! host_args_tuple {
     ($($name:ident),+) => {
         impl<$($name: HostArgs),+> HostArgs for ($($name,)+) {
@@ -544,7 +662,7 @@ macro_rules! host_args_tuple {
 
             fn from_host_arg_value(v: HostValue) -> Result<Self, Trap> {
                 let items = match v {
-                    HostValue::Tuple(items) | HostValue::Array(items) => items,
+                    HostValue::Tuple(items) => items,
                     _ => return Err(bad_value("expected tuple argument")),
                 };
                 let mut it = items.into_iter();
@@ -702,7 +820,7 @@ impl HostRet for f64 {
     }
 }
 
-impl HostRet for String {
+impl HostRet for RutStrHandle {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
             HostValue::Str(s) => Ok(s),
@@ -715,7 +833,7 @@ impl HostRet for String {
     }
 }
 
-impl HostRet for Vec<u8> {
+impl HostRet for RutBytesHandle {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
             HostValue::Bytes(b) => Ok(b),
@@ -741,16 +859,53 @@ impl HostRet for HostOpaque {
     }
 }
 
-impl HostRet for Vec<HostValue> {
+impl<T: HostRet + Clone> HostRet for RutArrayHandle<T> {
     fn from_host_value(v: HostValue) -> Result<Self, Trap> {
         match v {
-            HostValue::Array(items) | HostValue::Tuple(items) => Ok(items),
+            HostValue::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items.iter() {
+                    out.push(T::from_host_value(item)?);
+                }
+                Ok(RutArrayHandle::from_vec(out))
+            }
             _ => Err(bad_value("expected array result")),
         }
     }
 
     fn into_host_value(self) -> Result<HostValue, Trap> {
-        Ok(HostValue::Array(self))
+        let mut items = Vec::with_capacity(self.len());
+        for item in self.iter() {
+            items.push(item.into_host_value()?);
+        }
+        Ok(HostValue::Array(RutArrayHandle::from_vec(items)))
+    }
+}
+
+impl<K, V> HostRet for RutMapHandle<K, V>
+where
+    K: HostRet + PartialEq + Clone,
+    V: HostRet + Clone,
+{
+    fn from_host_value(v: HostValue) -> Result<Self, Trap> {
+        match v {
+            HostValue::Map(entries) => {
+                let mut out = Vec::with_capacity(entries.len());
+                for (key, value) in entries.iter() {
+                    out.push((K::from_host_value(key)?, V::from_host_value(value)?));
+                }
+                Ok(RutMapHandle::from_entries(out))
+            }
+            _ => Err(bad_value("expected map result")),
+        }
+    }
+
+    fn into_host_value(self) -> Result<HostValue, Trap> {
+        let mut entries = Vec::with_capacity(self.len());
+        for (key, value) in self.iter() {
+            entries.push((key.into_host_value()?, value.into_host_value()?));
+        }
+        Ok(HostValue::Map(RutMapHandle::from_entries(entries)))
     }
 }
 
@@ -776,7 +931,7 @@ macro_rules! host_ret_tuple {
         impl<$($name: HostRet),+> HostRet for ($($name,)+) {
             fn from_host_value(v: HostValue) -> Result<Self, Trap> {
                 match v {
-                    HostValue::Tuple(items) | HostValue::Array(items) => {
+                    HostValue::Tuple(items) => {
                         let mut it = items.into_iter();
                         let out = (
                             $(

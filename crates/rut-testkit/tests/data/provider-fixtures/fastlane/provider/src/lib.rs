@@ -1,5 +1,5 @@
 use rut_fixture_behavior::record;
-use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome};
+use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome, RutBytesHandle, RutStrHandle};
 
 pub fn id_i8(x: i8) -> RowOutcome<i8> {
     RowOutcome::Ok(x)
@@ -16,17 +16,17 @@ pub fn id_f64(x: f64) -> RowOutcome<f64> {
 pub fn id_bool(b: bool) -> RowOutcome<bool> {
     RowOutcome::Ok(b)
 }
-pub fn len_str(s: String) -> RowOutcome<i64> {
+pub fn len_str(s: RutStrHandle) -> RowOutcome<i64> {
     RowOutcome::Ok(s.len() as i64)
 }
-pub fn sum_bytes(b: Vec<u8>) -> RowOutcome<i64> {
-    RowOutcome::Ok(b.iter().map(|&x| x as i64).sum())
+pub fn sum_bytes(b: RutBytesHandle) -> RowOutcome<i64> {
+    RowOutcome::Ok(b.as_slice().iter().map(|&x| x as i64).sum())
 }
-pub fn keep_str(s: String) -> RowOutcome<i64> {
-    record(s.clone());
+pub fn keep_str(s: RutStrHandle) -> RowOutcome<i64> {
+    record(s.to_string());
     RowOutcome::Ok(s.len() as i64)
 }
-pub fn keep_bytes(b: Vec<u8>) -> RowOutcome<i64> {
+pub fn keep_bytes(b: RutBytesHandle) -> RowOutcome<i64> {
     RowOutcome::Ok(b.len() as i64)
 }
 pub fn make_ref() -> RowOutcome<Opaque> {

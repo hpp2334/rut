@@ -17,6 +17,7 @@
 
 mod common;
 use common as rut_vm;
+use rut_host::RutStrHandle;
 
 use rut_vm::interp::Vm;
 
@@ -63,8 +64,9 @@ fn vm_at() -> Vm {
 fn expect(offer: &str, want: &str) {
     let mut vm = vm_at();
     let out: String = vm
-        .call(offer, ())
-        .unwrap_or_else(|e| panic!("{offer}: {e:?}"));
+        .call::<_, RutStrHandle>(offer, ())
+        .unwrap_or_else(|e| panic!("{offer}: {e:?}"))
+        .to_string();
     assert_eq!(out, want, "{offer}");
 }
 

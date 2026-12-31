@@ -61,6 +61,79 @@ fn shape_constructors_wire_and_roundtrip() {
 }
 
 #[test]
+fn shape_array_and_map_constructors_wire_and_roundtrip() {
+    let arr = Shape::array(Shape::elem(TY_STR));
+    assert_eq!(arr.nodes(), &[Node::Array, Node::Elem(TY_STR)]);
+    assert_eq!(arr.len(), 2);
+    let (buf, n) = arr.to_bytes();
+    assert_eq!(&buf[..n], &[4, 0, 12, 0, 0, 0]);
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(arr));
+
+    let map = Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32));
+    assert_eq!(
+        map.nodes(),
+        &[Node::Map, Node::Elem(TY_STR), Node::Elem(TY_I32)]
+    );
+    assert_eq!(map.len(), 3);
+    let (buf, n) = map.to_bytes();
+    assert_eq!(&buf[..n], &[5, 0, 12, 0, 0, 0, 0, 7, 0, 0, 0]);
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(map));
+
+    let nested = Shape::tuple(&[
+        Shape::array(Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))),
+        Shape::opt(Shape::array(Shape::elem(TY_BYTES))),
+        Shape::map(Shape::elem(TY_U8), Shape::array(Shape::elem(TY_STR))),
+    ]);
+    assert_eq!(nested.len(), 1 + 4 + 3 + 4);
+    let (buf, n) = nested.to_bytes();
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(nested));
+
+    // Every admitted map-key leaf (ints, bool, str, bytes) is accepted.
+    for key in [
+        TY_U8, TY_U16, TY_U32, TY_U64, TY_I8, TY_I16, TY_I32, TY_I64, TY_BOOL, TY_STR, TY_BYTES,
+    ] {
+        let m = Shape::map(Shape::elem(key), Shape::elem(TY_STR));
+        assert_eq!(m.nodes()[0], Node::Map);
+        assert_eq!(m.nodes()[1], Node::Elem(key));
+        let (buf, n) = m.to_bytes();
+        assert_eq!(Shape::from_bytes(&buf[..n]), Some(m));
+    }
+
+    // Opt over array/map stays one level deep and roundtrips.
+    let opt_arr = Shape::opt(Shape::array(Shape::elem(TY_STR)));
+    assert_eq!(opt_arr.nodes()[0], Node::Opt);
+    let (buf, n) = opt_arr.to_bytes();
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(opt_arr));
+    let opt_map = Shape::opt(Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32)));
+    assert_eq!(opt_map.nodes()[0], Node::Opt);
+    let (buf, n) = opt_map.to_bytes();
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(opt_map));
+
+    // Unknown node tags are refused by the wire decoder.
+    assert_eq!(Shape::from_bytes(&[6]), None);
+    assert_eq!(Shape::from_bytes(&[4, 6]), None);
+
+    // Shape cap: 16 nodes fit, 17 panic.
+    let mut fits = Shape::elem(TY_I32);
+    for _ in 0..15 {
+        fits = Shape::array(fits);
+    }
+    assert_eq!(fits.len(), 16);
+    let (buf, n) = fits.to_bytes();
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(fits));
+    let overflow = std::panic::catch_unwind(|| Shape::array(fits));
+    assert!(overflow.is_err());
+    let mut value = Shape::elem(TY_I32);
+    for _ in 0..13 {
+        value = Shape::array(value);
+    }
+    let map_fits = Shape::map(Shape::elem(TY_STR), value);
+    assert_eq!(map_fits.len(), 16);
+    let overflow = std::panic::catch_unwind(|| Shape::map(Shape::elem(TY_STR), fits));
+    assert!(overflow.is_err());
+}
+
+#[test]
 fn trap_kinds_have_exact_discriminants() {
     let expected = [
         (0, TrapKind::OutOfFuel, "OutOfFuel"),

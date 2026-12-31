@@ -1,8 +1,8 @@
 use rut_fixture_behavior::emit_line;
-use rut_provider::{provider, sync_row, RowOutcome};
+use rut_provider::{provider, sync_row, RowOutcome, RutStrHandle};
 
-pub fn print(line: String) -> RowOutcome<()> {
-    emit_line("RUT_PRINT_SINK", &line, false);
+pub fn print(line: RutStrHandle) -> RowOutcome<()> {
+    emit_line("RUT_PRINT_SINK", line.as_str(), false);
     RowOutcome::Ok(())
 }
 

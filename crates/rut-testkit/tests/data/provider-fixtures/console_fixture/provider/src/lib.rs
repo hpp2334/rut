@@ -1,21 +1,21 @@
 //! Standalone sync-only fixture provider with a browser console capability
 //! row (web-wasm artifact imports `rut:console.log`).
 
-use rut_provider::{console, fetch, provider, sync_row, RowOutcome};
+use rut_provider::{console, fetch, provider, sync_row, RowOutcome, RutStrHandle};
 
-pub fn say(s: String) -> RowOutcome<String> {
-    console::log(&s);
+pub fn say(s: RutStrHandle) -> RowOutcome<RutStrHandle> {
+    console::log(s.as_str());
     let mut out = String::from("say:");
-    out.push_str(&s);
-    RowOutcome::Ok(out)
+    out.push_str(s.as_str());
+    RowOutcome::Ok(RutStrHandle::from(out))
 }
 
-pub fn log(s: String) -> RowOutcome<()> {
+pub fn log(s: RutStrHandle) -> RowOutcome<()> {
     #[cfg(target_os = "wasi")]
     {
         use std::io::Write;
         let mut out = std::io::stdout();
-        let _ = writeln!(out, "{s}");
+        let _ = writeln!(out, "{}", s.as_str());
     }
     #[cfg(not(target_os = "wasi"))]
     {

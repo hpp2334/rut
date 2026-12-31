@@ -101,8 +101,9 @@ type term that follows:
   a source method call to it is refused at compile time with
   `` `{name}` is the engine's cell-death hook — a `[disposal]` member runs at refcount zero and cannot be called ``;
   `DisposalContext` is engine-minted, so no user call target exists.
-- Across the host boundary `?T` crosses nil-flattened when its element
-  crosses.
+- Across the host boundary a crossing `?T` carries an explicit present
+  tag (`present:u8 + payload`), so a present nil is distinct from
+  absence (`Option<Option<T>>` is representable on the wire).
 
 ## `Weak<T>` — the weak reference
 

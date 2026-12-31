@@ -8,6 +8,7 @@ use common as rut_vm;
 use rut_vm::interp::Vm;
 
 use rut_driver::Diag;
+use rut_host::RutStrHandle;
 
 fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
@@ -68,7 +69,9 @@ fn run_str(src: &str) -> String {
         .expect("compiled parts")
         .build()
         .expect("vm");
-    vm.call::<_, String>("main", ()).expect("run")
+    vm.call::<_, RutStrHandle>("main", ())
+        .expect("run")
+        .to_string()
 }
 
 // ---- bool ----

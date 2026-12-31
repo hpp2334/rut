@@ -205,7 +205,10 @@ fn child_module_host_rows_spell_their_module_segments() {
 /// carrying the row's position.
 #[test]
 fn a_non_crossing_signature_is_a_spanned_diag() {
-    let pkg = staged("pkg", "export host function bad(x: widget) -> i64;\n");
+    let pkg = staged(
+        "pkg",
+        "struct Widget { x: i32; }\nexport host function bad(x: Widget) -> i64;\n",
+    );
     let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
     let compiled = compile(pkg);
     let out = &compiled;
@@ -228,9 +231,133 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
         "one refusal diag: {:?}",
         out.diags()
     );
+    assert!(
+        diag.msg.contains("[T]") && diag.msg.contains("map<K, V>"),
+        "the refusal names the whole crossing set: {}",
+        diag.msg
+    );
     assert!(diag.end > diag.start, "the refusal names the row's region");
     let rows = rows_of(&loaded, "pkg");
     assert!(rows.is_empty(), "no row lands: {rows:?}");
+}
+
+/// The crossing set includes `[T]`, `map<K, V>`, nested and optional
+/// forms, and async array/map answers: the rows lower, the demands carry
+/// the shapes, and the shapes display in source spelling.
+#[test]
+fn arrays_maps_and_nested_shapes_cross_the_host_boundary() {
+    let src = "\
+export host function arr(xs: [i32]) -> [i32];
+export host function strs(xs: [str]) -> [str];
+export host function maprow(m: map<str, i32>) -> map<str, i32>;
+export host function nested(m: map<str, [bytes]>) -> map<str, [bytes]>;
+export host function opt(x: ?[str]) -> ?[str];
+export host async function async_str() -> [str];
+export host async function async_map() -> map<str, i32>;
+offer function main() -> i32 { return 0; }
+";
+    let pkg = staged("pkg", src);
+    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
+    let rows = rows_of(&loaded, "pkg");
+    let find = |name: &str| {
+        rows.iter()
+            .find(|r| r.name() == name)
+            .unwrap_or_else(|| panic!("row `{name}` in {rows:?}"))
+    };
+    let arr = Shape::array(Shape::elem(shape::TY_I32));
+    let strs = Shape::array(Shape::elem(shape::TY_STR));
+    let map = Shape::map(Shape::elem(shape::TY_STR), Shape::elem(shape::TY_I32));
+    let nested = Shape::map(
+        Shape::elem(shape::TY_STR),
+        Shape::array(Shape::elem(shape::TY_BYTES)),
+    );
+    let opt = Shape::opt(Shape::array(Shape::elem(shape::TY_STR)));
+    assert_eq!(find("arr").params(), &[arr][..]);
+    assert_eq!(find("arr").ret(), arr);
+    assert_eq!(find("strs").params(), &[strs][..]);
+    assert_eq!(find("strs").ret(), strs);
+    assert_eq!(find("maprow").params(), &[map][..]);
+    assert_eq!(find("maprow").ret(), map);
+    assert_eq!(find("nested").params(), &[nested][..]);
+    assert_eq!(find("nested").ret(), nested);
+    assert_eq!(find("opt").params(), &[opt][..]);
+    assert_eq!(find("opt").ret(), opt);
+    assert_eq!(find("async_str").ret(), Shape::future(strs));
+    assert_eq!(find("async_map").ret(), Shape::future(map));
+
+    assert_eq!(arr.to_string(), "[i32]");
+    assert_eq!(strs.to_string(), "[str]");
+    assert_eq!(map.to_string(), "map<str, i32>");
+    assert_eq!(nested.to_string(), "map<str, [bytes]>");
+    assert_eq!(opt.to_string(), "?[str]");
+
+    let compiled = compile(pkg);
+    assert!(
+        compiled.diags().is_empty(),
+        "the array/map host rows compile clean: {:?}",
+        compiled
+            .diags()
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+    );
+    let emitted = compiled.emit_wasm().expect("the array/map rows emit");
+    assert_eq!(demand(&emitted, "arr").params, vec![arr]);
+    assert_eq!(demand(&emitted, "arr").ret, arr);
+    assert_eq!(demand(&emitted, "strs").params, vec![strs]);
+    assert_eq!(demand(&emitted, "strs").ret, strs);
+    assert_eq!(demand(&emitted, "maprow").params, vec![map]);
+    assert_eq!(demand(&emitted, "maprow").ret, map);
+    assert_eq!(demand(&emitted, "nested").params, vec![nested]);
+    assert_eq!(demand(&emitted, "nested").ret, nested);
+    assert_eq!(demand(&emitted, "opt").params, vec![opt]);
+    assert_eq!(demand(&emitted, "opt").ret, opt);
+    let async_str = demand(&emitted, "async_str");
+    assert!(async_str.is_async);
+    assert!(async_str.params.is_empty());
+    assert_eq!(async_str.ret, strs);
+    let async_map = demand(&emitted, "async_map");
+    assert!(async_map.is_async);
+    assert!(async_map.params.is_empty());
+    assert_eq!(async_map.ret, map);
+}
+
+/// A non-admitted map key refuses at the row's span with the map-key
+/// admission sentence naming the offending key type.
+#[test]
+fn a_non_admitted_map_key_refuses_at_the_row_span_naming_the_key() {
+    for key in ["f64", "[i32]"] {
+        let pkg = staged(
+            "pkg",
+            &format!("export host function bad(m: map<{key}, i32>) -> i64;\n"),
+        );
+        let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
+        let compiled = compile(pkg);
+        let out = &compiled;
+        assert!(
+            out.emit_wasm().is_err(),
+            "no program lands for `map<{key}, i32>`: {:?}",
+            out.diags()
+        );
+        let diag = out
+            .diags()
+            .iter()
+            .find(|d| d.msg.contains("map keys are the integer primitives"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the map-key refusal for `{key}` is the diag: {:?}",
+                    out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+                )
+            });
+        assert!(
+            diag.msg.contains(&format!("`{key}`")),
+            "the refusal names the offending key: {}",
+            diag.msg
+        );
+        assert!(diag.end > diag.start, "the refusal names the row's region");
+        let rows = rows_of(&loaded, "pkg");
+        assert!(rows.is_empty(), "no row lands: {rows:?}");
+    }
 }
 
 /// The acceptance compile: the row lowers to one host import whose field

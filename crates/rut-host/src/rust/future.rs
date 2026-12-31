@@ -12,7 +12,7 @@ use super::{confine, panic_trap};
 pub type RustWake = Arc<dyn Fn() + Send + Sync>;
 
 /// One async Rust row's future record.
-pub trait RustFuture: Send + 'static {
+pub trait RustFuture: 'static {
     /// Poll once. `wake` is the engine's wake callback (clone/store it to
     /// signal later readiness); `Pending { wakeable: true }` declares this
     /// record has a live wake source; `Pending { wakeable: false }` with no

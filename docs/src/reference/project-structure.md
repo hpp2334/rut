@@ -249,8 +249,9 @@ repo/
 │   │                     #   artifacts/rut_runtime.wasm; feature `embed`
 │   ├── rut-provider/     # provider-author SDK (explicit imports/macros/
 │   │                     #   adapters, re-exporting rut-abi); no engine deps
-│   ├── rut-host/         # EngineInput, HostValue/HostOpaque/HostArgs/HostRet,
-│   │                     #   HostShape, Trap, ProviderPolicy, ProviderDriver,
+│   ├── rut-host/         # EngineInput, HostValue/HostOpaque, Rut*Handle
+│   │                     #   re-exports, HostArgs/HostRet/HostShape, Trap,
+│   │                     #   ProviderPolicy, ProviderDriver,
 │   │                     #   host-future/result tables, HostEngine trait,
 │   │                     #   CapabilityHost, output capture, and the
 │   │                     #   rut_host::rust in-process provider API;

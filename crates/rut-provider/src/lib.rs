@@ -13,9 +13,11 @@
 //! [`AsyncPoll::Poll`] with a wasm-safe re-poll continuation.
 //!
 //! Row parameter and return types share one grammar (`?T` / `Option<T>`,
-//! scalars, `str`, `bytes`, `opaque`, `()` and tuples of 1-8), and rows
-//! accept 0-8 arguments on the core sync/async lanes and the WASI 0.3
-//! component async lane. [`on_reset`] registers reset hooks and
+//! scalars, `str`, `bytes`, `[T]`, `map<K, V>`, `opaque`, `()` and tuples of
+//! 1-8); `str`/`bytes`/`[T]`/`map<K, V>` map to the shared
+//! [`RutStrHandle`]/[`RutBytesHandle`]/[`RutArrayHandle`]/[`RutMapHandle`]
+//! handles, and rows accept 0-8 arguments on the core sync/async lanes and
+//! the WASI 0.3 component async lane. [`on_reset`] registers reset hooks and
 //! [`on_opaque_drop`] registers per-handle opaque-drop hooks. On wasm32 a
 //! silent recording panic hook is installed once per provider instance at SDK
 //! entry; native builds leave the host panic hook untouched and contain row
@@ -39,6 +41,9 @@ pub use codec::{Cursor, Wire};
 pub use rut_abi::provider::{
     LocalOpaque, ProviderKind, RowSpec, RutHostApiV1, ABI_VERSION, LOCAL_OPAQUE_NULL,
     MEMORY_EXPORT, PROVIDER_API_MODULE, WAKE_IMPORT,
+};
+pub use rut_abi::refs::{
+    RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle,
 };
 pub use rut_abi::shape::{Shape, TY_BOOL, TY_BYTES, TY_OPAQUE, TY_STR};
 pub use rut_abi::TrapKind;
@@ -139,8 +144,9 @@ pub enum AsyncPoll<T> {
     /// The row is pending with a re-poll continuation. The SDK stores the
     /// continuation against the current fut id; each `poll_async_v1`
     /// invocation calls it again (outside the state lock) until it returns
-    /// `Ready` or a terminal `PendingUnwakeable`.
-    Poll(Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>),
+    /// `Ready` or a terminal `PendingUnwakeable`. The continuation is
+    /// single-threaded (`!Send`): it may hold handles over shared backing.
+    Poll(Box<dyn FnMut() -> AsyncPoll<T> + 'static>),
 }
 
 impl<T> From<RowOutcome<T>> for AsyncPoll<T> {
@@ -235,7 +241,9 @@ pub fn encode_outcome<T: Wire>(outcome: RowOutcome<T>) -> RowCallResult {
 #[doc(hidden)]
 pub type P3AsyncFuture = std::pin::Pin<Box<dyn std::future::Future<Output = RowCallResult>>>;
 
-/// One row declaration consumed by [`provider`].
+/// One custom borrowed-args row declaration consumed by [`provider`].
+/// The row macros emit [`RowEntry`] directly with an owned-args dispatch;
+/// a custom `RowDef` literal converts through [`RowDef::into_row`].
 pub struct RowDef {
     /// Module file path under `src/` (`index.rut` root).
     pub module: &'static str,
@@ -259,7 +267,91 @@ pub struct RowDef {
     pub call_async_p3: fn(u32, Vec<u8>) -> P3AsyncFuture,
 }
 
+/// Sync dispatch of one runtime row: borrowed-slice rows (legacy/custom
+/// row literals) or owned-args rows (the `sync_row!` macro's dual closures,
+/// so the component lane moves its WIT args buffer into `Cursor::from_vec`
+/// without an extra copy).
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub enum RowSync {
+    Borrowed(fn(&[u8]) -> RowCallResult),
+    Owned {
+        borrowed: fn(&[u8]) -> RowCallResult,
+        owned: fn(Vec<u8>) -> RowCallResult,
+    },
+}
+
+impl RowSync {
+    fn call_borrowed(self, args: &[u8]) -> RowCallResult {
+        match self {
+            RowSync::Borrowed(f) => f(args),
+            RowSync::Owned { borrowed, .. } => borrowed(args),
+        }
+    }
+
+    fn call_owned(self, args: Vec<u8>) -> RowCallResult {
+        match self {
+            RowSync::Borrowed(f) => f(&args),
+            RowSync::Owned { owned, .. } => owned(args),
+        }
+    }
+}
+
+/// Runtime row record consumed by the SDK entry points.
+#[doc(hidden)]
+pub struct RowEntry {
+    pub module: &'static str,
+    pub leaf: &'static str,
+    pub type_params: u32,
+    pub is_async: bool,
+    pub params_shape: fn() -> Vec<Shape>,
+    pub ret_shape: fn() -> Shape,
+    pub call_sync: RowSync,
+    pub call_async: fn(u32, &[u8]) -> Result<(), Trap>,
+    #[cfg(all(target_os = "wasi", target_env = "p3"))]
+    pub call_async_p3: fn(u32, Vec<u8>) -> P3AsyncFuture,
+}
+
 impl RowDef {
+    /// Convert a borrowed-args row literal into its runtime record.
+    #[doc(hidden)]
+    pub const fn into_row(self) -> RowEntry {
+        RowEntry {
+            module: self.module,
+            leaf: self.leaf,
+            type_params: self.type_params,
+            is_async: self.is_async,
+            params_shape: self.params_shape,
+            ret_shape: self.ret_shape,
+            call_sync: RowSync::Borrowed(self.call_sync),
+            call_async: self.call_async,
+            #[cfg(all(target_os = "wasi", target_env = "p3"))]
+            call_async_p3: self.call_async_p3,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn hash(&self, package: &str) -> u64 {
+        let params = (self.params_shape)();
+        let ret = (self.ret_shape)();
+        rut_abi::provider::row_hash(&RowSpec {
+            package_name: package,
+            module_path: self.module,
+            leaf: self.leaf,
+            type_params: self.type_params,
+            params: &params,
+            ret,
+            is_async: self.is_async,
+        })
+    }
+}
+
+impl RowEntry {
+    #[doc(hidden)]
+    pub const fn into_row(self) -> RowEntry {
+        self
+    }
+
     #[doc(hidden)]
     pub fn hash(&self, package: &str) -> u64 {
         let params = (self.params_shape)();
@@ -278,16 +370,51 @@ impl RowDef {
 
 // ---- global SDK state ----
 
-fn async_map() -> &'static Mutex<BTreeMap<u32, AsyncState>> {
-    static MAP: OnceLock<Mutex<BTreeMap<u32, AsyncState>>> = OnceLock::new();
+fn global_async_map() -> &'static Mutex<BTreeMap<u32, GlobalAsyncState>> {
+    static MAP: OnceLock<Mutex<BTreeMap<u32, GlobalAsyncState>>> = OnceLock::new();
     MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
-enum AsyncState {
+fn with_global<R>(f: impl FnOnce(&mut BTreeMap<u32, GlobalAsyncState>) -> R) -> R {
+    f(&mut global_async_map().lock().unwrap())
+}
+
+/// Cross-thread async states: every payload is an encoded `RowCallResult`
+/// (`Send`), so a worker thread may resolve a pending future by its id.
+enum GlobalAsyncState {
     Pending,
     PendingUnwakeable,
     Done(RowCallResult),
-    Polling(Box<dyn FnMut() -> RowCallResult + Send>),
+}
+
+fn take_done(fut_id: u32) -> Option<RowCallResult> {
+    with_global(|map| match map.get(&fut_id) {
+        Some(GlobalAsyncState::Done(_)) => match map.remove(&fut_id) {
+            Some(GlobalAsyncState::Done(r)) => Some(r),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+type PollingMap = BTreeMap<u32, Box<dyn FnMut() -> RowCallResult>>;
+
+thread_local! {
+    static POLLING_MAP: std::cell::RefCell<PollingMap> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+fn with_polling<R>(f: impl FnOnce(&mut PollingMap) -> R) -> R {
+    POLLING_MAP.with(|cell| f(&mut cell.borrow_mut()))
+}
+
+fn take_polling(fut_id: u32) -> Option<Box<dyn FnMut() -> RowCallResult>> {
+    with_polling(|map| map.remove(&fut_id))
+}
+
+fn drop_polling(fut_id: u32) {
+    let old = take_polling(fut_id);
+    drop(old);
 }
 
 // Internal continuation sentinels carried in `RowCallResult::status` between
@@ -311,8 +438,8 @@ fn poll_unwakeable_result() -> RowCallResult {
 }
 
 fn adapt_poll<T: Wire + 'static>(
-    cont: Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>,
-) -> Box<dyn FnMut() -> RowCallResult + Send> {
+    cont: Box<dyn FnMut() -> AsyncPoll<T> + 'static>,
+) -> Box<dyn FnMut() -> RowCallResult> {
     let mut current = Some(cont);
     Box::new(move || {
         let Some(mut cont) = current.take() else {
@@ -372,20 +499,16 @@ fn set_current_fut(id: u32) {
 /// if the id is unknown or already terminal.
 pub fn resolve_async<T: Wire>(fut_id: u32, outcome: RowOutcome<T>) -> bool {
     let result = encode_outcome(outcome);
-    let old = {
-        let mut map = async_map().lock().unwrap();
-        match map.get_mut(&fut_id) {
-            Some(
-                slot @ (AsyncState::Pending
-                | AsyncState::PendingUnwakeable
-                | AsyncState::Polling(_)),
-            ) => Some(std::mem::replace(slot, AsyncState::Done(result))),
-            _ => None,
+    let old = with_global(|map| match map.get_mut(&fut_id) {
+        Some(slot @ (GlobalAsyncState::Pending | GlobalAsyncState::PendingUnwakeable)) => {
+            Some(std::mem::replace(slot, GlobalAsyncState::Done(result)))
         }
-    };
+        _ => None,
+    });
     match old {
         Some(old) => {
             drop(old);
+            drop_polling(fut_id);
             let _ = wake(fut_id);
             true
         }
@@ -450,7 +573,7 @@ extern "C" {
 // ---- descriptor/result-block helpers ----
 
 #[doc(hidden)]
-pub fn describe_payload(package: &str, rows: &[RowDef]) -> Option<Vec<u8>> {
+pub fn describe_payload(package: &str, rows: &[RowEntry]) -> Option<Vec<u8>> {
     let mut shapes: Vec<Vec<Shape>> = Vec::with_capacity(rows.len());
     let mut rets: Vec<Shape> = Vec::with_capacity(rows.len());
     let mut hashes: Vec<u64> = Vec::with_capacity(rows.len());
@@ -569,11 +692,10 @@ pub fn reset_state() {
     for hook in hooks {
         hook();
     }
-    let states = {
-        let mut map = async_map().lock().unwrap();
-        std::mem::take(&mut *map)
-    };
+    let states = with_global(std::mem::take);
     drop(states);
+    let polling = with_polling(std::mem::take);
+    drop(polling);
     let live: Vec<u32> = {
         let set = opaque_locals().lock().unwrap();
         set.iter().copied().collect()
@@ -600,33 +722,52 @@ pub fn opaque_drop_local(local: u32) -> i32 {
 
 #[doc(hidden)]
 pub fn poll_result_block(fut_id: u32) -> *mut u8 {
-    let mut map = async_map().lock().unwrap();
-    match map.remove(&fut_id) {
-        Some(AsyncState::Done(r)) => make_block(r),
-        Some(state @ AsyncState::Pending) => {
-            map.insert(fut_id, state);
-            std::ptr::null_mut()
-        }
-        Some(state @ AsyncState::PendingUnwakeable) => {
-            map.insert(fut_id, state);
-            std::ptr::null_mut()
-        }
-        Some(AsyncState::Polling(mut f)) => {
-            drop(map);
-            let result = f();
-            if result.status == POLL_PENDING_STATUS {
-                let mut map = async_map().lock().unwrap();
-                map.insert(fut_id, AsyncState::Polling(f));
-                std::ptr::null_mut()
-            } else if result.status == POLL_UNWAKEABLE_STATUS {
-                let mut map = async_map().lock().unwrap();
-                map.insert(fut_id, AsyncState::PendingUnwakeable);
-                std::ptr::null_mut()
-            } else {
-                make_block(result)
+    if let Some(done) = take_done(fut_id) {
+        drop_polling(fut_id);
+        return make_block(done);
+    }
+    if let Some(mut f) = take_polling(fut_id) {
+        let result = f();
+        if result.status == POLL_PENDING_STATUS {
+            if let Some(done) = take_done(fut_id) {
+                drop(f);
+                return make_block(done);
             }
+            with_global(|map| {
+                map.insert(fut_id, GlobalAsyncState::Pending);
+            });
+            with_polling(|map| {
+                map.insert(fut_id, f);
+            });
+            std::ptr::null_mut()
+        } else if result.status == POLL_UNWAKEABLE_STATUS {
+            drop(f);
+            with_global(|map| {
+                map.insert(fut_id, GlobalAsyncState::PendingUnwakeable);
+            });
+            std::ptr::null_mut()
+        } else {
+            drop(f);
+            with_global(|map| {
+                map.remove(&fut_id);
+            });
+            make_block(result)
         }
-        None => (-1isize) as *mut u8,
+    } else {
+        let state = with_global(|map| match map.get(&fut_id) {
+            Some(GlobalAsyncState::Pending) => 0u8,
+            Some(GlobalAsyncState::PendingUnwakeable) => 1u8,
+            Some(GlobalAsyncState::Done(_)) => 2u8,
+            None => 3u8,
+        });
+        match state {
+            0 | 1 => std::ptr::null_mut(),
+            2 => match take_done(fut_id) {
+                Some(done) => make_block(done),
+                None => (-1isize) as *mut u8,
+            },
+            _ => (-1isize) as *mut u8,
+        }
     }
 }
 
@@ -659,7 +800,7 @@ pub fn component_outcome_from_result(shape: Shape, result: RowCallResult) -> Com
     if result.status != ProviderResultStatus::Ok as u32 {
         return ComponentOutcome::from_raw(result.status, result.payload);
     }
-    match normalize_ok_payload(shape, &result.payload) {
+    match normalize_ok_payload(shape, result.payload) {
         Ok((refs, payload)) => ComponentOutcome {
             status: ProviderResultStatus::Ok as u8,
             refs,
@@ -675,9 +816,9 @@ pub fn component_outcome_from_result(shape: Shape, result: RowCallResult) -> Com
     }
 }
 
-fn normalize_ok_payload(shape: Shape, payload: &[u8]) -> Result<(Vec<u32>, Vec<u8>), Trap> {
+fn normalize_ok_payload(shape: Shape, payload: Vec<u8>) -> Result<(Vec<u32>, Vec<u8>), Trap> {
     let ty = codec::parse_shape(&shape)?;
-    let mut cur = Cursor::new(payload);
+    let mut cur = Cursor::from_vec(payload);
     let value = codec::decode_ty(&ty, &mut cur)?;
     cur.finish()?;
     let mut refs = Vec::new();
@@ -688,33 +829,33 @@ fn normalize_ok_payload(shape: Shape, payload: &[u8]) -> Result<(Vec<u32>, Vec<u
 
 #[doc(hidden)]
 pub fn cancel_async_id(fut_id: u32) -> i32 {
-    let removed = async_map().lock().unwrap().remove(&fut_id);
+    let removed = with_global(|map| map.remove(&fut_id));
     drop(removed);
+    drop_polling(fut_id);
     0
 }
 
 #[doc(hidden)]
-pub fn start_async_row(row: &RowDef, fut_id: u32, args: &[u8]) -> Result<(), Trap> {
+pub fn start_async_row(row: &RowEntry, fut_id: u32, args: &[u8]) -> Result<(), Trap> {
     if !row.is_async {
         return Err(Trap::new(TrapKind::Invalid, "row is not async"));
     }
-    async_map()
-        .lock()
-        .unwrap()
-        .insert(fut_id, AsyncState::Pending);
+    with_global(|map| {
+        map.insert(fut_id, GlobalAsyncState::Pending);
+    });
+    drop_polling(fut_id);
     set_current_fut(fut_id);
     let res = (row.call_async)(fut_id, args);
     set_current_fut(0);
     if res.is_err() {
-        let removed = async_map().lock().unwrap().remove(&fut_id);
+        let removed = with_global(|map| map.remove(&fut_id));
         drop(removed);
+        drop_polling(fut_id);
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let pending = matches!(
-                async_map().lock().unwrap().get(&fut_id),
-                Some(AsyncState::Pending | AsyncState::Polling(_))
-            );
+            let pending =
+                with_global(|map| matches!(map.get(&fut_id), Some(GlobalAsyncState::Pending)));
             if pending {
                 // Native SDK rows that are pending register a native wake
                 // source on the host vtable (the host tracks it per future).
@@ -725,16 +866,51 @@ pub fn start_async_row(row: &RowDef, fut_id: u32, args: &[u8]) -> Result<(), Tra
     res
 }
 
-pub fn dispatch_call(row: &RowDef, package: &str, row_hash: u64, args: &[u8]) -> RowCallResult {
+pub fn dispatch_call(row: &RowEntry, package: &str, row_hash: u64, args: &[u8]) -> RowCallResult {
     if row.hash(package) != row_hash {
         return RowCallResult::failed(Trap::new(TrapKind::Invalid, "row hash mismatch"));
     }
-    (row.call_sync)(args)
+    row.call_sync.call_borrowed(args)
 }
 
+fn dispatch_call_owned(
+    row: &RowEntry,
+    package: &str,
+    row_hash: u64,
+    args: Vec<u8>,
+) -> RowCallResult {
+    if row.hash(package) != row_hash {
+        return RowCallResult::failed(Trap::new(TrapKind::Invalid, "row hash mismatch"));
+    }
+    row.call_sync.call_owned(args)
+}
+
+/// Sync entry point for an owned args buffer (the component lane moves its
+/// WIT `list<u8>` args here without copying).
 #[doc(hidden)]
 pub fn call_sync_entry(
-    rows: &[RowDef],
+    rows: &[RowEntry],
+    package: &str,
+    row_hash: u64,
+    args: Vec<u8>,
+) -> RowCallResult {
+    catch_native(
+        move || match rows.iter().find(|r| r.hash(package) == row_hash) {
+            Some(row) if !row.is_async => {
+                let row: &'static RowEntry = unsafe { &*(row as *const RowEntry) };
+                dispatch_call_owned(row, package, row_hash, args)
+            }
+            Some(_) => RowCallResult::failed(Trap::new(TrapKind::Invalid, "row is async")),
+            None => RowCallResult::failed(Trap::new(TrapKind::Invalid, "unknown row hash")),
+        },
+        panic_result(),
+    )
+}
+
+/// Sync entry point for a borrowed args slice (the core wasm/native lanes
+/// copy the slice once into the cursor's shared backing).
+fn call_sync_entry_slice(
+    rows: &[RowEntry],
     package: &str,
     row_hash: u64,
     args: &[u8],
@@ -742,7 +918,7 @@ pub fn call_sync_entry(
     catch_native(
         move || match rows.iter().find(|r| r.hash(package) == row_hash) {
             Some(row) if !row.is_async => {
-                let row: &'static RowDef = unsafe { &*(row as *const RowDef) };
+                let row: &'static RowEntry = unsafe { &*(row as *const RowEntry) };
                 dispatch_call(row, package, row_hash, args)
             }
             Some(_) => RowCallResult::failed(Trap::new(TrapKind::Invalid, "row is async")),
@@ -754,7 +930,7 @@ pub fn call_sync_entry(
 
 #[doc(hidden)]
 pub fn call_async_entry(
-    rows: &[RowDef],
+    rows: &[RowEntry],
     package: &str,
     row_hash: u64,
     args: &[u8],
@@ -762,7 +938,7 @@ pub fn call_async_entry(
 ) -> Result<(), Trap> {
     match rows.iter().find(|r| r.hash(package) == row_hash) {
         Some(row) => {
-            let row: &'static RowDef = unsafe { &*(row as *const RowDef) };
+            let row: &'static RowEntry = unsafe { &*(row as *const RowEntry) };
             start_async_row(row, fut_id, args)
         }
         None => Err(Trap::new(TrapKind::Invalid, "unknown row hash")),
@@ -866,11 +1042,89 @@ pub fn free_result_block(ptr: *mut u8) -> i32 {
 
 /// The one provider row type grammar shared by params and returns: base
 /// scalars (`i8`/`i16`/`i32`/`i64`/`u8`/`u16`/`u32`/`u64`/`f32`/`f64`/`bool`),
-/// `str`, `bytes`, `opaque`, `()`, tuples of 1-8 elements, and `?T` /
-/// `Option<T>` (both normalize to Rust `Option<T>` and `Shape::opt`).
+/// `str` (`RutStrHandle`), `bytes` (`RutBytesHandle`), `opaque`, `[T]`
+/// (`RutArrayHandle<T>`), `map<K, V>` (`RutMapHandle<K, V>`), `()`, tuples of
+/// 1-8 elements, and `?T` / `Option<T>` (both normalize to Rust `Option<T>`
+/// and `Shape::opt`). Map keys are restricted to integer primitives, `bool`,
+/// `str`, or `bytes`; nested options are rejected at compile time.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __rut_type {
+    ($($tokens:tt)+) => {
+        $crate::__rut_parse_one!(__rut_one_emit [] ; no ; $($tokens)+)
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_one_emit {
+    ([] [$($t:tt)+]) => { $($t)+ };
+    ([] []) => {
+        compile_error!("expected a provider row type")
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_parse_one {
+    ($cb:ident $payload:tt ; $no:ident ; $($tokens:tt)+) => {
+        $crate::__rut_parse!(@go $cb $payload $no [[single]] [] [] [$($tokens)+])
+    };
+    ($cb:ident $payload:tt ; $no:ident ;) => {
+        compile_error!("expected a provider row type")
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_parse_list {
+    ($cb:ident $payload:tt ; $no:ident ;) => {
+        $crate::$cb!($payload)
+    };
+    ($cb:ident $payload:tt ; $no:ident ; $($tokens:tt)+) => {
+        $crate::__rut_parse!(@go $cb $payload $no [[args]] [] [] [$($tokens)+])
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_start_option_suffix {
+    (yes $($rest:tt)*) => {
+        compile_error!("nested option type is not supported in a provider row: `?T` / `Option<T>` cannot wrap another option")
+    };
+    (no $cb:ident $payload:tt [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($rest:tt)*]) => {
+        $crate::__rut_parse!(@go $cb $payload yes [[optclose] $($stack)*]
+            [$($out)* ::std::option::Option<] [$($groups)*] [$($rest)*])
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_start_option_gt {
+    (yes $($rest:tt)*) => {
+        compile_error!("nested option type is not supported in a provider row: `?T` / `Option<T>` cannot wrap another option")
+    };
+    (no $cb:ident $payload:tt [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($rest:tt)*]) => {
+        $crate::__rut_parse!(@go $cb $payload yes [[gtopt] $($stack)*]
+            [$($out)* ::std::option::Option<] [$($groups)*] [$($rest)*])
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_start_nil {
+    (yes $($rest:tt)*) => {
+        compile_error!("unsupported option payload `()`: `?T` / `Option<T>` cannot wrap nil")
+    };
+    (no $cb:ident $payload:tt [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload no [$($stack)*]
+            [$($out)* ()] [$($groups)*] [$($rest)*])
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_map_key_type {
     (i8) => { i8 };
     (i16) => { i16 };
     (i32) => { i32 };
@@ -879,146 +1133,143 @@ macro_rules! __rut_type {
     (u16) => { u16 };
     (u32) => { u32 };
     (u64) => { u64 };
-    (f32) => { f32 };
-    (f64) => { f64 };
     (bool) => { bool };
-    (str) => { ::std::string::String };
-    (bytes) => { ::std::vec::Vec<u8> };
-    (opaque) => { $crate::Opaque };
-    (()) => { () };
-    (? $($inner:tt)+) => { $crate::__rut_option_inner!($($inner)+) };
-    (Option < i8 >) => { ::std::option::Option<i8> };
-    (Option < i16 >) => { ::std::option::Option<i16> };
-    (Option < i32 >) => { ::std::option::Option<i32> };
-    (Option < i64 >) => { ::std::option::Option<i64> };
-    (Option < u8 >) => { ::std::option::Option<u8> };
-    (Option < u16 >) => { ::std::option::Option<u16> };
-    (Option < u32 >) => { ::std::option::Option<u32> };
-    (Option < u64 >) => { ::std::option::Option<u64> };
-    (Option < f32 >) => { ::std::option::Option<f32> };
-    (Option < f64 >) => { ::std::option::Option<f64> };
-    (Option < bool >) => { ::std::option::Option<bool> };
-    (Option < str >) => { ::std::option::Option<::std::string::String> };
-    (Option < bytes >) => { ::std::option::Option<::std::vec::Vec<u8>> };
-    (Option < opaque >) => { ::std::option::Option<$crate::Opaque> };
-    (Option < () >) => { ::std::option::Option<()> };
-    (Option < ( $($inner:tt)+ ) >) => {
-        ::std::option::Option<$crate::__rut_tuple_type!($($inner)+)>
-    };
-    (Option < ? $($rest:tt)*) => {
-        compile_error!("nested option type is not supported in a provider row: `?T` / `Option<T>` cannot wrap another option")
-    };
-    (Option < Option $($rest:tt)*) => {
-        compile_error!("nested option type is not supported in a provider row: `?T` / `Option<T>` cannot wrap another option")
-    };
-    (( $($inner:tt)+ )) => { $crate::__rut_tuple_type!($($inner)+) };
-    (Option < $($other:tt)*) => {
+    (str) => { $crate::RutStrHandle };
+    (bytes) => { $crate::RutBytesHandle };
+    ($($other:tt)*) => {
         compile_error!(concat!(
-            "unsupported provider row type `Option<",
+            "unsupported map key type `",
             stringify!($($other)*),
-            ">` (supported option payload: a scalar, str, bytes, opaque, (), or a tuple of 1-8 elements)"
+            "` (map keys are integer primitives, bool, str, or bytes)"
         ))
     };
-    ($($other:tt)*) => {
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_parse {
+    // @go: parse one type starting at the front of the token stream.
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] []) => {
+        compile_error!("expected a provider row type")
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i8 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i8] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i16 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i16] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i32 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i32] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [i64 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* i64] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u8 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u8] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u16 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u16] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u32 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u32] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [u64 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* u64] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [f32 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* f32] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [f64 $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* f64] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [bool $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* bool] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [str $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* $crate::RutStrHandle] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [bytes $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* $crate::RutBytesHandle] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [opaque $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*] [$($out)* $crate::Opaque] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [() $($rest:tt)*]) => {
+        $crate::__rut_start_nil!($no $cb $payload [$($stack)*] [$($out)*] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [Option < $($rest:tt)*]) => {
+        $crate::__rut_start_option_gt!($no $cb $payload [$($stack)*] [$($out)*] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [? $($rest:tt)*]) => {
+        $crate::__rut_start_option_suffix!($no $cb $payload [$($stack)*] [$($out)*] [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [[ $($inner:tt)+ ] $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*]
+            [$($out)* $crate::RutArrayHandle< $crate::__rut_parse_one!(__rut_one_emit [] ; $no ; $($inner)+) >]
+            [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [( $($inner:tt)+ ) $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($stack)*]
+            [$($out)* $crate::__rut_parse_list!(__rut_tuple_emit [] ; $no ; $($inner)+)]
+            [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [map < $k:ident , $($rest:tt)*]) => {
+        $crate::__rut_parse!(@go $cb $payload $no [[gtmap] $($stack)*]
+            [$($out)* $crate::RutMapHandle< $crate::__rut_map_key_type!($k),]
+            [$($groups)*] [$($rest)*])
+    };
+    (@go $cb:ident $payload:tt $no:ident [$($stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$t:tt $($rest:tt)*]) => {
         compile_error!(concat!(
             "unsupported provider row type `",
-            stringify!($($other)*),
-            "` (supported: i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, bool, str, bytes, opaque, (), tuples of 1-8, ?T, Option<T>)"
+            stringify!($t $($rest)*),
+            "` (supported: i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, bool, str, bytes, opaque, [T], map<K, V>, (), tuples of 1-8, ?T, Option<T>)"
         ))
     };
-}
 
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __rut_option_inner {
-    (i8) => { ::std::option::Option<i8> };
-    (i16) => { ::std::option::Option<i16> };
-    (i32) => { ::std::option::Option<i32> };
-    (i64) => { ::std::option::Option<i64> };
-    (u8) => { ::std::option::Option<u8> };
-    (u16) => { ::std::option::Option<u16> };
-    (u32) => { ::std::option::Option<u32> };
-    (u64) => { ::std::option::Option<u64> };
-    (f32) => { ::std::option::Option<f32> };
-    (f64) => { ::std::option::Option<f64> };
-    (bool) => { ::std::option::Option<bool> };
-    (str) => { ::std::option::Option<::std::string::String> };
-    (bytes) => { ::std::option::Option<::std::vec::Vec<u8>> };
-    (opaque) => { ::std::option::Option<$crate::Opaque> };
-    (()) => { ::std::option::Option<()> };
-    (( $($inner:tt)+ )) => { ::std::option::Option<$crate::__rut_tuple_type!($($inner)+)> };
-    (? $($rest:tt)*) => {
-        compile_error!("nested option type is not supported in a provider row: `?T` / `Option<T>` cannot wrap another option")
+    // @complete: finish the current type or close a pending wrapper.
+    (@complete $cb:ident $payload:tt $no:ident [[single] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] []) => {
+        $crate::$cb!($payload $($groups)* [$($out)*])
     };
-    (Option $($rest:tt)*) => {
-        compile_error!("nested option type is not supported in a provider row: `?T` / `Option<T>` cannot wrap another option")
-    };
-    ($($other:tt)*) => {
+    (@complete $cb:ident $payload:tt $no:ident [[single] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($tokens:tt)+]) => {
         compile_error!(concat!(
-            "unsupported provider row type `?",
-            stringify!($($other)*),
-            "` (supported option payload: a scalar, str, bytes, opaque, (), or a tuple of 1-8 elements)"
+            "trailing tokens after provider row type: `",
+            stringify!($($tokens)+),
+            "`"
         ))
     };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __rut_tuple_type {
-    ($($tokens:tt)+) => {
-        $crate::__rut_tuple_scan!(@scan [] [] [$($tokens)+])
+    (@complete $cb:ident $payload:tt $no:ident [[gtmap] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [> $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload $no [$($rest_stack)*] [$($out)* >] [$($groups)*] [$($rest)*])
     };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __rut_tuple_scan {
-    (@scan [$($out:tt)*] [$($cur:tt)+] []) => {
-        $crate::__rut_tuple_finish!($($out)* [$($cur)+])
+    (@complete $cb:ident $payload:tt $no:ident [[gtmap] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($tokens:tt)*]) => {
+        compile_error!("expected `>` to close a map type")
     };
-    (@scan [$($out:tt)*] [$($cur:tt)+] [, $($rest:tt)*]) => {
-        $crate::__rut_tuple_scan!(@scan [$($out)* [$($cur)+]] [] [$($rest)*])
+    (@complete $cb:ident $payload:tt $no:ident [[gtopt] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [> $($rest:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload no [$($rest_stack)*] [$($out)* >] [$($groups)*] [$($rest)*])
     };
-    (@scan [$($out:tt)*] [] []) => {
-        $crate::__rut_tuple_finish!($($out)*)
+    (@complete $cb:ident $payload:tt $no:ident [[gtopt] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($tokens:tt)*]) => {
+        compile_error!("expected `>` to close an Option type")
     };
-    (@scan [$($out:tt)*] [] [, $($rest:tt)*]) => {
-        compile_error!("empty element in a provider row tuple type")
+    (@complete $cb:ident $payload:tt $no:ident [[optclose] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($tokens:tt)*]) => {
+        $crate::__rut_parse!(@complete $cb $payload no [$($rest_stack)*] [$($out)* >] [$($groups)*] [$($tokens)*])
     };
-    (@scan [$($out:tt)*] [$($cur:tt)*] [$t:tt $($rest:tt)*]) => {
-        $crate::__rut_tuple_scan!(@scan [$($out)*] [$($cur)* $t] [$($rest)*])
+    (@complete $cb:ident $payload:tt $no:ident [[args] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] []) => {
+        $crate::$cb!($payload $($groups)* [$($out)*])
     };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __rut_tuple_finish {
-    ([$($a:tt)+]) => {
-        ($crate::__rut_type!($($a)+),)
+    (@complete $cb:ident $payload:tt $no:ident [[args] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [,]) => {
+        $crate::$cb!($payload $($groups)* [$($out)*])
     };
-    ([$($a:tt)+] [$($b:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+),)
+    (@complete $cb:ident $payload:tt $no:ident [[args] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [, $($rest:tt)+]) => {
+        $crate::__rut_parse!(@go $cb $payload $no [[args] $($rest_stack)*] [] [$($groups)* [$($out)*]] [$($rest)+])
     };
-    ([$($a:tt)+] [$($b:tt)+] [$($c:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+), $crate::__rut_type!($($c)+),)
+    (@complete $cb:ident $payload:tt $no:ident [[args] $($rest_stack:tt)*] [$($out:tt)*] [$($groups:tt)*] [$($tokens:tt)+]) => {
+        compile_error!(concat!(
+            "expected `,` or end of provider row types, found `",
+            stringify!($($tokens)+),
+            "`"
+        ))
     };
-    ([$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+), $crate::__rut_type!($($c)+), $crate::__rut_type!($($d)+),)
-    };
-    ([$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+), $crate::__rut_type!($($c)+), $crate::__rut_type!($($d)+), $crate::__rut_type!($($e)+),)
-    };
-    ([$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+] [$($f:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+), $crate::__rut_type!($($c)+), $crate::__rut_type!($($d)+), $crate::__rut_type!($($e)+), $crate::__rut_type!($($f)+),)
-    };
-    ([$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+] [$($f:tt)+] [$($g:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+), $crate::__rut_type!($($c)+), $crate::__rut_type!($($d)+), $crate::__rut_type!($($e)+), $crate::__rut_type!($($f)+), $crate::__rut_type!($($g)+),)
-    };
-    ([$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+] [$($f:tt)+] [$($g:tt)+] [$($h:tt)+]) => {
-        ($crate::__rut_type!($($a)+), $crate::__rut_type!($($b)+), $crate::__rut_type!($($c)+), $crate::__rut_type!($($d)+), $crate::__rut_type!($($e)+), $crate::__rut_type!($($f)+), $crate::__rut_type!($($g)+), $crate::__rut_type!($($h)+),)
-    };
-    ($($other:tt)*) => {
-        compile_error!("provider row tuple type must have 1 to 8 elements")
+    (@complete $cb:ident $payload:tt $no:ident [] [$($out:tt)*] [$($groups:tt)*] [$($tokens:tt)*]) => {
+        compile_error!("internal provider type parser error: empty continuation stack")
     };
 }
 
@@ -1027,32 +1278,78 @@ macro_rules! __rut_tuple_finish {
 macro_rules! __rut_shapes {
     () => { ::std::vec::Vec::<$crate::Shape>::new() };
     ($($tokens:tt)+) => {
-        $crate::__rut_shapes_scan!(@scan [] [] [$($tokens)+])
+        $crate::__rut_parse_list!(__rut_shapes_emit [] ; no ; $($tokens)+)
     };
 }
 
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __rut_shapes_scan {
-    (@scan [$($out:tt)*] [$($cur:tt)+] []) => {
-        ::std::vec![ $($out)* <$crate::__rut_type!($($cur)+) as $crate::Wire>::shape() ]
+macro_rules! __rut_shapes_emit {
+    ([] $($groups:tt)*) => {
+        $crate::__rut_shapes_from!([] $($groups)*)
     };
-    (@scan [$($out:tt)*] [$($cur:tt)+] [, $($rest:tt)*]) => {
-        $crate::__rut_shapes_scan!(
-            @scan
-            [$($out)* <$crate::__rut_type!($($cur)+) as $crate::Wire>::shape(),]
-            []
-            [$($rest)*]
-        )
-    };
-    (@scan [$($out:tt)*] [] []) => {
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_shapes_from {
+    ([$($out:tt)*]) => {
         ::std::vec![ $($out)* ]
     };
-    (@scan [$($out:tt)*] [] [, $($rest:tt)*]) => {
-        compile_error!("empty argument type in a provider row")
+    ([$($out:tt)*] [$($t:tt)+] $($rest:tt)*) => {
+        $crate::__rut_shapes_from!(
+            [$($out)* <$($t)+ as $crate::Wire>::shape(),]
+            $($rest)*
+        )
     };
-    (@scan [$($out:tt)*] [$($cur:tt)*] [$t:tt $($rest:tt)*]) => {
-        $crate::__rut_shapes_scan!(@scan [$($out)*] [$($cur)* $t] [$($rest)*])
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_tuple_emit {
+    ([] [$($a:tt)+]) => {
+        ($($a)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+]) => {
+        ($($a)+, $($b)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+] [$($c:tt)+]) => {
+        ($($a)+, $($b)+, $($c)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+]) => {
+        ($($a)+, $($b)+, $($c)+, $($d)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+]) => {
+        ($($a)+, $($b)+, $($c)+, $($d)+, $($e)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+] [$($f:tt)+]) => {
+        ($($a)+, $($b)+, $($c)+, $($d)+, $($e)+, $($f)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+] [$($f:tt)+] [$($g:tt)+]) => {
+        ($($a)+, $($b)+, $($c)+, $($d)+, $($e)+, $($f)+, $($g)+,)
+    };
+    ([] [$($a:tt)+] [$($b:tt)+] [$($c:tt)+] [$($d:tt)+] [$($e:tt)+] [$($f:tt)+] [$($g:tt)+] [$($h:tt)+]) => {
+        ($($a)+, $($b)+, $($c)+, $($d)+, $($e)+, $($f)+, $($g)+, $($h)+,)
+    };
+    ($($other:tt)*) => {
+        compile_error!("provider row tuple type must have 1 to 8 elements")
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_body_types {
+    ([ ( $mode:ident ) ( $($cursor:tt)+ ) ( $ret:ty ) ( $handler:path ) ]) => {
+        $crate::__rut_body_scan!(
+            @scan $mode, ($($cursor)+), ($ret), ($handler),
+            [], [], [v0 v1 v2 v3 v4 v5 v6 v7]
+        )
+    };
+    ([ ( $mode:ident ) ( $($cursor:tt)+ ) ( $ret:ty ) ( $handler:path ) ] $($group:tt)+) => {
+        $crate::__rut_body_scan!(
+            @scan $mode, ($($cursor)+), ($ret), ($handler),
+            [], [], [v0 v1 v2 v3 v4 v5 v6 v7] $($group)+
+        )
     };
 }
 
@@ -1060,57 +1357,22 @@ macro_rules! __rut_shapes_scan {
 #[macro_export]
 macro_rules! __rut_body_scan {
     (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [$($next:ident)*],
-     [], []) => {
+     [$($lets:tt)*], [$($names:ident)*], [$($next:ident)*]) => {
         $crate::__rut_body_emit!($mode, $cursor, $ret, $handler, [$($lets)*], [$($names)*])
     };
     (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [$n:ident $($more:ident)*],
-     [$($cur:tt)+], []) => {
+     [$($lets:tt)*], [$($names:ident)*], [$n:ident $($more:ident)*] [$($t:tt)+] $($rest:tt)*) => {
         $crate::__rut_body_scan!(
             @scan $mode, ($cursor), ($ret), ($handler),
             [$($lets)*
-             let $n = <$crate::__rut_type!($($cur)+) as $crate::Wire>::decode($cursor)?;],
+             let $n = <$($t)+ as $crate::Wire>::decode($cursor)?;],
             [$($names)* $n],
-            [$($more)*],
-            [], []
+            [$($more)*] $($rest)*
         )
     };
     (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [],
-     [$($cur:tt)+], []) => {
+     [$($lets:tt)*], [$($names:ident)*], [], $($rest:tt)*) => {
         compile_error!("provider row supports at most 8 arguments")
-    };
-    (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [$n:ident $($more:ident)*],
-     [$($cur:tt)+], [, $($rest:tt)*]) => {
-        $crate::__rut_body_scan!(
-            @scan $mode, ($cursor), ($ret), ($handler),
-            [$($lets)*
-             let $n = <$crate::__rut_type!($($cur)+) as $crate::Wire>::decode($cursor)?;],
-            [$($names)* $n],
-            [$($more)*],
-            [], [$($rest)*]
-        )
-    };
-    (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [],
-     [$($cur:tt)+], [, $($rest:tt)*]) => {
-        compile_error!("provider row supports at most 8 arguments")
-    };
-    (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [$($next:ident)*],
-     [], [, $($rest:tt)*]) => {
-        compile_error!("empty argument type in a provider row")
-    };
-    (@scan $mode:ident, ($cursor:expr), ($ret:ty), ($handler:path),
-     [$($lets:tt)*], [$($names:ident)*], [$($next:ident)*],
-     [$($cur:tt)*], [$t:tt $($rest:tt)*]) => {
-        $crate::__rut_body_scan!(
-            @scan $mode, ($cursor), ($ret), ($handler),
-            [$($lets)*], [$($names)*], [$($next)*],
-            [$($cur)* $t], [$($rest)*]
-        )
     };
 }
 
@@ -1139,10 +1401,8 @@ macro_rules! __rut_body_emit {
 macro_rules! __rut_sync_body {
     ($cur:expr, $ret:ty, $handler:path ; $($arg:tt)*) => {
         (|| -> ::std::result::Result<$crate::RowOutcome<$ret>, $crate::Trap> {
-            $crate::__rut_body_scan!(
-                @scan sync, ($cur), ($ret), ($handler),
-                [], [], [v0 v1 v2 v3 v4 v5 v6 v7],
-                [], [$($arg)*]
+            $crate::__rut_parse_list!(
+                __rut_body_types [ (sync) ($cur) ($ret) ($handler) ] ; no ; $($arg)*
             )
         })()
     };
@@ -1153,10 +1413,8 @@ macro_rules! __rut_sync_body {
 macro_rules! __rut_async_body {
     ($cur:expr, $ret:ty, $handler:path ; $($arg:tt)*) => {
         (|| -> ::std::result::Result<$crate::AsyncPoll<$ret>, $crate::Trap> {
-            $crate::__rut_body_scan!(
-                @scan async, ($cur), ($ret), ($handler),
-                [], [], [v0 v1 v2 v3 v4 v5 v6 v7],
-                [], [$($arg)*]
+            $crate::__rut_parse_list!(
+                __rut_body_types [ (async) ($cur) ($ret) ($handler) ] ; no ; $($arg)*
             )
         })()
     };
@@ -1167,44 +1425,67 @@ macro_rules! __rut_async_body {
 macro_rules! __rut_async_p3_body {
     ($cur:expr, $ret:ty, $handler:path ; $($arg:tt)*) => {
         (async {
-            $crate::__rut_body_scan!(
-                @scan p3, ($cur), ($ret), ($handler),
-                [], [], [v0 v1 v2 v3 v4 v5 v6 v7],
-                [], [$($arg)*]
+            $crate::__rut_parse_list!(
+                __rut_body_types [ (p3) ($cur) ($ret) ($handler) ] ; no ; $($arg)*
             )
         })
     };
 }
 
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rut_sync_call {
+    ($cursor:expr, [$($ret:tt)+], $handler:ident ; $($arg:tt)*) => {{
+        let mut cur = $cursor;
+        let body = $crate::__rut_sync_body!(
+            &mut cur, $crate::__rut_type!($($ret)+), $handler ; $($arg)*
+        );
+        if cur.finish().is_ok() {
+            match body {
+                ::std::result::Result::Ok(out) => {
+                    $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>(out)
+                }
+                ::std::result::Result::Err(t) => {
+                    $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>(
+                        $crate::RowOutcome::Failed(t),
+                    )
+                }
+            }
+        } else {
+            $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>($crate::RowOutcome::Failed(
+                $crate::Trap::new($crate::TrapKind::Invalid, "trailing row args"),
+            ))
+        }
+    }};
+}
+
 /// Declare a synchronous provider row. Params and return use the shared row
-/// type grammar: scalars, `str`, `bytes`, `opaque`, `()`, tuples of 1-8,
-/// `?T`, and `Option<T>`; rows accept 0-8 arguments (`type_params` counts
-/// leading generic type-id leaves).
+/// type grammar: scalars, `str` (`RutStrHandle`), `bytes`
+/// (`RutBytesHandle`), `[T]` (`RutArrayHandle<T>`), `map<K, V>`
+/// (`RutMapHandle<K, V>`), `opaque`, `()`, tuples of 1-8, `?T`, and
+/// `Option<T>`; rows accept 0-8 arguments (`type_params` counts leading
+/// generic type-id leaves).
 #[macro_export]
 macro_rules! sync_row {
     (module = $m:literal, type_params = $tp:literal, $name:ident : ($($arg:tt)*) -> $($ret:tt)+) => {
-        $crate::RowDef {
+        $crate::RowEntry {
             module: $m,
             leaf: stringify!($name),
             type_params: $tp,
             is_async: false,
             params_shape: || $crate::__rut_shapes!($($arg)*),
             ret_shape: || <$crate::__rut_type!($($ret)+) as $crate::Wire>::shape(),
-            call_sync: |bytes: &[u8]| {
-                let mut cur = $crate::Cursor::new(bytes);
-                let body = $crate::__rut_sync_body!(&mut cur, $crate::__rut_type!($($ret)+), $name ; $($arg)*);
-                if cur.finish().is_ok() {
-                    match body {
-                        Ok(out) => $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>(out),
-                        Err(t) => $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>(
-                            $crate::RowOutcome::Failed(t),
-                        ),
-                    }
-                } else {
-                    $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>($crate::RowOutcome::Failed(
-                        $crate::Trap::new($crate::TrapKind::Invalid, "trailing row args"),
-                    ))
-                }
+            call_sync: $crate::RowSync::Owned {
+                borrowed: |bytes: &[u8]| {
+                    $crate::__rut_sync_call!(
+                        $crate::Cursor::new(bytes), [$($ret)+], $name ; $($arg)*
+                    )
+                },
+                owned: |bytes: ::std::vec::Vec<u8>| {
+                    $crate::__rut_sync_call!(
+                        $crate::Cursor::from_vec(bytes), [$($ret)+], $name ; $($arg)*
+                    )
+                },
             },
             call_async: |_fut: u32, _bytes: &[u8]| {
                 ::std::result::Result::Err($crate::Trap::new(
@@ -1223,29 +1504,28 @@ macro_rules! sync_row {
 
 #[doc(hidden)]
 pub fn async_pending_unwakeable(fut_id: u32) {
-    async_map()
-        .lock()
-        .unwrap()
-        .insert(fut_id, AsyncState::PendingUnwakeable);
+    let old = with_global(|map| map.insert(fut_id, GlobalAsyncState::PendingUnwakeable));
+    drop(old);
+    drop_polling(fut_id);
 }
 
 #[doc(hidden)]
 pub fn async_ready(fut_id: u32, result: RowCallResult) {
-    async_map()
-        .lock()
-        .unwrap()
-        .insert(fut_id, AsyncState::Done(result));
+    let old = with_global(|map| map.insert(fut_id, GlobalAsyncState::Done(result)));
+    drop(old);
+    drop_polling(fut_id);
 }
 
 #[doc(hidden)]
 pub fn async_polling<T: Wire + 'static>(
     fut_id: u32,
-    cont: Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>,
+    cont: Box<dyn FnMut() -> AsyncPoll<T> + 'static>,
 ) {
-    async_map()
-        .lock()
-        .unwrap()
-        .insert(fut_id, AsyncState::Polling(adapt_poll(cont)));
+    with_global(|map| {
+        map.insert(fut_id, GlobalAsyncState::Pending);
+    });
+    let old = with_polling(|map| map.insert(fut_id, adapt_poll(cont)));
+    drop(old);
 }
 
 #[doc(hidden)]
@@ -1258,24 +1538,25 @@ macro_rules! __rut_async_ready {
 
 /// Declare an asynchronous provider row (core `AsyncPoll` lane and WASI 0.3
 /// component async lane). Params and return use the shared row type grammar:
-/// scalars, `str`, `bytes`, `opaque`, `()`, tuples of 1-8, `?T`, and
-/// `Option<T>`; rows accept 0-8 arguments (`type_params` counts leading
-/// generic type-id leaves).
+/// scalars, `str` (`RutStrHandle`), `bytes` (`RutBytesHandle`), `[T]`
+/// (`RutArrayHandle<T>`), `map<K, V>` (`RutMapHandle<K, V>`), `opaque`,
+/// `()`, tuples of 1-8, `?T`, and `Option<T>`; rows accept 0-8 arguments
+/// (`type_params` counts leading generic type-id leaves).
 #[macro_export]
 macro_rules! async_row {
     (module = $m:literal, type_params = $tp:literal, $name:ident : ($($arg:tt)*) -> $($ret:tt)+) => {
-        $crate::RowDef {
+        $crate::RowEntry {
             module: $m,
             leaf: stringify!($name),
             type_params: $tp,
             is_async: true,
             params_shape: || $crate::__rut_shapes!($($arg)*),
             ret_shape: || <$crate::__rut_type!($($ret)+) as $crate::Wire>::shape(),
-            call_sync: |_bytes: &[u8]| {
+            call_sync: $crate::RowSync::Borrowed(|_bytes: &[u8]| {
                 $crate::encode_outcome::<$crate::__rut_type!($($ret)+)>($crate::RowOutcome::Failed(
                     $crate::Trap::new($crate::TrapKind::Invalid, "async row called sync"),
                 ))
-            },
+            }),
             call_async: {
                 #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
                 {
@@ -1319,7 +1600,7 @@ macro_rules! async_row {
             #[cfg(all(target_os = "wasi", target_env = "p3"))]
             call_async_p3: |_token: u32, bytes: ::std::vec::Vec<u8>| -> $crate::P3AsyncFuture {
                 ::std::boxed::Box::pin(async move {
-                    let mut cur = $crate::Cursor::new(&bytes);
+                    let mut cur = $crate::Cursor::from_vec(bytes);
                     let body = $crate::__rut_async_p3_body!(&mut cur, $crate::__rut_type!($($ret)+), $name ; $($arg)*).await;
                     match body {
                         ::std::result::Result::Ok(out) if cur.finish().is_ok() => {
@@ -1350,15 +1631,17 @@ macro_rules! async_row {
 
 /// Declare a provider package and its complete ABI v1 export surface. Rows
 /// follow the shared type grammar (`?T`/`Option<T>`, scalars, `str`, `bytes`,
-/// `opaque`, `()`, tuples of 1-8) and 0-8 argument arity on all lanes. Every
-/// export installs the wasm32 silent panic hook once before dispatch; hooks
-/// are registered through [`on_reset`] and [`on_opaque_drop`].
+/// `[T]`, `map<K, V>`, `opaque`, `()`, tuples of 1-8) and 0-8 argument arity
+/// on all lanes. `str`/`bytes`/`[T]`/`map<K, V>` cross as the shared
+/// `RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle` handles.
+/// Every export installs the wasm32 silent panic hook once before dispatch;
+/// hooks are registered through [`on_reset`] and [`on_opaque_drop`].
 #[macro_export]
 macro_rules! provider {
     (package = $pkg:literal, rows = [ $($row:expr),* $(,)? ]) => {
         /// Package name embedded in the provider descriptor.
         pub const RUT_PROVIDER_PACKAGE: &str = $pkg;
-        static RUT_PROVIDER_ROWS: &[$crate::RowDef] = &[ $($row),* ];
+        static RUT_PROVIDER_ROWS: &[$crate::RowEntry] = &[ $( ($row).into_row() ),* ];
 
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -1807,7 +2090,7 @@ impl RowCallResult {
 #[doc(hidden)]
 pub fn wasm_call(
     package: &str,
-    rows: &[RowDef],
+    rows: &[RowEntry],
     row_hash: u64,
     args_ptr: i32,
     args_len: i32,
@@ -1821,7 +2104,7 @@ pub fn wasm_call(
             unsafe { std::slice::from_raw_parts(args_ptr as usize as *const u8, args_len as usize) }
         };
         catch_native(
-            move || call_sync_entry(rows, package, row_hash, args),
+            move || call_sync_entry_slice(rows, package, row_hash, args),
             panic_result(),
         )
     };
@@ -1831,7 +2114,7 @@ pub fn wasm_call(
 #[doc(hidden)]
 pub fn wasm_call_async(
     package: &str,
-    rows: &[RowDef],
+    rows: &[RowEntry],
     row_hash: u64,
     args_ptr: i32,
     args_len: i32,
@@ -1859,7 +2142,7 @@ pub fn wasm_call_async(
 #[doc(hidden)]
 pub fn native_call(
     package: &str,
-    rows: &[RowDef],
+    rows: &[RowEntry],
     row_hash: u64,
     args_ptr: *const u8,
     args_len: usize,
@@ -1877,7 +2160,7 @@ pub fn native_call(
         unsafe { std::slice::from_raw_parts(args_ptr, args_len) }
     };
     let result = catch_native(
-        move || call_sync_entry(rows, package, row_hash, args),
+        move || call_sync_entry_slice(rows, package, row_hash, args),
         panic_result(),
     );
     let ptr = make_block(result);
@@ -1893,7 +2176,7 @@ pub fn native_call(
 #[doc(hidden)]
 pub fn native_call_async(
     package: &str,
-    rows: &[RowDef],
+    rows: &[RowEntry],
     row_hash: u64,
     args_ptr: *const u8,
     args_len: usize,

@@ -261,8 +261,8 @@ fn wasmi_web_console_provider_and_str_handoff() {
         .capability_host(mock)
         .build()
         .expect("build");
-    let out: String = engine.call_offer("say", ()).expect("say");
-    assert_eq!(out, "say:hi");
+    let out: rut_host::RutStrHandle = engine.call_offer("say", ()).expect("say");
+    assert_eq!(out.as_str(), "say:hi");
     assert_eq!(&logs.lock().unwrap()[..], &["hi".to_owned()]);
     assert_eq!(engine.take_output_lines(), vec!["hi".to_owned()]);
 }
@@ -450,8 +450,8 @@ fn wasmi_bytes_handoff() {
         vec![record],
     );
     let mut engine = Engine::builder(input).build().expect("build");
-    let out: Vec<u8> = engine.call_offer("echo_bytes", ()).expect("bytes");
-    assert_eq!(out, vec![7, 7]);
+    let out: rut_host::RutBytesHandle = engine.call_offer("echo_bytes", ()).expect("bytes");
+    assert_eq!(out.as_slice(), &[7, 7]);
 }
 
 struct MockFetch;

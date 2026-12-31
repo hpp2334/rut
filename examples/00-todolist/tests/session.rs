@@ -1,7 +1,7 @@
 //! The example's gate: drive the rut library from the host side and
 //! assert the full CRUD session — `cargo test --workspace` runs it.
 
-use rut_host::{HostEngine, Limits, ProviderPolicy};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle};
 use std::path::Path;
 
 /// This example declares no url deps (no committed dist mirror
@@ -53,9 +53,9 @@ fn engine() -> rut_wasmtime::Engine {
 #[test]
 fn demo_session_renders_the_todo_list() {
     let mut engine = engine();
-    let rendered: String = engine.call_offer("demo", ()).unwrap();
+    let rendered: RutStrHandle = engine.call_offer("demo", ()).unwrap();
     assert_eq!(
-        rendered,
+        rendered.as_str(),
         "TodoList[2]\n  #2 [x] implement the VM\n  #3 [ ] ship the demo"
     );
 }
@@ -64,7 +64,7 @@ fn demo_session_renders_the_todo_list() {
 fn wrong_argument_shape_traps_cleanly() {
     let mut engine = engine();
     let err = engine
-        .call_offer::<_, String>("demo", (false,))
+        .call_offer::<_, RutStrHandle>("demo", (false,))
         .unwrap_err();
     assert!(!err.message.is_empty(), "{}", err.message);
 }

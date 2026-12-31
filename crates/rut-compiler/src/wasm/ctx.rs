@@ -535,6 +535,15 @@ impl<'a> Ctx<'a> {
                 out.push(shape::Node::Opt);
                 self.shape_nodes(*elem, out, depth + 1)?;
             }
+            Some(TyKind::Array { elem }) => {
+                out.push(shape::Node::Array);
+                self.shape_nodes(*elem, out, depth + 1)?;
+            }
+            Some(TyKind::Map { key, val }) => {
+                out.push(shape::Node::Map);
+                self.shape_nodes(*key, out, depth + 1)?;
+                self.shape_nodes(*val, out, depth + 1)?;
+            }
             Some(TyKind::Struct { fields }) => {
                 if self.linked.types.rows[ty.as_bits() as usize].name.id != rut_ir::sym::TUPLE {
                     return Err(crate::wasm::EmitError::new(format!(
@@ -551,7 +560,7 @@ impl<'a> Ctx<'a> {
                 return Err(crate::wasm::EmitError::new(format!(
                     "type `{}` is not a crossing shape",
                     self.type_name(ty)
-                )))
+                )));
             }
         }
         Ok(())
@@ -712,6 +721,12 @@ fn parse_shape(nodes: &[shape::Node], at: &mut usize) -> Option<Shape> {
         shape::Node::Elem(id) => Some(Shape::elem(id)),
         shape::Node::Opt => Some(Shape::opt(parse_shape(nodes, at)?)),
         shape::Node::Future => Some(Shape::future(parse_shape(nodes, at)?)),
+        shape::Node::Array => Some(Shape::array(parse_shape(nodes, at)?)),
+        shape::Node::Map => {
+            let key = parse_shape(nodes, at)?;
+            let val = parse_shape(nodes, at)?;
+            Some(Shape::map(key, val))
+        }
         shape::Node::Tuple(n) => {
             let mut parts = Vec::with_capacity(n as usize);
             for _ in 0..n {

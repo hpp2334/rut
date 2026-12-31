@@ -1,9 +1,9 @@
-use rut_provider::{opaque, provider, Opaque, RowDef, RowOutcome, Trap, TrapKind};
+use rut_provider::{opaque, provider, Opaque, RowDef, RowOutcome, RutStrHandle, Trap, TrapKind};
 
 pub fn ping() -> RowOutcome<bool> {
     RowOutcome::Ok(true)
 }
-pub fn connect(_url: String) -> RowOutcome<Opaque> {
+pub fn connect(_url: RutStrHandle) -> RowOutcome<Opaque> {
     RowOutcome::Ok(opaque())
 }
 pub fn handshake(c: Opaque) -> RowOutcome<Opaque> {
@@ -20,7 +20,7 @@ fn call_ping(_b: &[u8]) -> rut_provider::RowCallResult {
 }
 fn call_connect(bytes: &[u8]) -> rut_provider::RowCallResult {
     let mut cur = rut_provider::Cursor::new(bytes);
-    let url = match <String as rut_provider::Wire>::decode(&mut cur) {
+    let url = match <RutStrHandle as rut_provider::Wire>::decode(&mut cur) {
         Ok(v) => v,
         Err(t) => return rut_provider::encode_outcome::<Opaque>(RowOutcome::Failed(t)),
     };

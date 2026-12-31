@@ -4,7 +4,7 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy};
+use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy, RutBytesHandle, RutStrHandle};
 
 /// The logger use line the harness appends so the original spans of
 /// `src` stay put. Appended only when `src` does not already spell it —
@@ -839,8 +839,12 @@ offer function checked(v: i32) -> (i32, str) {
     );
     assert_eq!(
         engine
-            .call_offer::<_, Vec<u8>>("echo_bytes", (vec![1u8, 2, 250],))
-            .unwrap(),
+            .call_offer::<_, RutBytesHandle>(
+                "echo_bytes",
+                (RutBytesHandle::from(vec![1u8, 2, 250]),)
+            )
+            .unwrap()
+            .to_vec(),
         vec![1, 2, 250]
     );
     assert_eq!(
@@ -855,21 +859,13 @@ offer function checked(v: i32) -> (i32, str) {
             .unwrap(),
         (0, false)
     );
-    assert_eq!(
-        engine
-            .call_offer::<_, (i32, String)>("checked", (3i32,))
-            .unwrap(),
-        (3, "".to_string())
-    );
-    assert_eq!(
-        engine
-            .call_offer::<_, (i32, String)>("checked", (-3i32,))
-            .unwrap(),
-        (0, "negative".to_string())
-    );
+    let (n, msg): (i32, RutStrHandle) = engine.call_offer("checked", (3i32,)).unwrap();
+    assert_eq!((n, msg.as_str()), (3, ""));
+    let (n, msg): (i32, RutStrHandle) = engine.call_offer("checked", (-3i32,)).unwrap();
+    assert_eq!((n, msg.as_str()), (0, "negative"));
     // embedder mistakes are named traps, never silent zeros
     let err = engine
-        .call_offer::<_, (i32, bool)>("maybe", ("x",))
+        .call_offer::<_, (i32, bool)>("maybe", (RutStrHandle::from("x"),))
         .unwrap_err();
     assert!(
         err.message.contains("integer argument") || err.message.contains("shape"),
@@ -880,11 +876,12 @@ offer function checked(v: i32) -> (i32, str) {
 
 #[test]
 fn offer_crossing_rule_is_compile_time() {
-    // the crossing rule: ONLY primitives, `str`, `nil`, `bytes`, `?T`
-    // over those, anonymous tuples of crossable types, and `opaque`
-    // cross. A named record never does — not even one whose every field
-    // would cross (the row is named; the rule never recurses into it).
-    // `[T]` of non-crossing types never did.
+    // the crossing rule: primitives, `str`, `nil`, `bytes`, `[T]`,
+    // `map<K, V>`, `?T` over those, anonymous tuples of crossable types,
+    // and `opaque` cross. A named record never does — not even one whose
+    // every field would cross (the row is named; the rule never recurses
+    // into it) — and an array/map whose element/key/value never crosses
+    // refuses with it.
     let src = r#"
 struct Row { id: i32; }
 offer function bad_ret() -> [Row] { return []; }
@@ -949,16 +946,33 @@ offer function pair() -> (Row, i32) { return (Row { id: 1 }, 2); }
         out.diags()
     );
 
-    // `[u8]` is a mutable sequence, not the binary type: it does not
-    // cross — `bytes` is what does
+    // `[T]` and `map<K, V>` cross when their element/key/value types do;
+    // `[u8]` is an array of crossing primitives and sits beside `bytes`
+    for src in [
+        "offer function old_buffer(v: [u8]) -> [u8] { return v; }",
+        "offer function labels(v: [str]) -> [str] { return v; }",
+        "offer function counts(m: map<str, i32>) -> map<str, i32> { return m; }",
+        "offer function nested(m: map<str, [bytes]>) -> ?map<str, bytes> { return nil; }",
+    ] {
+        let out = compile(src, "m");
+        assert!(
+            out.diags().is_empty(),
+            "`{src}` must cross:\n{:?}",
+            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+        assert!(out.emitted().is_some(), "`{src}` produces a binary");
+    }
+
+    // an array/map whose inner type does not cross still refuses
     let src = r#"
-offer function old_buffer(v: [u8]) -> [u8] { return v; }
+struct Row { id: i32; }
+offer function bad_map(m: map<str, Row>) -> nil { }
 "#;
     let out = compile(src, "m");
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("parameter `v` is `Array<u8>`")),
+            .any(|d| d.msg.contains("Row") && d.msg.contains("cross")),
         "{:?}",
         out.diags()
     );

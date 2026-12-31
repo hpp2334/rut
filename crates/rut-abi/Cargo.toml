@@ -9,5 +9,8 @@ description = "the cross-boundary rut ABI: shapes, packed packets, traps, provid
 name = "rut_abi"
 path = "src/lib.rs"
 
+[features]
+alloc = []
+
 [lints]
 workspace = true

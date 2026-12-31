@@ -765,10 +765,16 @@ pipeline lives in the `Doc`.
   `async fn` handler returning `RowOutcome<T>` on the p3 lane while core
   lanes keep `AsyncPoll<T>` (including `Poll(continuation)`) and the
   `rut_provider::fetch::{FetchPoll, poll_fetch}` terminal helper. SDK rows
-  share one type grammar (primitives, `str`, `bytes`, `opaque`, `()`,
-  tuples 1–8, `?T`/`Option<T>` in params and returns mapping to Rust
-  `Option<T>`/`Shape::opt`; nested options/unsupported types are macro
-  errors) with exact handler arity 0–8 on core and p3. `on_opaque_drop(
+  share one type grammar (primitives, `str` → `RutStrHandle`, `bytes` →
+  `RutBytesHandle`, `[T]` → `RutArrayHandle<T>`, `map<K, V>` →
+  `RutMapHandle<K, V>`, `opaque`, `()`, tuples 1–8, `?T`/`Option<T>` in
+  params and returns mapping to Rust `Option<T>`/`Shape::opt`; map keys
+  are the admitted primitive/`bool`/`str`/`bytes` set; nested
+  options/unsupported types are macro errors) with exact handler arity
+  0–8 on core and p3. Handles are `Rc`-backed, single-thread (`!Send`/
+  `!Sync`), and never cross threads; decode views the SDK `Cursor`'s
+  shared backing with no per-value copy and `.to_string()`/`.to_vec()` are
+  the explicit owned exits. `on_opaque_drop(
   fn(u32))` hooks fire exactly once per last handle drop (unknown/0 none)
   and reset invokes them for every still-live id before clearing; a row
   panic on wasm32 uses the SDK's once-per-instance silent recording panic
@@ -793,8 +799,20 @@ pipeline lives in the `Doc`.
   hash escape; `module_path` is the `src/`-relative file, `type_params`
   leading TY_U32 shapes, inner answer shape, async answer one shape never
   a tuple; duplicate locators rejected at `build`). Rust rows cross direct
-  `HostValue`/`HostOpaque` values with no external ABI packet exchange;
-  handler/future-start/future-poll panics are confined to
+  `HostValue`/`HostOpaque`/handle values with no external ABI packet
+  exchange; boundary handles are `RutStrHandle`/`RutBytesHandle`/
+  `RutArrayHandle<T>`/`RutMapHandle<K, V>` (definitions in `rut-abi::refs`
+  behind `alloc`, re-exported at `rut_host`/`rut_provider` crate roots;
+  `HostValue::Str`/`Bytes`/`Array`/`Map` carry them; `HostArgs`/`HostRet`/
+  `HostShape` cover them and `[T]`/`map<K, V>` cross; no `String`/`&str`/
+  `Vec<u8>`/`Vec<T>`/`HashMap` boundary types; `.to_string()`/`.to_vec()`
+  are the explicit owned copies). Handles are `Rc`-backed, single-thread
+  (`!Send`/`!Sync`) receiver-side snapshots; each hop builds its own
+  backing and no pointer/cell/alloc crosses. Handlers/futures need only
+  `'static` (no `Send`/`Sync` on closures, futures, or `Poll`
+  continuations), while `RustWake` stays thread-safe
+  (`Arc<dyn Fn() + Send + Sync>`) and a worker copies handles to owned
+  data first. Handler/future-start/future-poll panics are confined to
   `TrapKind::Panic`, cancel/reset panics are reset failures. Opaque Rust
   payloads ride the one shared `OpaqueTable` (`HostOpaque::new<T:
   Send+Sync+'static>`, `nil`, `is_nil`, `downcast<T>`, clone/drop
@@ -1198,8 +1216,11 @@ pipeline lives in the `Doc`.
 
 The engine stack is a one-way crate matrix (the structured core-wasm law):
 
-- `rut-abi` depends on none (no_std, alloc-free): the ONE home for
-  `Shape` + leaf ids, normalized packet/trap-packet formats and status
+- `rut-abi` depends on none (no_std, alloc-free by default; the
+  non-default `alloc` feature enables `rut_abi::refs` with the four
+  shared boundary handles): the ONE home for
+  `Shape` + leaf ids (including `Node::Array`/`Node::Map`, tags 4/5),
+  normalized packet/trap-packet formats and status
   enums, provider core ABI signatures/result blocks/descriptor framing/
   `ProviderKind`, the `rut:provider@1.0.0` WIT contract
   (`crates/rut-abi/wit/rut-provider.wit`), capability catalog v2 (WASI 0.3
@@ -1226,17 +1247,23 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   shared Memory + funcref Table, the exported mutable i64 globals
   `__fuel`/`__fuel_used`, and `rut_runtime_fuel_exhausted`; runtime loops
   carry the same fuel checkpoint (`docs/src/reference/engine.md`).
-- `rut-provider` depends on `rut-abi` (+ target-gated `wit-bindgen`/
-  `wasip3` for the component lane): the provider-author SDK (explicit
-  imports, no prelude; `provider!`/`sync_row!`/`async_row!`/`opaque`/
-  capability `console`/`fetch`/`Wire`); target-specific expansion: core
-  C-ABI exports for native/`web-wasm` (`AsyncPoll<T>` incl `Poll`
-  continuation, fetch helper) and `rut:provider/api` component exports
-  for `wasm32-wasip3` (`async_row!` async-handler form); no engine or
-  driver deps; no preview1 code.
-- `rut-host` depends on `rut-abi` (+ validation helpers; wasm32-clean):
-  neutral `EngineInput`/offer/demand/provider-record records,
-  `HostValue`/`HostOpaque`/`HostArgs`/`HostRet`/`Trap`, `ProviderPolicy`,
+- `rut-provider` depends on `rut-abi` (+ its `alloc` feature;
+  target-gated `wit-bindgen`/`wasip3` for the component lane): the
+  provider-author SDK (explicit imports, no prelude; `provider!`/
+  `sync_row!`/`async_row!`/`opaque`/capability `console`/`fetch`/`Wire`;
+  handles re-exported from `rut_abi::refs`; `Cursor` owns a shared
+  `Rc`-backed backing buffer, `from_vec` moves args without copying);
+  target-specific expansion: core C-ABI exports for native/`web-wasm`
+  (`AsyncPoll<T>` incl single-thread `Poll` continuation, fetch helper)
+  and `rut:provider/api` component exports for `wasm32-wasip3`
+  (`async_row!` async-handler form); no engine or driver deps; no
+  preview1 code.
+- `rut-host` depends on `rut-abi` (+ its `alloc` feature + validation
+  helpers; wasm32-clean): neutral
+  `EngineInput`/offer/demand/provider-record records,
+  `HostValue` (handle-backed `Str`/`Bytes`/`Array`/`Map`)/`HostOpaque`/
+  `Rut*Handle` re-exports/`HostArgs`/`HostRet`/`HostShape`/`Trap`,
+  `handle_host_row(binding_id, args_bytes: Vec<u8>)`, `ProviderPolicy`,
   `ProviderDriver` (normalized `ProviderOutcome` seam — core adapters
   decode/free their own result blocks, component adapter returns
   canonical-ABI values — async host futures with `WakeSource::

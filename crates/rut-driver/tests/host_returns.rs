@@ -6,6 +6,8 @@
 mod common;
 use common as rut_vm;
 use rut_abi::shape::{Shape, TY_BOOL, TY_BYTES, TY_I32, TY_I64, TY_NIL, TY_OPAQUE, TY_STR};
+use rut_host::rust::RustProvider;
+use rut_host::{HostEngine as _, RutArrayHandle, RutMapHandle, RutStrHandle};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -363,12 +365,17 @@ fn the_shape_refusals_name_the_row() {
             .any(|d| d.contains("`f`") && d.contains("not a crossing type")),
         "a struct leaf refuses: {diags:?}"
     );
-    let diags = compile_diags(rets_pkg("export host function f() -> [i32];"));
+    let diags = compile_diags(rets_pkg("export host function f() -> [Point];"));
     assert!(
         diags
             .iter()
             .any(|d| d.contains("`f`") && d.contains("not a crossing type")),
-        "an array refuses: {diags:?}"
+        "an array of a struct refuses: {diags:?}"
+    );
+    let diags = compile_diags(rets_pkg("export host function f(m: map<f64, i32>);"));
+    assert!(
+        diags.iter().any(|d| d.contains("`f`") && d.contains("f64")),
+        "a non-admitted map key refuses: {diags:?}"
     );
     let diags = compile_diags(rets_pkg("export host function f() -> ??(i32, i64);"));
     assert!(
@@ -466,12 +473,101 @@ fn a_downcast_alias_read_through_call_decodes_its_payload() {
          \x20   return opaque::downcast<str>(b);\n\
          }\n",
     );
-    let answer: Option<String> = vm.call("main", ()).expect("the crossing");
+    let answer: Option<RutStrHandle> = vm.call("main", ()).expect("the crossing");
     assert_eq!(
-        answer,
+        answer.map(|s| s.to_string()),
         Some("ada".to_string()),
         "the alias's payload decoded through the one reader"
     );
+}
+
+#[test]
+fn arrays_and_maps_cross_host_rows() {
+    let rows = demands_with(
+        "export host function sum(xs: [i32]) -> i64;\n\
+         export host function labels(m: map<str, i32>) -> [str];\n",
+        "import { sum, labels } from \"rets\";\n\
+         offer function main() -> i64 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 1 };\n\
+         \x20   let _ = labels(m);\n\
+         \x20   return sum([1, 2, 3]);\n\
+         }\n",
+    );
+    assert_eq!(
+        rows.get("sum"),
+        Some(&(vec![Shape::array(Shape::elem(TY_I32))], Shape::elem(TY_I64)))
+    );
+    assert_eq!(
+        rows.get("labels"),
+        Some(&(
+            vec![Shape::map(Shape::elem(TY_STR), Shape::elem(TY_I32))],
+            Shape::array(Shape::elem(TY_STR))
+        ))
+    );
+}
+
+#[test]
+fn a_rust_provider_row_and_offer_carry_array_and_map_handles() {
+    let mut host_manifest = rut_driver::Manifest::lib("hostpkg", &[]);
+    host_manifest
+        .host
+        .providers
+        .push(rut_driver::ProviderDecl::rust());
+    let host = rut_driver::Pkg::builder(
+        "hostpkg",
+        "export host function labels(names: map<str, i32>) -> [str];\n",
+    )
+    .manifest(host_manifest)
+    .build();
+    let app = rut_driver::Pkg::builder(
+        "app",
+        "import { labels } from \"hostpkg\";\n\
+         offer function run(names: map<str, i32>) -> [str] { return labels(names); }\n",
+    )
+    .manifest(rut_driver::Manifest::lib("app", &["hostpkg"]))
+    .build();
+    let bundle = rut_driver::Bundle::builder()
+        .root("app")
+        .pkg(app)
+        .pkg(host)
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(bundle)
+        .build()
+        .compile()
+        .expect("the program compiles");
+    assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
+    let input = compiled.into_engine_input().expect("engine input");
+    let provider = RustProvider::new("hostpkg")
+        .sync_row::<(RutMapHandle<RutStrHandle, i32>,), RutArrayHandle<RutStrHandle>, _>(
+            "index.rut",
+            "labels",
+            |(names,)| {
+                let mut entries = names.to_vec();
+                entries.sort_by_key(|entry| entry.1);
+                Ok(RutArrayHandle::from_vec(
+                    entries
+                        .into_iter()
+                        .map(|(name, _)| name)
+                        .collect::<Vec<_>>(),
+                ))
+            },
+        )
+        .build()
+        .expect("valid rust provider");
+    let mut engine = rut_wasmtime::Engine::builder(input)
+        .rust_provider(provider)
+        .build()
+        .expect("engine boots");
+    let names = RutMapHandle::from_entries(vec![
+        (RutStrHandle::from("second"), 2i32),
+        (RutStrHandle::from("first"), 1i32),
+    ]);
+    let out: RutArrayHandle<RutStrHandle> = engine.call_offer("run", (names,)).expect("the offer");
+    assert_eq!(out.len(), 2);
+    let owned: Vec<String> = out.iter().map(|s| s.to_string()).collect();
+    assert_eq!(owned, vec!["first".to_string(), "second".to_string()]);
+    assert_eq!(out.get(0).expect("first element").as_str(), "first");
 }
 
 #[test]

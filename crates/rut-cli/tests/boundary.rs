@@ -4,7 +4,10 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, HostValue, ProviderPolicy};
+use rut_host::{
+    HostEngine as _, HostOpaque, HostValue, ProviderPolicy, RutArrayHandle, RutBytesHandle,
+    RutMapHandle, RutStrHandle,
+};
 
 /// The logger use line the harness appends so the original spans of
 /// `src` stay put. Appended only when `src` does not already spell it —
@@ -86,7 +89,7 @@ fn typed_prims_and_tuples() {
         (0, false)
     );
     let (a, b, c) = engine
-        .call_offer::<_, (i64, f64, String)>("triple", ())
+        .call_offer::<_, (i64, f64, RutStrHandle)>("triple", ())
         .unwrap();
     assert_eq!((a, b, c.as_str()), (1, 2.5, "three"));
 }
@@ -94,12 +97,64 @@ fn typed_prims_and_tuples() {
 #[test]
 fn typed_str_and_bytes() {
     let mut engine = offer_engine(SRC);
+    let greet: RutStrHandle = engine.call_offer("greet", ()).unwrap();
+    assert_eq!(greet.as_str(), "hey");
     // an owned copy — the explicit "I keep this data" shape
-    assert_eq!(engine.call_offer::<_, String>("greet", ()).unwrap(), "hey");
+    assert_eq!(greet.to_string(), "hey");
     let back = engine
-        .call_offer::<_, Vec<u8>>("echo_bytes", (vec![1u8, 2, 250],))
+        .call_offer::<_, RutBytesHandle>("echo_bytes", (RutBytesHandle::from(vec![1u8, 2, 250]),))
         .unwrap();
-    assert_eq!(back, vec![1, 2, 250]);
+    assert_eq!(back.as_slice(), &[1, 2, 250]);
+    assert_eq!(back.to_vec(), vec![1, 2, 250]);
+}
+
+const COLL_SRC: &str = r#"
+offer function labels(xs: [str]) -> [str] { return xs; }
+offer function counts(m: map<str, i32>) -> map<str, i32> { return m; }
+"#;
+
+#[test]
+fn typed_array_and_map_handles() {
+    let mut engine = offer_engine(COLL_SRC);
+    let labels: RutArrayHandle<RutStrHandle> = engine
+        .call_offer(
+            "labels",
+            (RutArrayHandle::from_vec(vec![
+                RutStrHandle::from("alpha"),
+                RutStrHandle::from("beta"),
+            ]),),
+        )
+        .unwrap();
+    assert_eq!(labels.len(), 2);
+    assert_eq!(labels.get(0).expect("first").as_str(), "alpha");
+    assert_eq!(labels.get(1).expect("second").as_str(), "beta");
+    assert_eq!(
+        labels.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        vec!["alpha".to_string(), "beta".to_string()]
+    );
+
+    let counts = engine
+        .call_offer::<_, RutMapHandle<RutStrHandle, i32>>(
+            "counts",
+            (RutMapHandle::from_entries(vec![
+                (RutStrHandle::from("alpha"), 1i32),
+                (RutStrHandle::from("beta"), 2i32),
+            ]),),
+        )
+        .unwrap();
+    assert_eq!(counts.len(), 2);
+    assert_eq!(counts.get(&RutStrHandle::from("alpha")), Some(1));
+    assert_eq!(counts.get(&RutStrHandle::from("beta")), Some(2));
+    let mut owned: Vec<(String, i32)> = counts
+        .to_vec()
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+    owned.sort();
+    assert_eq!(
+        owned,
+        vec![("alpha".to_string(), 1), ("beta".to_string(), 2)]
+    );
 }
 
 #[test]
@@ -177,17 +232,22 @@ offer function give_str(b: bool) -> (?str, str) {
 fn opt_err_pairs_cross_and_decode_nil_flattened() {
     let mut engine = offer_engine(OPT_ERR);
     // the value channel live: (payload, "") — exactly-one-non-nil
-    let (v, e): (Option<i64>, String) = engine.call_offer("find", (true,)).unwrap();
+    let (v, e): (Option<i64>, RutStrHandle) = engine.call_offer("find", (true,)).unwrap();
     assert_eq!((v, e.as_str()), (Some(7), ""));
     // the err channel live: (nil, why) — the value component is nil and
     // reads back as `None`, rut-nil and host-opt-None indistinguishable
-    let (v, e): (Option<i64>, String) = engine.call_offer("find", (false,)).unwrap();
+    let (v, e): (Option<i64>, RutStrHandle) = engine.call_offer("find", (false,)).unwrap();
     assert_eq!((v, e.as_str()), (None, "not found"));
     // a ref-repr element (`?str`) boxes and unboxes the same way
-    let (s, e): (Option<String>, String) = engine.call_offer("give_str", (true,)).unwrap();
-    assert_eq!((s.as_deref(), e.as_str()), (Some("payload"), ""));
-    let (s, e): (Option<String>, String) = engine.call_offer("give_str", (false,)).unwrap();
-    assert_eq!((s.as_deref(), e.as_str()), (None, "boom"));
+    let (s, e): (Option<RutStrHandle>, RutStrHandle) =
+        engine.call_offer("give_str", (true,)).unwrap();
+    assert_eq!(
+        (s.as_ref().map(|x| x.as_str()), e.as_str()),
+        (Some("payload"), "")
+    );
+    let (s, e): (Option<RutStrHandle>, RutStrHandle) =
+        engine.call_offer("give_str", (false,)).unwrap();
+    assert_eq!((s.as_ref().map(|x| x.as_str()), e.as_str()), (None, "boom"));
 }
 
 #[test]
@@ -205,7 +265,7 @@ fn the_driver_result_decodes_positionally() {
                 parts[0]
             );
             assert!(
-                matches!(&parts[1], HostValue::Str(s) if s == "not found"),
+                matches!(&parts[1], HostValue::Str(s) if s.as_str() == "not found"),
                 "why slot: {:?}",
                 parts[1]
             );
@@ -224,7 +284,7 @@ fn a_non_crossable_nullable_still_rejects() {
     assert!(
         out.diags()
             .iter()
-            .any(|d| d.msg.contains("only primitives")),
+            .any(|d| d.msg.contains("Bag") && d.msg.contains("cross")),
         "expected the crossing diagnostic, got {:?}",
         out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
@@ -274,10 +334,10 @@ offer function get(o: opaque, k: str) -> i64 { return store_get(o, k); }
         "the same host box token comes back"
     );
     engine
-        .call_offer::<_, ()>("put", (boxed.clone(), "k".to_string(), 11i64))
+        .call_offer::<_, ()>("put", (boxed.clone(), RutStrHandle::from("k"), 11i64))
         .expect("put");
     let got: i64 = engine
-        .call_offer("get", (back, "k".to_string()))
+        .call_offer("get", (back, RutStrHandle::from("k")))
         .expect("read through the returned handle");
     assert_eq!(got, 11, "the returned token sees the same provider box");
 }

@@ -8,7 +8,10 @@ use std::sync::{Mutex, OnceLock};
 
 #[cfg(not(all(target_os = "wasi", target_env = "p3")))]
 use rut_provider::AsyncPoll;
-use rut_provider::{async_row, opaque, provider, sync_row, Opaque, RowOutcome, Trap, TrapKind};
+use rut_provider::{
+    async_row, opaque, provider, sync_row, Opaque, RowOutcome, RutBytesHandle, RutStrHandle, Trap,
+    TrapKind,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn threads() -> &'static Mutex<Vec<std::thread::JoinHandle<()>>> {
@@ -36,15 +39,16 @@ pub fn ping(x: i32) -> RowOutcome<i32> {
     RowOutcome::Ok(x + 1)
 }
 
-pub fn echo_str(s: String) -> RowOutcome<String> {
+pub fn echo_str(s: RutStrHandle) -> RowOutcome<RutStrHandle> {
     let mut out = String::from("hi:");
-    out.push_str(&s);
-    RowOutcome::Ok(out)
+    out.push_str(s.as_str());
+    RowOutcome::Ok(RutStrHandle::from(out))
 }
 
-pub fn echo_bytes(mut b: Vec<u8>) -> RowOutcome<Vec<u8>> {
-    b.push(7);
-    RowOutcome::Ok(b)
+pub fn echo_bytes(b: RutBytesHandle) -> RowOutcome<RutBytesHandle> {
+    let mut out = b.to_vec();
+    out.push(7);
+    RowOutcome::Ok(RutBytesHandle::from(out))
 }
 
 pub fn opaque_new() -> RowOutcome<Opaque> {

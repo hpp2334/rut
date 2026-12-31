@@ -4,6 +4,7 @@
 
 mod common;
 
+use rut_host::RutStrHandle;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,10 @@ fn reset_loop_uses_retained_modules() {
     let start = Instant::now();
     for _ in 0..ITERATIONS {
         vm.reset().expect("reset");
-        let out: String = vm.call("dec_i64", ("42".to_string(),)).expect("decode");
+        let out: String = vm
+            .call::<_, RutStrHandle>("dec_i64", (RutStrHandle::from("42"),))
+            .expect("decode")
+            .to_string();
         assert_eq!(out, "OK:42");
     }
     let elapsed = start.elapsed();

@@ -5,11 +5,12 @@
 use rut_abi::shape::TY_STR;
 use rut_fixture_behavior::{emit_line, record_exit};
 use rut_provider::{
-    encode_outcome, provider, sync_row, Cursor, RowDef, RowOutcome, Shape, Trap, TrapKind, Wire,
+    encode_outcome, provider, sync_row, Cursor, RowDef, RowOutcome, RutBytesHandle, RutStrHandle,
+    Shape, Trap, TrapKind, Wire,
 };
 
-pub fn out(s: String) -> RowOutcome<()> {
-    emit_line("RUT_RGH_OUT", &s, false);
+pub fn out(s: RutStrHandle) -> RowOutcome<()> {
+    emit_line("RUT_RGH_OUT", s.as_str(), false);
     if std::env::var_os("RUT_RGH_OUT").is_none() {
         use std::io::Write as _;
         let _ = std::io::stdout().flush();
@@ -17,8 +18,8 @@ pub fn out(s: String) -> RowOutcome<()> {
     RowOutcome::Ok(())
 }
 
-pub fn eprint(s: String) -> RowOutcome<()> {
-    emit_line("RUT_RGH_ERR", &s, true);
+pub fn eprint(s: RutStrHandle) -> RowOutcome<()> {
+    emit_line("RUT_RGH_ERR", s.as_str(), true);
     if std::env::var_os("RUT_RGH_ERR").is_none() {
         use std::io::Write as _;
         let _ = std::io::stderr().flush();
@@ -26,26 +27,26 @@ pub fn eprint(s: String) -> RowOutcome<()> {
     RowOutcome::Ok(())
 }
 
-pub fn write_file(path: String, data: Vec<u8>) -> RowOutcome<Option<String>> {
-    match std::fs::write(&path, &data) {
+pub fn write_file(path: RutStrHandle, data: RutBytesHandle) -> RowOutcome<Option<RutStrHandle>> {
+    match std::fs::write(path.as_str(), data.as_slice()) {
         Ok(()) => RowOutcome::Ok(None),
-        Err(e) => RowOutcome::Ok(Some(e.to_string())),
+        Err(e) => RowOutcome::Ok(Some(RutStrHandle::from(e.to_string()))),
     }
 }
 
-pub fn append_file(path: String, data: Vec<u8>) -> RowOutcome<Option<String>> {
+pub fn append_file(path: RutStrHandle, data: RutBytesHandle) -> RowOutcome<Option<RutStrHandle>> {
     use std::io::Write as _;
     let mut f = match std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
+        .open(path.as_str())
     {
         Ok(f) => f,
-        Err(e) => return RowOutcome::Ok(Some(e.to_string())),
+        Err(e) => return RowOutcome::Ok(Some(RutStrHandle::from(e.to_string()))),
     };
-    match f.write_all(&data).and_then(|_| f.flush()) {
+    match f.write_all(data.as_slice()).and_then(|_| f.flush()) {
         Ok(()) => RowOutcome::Ok(None),
-        Err(e) => RowOutcome::Ok(Some(e.to_string())),
+        Err(e) => RowOutcome::Ok(Some(RutStrHandle::from(e.to_string()))),
     }
 }
 
@@ -56,49 +57,42 @@ pub fn exit(code: i32) -> RowOutcome<()> {
     RowOutcome::Ok(())
 }
 
-fn decode_str(cur: &mut Cursor<'_>) -> Result<String, Trap> {
-    <String as Wire>::decode(cur)
-}
-fn decode_bytes(cur: &mut Cursor<'_>) -> Result<Vec<u8>, Trap> {
-    <Vec<u8> as Wire>::decode(cur)
-}
-
 fn call_write(bytes: &[u8]) -> rut_provider::RowCallResult {
     let mut cur = Cursor::new(bytes);
-    let path = match decode_str(&mut cur) {
+    let path = match <RutStrHandle as Wire>::decode(&mut cur) {
         Ok(v) => v,
-        Err(t) => return encode_outcome::<Option<String>>(RowOutcome::Failed(t)),
+        Err(t) => return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(t)),
     };
-    let data = match decode_bytes(&mut cur) {
+    let data = match <RutBytesHandle as Wire>::decode(&mut cur) {
         Ok(v) => v,
-        Err(t) => return encode_outcome::<Option<String>>(RowOutcome::Failed(t)),
+        Err(t) => return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(t)),
     };
     if cur.finish().is_err() {
-        return encode_outcome::<Option<String>>(RowOutcome::Failed(Trap::new(
+        return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(Trap::new(
             TrapKind::Invalid,
             "trailing row args",
         )));
     }
-    encode_outcome::<Option<String>>(write_file(path, data))
+    encode_outcome::<Option<RutStrHandle>>(write_file(path, data))
 }
 
 fn call_append(bytes: &[u8]) -> rut_provider::RowCallResult {
     let mut cur = Cursor::new(bytes);
-    let path = match decode_str(&mut cur) {
+    let path = match <RutStrHandle as Wire>::decode(&mut cur) {
         Ok(v) => v,
-        Err(t) => return encode_outcome::<Option<String>>(RowOutcome::Failed(t)),
+        Err(t) => return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(t)),
     };
-    let data = match decode_bytes(&mut cur) {
+    let data = match <RutBytesHandle as Wire>::decode(&mut cur) {
         Ok(v) => v,
-        Err(t) => return encode_outcome::<Option<String>>(RowOutcome::Failed(t)),
+        Err(t) => return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(t)),
     };
     if cur.finish().is_err() {
-        return encode_outcome::<Option<String>>(RowOutcome::Failed(Trap::new(
+        return encode_outcome::<Option<RutStrHandle>>(RowOutcome::Failed(Trap::new(
             TrapKind::Invalid,
             "trailing row args",
         )));
     }
-    encode_outcome::<Option<String>>(append_file(path, data))
+    encode_outcome::<Option<RutStrHandle>>(append_file(path, data))
 }
 
 fn sync_only(_fut: u32, _bytes: &[u8]) -> Result<(), Trap> {

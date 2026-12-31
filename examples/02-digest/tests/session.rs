@@ -10,7 +10,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use md5::Digest as _;
-use rut_host::{HostEngine, Limits, ProviderPolicy};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutBytesHandle, RutStrHandle};
 
 fn load() -> rut_driver::Bundle {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -59,37 +59,56 @@ fn lcg(n: usize, seed: u32) -> Vec<u8> {
 
 // offer shorthands — typed crossings
 fn rut_digest(vm: &mut rut_wasmtime::Engine, algo: &str, data: &[u8]) -> String {
-    let (v, _e): (Vec<u8>, String) = vm.call_offer("digest", (algo, data.to_vec())).unwrap();
-    hex(&v)
+    let (v, _e): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer(
+            "digest",
+            (RutStrHandle::from(algo), RutBytesHandle::from(data)),
+        )
+        .unwrap();
+    hex(v.as_slice())
 }
 fn rut_b64_enc(vm: &mut rut_wasmtime::Engine, data: &[u8], url: bool) -> String {
-    vm.call_offer("b64_enc", (data.to_vec(), url)).unwrap()
+    let out: RutStrHandle = vm
+        .call_offer("b64_enc", (RutBytesHandle::from(data), url))
+        .unwrap();
+    out.to_string()
 }
 fn rut_b64_dec(vm: &mut rut_wasmtime::Engine, s: &str, url: bool) -> Vec<u8> {
-    let (v, _e): (Vec<u8>, String) = vm.call_offer("b64_dec", (s, url)).unwrap();
-    v
+    let (v, _e): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("b64_dec", (RutStrHandle::from(s), url))
+        .unwrap();
+    v.to_vec()
 }
 fn rut_hex_enc(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> String {
-    vm.call_offer("hex_enc", (data.to_vec(),)).unwrap()
+    let out: RutStrHandle = vm
+        .call_offer("hex_enc", (RutBytesHandle::from(data),))
+        .unwrap();
+    out.to_string()
 }
 fn rut_hex_dec(vm: &mut rut_wasmtime::Engine, s: &str) -> Vec<u8> {
-    let (v, _e): (Vec<u8>, String) = vm.call_offer("hex_dec", (s,)).unwrap();
-    v
+    let (v, _e): (RutBytesHandle, RutStrHandle) =
+        vm.call_offer("hex_dec", (RutStrHandle::from(s),)).unwrap();
+    v.to_vec()
 }
 fn rut_crc32(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u32 {
-    vm.call_offer("crc32", (data.to_vec(),)).unwrap()
+    vm.call_offer("crc32", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 fn rut_fnv1a32(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u32 {
-    vm.call_offer("fnv1a32", (data.to_vec(),)).unwrap()
+    vm.call_offer("fnv1a32", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 fn rut_fnv1a64(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
-    vm.call_offer("fnv1a64", (data.to_vec(),)).unwrap()
+    vm.call_offer("fnv1a64", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 fn rut_djb2(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
-    vm.call_offer("djb2", (data.to_vec(),)).unwrap()
+    vm.call_offer("djb2", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 fn rut_sdbm(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
-    vm.call_offer("sdbm", (data.to_vec(),)).unwrap()
+    vm.call_offer("sdbm", (RutBytesHandle::from(data),))
+        .unwrap()
 }
 // crate references
 fn md5_hex(b: &[u8]) -> String {
@@ -234,10 +253,14 @@ fn base64_rfc4648_and_errors() {
     assert_eq!(url, base64::engine::general_purpose::URL_SAFE.encode(hi));
     assert_ne!(std, url);
     // errors
-    let (_v, e): (Vec<u8>, String) = vm.call_offer("b64_dec", ("!*", false)).unwrap();
-    assert!(e.contains("invalid"));
-    let (_v, e): (Vec<u8>, String) = vm.call_offer("b64_dec", ("Zg==Zg==", false)).unwrap();
-    assert!(e.contains("after padding"));
+    let (_v, e): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("b64_dec", (RutStrHandle::from("!*"), false))
+        .unwrap();
+    assert!(e.as_str().contains("invalid"));
+    let (_v, e): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("b64_dec", (RutStrHandle::from("Zg==Zg=="), false))
+        .unwrap();
+    assert!(e.as_str().contains("after padding"));
 }
 
 #[test]
@@ -253,10 +276,14 @@ fn hex_roundtrip_and_errors() {
     assert_eq!(up, "deadbeef");
     let dec = rut_hex_dec(&mut vm, "DEADBEEF");
     assert_eq!(dec, b"\xde\xad\xbe\xef".to_vec());
-    let (_v, e): (Vec<u8>, String) = vm.call_offer("hex_dec", ("zz",)).unwrap();
-    assert!(e.contains("invalid"));
-    let (_v, e): (Vec<u8>, String) = vm.call_offer("hex_dec", ("abc",)).unwrap();
-    assert!(e.contains("odd"));
+    let (_v, e): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("hex_dec", (RutStrHandle::from("zz"),))
+        .unwrap();
+    assert!(e.as_str().contains("invalid"));
+    let (_v, e): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer("hex_dec", (RutStrHandle::from("abc"),))
+        .unwrap();
+    assert!(e.as_str().contains("odd"));
 }
 
 #[test]
@@ -335,11 +362,13 @@ fn hash_key_vectors_and_cross_check() {
 fn json_codec_against_serde() {
     let mut vm = session(200_000_000, 32 * 1024 * 1024);
     let roundtrip = |vm: &mut rut_wasmtime::Engine, s: &str| -> Result<String, String> {
-        let (out, e): (String, String) = vm.call_offer("json_roundtrip", (s,)).unwrap();
+        let (out, e): (RutStrHandle, RutStrHandle) = vm
+            .call_offer("json_roundtrip", (RutStrHandle::from(s),))
+            .unwrap();
         if e.is_empty() {
-            Ok(out)
+            Ok(out.to_string())
         } else {
-            Err(e)
+            Err(e.to_string())
         }
     };
     let docs = [
@@ -381,12 +410,12 @@ fn json_codec_against_serde() {
     assert_eq!(roundtrip(&mut vm, " [ 1 , 2 ] ").unwrap(), "[1,2]");
     assert_eq!(roundtrip(&mut vm, r#""""#).unwrap(), r#""""#);
     // sample_doc encodes to valid JSON
-    let enc: String = vm.call_offer("sample_doc", ()).unwrap();
+    let enc: RutStrHandle = vm.call_offer("sample_doc", ()).unwrap();
     assert_eq!(
-        enc,
+        enc.as_str(),
         r#"{"name":"rut","version":0.2,"tags":["tiny","fast","verified"],"meta":{"ok":true,"lines":607}}"#
     );
-    serde_json::from_str::<serde_json::Value>(&enc).unwrap();
+    serde_json::from_str::<serde_json::Value>(enc.as_str()).unwrap();
     // error paths
     for (bad, needle) in [
         ("", "end of input"),
@@ -420,11 +449,18 @@ fn dispatcher_matches_direct_entries() {
     let data = lcg(150, 11);
     for algo in ["md5", "sha1", "sha256", "sha512"] {
         let via_disp = rut_digest(&mut vm, algo, &data);
-        let v: Vec<u8> = vm.call_offer(algo, (data.clone(),)).unwrap();
-        assert_eq!(via_disp, hex(&v), "{algo}");
+        let v: RutBytesHandle = vm
+            .call_offer(algo, (RutBytesHandle::from(data.as_slice()),))
+            .unwrap();
+        assert_eq!(via_disp, hex(v.as_slice()), "{algo}");
     }
-    let (_v, err): (Vec<u8>, String) = vm.call_offer("digest", ("md4", b"x".to_vec())).unwrap();
-    assert_eq!(err, "unknown algorithm: md4");
+    let (_v, err): (RutBytesHandle, RutStrHandle) = vm
+        .call_offer(
+            "digest",
+            (RutStrHandle::from("md4"), RutBytesHandle::from(&b"x"[..])),
+        )
+        .unwrap();
+    assert_eq!(err.as_str(), "unknown algorithm: md4");
 }
 
 #[test]
@@ -444,11 +480,14 @@ fn stress_8k_under_raised_budgets() {
 fn wrong_kind_arguments_trap_cleanly() {
     let mut vm = session(1_000_000, 64 * 1024 * 1024);
     let err = vm
-        .call_offer::<_, u32>("crc32", ("not bytes",))
+        .call_offer::<_, u32>("crc32", (RutStrHandle::from("not bytes"),))
         .unwrap_err();
     assert_eq!(err.kind, rut_host::TrapKind::Invalid, "{err:?}");
     let err = vm
-        .call_offer::<_, (Vec<u8>, String)>("hex_dec", (vec![1u8],))
+        .call_offer::<_, (RutBytesHandle, RutStrHandle)>(
+            "hex_dec",
+            (RutBytesHandle::from(vec![1u8]),),
+        )
         .unwrap_err();
     assert_eq!(err.kind, rut_host::TrapKind::Invalid, "{err:?}");
 }

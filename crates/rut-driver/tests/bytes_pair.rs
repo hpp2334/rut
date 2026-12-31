@@ -12,6 +12,7 @@
 
 mod common;
 use common as rut_vm;
+use rut_host::RutStrHandle;
 fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
@@ -60,7 +61,10 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
 }
 
 fn run_main(src: &str) -> String {
-    make_vm(src).call::<_, String>("main", ()).expect("run")
+    make_vm(src)
+        .call::<_, RutStrHandle>("main", ())
+        .expect("run")
+        .to_string()
 }
 
 fn run_main_i32(src: &str) -> i32 {

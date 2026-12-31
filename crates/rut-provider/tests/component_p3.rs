@@ -3,14 +3,24 @@
 //! WASI 0.3 component async lane SDK row grammar: `?T`/`Option<T>` and
 //! arity 5/8. Compiled by the `wasm32-wasip3` test check.
 
-use rut_provider::{async_row, provider, sync_row, RowOutcome};
+use rut_provider::{
+    async_row, provider, sync_row, RowOutcome, RutArrayHandle, RutMapHandle, RutStrHandle,
+};
 
-fn opt_str(x: Option<String>) -> RowOutcome<Option<String>> {
+fn opt_str(x: Option<RutStrHandle>) -> RowOutcome<Option<RutStrHandle>> {
     RowOutcome::Ok(x)
 }
 
 async fn opt_i32(x: Option<i32>) -> RowOutcome<Option<i32>> {
     RowOutcome::Ok(x)
+}
+
+fn array_len(xs: RutArrayHandle<RutStrHandle>) -> RowOutcome<i32> {
+    RowOutcome::Ok(xs.len() as i32)
+}
+
+async fn map_values(m: RutMapHandle<RutStrHandle, i32>) -> RowOutcome<RutArrayHandle<i32>> {
+    RowOutcome::Ok(m.iter().map(|(_, v)| v).collect())
 }
 
 fn five_args(a: i32, b: i32, c: i32, d: i32, e: i32) -> RowOutcome<i32> {
@@ -36,6 +46,8 @@ provider!(
     rows = [
         sync_row!(module = "index.rut", opt_str: (?str) -> ?str),
         async_row!(module = "index.rut", opt_i32: (Option<i32>) -> Option<i32>),
+        sync_row!(module = "index.rut", array_len: ([str]) -> i32),
+        async_row!(module = "index.rut", map_values: (map<str, i32>) -> [i32]),
         sync_row!(module = "index.rut", five_args: (i32, i32, i32, i32, i32) -> i32),
         async_row!(module = "index.rut", eight_args: (i32, i32, i32, i32, i32, i32, i32, i32) -> i32),
     ]

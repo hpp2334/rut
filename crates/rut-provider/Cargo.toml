@@ -10,7 +10,7 @@ name = "rut_provider"
 path = "src/lib.rs"
 
 [dependencies]
-rut-abi = { path = "../rut-abi" }
+rut-abi = { path = "../rut-abi", features = ["alloc"] }
 
 # WASI 0.3 component lane (target cfg-gated): the `rut:provider/api`
 # component bindings (wit-bindgen against `rut-abi`'s WIT contract) and the

@@ -106,7 +106,7 @@ shape debug or arena/handle detail (`TypeId(`, `Shape {`, `nodes:`,
 `len:`, `arena`, `stale handle`, `body@`, `node@`, `LocalBody`, `LocalTy`,
 internal codes). Provider shapes format through `rut_abi::shape::Shape`'s
 `Display` door (`i32`, `opaque`, `?T`, `Future<T>`, tuples as
-`(a, b)`), never raw `Debug`.
+`(a, b)`, arrays as `[T]`, maps as `map<K, V>`), never raw `Debug`.
 
 The message families name the construct and the fix:
 

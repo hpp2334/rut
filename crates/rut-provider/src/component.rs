@@ -21,7 +21,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::{
     call_sync_entry, component_outcome_from_result, describe_payload, encode_outcome,
-    opaque_drop_local, panic_result, ComponentOutcome, P3AsyncFuture, RowCallResult, RowDef,
+    opaque_drop_local, panic_result, ComponentOutcome, P3AsyncFuture, RowCallResult, RowEntry,
     RowOutcome, Shape, Trap, TrapKind,
 };
 
@@ -55,7 +55,7 @@ fn cancelled_outcome() -> ComponentOutcome {
 /// `describe`: the exact descriptor framing from the row table.
 pub fn describe_component(
     package: &'static str,
-    rows: &'static [RowDef],
+    rows: &'static [RowEntry],
 ) -> Result<Vec<u8>, String> {
     describe_payload(package, rows).ok_or_else(|| "provider descriptor encoding failed".to_owned())
 }
@@ -65,12 +65,12 @@ pub fn describe_component(
 /// instance is normalized by the component adapter (reset authority).
 pub fn call_component(
     package: &'static str,
-    rows: &'static [RowDef],
+    rows: &'static [RowEntry],
     row_hash: u64,
     args: Vec<u8>,
 ) -> Outcome {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        call_sync_entry(rows, package, row_hash, &args)
+        call_sync_entry(rows, package, row_hash, args)
     }))
     .unwrap_or_else(|_| panic_result());
     let shape = rows
@@ -172,7 +172,7 @@ impl<F: Future<Output = ComponentOutcome>> Future for PanicToOutcome<F> {
 
 async fn call_async_inner(
     package: &'static str,
-    rows: &'static [RowDef],
+    rows: &'static [RowEntry],
     token: u32,
     row_hash: u64,
     args: Vec<u8>,
@@ -217,7 +217,7 @@ async fn call_async_inner(
 /// sets the per-token barrier and wakes the suspended task.
 pub fn call_async_component(
     package: &'static str,
-    rows: &'static [RowDef],
+    rows: &'static [RowEntry],
     token: u32,
     row_hash: u64,
     args: Vec<u8>,

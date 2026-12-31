@@ -2,7 +2,7 @@
 //! provider rows in-process on the native engine, and exercise the offers.
 
 use rust_embed_host::{compile, limits, provider, Sink};
-use rut_host::{HostEngine, Wait};
+use rut_host::{HostEngine, RutStrHandle, Wait};
 
 fn fail(what: &str, detail: impl std::fmt::Display) -> ! {
     eprintln!("rust-embed-host: {what}: {detail}");
@@ -37,7 +37,7 @@ fn main() {
         .call_offer("box_roundtrip", (7,))
         .unwrap_or_else(|t| fail("box_roundtrip", t.message));
     engine
-        .call_offer::<_, ()>("boot", ("example",))
+        .call_offer::<_, ()>("boot", (RutStrHandle::from("example"),))
         .unwrap_or_else(|t| fail("boot", t.message));
     for _ in 0..100 {
         let _ = engine.drive(Wait::NonBlock);

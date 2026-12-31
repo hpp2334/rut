@@ -10,7 +10,8 @@ use rut_abi::shape::{Shape, TY_BYTES, TY_I32, TY_OPAQUE, TY_STR};
 use rut_provider::codec::parse_shape;
 use rut_provider::{
     async_row, component_outcome_from_result, describe_payload, encode_outcome, opaque, provider,
-    sync_row, Cursor, Opaque, RowOutcome, Trap, Wire,
+    sync_row, Cursor, Opaque, RowOutcome, RutArrayHandle, RutBytesHandle, RutMapHandle,
+    RutStrHandle, Trap, Wire,
 };
 
 fn add_one(x: i32) -> RowOutcome<i32> {
@@ -127,10 +128,10 @@ fn component_outcome_ok_payload_normalizes_opaque_refs() {
     ]);
     let outcome = component_outcome_from_result(
         tuple_shape,
-        encode_outcome::<(Opaque, String, Vec<u8>)>(RowOutcome::Ok((
+        encode_outcome::<(Opaque, RutStrHandle, RutBytesHandle)>(RowOutcome::Ok((
             Opaque(11),
-            "hi".to_owned(),
-            vec![1, 2],
+            RutStrHandle::from("hi"),
+            RutBytesHandle::from([1u8, 2].as_slice()),
         ))),
     );
     assert_eq!(outcome.status, ProviderResultStatus::Ok as u8);
@@ -172,7 +173,7 @@ fn component_outcome_failed_and_cancelled_pass_through() {
 
     // A payload whose bytes do not match the declared shape maps to a FAILED
     // ProviderProtocol trap instead of leaving an undecodable OK outcome.
-    let bad = encode_outcome::<String>(RowOutcome::Ok("x".to_owned()));
+    let bad = encode_outcome::<RutStrHandle>(RowOutcome::Ok(RutStrHandle::from("x")));
     let outcome = component_outcome_from_result(Shape::elem(TY_I32), bad);
     assert_eq!(outcome.status, ProviderResultStatus::Failed as u8);
     let packet = TrapPacket::decode(&outcome.payload).expect("protocol trap packet");
@@ -187,4 +188,38 @@ fn wire_codec_shapes_match_component_outcome_fields() {
     let mut c = Cursor::new(&bytes);
     assert_eq!(<Opaque as Wire>::decode(&mut c).unwrap(), Opaque(7));
     c.finish().unwrap();
+}
+
+#[test]
+fn component_outcome_normalizes_array_and_map_opaque_refs_in_field_order() {
+    let array_shape = Shape::array(Shape::elem(TY_OPAQUE));
+    let outcome = component_outcome_from_result(
+        array_shape,
+        encode_outcome::<RutArrayHandle<Opaque>>(RowOutcome::Ok(RutArrayHandle::from_vec(vec![
+            Opaque(3),
+            Opaque(5),
+        ]))),
+    );
+    assert_eq!(outcome.status, ProviderResultStatus::Ok as u8);
+    assert_eq!(outcome.refs, vec![3, 5]);
+    assert_eq!(outcome.payload, 2u32.to_le_bytes());
+
+    let map_shape = Shape::map(Shape::elem(TY_STR), Shape::elem(TY_OPAQUE));
+    let map = RutMapHandle::from_entries(vec![
+        (RutStrHandle::from("a"), Opaque(7)),
+        (RutStrHandle::from("bb"), Opaque(9)),
+    ]);
+    let outcome = component_outcome_from_result(
+        map_shape,
+        encode_outcome::<RutMapHandle<RutStrHandle, Opaque>>(RowOutcome::Ok(map)),
+    );
+    assert_eq!(outcome.status, ProviderResultStatus::Ok as u8);
+    assert_eq!(outcome.refs, vec![7, 9]);
+    let mut expected = Vec::new();
+    expected.extend_from_slice(&2u32.to_le_bytes());
+    expected.extend_from_slice(&1u32.to_le_bytes());
+    expected.extend_from_slice(b"a");
+    expected.extend_from_slice(&2u32.to_le_bytes());
+    expected.extend_from_slice(b"bb");
+    assert_eq!(outcome.payload, expected);
 }

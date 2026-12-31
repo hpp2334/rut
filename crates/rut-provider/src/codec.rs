@@ -3,10 +3,17 @@
 //! grammar). The host's normalized packets use the same field order but list
 //! opaque handles in `opaque_refs` and omit payload bytes for them.
 //!
-//! Supported row-wire shapes are scalars, `str`, `bytes`, `opaque`, `()`,
-//! `Option<T>` (from `?T` / `Option<T>` in the SDK grammar) and tuples of
-//! 1-8 elements; `Wire for Option<T>` maps to `Shape::opt`.
+//! Supported row-wire shapes are scalars, `str`, `bytes`, `opaque`, `[T]`,
+//! `map<K, V>`, `()`, `Option<T>` (from `?T` / `Option<T>` in the SDK grammar)
+//! and tuples of 1-8 elements; `Wire for Option<T>` maps to `Shape::opt`.
+//!
+//! `str` and `bytes` decode to shared `RutStrHandle`/`RutBytesHandle` views
+//! over the cursor's Rc-backed buffer — no per-value copy. A handle decoded
+//! from a cursor keeps that shared backing alive after the cursor drops.
 
+use std::marker::PhantomData;
+
+use rut_abi::refs::{RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle};
 use rut_abi::shape::{
     Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
     TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
@@ -33,6 +40,25 @@ pub enum Ty {
     Opaque,
     Opt(Box<Ty>),
     Tuple(Vec<Ty>),
+    Array(Box<Ty>),
+    Map(Box<Ty>, Box<Ty>),
+}
+
+fn is_map_key_ty(ty: &Ty) -> bool {
+    matches!(
+        ty,
+        Ty::Bool
+            | Ty::I8
+            | Ty::I16
+            | Ty::I32
+            | Ty::I64
+            | Ty::U8
+            | Ty::U16
+            | Ty::U32
+            | Ty::U64
+            | Ty::Str
+            | Ty::Bytes
+    )
 }
 
 /// Parse one host shape into its type tree. `Future` is answer-only and is
@@ -88,6 +114,18 @@ fn parse_ty(nodes: &[rut_abi::shape::Node], at: &mut usize) -> Result<Ty, Trap> 
             }
             Ok(Ty::Tuple(parts))
         }
+        Node::Array => Ok(Ty::Array(Box::new(parse_ty(nodes, at)?))),
+        Node::Map => {
+            let key = parse_ty(nodes, at)?;
+            if !is_map_key_ty(&key) {
+                return Err(Trap::new(
+                    rut_abi::TrapKind::Invalid,
+                    "map key shape is not an admitted key type",
+                ));
+            }
+            let value = parse_ty(nodes, at)?;
+            Ok(Ty::Map(Box::new(key), Box::new(value)))
+        }
         Node::Future => Err(Trap::new(
             rut_abi::TrapKind::Invalid,
             "Future is answer-only, not a provider payload shape",
@@ -95,18 +133,35 @@ fn parse_ty(nodes: &[rut_abi::shape::Node], at: &mut usize) -> Result<Ty, Trap> 
     }
 }
 
+/// Owned shared-backing payload cursor. `new` copies a borrowed slice once
+/// into the shared backing buffer; `from_vec` takes an owned provider args
+/// buffer without copying. Decoded `str`/`bytes` views borrow the same
+/// backing via the handle's `Rc`.
 pub struct Cursor<'a> {
-    bytes: &'a [u8],
+    backing: RutBytesHandle,
     pos: usize,
+    _marker: PhantomData<&'a [u8]>,
 }
 
 impl<'a> Cursor<'a> {
-    pub fn new(bytes: &'a [u8]) -> Cursor<'a> {
-        Cursor { bytes, pos: 0 }
+    pub fn new(bytes: &[u8]) -> Cursor<'a> {
+        Cursor {
+            backing: RutBytesHandle::from(bytes),
+            pos: 0,
+            _marker: PhantomData,
+        }
+    }
+
+    pub fn from_vec(bytes: Vec<u8>) -> Cursor<'a> {
+        Cursor {
+            backing: RutBytesHandle::from(bytes),
+            pos: 0,
+            _marker: PhantomData,
+        }
     }
 
     pub fn finish(&self) -> Result<(), Trap> {
-        if self.pos == self.bytes.len() {
+        if self.pos == self.backing.len() {
             Ok(())
         } else {
             Err(Trap::new(
@@ -116,17 +171,48 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    pub fn take(&mut self, n: usize) -> Result<&'a [u8], Trap> {
+    pub fn remaining(&self) -> usize {
+        self.backing.len().saturating_sub(self.pos)
+    }
+
+    pub fn take(&mut self, n: usize) -> Result<&[u8], Trap> {
+        let start = self.pos;
         let end = self
             .pos
             .checked_add(n)
             .ok_or_else(|| Trap::new(rut_abi::TrapKind::Invalid, "payload length overflow"))?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or_else(|| Trap::new(rut_abi::TrapKind::Invalid, "truncated provider payload"))?;
+        if end > self.backing.len() {
+            return Err(Trap::new(
+                rut_abi::TrapKind::Invalid,
+                "truncated provider payload",
+            ));
+        }
         self.pos = end;
-        Ok(slice)
+        Ok(&self.backing.as_slice()[start..end])
+    }
+
+    /// Take `n` bytes as a zero-copy shared handle over this cursor's backing.
+    pub fn bytes_view(&mut self, n: usize) -> Result<RutBytesHandle, Trap> {
+        let start = self.pos;
+        let end = self
+            .pos
+            .checked_add(n)
+            .ok_or_else(|| Trap::new(rut_abi::TrapKind::Invalid, "payload length overflow"))?;
+        if end > self.backing.len() {
+            return Err(Trap::new(
+                rut_abi::TrapKind::Invalid,
+                "truncated provider payload",
+            ));
+        }
+        self.pos = end;
+        Ok(self.backing.slice(start, end))
+    }
+
+    /// Take `n` bytes as a zero-copy UTF-8 shared handle over this cursor's
+    /// backing. Invalid UTF-8 is rejected as `TrapKind::Invalid`.
+    pub fn str_view(&mut self, n: usize) -> Result<RutStrHandle, Trap> {
+        let bytes = self.bytes_view(n)?;
+        RutStrHandle::from_bytes(bytes).map_err(|_| invalid("invalid utf-8 string"))
     }
 
     pub fn u8(&mut self) -> Result<u8, Trap> {
@@ -239,30 +325,29 @@ impl Wire for bool {
     }
 }
 
-impl Wire for String {
+impl Wire for RutStrHandle {
     fn shape() -> Shape {
         Shape::elem(TY_STR)
     }
     fn decode(c: &mut Cursor<'_>) -> Result<Self, Trap> {
         let n = read_len(c)?;
-        let b = c.take(n)?;
-        String::from_utf8(b.to_vec()).map_err(|_| invalid("invalid utf-8 string"))
+        c.str_view(n)
     }
     fn encode(&self, out: &mut Vec<u8>) {
-        str_bytes(self, out);
+        str_bytes(self.as_str(), out);
     }
 }
 
-impl Wire for Vec<u8> {
+impl Wire for RutBytesHandle {
     fn shape() -> Shape {
         Shape::elem(TY_BYTES)
     }
     fn decode(c: &mut Cursor<'_>) -> Result<Self, Trap> {
         let n = read_len(c)?;
-        Ok(c.take(n)?.to_vec())
+        c.bytes_view(n)
     }
     fn encode(&self, out: &mut Vec<u8>) {
-        bytes_value(self, out);
+        bytes_value(self.as_slice(), out);
     }
 }
 
@@ -296,6 +381,57 @@ impl<T: Wire> Wire for Option<T> {
                 out.push(1);
                 v.encode(out);
             }
+        }
+    }
+}
+
+impl<T: Wire + Clone> Wire for RutArrayHandle<T> {
+    fn shape() -> Shape {
+        Shape::array(T::shape())
+    }
+    fn decode(c: &mut Cursor<'_>) -> Result<Self, Trap> {
+        let n = read_len(c)?;
+        if n > c.remaining().saturating_add(1) && n > (1 << 20) {
+            return Err(invalid("array length exceeds payload"));
+        }
+        let mut items = Vec::with_capacity(n.min(1024));
+        for _ in 0..n {
+            items.push(T::decode(c)?);
+        }
+        Ok(RutArrayHandle::from_vec(items))
+    }
+    fn encode(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&(self.len() as u32).to_le_bytes());
+        for item in self.iter() {
+            item.encode(out);
+        }
+    }
+}
+
+impl<K, V> Wire for RutMapHandle<K, V>
+where
+    K: Wire + PartialEq + Clone,
+    V: Wire + Clone,
+{
+    fn shape() -> Shape {
+        Shape::map(K::shape(), V::shape())
+    }
+    fn decode(c: &mut Cursor<'_>) -> Result<Self, Trap> {
+        let n = read_len(c)?;
+        if n > c.remaining() {
+            return Err(invalid("map length exceeds payload"));
+        }
+        let mut entries = Vec::with_capacity(n.min(1024));
+        for _ in 0..n {
+            entries.push((K::decode(c)?, V::decode(c)?));
+        }
+        Ok(RutMapHandle::from_entries(entries))
+    }
+    fn encode(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&(self.len() as u32).to_le_bytes());
+        for (key, value) in self.iter() {
+            key.encode(out);
+            value.encode(out);
         }
     }
 }
@@ -408,6 +544,24 @@ pub fn encode_ty(ty: &Ty, value: &Decoded, out: &mut Vec<u8>) -> Result<(), Trap
             }
             Ok(())
         }
+        (Ty::Array(inner), Decoded::Array(items)) => {
+            out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+            for item in items {
+                encode_ty(inner, item, out)?;
+            }
+            Ok(())
+        }
+        (Ty::Map(key, value), Decoded::Map(entries)) => {
+            if !is_map_key_ty(key) {
+                return Err(invalid("map key shape is not an admitted key type"));
+            }
+            out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+            for (k, v) in entries {
+                encode_ty(key, k, out)?;
+                encode_ty(value, v, out)?;
+            }
+            Ok(())
+        }
         _ => Err(invalid("payload type mismatch")),
     }
 }
@@ -494,6 +648,24 @@ pub fn encode_normalized_ty(
             }
             Ok(())
         }
+        (Ty::Array(inner), Decoded::Array(items)) => {
+            out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+            for item in items {
+                encode_normalized_ty(inner, item, refs, out)?;
+            }
+            Ok(())
+        }
+        (Ty::Map(key, value), Decoded::Map(entries)) => {
+            if !is_map_key_ty(key) {
+                return Err(invalid("map key shape is not an admitted key type"));
+            }
+            out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+            for (k, v) in entries {
+                encode_normalized_ty(key, k, refs, out)?;
+                encode_normalized_ty(value, v, refs, out)?;
+            }
+            Ok(())
+        }
         _ => Err(invalid("payload type mismatch")),
     }
 }
@@ -562,6 +734,31 @@ pub fn decode_ty(ty: &Ty, c: &mut Cursor<'_>) -> Result<Decoded, Trap> {
             }
             Decoded::Tuple(items)
         }
+        Ty::Array(inner) => {
+            let n = read_len(c)?;
+            if n > c.remaining().saturating_add(1) && n > (1 << 20) {
+                return Err(invalid("array length exceeds payload"));
+            }
+            let mut items = Vec::with_capacity(n.min(1024));
+            for _ in 0..n {
+                items.push(decode_ty(inner, c)?);
+            }
+            Decoded::Array(items)
+        }
+        Ty::Map(key, value) => {
+            if !is_map_key_ty(key) {
+                return Err(invalid("map key shape is not an admitted key type"));
+            }
+            let n = read_len(c)?;
+            if n > c.remaining() {
+                return Err(invalid("map length exceeds payload"));
+            }
+            let mut entries = Vec::with_capacity(n.min(1024));
+            for _ in 0..n {
+                entries.push((decode_ty(key, c)?, decode_ty(value, c)?));
+            }
+            Decoded::Map(entries)
+        }
     })
 }
 
@@ -585,4 +782,6 @@ pub enum Decoded {
     Opaque(u32),
     Opt(Option<Box<Decoded>>),
     Tuple(Vec<Decoded>),
+    Array(Vec<Decoded>),
+    Map(Vec<(Decoded, Decoded)>),
 }

@@ -313,8 +313,8 @@ fn wasmtime_wasi_component_sync_and_stdout_lines() {
         vec![record.clone()],
     );
     let mut engine = Engine::builder(input).build().expect("wasi build");
-    let out: String = engine.call_offer("say", ()).expect("say");
-    assert_eq!(out, "say:hi");
+    let out: rut_host::RutStrHandle = engine.call_offer("say", ()).expect("say");
+    assert_eq!(out.as_str(), "say:hi");
 
     let field_log = binding_field(demands[1].binding_id);
     let input = base_input(
@@ -605,8 +605,8 @@ fn wasmtime_bytes_handoff() {
         .provider_policy(native_policy(&record))
         .build()
         .expect("build");
-    let out: Vec<u8> = engine.call_offer("echo_bytes", ()).expect("bytes");
-    assert_eq!(out, vec![7, 7]);
+    let out: rut_host::RutBytesHandle = engine.call_offer("echo_bytes", ()).expect("bytes");
+    assert_eq!(out.as_slice(), &[7, 7]);
 
     let _ = &demands;
     let _ = &record;

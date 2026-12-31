@@ -127,8 +127,9 @@ offer function demo() -> str {
 }
 ```
 
-Only plain values cross: primitives, `str`, `bytes`, tuples/optionals of
-those, and host-owned `opaque` handles. A language erasure box minted by
+Only plain values cross: primitives, `str`, `bytes`, `[T]`, `map<K, V>`,
+tuples/optionals of those, and host-owned `opaque` handles (`str`/`bytes`/
+`[T]`/`map<K, V>` arrive as shared `Rut*Handle` snapshots). A language erasure box minted by
 `opaque(v)` stays package-internal — it is not a provider handle and
 faults `Invalid` if it reaches a host crossing ([value boundary](../reference/value-boundary.md)); the example therefore never returns one.
 `offer function` marks the host-callable surface — distinct from
@@ -175,8 +176,8 @@ let mut engine = rut_wasmtime::Engine::builder(compiled.into_engine_input().expe
     .limits(limits)
     .build()
     .expect("build engine");
-let rendered: String = engine.call_offer("demo", ()).expect("demo");
-println!("{rendered}");
+let rendered: rut_host::RutStrHandle = engine.call_offer("demo", ()).expect("demo");
+println!("{}", rendered.as_str()); // borrow; rendered.to_string() is the explicit copy
 println!("fuel used: {} of 1000000", engine.fuel_used());
 ```
 

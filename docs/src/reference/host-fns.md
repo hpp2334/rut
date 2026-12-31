@@ -171,20 +171,23 @@ intrinsic primitive str {             // a top-level item; no visibility, and
 Rules:
 
 - **The crossing set** — a host signature crosses iff **every leaf is
-  a crossing element**: one of the primitives, `str`, `bytes`, or
-  `opaque`. `?` may wrap an element or a whole tuple, one level deep,
-  in either position (`-> ?i32`, `p: ?str`, `-> ?(i32, str)`), and a
-  tuple has 1..=8 elements — `(i32, i64)` and `p: (f64, f64)` are
-  host-row spellings ([value boundary](value-boundary.md)). The whole
-  shape is at most 16 nodes — a longer one refuses on the declaration —
-  `?` is never over `nil` (no `?nil` lane), and named records, `[T]`,
-  interface-typed values, and closures are compile errors on the
-  declaration.
+  a crossing element**: one of the primitives, `str`, `bytes`, `opaque`,
+  `[T]` where `T` crosses, or `map<K, V>` where `K` is an admitted map
+  key (integer primitives, `bool`, `str`, `bytes`) and `V` crosses. `?`
+  may wrap any crossing element or a whole tuple, one level deep, in
+  either position (`-> ?i32`, `p: ?str`, `-> ?(i32, str)`), and a tuple
+  has 1..=8 elements — `(i32, i64)` and `p: (f64, f64)` are host-row
+  spellings, and `[str]` / `map<str, i32>` cross too ([value
+  boundary](value-boundary.md)). The whole shape is at most 16 nodes — a
+  longer one refuses on the declaration — `?` is never over `nil` (no
+  `?nil` lane), a non-admitted map key refuses with the map-key
+  admission wording, and named records, interface-typed values, closures,
+  and futures are compile errors on the declaration.
 - **Shapes, not ids** — the row's annotation lowers to a `rut-abi::Shape`
-  (an element, `?` of a shape, a tuple of shapes), and the provider's
-  own row declaration derives the same shape. The loader compares demand
-  shape and descriptor shape structurally; no host signature names an
-  anonymous type by a runtime id.
+  (an element, `?` of a shape, a tuple of shapes, an array shape, a map
+  shape), and the provider's own row declaration derives the same shape.
+  The loader compares demand shape and descriptor shape structurally; no
+  host signature names an anonymous type by a runtime id.
 - **Generic host rows** — a `host function` / `host async function` may
   declare type parameters. Every host row is a single-body leaf row
   regardless of generics: one `BodyKey::Node { node, type_args: [] }`
@@ -278,12 +281,16 @@ artifact loaded under policy — the external SDK does not take host
 closures. The `kind: "rust"` declaration instead pairs with typed Rust
 closures supplied by the embedding binary (next section).
 
-- The handler parameter/return types are concrete Rust wire types
-  (`i8..i64`, `u8..u64`, `f32`, `f64`, `bool`, `String`/`&str`, `Vec<u8>`,
-  `Opaque`, `Option<T>`, tuples of 1..=8) — a row declaration spells them
-  with one shared type grammar: primitives, `str`, `bytes`, `opaque`,
-  `()`, tuples of 1–8, and `?T`/`Option<T>` in either parameter or return
-  position (both normalize to Rust `Option<T>` and `Shape::opt`). Nested
+- The handler parameter/return types are concrete Rust boundary types
+  (`i8..i64`, `u8..u64`, `f32`, `f64`, `bool`, `RutStrHandle`,
+  `RutBytesHandle`, `RutArrayHandle<T>`, `RutMapHandle<K, V>`, `Opaque`,
+  `Option<T>`, tuples of 1..=8) — a row declaration spells them with one
+  shared type grammar: primitives, `str` (→ `RutStrHandle`), `bytes`
+  (→ `RutBytesHandle`), `[T]` (→ `RutArrayHandle<T>`), `map<K, V>`
+  (→ `RutMapHandle<K, V>`), `opaque`, `()`, tuples of 1–8, and
+  `?T`/`Option<T>` in either parameter or return position (both normalize
+  to Rust `Option<T>` and `Shape::opt`). Map keys are limited to the
+  admitted set (integer primitives, `bool`, `str`, `bytes`). Nested
   options and unsupported types are clear `compile_error!`s at the macro
   site. `sync_row!` and `async_row!` accept exact handler arity 0–8 on
   native, `web-wasm`, and `wasm32-wasip3`.
@@ -323,7 +330,7 @@ dependency, and no VM or static-injection rail.
 
 ```rust
 use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustWake};
-use rut_host::{HostOpaque, HostValue};
+use rut_host::{HostOpaque, HostValue, RutStrHandle};
 
 struct LoadFuture { /* ... */ }
 impl RustFuture for LoadFuture {
@@ -331,14 +338,15 @@ impl RustFuture for LoadFuture {
         // store/clone `wake` to signal later readiness, then return Pending;
         // or return Ready(Ok(HostValue::…)) / Ready(Err(Trap)) / Cancelled.
         let _ = wake;
-        RustPoll::Ready(Ok(HostValue::Str("loaded".into())))
+        RustPoll::Ready(Ok(HostValue::Str(RutStrHandle::from("loaded"))))
     }
     fn cancel(&mut self) { /* stop work, release resources; idempotent */ }
 }
 
 let provider = RustProvider::new("myhost")
     .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
-    .async_row::<(String,), String, _>("index.rut", "load", |(url,)| {
+    .async_row::<(RutStrHandle,), RutStrHandle, _>("index.rut", "load", |(url,)| {
+        let _path = url.to_string(); // explicit owned copy before any worker thread
         Box::new(LoadFuture { /* ... */ })
     })
     .sync_row::<(i32,), HostOpaque, _>("index.rut", "box_new", |(v,)| {
@@ -360,10 +368,14 @@ Builder surface:
 - `sync_row<A, R, F>(module_path, leaf, f)` and
   `sync_generic<A, R, F>(module_path, leaf, type_params, f)` with
   `A: HostArgs + HostShape + 'static`, `R: HostRet + HostShape + 'static`,
-  `F: Fn(A) -> Result<R, Trap> + Send + Sync + 'static`.
+  `F: Fn(A) -> Result<R, Trap> + 'static`.
 - `async_row<A, R, F>(module_path, leaf, f)` and `async_generic` (same
-  bounds except `F: Fn(A) -> Box<dyn RustFuture> + Send + Sync + 'static`);
-  `R` derives the inner answer shape.
+  bounds except `F: Fn(A) -> Box<dyn RustFuture> + 'static`);
+  `R` derives the inner answer shape. Handlers, futures, and their handles
+  stay on the engine thread: handles are `Rc`-backed `!Send`/`!Sync` and
+  never cross threads; `RustWake` remains thread-safe
+  (`Arc<dyn Fn() + Send + Sync>`) for workers that first copy to owned
+  data.
 - `RustProviderBuilder::build(self) -> Result<RustProvider, PolicyError>`
   validates rows, rejects duplicate `(module_path, leaf)`, computes
   `/rut_abi::provider::row_hash` through the shared `RowSpec`, and encodes
@@ -372,10 +384,13 @@ Builder surface:
 
 A row's `module_path` is its file path under `src/` (`index.rut`,
 `net/index.rut`); `leaf` is its row name. `HostShape` is the public trait
-whose impls mirror `HostArgs`/`HostRet` (primitives, `str`/`String`,
-`bytes`/`Vec<u8>`, `opaque`/`HostOpaque`, `Option<T>`, tuples of 1..=8,
-and `()` as no params / `nil` ret) and is the one Rust-side shape
-derivation. A generic row's `A` includes the leading `u32` type-id
+whose impls mirror `HostArgs`/`HostRet` (primitives, `str`/`RutStrHandle`,
+`bytes`/`RutBytesHandle`, `[T]`/`RutArrayHandle<T>`,
+`map<K, V>`/`RutMapHandle<K, V>`, `opaque`/`HostOpaque`, `Option<T>`,
+tuples of 1..=8, and `()` as no params / `nil` ret) and is the one
+Rust-side shape derivation. Owned `String`/`&str`/`Vec<u8>` are not
+boundary types; `.to_string()`/`.to_vec()` are the explicit copies. A
+generic row's `A` includes the leading `u32` type-id
 arguments (`type_params` counts them; their parameter shapes must be
 `Shape::elem(TY_U32)`). An async ret is the inner shape only, never
 `Future` and never a tuple.

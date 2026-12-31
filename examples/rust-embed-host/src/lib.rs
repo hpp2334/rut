@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use rut_driver::{Bundle, Compiled, Session};
 use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustWake};
-use rut_host::{HostOpaque, HostValue, Limits};
+use rut_host::{HostOpaque, HostValue, Limits, RutStrHandle};
 
 /// A sink receiving each async `load` answer when the future becomes ready.
 pub type Sink = Arc<Mutex<Vec<String>>>;
@@ -62,7 +62,7 @@ impl RustFuture for LoadFuture {
         if let Some(sink) = &self.sink {
             sink.lock().expect("load sink lock").push(self.doc.clone());
         }
-        RustPoll::Ready(Ok(HostValue::Str(self.doc.clone())))
+        RustPoll::Ready(Ok(HostValue::Str(RutStrHandle::from(self.doc.clone()))))
     }
 
     fn cancel(&mut self) {
@@ -74,9 +74,9 @@ impl RustFuture for LoadFuture {
 pub fn provider(sink: Option<Sink>) -> RustProvider {
     RustProvider::new("rust_host")
         .sync_row::<(i32,), i32, _>("index.rut", "ping", |(x,)| Ok(x + 1))
-        .async_row::<(String,), String, _>("index.rut", "load", move |(url,)| {
+        .async_row::<(RutStrHandle,), RutStrHandle, _>("index.rut", "load", move |(url,)| {
             Box::new(LoadFuture {
-                doc: format!("loaded:{url}"),
+                doc: format!("loaded:{}", url.as_str()),
                 sink: sink.clone(),
                 done: false,
             })

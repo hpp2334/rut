@@ -165,6 +165,11 @@ fn shape_len(nodes: &[Node], at: usize) -> Option<usize> {
     match node {
         Node::Elem(_) => Some(at + 1),
         Node::Opt | Node::Future => shape_len(nodes, at + 1),
+        Node::Array => shape_len(nodes, at + 1),
+        Node::Map => {
+            let after_key = shape_len(nodes, at + 1)?;
+            shape_len(nodes, after_key)
+        }
         Node::Tuple(n) => {
             let mut cur = at + 1;
             for _ in 0..*n {
@@ -196,8 +201,9 @@ fn decode_main_err(is_pair_shape: bool, value: &HostValue) -> Option<String> {
     if let HostValue::Tuple(parts) = value {
         if parts.len() == 2 {
             if let HostValue::Str(err) = &parts[1] {
-                if !err.is_empty() {
-                    return Some(err.clone());
+                let text = err.as_str();
+                if !text.is_empty() {
+                    return Some(text.to_string());
                 }
             }
         }

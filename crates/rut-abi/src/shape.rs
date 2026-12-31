@@ -245,6 +245,10 @@ pub enum Node {
     Future,
     /// a tuple of the NEXT *n* nodes
     Tuple(u8),
+    /// an array `[T]` of the NEXT node
+    Array,
+    /// a map `map<K, V>` of the NEXT two nodes (key, value)
+    Map,
 }
 
 impl Node {
@@ -280,8 +284,39 @@ impl Node {
                 out[1] = n;
                 Some(2)
             }
+            Node::Array => {
+                if out.is_empty() {
+                    return None;
+                }
+                out[0] = 4;
+                Some(1)
+            }
+            Node::Map => {
+                if out.is_empty() {
+                    return None;
+                }
+                out[0] = 5;
+                Some(1)
+            }
         }
     }
+}
+
+/// The admitted `map<K, V>` key leaves — the integer primitives, `bool`,
+/// `str` and `bytes` (`map_key_ok` mirrors this set).
+const fn is_map_key(ty: TypeId) -> bool {
+    let bits = ty.as_bits();
+    bits == TY_U8.as_bits()
+        || bits == TY_U16.as_bits()
+        || bits == TY_U32.as_bits()
+        || bits == TY_U64.as_bits()
+        || bits == TY_I8.as_bits()
+        || bits == TY_I16.as_bits()
+        || bits == TY_I32.as_bits()
+        || bits == TY_I64.as_bits()
+        || bits == TY_BOOL.as_bits()
+        || bits == TY_STR.as_bits()
+        || bits == TY_BYTES.as_bits()
 }
 
 /// The most nodes one shape may spell.
@@ -325,7 +360,7 @@ impl Shape {
                     panic!("`?nil` has no lane — a host signature never options nil")
                 }
                 Node::Future => panic!("the `?` in a host signature never options a future"),
-                Node::Elem(_) | Node::Tuple(_) => {}
+                Node::Elem(_) | Node::Tuple(_) | Node::Array | Node::Map => {}
             }
             i += 1;
         }
@@ -353,7 +388,7 @@ impl Shape {
             match inner.nodes[i] {
                 Node::Future => panic!("the `Future<..>` in a host signature is one level deep"),
                 Node::Tuple(_) => panic!("a host signature never futures a tuple"),
-                Node::Elem(_) | Node::Opt => {}
+                Node::Elem(_) | Node::Opt | Node::Array | Node::Map => {}
             }
             i += 1;
         }
@@ -407,6 +442,64 @@ impl Shape {
         Shape {
             nodes,
             len: total as u8,
+        }
+    }
+
+    /// `[inner]`; panics in const evaluation when the shape exceeds
+    /// [`SHAPE_CAP`].
+    pub const fn array(inner: Shape) -> Shape {
+        if inner.len as usize + 1 > SHAPE_CAP {
+            panic!("a host signature is at most 16 nodes");
+        }
+        let mut nodes = [FILL; SHAPE_CAP];
+        nodes[0] = Node::Array;
+        let mut i = 0;
+        while i < inner.len as usize {
+            nodes[i + 1] = inner.nodes[i];
+            i += 1;
+        }
+        Shape {
+            nodes,
+            len: inner.len + 1,
+        }
+    }
+
+    /// `map<key, value>`; panics in const evaluation when `key` is not a
+    /// single admitted map-key leaf (ints, `bool`, `str`, `bytes`) or the
+    /// shape exceeds [`SHAPE_CAP`].
+    pub const fn map(key: Shape, value: Shape) -> Shape {
+        let key_ok = if key.len == 1 {
+            match key.nodes[0] {
+                Node::Elem(ty) => is_map_key(ty),
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if !key_ok {
+            panic!("a map key in a host signature is one admitted leaf (ints, bool, str, bytes)");
+        }
+        if 1 + key.len as usize + value.len as usize > SHAPE_CAP {
+            panic!("a host signature is at most 16 nodes");
+        }
+        let mut nodes = [FILL; SHAPE_CAP];
+        nodes[0] = Node::Map;
+        let mut at = 1usize;
+        let mut i = 0;
+        while i < key.len as usize {
+            nodes[at] = key.nodes[i];
+            at += 1;
+            i += 1;
+        }
+        i = 0;
+        while i < value.len as usize {
+            nodes[at] = value.nodes[i];
+            at += 1;
+            i += 1;
+        }
+        Shape {
+            nodes,
+            len: at as u8,
         }
     }
 
@@ -464,6 +557,8 @@ impl Shape {
                     at += 1;
                     Node::Tuple(n)
                 }
+                4 => Node::Array,
+                5 => Node::Map,
                 _ => return None,
             };
             nodes[len] = node;
@@ -495,7 +590,7 @@ fn shape_node_valid(nodes: &[Node], at: &mut usize, depth: usize) -> bool {
     *at += 1;
     match node {
         Node::Elem(ty) => LeafId::from_id(ty).is_some(),
-        Node::Opt | Node::Future => shape_node_valid(nodes, at, depth + 1),
+        Node::Opt | Node::Future | Node::Array => shape_node_valid(nodes, at, depth + 1),
         Node::Tuple(count) => {
             if count == 0 {
                 return false;
@@ -506,6 +601,16 @@ fn shape_node_valid(nodes: &[Node], at: &mut usize, depth: usize) -> bool {
                 }
             }
             true
+        }
+        Node::Map => {
+            let Some(&Node::Elem(ty)) = nodes.get(*at) else {
+                return false;
+            };
+            if LeafId::from_id(ty).is_none() || !is_map_key(ty) {
+                return false;
+            }
+            *at += 1;
+            shape_node_valid(nodes, at, depth + 1)
         }
     }
 }
@@ -540,6 +645,18 @@ fn fmt_shape_node(
                 fmt_shape_node(nodes, at, f)?;
             }
             f.write_str(")")
+        }
+        Node::Array => {
+            f.write_str("[")?;
+            fmt_shape_node(nodes, at, f)?;
+            f.write_str("]")
+        }
+        Node::Map => {
+            f.write_str("map<")?;
+            fmt_shape_node(nodes, at, f)?;
+            f.write_str(", ")?;
+            fmt_shape_node(nodes, at, f)?;
+            f.write_str(">")
         }
     }
 }

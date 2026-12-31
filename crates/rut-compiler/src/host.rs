@@ -46,13 +46,37 @@ fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<shape::TypeId> {
     }
 }
 
+/// True when the identifier names an admitted map key — the same set
+/// `Shape::map` const-enforces and the compiler's `Types::map_key_ok`
+/// admits: the integer primitives, `bool`, `str`, and `bytes`.
+fn admitted_map_key(id: rut_ir::sym::IdentId) -> bool {
+    if id == rut_ir::sym::STR || id == rut_ir::sym::BYTES {
+        return true;
+    }
+    matches!(
+        rut_ir::sym::primitive_ty(id),
+        Some(t)
+            if t == rut_ir::types::TY_I8
+                || t == rut_ir::types::TY_I16
+                || t == rut_ir::types::TY_I32
+                || t == rut_ir::types::TY_I64
+                || t == rut_ir::types::TY_U8
+                || t == rut_ir::types::TY_U16
+                || t == rut_ir::types::TY_U32
+                || t == rut_ir::types::TY_U64
+                || t == rut_ir::types::TY_BOOL
+    )
+}
+
 /// The spelled type's node count — a path is 1, `?inner` 1 + inner, a
-/// tuple 1 + the sum of its elements (L5b's budget, counted before any
-/// [`Shape`] constructor runs). A leaf the crossing rule refuses
-/// counts as its one node; the flat refusal fires first either way.
+/// `[elem]` 1 + elem, a `map<K, V>` 1 + key + value, a tuple 1 + the
+/// sum of its elements (L5b's budget, counted before any [`Shape`]
+/// constructor runs). A leaf the crossing rule refuses counts as its
+/// one node; the flat refusal fires first either way.
 fn shape_nodes(ast: &Ast, t: TyRef) -> usize {
     match t {
         TyRef::Opt(h) => 1 + shape_nodes(ast, h.get(ast).inner),
+        TyRef::Array(h) => 1 + shape_nodes(ast, h.get(ast).elem),
         TyRef::Tuple(h) => {
             1 + h
                 .get(ast)
@@ -61,6 +85,15 @@ fn shape_nodes(ast: &Ast, t: TyRef) -> usize {
                 .map(|&e| shape_nodes(ast, e))
                 .sum::<usize>()
         }
+        TyRef::Path(h) => {
+            let segs = &h.get(ast).segs;
+            if segs.len() == 1 && segs[0].name.ident == rut_ir::sym::MAP {
+                if let [k, v] = segs[0].generics.as_slice() {
+                    return 1 + shape_nodes(ast, *k) + shape_nodes(ast, *v);
+                }
+            }
+            1
+        }
         _ => 1,
     }
 }
@@ -68,12 +101,20 @@ fn shape_nodes(ast: &Ast, t: TyRef) -> usize {
 /// A host signature's type node → its [`Shape`] (the shaped host
 /// contract, L5): a bare crossing path is `Shape::elem`; `?T` is
 /// `Shape::opt` of its inner (one level deep, never over `nil`); a
-/// tuple is `Shape::tuple` of its elements' shapes (1..=8 elements).
-/// A `nil` leaf crosses as `Shape::elem` (the plain `-> nil` row) —
-/// `opt`'s const panic never sees it, because a `nil` inner refuses
-/// here at its span first. Anything else refuses with the offending
-/// type's text.
-fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Shape, String> {
+/// `[T]` is `Shape::array`; a `map<K, V>` is `Shape::map` over an
+/// admitted key leaf and the value's shape; a tuple is `Shape::tuple`
+/// of its elements' shapes (1..=8 elements). A `nil` leaf crosses as
+/// `Shape::elem` (the plain `-> nil` row) — `opt`'s const panic never
+/// sees it, because a `nil` inner refuses here at its span first.
+/// Anything else refuses with the offending type's text.
+fn annotation_shape(
+    files: &PkgFiles,
+    file: ModuleId,
+    fname: &str,
+    tyname: &str,
+    ast: &Ast,
+    t: TyRef,
+) -> Result<Shape, String> {
     let flat = || crossing_refusal(fname, tyname);
     // the node budget is a REFUSAL, not a const-eval abort: the spelled
     // type is counted before any `Shape` constructor runs (L5b — the
@@ -89,7 +130,35 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
-            if segs.len() == 1 && segs[0].generics.is_empty() {
+            if segs.len() == 1 && segs[0].name.ident == rut_ir::sym::MAP {
+                let generics = &segs[0].generics;
+                if generics.len() != 2 {
+                    return Err(format!(
+                        "host function `{fname}`: `{tyname}` — `map` takes two type arguments (`map<K, V>`)"
+                    ));
+                }
+                let keyt = generics[0];
+                let keyname = ty_text(files, file, ast, keyt);
+                let key_admitted = match keyt {
+                    TyRef::Path(kh) => {
+                        let ksegs = &kh.get(ast).segs;
+                        ksegs.len() == 1
+                            && ksegs[0].generics.is_empty()
+                            && admitted_map_key(ksegs[0].name.ident)
+                    }
+                    _ => false,
+                };
+                if !key_admitted {
+                    return Err(format!(
+                        "host function `{fname}`: `{tyname}` — map keys are the integer primitives, \
+                         `bool`, `str`, and `bytes` — `{keyname}` has no stable equality contract; \
+                         encode a custom key canonically to `bytes`."
+                    ));
+                }
+                let key_shape = annotation_shape(files, file, fname, tyname, ast, keyt)?;
+                let val_shape = annotation_shape(files, file, fname, tyname, ast, generics[1])?;
+                Ok(Shape::map(key_shape, val_shape))
+            } else if segs.len() == 1 && segs[0].generics.is_empty() {
                 crossing_ty_id(segs[0].name.ident)
                     .map(Shape::elem)
                     .ok_or_else(flat)
@@ -120,8 +189,12 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
                     ));
                 }
             }
-            let s = annotation_shape(fname, tyname, ast, inner)?;
+            let s = annotation_shape(files, file, fname, tyname, ast, inner)?;
             Ok(Shape::opt(s))
+        }
+        TyRef::Array(h) => {
+            let s = annotation_shape(files, file, fname, tyname, ast, h.get(ast).elem)?;
+            Ok(Shape::array(s))
         }
         TyRef::Tuple(h) => {
             let elems = h.get(ast).elems.clone();
@@ -132,7 +205,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
             }
             let mut parts = Vec::with_capacity(elems.len());
             for e in elems {
-                parts.push(annotation_shape(fname, tyname, ast, e)?);
+                parts.push(annotation_shape(files, file, fname, tyname, ast, e)?);
             }
             if parts.is_empty() {
                 // `()` spells `nil` in rut's grammar — not a tuple; a
@@ -150,20 +223,31 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
 fn crossing_refusal(fname: &str, tyname: &str) -> String {
     format!(
         "host function `{fname}`: `{tyname}` is not a crossing type — host signatures are concrete \
-         over primitives, `str`, `bytes`, `opaque`, `?T` over those, and tuples of them"
+         over primitives, `str`, `bytes`, `opaque`, `[T]`, `map<K, V>`, `?T` over those, and \
+         tuples of them"
     )
 }
 
 /// Render a host signature's type node as text for diagnostics — a
 /// host signature is bare names over the crossing set; a nested shape
-/// reports as such. `?T` renders as `?` + its inner's text (the answer
-/// optionals are the one legal nesting). Every name is a node of `ast`
-/// — the file `file` names — and spells through its own span.
+/// reports as such. `?T` renders as `?` + its inner's text, `[T]` as
+/// `[T]`, and `map<K, V>` as its source spelling (the answer optionals
+/// are the one legal nesting). Every name is a node of `ast` — the file
+/// `file` names — and spells through its own span.
 fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
     let spell = |n: rut_ast::Name| files.text(InFile::new(file, n.span)).to_string();
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
+            if segs.len() == 1 && segs[0].name.ident == rut_ir::sym::MAP {
+                if let [k, v] = segs[0].generics.as_slice() {
+                    return format!(
+                        "map<{}, {}>",
+                        ty_text(files, file, ast, *k),
+                        ty_text(files, file, ast, *v)
+                    );
+                }
+            }
             if segs.len() == 1 && segs[0].generics.is_empty() {
                 spell(segs[0].name)
             } else {
@@ -174,6 +258,7 @@ fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
             }
         }
         TyRef::Opt(h) => format!("?{}", ty_text(files, file, ast, h.get(ast).inner)),
+        TyRef::Array(h) => format!("[{}]", ty_text(files, file, ast, h.get(ast).elem)),
         TyRef::Tuple(h) => format!(
             "({})",
             h.get(ast)
@@ -228,13 +313,14 @@ pub(crate) fn row_of(
             ));
         };
         let tyname = ty_text(files, file, ast, th);
-        let t = annotation_shape(&fname, &tyname, ast, th).map_err(|m| (sp, m))?;
+        let t = annotation_shape(files, file, &fname, &tyname, ast, th).map_err(|m| (sp, m))?;
         ptys_value.push(t);
     }
     let rty = match sf.ret {
         Some(r) => {
             let tyname = ty_text(files, file, ast, r);
-            let shape = annotation_shape(&fname, &tyname, ast, r).map_err(|m| (sp, m))?;
+            let shape =
+                annotation_shape(files, file, &fname, &tyname, ast, r).map_err(|m| (sp, m))?;
             if sf.is_async() {
                 // a host future answers one crossing shape, never a
                 // tuple — refuse at the row's span before Shape::future
@@ -298,6 +384,15 @@ fn shape_from_nodes(nodes: &[Node], at: &mut usize) -> Shape {
         Node::Future => {
             let inner = shape_from_nodes(nodes, at);
             Shape::future(inner)
+        }
+        Node::Array => {
+            let inner = shape_from_nodes(nodes, at);
+            Shape::array(inner)
+        }
+        Node::Map => {
+            let key = shape_from_nodes(nodes, at);
+            let val = shape_from_nodes(nodes, at);
+            Shape::map(key, val)
         }
         Node::Tuple(n) => {
             let mut parts = Vec::with_capacity(n as usize);

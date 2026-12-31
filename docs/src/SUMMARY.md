@@ -82,7 +82,7 @@
 ## Embedding and interop
 
 - [Embedding and native modules](reference/embedding.md)
-- [Value boundary and borrows](reference/value-boundary.md)
+- [Value boundary and handles](reference/value-boundary.md)
 - [Host functions and providers](reference/host-fns.md)
 - [Providers — manifest, ABI, and build](reference/providers.md)
 - [The browser wasm engine](reference/browser.md)

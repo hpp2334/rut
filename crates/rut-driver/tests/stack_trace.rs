@@ -22,6 +22,7 @@
 
 mod common;
 use common as rut_vm;
+use rut_host::RutStrHandle;
 
 fn engine_hosts() -> rut_vm::interp::HostRegistry {
     common::HostRegistry::new()
@@ -152,7 +153,10 @@ fn call_site_lines_and_cols_are_exact() {
     // a_big at 88:12.
     let src = chain_src();
     let (_flat, mut vm) = compile_vm(&src);
-    let r: String = vm.call::<_, String>("main", ()).expect("run");
+    let r: String = vm
+        .call::<_, RutStrHandle>("main", ())
+        .expect("run")
+        .to_string();
     let lines: Vec<&str> = r.lines().collect();
     assert_eq!(
         lines[0], "at c_big (app_main:28:13)",

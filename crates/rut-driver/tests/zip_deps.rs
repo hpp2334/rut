@@ -12,6 +12,7 @@ use std::path::Path;
 
 use common::{empty, load, load_packed, pack_zip, Table};
 use rut_driver::bundle::Spec;
+use rut_host::RutStrHandle;
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -217,8 +218,8 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount");
-    let tag: String = run_offer(loaded, "go");
-    assert_eq!(tag, "ink");
+    let tag: RutStrHandle = run_offer(loaded, "go");
+    assert_eq!(tag.as_str(), "ink");
 }
 
 #[test]

@@ -18,6 +18,7 @@ use common as rut_vm;
 
 use std::path::Path;
 
+use rut_host::{RutBytesHandle, RutStrHandle};
 use rut_vm::interp::Vm;
 
 const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jsonpkg");
@@ -31,9 +32,19 @@ fn vm_at(dir: &str) -> Vm {
     common::fixture_vm(Path::new(dir), limits, &common::test_module_cache()).expect("vm")
 }
 
+fn str_call<A: rut_host::HostArgs>(
+    vm: &mut Vm,
+    offer: &str,
+    args: A,
+) -> Result<String, common::TestTrap> {
+    vm.call::<_, RutStrHandle>(offer, args)
+        .map(|s| s.to_string())
+}
+
 fn dec(vm: &mut Vm, offer: &str, doc: &str) -> String {
-    vm.call(offer, (doc.to_string(),))
+    vm.call::<_, RutStrHandle>(offer, (RutStrHandle::from(doc),))
         .unwrap_or_else(|e| panic!("{offer}({doc:?}): {e:?}"))
+        .to_string()
 }
 
 fn dec_expect(vm: &mut Vm, offer: &str, doc: &str, want: &str) {
@@ -48,7 +59,7 @@ fn exactly_one_nil_decode() {
     let mut vm = vm_at(PKG);
     for doc in ["42", "", "1 2", "1.5", "-", "[1,2", "true", "{}"] {
         vm.reset().expect("reset");
-        let out: String = vm.call("pair_dec_i64", (doc.to_string(),)).unwrap();
+        let out: String = str_call(&mut vm, "pair_dec_i64", (RutStrHandle::from(doc),)).unwrap();
         assert!(
             out == "OK" || out == "ERR",
             "pair_dec_i64({doc:?}) must answer exactly one non-nil: {out}"
@@ -59,7 +70,7 @@ fn exactly_one_nil_decode() {
 #[test]
 fn exactly_one_nil_encode() {
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("pair_enc_i64", (42i64,)).unwrap();
+    let out: String = str_call(&mut vm, "pair_enc_i64", (42i64,)).unwrap();
     assert_eq!(out, "OK");
 }
 
@@ -113,7 +124,7 @@ fn i64_encode_decimal() {
         (9223372036854775807, "9223372036854775807"),
         (-9223372036854775808, "-9223372036854775808"),
     ] {
-        let out: String = vm.call("enc_i64", (v,)).unwrap();
+        let out: String = str_call(&mut vm, "enc_i64", (v,)).unwrap();
         assert_eq!(out, want);
     }
 }
@@ -210,7 +221,7 @@ fn f64_round_trip_stability() {
     let mut vm = vm_at(PKG);
     for doc in docs {
         vm.reset().expect("reset");
-        let out: String = vm.call("f64_rt", (doc.to_string(),)).unwrap();
+        let out: String = str_call(&mut vm, "f64_rt", (RutStrHandle::from(doc),)).unwrap();
         assert_eq!(out, "STABLE", "f64_rt({doc:?})");
     }
 }
@@ -228,7 +239,7 @@ fn f64_tier2_edges_stable() {
         ("-2.5e-22", "STABLE"),
     ] {
         vm.reset().expect("reset");
-        let out: String = vm.call("f64_rt", (doc.to_string(),)).unwrap();
+        let out: String = str_call(&mut vm, "f64_rt", (RutStrHandle::from(doc),)).unwrap();
         assert_eq!(out, want, "f64_rt({doc:?})");
     }
 }
@@ -253,10 +264,10 @@ fn bool_laws() {
         dec_expect(&mut vm, "dec_bool", doc, want);
     }
     vm.reset().expect("reset");
-    let t: String = vm.call("enc_bool", (true,)).unwrap();
+    let t: String = str_call(&mut vm, "enc_bool", (true,)).unwrap();
     assert_eq!(t, "true");
     vm.reset().expect("reset");
-    let f: String = vm.call("enc_bool", (false,)).unwrap();
+    let f: String = str_call(&mut vm, "enc_bool", (false,)).unwrap();
     assert_eq!(f, "false");
 }
 
@@ -320,7 +331,7 @@ fn str_encode_escapes() {
     let mut vm = vm_at(PKG);
     for (arg, want) in cases {
         vm.reset().expect("reset");
-        let out: String = vm.call("enc_str", (arg.to_string(),)).unwrap();
+        let out: String = str_call(&mut vm, "enc_str", (RutStrHandle::from(arg),)).unwrap();
         assert_eq!(out, want, "enc_str({arg:?})");
     }
 }
@@ -343,7 +354,7 @@ fn str_escape_round_trips() {
     let mut vm = vm_at(PKG);
     for s in samples {
         vm.reset().expect("reset");
-        let out: String = vm.call("str_rt", (s.to_string(),)).unwrap();
+        let out: String = str_call(&mut vm, "str_rt", (RutStrHandle::from(s),)).unwrap();
         assert_eq!(out, "RT", "str_rt({s:?})");
     }
 }
@@ -383,13 +394,13 @@ fn arr_errors() {
 #[test]
 fn arr_encodes() {
     let mut vm = vm_at(PKG);
-    let empty: String = vm.call("enc_arr_empty", ()).unwrap();
+    let empty: String = str_call(&mut vm, "enc_arr_empty", ()).unwrap();
     assert_eq!(empty, "[]");
     vm.reset().expect("reset");
-    let three: String = vm.call("enc_arr_three", ()).unwrap();
+    let three: String = str_call(&mut vm, "enc_arr_three", ()).unwrap();
     assert_eq!(three, "[7,8,9]");
     vm.reset().expect("reset");
-    let nested: String = vm.call("enc_arr_nested", ()).unwrap();
+    let nested: String = str_call(&mut vm, "enc_arr_nested", ()).unwrap();
     assert_eq!(nested, "OK:[[1,2],[3]]");
 }
 
@@ -410,10 +421,10 @@ fn opt_mapping() {
         dec_expect(&mut vm, "dec_q_i64", doc, want);
     }
     vm.reset().expect("reset");
-    let nil_doc: String = vm.call("enc_q_nil", ()).unwrap();
+    let nil_doc: String = str_call(&mut vm, "enc_q_nil", ()).unwrap();
     assert_eq!(nil_doc, "null");
     vm.reset().expect("reset");
-    let val_doc: String = vm.call("enc_q_val", (55i64,)).unwrap();
+    let val_doc: String = str_call(&mut vm, "enc_q_val", (55i64,)).unwrap();
     assert_eq!(val_doc, "55");
 }
 
@@ -427,23 +438,25 @@ fn struct_lane_decodes_the_pub_face() {
     // member order is not contractual — assert non-map content and
     // decode the encoded document back for the round trip.
     let mut vm = vm_at(PKG);
-    let enc: String = vm.call("enc_row", ()).unwrap();
+    let enc: String = str_call(&mut vm, "enc_row", ()).unwrap();
     assert!(enc.contains(r#""id":7"#), "enc_row: {enc}");
     assert!(enc.contains(r#""name":"seven""#), "enc_row: {enc}");
     assert!(enc.contains(r#""note":null"#), "enc_row: {enc}");
     assert!(enc.contains(r#""a":1"#), "enc_row scores: {enc}");
     assert!(enc.contains(r#""b":2"#), "enc_row scores: {enc}");
     vm.reset().expect("reset");
-    let dec: String = vm.call("dec_row", (enc.clone(),)).unwrap();
+    let dec: String = str_call(&mut vm, "dec_row", (RutStrHandle::from(enc.clone()),)).unwrap();
     assert_eq!(dec, "OK:7:seven:2:nil");
     // the optional field present decodes verbatim
     vm.reset().expect("reset");
-    let dec: String = vm
-        .call(
-            "dec_row",
-            (r#"{"id":1,"name":"a","scores":{},"note":"hey"}"#.to_string(),),
-        )
-        .unwrap();
+    let dec: String = str_call(
+        &mut vm,
+        "dec_row",
+        (RutStrHandle::from(
+            r#"{"id":1,"name":"a","scores":{},"note":"hey"}"#,
+        ),),
+    )
+    .unwrap();
     assert_eq!(dec, "OK:1:a:0:hey");
 }
 
@@ -452,14 +465,14 @@ fn struct_round_trips_field_by_field() {
     // the full round trip, the map<str, i32> field included (the old
     // boundary, pinned legal), the optional verbatim
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("row_rt", ()).unwrap();
+    let out: String = str_call(&mut vm, "row_rt", ()).unwrap();
     assert_eq!(out, "RT", "the map-field struct round trip");
 }
 
 #[test]
 fn single_field_record_round_trips() {
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("one_rt", ()).unwrap();
+    let out: String = str_call(&mut vm, "one_rt", ()).unwrap();
     assert_eq!(out, "RT:41");
 }
 
@@ -498,10 +511,10 @@ fn struct_strictness() {
 #[test]
 fn enum_laws() {
     let mut vm = vm_at(PKG);
-    let on: String = vm.call("enc_shade", (true,)).unwrap();
+    let on: String = str_call(&mut vm, "enc_shade", (true,)).unwrap();
     assert_eq!(on, "\"On\"");
     vm.reset().expect("reset");
-    let off: String = vm.call("enc_shade", (false,)).unwrap();
+    let off: String = str_call(&mut vm, "enc_shade", (false,)).unwrap();
     assert_eq!(off, "\"Off\"");
     let cases = [
         ("\"On\"", "OK:On"),
@@ -568,19 +581,23 @@ fn set_round_trips_as_the_key_array() {
     // not contractual — decode the encoded array and assert membership
     // and length, never key position
     let mut vm = vm_at(PKG);
-    let enc: String = vm.call("enc_set", ()).unwrap();
-    let decoded: String = vm
-        .call(
-            "dec_set_doc",
-            (enc.clone(), "alpha".to_string(), "beta".to_string()),
-        )
-        .unwrap();
+    let enc: String = str_call(&mut vm, "enc_set", ()).unwrap();
+    let decoded: String = str_call(
+        &mut vm,
+        "dec_set_doc",
+        (
+            RutStrHandle::from(enc.clone()),
+            RutStrHandle::from("alpha"),
+            RutStrHandle::from("beta"),
+        ),
+    )
+    .unwrap();
     assert_eq!(
         decoded, "OK:len=2:alpha=true:beta=true",
         "the set's array content: {enc}"
     );
     vm.reset().expect("reset");
-    let out: String = vm.call("set_rt", ()).unwrap();
+    let out: String = str_call(&mut vm, "set_rt", ()).unwrap();
     assert_eq!(out, "RT", "the set round trip");
 }
 
@@ -604,16 +621,16 @@ fn duplicate_keys_last_wins() {
     );
     // a set key repeated: the key collapses, len counts distinct keys
     vm.reset().expect("reset");
-    let set: String = vm
-        .call(
-            "dec_set_doc",
-            (
-                r#"["k","k","j"]"#.to_string(),
-                "k".to_string(),
-                "j".to_string(),
-            ),
-        )
-        .unwrap();
+    let set: String = str_call(
+        &mut vm,
+        "dec_set_doc",
+        (
+            RutStrHandle::from(r#"["k","k","j"]"#),
+            RutStrHandle::from("k"),
+            RutStrHandle::from("j"),
+        ),
+    )
+    .unwrap();
     assert_eq!(set, "OK:len=2:k=true:j=true");
     // an unknown field repeated still refuses at the FIRST occurrence
     // (`{"extra":` is 9 codepoints)
@@ -632,7 +649,12 @@ fn duplicate_keys_last_wins() {
 fn unspellable_targets_refuse() {
     let mut vm = vm_at(PKG);
     // bytes: encode answers KeyUnsupported at the (empty) output
-    let enc: String = vm.call("enc_bytes", (b"AB".to_vec(),)).unwrap();
+    let enc: String = str_call(
+        &mut vm,
+        "enc_bytes",
+        (RutBytesHandle::from(b"AB".to_vec()),),
+    )
+    .unwrap();
     assert_eq!(enc, "ERR:KeyUnsupported@0:$");
     // bytes: decode has no reflective shape
     vm.reset().expect("reset");
@@ -654,7 +676,7 @@ fn unspellable_targets_refuse() {
         "ERR:WrongType@0::no reflective shape: [interface] Marker",
     );
     vm.reset().expect("reset");
-    let enc: String = vm.call("enc_iface", ()).unwrap();
+    let enc: String = str_call(&mut vm, "enc_iface", ()).unwrap();
     assert_eq!(enc, "{\"n\":2}", "the sealed value's pub face");
 
     // an opaque target
@@ -666,7 +688,7 @@ fn unspellable_targets_refuse() {
         "ERR:WrongType@0::no reflective shape: opaque",
     );
     vm.reset().expect("reset");
-    let enc: String = vm.call("enc_opaque", ()).unwrap();
+    let enc: String = str_call(&mut vm, "enc_opaque", ()).unwrap();
     assert_eq!(enc, "ERR:KeyUnsupported@0:$");
 
     // a fn target: no reflective shape (the name spelling is the
@@ -678,7 +700,7 @@ fn unspellable_targets_refuse() {
         "function target: {out}"
     );
     vm.reset().expect("reset");
-    let enc: String = vm.call("enc_fn", ()).unwrap();
+    let enc: String = str_call(&mut vm, "enc_fn", ()).unwrap();
     assert_eq!(enc, "ERR:KeyUnsupported@0:$");
 }
 
@@ -686,7 +708,7 @@ fn unspellable_targets_refuse() {
 fn all_private_fields_encode_empty_and_decode_refuses() {
     // the pub face is the wire: a sealed struct encodes `{}`
     let mut vm = vm_at(PKG);
-    let enc: String = vm.call("sealed_enc", ()).unwrap();
+    let enc: String = str_call(&mut vm, "sealed_enc", ()).unwrap();
     assert_eq!(enc, "{}");
     // and the decode refuses — there is nothing to build with
     vm.reset().expect("reset");
@@ -709,14 +731,14 @@ fn all_private_fields_encode_empty_and_decode_refuses() {
 fn codec_pair_shape_round_trips() {
     // encode: the get dispatch answers the declaration — `[x, y]`
     let mut vm = vm_at(PKG);
-    let enc: String = vm.call("point_enc", ()).unwrap();
+    let enc: String = str_call(&mut vm, "point_enc", ()).unwrap();
     assert_eq!(enc, "[1,2]");
     // decode: the dispatch dispatch answers the same declaration
     vm.reset().expect("reset");
     dec_expect(&mut vm, "point_dec", "[9,8]", "OK:9:8");
     // and the pair round-trips
     vm.reset().expect("reset");
-    let rt: String = vm.call("point_rt", ()).unwrap();
+    let rt: String = str_call(&mut vm, "point_rt", ()).unwrap();
     assert_eq!(rt, "RT");
 }
 
@@ -725,7 +747,7 @@ fn codec_dispatches_at_any_depth_both_ways() {
     // the codec under an array element, a map value, and a nested
     // struct field — plain containers, zero code on the user side
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("nested_rt", ()).unwrap();
+    let out: String = str_call(&mut vm, "nested_rt", ()).unwrap();
     assert_eq!(out, "RT", "the any-depth two-way dispatch");
 }
 
@@ -748,11 +770,11 @@ fn the_composite_composes_default_and_custom_cores() {
     // A{B{C}}: encode dispatches on the b field (B's shell over
     // write_json(One)), the plain fields ride the walker
     let mut vm = vm_at(PKG);
-    let enc: String = vm.call("abc_enc", ()).unwrap();
+    let enc: String = str_call(&mut vm, "abc_enc", ()).unwrap();
     assert_eq!(enc, "{\"b\":{\"v\":2,\"c\":{\"v\":7}},\"n\":1}");
     // and the whole composite round-trips through the dispatch chain
     vm.reset().expect("reset");
-    let rt: String = vm.call("abc_rt", ()).unwrap();
+    let rt: String = str_call(&mut vm, "abc_rt", ()).unwrap();
     assert_eq!(rt, "RT");
 }
 
@@ -790,7 +812,7 @@ fn codec_encode_error_restamps_the_cursor_facts() {
     // the walker's w.fail stamps the CURSOR's facts instead: `{"l":`
     // is 4 codepoints in, path $.l
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("lies_enc", ()).unwrap();
+    let out: String = str_call(&mut vm, "lies_enc", ()).unwrap();
     assert_eq!(out, "ERR:Misuse@5:$.l", "the re-stamp");
 }
 
@@ -800,7 +822,7 @@ fn codec_encode_sticky_stream_error_stands() {
     // `{"s":` = 5 codepoints) and hands back w.error() — the walker's
     // w.fail is a no-op, the stream's first error keeps its own stamp
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("sticky_enc", ()).unwrap();
+    let out: String = str_call(&mut vm, "sticky_enc", ()).unwrap();
     assert_eq!(out, "ERR:NotFinite@5:$.s", "the sticky first error");
 }
 
@@ -813,22 +835,22 @@ fn depth_decode() {
     // answers WrongType at the first type mismatch long before doc
     // nesting accrues — the type, not the doc, is the law)
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("reader_depth", ()).unwrap();
+    let out: String = str_call(&mut vm, "reader_depth", ()).unwrap();
     assert!(out.starts_with("ERR:Depth@"), "deep decode: {out}");
 
     // 100 levels: inside the cap, the reader stays clean
     vm.reset().expect("reset");
-    let okout: String = vm.call("reader_depth_ok", ()).unwrap();
+    let okout: String = str_call(&mut vm, "reader_depth_ok", ()).unwrap();
     assert_eq!(okout, "NOERR");
 }
 
 #[test]
 fn depth_encode() {
     let mut vm = vm_at(PKG);
-    let deep: String = vm.call("enc_deep", (200i32,)).unwrap();
+    let deep: String = str_call(&mut vm, "enc_deep", (200i32,)).unwrap();
     assert!(deep.starts_with("ERR:Depth@"), "deep encode: {deep}");
     vm.reset().expect("reset");
-    let okdeep: String = vm.call("enc_deep", (100i32,)).unwrap();
+    let okdeep: String = str_call(&mut vm, "enc_deep", (100i32,)).unwrap();
     assert_eq!(okdeep, "NOERR");
 }
 
@@ -854,7 +876,7 @@ fn trailing_and_truncated() {
 #[test]
 fn writer_surface() {
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("writer_demo", ()).unwrap();
+    let out: String = str_call(&mut vm, "writer_demo", ()).unwrap();
     assert_eq!(
         out,
         "OK:{\"name\":\"rut\",\"n\":-7,\"ok\":true,\"x\":1.5,\"rows\":[1,2]}"
@@ -866,7 +888,7 @@ fn writer_not_finite() {
     // inf/nan have NO JSON spelling — the walker's float lane files
     // NotFinite at the output offset, with the lazily-built path
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("writer_not_finite", (f64::INFINITY,)).unwrap();
+    let out: String = str_call(&mut vm, "writer_not_finite", (f64::INFINITY,)).unwrap();
     assert_eq!(out, "ERR:NotFinite@7:$.bad");
 }
 
@@ -885,7 +907,7 @@ fn reader_surface() {
     let mut vm = vm_at(PKG);
     for (doc, want) in cases {
         vm.reset().expect("reset");
-        let out: String = vm.call("reader_walk", (doc.to_string(),)).unwrap();
+        let out: String = str_call(&mut vm, "reader_walk", (RutStrHandle::from(doc),)).unwrap();
         assert_eq!(out, want, "reader_walk({doc:?})");
     }
 }
@@ -895,30 +917,53 @@ fn reader_surface() {
 #[test]
 fn bytes_offer() {
     let mut vm = vm_at(PKG);
-    let clean: String = vm.call("dec_bytes_i64", (b"17".to_vec(),)).unwrap();
+    let clean: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(b"17".to_vec()),),
+    )
+    .unwrap();
     assert_eq!(clean, "OK:17");
 
     // 0xFF in the middle: InvalidUtf8 at the octet, hex `got`
     vm.reset().expect("reset");
-    let bad: String = vm.call("dec_bytes_i64", (vec![b'1', 0xFF, b'2'],)).unwrap();
+    let bad: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(vec![b'1', 0xFF, b'2']),),
+    )
+    .unwrap();
     assert_eq!(bad, "ERR:InvalidUtf8@1:0xff:UTF-8");
 
     // a CJK lead octet with the continuation missing
     vm.reset().expect("reset");
-    let trunc: String = vm.call("dec_bytes_i64", (vec![0xE3],)).unwrap();
+    let trunc: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(vec![0xE3]),),
+    )
+    .unwrap();
     assert_eq!(trunc, "ERR:InvalidUtf8@1:0x00:UTF-8");
 
     // C0 AF — the overlong '/', classically nasty — the lead octet C0
     // itself is rejected (an overlong lead can never start a sequence)
     vm.reset().expect("reset");
-    let overlong: String = vm.call("dec_bytes_i64", (vec![0xC0, 0xAF],)).unwrap();
+    let overlong: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(vec![0xC0, 0xAF]),),
+    )
+    .unwrap();
     assert_eq!(overlong, "ERR:InvalidUtf8@0:0xc0:UTF-8");
 
     // an ED A0 continuation (surrogate range) — rejected
     vm.reset().expect("reset");
-    let surrogate: String = vm
-        .call("dec_bytes_i64", (vec![b'"', 0xED, 0xA0, 0x80, b'"'],))
-        .unwrap();
+    let surrogate: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(vec![b'"', 0xED, 0xA0, 0x80, b'"']),),
+    )
+    .unwrap();
     assert!(
         surrogate.starts_with("ERR:InvalidUtf8"),
         "ed-a0: {surrogate}"
@@ -926,21 +971,30 @@ fn bytes_offer() {
 
     // F4 90 (beyond U+10FFFF) — rejected
     vm.reset().expect("reset");
-    let beyond: String = vm
-        .call("dec_bytes_i64", (vec![0xF4, 0x90, 0x80, 0x80],))
-        .unwrap();
+    let beyond: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(vec![0xF4, 0x90, 0x80, 0x80]),),
+    )
+    .unwrap();
     assert!(beyond.starts_with("ERR:InvalidUtf8"), "f4-90: {beyond}");
 
     // clean multi-byte content rides the same str cursor
     vm.reset().expect("reset");
-    let world: String = vm
-        .call("dec_bytes_i64", ("-5".as_bytes().to_vec(),))
-        .unwrap();
+    let world: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from("-5".as_bytes()),),
+    )
+    .unwrap();
     assert_eq!(world, "OK:-5");
     vm.reset().expect("reset");
-    let cjk: String = vm
-        .call("dec_bytes_str", ("\"\u{4e16}\"".as_bytes().to_vec(),))
-        .unwrap();
+    let cjk: String = str_call(
+        &mut vm,
+        "dec_bytes_str",
+        (RutBytesHandle::from("\"\u{4e16}\"".as_bytes()),),
+    )
+    .unwrap();
     assert_eq!(cjk, "OK:世");
 }
 
@@ -949,22 +1003,27 @@ fn bytes_offer() {
 #[test]
 fn every_decode_kind_reachable() {
     let mut vm = vm_at(PKG);
-    let wt: String = vm.call("dec_i64", ("true".to_string(),)).unwrap();
+    let wt: String = str_call(&mut vm, "dec_i64", (RutStrHandle::from("true"),)).unwrap();
     assert!(wt.contains("WrongType"), "{wt}");
     vm.reset().expect("reset");
-    let tr: String = vm.call("dec_i64", ("".to_string(),)).unwrap();
+    let tr: String = str_call(&mut vm, "dec_i64", (RutStrHandle::from(""),)).unwrap();
     assert!(tr.contains("Truncated"), "{tr}");
     vm.reset().expect("reset");
-    let un: String = vm.call("dec_str", ("\"\\uZZ\"".to_string(),)).unwrap();
+    let un: String = str_call(&mut vm, "dec_str", (RutStrHandle::from("\"\\uZZ\""),)).unwrap();
     assert!(un.contains("Unexpected"), "{un}");
     vm.reset().expect("reset");
-    let dp: String = vm.call("reader_depth", ()).unwrap();
+    let dp: String = str_call(&mut vm, "reader_depth", ()).unwrap();
     assert!(dp.contains("Depth"), "{dp}");
     vm.reset().expect("reset");
-    let tl: String = vm.call("dec_i64", ("1 x".to_string(),)).unwrap();
+    let tl: String = str_call(&mut vm, "dec_i64", (RutStrHandle::from("1 x"),)).unwrap();
     assert!(tl.contains("Trailing"), "{tl}");
     vm.reset().expect("reset");
-    let iu: String = vm.call("dec_bytes_i64", (vec![0xFFu8],)).unwrap();
+    let iu: String = str_call(
+        &mut vm,
+        "dec_bytes_i64",
+        (RutBytesHandle::from(vec![0xFFu8]),),
+    )
+    .unwrap();
     assert!(iu.contains("InvalidUtf8"), "{iu}");
 }
 
@@ -974,13 +1033,18 @@ fn every_encode_kind_reachable() {
     // trap); NotFinite: inf; KeyUnsupported: a bytes target — live
     // since the reflection rewrite (the walker's Bytes arm)
     let mut vm = vm_at(PKG);
-    let deep: String = vm.call("enc_deep", (200i32,)).unwrap();
+    let deep: String = str_call(&mut vm, "enc_deep", (200i32,)).unwrap();
     assert!(deep.starts_with("ERR:Depth"), "{deep}");
     vm.reset().expect("reset");
-    let inf: String = vm.call("writer_not_finite", (f64::INFINITY,)).unwrap();
+    let inf: String = str_call(&mut vm, "writer_not_finite", (f64::INFINITY,)).unwrap();
     assert_eq!(inf, "ERR:NotFinite@7:$.bad");
     vm.reset().expect("reset");
-    let key: String = vm.call("enc_bytes", (vec![1u8, 2u8],)).unwrap();
+    let key: String = str_call(
+        &mut vm,
+        "enc_bytes",
+        (RutBytesHandle::from(vec![1u8, 2u8]),),
+    )
+    .unwrap();
     assert_eq!(key, "ERR:KeyUnsupported@0:$");
 }
 
@@ -989,31 +1053,31 @@ fn every_encode_kind_reachable() {
 #[test]
 fn light_consumer_base_rows() {
     let mut vm = vm_at(LIGHT);
-    let enc_i: String = vm.call("enc_i", (42i64,)).unwrap();
+    let enc_i: String = str_call(&mut vm, "enc_i", (42i64,)).unwrap();
     assert_eq!(enc_i, "42");
     vm.reset().expect("reset");
-    let dec_i: String = vm.call("dec_i", ("-17".to_string(),)).unwrap();
+    let dec_i: String = str_call(&mut vm, "dec_i", (RutStrHandle::from("-17"),)).unwrap();
     assert_eq!(dec_i, "OK:-17");
     vm.reset().expect("reset");
-    let dec_o: String = vm.call("dec_o", ("\"x\"".to_string(),)).unwrap();
+    let dec_o: String = str_call(&mut vm, "dec_o", (RutStrHandle::from("\"x\""),)).unwrap();
     assert_eq!(dec_o, "OK:x");
     vm.reset().expect("reset");
-    let dec_b: String = vm.call("dec_b", ("true".to_string(),)).unwrap();
+    let dec_b: String = str_call(&mut vm, "dec_b", (RutStrHandle::from("true"),)).unwrap();
     assert_eq!(dec_b, "OK:true");
     vm.reset().expect("reset");
-    let dec_f: String = vm.call("dec_f", ("0.1".to_string(),)).unwrap();
+    let dec_f: String = str_call(&mut vm, "dec_f", (RutStrHandle::from("0.1"),)).unwrap();
     assert_eq!(dec_f, "OK:0.1");
     vm.reset().expect("reset");
-    let dec_a: String = vm.call("dec_a", ("[3,4]".to_string(),)).unwrap();
+    let dec_a: String = str_call(&mut vm, "dec_a", (RutStrHandle::from("[3,4]"),)).unwrap();
     assert_eq!(dec_a, "OK:len=2:3:4");
     vm.reset().expect("reset");
-    let dec_q: String = vm.call("dec_q", ("null".to_string(),)).unwrap();
+    let dec_q: String = str_call(&mut vm, "dec_q", (RutStrHandle::from("null"),)).unwrap();
     assert_eq!(dec_q, "nil");
     vm.reset().expect("reset");
     // enc_a's own return is the nullable ?str (the offer surface's
     // Option crossing); read it as an Option
-    let arr: Option<String> = vm.call("enc_a", ()).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(arr, Some("[1,2]".to_string()));
+    let arr: Option<RutStrHandle> = vm.call("enc_a", ()).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(arr.map(|s| s.to_string()), Some("[1,2]".to_string()));
 }
 
 // ---- the json-perf batch phase 1: the reader's per-byte classification
@@ -1052,7 +1116,7 @@ fn reader_byte_classification_total() {
         want.push(expect_class(cp));
     }
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("classify_report", ()).unwrap();
+    let out: String = str_call(&mut vm, "classify_report", ()).unwrap();
     assert_eq!(out.len(), 256, "one struct char per codepoint");
     assert_eq!(out, want, "total byte classification");
 }
@@ -1072,7 +1136,7 @@ fn reader_byte_classification_more() {
         });
     }
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("classify_more_report", ()).unwrap();
+    let out: String = str_call(&mut vm, "classify_more_report", ()).unwrap();
     assert_eq!(out.len(), 256, "one struct char per codepoint");
     assert_eq!(out, want, "total comma/closer classification");
 }
@@ -1094,7 +1158,7 @@ fn writer_chunk_shapes_output_identical() {
         big
     );
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("writer_chunk_shapes", ()).unwrap();
+    let out: String = str_call(&mut vm, "writer_chunk_shapes", ()).unwrap();
     assert_eq!(out, want, "chunked writer output byte-identical");
 }
 
@@ -1107,12 +1171,12 @@ fn writer_chunk_flat_stream_and_dangling() {
         flat.push_str(&i.to_string());
     }
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("writer_flat_stream", ()).unwrap();
+    let out: String = str_call(&mut vm, "writer_flat_stream", ()).unwrap();
     assert_eq!(out, format!("OK:{flat}"));
 
     // the terminal door: a dangling key is Misuse, not a partial buffer
     vm.reset().expect("reset");
-    let out: String = vm.call("writer_finish_dangling", ()).unwrap();
+    let out: String = str_call(&mut vm, "writer_finish_dangling", ()).unwrap();
     assert_eq!(out, "ERR:Misuse@12:$.dangling");
 }
 
@@ -1122,18 +1186,22 @@ fn writer_chunk_flat_stream_and_dangling() {
 fn comma_law_is_strict() {
     // a member/element after the first requires a comma
     let mut vm = vm_at(PKG);
-    let obj: String = vm
-        .call("dec_comma_obj", (r#"{"id":1 "name":"a"}"#.to_string(),))
-        .unwrap();
+    let obj: String = str_call(
+        &mut vm,
+        "dec_comma_obj",
+        (RutStrHandle::from(r#"{"id":1 "name":"a"}"#),),
+    )
+    .unwrap();
     assert!(obj.starts_with("ERR:Unexpected@8:"), "{obj}");
 
     vm.reset().expect("reset");
-    let arr: String = vm.call("dec_comma_arr", ("[1 2]".to_string(),)).unwrap();
+    let arr: String = str_call(&mut vm, "dec_comma_arr", (RutStrHandle::from("[1 2]"),)).unwrap();
     assert!(arr.starts_with("ERR:Unexpected@3:"), "{arr}");
 
     // a trailing comma is still a grammar miss
     vm.reset().expect("reset");
-    let trailing: String = vm.call("dec_comma_arr", ("[1,]".to_string(),)).unwrap();
+    let trailing: String =
+        str_call(&mut vm, "dec_comma_arr", (RutStrHandle::from("[1,]"),)).unwrap();
     assert_eq!(trailing, "ERR:Unexpected@3:]:an element or member");
 }
 
@@ -1146,18 +1214,18 @@ fn empty_key_is_a_key() {
 #[test]
 fn reader_offset_skips_whitespace() {
     let mut vm = vm_at(PKG);
-    let out: String = vm.call("reader_offset", ("  {}".to_string(),)).unwrap();
+    let out: String = str_call(&mut vm, "reader_offset", (RutStrHandle::from("  {}"),)).unwrap();
     assert_eq!(out, "OK:4");
 }
 
 #[test]
 fn writer_misuse_is_data() {
     let mut vm = vm_at(PKG);
-    let key: String = vm.call("writer_misuse_key", ()).unwrap();
+    let key: String = str_call(&mut vm, "writer_misuse_key", ()).unwrap();
     assert_eq!(key, "ERR:Misuse@0:$");
 
     vm.reset().expect("reset");
-    let end: String = vm.call("writer_misuse_end", ()).unwrap();
+    let end: String = str_call(&mut vm, "writer_misuse_end", ()).unwrap();
     assert_eq!(end, "ERR:Misuse@1:$.?");
 }
 
@@ -1166,16 +1234,14 @@ fn writer_chunk_error_offsets() {
     // NotFinite after a field run: at counts the drained chunk too —
     // `{"a":1,"bad":` is 13 bytes
     let mut vm = vm_at(PKG);
-    let out: String = vm
-        .call("writer_not_finite_after_run", (f64::INFINITY,))
-        .unwrap();
+    let out: String = str_call(&mut vm, "writer_not_finite_after_run", (f64::INFINITY,)).unwrap();
     assert_eq!(out, "ERR:NotFinite@13:$.bad");
 
     // Depth with a pending chunk: the outer object counts toward the
     // cap, so the 128th bracket fails the sticky model and the pending
     // key never emits: `{"x":` + 127 brackets = 132
     vm.reset().expect("reset");
-    let out: String = vm.call("writer_depth_key_offset", ()).unwrap();
+    let out: String = str_call(&mut vm, "writer_depth_key_offset", ()).unwrap();
     assert!(
         out.starts_with("ERR:Depth@132:$.x[1]"),
         "depth offset through the chunk: {out}"

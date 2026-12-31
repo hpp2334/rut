@@ -12,17 +12,25 @@
 
 #![no_std]
 
+#[cfg(feature = "alloc")]
+extern crate alloc;
+
 pub mod capabilities;
 pub mod features;
 pub mod hash;
 pub mod layout;
 pub mod packet;
 pub mod provider;
+#[cfg(feature = "alloc")]
+pub mod refs;
 pub mod runtime;
 pub mod shape;
 pub mod sig;
 pub mod static_data;
 pub mod thunks;
+
+#[cfg(feature = "alloc")]
+pub use refs::{RutArrayHandle, RutBytesHandle, RutHandleError, RutMapHandle, RutStrHandle};
 
 pub use packet::{
     encode_trap_packet, PacketHeader, ProviderResultStatus, ResultBlockHeader, RutPacketStatus,

@@ -90,6 +90,183 @@ fn doors_answer_the_err_row() {
     assert_eq!(t.elem_of(TY_ERR), ElemRepr::Plain(Repr::Any));
 }
 
+/// The crossing rule admits arrays of crossing types and maps with an
+/// admitted key and crossing value; a named record, an unadmitted map
+/// key (float/nil/record/array), and an array of a non-crossing type
+/// never cross.
+#[test]
+fn crossing_rule_admits_arrays_and_maps_over_crossing_types() {
+    fn mint(t: &mut TypeTable, names: &mut Interner, text: &str, kind: TyKind) -> TypeId {
+        let id = names.intern(text);
+        t.intern(RutType {
+            name: Name::new(id, text),
+            kind,
+        })
+    }
+
+    let mut names = Interner::new();
+    let mut t = TypeTable::boot();
+
+    let x_name = names.intern("x");
+    let widget = mint(
+        &mut t,
+        &mut names,
+        "Widget",
+        TyKind::Struct {
+            fields: vec![FieldInfo {
+                name: Name::new(x_name, "x"),
+                ty: TY_I32,
+                vis: FieldVis::Pub,
+                is_const: false,
+            }],
+        },
+    );
+    assert!(!t.crosses_boundary(widget), "a named record never crosses");
+
+    let tuple = mint(
+        &mut t,
+        &mut names,
+        "(i32, str)",
+        TyKind::Struct {
+            fields: vec![
+                FieldInfo {
+                    name: Name::new(sym::TUPLE, "0"),
+                    ty: TY_I32,
+                    vis: FieldVis::Pub,
+                    is_const: false,
+                },
+                FieldInfo {
+                    name: Name::new(sym::TUPLE, "1"),
+                    ty: TY_STR,
+                    vis: FieldVis::Pub,
+                    is_const: false,
+                },
+            ],
+        },
+    );
+    // anonymous tuple rows are named by the reserved tuple ident
+    let mut tuple_row = t.type_at(tuple).clone();
+    tuple_row.name.id = sym::TUPLE;
+    let tuple = t.push(tuple_row);
+    assert!(t.crosses_boundary(tuple));
+
+    let ints = mint(&mut t, &mut names, "[i32]", TyKind::Array { elem: TY_I32 });
+    let strs = mint(&mut t, &mut names, "[str]", TyKind::Array { elem: TY_STR });
+    let widget_arr = mint(
+        &mut t,
+        &mut names,
+        "[Widget]",
+        TyKind::Array { elem: widget },
+    );
+    assert!(t.crosses_boundary(ints));
+    assert!(t.crosses_boundary(strs));
+    assert!(
+        !t.crosses_boundary(widget_arr),
+        "an array crosses only when its element crosses"
+    );
+
+    let opt_strs = mint(&mut t, &mut names, "?[str]", TyKind::Opt { elem: strs });
+    assert!(t.crosses_boundary(opt_strs));
+
+    let map_str_i32 = mint(
+        &mut t,
+        &mut names,
+        "map<str, i32>",
+        TyKind::Map {
+            key: TY_STR,
+            val: TY_I32,
+        },
+    );
+    let bytes_arr = mint(
+        &mut t,
+        &mut names,
+        "[bytes]",
+        TyKind::Array { elem: TY_BYTES },
+    );
+    let nested = mint(
+        &mut t,
+        &mut names,
+        "map<str, [bytes]>",
+        TyKind::Map {
+            key: TY_STR,
+            val: bytes_arr,
+        },
+    );
+    let map_of_map = mint(
+        &mut t,
+        &mut names,
+        "map<i32, map<str, i32>>",
+        TyKind::Map {
+            key: TY_I32,
+            val: map_str_i32,
+        },
+    );
+    let map_bool = mint(
+        &mut t,
+        &mut names,
+        "map<bool, ?[str]>",
+        TyKind::Map {
+            key: TY_BOOL,
+            val: opt_strs,
+        },
+    );
+    assert!(t.crosses_boundary(map_str_i32));
+    assert!(t.crosses_boundary(nested));
+    assert!(t.crosses_boundary(map_of_map));
+    assert!(t.crosses_boundary(map_bool));
+
+    let float_key = mint(
+        &mut t,
+        &mut names,
+        "map<f64, i32>",
+        TyKind::Map {
+            key: TY_F64,
+            val: TY_I32,
+        },
+    );
+    let nil_key = mint(
+        &mut t,
+        &mut names,
+        "map<nil, i32>",
+        TyKind::Map {
+            key: TY_NIL,
+            val: TY_I32,
+        },
+    );
+    let record_key = mint(
+        &mut t,
+        &mut names,
+        "map<Widget, i32>",
+        TyKind::Map {
+            key: widget,
+            val: TY_I32,
+        },
+    );
+    let array_key = mint(
+        &mut t,
+        &mut names,
+        "map<[i32], i32>",
+        TyKind::Map {
+            key: ints,
+            val: TY_I32,
+        },
+    );
+    let widget_val = mint(
+        &mut t,
+        &mut names,
+        "map<str, Widget>",
+        TyKind::Map {
+            key: TY_STR,
+            val: widget,
+        },
+    );
+    assert!(!t.crosses_boundary(float_key));
+    assert!(!t.crosses_boundary(nil_key));
+    assert!(!t.crosses_boundary(record_key));
+    assert!(!t.crosses_boundary(array_key));
+    assert!(!t.crosses_boundary(widget_val));
+}
+
 /// `elem_of` is the array-side twin of `repr_of`: a `[?p]` element rides
 /// the primitive-optional store (`OptValue`); every other element keeps
 /// its type's own slot class (`Plain`).

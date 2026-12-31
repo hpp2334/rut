@@ -6,7 +6,7 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque};
+use rut_host::{HostEngine as _, HostOpaque, RutStrHandle};
 
 const SRC: &str = r#"
 import { store_new, store_set, store_get, store_size } from "boxes";
@@ -77,23 +77,29 @@ fn host_boxes_hold_provider_state_behind_one_handle() {
 
     // drive it from rut, both through the wrapper struct and direct
     engine
-        .call_offer::<_, ()>("wrap_put", (held.clone(), "via-wrapper".to_string(), 1i64))
+        .call_offer::<_, ()>(
+            "wrap_put",
+            (held.clone(), RutStrHandle::from("via-wrapper"), 1i64),
+        )
         .expect("wrap_put");
     assert_eq!(
         engine
-            .call_offer::<_, i64>("wrap_get", (held.clone(), "via-wrapper".to_string()))
+            .call_offer::<_, i64>(
+                "wrap_get",
+                (held.clone(), RutStrHandle::from("via-wrapper"))
+            )
             .expect("wrap_get"),
         1
     );
     engine
-        .call_offer::<_, ()>("put", (held.clone(), "key-3".to_string(), 41i64))
+        .call_offer::<_, ()>("put", (held.clone(), RutStrHandle::from("key-3"), 41i64))
         .expect("put");
     engine
-        .call_offer::<_, ()>("put", (held.clone(), "key-7".to_string(), 7i64))
+        .call_offer::<_, ()>("put", (held.clone(), RutStrHandle::from("key-7"), 7i64))
         .expect("put");
     assert_eq!(
         engine
-            .call_offer::<_, i64>("get", (held.clone(), "key-3".to_string()))
+            .call_offer::<_, i64>("get", (held.clone(), RutStrHandle::from("key-3")))
             .expect("get"),
         41
     );
@@ -105,7 +111,7 @@ fn host_boxes_hold_provider_state_behind_one_handle() {
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("get", (held.clone(), "missing".to_string()))
+            .call_offer::<_, i64>("get", (held.clone(), RutStrHandle::from("missing")))
             .expect("missing"),
         0
     );
@@ -120,11 +126,11 @@ fn host_boxes_hold_provider_state_behind_one_handle() {
     // handle are visible through the original, and the handles are `==`
     let shared: HostOpaque = engine.call_offer("share", (held.clone(),)).expect("share");
     engine
-        .call_offer::<_, ()>("put", (shared.clone(), "via-own".to_string(), 9i64))
+        .call_offer::<_, ()>("put", (shared.clone(), RutStrHandle::from("via-own"), 9i64))
         .expect("put via shared");
     assert_eq!(
         engine
-            .call_offer::<_, i64>("get", (held.clone(), "via-own".to_string()))
+            .call_offer::<_, i64>("get", (held.clone(), RutStrHandle::from("via-own")))
             .expect("get shared"),
         9
     );

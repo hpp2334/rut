@@ -1,19 +1,22 @@
-# Value boundary and borrows
+# Value boundary and handles
 
 The one place tagged values exist: the host boundary. Inside the guest,
 values are runtime cells with statically known layouts
 ([reified types](../core-concepts/reified-types.md)); crossing into Rust
-materializes checked `HostValue`s and opaque host tokens. The currency of
-the boundary is the pinned concrete types in `rut-host`: **`HostValue`,
-`HostOpaque`, `HostArgs`, `HostRet`, `HostShape`, `Trap`** — plus the
+materializes checked `HostValue`s, opaque host tokens, and shared
+receiver-side handles for the reference types. The currency of the
+boundary is the pinned concrete types in `rut-host`: **`HostValue`,
+`HostOpaque`, `RutStrHandle`, `RutBytesHandle`, `RutArrayHandle`,
+`RutMapHandle`, `HostArgs`, `HostRet`, `HostShape`, `Trap`** — plus the
 normalized packet wire from `rut-abi` for engine calls and external
 providers (component providers carry the same value codec inside a WIT
 `list<u8>` envelope/`outcome` record). `rut_host::rust` rows are invoked
-directly with
-`HostValue`/`HostOpaque` (no provider packet wire spoken to the Rust
-handler). The internal runtime heap format stays out of it: nothing
-exposes a guest cell handle, and there are no borrowed views or
-re-entrant calls across the boundary.
+directly with `HostValue`/`HostOpaque`/handles (no provider packet wire
+spoken to the Rust handler). The internal runtime heap format stays out of
+it: nothing exposes a guest cell handle, no pointer or allocation is
+shared across a hop, and there are no re-entrant calls across the
+boundary. Handles are read-only receiver-side snapshots; converting to
+owned Rust data is explicit.
 
 ## The crossing set
 
@@ -22,28 +25,117 @@ is a compile error on the declaration or provider row — never a call-time
 failure.
 
 - **Parameters and returns** cross over: the primitives (`i8`–`i64`,
-  `u8`–`u64`, `f32`, `f64`, `bool`), `str`, `bytes`, and `opaque` — and
-  `?T` over any of those, one level deep.
+  `u8`–`u64`, `f32`, `f64`, `bool`), `str`, `bytes`, `opaque`, `[T]`
+  where `T` crosses, `map<K, V>` where `K` is an admitted map key
+  (integer primitives, `bool`, `str`, `bytes`) and `V` crosses, and `?T`
+  over any of those, one level deep.
 - Tuples cross field-by-field (1..=8 elements); each field must itself
   cross. The whole shape is at most 16 nodes.
 - Offer functions follow the same rule in both directions: `?T` crosses iff
   `T` crosses.
-- Everything else — structs, `[T]`, interface-typed values, closures —
+- Everything else — structs, interface-typed values, closures, futures —
   stays inside the guest. Seal polymorphic values in the erasure box:
   `opaque(v)` at the call, `opaque::downcast<T>(v)` after
   ([opaque — erasure and downcast](opaque.md)).
+
+## The shared handles
+
+`str`, `bytes`, `[T]`, and `map<K, V>` cross as owned shared handles with
+`Rc` semantics — not borrowed Rust references and not owned `String` /
+`Vec<u8>` / `Vec<T>` / `HashMap`. The one home is `rut-abi::refs`
+(compiled only with the non-default `alloc` feature; `rut-host` and
+`rut-provider` enable it and re-export the four types at their crate
+roots).
+
+```rust
+// rut-abi::refs — all Clone (O(1) shared-handle clone), receiver-side backing
+pub struct RutStrHandle { /* Rc-backed byte buffer + valid-UTF-8 range */ }
+pub struct RutBytesHandle { /* Rc-backed byte buffer + range */ }
+pub struct RutArrayHandle<T> { /* Rc-backed element range */ }
+pub struct RutMapHandle<K, V> { /* Rc-backed entry range */ }
+
+impl RutStrHandle {
+    pub fn from_bytes(rb: RutBytesHandle) -> Result<RutStrHandle, RutHandleError>; // validates UTF-8, no copy
+    pub fn len(&self) -> usize;             // codepoints (matches rut str.len)
+    pub fn byte_len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn as_str(&self) -> &str;           // borrow of receiver-side backing, no copy
+    pub fn slice(&self, from: usize, to: usize) -> RutStrHandle; // codepoint indices, same backing
+    pub fn to_string(&self) -> String;      // explicit copy — the ONLY owned String exit
+}
+impl From<&str> for RutStrHandle { /* copies into a fresh receiver-side buffer */ }
+impl From<String> for RutStrHandle { /* moves into backing */ }
+
+impl RutBytesHandle {
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn as_slice(&self) -> &[u8];
+    pub fn get(&self, index: usize) -> Option<u8>;
+    pub fn slice(&self, from: usize, to: usize) -> RutBytesHandle; // byte offsets, same backing
+    pub fn to_vec(&self) -> Vec<u8>;        // explicit copy — the ONLY owned Vec<u8> exit
+}
+impl From<&[u8]> for RutBytesHandle { /* copies into a fresh receiver-side buffer */ }
+impl From<Vec<u8>> for RutBytesHandle { /* moves into backing */ }
+
+impl<T: Clone> RutArrayHandle<T> {
+    pub fn from_vec(Vec<T>) -> RutArrayHandle<T>; // explicit construction by the producer
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn get(&self, index: usize) -> Option<T>;
+    pub fn slice(&self, from: usize, to: usize) -> RutArrayHandle<T>;
+    pub fn iter(&self) -> impl Iterator<Item = T> + '_;
+    pub fn to_vec(&self) -> Vec<T>;         // explicit owned flattening
+}
+
+impl<K: PartialEq, V: Clone> RutMapHandle<K, V> {
+    pub fn from_entries(Vec<(K, V)>) -> RutMapHandle<K, V>;
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn get(&self, key: &K) -> Option<V>;
+    pub fn contains_key(&self, key: &K) -> bool;
+    pub fn iter(&self) -> impl Iterator<Item = (K, V)> + '_;
+    pub fn to_vec(&self) -> Vec<(K, V)>;    // explicit owned flattening
+}
+```
+
+Rules on the handles:
+
+- Cheap `Clone` (shared handle); methods returning slices/sub-containers
+  (`slice`) share the same backing storage and copy no bytes/elements.
+- `as_str`/`as_slice` borrow the receiver-local backing; they expose no
+  pointer into another side.
+- `to_string`/`to_vec` are the explicit owned exits. `RutStrHandle::slice`
+  follows rut `str.slice` codepoint semantics and panics on out-of-range
+  bounds (a provider row panic is contained to `TrapKind::Panic`);
+  `RutBytesHandle::slice` / `RutArrayHandle::slice` use byte/element
+  indices.
+- `RutMapHandle` keys are limited to the language's map-key set: integer
+  primitives, `bool`, `RutStrHandle`, `RutBytesHandle` (the same admission
+  as `Types::map_key_ok`).
+- The handles are `Rc`-backed, single-thread (`!Send`/`!Sync`): handles
+  live and die on the thread that owns their backing, matching the
+  single-threaded guest model. A host that wants OS threads copies to
+  owned data explicitly first.
+- The handles are read-only views of the receiver-side snapshot; crossing
+  never aliases the owner's live allocation. Mutating a guest array/map
+  after it has crossed is not observed by an already-received handle, and
+  mutating a handle's `to_vec()` result does not affect the owner. No
+  `Vec`/`HashMap` is returned by any accessor other than the explicit
+  `to_vec`.
 
 ## The concrete boundary types
 
 ```rust
 pub enum HostValue {
-    Nil, Bool(bool),
+    Nil,
+    Bool(bool),
     I8(i8), I16(i16), I32(i32), I64(i64),
     U8(u8), U16(u16), U32(u32), U64(u64),
     F32(f32), F64(f64),
-    Str(String), Bytes(Vec<u8>),
-    Array(Vec<HostValue>), Tuple(Vec<HostValue>),
-    Record { type_name: String, fields: Vec<(String, HostValue)> },
+    Str(RutStrHandle), Bytes(RutBytesHandle),
+    Array(RutArrayHandle<HostValue>),
+    Tuple(Vec<HostValue>),
+    Map(RutMapHandle<HostValue, HostValue>),
     Option(Option<Box<HostValue>>),
     Opaque(HostOpaque),
 }
@@ -88,14 +180,20 @@ pub trait HostShape {
 ```
 
 `HostArgs`/`HostRet` are implemented for `()`, `bool`, every integer/float
-width, `String`, `&str` (args), `Vec<u8>`, `HostOpaque`, `Option<T>` for
-supported `T`, `Vec<HostValue>`, and tuples of arity 1..=8 of supported
-elements. Conversions validate ranges/UTF-8/shape/handles/present tags
-and return `Err(Trap)`. `HostShape` is the public shape-derivation trait
-mirroring those types (`()` yields `nil` and no parameter shapes; a
-tuple contributes one shape per element; `Option<T>` yields `opt`); it is
-the one Rust-side derivation used by `rut_host::rust` rows and descriptor
-hashing.
+width, `RutStrHandle`, `RutBytesHandle`, `RutArrayHandle<T>`,
+`RutMapHandle<K, V>`, `HostOpaque`, `Option<T>` for supported `T`,
+`HostValue`, and tuples of arity 1..=8 of supported elements. The
+impls exist for the handles only — `String`, `&str`, `Vec<u8>`, `Vec<T>`,
+and `HashMap` are not boundary types. Conversions validate
+ranges/UTF-8/shape/handles/present tags and return `Err(Trap)`.
+`HostShape` is the public shape-derivation trait mirroring those types
+(`()` yields `nil` and no parameter shapes; a tuple contributes one shape
+per element; `Option<T>` yields `opt`; `RutStrHandle` yields `elem(TY_STR)`;
+`RutBytesHandle` yields `elem(TY_BYTES)`; `RutArrayHandle<T>` yields
+`Shape::array(T::host_shape())`; `RutMapHandle<K, V>` yields
+`Shape::map(K::host_shape(), V::host_shape())`; all four handles are
+optionable); it is the one Rust-side derivation used by `rut_host::rust`
+rows and descriptor hashing.
 
 ## In-process Rust provider rows
 
@@ -107,13 +205,13 @@ provider artifact:
 - `RustProvider::new(package_name)` returns a builder;
   `.sync_row::<A, R, _>(module_path, leaf, f)` /
   `.sync_generic::<A, R, _>(module_path, leaf, type_params, f)` take
-  `F: Fn(A) -> Result<R, Trap>`; `.async_row` / `.async_generic` take
-  `F: Fn(A) -> Box<dyn RustFuture>`; `.build()` validates the rows and
-  computes the shared `RowSpec`/`RowHash`/descriptor from `A`/`R`'s
-  `HostShape` (`module_path` is the `src/`-relative file path, `type_params`
-  prepends that many `TY_U32` parameter shapes, `R` is the inner answer
-  shape, never `Future`, and an async answer is one crossing shape, never
-  a tuple).
+  `F: Fn(A) -> Result<R, Trap> + 'static`; `.async_row` / `.async_generic`
+  take `F: Fn(A) -> Box<dyn RustFuture> + 'static`; `.build()` validates
+  the rows and computes the shared `RowSpec`/`RowHash`/descriptor from
+  `A`/`R`'s `HostShape` (`module_path` is the `src/`-relative file path,
+  `type_params` prepends that many `TY_U32` parameter shapes, `R` is the
+  inner answer shape, never `Future`, and an async answer is one crossing
+  shape, never a tuple).
 - `A` is `HostArgs + HostShape`; `R` is `HostRet + HostShape`. The driver
   decodes guest args straight to `Vec<HostValue>`/`A` and normalizes the
   result value/trap into the same internal normalized packet/token path
@@ -124,9 +222,13 @@ provider artifact:
 - `RustFuture::poll(&mut self, wake: &RustWake) -> RustPoll` returns
   `Pending { wakeable }`, `Ready(Result<HostValue, Trap>)`, or
   `Cancelled`; `cancel(&mut self)` is the idempotent cancel barrier.
-  `RustWake = Arc<dyn Fn() + Send + Sync>` never re-enters the guest; a
-  `wakeable` pending record is `WakeSource::Rust` and the engine polls it
-  on a later turn ([host futures](host-futures.md)).
+  `RustFuture` is `'static` (not `Send`): the future runs on the engine
+  thread and may hold handles. `RustWake = Arc<dyn Fn() + Send + Sync>`
+  stays thread-safe and never re-enters the guest; a `wakeable` pending
+  record is `WakeSource::Rust` and the engine polls it on a later turn
+  ([host futures](host-futures.md)). Handles never cross a thread: a host
+  worker thread copies to owned data first and signals through the wake
+  callback.
 - Handler `Err(Trap)` becomes a normalized FAILED result; a handler or
   future panic is caught at the driver boundary and mapped to
   `TrapKind::Panic`. Opaque values cross as `HostValue::Opaque(HostOpaque)`
@@ -140,12 +242,14 @@ provider artifact:
 | `u8` `u16` `u32` `u64` | same | both | `u64` is never narrowed through `i64` |
 | `f32` `f64` `bool` | same | both | IEEE bits / 1 byte |
 | `()` | `nil` | both | the zero payload |
-| `String` / `&str` (args) | `str` | both | owned copy on the wire; the wire encoding is `len:u32 + UTF-8 bytes` |
-| `Vec<u8>` | `bytes` | both | owned copy; `len:u32 + octets` |
+| `RutStrHandle` | `str` | both | shared handle over receiver-side UTF-8 backing; explicit `.to_string()` for owned `String`; wire encoding `len:u32 + UTF-8 bytes` |
+| `RutBytesHandle` | `bytes` | both | shared handle over receiver-side octets; explicit `.to_vec()`; wire encoding `len:u32 + octets` |
+| `RutArrayHandle<T>` | `[T]` | both | shared handle over receiver-side elements; `T` must cross; explicit `.to_vec()`; wire encoding `len:u32 + elements` |
+| `RutMapHandle<K, V>` | `map<K, V>` | both | shared handle over receiver-side entries; `K` is an admitted key (integer primitives, `bool`, `str`, `bytes`) and `V` crosses; explicit `.to_vec()`; wire encoding `len:u32 + (key, value)*` |
 | `HostOpaque` | `opaque` | both | the global handle token; its table refcount transfers/retains |
 | `Option<T>` | `?T` | both | wire encoding `present:u8 (0=None,1=Some) + payload` |
 | `(A, B, …)` up to 8 | tuple | both | field-by-field under the tuple's field shapes |
-| `HostValue` | whatever's declared | both | generic decode/encode |
+| `HostValue` | whatever's declared | both | generic decode/encode over the same handles |
 
 Nil-flattening is gone in the new boundary: optional payloads carry an
 explicit `present` tag byte, so `Option<Option<T>>` is representable on
@@ -169,10 +273,10 @@ PacketHeader {
 ```
 
 Little-endian, alignment 4. Scalars are little-endian widths; `str`/`bytes`
-are `len:u32 + bytes`; options are `present:u8 + payload`; tuples/records/
-arrays are `len:u32 + elements`; an opaque occurrence appears in
-`opaque_refs` as a global pin and is encoded in the payload as its
-opaque-table reference. Status-dependent decode:
+are `len:u32 + bytes`; options are `present:u8 + payload`; tuples/arrays
+are `len:u32 + elements`; maps are `len:u32 + (key, value)*`; an opaque
+occurrence appears in `opaque_refs` as a global pin and is encoded in the
+payload as its opaque-table reference. Status-dependent decode:
 
 - `OK` — the payload is the row-shape encoding of the declared answer
   type;
@@ -191,12 +295,31 @@ canonical ABI (no raw memory/pointers). The adapter returns a normalized
 normalizes it into a `PacketHeader` packet (translating local→global
 opaque handles and building `opaque_refs`).
 In-process `kind: "rust"` rows speak no provider wire: the driver decodes
-the guest args packet directly to `HostValue`/`HostOpaque` and invokes
-the Rust row, then encodes its `HostValue`/`Trap` result into the same
-normalized packet/token path so the runtime adapter does not special-case
-Rust providers. Protocol/pointer validation, free-once semantics, and
-status tables live in
+the guest args packet directly to `HostValue`/`HostOpaque`/handles and
+invokes the Rust row, then encodes its `HostValue`/`Trap` result into the
+same normalized packet/token path so the runtime adapter does not
+special-case Rust providers. Protocol/pointer validation, free-once
+semantics, and status tables live in
 [providers](providers.md#result-blocks-and-packet-format-core-lanes).
+
+### Two hops, receiver-side backing
+
+An external provider boundary has two hops:
+
+```text
+guest rut (wasm memory) --hop 1--> host Rust (rut-host) --hop 2--> provider artifact
+    rut cell owned here              routing/translation          handler owned here
+```
+
+`kind: "rust"` rows and host-initiated `call_offer` are one hop. The law
+holds per hop: each side keeps its own storage; the wire carries only the
+encoded value representation; the receiving side builds its own
+`Rut*Handle` values over its own local backing buffer. Hop 1 decodes the
+guest packet over a host-owned buffer; hop 2 re-encodes the provider
+payload and the provider SDK decodes handles over the provider-local
+args buffer. On the result path the mirror runs back, and the guest
+`decode_value` copies the wire representation into guest cells. No
+pointer, guest cell, or host allocation is shared across a hop.
 
 ## `opaque` — the one cell the host holds
 
@@ -251,12 +374,13 @@ removed so their `Arc` drops exactly once before provider reset/recreate.
 
 ## The two-channel law
 
-A rut entry typed `-> (?T, err)` decodes as `(Option<T>, String)`:
+A rut entry typed `-> (?T, err)` decodes as `(Option<T>, RutStrHandle)`:
 
-- A **returned err is data**: it crosses in the pair's second component;
-  the host reads it and acts. The convention belongs to the caller:
-  empty err + a value = success; empty err + nil = "not found"; non-empty
-  err = "failed".
+- A **returned err is data**: it crosses in the pair's second component as
+  a `RutStrHandle`; `err.is_empty()`/`err.as_str()` work on the handle and
+  an owned `String` is obtained only by `err.to_string()`. The convention
+  belongs to the caller: empty err + a value = success; empty err + nil =
+  "not found"; non-empty err = "failed".
 - A **trap/fault is drift**: it stays on the loud channel
   (`Err<Trap>` from the engine, or a `FAILED` packet) and never fills an
   err field. The two channels are never merged. In the browser envelope,
@@ -265,15 +389,35 @@ A rut entry typed `-> (?T, err)` decodes as `(Option<T>, String)`:
 ## Calling in
 
 ```rust
+use rut_host::{HostEngine, RutArrayHandle, RutBytesHandle, RutMapHandle, RutStrHandle};
+
 // offer function half(x: f64) -> f64
 let y: f64 = engine.call_offer("half", (2.0,))?;
 
 // offer function find(id: i64) -> (?str, err) — the two-channel shape
-let (name, err): (Option<String>, String) = engine.call_offer("find", (7i64,))?;
-if !err.is_empty() { /* "failed" */ }
+let (name, err): (Option<RutStrHandle>, RutStrHandle) =
+    engine.call_offer("find", (7i64,))?;
+if !err.is_empty() { /* err.as_str() is the message; err.to_string() copies */ }
 
-// passes are owned values: packets are encoded by the engine into the
-// guest temp arena, decoded by the guest, and freed after the call
+// offer function serialize() -> str: borrow, slice, and copy explicitly
+let rendered: RutStrHandle = engine.call_offer("serialize", ())?;
+println!("{}", rendered.as_str());                 // borrow, no copy
+let part = rendered.slice(1, 4);                   // shared handle, no copy
+let owned: String = rendered.to_string();          // explicit copy
+
+// bytes, arrays, and maps cross as shared handles too
+let payload: RutBytesHandle = engine.call_offer("payload", ())?;
+let window = payload.slice(0, 4);                  // no copy
+let bytes: Vec<u8> = payload.to_vec();             // explicit copy
+
+// producer construction is explicit too
+let xs = RutArrayHandle::from_vec(vec![1i32, 2, 3]);
+let labels = RutMapHandle::from_entries(vec![(RutStrHandle::from("a"), 1i32)]);
+let echoed: RutArrayHandle<i32> = engine.call_offer("echo", (xs,))?;
+
+// passes are handles/values over receiver-side backing: packets are encoded
+// by the engine into the guest temp arena, decoded by the guest, and freed
+// after the call
 let container: rut_host::HostOpaque = engine.call_offer("create", ())?;
 engine.call_offer::<_, ()>("push", (container.clone(), 7))?;
 ```
@@ -281,6 +425,8 @@ engine.call_offer::<_, ()>("push", (container.clone(), 7))?;
 - `call_offer::<A, R>(offer, args)` converts the args under the offer's
   declared parameter shapes, runs, and decodes the answer under the
   declared return. A shape mismatch returns a `Trap` naming both sides.
+  Result handles point at the receiver-side packet backing; `.to_string()`
+  / `.to_vec()` is the explicit copy exit.
 - `call_offer_value` is the untyped twin over `HostValue`.
 - There is no fuel-resume API and no suspended frame: `OutOfFuel` is
   terminal;
@@ -293,7 +439,14 @@ The `rut-provider` crate is the external artifact provider authoring SDK
 (exposing `Wire`/`Cursor` for external row handlers): core ABI v1 exports
 for `native`/`web-wasm`, and `wit-bindgen` component exports for the
 `wasm32-wasip3` lane against `rut:provider@1.0.0`; `rut-abi::packet`/
-`provider` and the WIT file own the byte formats and shapes. One shared encoder
+`provider` and the WIT file own the byte formats and shapes. Row handlers
+receive `RutStrHandle`/`RutBytesHandle`/`RutArrayHandle`/`RutMapHandle`
+for `str`/`bytes`/`[T]`/`map<K, V>`; `Cursor` owns a shared `Rc`-backed
+backing buffer (`from_vec` moves a provider args buffer without copying;
+`new(&[u8])` copies once), so decoded handles view it with no per-value
+copy and can outlive the immediate call. The wire format is unchanged
+(`str`/`bytes` `len:u32+bytes`, arrays `len:u32+elements`, maps
+`len:u32+(key,value)*`). One shared encoder
 (`rut_abi::provider::{encode_descriptor, row_hash}`) serves compiler
 demand generation, the external SDK metadata, and the `rut_host::rust`
 builder (which derives row hashes/shapes through `HostShape` instead of

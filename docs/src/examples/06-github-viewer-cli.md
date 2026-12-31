@@ -45,7 +45,9 @@ downloads verified byte-verbatim, wire deaths, and status mappings.
 ### The brain is async; the host launches and the engine drives
 
 `src/index.rut` — the offer surface is one `boot` function: the host crosses argv
-in as a single `\n`-joined string (no arg lists in the crossing set),
+in as a single `\n`-joined `str` handle (`args.as_str()` borrows the
+receiver-side snapshot; a `[str]` argument would also cross as a
+`RutArrayHandle`, but the example keeps one joined string),
 and `boot` launches the brain with the standard launcher
 ([launched futures](../reference/launched-futures.md)):
 

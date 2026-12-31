@@ -10,7 +10,7 @@ name = "rut_host"
 path = "src/lib.rs"
 
 [dependencies]
-rut-abi = { path = "../rut-abi" }
+rut-abi = { path = "../rut-abi", features = ["alloc"] }
 rut-wasmcheck = { path = "../rut-wasmcheck" }
 
 [lints]

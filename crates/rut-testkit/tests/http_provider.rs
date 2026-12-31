@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 
 use rut_driver::{Bundle, Pkg, ProviderKind};
-use rut_host::{HostEngine, Limits, ProviderPolicy, Wait};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
 
 fn fixture_bundle(name: &str) -> Bundle {
     rut_testkit::fixture_package(name)
@@ -151,7 +151,9 @@ offer function calls(url: str) -> i32 {
 
 fn log_probe(src: &str, offer: &str, url: &str) -> Vec<String> {
     let mut engine = engine_for(src, &["http_fixture", "print"]);
-    engine.call_offer::<_, ()>(offer, (url,)).expect("call");
+    engine
+        .call_offer::<_, ()>(offer, (RutStrHandle::from(url),))
+        .expect("call");
     drive(&mut engine)
 }
 
@@ -159,7 +161,7 @@ fn log_probe(src: &str, offer: &str, url: &str) -> Vec<String> {
 fn the_face_sends_posts_and_drains() {
     let mut engine = engine_for(SRC, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot", ("fixture://ok",))
+        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture://ok"),))
         .expect("boot");
     let lines = drive(&mut engine);
     assert_eq!(
@@ -167,11 +169,12 @@ fn the_face_sends_posts_and_drains() {
         vec!["status=200", "err=nil", "read-err=nil", "body=9"],
         "send resolves at headers, body drains through the answer lane"
     );
-    let seen: String = engine
-        .call_offer("last", ("fixture://ok",))
+    let seen: RutStrHandle = engine
+        .call_offer("last", (RutStrHandle::from("fixture://ok"),))
         .expect("last request");
     assert_eq!(
-        seen, "POST fixture://ok headers=[] body=hi",
+        seen.as_str(),
+        "POST fixture://ok headers=[] body=hi",
         "the builder crossed method+url+body verbatim"
     );
 }
@@ -294,7 +297,7 @@ offer function boot(url: str) -> nil {
 "#;
     let mut engine = engine_for(src, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot", ("fixture://oneshot",))
+        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture://oneshot"),))
         .expect("boot");
     let mut got = drive(&mut engine);
     got.sort();
@@ -358,8 +361,10 @@ offer function last(url: str) -> str { return fixture_request(url); }
         ),
     ];
     for (url, line) in want {
-        let got: String = engine.call_offer("last", (url,)).expect("last");
-        assert_eq!(got, line, "{url}");
+        let got: RutStrHandle = engine
+            .call_offer("last", (RutStrHandle::from(url),))
+            .expect("last");
+        assert_eq!(got.as_str(), line, "{url}");
     }
 }
 
@@ -405,16 +410,16 @@ fn the_decl_rows_join_both_lanes() {
 fn a_seam_backend_streams_headers_then_chunks() {
     let mut engine = engine_for(SRC, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot_stream", ("fixture://chunks",))
+        .call_offer::<_, ()>("boot_stream", (RutStrHandle::from("fixture://chunks"),))
         .expect("boot_stream");
     assert_eq!(
         drive(&mut engine),
         vec!["stream-total=6", "stream-failed=false"]
     );
-    let seen: String = engine
-        .call_offer("last", ("fixture://chunks",))
+    let seen: RutStrHandle = engine
+        .call_offer("last", (RutStrHandle::from("fixture://chunks"),))
         .expect("last");
-    assert_eq!(seen, "GET fixture://chunks headers=[] body=");
+    assert_eq!(seen.as_str(), "GET fixture://chunks headers=[] body=");
 }
 
 #[test]
@@ -469,7 +474,7 @@ offer function boot_nil_use(url: str) -> nil {
 "#;
     let mut engine = engine_for(src, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot_nil_use", ("fixture://bad",))
+        .call_offer::<_, ()>("boot_nil_use", (RutStrHandle::from("fixture://bad"),))
         .expect("call");
     let _ = engine.drive(Wait::NonBlock);
     let lines = engine.take_output_lines();
@@ -484,11 +489,11 @@ offer function boot_nil_use(url: str) -> nil {
 fn fixture_calls_count_each_url() {
     let mut engine = engine_for(SRC, &["http_fixture", "print"]);
     engine
-        .call_offer::<_, ()>("boot", ("fixture://ok",))
+        .call_offer::<_, ()>("boot", (RutStrHandle::from("fixture://ok"),))
         .expect("boot");
     let _ = drive(&mut engine);
     let calls: i32 = engine
-        .call_offer("calls", ("fixture://ok",))
+        .call_offer("calls", (RutStrHandle::from("fixture://ok"),))
         .expect("calls");
     assert_eq!(calls, 1);
 }

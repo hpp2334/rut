@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome};
+use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome, RutStrHandle};
 
 fn stores() -> &'static Mutex<BTreeMap<u32, BTreeMap<String, i64>>> {
     static S: OnceLock<Mutex<BTreeMap<u32, BTreeMap<String, i64>>>> = OnceLock::new();
@@ -13,22 +13,22 @@ pub fn store_new() -> RowOutcome<Opaque> {
     stores().lock().unwrap().insert(h.local(), BTreeMap::new());
     RowOutcome::Ok(h)
 }
-pub fn store_set(b: Opaque, k: String, v: i64) -> RowOutcome<()> {
+pub fn store_set(b: Opaque, k: RutStrHandle, v: i64) -> RowOutcome<()> {
     stores()
         .lock()
         .unwrap()
         .entry(b.local())
         .or_default()
-        .insert(k, v);
+        .insert(k.to_string(), v);
     RowOutcome::Ok(())
 }
-pub fn store_get(b: Opaque, k: String) -> RowOutcome<i64> {
+pub fn store_get(b: Opaque, k: RutStrHandle) -> RowOutcome<i64> {
     RowOutcome::Ok(
         stores()
             .lock()
             .unwrap()
             .get(&b.local())
-            .and_then(|m| m.get(&k).copied())
+            .and_then(|m| m.get(k.as_str()).copied())
             .unwrap_or(0),
     )
 }

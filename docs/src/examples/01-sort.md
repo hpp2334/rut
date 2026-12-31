@@ -35,13 +35,15 @@ counts checkpoints for you.
 
 ## Code tour
 
-### State crosses as plain text; `[i32]` never leaves rut
+### State crosses as a string handle
 
-`[i32]` cannot cross the host boundary, so the bank is encoded as a
-comma-separated `i32` list in a `str` — or summed with `serialize` into
-one JSON array string, so the host asserts an entire sort in one
-compare. `serialize` is verbatim, plus a `main` that renders a small
-bank the way `serialize` does, so the block runs on its own:
+The example keeps its offer surface text-based: the bank is encoded as a
+comma-separated `i32` list in a `str` — or serialized into one JSON array
+string, so the host asserts an entire sort in one compare. `str` crosses
+as a `RutStrHandle` snapshot (`.as_str()` borrows, `.to_string()` copies);
+an offer may instead take `[i32]` directly as a shared
+`RutArrayHandle<i32>`. `serialize` is verbatim, plus a `main` that renders
+a small bank the way `serialize` does, so the block runs on its own:
 
 ```rut
 import { Logger } from "ink";
@@ -176,14 +178,22 @@ algorithm in this file rides it
 fuel deltas, which is how the table above gets its numbers:
 
 ```rust
-let state: String = engine.call_offer("fill", (16u32, 42u32)).unwrap();
-println!("fill(16, seed=42): {}", engine.call_offer::<_, String>("serialize", (state.clone(),)).unwrap());
+let state: rut_host::RutStrHandle = engine.call_offer("fill", (16u32, 42u32)).unwrap();
+println!(
+    "fill(16, seed=42): {}",
+    engine
+        .call_offer::<_, rut_host::RutStrHandle>("serialize", (state.clone(),))
+        .unwrap()
+        .as_str()
+);
 for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
-    let (sorted, err): (String, String) = engine.call_offer("sort", (state.clone(), algo.to_string())).unwrap();
+    let (sorted, err): (rut_host::RutStrHandle, rut_host::RutStrHandle) = engine
+        .call_offer("sort", (state.clone(), rut_host::RutStrHandle::from(algo)))
+        .unwrap();
     assert!(err.is_empty());
     let ok: bool = engine.call_offer("is_sorted", (sorted.clone(),)).unwrap();
-    let rendered: String = engine.call_offer("serialize", (sorted,)).unwrap();
-    println!("  {algo:<9} {ok}  {rendered}");
+    let rendered: rut_host::RutStrHandle = engine.call_offer("serialize", (sorted,)).unwrap();
+    println!("  {algo:<9} {ok}  {}", rendered.as_str());
     println!("  fuel used: {}", engine.fuel_used());
 }
 ```
@@ -193,8 +203,10 @@ for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
 - Same host pattern as [00 — Todolist](00-todolist.md), one offer function
   richer: a single string-keyed dispatcher keeps the `offer function`
   surface small.
-- `[T]` never crosses; a serialized JSON array makes a whole
-  result one host-side compare.
+- `str` crosses as a `RutStrHandle` snapshot (`.as_str()` borrows,
+  `.to_string()` copies); a serialized JSON string makes a whole result
+  one host-side compare, while `[T]` itself can cross as a shared
+  `RutArrayHandle` when the offer asks for it.
 - Errors are values: an unknown algorithm comes back as a string, not
   a trap.
 - Mutation is the default and `const` is the shallow opt-out — and the

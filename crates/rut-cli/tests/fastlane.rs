@@ -7,7 +7,7 @@
 
 mod common;
 
-use rut_host::{HostEngine as _, HostOpaque, TrapKind};
+use rut_host::{HostEngine as _, HostOpaque, RutBytesHandle, RutStrHandle, TrapKind};
 
 const SRC: &str = r#"
 import { id_i8, id_i64, id_u64, id_f64, id_bool, len_str,
@@ -115,32 +115,35 @@ fn borrow_params_read_their_cells_zero_copy() {
     let mut engine = engine();
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_len", ("hello".to_string(),))
+            .call_offer::<_, i64>("rt_str_len", (RutStrHandle::from("hello"),))
             .unwrap(),
         5
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_len", (String::new(),))
+            .call_offer::<_, i64>("rt_str_len", (RutStrHandle::from(""),))
             .unwrap(),
         0
     );
     // byte length, not char count — the octets are what crossed
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_len", ("héllo".to_string(),))
+            .call_offer::<_, i64>("rt_str_len", (RutStrHandle::from("héllo"),))
             .unwrap(),
         6
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_bytes_sum", (vec![1u8, 2, 3, 250],))
+            .call_offer::<_, i64>(
+                "rt_bytes_sum",
+                (RutBytesHandle::from(vec![1u8, 2, 3, 250]),)
+            )
             .unwrap(),
         256
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_bytes_sum", (Vec::<u8>::new(),))
+            .call_offer::<_, i64>("rt_bytes_sum", (RutBytesHandle::from(Vec::<u8>::new()),))
             .unwrap(),
         0
     );
@@ -151,13 +154,13 @@ fn owned_params_arrive_as_copies_the_host_keeps() {
     let mut engine = engine();
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_str_keep", ("ada".to_string(),))
+            .call_offer::<_, i64>("rt_str_keep", (RutStrHandle::from("ada"),))
             .unwrap(),
         3
     );
     assert_eq!(
         engine
-            .call_offer::<_, i64>("rt_bytes_keep", (vec![7u8; 9],))
+            .call_offer::<_, i64>("rt_bytes_keep", (RutBytesHandle::from(vec![7u8; 9]),))
             .unwrap(),
         9
     );

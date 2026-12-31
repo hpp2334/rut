@@ -49,10 +49,12 @@ refusal).
 Callable names are exactly the program's **`offer function`s** (`Emitted.
 offers`, each with a unique linker-assigned wasm export symbol). Their
 signatures were checked against the host-crossing rule at compile time —
-primitives, `str`, `bytes`, `opaque`, `?T` over a crossing type, and
+primitives, `str`, `bytes`, `opaque`, `[T]`/`map<K, V>` over crossing
+elements (with admitted map keys), `?T` over a crossing type, and
 crossing tuples — so a bad surface can never surprise the embedder at
-call time. An `offer function -> (?T, err)` crosses to the host as a
-tuple `(value, err)`.
+call time. `str`/`bytes`/`[T]`/`map<K, V>` reach the host as shared
+`Rut*Handle` snapshots. An `offer function -> (?T, err)` crosses to the
+host as a tuple `(value, err)` with `err` a `RutStrHandle`.
 
 Use paths never execute anything: importing a package mounts its
 surface; only the host's calls run code.

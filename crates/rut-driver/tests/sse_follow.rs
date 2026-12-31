@@ -3,7 +3,7 @@
 //! carried facts) moved off the retired static host callbacks.
 
 use rut_driver::{Bundle, Pkg, ProviderKind};
-use rut_host::{HostEngine, Limits, ProviderPolicy, Wait};
+use rut_host::{HostEngine, Limits, ProviderPolicy, RutStrHandle, Wait};
 
 const SRC: &str = r#"
 import { HttpClient, fixture_calls } from "http_fixture";
@@ -134,9 +134,13 @@ fn drive(engine: &mut rut_wasmtime::Engine) -> Vec<String> {
 
 fn run_sse(offer: &str, url: &str) -> (Vec<String>, i32, u64) {
     let mut engine = engine_for(SRC);
-    engine.call_offer::<_, ()>(offer, (url,)).expect("call");
+    engine
+        .call_offer::<_, ()>(offer, (RutStrHandle::from(url),))
+        .expect("call");
     let lines = drive(&mut engine);
-    let calls: i32 = engine.call_offer("calls", (url,)).expect("calls");
+    let calls: i32 = engine
+        .call_offer("calls", (RutStrHandle::from(url),))
+        .expect("calls");
     (lines, calls, engine.now_ms())
 }
 

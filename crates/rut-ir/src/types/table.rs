@@ -1,5 +1,5 @@
 use super::kind::{RutType, TyKind};
-use super::prim::{ElemRepr, Repr, TypeId};
+use super::prim::{ElemRepr, PrimTy, Repr, TypeId};
 use crate::sym::{self, IdentId};
 
 /// The boot block's row count: the shared boot ids are positional and
@@ -137,14 +137,38 @@ impl TypeTable {
             .map(|i| TypeId::from_bits(i as u32))
     }
 
+    /// The map-key admission set — the types with a stable equality
+    /// contract: the integer primitives, `bool`, `str`, and `bytes`.
+    /// This table-side rule is the custody of the map-key kinds the
+    /// compiler's `Types::map_key_ok` admits; the two stay in step.
+    fn map_key_admitted(&self, key: TypeId) -> bool {
+        matches!(
+            self.kind(key),
+            TyKind::Prim(
+                PrimTy::I8
+                    | PrimTy::I16
+                    | PrimTy::I32
+                    | PrimTy::I64
+                    | PrimTy::U8
+                    | PrimTy::U16
+                    | PrimTy::U32
+                    | PrimTy::U64
+                    | PrimTy::Bool,
+            ) | TyKind::Str
+                | TyKind::Bytes
+        )
+    }
+
     /// The crossing rule: the value shapes a
     /// host may hold and pass back. `offer fn` is the host-callable surface,
     /// so **host functions obey the same rule** — primitives, `str`, `nil`,
     /// `bytes`, `?T` over crossable, anonymous tuples of crossable types,
-    /// and `opaque`. Named records (user structs/structs) never cross. The
-    /// row carries named-ness, so no lookup context rides along: a
-    /// minted tuple row's name is its `(T, ..)` spelling (the `mk_tuple`
-    /// convention), a declared struct/struct row has a real ident.
+    /// `[T]` where `T` crosses, `map<K, V>` with an admitted map key and a
+    /// crossing `V`, and `opaque`. Named records (user structs/interfaces),
+    /// closures and futures never cross. The row carries named-ness, so no
+    /// lookup context rides along: a minted tuple row's name is its
+    /// `(T, ..)` spelling (the `mk_tuple` convention), a declared
+    /// struct/struct row has a real ident.
     pub fn crosses_boundary(&self, id: TypeId) -> bool {
         match self.kind(id) {
             TyKind::Nil | TyKind::Prim(_) | TyKind::Str | TyKind::Bytes | TyKind::Opaque => true,
@@ -158,6 +182,11 @@ impl TypeTable {
             // No err carve-out here: the nullable's element answers the
             // rule, the tuple it rides is just a tuple.
             TyKind::Opt { elem } => self.crosses_boundary(*elem),
+            // `[T]` crosses when its element crosses.
+            TyKind::Array { elem } => self.crosses_boundary(*elem),
+            // `map<K, V>` crosses when its key is one of the admitted
+            // map-key kinds and its value crosses.
+            TyKind::Map { key, val } => self.map_key_admitted(*key) && self.crosses_boundary(*val),
             // ANONYMOUS tuples cross field-by-field — the row name is
             // the minted `(T, ..)` spelling. A named record of perfectly
             // crossable fields still does not cross: the arm never

@@ -262,11 +262,20 @@ null) dropped through `opaque_drop` (component `opaque-drop`).
 
 Row parameter and return types share one SDK grammar: the scalar
 primitives (`i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64`,
-`bool`), `str`, `bytes`, `opaque`, `()`, tuples of 1–8, and `?T`/`Option<T>`
-in either position (both normalize to Rust `Option<T>` and `Shape::opt`;
-nested options and unsupported types are clear `compile_error!`s at the
-macro site). `sync_row!` and `async_row!` accept exact handler arity 0–8
-on the core lanes and `wasm32-wasip3`; duplicate `(module_path, leaf)`
+`bool`), `str` (→ `RutStrHandle`), `bytes` (→ `RutBytesHandle`), `[T]`
+(→ `RutArrayHandle<T>`), `map<K, V>` (→ `RutMapHandle<K, V>`), `opaque`,
+`()`, tuples of 1–8, and `?T`/`Option<T>` in either position (both
+normalize to Rust `Option<T>` and `Shape::opt`; nested options and
+unsupported types are clear `compile_error!`s at the macro site). Map
+keys are restricted to integer primitives, `bool`, `str`, and `bytes`.
+Handlers receive shared handles over the provider-local payload backing
+(`Rc`-backed, single-thread, `!Send`/`!Sync`); `as_str`/`as_slice`/
+`slice`/`iter` borrow or share the backing and `.to_string()`/`.to_vec()`
+are the explicit owned copies. The SDK's `Cursor` owns that shared
+backing (`Cursor::from_vec` moves a provider args buffer without copying;
+`Cursor::new(&[u8])` copies once), so decoded handles can outlive the
+immediate call. `sync_row!` and `async_row!` accept exact handler arity
+0–8 on the core lanes and `wasm32-wasip3`; duplicate `(module_path, leaf)`
 row declarations refuse at build.
 
 `on_opaque_drop(fn(u32))` registers opaque-drop hooks beside
@@ -294,13 +303,13 @@ pub enum AsyncPoll<T> {
     Ready(RowOutcome<T>),
     Pending,
     PendingUnwakeable,
-    Poll(Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>),
+    Poll(Box<dyn FnMut() -> AsyncPoll<T> + 'static>),
 }
 ```
 
 Contract:
 
-- `AsyncState` gains `Polling(Box<dyn FnMut() -> RowCallResult + Send>)`:
+- `AsyncState` gains `Polling(Box<dyn FnMut() -> RowCallResult>)`:
   the SDK adapts the user closure so `Ready` becomes the encoded
   `RowCallResult`, `Pending` keeps the same continuation, `Poll(next)`
   replaces it, and `PendingUnwakeable` drops it and moves the state to
@@ -402,8 +411,11 @@ Contract:
   `{row_hash, type_params, params_shape, ret_shape, is_async}`), so the
   one-for-one exact-`Spec` row check in `ProviderDriver` is unchanged.
 - `call` handles `is_async = false` rows; `args`/`outcome.payload` use
-  the existing shared value codec; `outcome.refs` are provider-local
-  opaque handles translated through the existing `OpaqueTable` rules.
+  the existing shared value codec — the WIT contract and payload framing
+  are unchanged; the codec now also carries `[T]`/`map<K, V>` shapes and
+  decodes `str`/`bytes` as handles over the provider-local args buffer;
+  `outcome.refs` are provider-local opaque handles translated through the
+  existing `OpaqueTable` rules.
 - `call-async` handles `is_async = true` rows. The `ProviderDriver`
   generation-tagged host-future id is passed as `token`; the component
   runs a standard WASI 0.3 async component call and returns the terminal
@@ -496,8 +508,8 @@ payload_len: u64}`; payload follows at +16. `ProviderResultStatus`:
 
 - `OK` → raw row-shape bytes (no shape tags; field order from the row
   declaration; scalars little-endian, `str`/`bytes` as `len:u32 + bytes`,
-  option as `present:u8 + payload`, tuple/record/array as `len:u32 +
-  elements`, opaque as a provider-local handle);
+  option as `present:u8 + payload`, tuple/array as `len:u32 + elements`,
+  map as `len:u32 + (key, value)*`, opaque as a provider-local handle);
 - `FAILED` → a `TrapPacket`;
 - `CANCELLED` → empty (a sync `CANCELLED` maps to a FAILED trap kind
   `Cancelled`; never a cancelled success).
@@ -643,7 +655,11 @@ guest remains single-threaded on its one engine thread with one linear
 memory, one funcref table, one runtime stack, and cooperative futures;
 host worker threads never read or write guest cells or linear memory and
 cross only through host-future records, wake callbacks, result tokens,
-and the engine's driving thread. A core-lane wasm provider's
+and the engine's driving thread. Boundary handles (`RutStrHandle`,
+`RutBytesHandle`, `RutArrayHandle`, `RutMapHandle`) are `Rc`-backed
+`!Send`/`!Sync` and never cross a thread: a provider or host that wants a
+worker copies to owned `String`/`Vec` data first and moves only that
+owned data (and the serialized result bytes) across the thread. A core-lane wasm provider's
 `AsyncPoll::Poll` continuation is provider code re-entered by the engine
 thread inside `poll_async`, never by a worker thread. Guest and provider
 wasm artifacts stay within the portable feature set (no wasm threads,

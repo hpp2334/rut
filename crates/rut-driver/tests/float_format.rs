@@ -5,6 +5,7 @@
 
 mod common;
 use common as rut_vm;
+use rut_host::RutStrHandle;
 use std::rc::Rc;
 
 fn run_main(src: &str) -> String {
@@ -31,7 +32,9 @@ fn run_main(src: &str) -> String {
         .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
-    vm.call::<_, String>("main", ()).expect("run")
+    vm.call::<_, RutStrHandle>("main", ())
+        .expect("run")
+        .to_string()
 }
 
 #[test]

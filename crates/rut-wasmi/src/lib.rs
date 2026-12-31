@@ -26,8 +26,13 @@ use provider::WasmiProviderFactory;
 
 pub use rut_abi::shape::Shape;
 
+struct HostState {
+    driver: Arc<Mutex<ProviderDriver>>,
+    signals: Arc<Mutex<TrapSignals>>,
+}
+
 struct GuestRt {
-    store: Store<()>,
+    store: Store<HostState>,
     memory: Memory,
     runtime: Instance,
     guest: Instance,
@@ -45,7 +50,7 @@ fn host_trap_error(signals: &Arc<Mutex<TrapSignals>>, t: Trap) -> wasmi::Error {
 
 fn call_export<A: wasmi::WasmParams, R: wasmi::WasmResults>(
     instance: Instance,
-    store: &mut Store<()>,
+    store: &mut Store<HostState>,
     name: &str,
     args: A,
 ) -> Result<R, wasmi::Error> {
@@ -71,132 +76,153 @@ fn wasmi_config() -> Config {
     cfg
 }
 
-struct HostHookState {
-    driver: Arc<Mutex<ProviderDriver>>,
-    signals: Arc<Mutex<TrapSignals>>,
-    memory: Memory,
-}
-
-fn add_engine_hooks(linker: &mut Linker<()>, state: HostHookState) {
-    let HostHookState {
-        driver,
-        signals,
-        memory,
-    } = state;
-    let s = signals.clone();
-    let _ = linker.func_wrap("rut:engine", "fuel_exhausted", move || {
-        s.lock().unwrap().fuel_exhausted = true;
-    });
-    let s = signals.clone();
-    let _ = linker.func_wrap("rut:engine", "fatal_trap", move |kind: i32| {
-        s.lock().unwrap().fatal_kind = Some(TrapKind::from_u32(kind as u32));
-    });
-    let d = driver.clone();
-    let _ = linker.func_wrap("rut:engine", "opaque_retain", move |handle: i32| -> i32 {
-        d.lock().unwrap().opaque_retain(handle)
-    });
-    let d = driver.clone();
-    let _ = linker.func_wrap("rut:engine", "opaque_drop", move |handle: i32| -> i32 {
-        d.lock().unwrap().opaque_drop(handle)
-    });
-    let d = driver.clone();
-    let s = signals.clone();
+fn add_engine_hooks(linker: &mut Linker<HostState>, memory: Memory) {
+    let _ = linker.func_wrap(
+        "rut:engine",
+        "fuel_exhausted",
+        move |caller: Caller<'_, HostState>| {
+            caller.data().signals.lock().unwrap().fuel_exhausted = true;
+        },
+    );
+    let _ = linker.func_wrap(
+        "rut:engine",
+        "fatal_trap",
+        move |caller: Caller<'_, HostState>, kind: i32| {
+            caller.data().signals.lock().unwrap().fatal_kind =
+                Some(TrapKind::from_u32(kind as u32));
+        },
+    );
+    let _ = linker.func_wrap(
+        "rut:engine",
+        "opaque_retain",
+        move |caller: Caller<'_, HostState>, handle: i32| -> i32 {
+            caller.data().driver.lock().unwrap().opaque_retain(handle)
+        },
+    );
+    let _ = linker.func_wrap(
+        "rut:engine",
+        "opaque_drop",
+        move |caller: Caller<'_, HostState>, handle: i32| -> i32 {
+            caller.data().driver.lock().unwrap().opaque_drop(handle)
+        },
+    );
     let _ = linker.func_wrap(
         "rut:engine",
         "host_future_cancel",
-        move |handle: i32| -> Result<i32, wasmi::Error> {
-            let res = d.lock().unwrap().host_future_cancel(handle);
+        move |caller: Caller<'_, HostState>, handle: i32| -> Result<i32, wasmi::Error> {
+            let driver = caller.data().driver.clone();
+            let res = driver.lock().unwrap().host_future_cancel(handle);
             match res {
                 Ok(v) => Ok(v),
-                Err(t) => Err(host_trap_error(&s, t)),
+                Err(t) => {
+                    let signals = caller.data().signals.clone();
+                    Err(host_trap_error(&signals, t))
+                }
             }
         },
     );
-    let d = driver.clone();
     let _ = linker.func_wrap(
         "rut:engine",
         "host_future_status",
-        move |handle: i32| -> i32 { d.lock().unwrap().host_future_status(handle) },
+        move |caller: Caller<'_, HostState>, handle: i32| -> i32 {
+            caller
+                .data()
+                .driver
+                .lock()
+                .unwrap()
+                .host_future_status(handle)
+        },
     );
-    let d = driver.clone();
-    let _ = linker.func_wrap("rut:engine", "host_future_len", move |handle: i32| -> i64 {
-        d.lock().unwrap().host_future_len(handle)
-    });
-    let d = driver.clone();
-    let mem = memory;
+    let _ = linker.func_wrap(
+        "rut:engine",
+        "host_future_len",
+        move |caller: Caller<'_, HostState>, handle: i32| -> i64 {
+            caller.data().driver.lock().unwrap().host_future_len(handle)
+        },
+    );
     let _ = linker.func_wrap(
         "rut:engine",
         "host_future_read",
-        move |mut caller: Caller<'_, ()>, handle: i32, dst: i32, len: i32| -> i32 {
+        move |mut caller: Caller<'_, HostState>, handle: i32, dst: i32, len: i32| -> i32 {
             if dst <= 0 || (dst as u32) > MAX_POINTER {
                 return -1;
             }
-            let mut d = d.lock().unwrap();
+            let driver = caller.data().driver.clone();
+            let mut d = driver.lock().unwrap();
             d.host_future_read(handle, len, &mut |bytes| {
-                mem.write(&mut caller, dst as usize, bytes).is_ok()
+                memory.write(&mut caller, dst as usize, bytes).is_ok()
             })
         },
     );
-    let d = driver.clone();
-    let s = signals.clone();
     let _ = linker.func_wrap(
         "rut:engine",
         "host_future_release",
-        move |handle: i32| -> Result<(), wasmi::Error> {
-            let res = d.lock().unwrap().host_future_release(handle);
+        move |caller: Caller<'_, HostState>, handle: i32| -> Result<(), wasmi::Error> {
+            let driver = caller.data().driver.clone();
+            let res = driver.lock().unwrap().host_future_release(handle);
             match res {
                 Ok(()) => Ok(()),
-                Err(t) => Err(host_trap_error(&s, t)),
+                Err(t) => {
+                    let signals = caller.data().signals.clone();
+                    Err(host_trap_error(&signals, t))
+                }
             }
         },
     );
-    let d = driver.clone();
     let _ = linker.func_wrap(
         "rut:engine",
         "host_result_status",
-        move |token: i32| -> i32 { d.lock().unwrap().host_result_status(token) },
+        move |caller: Caller<'_, HostState>, token: i32| -> i32 {
+            caller
+                .data()
+                .driver
+                .lock()
+                .unwrap()
+                .host_result_status(token)
+        },
     );
-    let d = driver.clone();
-    let _ = linker.func_wrap("rut:engine", "host_result_len", move |token: i32| -> i64 {
-        d.lock().unwrap().host_result_len(token)
-    });
-    let d = driver.clone();
-    let mem = memory;
+    let _ = linker.func_wrap(
+        "rut:engine",
+        "host_result_len",
+        move |caller: Caller<'_, HostState>, token: i32| -> i64 {
+            caller.data().driver.lock().unwrap().host_result_len(token)
+        },
+    );
     let _ = linker.func_wrap(
         "rut:engine",
         "host_result_read",
-        move |mut caller: Caller<'_, ()>, token: i32, dst: i32, len: i32| -> i32 {
+        move |mut caller: Caller<'_, HostState>, token: i32, dst: i32, len: i32| -> i32 {
             if dst <= 0 || (dst as u32) > MAX_POINTER {
                 return -1;
             }
-            let mut d = d.lock().unwrap();
+            let driver = caller.data().driver.clone();
+            let mut d = driver.lock().unwrap();
             d.host_result_read(token, len, &mut |bytes| {
-                mem.write(&mut caller, dst as usize, bytes).is_ok()
+                memory.write(&mut caller, dst as usize, bytes).is_ok()
             })
         },
     );
-    let d = driver;
-    let s = signals;
     let _ = linker.func_wrap(
         "rut:engine",
         "host_result_release",
-        move |token: i32| -> Result<(), wasmi::Error> {
-            let res = d.lock().unwrap().host_result_release(token);
+        move |caller: Caller<'_, HostState>, token: i32| -> Result<(), wasmi::Error> {
+            let driver = caller.data().driver.clone();
+            let res = driver.lock().unwrap().host_result_release(token);
             match res {
                 Ok(()) => Ok(()),
-                Err(t) => Err(host_trap_error(&s, t)),
+                Err(t) => {
+                    let signals = caller.data().signals.clone();
+                    Err(host_trap_error(&signals, t))
+                }
             }
         },
     );
 }
 
 fn add_runtime_host_imports(
-    linker: &mut Linker<()>,
+    linker: &mut Linker<HostState>,
     runtime: Instance,
-    store: &Store<()>,
-    driver: Arc<Mutex<ProviderDriver>>,
-    signals: Arc<Mutex<TrapSignals>>,
-    memory: Memory,
+    store: &Store<HostState>,
 ) {
     for name in RUNTIME_EXPORTS.iter().map(|e| e.name) {
         if let Some(f) = runtime.get_func(store, name) {
@@ -231,7 +257,6 @@ fn add_runtime_host_imports(
             let _ = linker.define("rut:runtime", g, global);
         }
     }
-    let _ = (driver, signals, memory);
 }
 
 fn create_guest(
@@ -245,7 +270,13 @@ fn create_guest(
         .map_err(|e| trap(format!("runtime module compile failed: {e}")))?;
     let guest_module = Module::new(engine, &input.module)
         .map_err(|e| trap(format!("guest module compile failed: {e}")))?;
-    let mut store = Store::new(engine, ());
+    let mut store = Store::new(
+        engine,
+        HostState {
+            driver,
+            signals: signals.clone(),
+        },
+    );
     let initial = initial_pages(input.static_end);
     let max = max_pages(input.static_end, limits.heap_limit_bytes);
     let memory = Memory::new(&mut store, MemoryType::new(initial, Some(max)))
@@ -257,75 +288,61 @@ fn create_guest(
     )
     .map_err(|e| trap(format!("table creation failed: {e}")))?;
 
-    let mut runtime_linker: Linker<()> = Linker::new(engine);
+    let mut runtime_linker: Linker<HostState> = Linker::new(engine);
     runtime_linker
         .define("rut:memory", "memory", memory)
         .map_err(|e| trap(format!("runtime linker memory: {e}")))?;
     runtime_linker
         .define("rut:table", "table", table)
         .map_err(|e| trap(format!("runtime linker table: {e}")))?;
-    add_engine_hooks(
-        &mut runtime_linker,
-        HostHookState {
-            driver: driver.clone(),
-            signals: signals.clone(),
-            memory,
-        },
-    );
+    add_engine_hooks(&mut runtime_linker, memory);
     let runtime = runtime_linker
         .instantiate_and_start(&mut store, &runtime_module)
         .map_err(|e| trap(format!("runtime instantiation failed: {e}")))?;
 
-    let mut guest_linker: Linker<()> = Linker::new(engine);
+    let mut guest_linker: Linker<HostState> = Linker::new(engine);
     guest_linker
         .define("rut:memory", "memory", memory)
         .map_err(|e| trap(format!("guest linker memory: {e}")))?;
     guest_linker
         .define("rut:table", "table", table)
         .map_err(|e| trap(format!("guest linker table: {e}")))?;
-    add_runtime_host_imports(
-        &mut guest_linker,
-        runtime,
-        &store,
-        driver.clone(),
-        signals.clone(),
-        memory,
-    );
+    add_runtime_host_imports(&mut guest_linker, runtime, &store);
     for demand in &input.demands {
         let mut buf = [0u8; 9];
         let field = write_binding_field(demand.binding_id, &mut buf).to_owned();
         let binding_id = demand.binding_id;
-        let d = driver.clone();
-        let s = signals.clone();
         let mem = memory;
         guest_linker
             .func_wrap(
                 "rut:host",
                 &field,
-                move |caller: Caller<'_, ()>,
+                move |caller: Caller<'_, HostState>,
                       args_ptr: i32,
                       args_len: i32|
                       -> Result<i32, wasmi::Error> {
+                    let signals = caller.data().signals.clone();
                     if args_ptr <= 0 || args_len < 0 || (args_ptr as u32) > MAX_POINTER {
                         return Err(host_trap_error(
-                            &s,
+                            &signals,
                             Trap::new(TrapKind::InvalidPacket, "host row args pointer invalid"),
                         ));
                     }
                     let mut buf = vec![0u8; args_len as usize];
                     if mem.read(&caller, args_ptr as usize, &mut buf).is_err() {
                         return Err(host_trap_error(
-                            &s,
+                            &signals,
                             Trap::new(TrapKind::InvalidPacket, "host row args read failed"),
                         ));
                     }
+                    let driver = caller.data().driver.clone();
                     let res = {
-                        let mut driver = d.lock().unwrap();
-                        driver.handle_host_row(binding_id, &buf)
+                        let mut driver = driver.lock().unwrap();
+                        driver.handle_host_row(binding_id, buf)
                     };
                     match res {
                         Ok(v) => Ok(v),
-                        Err(t) => Err(host_trap_error(&s, t)),
+                        Err(t) => Err(host_trap_error(&signals, t)),
                     }
                 },
             )
@@ -683,6 +700,8 @@ impl Builder {
         // Ensure the `output` is shared through HostCore; provider factory
         // pushes into the same capture.
         let driver = ProviderDriver::load_browser(&self.input, self.policy, factory)?;
+        // HostCore hands the same single-threaded driver cell to the engine hooks.
+        #[allow(clippy::arc_with_non_send_sync)]
         let driver = Arc::new(Mutex::new(driver));
         let signals = Arc::new(Mutex::new(TrapSignals::default()));
         let mut core = HostCore::new(&self.input, self.limits, driver.clone(), output)?;

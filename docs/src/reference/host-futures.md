@@ -51,10 +51,14 @@ handler returning `RowOutcome<T>` (or a future resolving to it); the
 component's `call-async` awaits it and returns the encoded `outcome`. On
 the core lanes (`native` and `web-wasm`) the handler uses the
 `AsyncPoll<T>` state machine below. Row declarations share the SDK's full
-type grammar — primitives, `str`, `bytes`, `opaque`, `()`, tuples 1–8,
-and `?T`/`Option<T>` in params and returns (both normalize to Rust
-`Option<T>` and `Shape::opt`; nested options/unsupported shapes are clear
-macro-site errors) — and exact handler arity 0–8 on every lane.
+type grammar — primitives, `str` (→ `RutStrHandle`), `bytes` (→
+`RutBytesHandle`), `[T]` (→ `RutArrayHandle<T>`), `map<K, V>` (→
+`RutMapHandle<K, V>`), `opaque`, `()`, tuples 1–8, and `?T`/`Option<T>` in
+params and returns (both normalize to Rust `Option<T>` and `Shape::opt`;
+nested options/unsupported shapes are clear macro-site errors) — and
+exact handler arity 0–8 on every lane. Handles are `Rc`-backed
+single-thread (`!Send`/`!Sync`) snapshots over receiver-side backing and
+never cross threads; a worker thread receives owned data only.
 
 A provider row panic/trap is contained: native `catch_unwind` and the
 wasm32 SDK's silent recording panic hook turn a row panic into a
@@ -69,14 +73,19 @@ reference drops (unknown/0 ids call nothing), and reset invokes the hooks
 for every still-live id before clearing the handle set.
 
 ```rust
-use rut_provider::{provider, async_row, AsyncPoll, RowOutcome};
+use rut_provider::{
+    async_row, provider, AsyncPoll, RowOutcome, RutBytesHandle, RutStrHandle,
+};
 
-async fn fetch_impl(url: String) -> AsyncPoll<Vec<u8>> {
-    // start work on a worker; resolve later from its thread:
+async fn fetch_impl(url: RutStrHandle) -> AsyncPoll<RutBytesHandle> {
+    // handles are single-thread: copy to owned data before handing off a thread
+    let path = url.to_string();
     let id = rut_provider::current_fut_id();
     std::thread::spawn(move || {
-        let data = std::fs::read(&url).unwrap_or_default();
-        rut_provider::resolve_async(id, RowOutcome::Ok(data));
+        let data = std::fs::read(&path).unwrap_or_default();
+        // construct and encode the handle on this thread; only payload bytes
+        // enter the shared future state
+        rut_provider::resolve_async(id, RowOutcome::Ok(RutBytesHandle::from(data)));
     });
     AsyncPoll::Pending
 }
@@ -98,9 +107,9 @@ handler, and:
   (the host reports `Unwakeable`, which top-level drivers turn into a
   terminal `UnwakeablePending` trap + reset);
 - `AsyncPoll::Poll(continuation)` stores the continuation
-  (`Box<dyn FnMut() -> AsyncPoll<T> + Send + 'static>`) as
-  `AsyncState::Polling` for the current `fut_id` and returns `Ok(())`
-  without running the continuation inline.
+  (`Box<dyn FnMut() -> AsyncPoll<T> + 'static>`, single-thread — it may
+  hold handles) as `AsyncState::Polling` for the current `fut_id` and
+  returns `Ok(())` without running the continuation inline.
 
 The continuation state machine is the SDK's one driver for both wasm
 `rut_host_poll_async_v1` and native polling (`poll_result_block`):
@@ -142,11 +151,13 @@ unknown ids map to `Invalid`. Providers must use `poll_fetch` for fetch
 transitions rather than hand-rolling status/take/decode.
 
 `resolve_async` (and `resolve_current`) are host-side completion signals:
-they may be called from any host worker thread, record the host-future
-result or wake the engine's driving thread, and never read or write guest
-cells or re-enter the guest. The guest stays single-threaded on the
-engine thread; the engine polls and settles host-future records on its own
-turn.
+they encode the outcome immediately, record the host-future result or wake
+the engine's driving thread, and never read or write guest cells or
+re-enter the guest. A worker thread may call them with values it built on
+that thread (as above); handles themselves are never sent across threads,
+only the encoded result bytes enter the shared future state. The guest
+stays single-threaded on the engine thread; the engine polls and settles
+host-future records on its own turn.
 
 For core-lane external providers, `rut_provider::wake(fut_id)` is the
 only provider→host signal: for a native provider it calls the host
@@ -183,7 +194,7 @@ record and a `RustFuture` slot, and performs the eager first poll at mint:
 use rut_host::rust::{RustFuture, RustPoll, RustWake};
 use rut_host::{HostValue, Trap};
 
-pub trait RustFuture: Send + 'static {
+pub trait RustFuture: 'static {
     fn poll(&mut self, wake: &RustWake) -> RustPoll;
     fn cancel(&mut self);
 }
@@ -195,6 +206,13 @@ pub enum RustPoll {
 }
 ```
 
+- **Single-thread futures, thread-safe wake.** `RustFuture` is `'static`
+  (not `Send`): it runs on the engine thread and may hold handles.
+  Handles are `Rc`-backed `!Send`/`!Sync` and never cross threads, so a
+  future that uses a worker thread copies its handles to owned data
+  first and moves only that owned data; the worker signals readiness
+  through `RustWake`, which stays thread-safe (`Arc<dyn Fn() + Send +
+  Sync>`).
 - **Eager poll / wake source.** `poll` receives a `RustWake` callback
   (clone/store it to signal later readiness; calling it only queues the
   future id, never synchronously re-enters the guest). `Pending {
@@ -256,7 +274,7 @@ table. On `call_async`:
 
 An in-process Rust row follows the same record lifecycle without the
 external wire: the guest args packet is decoded directly to
-`HostValue`/`HostOpaque`, the handler yields a `Box<dyn RustFuture>`, the
+`HostValue`/`HostOpaque`/handles, the handler yields a `Box<dyn RustFuture>`, the
 record gets a generation-tagged `fut_id` and eager first poll, `Pending {
 wakeable: true }` records `WakeSource::Rust` with the queued `RustWake`
 signal, and `Ready`/`Cancelled` settle through exactly the same

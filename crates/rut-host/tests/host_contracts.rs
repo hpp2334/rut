@@ -6,15 +6,18 @@ use rut_abi::capabilities::Capability;
 use rut_abi::packet::TrapKind;
 use rut_host::{
     CapabilityHost, ClockMode, DenyAllCapabilityHost, HostArgs, HostOpaque, HostRet, HostValue,
-    Limits, OutputCapture, ProviderPolicy, TrapKind as HostTrapKind,
+    Limits, OutputCapture, ProviderPolicy, RutArrayHandle, RutBytesHandle, RutMapHandle,
+    RutStrHandle, TrapKind as HostTrapKind,
 };
 
 #[test]
 fn host_args_and_host_ret_conversions() {
-    let args = (41i32, "hello").into_host_values().unwrap();
+    let args = (41i32, RutStrHandle::from("hello"))
+        .into_host_values()
+        .unwrap();
     assert_eq!(args.len(), 2);
     assert!(matches!(args[0], HostValue::I32(41)));
-    assert!(matches!(&args[1], HostValue::Str(s) if s == "hello"));
+    assert!(matches!(&args[1], HostValue::Str(s) if s.as_str() == "hello"));
 
     let args = ().into_host_values().unwrap();
     assert!(args.is_empty());
@@ -26,28 +29,72 @@ fn host_args_and_host_ret_conversions() {
     assert_eq!(u16::from_host_value(HostValue::U16(65535)).unwrap(), 65535);
     assert!(bool::from_host_value(HostValue::Bool(true)).unwrap());
     assert_eq!(
-        String::from_host_value(HostValue::Str("x".into())).unwrap(),
+        RutStrHandle::from_host_value(HostValue::Str(RutStrHandle::from("x")))
+            .unwrap()
+            .as_str(),
         "x"
     );
     assert_eq!(
-        Vec::<u8>::from_host_value(HostValue::Bytes(vec![1, 2])).unwrap(),
-        vec![1, 2]
+        RutBytesHandle::from_host_value(HostValue::Bytes(RutBytesHandle::from(vec![1, 2])))
+            .unwrap()
+            .as_slice(),
+        &[1, 2]
     );
     assert_eq!(<()>::from_host_value(HostValue::Nil).unwrap(), ());
-    let tuple: (i32, String) = HostRet::from_host_value(HostValue::Tuple(vec![
+    let tuple: (i32, RutStrHandle) = HostRet::from_host_value(HostValue::Tuple(vec![
         HostValue::I32(1),
-        HostValue::Str("a".into()),
+        HostValue::Str(RutStrHandle::from("a")),
     ]))
     .unwrap();
-    assert_eq!(tuple, (1, "a".to_string()));
+    assert_eq!((tuple.0, tuple.1.as_str()), (1, "a"));
 
     // range/shape validation returns Trap
     let err = u8::from_host_value(HostValue::I32(300)).unwrap_err();
     assert_eq!(err.kind, TrapKind::Invalid);
     let err = bool::from_host_value(HostValue::I32(1)).unwrap_err();
     assert_eq!(err.kind, HostTrapKind::Invalid);
-    let err = i32::from_host_value(HostValue::Str("no".into())).unwrap_err();
+    let err = i32::from_host_value(HostValue::Str(RutStrHandle::from("no"))).unwrap_err();
     assert_eq!(err.kind, TrapKind::Invalid);
+}
+
+#[test]
+fn host_args_and_host_ret_support_array_and_map_handles() {
+    let array_args = (RutArrayHandle::from_vec(vec![1i32, 2, 3]),)
+        .into_host_values()
+        .unwrap();
+    assert!(matches!(&array_args[0], HostValue::Array(a) if a.len() == 3));
+    let decoded = <(RutArrayHandle<i32>,) as HostArgs>::from_host_values(array_args).unwrap();
+    assert_eq!(decoded.0.to_vec(), vec![1, 2, 3]);
+
+    let map: RutMapHandle<RutStrHandle, i32> = RutMapHandle::from_entries(vec![
+        (RutStrHandle::from("a"), 1),
+        (RutStrHandle::from("b"), 2),
+    ]);
+    let map_args = (map,).into_host_values().unwrap();
+    assert!(matches!(&map_args[0], HostValue::Map(m) if m.len() == 2));
+    let decoded =
+        <(RutMapHandle<RutStrHandle, i32>,) as HostArgs>::from_host_values(map_args).unwrap();
+    assert_eq!(decoded.0.get(&RutStrHandle::from("a")), Some(1));
+    assert_eq!(decoded.0.get(&RutStrHandle::from("b")), Some(2));
+
+    let out =
+        <RutArrayHandle<RutStrHandle> as HostRet>::into_host_value(RutArrayHandle::from_vec(vec![
+            RutStrHandle::from("x"),
+            RutStrHandle::from("y"),
+        ]))
+        .unwrap();
+    assert!(matches!(&out, HostValue::Array(a) if a.len() == 2));
+    let back = RutArrayHandle::<RutStrHandle>::from_host_value(out).unwrap();
+    assert_eq!(back.len(), 2);
+    assert_eq!(back.get(1).unwrap().as_str(), "y");
+
+    let map_ret = <RutMapHandle<i64, RutBytesHandle> as HostRet>::into_host_value(
+        RutMapHandle::from_entries(vec![(7i64, RutBytesHandle::from(vec![9u8, 8]))]),
+    )
+    .unwrap();
+    assert!(matches!(&map_ret, HostValue::Map(m) if m.len() == 1));
+    let map_back = RutMapHandle::<i64, RutBytesHandle>::from_host_value(map_ret).unwrap();
+    assert_eq!(map_back.get(&7).unwrap().as_slice(), &[9, 8]);
 }
 
 #[test]

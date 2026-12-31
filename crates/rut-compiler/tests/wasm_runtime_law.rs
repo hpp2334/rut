@@ -366,24 +366,51 @@ fn offers_and_host_rows_still_refuse_unsupported_signatures() {
     let offer = "struct Flow { drive: function(i32) -> bool; n: i32; }\n\
 offer function bad(f: Flow) -> i32 { return 0; }\n";
     let out = compile(None, offer);
+    let diag = out
+        .diags()
+        .iter()
+        .find(|d| d.msg.contains("cross the host boundary"))
+        .unwrap_or_else(|| {
+            panic!(
+                "{:?}",
+                out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            )
+        });
     assert!(
-        out.diags()
-            .iter()
-            .any(|d| d.msg.contains("cross the host boundary")),
-        "{:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+        diag.msg.contains("`[T]`") && diag.msg.contains("`map<K, V>`"),
+        "the offer refusal names the whole crossing set: {}",
+        diag.msg
     );
 
-    let host =
-        "export host function bad(f: function(str) -> bool) -> i32;\noffer function main() -> i32 { return 0; }\n";
+    let host = "export host function bad(f: function(str) -> bool) -> i32;\noffer function main() -> i32 { return 0; }\n";
     let out = compile(None, host);
+    let diag = out
+        .diags()
+        .iter()
+        .find(|d| d.msg.contains("not a crossing type"))
+        .unwrap_or_else(|| {
+            panic!(
+                "{:?}",
+                out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+            )
+        });
     assert!(
-        out.diags()
-            .iter()
-            .any(|d| d.msg.contains("not a crossing type")),
+        diag.msg.contains("`[T]`") && diag.msg.contains("`map<K, V>`"),
+        "the host refusal names the whole crossing set: {}",
+        diag.msg
+    );
+
+    // Arrays and maps now cross: an offer carrying them compiles and its
+    // packet adapter emits.
+    let ok = "offer function take(xs: [str], m: map<str, i32>) -> [str] { return xs; }\n\
+offer function main() -> i32 { return 0; }\n";
+    let out = compile(None, ok);
+    assert!(
+        out.diags().is_empty(),
         "{:?}",
         out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
+    assert!(out.emit_wasm().is_ok(), "the array/map offer emits");
 }
 
 #[test]

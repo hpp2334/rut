@@ -9,7 +9,7 @@ use rut_abi::runtime::HostFutureStatus;
 
 use crate::capability::OutputCapture;
 use crate::codec::{
-    build_packet, encode_normalized_payload, host_values_to_pvals, parse_packet,
+    build_packet, encode_normalized_payload, host_values_to_pvals, parse_owned_packet,
     trap_from_packet_bytes,
 };
 use crate::input::{ClockMode, DriveOutcome, EngineInput, EngineOffer, Limits, Wait};
@@ -307,15 +307,22 @@ impl HostCore {
     fn check_host_opaque(v: &HostValue) -> Result<(), Trap> {
         match v {
             HostValue::Opaque(o) => o.assert_current(),
-            HostValue::Array(items) | HostValue::Tuple(items) => {
-                for i in items {
-                    Self::check_host_opaque(i)?;
+            HostValue::Array(items) => {
+                for item in items.iter() {
+                    Self::check_host_opaque(&item)?;
                 }
                 Ok(())
             }
-            HostValue::Record { fields, .. } => {
-                for (_, f) in fields {
-                    Self::check_host_opaque(f)?;
+            HostValue::Tuple(items) => {
+                for item in items {
+                    Self::check_host_opaque(item)?;
+                }
+                Ok(())
+            }
+            HostValue::Map(entries) => {
+                for (key, value) in entries.iter() {
+                    Self::check_host_opaque(&key)?;
+                    Self::check_host_opaque(&value)?;
                 }
                 Ok(())
             }
@@ -429,7 +436,7 @@ impl HostCore {
                 "rut_runtime_packet_free rejected offer packet",
             )));
         }
-        let (hdr, refs, payload) = parse_packet(&bytes).map_err(HostError::terminal)?;
+        let (hdr, refs, payload) = parse_owned_packet(bytes).map_err(HostError::terminal)?;
         let status = RutPacketStatus::from_u32(hdr.status).ok_or_else(|| {
             HostError::terminal(Trap::new(TrapKind::InvalidPacket, "bad packet status"))
         })?;
@@ -460,7 +467,7 @@ impl HostCore {
                     let driver = self.driver.lock().unwrap();
                     driver.drop_packet_refs(&refs);
                 }
-                match trap_from_packet_bytes(payload) {
+                match trap_from_packet_bytes(payload.as_slice()) {
                     Ok(trap) => Err(HostError::nonterminal(trap)),
                     Err(_) => Err(HostError::terminal(Trap::new(
                         TrapKind::InvalidPacket,

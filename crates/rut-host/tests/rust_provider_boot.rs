@@ -16,7 +16,8 @@ use rut_host::rust::{RustFuture, RustPoll, RustProvider, RustRow, RustWake};
 use rut_host::{
     EngineDemand, EngineInput, HostOpaque, HostValue, ProviderAsyncPoll, ProviderAsyncStart,
     ProviderDriver, ProviderFactory, ProviderInstance, ProviderLoadInfo, ProviderOutcome,
-    ProviderPolicy, ProviderRecord, RustProviderDecl, RustProviderRegistration, Trap,
+    ProviderPolicy, ProviderRecord, RustProviderDecl, RustProviderRegistration, RutArrayHandle,
+    RutMapHandle, RutStrHandle, Trap,
 };
 
 const H1: u64 = 0x1111_2222_3333_4444;
@@ -594,7 +595,7 @@ fn bare_registration_binds_and_sync_row_returns_normalized_result() {
     let input = make_input(vec![demand("p", H1, row)], Vec::new(), vec![decl("p", H1)]);
     let mut driver = load_native_ok(&input, vec![RustProviderRegistration::bare(provider)]);
 
-    let token = driver.handle_host_row(binding_id, &args_i32(41)).unwrap();
+    let token = driver.handle_host_row(binding_id, args_i32(41)).unwrap();
     assert_eq!(driver.host_result_status(token), 0);
     let bytes = read_token(&mut driver, token);
     let (hdr, refs, _) = packet_parts(&bytes);
@@ -637,12 +638,12 @@ fn explicit_hash_selection_binds_multi_spec_same_name_providers() {
         ],
     );
 
-    let token_a = driver.handle_host_row(binding_a, &args_i32(1)).unwrap();
+    let token_a = driver.handle_host_row(binding_a, args_i32(1)).unwrap();
     let bytes_a = read_token(&mut driver, token_a);
     assert_eq!(payload_i32(&bytes_a), 2);
     driver.host_result_release(token_a).unwrap();
 
-    let token_b = driver.handle_host_row(binding_b, &args_i32(1)).unwrap();
+    let token_b = driver.handle_host_row(binding_b, args_i32(1)).unwrap();
     let bytes_b = read_token(&mut driver, token_b);
     assert_eq!(payload_i32(&bytes_b), 101);
     driver.host_result_release(token_b).unwrap();
@@ -778,7 +779,9 @@ fn rust_row_mismatch_refusals_name_spec_locator_and_hash() {
 
     // Shape mismatch: same locator, different parameter/return shapes.
     let wrong_shape = RustProvider::new("p")
-        .sync_row::<(i32,), String, _>("index.rut", "ping", |(x,)| Ok(x.to_string()))
+        .sync_row::<(i32,), RutStrHandle, _>("index.rut", "ping", |(x,)| {
+            Ok(RutStrHandle::from(x.to_string()))
+        })
         .build()
         .unwrap();
     let err = load_native_err(
@@ -881,17 +884,17 @@ fn sync_rows_normalize_ok_trap_and_panic_results() {
     let input = make_input(rows, Vec::new(), vec![decl("p", H1)]);
     let mut driver = load_native_ok(&input, vec![RustProviderRegistration::bare(provider)]);
 
-    let token = driver.handle_host_row(ping_binding, &args_i32(41)).unwrap();
+    let token = driver.handle_host_row(ping_binding, args_i32(41)).unwrap();
     assert_eq!(driver.host_result_status(token), 0);
     assert_eq!(payload_i32(&read_token(&mut driver, token)), 42);
     driver.host_result_release(token).unwrap();
 
-    let token = driver.handle_host_row(fail_binding, &args_i32(8)).unwrap();
+    let token = driver.handle_host_row(fail_binding, args_i32(8)).unwrap();
     assert_eq!(driver.host_result_status(token), 1);
     assert_eq!(failed_trap(&read_token(&mut driver, token)), full_trap);
     driver.host_result_release(token).unwrap();
 
-    let token = driver.handle_host_row(panic_binding, &args_i32(1)).unwrap();
+    let token = driver.handle_host_row(panic_binding, args_i32(1)).unwrap();
     let trap = failed_trap(&read_token(&mut driver, token));
     assert_eq!(trap.kind, TrapKind::Panic);
     assert!(trap.message.contains("sync boom"), "{}", trap.message);
@@ -925,14 +928,14 @@ fn async_rows_eager_poll_settle_and_start_errors_are_host_futures() {
     let mut driver = load_native_ok(&input, vec![RustProviderRegistration::bare(provider)]);
 
     // Ready ok: eager poll settles immediately at mint.
-    let handle = driver.handle_host_row(bindings[0], &args_i32(4)).unwrap();
+    let handle = driver.handle_host_row(bindings[0], args_i32(4)).unwrap();
     assert_eq!(driver.host_future_status(handle), 1);
     let bytes = read_future(&mut driver, handle);
     assert_eq!(payload_i32(&bytes), 5);
     driver.host_future_release(handle).unwrap();
 
     // Ready Err(Trap) preserves the trap.
-    let handle = driver.handle_host_row(bindings[1], &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(bindings[1], args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 2);
     let trap = failed_trap(&read_future(&mut driver, handle));
     assert_eq!(trap.kind, TrapKind::DivByZero);
@@ -940,7 +943,7 @@ fn async_rows_eager_poll_settle_and_start_errors_are_host_futures() {
     driver.host_future_release(handle).unwrap();
 
     // Cancelled result maps to CANCELLED host future.
-    let handle = driver.handle_host_row(bindings[2], &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(bindings[2], args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 3);
     let bytes = read_future(&mut driver, handle);
     let (hdr, refs, payload) = packet_parts(&bytes);
@@ -953,7 +956,7 @@ fn async_rows_eager_poll_settle_and_start_errors_are_host_futures() {
     driver.host_future_release(handle).unwrap();
 
     // A panic in poll is confined to a FAILED panic trap future.
-    let handle = driver.handle_host_row(bindings[3], &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(bindings[3], args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 2);
     let trap = failed_trap(&read_future(&mut driver, handle));
     assert_eq!(trap.kind, TrapKind::Panic);
@@ -962,7 +965,7 @@ fn async_rows_eager_poll_settle_and_start_errors_are_host_futures() {
 
     // A panic while starting the future is exposed as a failed future, not a
     // driver trap.
-    let handle = driver.handle_host_row(bindings[4], &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(bindings[4], args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 2);
     let trap = failed_trap(&read_future(&mut driver, handle));
     assert_eq!(trap.kind, TrapKind::Panic);
@@ -1011,7 +1014,7 @@ fn async_pending_wake_cancel_and_unwakeable_handling() {
 
     // Wakeable pending future: eager poll runs once, inventory marks it
     // wakeable, and a cross-thread wake callback never re-enters the guest.
-    let handle = driver.handle_host_row(gate_binding, &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(gate_binding, args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 0);
     assert_eq!(polls.load(Ordering::SeqCst), 1);
     assert!(driver.has_wakeable_running());
@@ -1034,7 +1037,7 @@ fn async_pending_wake_cancel_and_unwakeable_handling() {
 
     // Pending with wakeable:false has no wake source -> Unwakeable.
     let handle = driver
-        .handle_host_row(unwakeable_binding, &args_i32(1))
+        .handle_host_row(unwakeable_binding, args_i32(1))
         .unwrap();
     assert_eq!(driver.host_future_status(handle), 0);
     assert!(driver.has_unwakeable_running());
@@ -1046,7 +1049,7 @@ fn async_pending_wake_cancel_and_unwakeable_handling() {
     // Cancel calls RustFuture::cancel once; release does not cancel again.
     ready.store(false, Ordering::SeqCst);
     let cancellations_before = cancellations.load(Ordering::SeqCst);
-    let handle = driver.handle_host_row(gate_binding, &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(gate_binding, args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 0);
     assert_eq!(driver.host_future_cancel(handle).unwrap(), 0);
     assert_eq!(driver.host_future_status(handle), 3);
@@ -1061,7 +1064,7 @@ fn async_pending_wake_cancel_and_unwakeable_handling() {
     );
 
     // Dropping/releasing a running future also invokes cancel then drops it.
-    let handle = driver.handle_host_row(gate_binding, &args_i32(1)).unwrap();
+    let handle = driver.handle_host_row(gate_binding, args_i32(1)).unwrap();
     assert_eq!(driver.host_future_status(handle), 0);
     driver.host_future_release(handle).unwrap();
     assert_eq!(
@@ -1096,7 +1099,7 @@ fn async_opaque_args_stay_pinned_for_future_lifetime() {
     // Simulate the guest packet pin held for the async call's arg refs.
     assert_eq!(driver.opaque_retain(handle as i32), 0);
     let fut = driver
-        .handle_host_row(binding_id, &args_opaque(handle))
+        .handle_host_row(binding_id, args_opaque(handle))
         .unwrap();
     assert_eq!(driver.host_future_status(fut), 0);
     drop(token);
@@ -1135,13 +1138,13 @@ fn opaque_crossing_rejects_non_payload_handles() {
     let handle = token.handle().unwrap();
     drop(token);
     let err = driver
-        .handle_host_row(binding_id, &args_opaque(handle))
+        .handle_host_row(binding_id, args_opaque(handle))
         .expect_err("stale opaque crossing must fault");
     assert_eq!(err.kind, TrapKind::Invalid);
 
     // opaque(nil) crosses as handle 0 and a payload read faults Invalid as a
     // normalized FAILED row result.
-    let token = driver.handle_host_row(binding_id, &args_opaque(0)).unwrap();
+    let token = driver.handle_host_row(binding_id, args_opaque(0)).unwrap();
     assert_eq!(driver.host_result_status(token), 1);
     let trap = failed_trap(&read_token(&mut driver, token));
     assert_eq!(trap.kind, TrapKind::Invalid);
@@ -1184,7 +1187,7 @@ fn opaque_results_and_ordered_reset_release_payloads_once() {
     let mut driver = load_native_ok(&input, vec![RustProviderRegistration::bare(provider)]);
 
     // Sync opaque result: normalized packet carries one pinned global ref.
-    let token = driver.handle_host_row(make_binding, &args_unit()).unwrap();
+    let token = driver.handle_host_row(make_binding, args_unit()).unwrap();
     let bytes = read_token(&mut driver, token);
     let (hdr, refs, payload) = packet_parts(&bytes);
     assert_eq!(
@@ -1204,7 +1207,7 @@ fn opaque_results_and_ordered_reset_release_payloads_once() {
     let arg_handle = arg_token.handle().unwrap();
     assert_eq!(driver.opaque_retain(arg_handle as i32), 0);
     let fut = driver
-        .handle_host_row(hold_binding, &args_opaque(arg_handle))
+        .handle_host_row(hold_binding, args_opaque(arg_handle))
         .unwrap();
     assert_eq!(driver.host_future_status(fut), 0);
     drop(arg_token);
@@ -1234,11 +1237,11 @@ fn opaque_results_and_ordered_reset_release_payloads_once() {
 
     // Registrations persist across reset: rows still work in the new
     // OpaqueTable generation and release freshly minted payloads once.
-    let token = driver.handle_host_row(ping_binding, &args_i32(10)).unwrap();
+    let token = driver.handle_host_row(ping_binding, args_i32(10)).unwrap();
     assert_eq!(payload_i32(&read_token(&mut driver, token)), 11);
     driver.host_result_release(token).unwrap();
 
-    let token = driver.handle_host_row(make_binding, &args_unit()).unwrap();
+    let token = driver.handle_host_row(make_binding, args_unit()).unwrap();
     driver.host_result_release(token).unwrap();
     assert_eq!(make_drops.load(Ordering::SeqCst), 2);
 }
@@ -1292,14 +1295,14 @@ fn browser_ignores_rust_declarations_and_requires_web_wasi() {
     );
     let web_factory = FakeWebFactory::one("mixed", row);
     let mut native = load_native_ok(&mixed, vec![RustProviderRegistration::bare(rust_provider)]);
-    let token = native.handle_host_row(binding_id, &args_unit()).unwrap();
+    let token = native.handle_host_row(binding_id, args_unit()).unwrap();
     assert_eq!(payload_i32(&read_token(&mut native, token)), 7);
     native.host_result_release(token).unwrap();
 
     let mut browser =
         ProviderDriver::load_browser(&mixed, ProviderPolicy::new(), Arc::new(web_factory))
             .expect("browser rust + web-wasm boot");
-    let token = browser.handle_host_row(binding_id, &args_unit()).unwrap();
+    let token = browser.handle_host_row(binding_id, args_unit()).unwrap();
     assert_eq!(payload_i32(&read_token(&mut browser, token)), 99);
     browser.host_result_release(token).unwrap();
 }
@@ -1482,8 +1485,89 @@ fn row_hash_includes_locator_and_generic_shapes_bind_exactly() {
     let mut driver = load_native_ok(&input, vec![RustProviderRegistration::bare(provider)]);
     // args: (ty=70, x=7)
     let token = driver
-        .handle_host_row(binding_id, &args_i32_i32(70, 7))
+        .handle_host_row(binding_id, args_i32_i32(70, 7))
         .unwrap();
     assert_eq!(payload_i32(&read_token(&mut driver, token)), 77);
+    driver.host_result_release(token).unwrap();
+}
+
+#[test]
+fn array_and_map_rows_round_trip_normalized_packets() {
+    let provider = RustProvider::new("p")
+        .sync_row::<(RutArrayHandle<i32>,), i32, _>("index.rut", "sum", |(xs,)| Ok(xs.iter().sum()))
+        .sync_row::<(), RutMapHandle<RutStrHandle, i32>, _>("index.rut", "scores", |()| {
+            Ok(RutMapHandle::from_entries(vec![
+                (RutStrHandle::from("a"), 3),
+                (RutStrHandle::from("b"), 5),
+            ]))
+        })
+        .sync_row::<(RutMapHandle<RutStrHandle, i32>,), i32, _>("index.rut", "total", |(m,)| {
+            Ok(m.iter().map(|(_, v)| v).sum())
+        })
+        .build()
+        .unwrap();
+    let sum = &provider.rows()[0];
+    let scores = &provider.rows()[1];
+    let total = &provider.rows()[2];
+    let bind_sum = host_binding_id(H1, sum.row_hash());
+    let bind_scores = host_binding_id(H1, scores.row_hash());
+    let bind_total = host_binding_id(H1, total.row_hash());
+    let input = make_input(
+        vec![
+            demand("p", H1, sum),
+            demand("p", H1, scores),
+            demand("p", H1, total),
+        ],
+        Vec::new(),
+        vec![decl("p", H1)],
+    );
+    let mut driver = load_native_ok(&input, vec![RustProviderRegistration::bare(provider)]);
+
+    // Array argument: len=2, [4, 6] -> 10.
+    let mut array_payload = Vec::new();
+    array_payload.extend_from_slice(&2u32.to_le_bytes());
+    array_payload.extend_from_slice(&4i32.to_le_bytes());
+    array_payload.extend_from_slice(&6i32.to_le_bytes());
+    let token = driver
+        .handle_host_row(bind_sum, packet(RutPacketStatus::Ok, &[], &array_payload))
+        .unwrap();
+    assert_eq!(payload_i32(&read_token(&mut driver, token)), 10);
+    driver.host_result_release(token).unwrap();
+
+    // Map result: len=2, ("a", 3), ("b", 5).
+    let token = driver.handle_host_row(bind_scores, args_unit()).unwrap();
+    let bytes = read_token(&mut driver, token);
+    let (_, refs, out) = packet_parts(&bytes);
+    assert!(refs.is_empty());
+    let mut at = 0usize;
+    let n = u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
+    at += 4;
+    assert_eq!(n, 2);
+    for (key, value) in [("a", 3i32), ("b", 5i32)] {
+        let len = u32::from_le_bytes(out[at..at + 4].try_into().unwrap()) as usize;
+        at += 4;
+        assert_eq!(&out[at..at + len], key.as_bytes());
+        at += len;
+        assert_eq!(
+            i32::from_le_bytes(out[at..at + 4].try_into().unwrap()),
+            value
+        );
+        at += 4;
+    }
+    assert_eq!(at, out.len());
+    driver.host_result_release(token).unwrap();
+
+    // Map argument: len=2, ("x", 7), ("y", 2) -> 9.
+    let mut map_payload = Vec::new();
+    map_payload.extend_from_slice(&2u32.to_le_bytes());
+    for (key, value) in [("x", 7i32), ("y", 2i32)] {
+        map_payload.extend_from_slice(&(key.len() as u32).to_le_bytes());
+        map_payload.extend_from_slice(key.as_bytes());
+        map_payload.extend_from_slice(&value.to_le_bytes());
+    }
+    let token = driver
+        .handle_host_row(bind_total, packet(RutPacketStatus::Ok, &[], &map_payload))
+        .unwrap();
+    assert_eq!(payload_i32(&read_token(&mut driver, token)), 9);
     driver.host_result_release(token).unwrap();
 }

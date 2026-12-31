@@ -128,9 +128,10 @@ component exports with `wit-bindgen` against the fixed
 payload }` — no raw provider memory or pointers); `async_row!` takes an
 `async fn` handler on the p3 lane and keeps `AsyncPoll<T>` (including
 `Poll` continuations) on the core lanes. Row types share one SDK grammar
-(primitives, `str`, `bytes`, `opaque`, `()`, tuples of 1–8, `?T`/
-`Option<T>` in params and returns) with exact handler arity 0–8 on every
-lane. `on_opaque_drop` hooks fire exactly once when a live handle drops
+(primitives, `str` → `RutStrHandle`, `bytes` → `RutBytesHandle`, `[T]` →
+`RutArrayHandle<T>`, `map<K, V>` → `RutMapHandle<K, V>`, `opaque`, `()`,
+tuples of 1–8, `?T`/`Option<T>` in params and returns) with exact handler
+arity 0–8 on every lane. `on_opaque_drop` hooks fire exactly once when a live handle drops
 (reset releases the still-live ids), and a row panic is a contained
 FAILED/`TrapKind::Panic` outcome with no default panic
 text/backtrace and never poisons reset (a trapped component Store is
@@ -196,35 +197,54 @@ What may cross is a **compile-time property of the surface**, not a
 runtime negotiation:
 
 - **Parameters and returns**: every leaf a crossing element — the
-  primitives, `str`, `bytes`, and `opaque` — with `?` one level deep
-  over an element or a whole tuple, and tuples of 1..=8 elements.
-  `HostValue`, `HostArgs`, and `HostRet` in `rut-host` are the typed
-  Rust currency (plus `HostOpaque` for opaque handles; `HostValue` also
-  carries `Record`, `Array`, and `Option` for generic tooling).
+  primitives, `str`, `bytes`, `opaque`, `[T]` where `T` crosses, and
+  `map<K, V>` where `K` is an admitted map key (integer primitives,
+  `bool`, `str`, `bytes`) and `V` crosses — with `?` one level deep over
+  an element or a whole tuple, and tuples of 1..=8 elements. `HostValue`,
+  `HostArgs`, and `HostRet` in `rut-host` are the typed Rust currency:
+  copy leaves as their Rust primitives, `opaque` as `HostOpaque`, and
+  `str`/`bytes`/`[T]`/`map<K, V>` as the shared handles `RutStrHandle` /
+  `RutBytesHandle` / `RutArrayHandle<T>` / `RutMapHandle<K, V>`
+  (`HostValue` also carries `Array`, `Map`, `Tuple`, and `Option` for
+  generic tooling).
 - **Tuples** cross field by field, which makes the error convention —
   `(value, err)` — a first-struct offer answer. The two channels stay
   distinct by law: a *returned* `err` is data the host reads and acts
   on; a *trap* (fault) arrives on the trap channel, never filling an err
   field.
 
-Everything else — user structs, arrays, interface-typed values,
-closures — stays inside the guest. A declaration that violates the set is
+Everything else — user structs, interface-typed values, closures, and
+futures — stays inside the guest. A declaration that violates the set is
 a compile error at the declaration, not a failed call at 2 a.m. A
 polymorphic crossing seals its value in an erasure box
 (`opaque(v)` at the call, `opaque::downcast<T>` after), checked, never
 silent — see [reified types](reified-types.md).
 
-## The currency is checked records and opaque handles
+## The currency is checked records and shared handles
 
-On the Rust side the boundary speaks owned `HostValue`s in both
-directions (offers and host rows alike). The wire form is the
-self-describing normalized packet from `rut-abi::packet`
+On the Rust side the boundary speaks `HostValue` over the shared
+receiver-side handles in both directions (offers and host rows alike).
+Owned `String`/`Vec<u8>` and `HashMap` are never boundary types: the four
+handles are `Rc`-backed, single-thread (`!Send`/`!Sync`), read-only
+snapshots whose `as_str`/`as_slice`/`slice`/`iter` borrow or share the
+backing, while `.to_string()`/`.to_vec()` are the explicit owned copies.
+The wire form is the self-describing normalized packet from
+`rut-abi::packet`
 (`PacketHeader { magic, version, status, payload_len, opaque_ref_count,
 reserved, opaque_refs, payload }`): little-endian, alignment 4,
 `status` = `OK=0`/`FAILED=1`/`CANCELLED=2`. Values encode scalars,
 `str`/`bytes` as `len:u32 + bytes`, option as `present:u8 + payload`,
-tuple/record/array as `len:u32 + elements`, and opaque as a global
-handle listed in `opaque_refs` (one pinned ref per entry).
+tuple/array as `len:u32 + elements`, map as `len:u32 + (key, value)*`,
+and opaque as a global handle listed in `opaque_refs` (one pinned ref per
+entry).
+
+The external provider boundary has two hops — guest rut memory → host
+Rust (`rut-host`) → provider artifact — and one hop for in-process
+`kind: "rust"` rows and host-initiated `call_offer`. The law holds per
+hop: each side keeps its own storage; the wire carries only encoded
+bytes; the receiving side builds its own handles over its own local
+backing buffer. No pointer, guest cell, or host allocation is shared
+across a hop ([the value boundary](../reference/value-boundary.md)).
 
 - **`HostOpaque`** is the one host-held opaque token: a global handle in
   the host's `OpaqueTable` with a generation fence and a private payload.
@@ -287,8 +307,8 @@ the host boundary / provider reset.
 
 A host row never calls back into the guest. The `ProviderDriver` reads
 the packed args packet via the engine's `GuestMemory` adapter during the
-host call, validates shapes, serializes `str`/`bytes`/opaque into the
-provider's args envelope, invokes the provider export (a core call or the
+host call, validates shapes, serializes `str`/`bytes`/`[T]`/`map<K, V>`/
+opaque into the provider's args envelope, invokes the provider export (a core call or the
 component `call`/`call-async` on its host worker), and returns a token
 (sync) or host-future handle (async). A provider that returns `Future<T>` delivers completion through the host-future table
 and a later engine poll turn; it never re-enters the guest call stack.
@@ -308,5 +328,5 @@ instead of a runtime mystery.
 
 The full details live in the reference: [embedding and native
 modules](../reference/embedding.md), [the value boundary and
-borrows](../reference/value-boundary.md), [host functions](../reference/host-fns.md),
+handles](../reference/value-boundary.md), [host functions](../reference/host-fns.md),
 and [providers — manifest, ABI, and build](../reference/providers.md).
