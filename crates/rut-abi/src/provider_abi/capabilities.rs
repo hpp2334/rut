@@ -8,7 +8,7 @@
 //! imports (`wasi:cli/stdout@0.3.0`, …) map to one of these packages.
 //! `browser:dom` and `browser:webgpu` are not in the catalog.
 
-use crate::sig::{Sig, Val};
+use crate::wire::sig::{Sig, Val};
 
 /// Capability catalog v2 variants (manifest names + policy keys).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -453,5 +453,5 @@ pub fn decode_response(bytes: &[u8]) -> Option<ResponsePacket<'_>> {
 }
 
 pub fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    crate::packet::u32_at(bytes, at)
+    crate::wire::packet::u32_at(bytes, at)
 }

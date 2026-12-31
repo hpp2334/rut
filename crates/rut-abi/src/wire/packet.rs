@@ -34,6 +34,18 @@ pub const MAX_OPAQUE_REFS: usize = 1 << 20;
 pub const RESULT_BLOCK_HEADER_BYTES: usize = 16;
 pub const MAX_PROVIDER_RESULT_BYTES: usize = 256 * 1024 * 1024;
 
+/// True when `field` is exactly `h` + 8 lowercase hex digits — the one
+/// home of the canonical guest import / host binding field spelling.
+pub(crate) fn is_binding_field(field: &str) -> bool {
+    let b = field.as_bytes();
+    if b.len() != 9 || b[0] != b'h' {
+        return false;
+    }
+    b[1..]
+        .iter()
+        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+}
+
 pub const TRAP_FLAG_TRUNCATED: u32 = 1;
 pub const TRAP_PACKET_HEADER_BYTES: usize = 48;
 pub const MAX_TRAP_MESSAGE_BYTES: usize = 16 * 1024;

@@ -10,7 +10,7 @@
 use super::{
     FnSig, S_EMPTY_I32, S_I32X2_I32, S_I32X3_I32, S_I32X4_I32, S_I32_I32, S_I32_VOID, S_I64_I32,
 };
-use crate::sig::{Sig, Val};
+use crate::wire::sig::{Sig, Val};
 
 /// The row's honest family: reflection/type views, runtime-backed
 /// builtins, or the `Future`/async launcher vocabulary.

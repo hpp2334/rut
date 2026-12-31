@@ -1,18 +1,20 @@
-//! Provider ABI v1: fixed exports, core wasm ABI v1 (`web-wasm`) and
-//! component ABI (`wasi`) signatures, result-block framing, descriptor rows
-//! and shared RowHash / HostBindingId encoding.
+//! Provider ABI v1: fixed symbol names, core wasm ABI v1 (`web-wasm`) and
+//! component ABI (`wasi`) signatures, descriptor rows and shared RowHash /
+//! HostBindingId encoding.
 //!
 //! All strings, statuses and layouts are defined here once; `rut-provider`
-//! re-exports them, `rut-wasmcheck` validates the exact wasm export set and
-//! `rut-host` normalizes result blocks into [`crate::packet::PacketHeader`].
+//! re-exports them, `rut-wasmcheck` owns the export-table validation and
+//! `rut-host` normalizes result blocks into [`crate::wire::packet::PacketHeader`].
 
-use crate::hash::{fnv1a64_u32, fnv1a64_u64, hash_bytes, hash_str, mix_pair, FNV_OFFSET_BASIS};
-use crate::packet::{ProviderResultStatus, ResultBlockHeader};
-use crate::shape::{Shape, TypeId, SHAPE_BYTES_CAP};
-use crate::sig::{Sig, Val};
+use crate::wire::hash::{
+    fnv1a64_u32, fnv1a64_u64, hash_bytes, hash_str, mix_pair, FNV_OFFSET_BASIS,
+};
+use crate::wire::packet::ProviderResultStatus;
+use crate::wire::shape::{Shape, TypeId, SHAPE_BYTES_CAP};
+use crate::wire::sig::{Sig, Val};
 
-pub use crate::packet::MAX_PROVIDER_RESULT_BYTES;
-pub use crate::packet::RESULT_BLOCK_HEADER_BYTES;
+pub use crate::wire::packet::MAX_PROVIDER_RESULT_BYTES;
+pub use crate::wire::packet::RESULT_BLOCK_HEADER_BYTES;
 
 /// Provider implementation kind (manifest `kind`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -76,7 +78,7 @@ pub const WEB_WASM_TARGET: &str = "wasm32-unknown-unknown";
 
 /// The exact `rut:provider` WIT contract shared by the provider SDK, the
 /// component validator, and the host component adapter.
-pub const RUT_PROVIDER_WIT: &str = include_str!("../wit/rut-provider.wit");
+pub const RUT_PROVIDER_WIT: &str = include_str!("../../wit/rut-provider.wit");
 
 /// The WIT package identifier (`package rut:provider@1.0.0;`).
 pub const RUT_PROVIDER_WIT_PACKAGE: &str = "rut:provider@1.0.0";
@@ -97,12 +99,6 @@ pub const RUT_PROVIDER_CALL: &str = "call";
 pub const RUT_PROVIDER_CALL_ASYNC: &str = "call-async";
 pub const RUT_PROVIDER_CANCEL: &str = "cancel";
 pub const RUT_PROVIDER_OPAQUE_DROP: &str = "opaque-drop";
-
-/// True when `name` is the `rut:provider/api` interface export spelling
-/// (either the bare interface name or the exact package-versioned form).
-pub fn is_rut_provider_api_export(name: &str) -> bool {
-    str_eq(name, RUT_PROVIDER_API_EXPORT) || str_eq(name, RUT_PROVIDER_API_EXPORT_VERSIONED)
-}
 
 const fn str_eq(a: &str, b: &str) -> bool {
     let ab = a.as_bytes();
@@ -145,134 +141,8 @@ pub const ABI_VERSION: u32 = 1;
 pub type LocalOpaque = u32;
 pub const LOCAL_OPAQUE_NULL: LocalOpaque = 0;
 
-/// Provider export signature entry (core wasm ABI v1).
-#[derive(Clone, Copy, Debug)]
-pub struct ProviderExport {
-    pub name: &'static str,
-    /// Exact core wasm signature.
-    pub wasm: Sig,
-}
-
-const S_VOID_I32: Sig = Sig::new(&[], Some(Val::I32));
-const S_I32_I32: Sig = Sig::new(&[Val::I32], Some(Val::I32));
-const S_I32X2_I32: Sig = Sig::new(&[Val::I32, Val::I32], Some(Val::I32));
-const S_I64_I32X2_I32: Sig = Sig::new(&[Val::I64, Val::I32, Val::I32], Some(Val::I32));
-const S_I64_I32X3_I32: Sig = Sig::new(&[Val::I64, Val::I32, Val::I32, Val::I32], Some(Val::I32));
-
-/// Exact fixed provider exports v1 (core wasm ABI v1 forms).
-pub const PROVIDER_EXPORTS: &[ProviderExport] = &[
-    ProviderExport {
-        name: EXPORT_ABI_V1,
-        wasm: S_VOID_I32,
-    },
-    ProviderExport {
-        name: EXPORT_INIT_V1,
-        wasm: S_VOID_I32,
-    },
-    ProviderExport {
-        name: EXPORT_RESET_V1,
-        wasm: S_VOID_I32,
-    },
-    ProviderExport {
-        name: EXPORT_ALLOC_V1,
-        wasm: S_I32_I32,
-    },
-    ProviderExport {
-        name: EXPORT_FREE_V1,
-        wasm: S_I32X2_I32,
-    },
-    ProviderExport {
-        name: EXPORT_RESULT_FREE_V1,
-        wasm: S_I32_I32,
-    },
-    ProviderExport {
-        name: EXPORT_DESCRIBE_V1,
-        wasm: S_VOID_I32,
-    },
-    ProviderExport {
-        name: EXPORT_CALL_V1,
-        wasm: S_I64_I32X2_I32,
-    },
-    ProviderExport {
-        name: EXPORT_CALL_ASYNC_V1,
-        wasm: S_I64_I32X3_I32,
-    },
-    ProviderExport {
-        name: EXPORT_POLL_ASYNC_V1,
-        wasm: S_I32_I32,
-    },
-    ProviderExport {
-        name: EXPORT_CANCEL_ASYNC_V1,
-        wasm: S_I32_I32,
-    },
-    ProviderExport {
-        name: EXPORT_OPAQUE_DROP_V1,
-        wasm: S_I32_I32,
-    },
-];
-
 /// Exact wasm import for `rut:provider_api.wake`.
 pub const WAKE_WASM_SIG: Sig = Sig::new(&[Val::I32], Some(Val::I32));
-
-/// Find a fixed provider export by name.
-pub fn provider_export(name: &str) -> Option<&'static ProviderExport> {
-    PROVIDER_EXPORTS.iter().find(|e| str_eq(e.name, name))
-}
-
-// ---- result block framing ----
-
-/// Validate a wasm provider result-block pointer against a linear-memory
-/// byte length and read its 16-byte header. Enforces: nonzero, positive
-/// i32 (< 2 GiB), 8-aligned, >= 16, in bounds, reserved 0, status valid,
-/// payload_len <= 256 MiB and payload within memory.
-pub fn validate_wasm_result_block(
-    memory: &[u8],
-    ptr: u32,
-) -> Result<(ResultBlockHeader, usize), &'static str> {
-    if ptr == 0 {
-        return Err("null result-block pointer");
-    }
-    if ptr > crate::layout::MAX_POINTER {
-        return Err("result-block pointer outside positive i32 range");
-    }
-    if ptr & 7 != 0 {
-        return Err("result-block pointer not 8-aligned");
-    }
-    let p = ptr as usize;
-    let header_end = p
-        .checked_add(RESULT_BLOCK_HEADER_BYTES)
-        .ok_or("result-block pointer overflow")?;
-    if header_end > memory.len() {
-        return Err("result-block header out of memory bounds");
-    }
-    let hdr =
-        ResultBlockHeader::decode(&memory[p..header_end]).ok_or("invalid result-block header")?;
-    if hdr.payload_len > MAX_PROVIDER_RESULT_BYTES as u64 {
-        return Err("result-block payload exceeds 256 MiB cap");
-    }
-    let total = hdr.total_len().ok_or("result-block length overflow")?;
-    let end = p.checked_add(total).ok_or("result-block end overflow")?;
-    if end > memory.len() {
-        return Err("result-block payload out of memory bounds");
-    }
-    Ok((hdr, total))
-}
-
-/// Validate a result block from already-copied header+payload bytes.
-pub fn validate_result_block_bytes(
-    bytes: &[u8],
-    payload_avail: usize,
-) -> Result<ResultBlockHeader, &'static str> {
-    let hdr = ResultBlockHeader::decode(bytes).ok_or("invalid result-block header")?;
-    if hdr.payload_len > MAX_PROVIDER_RESULT_BYTES as u64 {
-        return Err("result-block payload exceeds 256 MiB cap");
-    }
-    let total = hdr.total_len().ok_or("result-block length overflow")?;
-    if total - RESULT_BLOCK_HEADER_BYTES > payload_avail {
-        return Err("result-block payload out of bounds");
-    }
-    Ok(hdr)
-}
 
 // ---- descriptor / RowHash / HostBindingId ----
 
@@ -347,13 +217,7 @@ pub fn write_binding_field(binding_id: u32, out: &mut [u8; 9]) -> &str {
 
 /// True when `field` is exactly `h` + 8 lowercase hex digits.
 pub fn is_binding_field(field: &str) -> bool {
-    let b = field.as_bytes();
-    if b.len() != 9 || b[0] != b'h' {
-        return false;
-    }
-    b[1..]
-        .iter()
-        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+    crate::wire::packet::is_binding_field(field)
 }
 
 /// Decode an `h{:08x}` import field.
@@ -472,7 +336,7 @@ pub fn encode_descriptor_header(
 }
 
 // keep TypeId referenced so the shape leaf-id module stays linked in docs
-pub const TYPE_ID_U32: TypeId = crate::shape::TY_UINT32;
+pub const TYPE_ID_U32: TypeId = crate::wire::shape::TY_UINT32;
 
 // re-export status type alias used by provider tests
 pub type Status = ProviderResultStatus;

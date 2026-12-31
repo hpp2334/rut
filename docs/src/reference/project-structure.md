@@ -239,10 +239,11 @@ repo/
 │   ├── rut-abi/          # the ONE wire/ABI home: Shape, packet, trap packet,
 │   │                     #   provider core ABI/signatures/result-block,
 │   │                     #   rut:provider WIT contract, capability catalog v2,
-│   │                     #   runtime symbols/static data/thunks/layout/
-│   │                     #   feature allowlist, hash helpers
-│   ├── rut-wasmcheck/    # the ONE wasm/component validator (features, start,
-│   │                     #   imports/exports, limits, thunks, static headers,
+│   │                     #   runtime symbols/static data/thunks/layout, hash
+│   │                     #   helpers
+│   ├── rut-wasmcheck/    # the ONE wasm/component validator (features,
+│   │                     #   feature allowlist, static-data/result-block
+│   │                     #   validation, imports/exports, limits, thunks,
 │   │                     #   component providers)
 │   ├── rut-runtime/      # no_std runtime core + glue.wat + committed
 │   │                     #   artifacts/rut_runtime.wasm; feature `embed`

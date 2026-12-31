@@ -1272,8 +1272,7 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   (`crates/rut-abi/wit/rut-provider.wit`), capability catalog v2 (WASI 0.3
   component package groups `wasi:cli|clocks|random|filesystem|sockets|
   http` + browser console/fetch tables; preview1 allowlists gone), runtime
-  symbol/static-data/thunk/layout/feature-allowlist/builtin-export
-  schemas, hash helpers.
+  symbol/static-data/thunk/layout/builtin-export schemas, hash helpers.
 - `rut-wasmcheck` depends on `rut-abi` + `wasmparser` (wasm32-clean): the
   ONE validator (features, start-section refusal, import/export
   allowlists, memory/table limits, thunk signatures, table bounds,
@@ -1282,7 +1281,10 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   `validate_component_provider(bytes, &WasiP3ProviderExpectations)` for
   WASI 0.3 providers: component-model + async enabled, GC/SIMD/threads/
   memory64 refused, exact exported `rut:provider/api` record/functions,
-  only declared+granted WASI interface imports). Engines, pack/load, the
+  only declared+granted WASI interface imports). It owns the portable
+  feature allowlist constants, static-data schema validation,
+  result-block validation, and the core-provider export table/API-export
+  predicate. Engines, pack/load, the
   runtime artifact lane, and compiler test lanes call it; no crate
   re-implements parsing.
 - `rut-runtime` depends on `rut-abi`: `#![no_std]` runtime core +

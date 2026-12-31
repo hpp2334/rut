@@ -13,16 +13,12 @@ use rut_abi::capabilities::{
     capability_for_wasi_import, Capability, BROWSER_CONSOLE_IMPORTS, BROWSER_CONSOLE_MODULE,
     BROWSER_FETCH_IMPORTS, BROWSER_FETCH_MODULE,
 };
-use rut_abi::features::ALLOWED_FEATURES;
 use rut_abi::layout::{
     MAX_MEMORY_PAGES, MAX_POINTER, RUNTIME_DATA_BASE, RUNTIME_STACK_TOP, SHADOW_STACK_BASE,
     STATIC_BASE,
 };
-use rut_abi::packet::{ResultBlockHeader, MAX_PROVIDER_RESULT_BYTES};
-use rut_abi::provider::{
-    provider_export, MEMORY_EXPORT, PROVIDER_API_MODULE, PROVIDER_EXPORTS, WAKE_IMPORT,
-    WAKE_WASM_SIG,
-};
+use rut_abi::packet::MAX_PROVIDER_RESULT_BYTES;
+use rut_abi::provider::{MEMORY_EXPORT, PROVIDER_API_MODULE, WAKE_IMPORT, WAKE_WASM_SIG};
 use rut_abi::runtime::values::{FLOAT_EXPORTS, VALUES};
 use rut_abi::runtime::IntrinsicTable;
 use rut_abi::runtime::{
@@ -30,9 +26,20 @@ use rut_abi::runtime::{
     FUEL_USED_GLOBAL, RUNTIME_EXPORTS, RUNTIME_GLOBALS,
 };
 use rut_abi::sig::{Sig, Val};
-use rut_abi::static_data::{validate_static_data, STATIC_DATA_HEADER_BYTES};
+use rut_abi::static_data::STATIC_DATA_HEADER_BYTES;
 use rut_abi::thunks::{POLL_SELECTOR, POLL_SELECTOR_EXPORT};
 use std::fmt;
+
+mod features;
+mod provider_validate;
+mod static_validate;
+
+pub use features::{ALLOWED_FEATURES, FORBIDDEN_FEATURES};
+pub use provider_validate::{
+    is_rut_provider_api_export, provider_export, validate_wasm_result_block, ProviderExport,
+    PROVIDER_EXPORTS,
+};
+pub use static_validate::{validate_static_data, validate_static_header};
 
 pub type Result<T> = std::result::Result<T, ValidationError>;
 
@@ -68,11 +75,6 @@ pub fn allowed_features() -> wasmparser::WasmFeatures {
             | wasmparser::WasmFeatures::CALL_INDIRECT_OVERLONG,
     );
     f
-}
-
-/// True when the feature allowlist string list matches the ABI table.
-pub fn feature_allowlist_matches_abi() -> bool {
-    ALLOWED_FEATURES.len() == 4
 }
 
 /// Validation report summary (owned, lifetime-free).
@@ -1684,7 +1686,7 @@ pub fn validate_component_provider(
 
     let api_exports: Vec<&(String, wasmparser_component::ComponentExternalKind)> = exports
         .iter()
-        .filter(|(name, _)| rut_abi::provider::is_rut_provider_api_export(name))
+        .filter(|(name, _)| is_rut_provider_api_export(name))
         .collect();
     if api_exports.is_empty() {
         return err("component provider: missing exported rut:provider/api interface");
@@ -1693,7 +1695,7 @@ pub fn validate_component_provider(
         return err("component provider: duplicate exported rut:provider/api interface");
     }
     for (name, _) in &exports {
-        if !rut_abi::provider::is_rut_provider_api_export(name) {
+        if !is_rut_provider_api_export(name) {
             return err(format!(
                 "component provider: unexpected root export '{name}' (only rut:provider/api is allowed)"
             ));
@@ -1727,14 +1729,6 @@ pub fn validate_component_provider(
         imports: import_names,
         exports: exports.into_iter().map(|(name, _)| name).collect(),
     })
-}
-
-/// Validate a provider result block's header and bounds from a wasm linear
-/// memory image (helper used by the loader/bridge).
-pub fn validate_wasm_result_block(memory: &[u8], ptr: u32) -> Result<ResultBlockHeader> {
-    let (hdr, _) = rut_abi::provider::validate_wasm_result_block(memory, ptr)
-        .map_err(|e| ValidationError(e.to_string()))?;
-    Ok(hdr)
 }
 
 // Keep the catalog module constants referenced so a catalog mismatch is a

@@ -1,15 +1,15 @@
 //! Runtime ABI tables: status enums, engine import hooks, runtime export
-//! signatures and globals, guest import/export allowlists, values/Nat
-//! lowering and the canonical intrinsic ABI catalog.
+//! signatures and globals, guest import/export allowlists, value/float
+//! export rows and the canonical intrinsic ABI catalog.
 
-use crate::sig::{Sig, Val};
+use crate::wire::sig::{Sig, Val};
 
 mod intrinsic;
 pub mod values;
 
 pub use intrinsic::{IntrinsicCategory, IntrinsicRow, IntrinsicTable, INTRINSICS};
 
-pub use crate::packet::{TrapKind, TrapPacket};
+pub use crate::wire::packet::{TrapKind, TrapPacket};
 
 // ---- status enums ----
 
@@ -568,5 +568,5 @@ pub const HOST_ROW_SIG: Sig = Sig::new(&[Val::I32, Val::I32], Some(Val::I32));
 
 /// Uniform guest host-row import signature check.
 pub fn is_host_import_field(name: &str) -> bool {
-    crate::provider::is_binding_field(name)
+    crate::wire::packet::is_binding_field(name)
 }
