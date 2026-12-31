@@ -210,8 +210,8 @@ fn generic_condition_defers_to_instantiation() {
          \x20   return false;\n\
          }\n\n\
          offer function main() -> i32 {\n\
-         \x20   if (f<bool>(false)) { return 1; }\n\
-         \x20   if (!f<bool>(true)) { return 2; }\n\
+         \x20   if (f::<bool>(false)) { return 1; }\n\
+         \x20   if (!f::<bool>(true)) { return 2; }\n\
          \x20   return 0;\n\
          }\n",
     );
@@ -228,7 +228,7 @@ fn generic_condition_instantiated_with_non_bool_diagnoses() {
          \x20   return false;\n\
          }\n\n\
          offer function main() -> i32 {\n\
-         \x20   if (f<i32>(5)) { return 1; }\n\
+         \x20   if (f::<i32>(5)) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
     );

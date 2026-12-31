@@ -1785,7 +1785,7 @@ fn member_visibility_fields_cross_package() {
     // through the mirror arm (the instantiation row IS the layout) —
     // the carried dial gates it now, the phase's wording
     let node = "export struct Node<T> { v: T }\n\
-                export function mkv(v: i32) -> Node<i32> { return Node<i32> { v: v }; }\n";
+                export function mkv(v: i32) -> Node<i32> { return Node::<i32> { v: v }; }\n";
     let pkgs = vec![
         modpkg(
             "dep",
@@ -1795,7 +1795,7 @@ fn member_visibility_fields_cross_package() {
         modpkg(
             "pkg",
             "import { Node } from \"dep\";\n\
-             offer function main() -> i32 { let n = Node<i32> { v: 41 }; return n.v; }\n",
+             offer function main() -> i32 { let n = Node::<i32> { v: 41 }; return n.v; }\n",
             vec![],
         ),
     ];

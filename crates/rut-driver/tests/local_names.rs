@@ -45,7 +45,7 @@ fn a_dep_template_reads_a_member_of_the_consumers_struct() {
     let lib = "export function first<T>(x: T) -> i32 { return x.value; }\n";
     let app = r#"import { first } from "lib";
 struct C { public value: i32 }
-offer function main() -> i32 { return first<C>(C { value: 7 }); }
+offer function main() -> i32 { return first::<C>(C { value: 7 }); }
 "#;
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", g.diags);

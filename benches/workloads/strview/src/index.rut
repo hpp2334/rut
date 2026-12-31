@@ -25,7 +25,7 @@ function build_parent(n: i32) -> str {
 }
 
 function churn(p: str, n: i32) -> i32 {
-    let m: map<str, i32> = map<str, i32>::new();
+    let m: map<str, i32> = map::<str, i32>::new();
     // build — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {

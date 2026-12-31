@@ -189,7 +189,7 @@ impl Ty {
     }
 
     /// the head's generic arguments — the receiver-side substitution
-    /// env (`map<str, i32>::put` binds the primitive's `K`/`V`)
+    /// env (`map::<str, i32>::put` binds the primitive's `K`/`V`)
     pub(crate) fn args(&self) -> &[Ty] {
         match &self.shape {
             Shape::Named { args, .. } => args,

@@ -208,11 +208,11 @@ fn tuple_types_render_no_empty_hints() {
 #[test]
 fn generic_constructor_hints_the_full_type() {
     // the args are the OWNING doc's source text (the span join): the
-    // constructor call's generic args — `Pair<i32, i32>::new(1)` —
+    // constructor call's generic args — `Pair::<i32, i32>::new(1)` —
     // carry `Pair<i32, i32>` whole in the hint AND the hover binding
     // line
     let mut s = S::boot();
-    let src = "struct Pair<A, B> { a: A;\n    public function new(a: A) -> Self { return Self { a: a }; }\n}\nfunction go() -> i32 {\n    let p = Pair<i32, i32>::new(1);\n    return 1;\n}\n";
+    let src = "struct Pair<A, B> { a: A;\n    public function new(a: A) -> Self { return Self { a: a }; }\n}\nfunction go() -> i32 {\n    let p = Pair::<i32, i32>::new(1);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert!(labels(&hs).contains(&": Pair<i32, i32>"), "{hs:?}");
@@ -223,11 +223,11 @@ fn generic_constructor_hints_the_full_type() {
 
 #[test]
 fn nested_generic_args_render_verbatim() {
-    // `Pair<[str], i32>::new(["x"])` — the arg's span covers the whole
+    // `Pair::<[str], i32>::new(["x"])` — the arg's span covers the whole
     // `[str]` slice, so nesting renders by construction (no
     // normalization, no stringifier)
     let mut s = S::boot();
-    let src = "struct Pair<A, B> { a: A;\n    public function new(a: A) -> Self { return Self { a: a }; }\n}\nfunction go() -> i32 {\n    let p = Pair<[str], i32>::new([\"x\"]);\n    return 1;\n}\n";
+    let src = "struct Pair<A, B> { a: A;\n    public function new(a: A) -> Self { return Self { a: a }; }\n}\nfunction go() -> i32 {\n    let p = Pair::<[str], i32>::new([\"x\"]);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert!(labels(&hs).contains(&": Pair<[str], i32>"), "{hs:?}");
@@ -235,10 +235,10 @@ fn nested_generic_args_render_verbatim() {
 
 #[test]
 fn generic_new_call_renders_its_args() {
-    // `Map<i32, str>::new(..)` — the parser's PathGen staging records
+    // `Map::<i32, str>::new(..)` — the parser's PathGen staging records
     // the args on the HEAD seg; the two-seg arm renders them
     let mut s = S::boot();
-    let src = "struct Map<K, V> {\n    n: K;\n}\nfunction go() -> i32 {\n    let m = Map<i32, str>::new(1);\n    return m.n;\n}\n";
+    let src = "struct Map<K, V> {\n    n: K;\n}\nfunction go() -> i32 {\n    let m = Map::<i32, str>::new(1);\n    return m.n;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": Map<i32, str>"], "{hs:?}");
@@ -378,10 +378,10 @@ fn await_through_a_local_unwraps() {
 
 #[test]
 fn spelled_call_site_generics_substitute() {
-    // `make<i32>()` names `T := i32` — the ret prices under the map,
+    // `make::<i32>()` names `T := i32` — the ret prices under the map,
     // the async wrap rides after (`Future<i32>` → await → `i32`)
     let mut s = S::boot();
-    let src = "async function make<T>() -> T { return nil; }\noffer function main() -> nil {\n    const v = await make<i32>();\n}\n";
+    let src = "async function make<T>() -> T { return nil; }\noffer function main() -> nil {\n    const v = await make::<i32>();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32"], "{hs:?}");
 }
@@ -525,7 +525,7 @@ fn async_member_value_and_generic_owner_members() {
         ],
         "the member's fn type, the unbound call and the receiver call"
     );
-    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
+    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box::<i32>::get(b);\n    let e = Box::<i32>::put(b, 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
     assert!(type_hints.is_empty(), "{:?}", labels(&hs));

@@ -151,7 +151,7 @@ offer function fact_only() -> str {
 
 offer function nul_id() -> str {
     let p = SseParser::new();
-    p.feed(encode_utf8("id: a\0b\n\ndata: x\n\n"));
+    p.feed(encode_utf8("id: a\u{0}b\n\ndata: x\n\n"));
     let a = ev_text(p.next());
     return f"{a};{id_text(p.last_event_id())}";
 }

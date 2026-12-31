@@ -140,7 +140,7 @@ async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i3
         eprint(why);
         return 1;
     }
-    let (tree, e) = decode_root_bytes<Root>(await resp!.body());
+    let (tree, e) = decode_root_bytes::<Root>(await resp!.body());
 ```
 
 `list` is the **drain** lane: one `body()` await pulls the whole

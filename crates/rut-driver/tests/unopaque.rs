@@ -1,5 +1,5 @@
-//! `unopaque<T>(b) -> T` — the erasure box's inverse: every kind's
-//! round-trip (`opaque(x)` → `unopaque<T>` → x), the alias law through
+//! `unopaque::<T>(b) -> T` — the erasure box's inverse: every kind's
+//! round-trip (`opaque(x)` → `unopaque::<T>` → x), the alias law through
 //! the recovery, and the mismatch discipline (the recovery is the
 //! seal's exact inversion — an interface spelling recovers a box
 //! sealed AS that interface, the reflect plan's seal amendment; every
@@ -50,7 +50,7 @@ fn diags_of(src: &str) -> Vec<String> {
 fn every_kind_round_trips_through_the_box() {
     // i32, f64, bool, str, bytes, a record, a tuple — box, recover,
     // compare: the recovered value IS the sealed one
-    let src = "struct Point { public x: i32; public y: i32; }\noffer function main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (if (vb) { 1 } else { 0 }) + (if (vs == \"hi\") { 1 } else { 0 })\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
+    let src = "struct Point { public x: i32; public y: i32; }\noffer function main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque::<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque::<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque::<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque::<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque::<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque::<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque::<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (if (vb) { 1 } else { 0 }) + (if (vs == \"hi\") { 1 } else { 0 })\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
     assert_eq!(run_main(src), 7 + 2 + 1 + 1 + 3 + 3 + 4 + 3);
 }
 
@@ -58,7 +58,7 @@ fn every_kind_round_trips_through_the_box() {
 fn a_record_recovery_shares_the_source_cell() {
     // the alias law through the inverse: the recovery writes through
     // to the source (one cell, everywhere), like downcast's
-    let src = "struct Point { public x: i32; public y: i32; }\noffer function main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    let b = opaque(p);\n    let back: Point = unopaque<Point>(b);\n    back.x = 99;\n    return p.x;\n}\n";
+    let src = "struct Point { public x: i32; public y: i32; }\noffer function main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    let b = opaque(p);\n    let back: Point = unopaque::<Point>(b);\n    back.x = 99;\n    return p.x;\n}\n";
     assert_eq!(run_main(src), 99);
 }
 
@@ -69,7 +69,7 @@ fn a_mismatch_is_the_bad_unbox_trap() {
     let src = "\
 offer function main() -> i32 {
     let b = opaque(7);
-    let v: str = unopaque<str>(b);
+    let v: str = unopaque::<str>(b);
     return v.len();
 }
 ";
@@ -98,7 +98,7 @@ offer function main() -> i32 {
 #[test]
 fn an_interface_spelling_recovers_its_own_seal_at_runtime() {
     // the opaque-seal law: a box may carry an interface object, and both
-    // `downcast<Draw>` and `unopaque<Draw>` recover a box sealed AS
+    // `downcast::<Draw>` and `unopaque::<Draw>` recover a box sealed AS
     // `Draw`; on anything else the mismatch is the runtime BadUnbox
     // naming both the requested interface and the actual type
     let round_trip = "\
@@ -110,8 +110,8 @@ struct Dot implement Draw { n: i32;
 offer function main() -> i32 {
     let d: Draw = Dot::new(7);
     let b = opaque(d);
-    let down = opaque::downcast<Draw>(b);
-    let back: Draw = unopaque<Draw>(b);
+    let down = opaque::downcast::<Draw>(b);
+    let back: Draw = unopaque::<Draw>(b);
     return down!.draw() * 10 + back.draw();
 }
 ";
@@ -123,7 +123,7 @@ struct Dot implement Draw { n: i32;
 }
 offer function main() -> i32 {
     let b = opaque(5);
-    let d: Draw = unopaque<Draw>(b);
+    let d: Draw = unopaque::<Draw>(b);
     return d.draw();
 }
 ";
@@ -154,7 +154,7 @@ offer function main() -> i32 {
 fn unopaque_takes_an_opaque_box_only() {
     // a non-box operand diagnoses — the erasure is a spelled value
     let ds = diags_of(
-        "offer function main() -> i32 {\n    let v: i32 = unopaque<i32>(7);\n    return v;\n}\n",
+        "offer function main() -> i32 {\n    let v: i32 = unopaque::<i32>(7);\n    return v;\n}\n",
     );
     assert!(
         ds.iter()

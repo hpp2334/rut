@@ -218,7 +218,7 @@ fn bound_may_reference_another_generic() {
         "         function hold<T, U requires [T]>(x: U) -> i32 { return 0; }\n\
          offer function main() -> i32 {\n\
              let a = [0; 2];\n\
-             return hold<i32, [i32]>(a);\n\
+             return hold::<i32, [i32]>(a);\n\
          }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -228,7 +228,7 @@ fn bound_may_reference_another_generic() {
         "         function hold<T, U requires [T]>(x: U) -> i32 { return 0; }\n\
          offer function main() -> i32 {\n\
              let s = [\"\", \"\"];\n\
-             return hold<i32, [str]>(s);\n\
+             return hold::<i32, [str]>(s);\n\
          }\n",
     );
     assert!(

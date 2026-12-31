@@ -348,6 +348,19 @@ impl Parser<'_> {
         matches!(&self.peek(1).tok, Tok::Ident(s) if s.as_str() == kw)
     }
 
+    /// The value-position turbofish `::<`: consume `::` then `<` and
+    /// answer the `<` token's span. Value paths/methods/record heads
+    /// require this marker before their generic arguments; type and
+    /// pattern positions take `<` directly through their own frames.
+    pub(crate) fn eat_turbofish(&mut self) -> Option<Span> {
+        if matches!(self.tok(), Tok::Colon2) && matches!(self.peek(1).tok, Tok::Lt) {
+            self.bump(); // ::
+            Some(self.bump().span) // <
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn err(&mut self, span: Span, msg: impl Into<String>) {
         let diag = Diag::new(span, msg);
         if self.diags.iter().any(|d| d == &diag) {
@@ -754,8 +767,8 @@ impl Parser<'_> {
                 }
                 Tok::Semi | Tok::Eq if depth == 0 && angle == 0 => return,
                 Tok::Comma if depth == 0 && angle == 0 => return,
-                Tok::Arrow | Tok::FatArrow if depth == 0 && angle == 0 => {
-                    if is_type && matches!(self.tok(), Tok::Arrow) {
+                Tok::Arrow if depth == 0 && angle == 0 => {
+                    if is_type {
                         self.bump();
                     } else {
                         return;
@@ -800,8 +813,8 @@ impl Parser<'_> {
     }
 
     /// The postfix chain's over-depth skim: consume the current link token
-    /// and every following postfix link (`.member`, generic args
-    /// `<..>`, call/index argument groups, `!`) so the expression ends
+    /// and every following postfix link (`.member`, turbofish generic args
+    /// `::<..>`, call/index argument groups, `!`) so the expression ends
     /// at a clean operator boundary.
     pub(crate) fn skim_postfix_chain(&mut self) {
         loop {
@@ -811,7 +824,8 @@ impl Parser<'_> {
                     if matches!(self.tok(), Tok::Ident(_) | Tok::Int(_, _)) {
                         self.bump();
                     }
-                    if matches!(self.tok(), Tok::Lt) && self.scan_is_generic_args() {
+                    if matches!(self.tok(), Tok::Colon2) && matches!(self.peek(1).tok, Tok::Lt) {
+                        self.bump(); // ::
                         self.skim_angle_group();
                     }
                 }

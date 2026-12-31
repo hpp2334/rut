@@ -106,10 +106,10 @@ offer function main() -> i32 {
     // FUT-scope argument — the request's descriptor closure seeds fut rows
     // into the kit's reseed
     let h: Hold<i32> = wrap(7);
-    let via_kit: Hold<i32> = passthrough<Hold<i32>>(h);
+    let via_kit: Hold<i32> = passthrough::<Hold<i32>>(h);
     // the kit's own generic body calls fut's generic function — compiled from
     // the SEEDED kit program, its substitution reads a fut local
-    let r: Hold<i32> = rewrap<i32>(5);
+    let r: Hold<i32> = rewrap::<i32>(5);
     // fut's own exports, direct: the full block the kit also carries
     let direct: Hold<i32> = wrap(9);
     return via_kit.get() * 100 + r.get() * 10 + direct.get();

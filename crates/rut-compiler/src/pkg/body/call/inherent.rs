@@ -10,7 +10,7 @@ use crate::keyed::{
 };
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Instance-method call on a concrete receiver. The method may be
-    /// GENERIC in its own right (`store.get<T>(a)`, the two-pkg store's
+    /// GENERIC in its own right (`store.get::<T>(a)`, the two-pkg store's
     /// whole surface): its type arguments — spelled at the site or
     /// inferred from the arguments through the same unification the
     /// free-function path runs (`self.get(items$)` binds `T` through the
@@ -156,7 +156,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .collect::<Vec<_>>()
                         .join(", ");
                     self.compile.build.err(sp, format!(
-                        "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
+                        "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`{}::<{}>(..)`)",
                         free_names,
                         dtext,
                         mtext,
@@ -231,7 +231,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for g in &decl_generics {
             if !subst.iter().any(|(n, _)| n == g) {
                 self.compile.build.err(sp, format!(
-                    "cannot infer generic parameter `{}` of `{}::{}` — annotate the call: `::{}<..>(..)`",
+                    "cannot infer generic parameter `{}` of `{}::{}` — annotate the call: `{}::<..>(..)`",
                     g.text, dtext, mtext, mtext
                 ));
                 return Err(());

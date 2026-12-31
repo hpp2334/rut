@@ -156,7 +156,7 @@ Name resolution walks the AST and binds every path to a symbol:
   exactly where every field of `C` is visible, and a struct constructs
   through its struct methods (`C::new(..)`); no call form exists —
   `C(..)` refuses ([Structs and records](structs.md)).
-- `is_same_type<T, U>()` resolves its type operands to the type
+- `is_same_type::<T, U>()` resolves its type operands to the type
   table's identity rows and folds at the call; an unknown spelling is
   the one diagnostic ([Reified types and layout](reified-types.md)).
   `__builtin_typeof T` — the raw-id word under the fold — is spellable
@@ -171,7 +171,7 @@ Bidirectional inference: expected types flow down, literal types flow up.
 Every expression node is decorated with a type key (an index into the
 compile's local table during compilation; the Linker renumbers it).
 Generic calls get their instantiation inferred or take it explicitly
-(`downcast<Point>(o)`).
+(`downcast::<Point>(o)`).
 
 Laws enforced here:
 
@@ -182,7 +182,7 @@ Laws enforced here:
   nullable/plain compare is the demand-`!` error and a comparison between
   two different non-nullable types diagnoses
   ``cannot compare `A` with `B` — operands must have the same type``.
-- **The type-question folds** — an `is_same_type<T, U>()` call with
+- **The type-question folds** — an `is_same_type::<T, U>()` call with
   both arguments concrete folds to a constant; when both sides of an
   `==`/`!=` are `__builtin_typeof` spellings, the comparison folds the
   same way and dead arms prune.
@@ -229,7 +229,7 @@ A **specialization** is materialized where it is asked
 (`Compile::specialize`): substitute `params` with the concrete
 `type_args`, place every key in the owner's compile tables, retain the
 typed IR, and answer a `LocalBody`. Its name is `<decl><args>` (for
-example `first<i64, str>`); a nested lambda or async block keeps its own
+example `first::<i64, str>`); a nested lambda or async block keeps its own
 node's `lambda@{idx}` / `async@{idx}` spelling. The `specializations` list
 memoizes `(decl, type_args)`; a same-key recursive call returns the
 reserved `LocalBody` while it is in progress, and a different-args

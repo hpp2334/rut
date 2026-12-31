@@ -9,7 +9,7 @@ import { Logger } from "ink";
 // Scale: n = 50000 entries.
 
 function churn(n: i32) -> i32 {
-    let m: map<str, i32> = map<str, i32>::new();
+    let m: map<str, i32> = map::<str, i32>::new();
     // build — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {

@@ -164,7 +164,7 @@ struct Sum { total: i32 = 0; }
 
 offer function main() {
     let log = Logger::new("ages");
-    let ages = map<str, i32>{ "ada": 36, "grace": 45 };
+    let ages = map::<str, i32>{ "ada": 36, "grace": 45 };
     let ada = "ada";
     ages[ada] += 1;                        // compound: read, assert, store
     // scalars copy in, so the accumulator is a shared record cell
@@ -186,8 +186,8 @@ ada=37 total=82 count=2
   means "not found".
 - **Errors** are the answer channel: `(?T, err)` — see
   [Primitive types](primitive-types.md).
-- **Type-erased recovery** is `opaque::downcast<T>(o) -> ?T` — the
-  checked lane, `nil` on a miss; `unopaque<T>(o) -> T` is the inverse,
+- **Type-erased recovery** is `opaque::downcast::<T>(o) -> ?T` — the
+  checked lane, `nil` on a miss; `unopaque::<T>(o) -> T` is the inverse,
   the `BadUnbox` lane naming both the requested and the erased actual
   type — see [opaque — erasure and downcast](opaque.md).
 

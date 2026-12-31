@@ -158,8 +158,8 @@ offer function main() {
         .map(function(s: str) -> i32 { return s.len(); });
     let total = lens.fold(0, function(acc: i32, n: i32) -> i32 { return acc + n; });
     log.info(f"total={total}");
-    let out = ArrFlow<i32>::from_flow(
-        src<i32>([5, 6, 7])
+    let out = ArrFlow::<i32>::from_flow(
+        src::<i32>([5, 6, 7])
             .map(function(x: i32) -> i32 { return x + 1; })
             .take(2),
     );
@@ -171,7 +171,7 @@ offer function main() {
     names.for_each(function (w: str) -> nil {
         log.info(f"w={w}");
     });
-    let bag = ArrFlow<i32>::from_flow(picked);
+    let bag = ArrFlow::<i32>::from_flow(picked);
     let items: [i32] = bag.collected();
     log.info(f"sinklen={items.len()}");
 }
@@ -221,7 +221,7 @@ async function fut() -> P {
 // the completer tier: a PLAIN function returning a Future — the mint plus
 // the resolution right, settled from a second frame
 function fetch_like(tag: str) -> Future<str> {
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     launch_future(settle_later(done, tag));
     return f;
 }
@@ -368,11 +368,11 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("t");
-    let (num, en) = decode_json<i64>("64");
+    let (num, en) = decode_json::<i64>("64");
     if (en == nil) {
         log.info(f"i={num!}");
     }
-    let (word, es) = decode_json<str>("\"hi\"");
+    let (word, es) = decode_json::<str>("\"hi\"");
     if (es == nil) {
         log.info(f"s={word!}");
     }
@@ -386,11 +386,11 @@ offer function main() {
         let t2: str = j2!;
         log.info(f"enc2={t2}");
     }
-    let (bad, eb) = decode_json<i64>("{oops");
+    let (bad, eb) = decode_json::<i64>("{oops");
     if (eb != nil) {
         log.info("bad rejected");
     }
-    let (over, eo) = decode_json<i64>("99999999999999999999");
+    let (over, eo) = decode_json::<i64>("99999999999999999999");
     if (eo != nil) {
         log.info("overflow rejected");
     }
@@ -486,19 +486,19 @@ offer function main() {
     if (ee == nil) {
         let doc: str = enc!;
         log.info(f"encoded={doc}");
-        let (dec, ed) = decode_json<Point2>(doc);
+        let (dec, ed) = decode_json::<Point2>(doc);
         if (ed == nil) {
             let p: Point2 = dec!;
             log.info(f"decoded={p.x},{p.y}");
         }
     }
-    let (bp, eb) = decode_json<Point2>("[1]");
+    let (bp, eb) = decode_json::<Point2>("[1]");
     let _ = bp;
     if (eb != nil) {
         let err: DecodeJsonError = eb!;
         log.info(f"bad=[1] err={dk_name(err.kind)}");
     }
-    let (su, eu) = decode_json<str>("\"\\u12\"");
+    let (su, eu) = decode_json::<str>("\"\\u12\"");
     let _ = su;
     if (eu != nil) {
         log.info("short-u rejected");

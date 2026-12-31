@@ -431,7 +431,7 @@ export struct EventSource {
                             return nil;
                         }
                         let s = resp!.byte_stream();
-                        self.conn = SseStream::over(() => s.next());
+                        self.conn = SseStream::over(function () -> Future<?bytes> { s.next() });
                     }
                     let c: SseStream = self.conn!;
                     let ev = await c.next();

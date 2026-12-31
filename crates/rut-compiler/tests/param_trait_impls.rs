@@ -5,7 +5,7 @@
 //! widening; wrapper structs (`struct W<T> { inner: T; .. }`) manufacture
 //! capability. The tests here execute: a bound-spelled generic fn whose
 //! bound-parameter signature resolves over two satisfying structs, the
-//! designated-construction call (`JsonW<i64>::new(t)` — explicit binders, the
+//! designated-construction call (`JsonW::<i64>::new(t)` — explicit binders, the
 //! ordinary method-call law) dispatching per instantiation,
 //! per-monomorphization dispatch inside generic fn bodies, the itable
 //! fill for a generic-interface instantiation (branch-merged origins),
@@ -78,13 +78,13 @@ fn trait_parameter_in_the_impl_methods_signature_resolves() {
     assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
 
-/// the wrapper's construction: `JsonW<i64>::new(t)` spells its binders
+/// the wrapper's construction: `JsonW::<i64>::new(t)` spells its binders
 /// explicitly (the constructor method's own law — no inference from the
 /// argument), and each instantiation widens to its own `Src<T>` slot
 /// and dispatches there
 #[test]
 fn widening_dispatches_to_the_instantiated_template() {
-    let out = compile("interface Src<T> { function get(self) -> T; }\n         struct JsonW<T> implement Src<T> {\n             inner: T;\n\n             public function new(v: T) -> Self { return Self { inner: v }; }\n             public function get(self) -> T { return self.inner; }\n         \n}\n                  function grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         function grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         offer function main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW<i64>::new(t);\n             let s = JsonW<str>::new(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n");
+    let out = compile("interface Src<T> { function get(self) -> T; }\n         struct JsonW<T> implement Src<T> {\n             inner: T;\n\n             public function new(v: T) -> Self { return Self { inner: v }; }\n             public function get(self) -> T { return self.inner; }\n         \n}\n                  function grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         function grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         offer function main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW::<i64>::new(t);\n             let s = JsonW::<str>::new(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n");
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
@@ -111,7 +111,7 @@ fn vtable_row_is_filled_for_the_instantiation() {
 
 /// The stale-frame repro, minimized: the same generic body must compute
 /// identically as a FREE fn and as an INSTANCE method of a struct. The
-/// method's own type arguments — spelled (`s.get<i64>(..)`) or inferred
+/// method's own type arguments — spelled (`s.get::<i64>(..)`) or inferred
 /// from an interface-typed argument's instantiation (`s.get(boxed)`) —
 /// join the struct instantiation to key the frame, so the callee frame's
 /// parameters and the interface call inside it type per instantiation.
@@ -119,7 +119,7 @@ fn vtable_row_is_filled_for_the_instantiation() {
 /// of the expected fn shape (the placeholder hint).
 #[test]
 fn generic_instance_method_frames_compute_like_free_fns() {
-    let out = compile("interface Read<T> { function peek(self) -> u32; }\n         struct Src2<T> implement Read<T> { id: u32; \n\n             public function peek(self) -> u32 { return self.id; }\n         }\n                  struct Ctx2 { x: i32 }\n         struct Store { cell: opaque; \n\n             public function get<T>(self, a: Read<T>) -> T {\n                 let _ = a.peek();\n                 return opaque::downcast<T>(self.cell)!;\n             }\n             public function lift<T>(self, f: function(Ctx2) -> T) -> T {\n                 return f(Ctx2 { x: 6 });\n             }\n         }\n                  export function get_free<T>(st: Store, a: Read<T>) -> T {\n             let _ = a.peek();\n             return opaque::downcast<T>(st.cell)!;\n         }\n         offer function main() -> i64 {\n             let s = Store { cell: opaque(41 as i64) };\n             let src = Src2<i64> { id: 3 };\n             let boxed: Read<i64> = src;\n             let m_i = s.get<i64>(src);\n             let m_infer = s.get(boxed);\n             let f_i = get_free<i64>(s, src);\n             let f_infer = get_free(s, boxed);\n             let lifted = s.lift(function (c) -> i64 { return c.x as i64; });\n             return m_i + m_infer + f_i + f_infer + lifted;\n         }\n");
+    let out = compile("interface Read<T> { function peek(self) -> u32; }\n         struct Src2<T> implement Read<T> { id: u32; \n\n             public function peek(self) -> u32 { return self.id; }\n         }\n                  struct Ctx2 { x: i32 }\n         struct Store { cell: opaque; \n\n             public function get<T>(self, a: Read<T>) -> T {\n                 let _ = a.peek();\n                 return opaque::downcast::<T>(self.cell)!;\n             }\n             public function lift<T>(self, f: function(Ctx2) -> T) -> T {\n                 return f(Ctx2 { x: 6 });\n             }\n         }\n                  export function get_free<T>(st: Store, a: Read<T>) -> T {\n             let _ = a.peek();\n             return opaque::downcast::<T>(st.cell)!;\n         }\n         offer function main() -> i64 {\n             let s = Store { cell: opaque(41 as i64) };\n             let src = Src2::<i64> { id: 3 };\n             let boxed: Read<i64> = src;\n             let m_i = s.get::<i64>(src);\n             let m_infer = s.get(boxed);\n             let f_i = get_free::<i64>(s, src);\n             let f_infer = get_free(s, boxed);\n             let lifted = s.lift(function (c) -> i64 { return c.x as i64; });\n             return m_i + m_infer + f_i + f_infer + lifted;\n         }\n");
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
@@ -129,7 +129,7 @@ fn generic_instance_method_frames_compute_like_free_fns() {
 #[test]
 fn method_generic_arity_mismatch_is_one_clean_diagnostic() {
     let ds = diags_of(
-        "struct Store { n: u32 = 0; \n\n             public function get<T>(self, k: u32) -> u32 { return self.n; }\n         }\n                  offer function main() -> u32 {\n             let s = Store { n: 1 };\n             return s.get<i64, str>(1);\n         }\n",
+        "struct Store { n: u32 = 0; \n\n             public function get<T>(self, k: u32) -> u32 { return self.n; }\n         }\n                  offer function main() -> u32 {\n             let s = Store { n: 1 };\n             return s.get::<i64, str>(1);\n         }\n",
     );
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert!(
@@ -297,7 +297,7 @@ fn empty_interface_is_a_marker() {
 #[test]
 fn generic_impl_substitutes_per_instantiation() {
     let out = compile(
-        "interface IntoFlow<E> { function into(self) -> E; }\nstruct W<T> implement IntoFlow<T> { inner: T; \n public function new(v: T) -> Self { return Self { inner: v }; } \n public function into(self) -> T { return self.inner; } }\nfunction take(w: IntoFlow<i64>) -> i64 { return w.into(); }\noffer function main() -> i32 { let w: IntoFlow<i64> = W<i64>::new(5 as i64); return take(w) as i32; }\n",
+        "interface IntoFlow<E> { function into(self) -> E; }\nstruct W<T> implement IntoFlow<T> { inner: T; \n public function new(v: T) -> Self { return Self { inner: v }; } \n public function into(self) -> T { return self.inner; } }\nfunction take(w: IntoFlow<i64>) -> i64 { return w.into(); }\noffer function main() -> i32 { let w: IntoFlow<i64> = W::<i64>::new(5 as i64); return take(w) as i32; }\n",
     );
     assert!(out.diags().is_empty(), "{:?}", out.diags());
 }
@@ -322,7 +322,7 @@ fn self_must_name_the_applied_head() {
     // `Self` in the body is the APPLIED head (`Box<#T>`), so the
     // interface's `Self` leaf accepts it.
     let out = compile(
-        "interface I { function same(self, other: Self) -> bool; }\nstruct Box<T> implement I { v: T; public function same(self, other: Self) -> bool { return true; } }\noffer function main() -> i32 { let b: I = Box<i32> { v: 1 }; return 0; }\n",
+        "interface I { function same(self, other: Self) -> bool; }\nstruct Box<T> implement I { v: T; public function same(self, other: Self) -> bool { return true; } }\noffer function main() -> i32 { let b: I = Box::<i32> { v: 1 }; return 0; }\n",
     );
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     // `Self` in the CLAUSE is not an interface — spell the head's name.

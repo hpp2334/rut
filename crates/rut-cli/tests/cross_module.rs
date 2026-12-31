@@ -331,7 +331,7 @@ offer function main() -> i32 {
 // The reactor shape (downstream tur): a kit defines per-kind source
 // structs over generic interfaces; a consumer boxes the concrete
 // sources at its own bindings and passes the BOXES back into the kit's
-// generic ctx methods (`ctx.set<f64>(src, v)` — the param is
+// generic ctx methods (`ctx.set::<f64>(src, v)` — the param is
 // `Writable<T>`, the value's static type is `Readable<T>`). The fill
 // the callee's dynamic dispatch reads must be keyed on the value's
 // carried ORIGIN row — the row the payload cell carries — never on the
@@ -407,8 +407,8 @@ import { Readable, source_f64, mutate_ctx } from \"kit\";
 offer function main() -> i32 {
     let src: Readable<f64> = source_f64(60.0);
     let ctx = mutate_ctx();
-    ctx.set<f64>(src, 2.5);
-    let after: f64 = ctx.get<f64>(src);
+    ctx.set::<f64>(src, 2.5);
+    let after: f64 = ctx.get::<f64>(src);
     return after as i32;
 }
 ",
@@ -433,16 +433,16 @@ fn a_consumer_fn_over_boxed_params_refuses_the_cross_interface_pass() {
             "\
 import { MutationCtx, Readable, source_f64, source_str, mutate_ctx } from \"kit\";
 function sync(ctx: MutationCtx, remaining: Readable<f64>, pill: Readable<str>) -> f64 {
-    ctx.set<f64>(remaining, 41.0);
-    ctx.set<str>(pill, \"Running\");
-    return ctx.get<f64>(remaining);
+    ctx.set::<f64>(remaining, 41.0);
+    ctx.set::<str>(pill, \"Running\");
+    return ctx.get::<f64>(remaining);
 }
 offer function main() -> i32 {
     let remaining: Readable<f64> = source_f64(60.0);
     let pill: Readable<str> = source_str(\"Ready\");
     let out = sync(mutate_ctx(), remaining, pill);
     let probe = mutate_ctx();
-    let after: f64 = probe.get<f64>(remaining);
+    let after: f64 = probe.get::<f64>(remaining);
     return (out + after) as i32;
 }
 ",
@@ -473,13 +473,13 @@ offer function main() -> i32 {
     let remaining = source_f64(60.0);
     let running = source_bool(false);
     let f = function (ctx: MutationCtx) {
-        ctx.set<bool>(running, true);
-        ctx.set<f64>(remaining, 5.0);
+        ctx.set::<bool>(running, true);
+        ctx.set::<f64>(remaining, 5.0);
     };
     f(mutate_ctx());
     let probe = mutate_ctx();
-    let r: f64 = probe.get<f64>(remaining);
-    let b: bool = probe.get<bool>(running);
+    let r: f64 = probe.get::<f64>(remaining);
+    let b: bool = probe.get::<bool>(running);
     return r as i32 + b as i32;
 }
 ",
@@ -503,7 +503,7 @@ import { MutationCtx, Readable, source_f64, mutate_ctx } from \"kit\";
 function fresh() -> Readable<f64> { return source_f64(1.0); }
 offer function main() -> i32 {
     let ctx = mutate_ctx();
-    ctx.set<f64>(fresh(), 2.0);
+    ctx.set::<f64>(fresh(), 2.0);
     return 0;
 }
 ",
@@ -530,7 +530,7 @@ import { MutationCtx, Readable, static_value, mutate_ctx } from \"kit\";
 offer function main() -> i32 {
     let lit: Readable<f64> = static_value(9.0);
     let ctx = mutate_ctx();
-    ctx.set<f64>(lit, 1.0);
+    ctx.set::<f64>(lit, 1.0);
     return 0;
 }
 ",

@@ -4,10 +4,10 @@
   "format": "rutlock",
   "format_version": 2,
   "deps": [
-    { "pkg": "flow", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/flow/versions/0.2.0/pkg.zip", "sha256": "f7ef04672b853bbbac812f1da16c2216414e280955d1da0f19bfa31c24745c4d" },
-    { "pkg": "http", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/http/versions/0.2.0/pkg.zip", "sha256": "85d6b0ef0111c831a9b3c0f0f7d6eea7aa29c0096ae41e06090932d8077cfc3e" },
-    { "pkg": "ink",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/ink/versions/0.2.0/pkg.zip",  "sha256": "8ba7afe6853f3fd9ec0f9b971da6fbeeb9e55be4e3f95675f1eac4d9ba313589" },
-    { "pkg": "json", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/json/versions/0.2.0/pkg.zip", "sha256": "611165819022004d7cba3da1a3c0faa53aa33373affb85c50b65bf8d46717e5f" },
-    { "pkg": "sse",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/sse/versions/0.2.0/pkg.zip",  "sha256": "b9f0ea9356230ed8d3c1c3cd3f9397abf57e7c7914feaa75c7f835a88cba9f60" }
+    { "pkg": "flow", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/flow/versions/0.2.0/pkg.zip", "sha256": "2529333317dd3b49fba72c575504213fd04e44d085d076f6d4784612c0309943" },
+    { "pkg": "http", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/http/versions/0.2.0/pkg.zip", "sha256": "a2ced5c6778b518a324b95aa14b208b6a8fe086cbe79a54fb16d9b1cf4e08377" },
+    { "pkg": "ink",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/ink/versions/0.2.0/pkg.zip",  "sha256": "f1d365b90e3b9d0ffca6c9f70259603cf93fcad15e07b4f54c78774452ff0674" },
+    { "pkg": "json", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/json/versions/0.2.0/pkg.zip", "sha256": "a63249fbc342e0863c256e7e5934220a1768db6538c94888cfe843d8a3bb2a47" },
+    { "pkg": "sse",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/sse/versions/0.2.0/pkg.zip",  "sha256": "a814712a16eb935495e890f165fdbda5f0ff42e8bd75fc23b6e653e711e86d19" }
   ]
 }

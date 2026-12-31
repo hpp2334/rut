@@ -394,7 +394,7 @@ fn signature_parts(src: &str, params: &[String], bound: bool) -> Option<(String,
     let close = close?;
     let section = &src[open + 1..close];
     // top-level commas only — a tuple type inside a param (`-> (a, b)`
-    // callers, `HashMap<i32, str>` generics) must not split
+    // callers, `HashMap::<i32, str>` generics) must not split
     let mut pieces: Vec<String> = Vec::new();
     let mut cur = String::new();
     let mut paren = 0i32;

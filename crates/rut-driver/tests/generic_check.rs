@@ -73,8 +73,8 @@ fn a_placeholder_kind_verdict_defers_to_the_instantiating_compile() {
         "export function addg<A>(a: A, b: A) -> A { return a + b; }\n\
          export function castg<A>(a: A) -> u64 { return a as u64; }\n\
          offer function main() -> i32 {\n\
-         \x20   let x = addg<i64>(2, 3);\n\
-         \x20   let y = castg<i64>(5);\n\
+         \x20   let x = addg::<i64>(2, 3);\n\
+         \x20   let y = castg::<i64>(5);\n\
          \x20   if (x == 5 && y == 5u64) { return 0; }\n\
          \x20   return 1;\n\
          }\n",
@@ -87,7 +87,7 @@ fn a_placeholder_kind_verdict_defers_to_the_instantiating_compile() {
     let bad = compile(
         "export function castg<A>(a: A) -> u64 { return a as u64; }\n\
          offer function main() -> i32 {\n\
-         \x20   let y = castg<str>(\"nope\");\n\
+         \x20   let y = castg::<str>(\"nope\");\n\
          \x20   return 0;\n\
          }\n",
     );
@@ -139,7 +139,7 @@ fn a_private_generic_called_from_an_exported_generic_is_checked() {
          \x20   wob.add2(2);\n\
          \x20   return t;\n\
          }\n\
-         export function outer<T>(t: T) -> T { return helper<T>(t); }\n\
+         export function outer<T>(t: T) -> T { return helper::<T>(t); }\n\
          offer function main() -> i32 { return 0; }\n",
     );
     assert!(
@@ -165,7 +165,7 @@ fn a_type_member_call_from_an_exported_generic_is_checked() {
          \x20   }\n\
          }\n\
          export function outer<T>(b: Box<T>) -> i64 {\n\
-         \x20   return Box<T>::bad(b);\n\
+         \x20   return Box::<T>::bad(b);\n\
          }\n\
          offer function main() -> i32 { return 0; }\n",
     );

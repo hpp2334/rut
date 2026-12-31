@@ -1300,7 +1300,6 @@ const LONGEST_MATCH: &[(&[u8], Tok)] = &[
     (b"<<", Tok::Shl),
     (b">>", Tok::Shr),
     (b"->", Tok::Arrow),
-    (b"=>", Tok::FatArrow),
     (b"::", Tok::Colon2),
     (b"==", Tok::EqEq),
     (b"!=", Tok::NotEq),

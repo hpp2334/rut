@@ -35,7 +35,7 @@ failure.
   `T` crosses.
 - Everything else — structs, interface-typed values, closures, futures —
   stays inside the guest. Seal polymorphic values in the erasure box:
-  `opaque(v)` at the call, `opaque::downcast<T>(v)` after
+  `opaque(v)` at the call, `opaque::downcast::<T>(v)` after
   ([opaque — erasure and downcast](opaque.md)).
 
 ## The shared handles
@@ -326,7 +326,7 @@ pointer, guest cell, or host allocation is shared across a hop.
 There are two opaque layers ([opaque](opaque.md)):
 
 1. **The language erasure box** — an ordinary runtime heap cell holding
-   any rut value; `opaque(v)` seals it, `opaque::downcast<T>(o)` checks
+   any rut value; `opaque(v)` seals it, `opaque::downcast::<T>(o)` checks
    it. It is never itself a host pointer.
 2. **The host opaque token** — `HostOpaque`: one global handle in
    `rut-host`'s one shared `OpaqueTable` (refcount + generation + an

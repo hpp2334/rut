@@ -23,7 +23,7 @@ fn mirrored() -> S {
 fn map_hovers_as_the_core_primitive() {
     let mut s = S::boot();
     let src =
-        "offer function main() -> nil {\n    let t: map<str, i32> = map<str, i32>::new();\n}\n";
+        "offer function main() -> nil {\n    let t: map<str, i32> = map::<str, i32>::new();\n}\n";
     let md = markdown(s.hover_at(URI, src, "map<str, i32>", 1));
     assert!(md.contains("primitive map<K, V> {"), "{md}");
     for member in [
@@ -43,7 +43,7 @@ fn map_hovers_as_the_core_primitive() {
 #[test]
 fn a_map_receiver_completes_the_seven_members() {
     let mut s = S::boot();
-    let src = "offer function main() -> nil {\n    let t = map<str, i32>::new();\n    t.\n}\n";
+    let src = "offer function main() -> nil {\n    let t = map::<str, i32>::new();\n    t.\n}\n";
     let items = s.complete_at(URI, src, "t.", 1);
     let ls = labels(&items);
     for want in ["new", "with_capacity", "put", "get", "has", "remove", "len"] {
@@ -104,7 +104,7 @@ fn a_map_literal_key_is_a_value_use_and_the_head_types_the_binding() {
     let src = "\
 offer function main() -> nil {
     let k = \"a\";
-    let t = map<str, i32>{ k: 1 };
+    let t = map::<str, i32>{ k: 1 };
     let x = t[k];
 }
 ";

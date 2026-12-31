@@ -50,9 +50,9 @@ fn diags(g: &common::GraphOutput) -> Vec<String> {
 
 const LIB_ID: &str = "export function id<T>(x: T) -> T { return x; }\n";
 const MID_A: &str =
-    "import { id } from \"lib\";\nexport function a() -> i64 { return id<i64>(1); }\n";
+    "import { id } from \"lib\";\nexport function a() -> i64 { return id::<i64>(1); }\n";
 const MID_B: &str =
-    "import { id } from \"lib\";\nexport function b() -> i64 { return id<i64>(2); }\n";
+    "import { id } from \"lib\";\nexport function b() -> i64 { return id::<i64>(2); }\n";
 const APP_AB: &str = "import { a } from \"mid_a\";\nimport { b } from \"mid_b\";\noffer function main() -> i64 { return a() + b(); }\n";
 
 #[test]
@@ -75,7 +75,7 @@ fn a_shared_body_resolves_to_its_owner() {
     let g = compile(
         &[
             ("lib", "export function tag<T>(x: T) -> T { return x; }\n", &[]),
-            ("app", "import { tag } from \"lib\";\noffer function main() -> i64 { return tag<i64>(9); }\n", &["lib"]),
+            ("app", "import { tag } from \"lib\";\noffer function main() -> i64 { return tag::<i64>(9); }\n", &["lib"]),
         ],
         "app",
     );
@@ -188,7 +188,7 @@ fn a_reexport_origin_is_in_the_reference_closure() {
 fn a_generic_in_mid_returning_base_pair_places_in_app() {
     let base = "export struct Pair<T> { public v: T; }\n";
     let mid = "import { Pair } from \"base\";\nexport function make<T>(v: T) -> Pair<T> { return Pair { v: v }; }\n";
-    let app = "import { make } from \"mid\";\noffer function main() -> i32 { let p = make<i32>(6); return p.v; }\n";
+    let app = "import { make } from \"mid\";\noffer function main() -> i32 { let p = make::<i32>(6); return p.v; }\n";
     let g = compile(
         &[
             ("base", base, &[]),
@@ -426,7 +426,7 @@ fn the_closure_pulls_a_package_referenced_only_by_an_enum_path() {
 #[test]
 fn a_template_call_target_pulls_its_owner_into_the_closure() {
     let tasks = "import { sleep } from \"builtin\";\nexport async function wait<T>(x: T) -> i32 { await sleep(1); return 0; }\n";
-    let app = "import { wait } from \"tasks\";\nasync function run() -> i32 { return await wait<i32>(1); }\noffer function main() -> i32 { return 0; }\n";
+    let app = "import { wait } from \"tasks\";\nasync function run() -> i32 { return await wait::<i32>(1); }\noffer function main() -> i32 { return 0; }\n";
     let g = compile(&[("tasks", tasks, &[]), ("app", app, &["tasks"])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
 }
@@ -436,7 +436,7 @@ fn a_declared_reflect_row_is_a_host_thunk() {
     let src = r#"
 import { reflect } from "builtin";
 offer function main() -> i32 {
-    let t = reflect::type_of<i32>();
+    let t = reflect::type_of::<i32>();
     let n = t.name();
     if (n == "i32") { return 0; }
     return 1;
@@ -515,7 +515,7 @@ offer function main() -> i32 {
     let s = "x";
     let w = Weak::new(s);
     let u = w.upgrade();
-    let ty = reflect::type_of<i32>();
+    let ty = reflect::type_of::<i32>();
     let name = ty.name();
     let kind = ty.kind();
     if (name != "i32") { return 1; }

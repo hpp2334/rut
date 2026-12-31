@@ -280,7 +280,7 @@ struct Root {
 }
 
 // the root decode, spelled on the reader directly. The entry
-// `decode_json_bytes<Root>` stays out of the picture by choice: the
+// `decode_json_bytes::<Root>` stays out of the picture by choice: the
 // tree decode must SKIP unknown keys (the CDN's shape is open-ended —
 // "type"/"time" and whatever comes next), which is this file's own
 // tolerant law, not json's strict reflection walk. The strict UTF-8

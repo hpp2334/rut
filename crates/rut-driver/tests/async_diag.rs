@@ -496,7 +496,7 @@ fn use_builtin_run_context_is_an_unknown_import() {
 #[test]
 fn a_generic_async_fn_runs() {
     // a generic async fn is legal now (the parked-stack law): a
-    // launched `g<str>("x")` logs the awaited answer after a sleep
+    // launched `g::<str>("x")` logs the awaited answer after a sleep
     let src = r#"
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
@@ -512,7 +512,7 @@ offer function main() -> nil {
 }
 
 async function run(log: opaque) -> nil {
-    let v = await g<str>("x");
+    let v = await g::<str>("x");
     logger_log(log, 2, v);
 }
 "#;
@@ -549,7 +549,7 @@ async function drive_plain(f: Future<(u32, str)>) -> i32 {
 }
 
 offer function main() -> nil {
-    let (fa, da) = completer<?str>();
+    let (fa, da) = completer::<?str>();
     let s = select_all([fa]);
     launch_future(drive_plain(s));
     let ok = da.resolve(nil);
@@ -578,7 +578,7 @@ async function drive_nullable(f: Future<(u32, ?str)>) -> i32 {
 }
 
 offer function main() -> nil {
-    let (fa, da) = completer<?str>();
+    let (fa, da) = completer::<?str>();
     let s = select_all([fa]);
     launch_future(drive_nullable(s));
     let ok = da.resolve(nil);

@@ -608,7 +608,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['tuple-errors', /^function parse_u8\(s: str\) -> \(i32, str\) \{/, 'str', 'type'],
     ['ex-type-aliases', /^type Meters = i64;/, 'i64', 'type'],
     // types
-    ['opaque', /opaque::downcast<Point>\(box1\);/, 'Point', 'type'],
+    ['opaque', /opaque::downcast::<Point>\(box1\);/, 'Point', 'type'],
     ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
     ['ex-type-aliases', /^type Meters = i64;/, 'Meters', 'type'],
     ['ex-closures-generics', /function sum\(xs: \[i32\]\) -> i32 \{/, 'i32', 'type'],

@@ -159,7 +159,7 @@ struct Json {
             JTag::Arr -> {
                 w.begin_array();
                 for (let i = 0; i < self.arr.len(); i += 1) {
-                    let ae: Json = opaque::downcast<Json>(self.arr[i])!;
+                    let ae: Json = opaque::downcast::<Json>(self.arr[i])!;
                     ae.encode(w);
                 }
                 w.end_array();
@@ -168,7 +168,7 @@ struct Json {
                 w.begin_object();
                 for (let i = 0; i < self.keys.len(); i += 1) {
                     w.key(self.keys[i]);
-                    let ve: Json = opaque::downcast<Json>(self.vals[i])!;
+                    let ve: Json = opaque::downcast::<Json>(self.vals[i])!;
                     ve.encode(w);
                 }
                 w.end_object();

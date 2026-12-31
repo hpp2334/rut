@@ -31,7 +31,7 @@ const IFACE: &str = "export interface Mark { function mark(self) -> i32; }\n";
 /// manufacture (a one-field wrapper over the generic, minted where the
 /// generic is local — a consumer wrapping a USED generic instantiation
 /// is the one shape the fork does not spell).
-const BOX: &str = "export struct Box<T> {\n    v: T;\n\n    public function new(v: T) -> Self {\n        return Self { v: v };\n    }\n    public function get(self) -> T { return self.v; }\n}\nexport struct IntBox {\n    inner: Box<i32>;\n\n    public function new(v: i32) -> Self { return IntBox { inner: Box<i32>::new(v) }; }\n    public function get(self) -> i32 { return self.inner.get(); }\n}\n";
+const BOX: &str = "export struct Box<T> {\n    v: T;\n\n    public function new(v: T) -> Self {\n        return Self { v: v };\n    }\n    public function get(self) -> T { return self.v; }\n}\nexport struct IntBox {\n    inner: Box<i32>;\n\n    public function new(v: i32) -> Self { return IntBox { inner: Box::<i32>::new(v) }; }\n    public function get(self) -> i32 { return self.inner.get(); }\n}\n";
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.

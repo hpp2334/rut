@@ -111,7 +111,7 @@ struct Box {
 }
 offer function main() {
     let bx = Box { v: 9 };
-    let t = is_same_type<Box, Box>();    // the identity compare
+    let t = is_same_type::<Box, Box>();    // the identity compare
     let y = true && false || true;       // && over ||
     let z = 1 == 2 || 3 >= 3 && 4 > 3;   // mixed ladder
     print(f"{t} {y} {z}");

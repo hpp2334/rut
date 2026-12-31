@@ -98,7 +98,7 @@ async function waiter(f: Future<str>) -> nil {
 
 offer function main() -> nil {
     Logger::new("app").info("main before wait");
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     launch_future(waiter(f));
     let _ = done;
 }

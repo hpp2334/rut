@@ -538,7 +538,7 @@ uncapped fuel/heap with a 1_000_000 cancel allowance. Browser
 | `Overflow` (3) / `DivByZero` (4) | arithmetic faults |
 | `IndexOutOfBounds` (5) | sequence access |
 | `Panic` (6) | `panic` |
-| `BadUnbox` (7) | failed `unopaque<T>` |
+| `BadUnbox` (7) | failed `unopaque::<T>` |
 | `Invalid` (8) | everything else, including boundary mismatches |
 | `NilDeref` (9) | nil where a value is required |
 | `UnwakeablePending` (10) | pending work with no wake source |

@@ -203,7 +203,7 @@ boundary the same pair crosses field by field, which makes
   `i32` buffer; the nullable-element array `[?i32]` stores raw payloads
   with a one-byte nil tag — no per-element heap box.
 - **Erasure is a box.** `opaque(v)` mints an erasure box; recovery is
-  `opaque::downcast<T>(o)`, checked against the runtime type. See
+  `opaque::downcast::<T>(o)`, checked against the runtime type. See
   [reified types](reified-types.md) and the reference on
   [`opaque`](../reference/opaque.md).
 

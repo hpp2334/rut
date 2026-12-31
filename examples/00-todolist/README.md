@@ -63,4 +63,4 @@ fuel used: <checkpoints> of 1000000
 - the executable surface — structs (`Self {}` construction, zero-param
   `new`), structs with field initializers, `[T]`/`?T` optionals,
   `if/else`, `&&`/`||`, `when` with block arms, f-strings,
-  `opaque(v)`/`opaque::downcast<T>` inside the package.
+  `opaque(v)`/`opaque::downcast::<T>` inside the package.

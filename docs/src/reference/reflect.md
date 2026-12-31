@@ -45,7 +45,7 @@ source-compile gate only: it never rides the wire, so a compiled
 bundle that already carries reflect calls works for every consumer.
 
 The static type question next door stays **ungated**:
-`builtin::ty::is_same_type<T, U>()` needs no declaration, because it
+`builtin::ty::is_same_type::<T, U>()` needs no declaration, because it
 reads no table — the answer folds at compile time
 (see [Reified types and layout](reified-types.md)). Two doors, one
 rule: the door guards reading the program's tables; questions the
@@ -69,7 +69,7 @@ offer function main() {
     let log = Logger::new("json");
     let (s, e) = encode_json(Point { x: 1, y: 2 });
     if (e != nil) { return; }
-    let (q, e2) = decode_json<Point>(s!);
+    let (q, e2) = decode_json::<Point>(s!);
     if (e2 != nil) { return; }
     log.info(f"{s!} back={q!.x},{q!.y}");
 }
@@ -112,14 +112,14 @@ struct Row {
 
 offer function main() {
     let log = Logger::new("json");
-    let ages: map<str, i32> = map<str, i32>{ "ada": 36 };
-    let tags: map<str, nil> = map<str, nil>{ "red": nil };
+    let ages: map<str, i32> = map::<str, i32>{ "ada": 36 };
+    let tags: map<str, nil> = map::<str, nil>{ "red": nil };
     let (m, e1) = encode_json(ages);
     let (t, e2) = encode_json(tags);
     let (r, e3) = encode_json(Row { name: "wall", shade: Shade::Dark, note: nil });
     if (e1 != nil || e2 != nil || e3 != nil) { return; }
     log.info(f"{m!} | {t!} | {r!}");
-    let (back, e4) = decode_json<map<str, nil>>(t!);
+    let (back, e4) = decode_json::<map<str, nil>>(t!);
     if (e4 != nil) { return; }
     let n = back!.len();
     log.info(f"tags={n}");
@@ -160,12 +160,12 @@ import { reflect } from "builtin";
 struct Point { public x: i32; public y: i32; }
 
 function inspect(p: Point) -> ?i32 {
-    let v = reflect::Value::of<Point>(p);  // the view box (the static type is spelled)
+    let v = reflect::Value::of::<Point>(p);  // the view box (the static type is spelled)
     let t = v.ty();                     // the type-identity handle ("Point")
     if (v.kind() != reflect::Kind::Struct) { return nil; }
     let fx = v.field(0);                // field 0 (x) — the key is a position
     if (fx == nil) { return nil; }
-    return fx!.get<i32>();              // exact recovery: the field is declared i32
+    return fx!.get::<i32>();              // exact recovery: the field is declared i32
 }
 ```
 
@@ -174,8 +174,8 @@ The full surface:
 
 | door | answers |
 |---|---|
-| `Value::of<T>(v)` / `Value::of_nil()` | a view of a static value / of `nil` |
-| `reflect::type_of<T>() -> Type` | the type-identity handle (the gate's entry) |
+| `Value::of::<T>(v)` / `Value::of_nil()` | a view of a static value / of `nil` |
+| `reflect::type_of::<T>() -> Type` | the type-identity handle (the gate's entry) |
 | `v.ty()` / `v.kind()` | the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …) |
 | `v.field(i) -> ?Value` | field `i`'s sub-view (declaration order; non-`public` → `nil`) |
 | `v.set_field(i, x) -> bool` | the one write door — parent-addressed; a const field refuses |
@@ -184,7 +184,7 @@ The full surface:
 | `v.entries() -> ?[(Value, Value)]` | a map's entry pairs (unordered) — a fresh snapshot array at call time (non-map → `nil`) |
 | `v.is_nil()` / `v.unwrap()` | `?T` and `opaque` views |
 | `v.get_enum_member() -> ?str` | the enum member's name (non-Enum → `nil`) |
-| `v.get<T>() -> ?T` | the typed recovery door (below) |
+| `v.get::<T>() -> ?T` | the typed recovery door (below) |
 | `Value::of_struct(t, fields)` | total construction: every field, declaration order, all `public` |
 | `Value::of_array(t, elems)` / `of_map(t, pairs)` | build the containers back; `of_map` inserts pairs with `put` semantics (a repeated key keeps the last value) |
 | `Value::of_enum_member(t, i)` / `of_opt(t, v)` | build an enum member / box a `?T` |
@@ -246,10 +246,10 @@ struct Step {
 }
 
 function build() -> ?Value {
-    let t = reflect::type_of<Step>();
-    let v = reflect::Value::of_struct(t, [reflect::Value::of<i32>(4), reflect::Value::of<i32>(0)]);
+    let t = reflect::type_of::<Step>();
+    let v = reflect::Value::of_struct(t, [reflect::Value::of::<i32>(4), reflect::Value::of::<i32>(0)]);
     //            ^^^^^^ total: both fields, declaration order — `def` included
-    let short = reflect::Value::of_struct(t, [reflect::Value::of<i32>(0)]);
+    let short = reflect::Value::of_struct(t, [reflect::Value::of::<i32>(0)]);
     let _ = short;                       // nil — a literal may omit, reflection may not
     return v;
 }
@@ -262,7 +262,7 @@ non-optional field must appear in the document, const fields included.
 
 ## Recovery — one door, two halves
 
-`v.get<T>()` is the only typed recovery door, and one question covers
+`v.get::<T>()` is the only typed recovery door, and one question covers
 both shapes:
 
 ```rut
@@ -278,16 +278,16 @@ export struct Circle implement Shape {
 }
 
 function dispatch_area(v: reflect::Value) -> ?f64 {
-    let s = v.get<Shape>();             // the declaration half: implement on the head
+    let s = v.get::<Shape>();             // the declaration half: implement on the head
     if (s == nil) { return nil; }
     return s!.area();                   // the ordinary interface call
 }
 ```
 
 - **`T` concrete** — the value's effective type must be exactly `T`:
-  an `i32` box answers `get<i32>()` and `nil` to `get<i64>()` (no
+  an `i32` box answers `get::<i32>()` and `nil` to `get::<i64>()` (no
   family widening), and the read pierces an interface seal — a `Shape`
-  slot still holds the `Circle` cell, so `get<Circle>()` hits.
+  slot still holds the `Circle` cell, so `get::<Circle>()` hits.
 - **`T` an interface** — the declaration decides: non-nil exactly when
   the value's type names the interface on its head. The fills are
   declaration-driven (`fill ≡ declaration`), so a pair answers even if
@@ -304,8 +304,8 @@ half (an interface **static** method, where the caller holds only the
 Reflection is data; behavior goes through the type system. A method
 needs no reflect door: `Counter::add` **is** a function value (the
 receiver is the first argument), and from a view the road is
-recover-then-call — `v.get<Counter>()!` and the ordinary `c.add(2)`, or
-`v.get<Shape>()` for the interface dispatch. There is no
+recover-then-call — `v.get::<Counter>()!` and the ordinary `c.add(2)`, or
+`v.get::<Shape>()` for the interface dispatch. There is no
 `invoke`, no `construct`, and no method enumeration: async and generic
 members refuse at their spelling with the language's own diagnostics
 (a member value of an async or generic method does not exist).
@@ -320,7 +320,7 @@ consumer's, the position is the door's key.
 The identity **value** has no public spelling: `__builtin_typeof T`
 is the compiler's internal word (a raw id), spellable only inside
 `builtin`. User code asks the two questions instead —
-`builtin::ty::is_same_type<T, U>()` (ungated, a folded constant) or
-`reflect::type_of<T>()` (behind the gate, the `Type` handle whose
+`builtin::ty::is_same_type::<T, U>()` (ungated, a folded constant) or
+`reflect::type_of::<T>()` (behind the gate, the `Type` handle whose
 `eq` compares identities). See
 [Reified types and layout](reified-types.md) for the static half.

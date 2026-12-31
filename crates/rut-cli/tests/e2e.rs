@@ -135,7 +135,7 @@ offer function main() -> nil {
 
 #[test]
 fn case3b_opaque_downcast_nullable_laws() {
-    // refval-round2: `opaque::downcast<T>(o) -> ?T` — the ALIAS handoff.
+    // refval-round2: `opaque::downcast::<T>(o) -> ?T` — the ALIAS handoff.
     // A match hands the box itself back (no tuple mint, no allocation):
     // the `?T` shares the box's inner cell, so writes through the
     // recovery are the source's, in both directions, through every
@@ -145,14 +145,14 @@ fn case3b_opaque_downcast_nullable_laws() {
     let src = r#"
 struct Point { x: i32; y: i32 }
 function find(o: opaque) -> ?Point {
-    return opaque::downcast<Point>(o);
+    return opaque::downcast::<Point>(o);
 }
 offer function main() -> nil {
     let log = Logger::new("app");
     let pt = Point { x: 1, y: 2 };
     let b = opaque(pt);
-    let p = opaque::downcast<Point>(b);
-    let q = opaque::downcast<Point>(b);
+    let p = opaque::downcast::<Point>(b);
+    let q = opaque::downcast::<Point>(b);
     p!.x = 9;                      // through the recovery...
     q!.y = 7;                      // ...through a second holder...
     pt.y = 5;                      // ...and back the other way
@@ -185,11 +185,11 @@ offer function main() -> i32 {
     let n = 5;
     let b = opaque(n);
     n = 9;
-    let v = opaque::downcast<i32>(b);
+    let v = opaque::downcast::<i32>(b);
     if (v == nil) { return 1; }
     if (v! != 5) { return 2; }
-    if (opaque::downcast<str>(b) != nil) { return 3; }
-    let miss = opaque::downcast<Point>(opaque("s"));
+    if (opaque::downcast::<str>(b) != nil) { return 3; }
+    let miss = opaque::downcast::<Point>(opaque("s"));
     return miss!.x;
 }
 "#;
@@ -307,7 +307,7 @@ offer function main() -> nil {
         Logger::new("app").info(f"{s.name()} area={s.area()}");
     }
     let c = Circle { r: 1 };
-    Logger::new("app").info(f"c shape? {is_same_type<Circle, Shape>()}");
+    Logger::new("app").info(f"c shape? {is_same_type::<Circle, Shape>()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -329,7 +329,7 @@ function map<T, U>(v: [T], f: function(T) -> U) -> [U] {
 offer function main() -> nil {
     let xs = [1, 2, 3, 4];
     let k = 10;
-    let ys = map<i32, i32>(xs, (x) => x * k);
+    let ys = map::<i32, i32>(xs, function (x: i32) -> i32 { x * k });
     Logger::new("app").info(f"{ys[0]} {ys[1]} {ys[2]} {ys[3]}");
 }
 "#;
@@ -483,7 +483,7 @@ offer function main() -> nil {
 
 #[test]
 fn generic_static_receiver_resolves() {
-    // `Bag<u32>::from(..)` parses as a Method over Path[Bag<u32>] — the
+    // `Bag::<u32>::from(..)` parses as a Method over Path[Bag<u32>] — the
     // static-receiver route used to demand an EMPTY generics list, so the
     // callee fell through to expression-compile and died as `unknown name
     // Bag — module paths`, order-dependently. The explicit type argument
@@ -497,9 +497,9 @@ struct Bag<T> {
     function len(self) -> i32 { return self.items.len(); }
 }
 offer function main() -> nil {
-    let a: Bag<u32> = Bag<u32>::from([1, 2, 3]);
-    let b = Bag<u32>::from([4, 5]);
-    let c = Bag<u8>::from([250, 251]);
+    let a: Bag<u32> = Bag::<u32>::from([1, 2, 3]);
+    let b = Bag::<u32>::from([4, 5]);
+    let c = Bag::<u8>::from([250, 251]);
     let d: Bag<u32> = Bag::from([6, 7]);   // bare form, annotation-driven
     Logger::new("app").info(f"a={a.at(0) + a.at(1) + a.at(2)} b={b.at(0)} c={c.at(1)} d={d.at(1)} n={d.len()}");
 }
@@ -510,12 +510,12 @@ offer function main() -> nil {
     // everywhere else, explicit generics on a static head stay a clear error
     // (the route engages on the path shape itself — a retired head spells
     // the same clear error)
-    let bad = "offer function main() -> nil { let x = Option<i32>::some(5); Logger::new(\"app\").info(f\"{x.value}\"); }";
+    let bad = "offer function main() -> nil { let x = Option::<i32>::some(5); Logger::new(\"app\").info(f\"{x.value}\"); }";
     let out = compile_out(bad, "main");
     // explicit generics on the retired head stay a clear error
     assert!(out.diags().iter().any(|d| d
         .msg
-        .contains("generic type paths (`Option<..>::some`) are not supported")));
+        .contains("generic type paths (`Option::<..>::some`) are not supported")));
     // and the plain (non-generic) spelling is the head stage's own
     // answer — the annotation slot's exact cascade (`unknown type
     // `Option``), the head-only squiggle
@@ -1858,9 +1858,9 @@ fn float_member_arity_and_type_refuse() {
         out.diags()
     );
     // surplus generics — the pre-existing closed-contract gate covers
-    // the float receivers (`x.sqrt<f64>()` refuses; no re-arm)
+    // the float receivers (`x.sqrt::<f64>()` refuses; no re-arm)
     let out = compile_bare(
-        r#"offer function main() -> nil { let x = 4.0f64.sqrt<f64>(); }"#,
+        r#"offer function main() -> nil { let x = 4.0f64.sqrt::<f64>(); }"#,
         "main",
     );
     assert!(

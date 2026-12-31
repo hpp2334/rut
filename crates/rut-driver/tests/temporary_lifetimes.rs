@@ -382,7 +382,7 @@ struct Holder {
     public arr: [i32];
     public m: map<str, i32>;
     function new() -> Self {
-        return Self { arr: [1, 2, 3], m: map<str, i32>{ "a": 1, "b": 2 } };
+        return Self { arr: [1, 2, 3], m: map::<str, i32>{ "a": 1, "b": 2 } };
     }
 }
 offer function main() -> i32 {

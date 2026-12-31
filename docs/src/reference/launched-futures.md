@@ -14,7 +14,7 @@ vocabulary ([async and await](async.md)).
 | join | `await f` on a launched future | live |
 | race | `select2(a, b)` (a `builtin` export) | live |
 | first-of | `select_all(futs)` (a `builtin` export) | live |
-| manual futures | `completer<T>()` (a `builtin` export) | live |
+| manual futures | `completer::<T>()` (a `builtin` export) | live |
 | structured scopes | `scope { .. }` | specified, not built |
 
 ## The receipt — `LaunchedFutureHandle<T>`
@@ -32,7 +32,7 @@ Laws:
   cannot be re-launched `` — the type system rejects it, never a runtime
   check.
 - It is **not re-launchable**: `launch_future` takes a `Future<T>`, and
-  a receipt is not one — `launch_future<nil>(h)` on a
+  a receipt is not one — `launch_future::<nil>(h)` on a
   `LaunchedFutureHandle<nil>` is the plain argument
   mismatch `` argument 1 is `LaunchedFutureHandle<nil>`, `Future<nil>`
   expected ``. A future is **driven exactly once** — its driver is the
@@ -176,7 +176,7 @@ offer function main() {
   read as a result; a `Cancelled` child never decides, and a race with
   every child cancelled settles `Cancelled`, while `Done`/`Failed` decide
   if any child reaches them (ties break by lowest index).
-- `select_all<T>(futs)` races a whole `[Future<T>]` cohort and
+- `select_all::<T>(futs)` races a whole `[Future<T>]` cohort and
   resolves with `(i, v)` — the winner's index and value — cancelling
   every other still-live member. Ties break by index order. An empty
   cohort faults (`a race with no member has no winner` — kind
@@ -186,9 +186,9 @@ offer function main() {
 rut's enums are the C-style member set, so the two-sided answer is
 private fields plus accessors, not pattern arms.
 
-## Manual futures — `completer<T>()`
+## Manual futures — `completer::<T>()`
 
-`completer<T>()` mints a `Future<T>` **and** the resolution right
+`completer::<T>()` mints a `Future<T>` **and** the resolution right
 beside it — the primitive that turns a plain callback into a future the
 whole `await`/`select2` vocabulary drives:
 
@@ -198,7 +198,7 @@ import { Logger } from "ink";
 
 // a PLAIN function returning a Future; no async block needed:
 function fetch_like(tag: str) -> Future<str> {
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     launch_future(settle_later(done, tag));   // the "callback" side
     return f;
 }

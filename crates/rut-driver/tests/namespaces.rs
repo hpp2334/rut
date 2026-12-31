@@ -347,7 +347,7 @@ fn a_cross_package_namespace_reexport_keeps_its_origin() {
 
 #[test]
 fn builtin_reflect_is_reached_through_its_namespace_row_only() {
-    let src = "import { reflect } from \"builtin\";\noffer function main() -> i32 {\n    let v = reflect::Value::of<i32>(5);\n    if (v.get<i32>()! != 5) { return 1; }\n    if (reflect::type_of<i32>().name() != \"i32\") { return 2; }\n    return 0;\n}\n";
+    let src = "import { reflect } from \"builtin\";\noffer function main() -> i32 {\n    let v = reflect::Value::of::<i32>(5);\n    if (v.get::<i32>()! != 5) { return 1; }\n    if (reflect::type_of::<i32>().name() != \"i32\") { return 2; }\n    return 0;\n}\n";
     let g = compile(vec![pkg("app", src, &[], &[], true)], "app");
     assert!(
         g.diags.is_empty(),

@@ -225,8 +225,8 @@ function call_it() { admit(Point { x: 1, y: 2 }); }
 
 An interface-typed value **cannot be downcast directly**: use it through
 the interface, or erase explicitly through `opaque` — an interface object
-seals under its exact static spelling, and `opaque::downcast<I>` /
-`unopaque<I>` recover it at that interface spelling.
+seals under its exact static spelling, and `opaque::downcast::<I>` /
+`unopaque::<I>` recover it at that interface spelling.
 
 ## The wrapper route — manufacturing a conformance
 
@@ -319,23 +319,23 @@ foreign interface can never silently change what a call site means
 ## Type questions
 
 rut has no type-test keyword: the static identity question is
-`is_same_type<T, U>()`'s, and the erased value's question is
+`is_same_type::<T, U>()`'s, and the erased value's question is
 `opaque::downcast`'s.
 
-- **Static — `is_same_type<T, U>()`**: the call folds to a constant
+- **Static — `is_same_type::<T, U>()`**: the call folds to a constant
   per instantiation (see
   [Reified types and layout](reified-types.md)). An interface
-  instantiation is its own identity row, so `is_same_type<Shape,
-  Shape>()` is true while `is_same_type<Circle, Shape>()` is false —
+  instantiation is its own identity row, so `is_same_type::<Shape,
+  Shape>()` is true while `is_same_type::<Circle, Shape>()` is false —
   widening does not rename the value's row.
-- **Erased — `opaque::downcast<T>(o) != nil`**: the check and the
+- **Erased — `opaque::downcast::<T>(o) != nil`**: the check and the
   recovery in one spelling (see
   [opaque — erasure and downcast](opaque.md)). Interface type arguments
   are legal: an interface object seals like any cell under its exact
   static spelling, and an interface spelling recovers a box sealed **as
   that interface** (only the exact spelling matches).
 - The declared `type_impls` table remains the conformance truth —
-  the reflection plan's `get_implements<T>` door (not yet in the
+  the reflection plan's `get_implements::<T>` door (not yet in the
   language) reads it; no keyword probes it.
 
 ## `for..of` — the sequence law

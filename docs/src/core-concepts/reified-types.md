@@ -20,10 +20,10 @@ Types themselves are not first-struct script values — you cannot put a
 type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
-- **`is_same_type<T, U>()`** — the static type question, folded at
+- **`is_same_type::<T, U>()`** — the static type question, folded at
   compile time (the identity of the instantiated type; every
   instantiation is its own).
-- **Checked erasure** — `opaque::downcast<T>(o)` reads the box's runtime
+- **Checked erasure** — `opaque::downcast::<T>(o)` reads the box's runtime
   type and recovers the payload, or `nil` on a mismatch.
 - **Host-boundary checks** — host rows declare parameter/return shapes
   once; every crossing decodes and validates against them.
@@ -41,7 +41,7 @@ always reachable:
    "re-parse-and-pray" layer, because a wrong-shaped call fails loudly
    at the boundary.
 2. **Erasure is checked, not blind.** `opaque(v)` stamps the box;
-   `opaque::downcast<T>` consults the stamp. A box is an `opaque`,
+   `opaque::downcast::<T>` consults the stamp. A box is an `opaque`,
    always — the only way back to the payload is the checked recovery.
    Erasure without reification would be `any`; with reification it is a
    sealed box.
@@ -120,9 +120,9 @@ between the two are the subject of the next chapter,
 
 Every type question is a small, pure read, and each has its one home:
 
-- **Static** (`is_same_type<T, U>()`): the call folds to a constant —
+- **Static** (`is_same_type::<T, U>()`): the call folds to a constant —
   the compare is compile-time, and an if's dead arm prunes.
-- **Erased** (`opaque::downcast<T>(o)`): the descriptor compare, followed
+- **Erased** (`opaque::downcast::<T>(o)`): the descriptor compare, followed
   by the guarded payload extract.
 - **Reflective** (`builtin::reflect`): the runtime descriptor/static-data
   walker answers kind/name/field/method queries.

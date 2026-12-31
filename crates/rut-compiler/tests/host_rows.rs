@@ -394,7 +394,7 @@ fn a_generic_host_row_used_as_a_value_refuses() {
 fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
     let mut app = staged(
         "app",
-        "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load<i64>(7);\n}\n",
+        "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load::<i64>(7);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let compiled = compile_all(
@@ -434,7 +434,7 @@ fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
 fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
     let mut app = staged(
         "app",
-        "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load<i64>(7);\n}\n",
+        "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load::<i64>(7);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let compiled = compile_all(
@@ -481,7 +481,7 @@ fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
 fn a_cross_package_async_generic_host_row_compiles_and_emits() {
     let mut app = staged(
         "app",
-        "import { wait } from \"p\";\n\nexport async function job() -> i64 {\n    return await wait<i64>(7);\n}\n",
+        "import { wait } from \"p\";\n\nexport async function job() -> i64 {\n    return await wait::<i64>(7);\n}\n",
     );
     app = app.with_deps(&["p"]);
     let compiled = compile_all(
@@ -523,7 +523,7 @@ fn a_cross_package_async_generic_host_row_compiles_and_emits() {
 fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
     let cases = [
         (
-            "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load<i64, i64>(7);\n}\n",
+            "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load::<i64, i64>(7);\n}\n",
             "takes 1 type argument, 2 given",
         ),
         (
@@ -639,7 +639,7 @@ fn a_private_host_row_declares_without_exporting() {
 /// signature with one leading `u32` per declared type parameter.
 #[test]
 fn a_generic_host_row_call_prepends_its_type_ids() {
-    let src = "export host function load<T>(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return load<i64>(7);\n}\n";
+    let src = "export host function load<T>(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return load::<i64>(7);\n}\n";
     let compiled = compile(staged("pkg", src));
     assert!(
         compiled.diags().is_empty(),

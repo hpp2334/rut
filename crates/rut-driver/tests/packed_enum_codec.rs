@@ -112,7 +112,7 @@ offer function main() {
     let log = Logger::new("f32");
     let (p, e) = encode_json(Point2::new(3, 4));
     if (e != nil) { log.info("enc-failed"); return; }
-    let (back, e2) = decode_json<Point2>(p!);
+    let (back, e2) = decode_json::<Point2>(p!);
     if (e2 != nil) { log.info("dec-failed"); return; }
     log.info(f"{p!} back={back!.x},{back!.y}");
 }
@@ -141,13 +141,13 @@ struct P { public x: i32; }
 
 offer function main() {
     let log = Logger::new("f33");
-    let t = reflect::type_of<P>();
-    let v = reflect::Value::of_struct(t, [reflect::Value::of<i32>(7)]);
-    let n = v!.field(0)!.get<i32>()!;
-    let m: map<str, i32> = map<str, i32>{ "a": n };
+    let t = reflect::type_of::<P>();
+    let v = reflect::Value::of_struct(t, [reflect::Value::of::<i32>(7)]);
+    let n = v!.field(0)!.get::<i32>()!;
+    let m: map<str, i32> = map::<str, i32>{ "a": n };
     let (s, e) = encode_json(m);
     if (e != nil) { log.info("enc-failed"); return; }
-    let (p, e2) = decode_json<P>(s!);
+    let (p, e2) = decode_json::<P>(s!);
     if (e2 != nil) { log.info("dec-failed"); return; }
     log.info(f"got {p!.x}");
 }
@@ -197,7 +197,7 @@ offer function main() {
     let log = Logger::new("f32");
     let (s, e) = encode_json(P { x: 1 });
     if (e != nil) { log.info("enc-failed"); return; }
-    let (back, e2) = decode_json<P>(s!);
+    let (back, e2) = decode_json::<P>(s!);
     if (e2 != nil) { log.info("dec-failed"); return; }
     log.info(f"{s!} back={back!.x}");
 }

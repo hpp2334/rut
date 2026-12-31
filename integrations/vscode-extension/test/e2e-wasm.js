@@ -1242,7 +1242,7 @@ async function main() {
         const mapUri = 'file:///ws/e2e-inlay-map.rut';
         const mapSrc = [
             'function go() -> nil {',
-            '    let m: map<str, i32> = map<str, i32>::new();',
+            '    let m: map<str, i32> = map::<str, i32>::new();',
             '    m.put("a", 1);',
             '}',
             '',
@@ -1849,7 +1849,7 @@ async function main() {
         // error collector and a shadow here silences every later push)
         const manifestErr = await dep.parseManifest('{"name": six}');
         assert.ok(
-            manifestErr.error?.startsWith('line 1: '),
+            manifestErr.error?.startsWith('1:10: '),
             `error envelope: ${JSON.stringify(manifestErr)}`,
         );
         smokes++;

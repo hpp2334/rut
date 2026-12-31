@@ -169,9 +169,9 @@ function grow<T>(xs: [T], v: T) -> i32 {
 }
 offer function main() -> i32 {
     let a: [i32] = [1, 2];
-    let n = grow<i32>(a, 3);
+    let n = grow::<i32>(a, 3);
     let b: [str] = [\"x\"];
-    let m = grow<str>(b, \"y\");
+    let m = grow::<str>(b, \"y\");
     let popped = b.pop();
     if (a.len() != 3) { return -1; }
     if (n != 3) { return -2; }

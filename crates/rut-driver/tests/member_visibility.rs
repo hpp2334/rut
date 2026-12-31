@@ -99,7 +99,7 @@ export struct Chest<T> {
     public(pkg) function pkg_open(v: T) -> Self { return Self { v: v }; }
     function secret_open(v: T) -> Self { return Self { v: v }; }
 }
-export function make_chest(v: i32) -> Chest<i32> { return Chest<i32>::new(v); }
+export function make_chest(v: i32) -> Chest<i32> { return Chest::<i32>::new(v); }
 ";
 
 fn shelf() -> Pkg {
@@ -206,7 +206,7 @@ fn generic_struct_methods_gate_on_member_dial() {
     let src = "import { make_chest, Chest } from \"shelf\";\n\
                offer function main() -> i32 {\n\
                \x20   let c = make_chest(41);\n\
-               \x20   let d = Chest<i32>::public_open(1);\n\
+               \x20   let d = Chest::<i32>::public_open(1);\n\
                \x20   return c.get() + d.get();\n\
                }\n";
     let diags = compile_with_diags(&[shelf(), modpkg("app", src, vec![])], "app");
@@ -215,8 +215,8 @@ fn generic_struct_methods_gate_on_member_dial() {
     for (call, expect) in [
         ("c.secret_get()", SECRET_GENERIC),
         ("c.pkg_get()", PKG_GENERIC),
-        ("Chest<i32>::secret_open(1).get()", SECRET_GENERIC_OPEN),
-        ("Chest<i32>::pkg_open(1).get()", PKG_GENERIC_OPEN),
+        ("Chest::<i32>::secret_open(1).get()", SECRET_GENERIC_OPEN),
+        ("Chest::<i32>::pkg_open(1).get()", PKG_GENERIC_OPEN),
     ] {
         let src = format!(
             "import {{ make_chest, Chest }} from \"shelf\";\n\

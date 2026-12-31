@@ -92,7 +92,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         // a generic METHOD's own parameters join the struct's
-        // substitution: explicit site arguments first (`source<i64>`),
+        // substitution: explicit site arguments first (`source::<i64>`),
         // else structural unification against the placeholder signature
         let mut full_subst = subst.to_vec();
         if !mgen.is_empty() && !generics.is_empty() {
@@ -119,7 +119,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         } else if !generics.is_empty() {
             // the closing lane: a non-generic foreign method (the
-            // `log.warn<T>("..")` family) declares no binders — the
+            // `log.warn::<T>("..")` family) declares no binders — the
             // spelled list is the arity error, and each arg still
             // resolves as a type at its own span
             self.check_method_generics(&name.text, mgen.len(), &generics)?;
@@ -175,7 +175,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             .map(|d| self.type_label_text(d))
                             .unwrap_or_else(|| self.ty_name(rt).to_string());
                         self.compile.build.err(sp, format!(
-                            "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
+                            "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`{}::<{}>(..)`)",
                             free_names, recv, name.text, name.text, free_names,
                         ));
                         return Err(());
@@ -244,7 +244,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the method's own generics substitute through the same env
         let (ptys, ret_ty) = self.foreign_sig(ih, midx, &full_subst, Some(rt));
         // the method's own generics are in scope for nested calls
-        // (`Vec.new()` inside `source<Vec<Todo>>(Vec.new())` sees
+        // (`Vec.new()` inside `source::<Vec<Todo>>(Vec.new())` sees
         // T → Vec<Todo> through the frame's substitution) — the env
         // swaps in WHOLE, the arguments compile under it (BC5)
         let saved = self.env.see_as(full_subst.clone(), self.env.self_ty());
@@ -336,7 +336,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Struct-method call through an imported struct's name
-    /// (`Logger.new(..)`, `Box<T>.new()`): project the member once, then
+    /// (`Logger.new(..)`, `Box::<T>::new()`): project the member once, then
     /// emit the direct call — the pool span is the callee's whole
     /// parameter list (a receiver-bearing member's first argument IS
     /// the receiver). `struct_args` carries the generic struct's

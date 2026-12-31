@@ -21,7 +21,7 @@ export { Maker, Box, Has } from "./inner";
 
 export function use_maker<T>(v: T) -> inner::Box<T> {
     let m: Maker = Maker { seed: "x" };
-    return m.make<T>(v);
+    return m.make::<T>(v);
 }
 "#;
 

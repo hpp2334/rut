@@ -36,9 +36,9 @@ offer function erase_laws(c: opaque) -> bool {
     // on a host payload box: nothing recovers from it — the recovery
     // answers `nil` for every T (opaque included: rut cannot know a
     // host payload's type), never a trap
-    let i64_hit = opaque::downcast<i64>(c) != nil;
-    let str_hit = opaque::downcast<str>(c) != nil;
-    let opaque_hit = opaque::downcast<opaque>(c) != nil;
+    let i64_hit = opaque::downcast::<i64>(c) != nil;
+    let str_hit = opaque::downcast::<str>(c) != nil;
+    let opaque_hit = opaque::downcast::<opaque>(c) != nil;
     return !i64_hit && !str_hit && !opaque_hit;
 }
 offer function share(c: opaque) -> opaque {

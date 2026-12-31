@@ -504,7 +504,7 @@ export struct Wrap {
     c: Cell<i64>;
 
     public function make(v: i64) -> Self {
-        let inner = Cell<i64>::make(v);
+        let inner = Cell::<i64>::make(v);
         return Self { c: inner };
     }
 
@@ -579,7 +579,7 @@ export struct Wrap {
     c: Cell<i64>;
 
     public function make(v: i64) -> Self {
-        let inner = Cell<i64>::make(v);
+        let inner = Cell::<i64>::make(v);
         return Self { c: inner };
     }
 
@@ -608,7 +608,7 @@ export struct Held {
     b: Boxx<i64>;
 
     public function make(v: i64) -> Self {
-        let inner = Boxx<i64>::make(v);
+        let inner = Boxx::<i64>::make(v);
         return Self { b: inner };
     }
 

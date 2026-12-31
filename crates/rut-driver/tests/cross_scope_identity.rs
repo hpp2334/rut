@@ -11,7 +11,7 @@
 //!    instantiation's fid — a node-only key collapses two
 //!    instantiations onto one body, the LAST writer's substitution
 //!    silently mistyping every other instantiation's closure (the
-//!    `unopaque<A>` inside a shared wrapper unboxes the WRONG type).
+//!    `unopaque::<A>` inside a shared wrapper unboxes the WRONG type).
 //!
 //! 2. **The family-claim law**: an anonymous structural type is one row
 //!    per program. A tuple, `?T`, `[T]`, `map<K, V>` or `fn(..)` spelled
@@ -81,19 +81,19 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
 // ---------------------------------------------------------------------------
 
 /// One generic fn, one lambda node, TWO instantiations in ONE unit: the
-/// boxed wrapper's `unopaque<A>` must recover each instantiation's own
+/// boxed wrapper's `unopaque::<A>` must recover each instantiation's own
 /// argument. Under the node-only key both `MakeClosure`s pointed at one
 /// body — the u64 instantiation unboxed i32 (BadUnbox at runtime) and
 /// the i32 read garbage.
 const TAG_RUT: &str = "\
 export function tagged<A>(v: A) -> u64 {
     let b = opaque(v);
-    let wrapper = function (x: opaque) -> A { return unopaque<A>(x); };
+    let wrapper = function (x: opaque) -> A { return unopaque::<A>(x); };
     return wrapper(b) as u64;
 }
 offer function main() -> i32 {
-    let a = tagged<i32>(7);
-    let b = tagged<u64>(3000000000u64);
+    let a = tagged::<i32>(7);
+    let b = tagged::<u64>(3000000000u64);
     if (a != 7) { return 1; }
     if (b != 3000000000u64) { return 2; }
     return 0;
@@ -128,7 +128,7 @@ fn anonymous_families_share_one_id_across_packages() {
             "app",
             "import { first } from \"z\";\nimport { mk } from \"a\";\noffer function main() -> i32 {\n  \
              let q: (i64, i64) = (7, 8);\n  let n = first(q);\n  \
-             let p = opaque::downcast<(i64, i64)>(mk());\n  \
+             let p = opaque::downcast::<(i64, i64)>(mk());\n  \
              if (p == nil) { return 1; }\n  return (n - 7) as i32;\n}\n",
         ),
     ]);
@@ -153,7 +153,7 @@ fn anonymous_families_share_one_id_across_packages() {
             "app",
             "import { head } from \"z\";\nimport { mk } from \"a\";\noffer function main() -> i32 {\n  \
              let q: [i64] = [9, 8];\n  let n = head(q);\n  \
-             let p = opaque::downcast<[i64]>(mk());\n  \
+             let p = opaque::downcast::<[i64]>(mk());\n  \
              if (p == nil) { return 1; }\n  return (n - 9) as i32;\n}\n",
         ),
     ]);

@@ -50,7 +50,7 @@ struct Flow<T> implement IntoFlow<T> { inner: T;
     public function into(self) -> T { return self.inner; }
 }
 offer function main() -> u32 {
-    let f = Flow<u32>::new(9);
+    let f = Flow::<u32>::new(9);
     return f.into();
 }
 ";
@@ -61,7 +61,7 @@ export struct Src<T> implement Read2<T> { id: u32;
     public function new(v: u32) -> Self { return Self { id: v }; }
     public function peek(self) -> u32 { return self.id; }
 }
-export function make(v: u32) -> Src<i32> { return Src<i32>::new(v); }
+export function make(v: u32) -> Src<i32> { return Src::<i32>::new(v); }
 ";
 
 const CONSUMER: &str = "\
@@ -94,7 +94,7 @@ struct Src<T> implement Read3<T> { id: u32;
 }
 struct Store { s: Src<i32>; }
 offer function main() -> u32 {
-    let st = Store { s: Src<i32> { id: 3 } };
+    let st = Store { s: Src::<i32> { id: 3 } };
     return st.s.peek();
 }
 "

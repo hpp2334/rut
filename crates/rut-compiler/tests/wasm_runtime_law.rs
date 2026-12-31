@@ -293,7 +293,7 @@ export intrinsic function completer<T>() -> Future<T>;\n\
 export intrinsic function resolve<T>(f: Future<T>, v: T) -> bool;\n";
     let src = "import { Future, completer, resolve } from \"builtin\";\n\
 offer function main() -> i32 {\n\
-    let f: Future<i64> = completer<i64>();\n\
+    let f: Future<i64> = completer::<i64>();\n\
     let v: i64 = 1234567890123i64;\n\
     let ok = resolve(f, v);\n\
     if (ok) { return 1; }\n\

@@ -350,7 +350,7 @@ async function killer(log: opaque, h: LaunchedFutureHandle<nil>, done: Completer
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer<i32>();
+    let (f, done) = completer::<i32>();
     let h = launch_future(awaiter(log, f));
     launch_future(killer(log, h, done));
 }
@@ -426,7 +426,7 @@ import { create_logger, logger_log } from "ink";
 struct CBox { public done: ?Completer<str>; }
 
 async function parent(log: opaque, box: CBox) -> nil {
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     box.done = done;
     logger_log(log, 2, "parent:minted");
     let v = await f;
@@ -499,13 +499,13 @@ async function producer_static(log: opaque, done: Completer<str>) -> nil {
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (fh, dh) = completer<str>();
+    let (fh, dh) = completer::<str>();
     launch_future(consumer(log, fh, "heap"));
     launch_future(producer_heap(log, dh, "d1"));
-    let (fd, dd) = completer<str>();
+    let (fd, dd) = completer::<str>();
     launch_future(consumer(log, fd, "direct"));
     launch_future(producer_direct(log, dd, 42));
-    let (fs, ds) = completer<str>();
+    let (fs, ds) = completer::<str>();
     launch_future(consumer(log, fs, "static"));
     launch_future(producer_static(log, ds));
 }
@@ -612,7 +612,7 @@ async function orchestrator(log: opaque, f: Future<nil>, done: Completer<nil>) -
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer<nil>();
+    let (f, done) = completer::<nil>();
     launch_future(waiter(log, f));
     launch_future(orchestrator(log, f, done));
 }

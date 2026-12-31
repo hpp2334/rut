@@ -23,7 +23,7 @@ Four invariants hold for any input, hostile included:
 | C1 | **Flat AST** — nodes are plain records in per-kind slot-map arenas; children are typed `Handle<T>`s, never boxed pointers, built bottom-up. | [AST](#the-ast) |
 | C2 | **No native recursion** — an explicit frame stack handles structure; expressions use an iterative operator/operand engine. Host stack use is constant regardless of input. | [parser](#the-parser) |
 | C3 | **Depth budget, not stack exhaustion** — nesting over the budget is a normal diagnostic, never a host crash. | [depth budget](#depth-budget) |
-| C4 | **Lookahead discipline** — local decisions peek at most 4 tokens; the two decisions that need more use read-only balancing scans. The cursor is monotone non-decreasing for the whole parse, recovery included — there is no save-and-rewind. | [lookahead](#lookahead) |
+| C4 | **Lookahead discipline** — every local decision peeks at most 4 tokens; no decision inspects tokens beyond bounded lookahead, and there are no balancing scans. The cursor is monotone non-decreasing for the whole parse, recovery included — there is no save-and-rewind. | [lookahead](#lookahead) |
 
 The parse entry is one pair over the one grammar: `parse(src, names) ->
 Result<Doc, Diag>` (fail-fast; `Err` carries the first diag, `Ok` implies
@@ -147,26 +147,25 @@ powers, loosest to tightest:
 | prec | assoc | operators |
 |---|---|---|
 | 1 | right | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` (target must be a path or index) |
-| 2 | – | `=>` lambda bodies — decided by the scan below, not by binding powers |
-| 3 | left | `\|\|` |
-| 4 | left | `&&` |
-| 5 | left | `==` `!=` |
-| 6 | left | `<` `>` `<=` `>=` |
-| 7 | left | `\|` `^` |
-| 8 | left | `&` |
-| 9 | left | `<<` `>>` |
-| 10 | left | `+` `-` |
-| 11 | left | `*` `/` `%` |
-| 12 | left | `as` — numeric cast; the RHS is a type-naming position |
-| 13 | right | unary `-` `!`; prefix `await` |
-| 14 | left | postfix: `.name`, `.name<..>(..)`, `(..)`, `[..]`, `!` (the nil assert — tightest, chains freely: `f!.x()`, `f![i] = v`, one `?` layer per `!`) |
+| 2 | left | `\|\|` |
+| 3 | left | `&&` |
+| 4 | left | `==` `!=` |
+| 5 | left | `<` `>` `<=` `>=` |
+| 6 | left | `\|` `^` |
+| 7 | left | `&` |
+| 8 | left | `<<` `>>` |
+| 9 | left | `+` `-` |
+| 10 | left | `*` `/` `%` |
+| 11 | left | `as` — numeric cast; the RHS is a type-naming position |
+| 12 | right | unary `-` `!`; prefix `await` |
+| 13 | left | postfix: `.name`, `.name::<..>(..)`, `(..)`, `[..]`, `!` (the nil assert — tightest, chains freely: `f!.x()`, `f![i] = v`, one `?` layer per `!`) |
 
 Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose
 without special cases. The assert `!` rides the same loop — `f!.x()`,
 `f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `as` is the only
 cast; `__builtin_typeof` is the type vocabulary's raw-id word — a
 compiler internal, spellable only inside the engine package (`builtin`); user code
-asks the static question through `is_same_type<T, U>()` (see
+asks the static question through `is_same_type::<T, U>()` (see
 [Reified types and layout](reified-types.md)).
 
 ### Lookahead
@@ -180,31 +179,42 @@ stage — no lookahead).
 |---|---|
 | item dispatch | peek 1 (`import` `export` `const` `enum` `struct` `interface` `function` `type`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
-| `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
+| `for`-of vs C-style `for` | peek 4: `for ( let Ident` then `of` vs `=` |
 | instance vs struct method | peek 4: `function Ident ( <self? …>` |
-| record literal vs path expression | peek 2: `Ident {` ⇒ literal |
+| record literal vs path expression | peek 2: `Ident {` ⇒ literal (a turbofish head parses its `::<...>` suffix, then `{` ⇒ literal) |
+| closure vs grouping | peek 1 after `function`: `(` ⇒ closure; a bare `(` is grouping/tuple |
+| value generic suffix | peek 1 after `::`: `<` ⇒ explicit value generic arguments; otherwise `::` continues the path |
 | `when`-arm body form | peek 1 after `->` (`{` ⇒ block arm, else expression arm) |
 | `if` atom vs statement | peek 2: `if (` in expression position ⇒ the if ATOM (statement-leading `if` is claimed by the statement grammar first) |
 | postfix loop step | peek 1 (`.` `(` `[` `!`) |
 | assignment target | no lookahead — parse, then validate |
 
-Two decisions need more than 4 tokens and use **scans** — read-only,
-commit-once, never a guess:
+Every decision is bounded lookahead — at most 4 tokens (most peek only
+1–2). The ambiguous expression constructs each carry a leading keyword or
+marker, so no decision inspects tokens beyond bounded lookahead and there
+are no balancing scans:
 
-- **Lambda vs parenthesized expression.** Scan to the matching `)`; it is a
-  lambda iff `=>` follows the matching `)` (an optional `-> Type` may sit
-  between). Otherwise the parens group — `(a)` — or a comma makes the
-  expression a tuple — `(a, b)`.
-- **Generic call vs `<` comparison** (`Box<i32>(n)` vs `a < b > (c)`). Scan
-  from the `<` tracking angle depth; a `>>`/`<<` consumed where a
-  closer/opener is expected counts as two, so `Box<Box<i32>>` needs no
-  re-lexing. Generic arguments commit iff depth returns to 0 on a `>` and
-  the very next token is `(`. `a < b > (c)` is not expressible
-  unparenthesized — write `(a < b) > (c)`.
+- **Closures begin with `function`.** `function` followed by `(` (peek 1)
+  opens an anonymous closure; a bare `(` in expression position is always
+  grouping or a tuple (`(a)` groups, `(a, b)` is a tuple, `()` is the
+  ordinary `expected an expression` error). There is no `=>` token; `->`
+  is only the function/function-type return arrow.
+- **Value generic arguments are turbofish `::<...>`.** A generic
+  application in value position marks its type arguments with `::` —
+  `Box::<i32>(...)`, `decode_json::<[DocRow]>(doc)`,
+  `reflect::Value::of::<i32>(5)`, `v.get::<i32>()`,
+  `map::<str, i32>{ "a": 1 }` — and the `::` + `<` pair decides the
+  suffix directly. Type positions (`Box<i32>`, `map<str, i32>`,
+  `Future<(u32, T)>`), generic declarations (`function f<T>(..)`), and
+  pattern paths (`Foo<T>(x)`) keep `<...>`: their grammars have no `<`
+  comparison, so their `<...>` is unambiguous. `Box<i32>(1)` in
+  expression position is therefore an ordinary comparison
+  (`(Box < i32) > 1`), never a generic call; nested closing brackets
+  still split `>>` in `expect_gt` (`Box::<Box<i32>>(x)`).
 
-Scans never mutate parser state. Peeking at arbitrary distance is allowed;
-save-and-rewind is not — the API does not exist, so the monotone-cursor
-invariant (debug-asserted) cannot be violated, even during error recovery.
+Peeking is read-only; save-and-rewind is not — the API does not exist, so
+the monotone-cursor invariant (debug-asserted) cannot be violated, even
+during error recovery.
 
 ### Recovery
 

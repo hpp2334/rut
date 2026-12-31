@@ -19,7 +19,7 @@ function assert(c: bool, m: str) {
 // identical data is what makes cross-row comparisons meaningful).
 // Scale identical: 1200 rows x 6 vals x 3 reps, doc ~204 KB.
 //
-// Per rep: `decode_json<[DocRow]>(&doc)` DIRECT into typed rows (the
+// Per rep: `decode_json::<[DocRow]>(&doc)` DIRECT into typed rows (the
 // walker reads the public face; no DOM, no wrappers, no bound), then
 // `encode_json(rows)` through the same walker, then the fold. This row
 // exercises std json end to end (the manifest declares `[deps] json` —
@@ -228,7 +228,7 @@ offer function main() -> nil {
     let first: i64 = 0;
     let first_len: i32 = 0;
     for (let r = 0; r < reps; r += 1) {
-        let d = decode_json<[DocRow]>(doc);
+        let d = decode_json::<[DocRow]>(doc);
         if (d.1 != nil) {
             panic("json-roundtrip: decode failed");
         }

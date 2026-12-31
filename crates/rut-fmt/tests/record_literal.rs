@@ -15,16 +15,16 @@ fn fmt(src: &str) -> String {
 #[test]
 fn empty_map_literal_keeps_its_head() {
     assert_eq!(
-        fmt("function f() { let t = map<K,V>{}; }"),
-        "function f() {\n    let t = map<K, V> { };\n}\n"
+        fmt("function f() { let t = map::<K,V>{}; }"),
+        "function f() {\n    let t = map::<K, V> { };\n}\n"
     );
 }
 
 #[test]
 fn map_entries_print_key_colon_value() {
     assert_eq!(
-        fmt(r#"function f() { let t = map<str,i32>{ "a": 1, "b": 2, }; }"#),
-        "function f() {\n    let t = map<str, i32> { \"a\": 1, \"b\": 2 };\n}\n"
+        fmt(r#"function f() { let t = map::<str,i32>{ "a": 1, "b": 2, }; }"#),
+        "function f() {\n    let t = map::<str, i32> { \"a\": 1, \"b\": 2 };\n}\n"
     );
 }
 
@@ -62,8 +62,8 @@ fn a_colonless_expression_key_is_not_turned_into_an_entry() {
     );
     // a map literal's colon-less entry is the same grammar
     assert_eq!(
-        fmt("function f() { let t = map<i32,i32> { 1 }; }"),
-        "function f() {\n    let t = map<i32, i32> { 1 };\n}\n"
+        fmt("function f() { let t = map::<i32,i32> { 1 }; }"),
+        "function f() {\n    let t = map::<i32, i32> { 1 };\n}\n"
     );
 }
 

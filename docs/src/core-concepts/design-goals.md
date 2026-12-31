@@ -79,7 +79,7 @@ implementation — is fourfold, and each item has a structural answer:
    grammar — absence is `nil` on a nullable type, errors are values, and
    the handful of reserved words each name what to write instead
    (rut has no value operator at all: static type questions ask
-   `is_same_type<T, U>()`, and the compiler's internal
+   `is_same_type::<T, U>()`, and the compiler's internal
    `__builtin_typeof` never leaves the engine package (`builtin`)). Nothing legacy can
    accrete.
 
@@ -114,7 +114,7 @@ Erasure is never silent — it is spelled and checked:
 - **Interface-typed values** (`s: Drawable`) for polymorphism. Dispatch is
   dynamic only where a value may be one of several concrete types, and an
   interface-typed value still carries its exact struct at runtime.
-- **The `opaque` box** (`opaque(v)`, `opaque::downcast<T>(o)`) for
+- **The `opaque` box** (`opaque(v)`, `opaque::downcast::<T>(o)`) for
   storage. Erasure mints a checked box; recovery checks the runtime type
   and yields `nil` on a mismatch — never a silent wrong-type read.
 

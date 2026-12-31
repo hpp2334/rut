@@ -468,7 +468,7 @@ fn call_ty<'a>(
         if segs.len() == 2 {
             // `Type::new(..)` — the two-seg shape IS the head's type;
             // the args ride whichever seg the tree recorded them on
-            // (the head, in the `HashMap<i32, str>::new(..)` spelling
+            // (the head, in the `HashMap::<i32, str>::new(..)` spelling
             // the parser's PathGen staging builds)
             if home.doc.text(segs[1].name.span) == "new" {
                 return Some(
@@ -546,7 +546,7 @@ fn call_ty<'a>(
     None
 }
 
-/// the constructor-call type for `name<args>` — the head name beside
+/// the constructor-call type for `name::<args>` — the head name beside
 /// each argument as the OWNING doc's verbatim slice (`Doc::text` over
 /// the arg's span, trimmed) joined `, `; the shape is the tree's, so
 /// the substitution can still see through it. Nested args (`Box<str>`)
@@ -576,7 +576,7 @@ fn written_arg_ty(home: &File, ast: &Ast, name: rut_ast::Name, args: &[TyRef]) -
 /// an owner-matched method by [`call_ret`] (the substitution, then
 /// the async wrap). The receiver canonicalizes aliases first (a
 /// `type Ages = map<str, i32>` receiver is the table), and its
-/// generic arguments feed the signature env (`map<str, i32>::put`
+/// generic arguments feed the signature env (`map::<str, i32>::put`
 /// binds the primitive's `K`/`V`). The door's answer is FINAL over the
 /// member sweep — never a same-named method from another file leaks
 /// through.
@@ -699,7 +699,7 @@ fn member_value_ty(
 }
 
 /// does the head type spell generic parameters? Its concrete arguments
-/// would be the head's (`Box<i32>::get`); without a substitution here
+/// would be the head's (`Box::<i32>::get`); without a substitution here
 /// the unresolved binder would be wrong text. The generic `map`
 /// primitive counts too.
 fn head_is_generic(idxs: &[&File], ty_id: rut_ast::IdentId) -> bool {
@@ -713,7 +713,7 @@ fn head_is_generic(idxs: &[&File], ty_id: rut_ast::IdentId) -> bool {
 /// display. First-order substitution over the call site:
 ///
 /// (a) the spelled call-site generics zip the decl's parameters
-///     (`make<i32>()` names `T := i32`);
+///     (`make::<i32>()` names `T := i32`);
 /// (b) each declared param whose type mentions a variable
 ///     structurally matches the arg's inferred type — heads equal,
 ///     generic arity equal, non-var text equal (`Future<T>` vs

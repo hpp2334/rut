@@ -80,12 +80,12 @@ formation. Floats are absent (no stable equality contract) and a record
 key is refused: encode a custom key canonically to `bytes`. `V` is any
 type.
 
-Construction is the record literal with a map head — `map<K, V>{ .. }`,
-or the empty `map<K, V>{}`. The head may also be a **type alias** whose
+Construction is the record literal with a map head — `map::<K, V>{ .. }`,
+or the empty `map::<K, V>{}`. The head may also be a **type alias** whose
 target is a map: `type Ages = map<str, i32>;` then `Ages{ "a": 1 }`.
 A literal without type arguments (`map{ .. }`) is refused (the map takes
-two type arguments). The static forms `map<K, V>::new()` and
-`map<K, V>::with_capacity(n)` exist for explicit capacity/generic code:
+two type arguments). The static forms `map::<K, V>::new()` and
+`map::<K, V>::with_capacity(n)` exist for explicit capacity/generic code:
 `with_capacity(n)` reserves room for `n` entries up front, and a
 negative `n` is a catchable `Invalid` fault.
 Every entry spells `key: value`; the members are
@@ -109,7 +109,7 @@ for (const (k, v) of ages) {  // the element is the pair (K, V)
   `t[k] = t[k]! op v` — a missing key traps `NilDeref` at the map index,
   the ordinary `?V` assert.
 - **Duplicate keys behave as successive puts.** A literal with a repeated
-  key (`map<str, i32>{ "a": 1, "a": 2 }`) or a repeated runtime write
+  key (`map::<str, i32>{ "a": 1, "a": 2 }`) or a repeated runtime write
   behaves like successive `put` calls: the last value wins, and `len()`
   counts distinct keys.
 - **The `?V` aliasing law**: the table stores the answer box. A hit
@@ -129,7 +129,7 @@ for (const (k, v) of ages) {  // the element is the pair (K, V)
   a present `?nil` box), `has(k)` discriminates membership, and `t[k]!`
   traps `NilDeref`. Iteration yields `(k, nil)`. This IS rut's set — there is
   no `set` type and no set-literal shorthand; a set literal spells the
-  nil value, `map<str, nil>{ "a": nil }`.
+  nil value, `map::<str, nil>{ "a": nil }`.
 
 ## One regime: primitives by value, everything else shared
 

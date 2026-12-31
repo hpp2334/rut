@@ -110,7 +110,7 @@ fn self_literal_takes_shorthand() {
 #[test]
 fn generic_literal_takes_shorthand() {
     let src = "struct P<T> { v: T; w: i32 }\n\
-               function mk<T>(v: T) -> P<T> { let p = P<T> { v, w: 0 }; p }";
+               function mk<T>(v: T) -> P<T> { let p = P::<T> { v, w: 0 }; p }";
     let (doc, init) = let_init(src);
     let ast = doc.ast();
     let fs = fields(ast, init);

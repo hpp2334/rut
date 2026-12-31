@@ -943,7 +943,7 @@ function pick<T>(x: T) -> i32 {
 }
 
 offer function main() -> i32 {
-    pick<i32>(0)
+    pick::<i32>(0)
 }
 "#,
     );

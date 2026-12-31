@@ -147,11 +147,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .find_foreign_method(&self.compile.scope, rt, nid)
                     .is_some();
             let msg = if is_a_member {
+                let ty_label = self.ty_name(rt);
                 format!(
                     "`{}` has no field `{}` — a method is a value at `{}::{}`, or call it (`x.{}(..)`)",
-                    self.ty_name(rt),
+                    ty_label,
                     self.spelling(name),
-                    self.ty_name(rt),
+                    value_path_label(&ty_label),
                     self.spelling(name),
                     self.spelling(name)
                 )
@@ -305,5 +306,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return;
             }
         }
+    }
+}
+
+/// A receiver type label shown as a value-path example: generic arguments on
+/// a value path ride the turbofish (`Holder::<i32>`); a plain label is
+/// unchanged.
+fn value_path_label(label: &str) -> String {
+    match label.find('<') {
+        Some(at) => format!("{}::{}", &label[..at], &label[at..]),
+        None => label.to_string(),
     }
 }

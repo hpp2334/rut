@@ -81,7 +81,7 @@ fn unnamed_used_generic_impl_crosses_by_its_factory() {
     // the factory. The type's declaration (and its impl) must still ride
     // the exports; a carried admission with no fill is not a proof.
     let dep = format!(
-        "{I}export struct Holder<T> implement I {{\n  v: T;\n  public function new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  public function m(self) -> i32 {{ return 7; }}\n}}\nexport function make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
+        "{I}export struct Holder<T> implement I {{\n  v: T;\n  public function new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  public function m(self) -> i32 {{ return 7; }}\n}}\nexport function make() -> Holder<i32> {{ return Holder::<i32>::new(1); }}\n"
     );
     let out = world(
         "app",

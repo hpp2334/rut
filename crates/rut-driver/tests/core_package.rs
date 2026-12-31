@@ -276,7 +276,7 @@ fn the_engine_types_have_no_source_constructor() {
     let out = compiled(
         "app_main",
         "import { Future } from \"builtin\";\n\
-         offer function main() -> i32 { let f = Future<i32> { }; return 0; }\n",
+         offer function main() -> i32 { let f = Future::<i32> { }; return 0; }\n",
     );
     // `Future<T>` is the engine's own type kind now — the literal dies
     // at the record-literal gate, and the pin names its exact message.

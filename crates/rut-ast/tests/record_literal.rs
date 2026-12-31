@@ -45,7 +45,7 @@ fn head_generics(doc: &rut_ast::Doc, e: ExprRef) -> Vec<String> {
 
 #[test]
 fn empty_map_literal_parses_as_the_record_literal() {
-    let (doc, e) = init("function f() { let t = map<K, V>{}; }");
+    let (doc, e) = init("function f() { let t = map::<K, V>{}; }");
     let ast = doc.ast();
     assert_eq!(head_generics(&doc, e), ["K", "V"]);
     assert!(struct_fields(ast, e).is_empty());
@@ -53,7 +53,7 @@ fn empty_map_literal_parses_as_the_record_literal() {
 
 #[test]
 fn map_entries_carry_expression_keys_and_colons() {
-    let (doc, e) = init(r#"function f() { let t = map<str, i32>{ "a": 1, "b": 2, }; }"#);
+    let (doc, e) = init(r#"function f() { let t = map::<str, i32>{ "a": 1, "b": 2, }; }"#);
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
     assert_eq!(fs.len(), 2, "the trailing comma adds no entry");

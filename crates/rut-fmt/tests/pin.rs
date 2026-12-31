@@ -436,24 +436,24 @@ fn paren_group_on_a_lambda_survives() {
     // swallows the postfix chain or the operator — the group is the
     // lambda's boundary in every constrained position
     assert_eq!(
-        fmt("function f() -> i32 { let x = (x => x)(1); x }"),
-        "function f() -> i32 {\n    let x = (x => x)(1);\n    x\n}\n"
+        fmt("function f() -> i32 { let x = (function (x: i32) -> i32 { x })(1); x }"),
+        "function f() -> i32 {\n    let x = (function (x: i32) -> i32 { x })(1);\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let x = (x => x).a; x }"),
-        "function f() -> i32 {\n    let x = (x => x).a;\n    x\n}\n"
+        fmt("function f() -> i32 { let x = (function (x: i32) -> i32 { x }).a; x }"),
+        "function f() -> i32 {\n    let x = (function (x: i32) -> i32 { x }).a;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i32 { let x = (x => x) + 1; x }"),
-        "function f() -> i32 {\n    let x = (x => x) + 1;\n    x\n}\n"
+        fmt("function f() -> i32 { let x = (function (x: i32) -> i32 { x }) + 1; x }"),
+        "function f() -> i32 {\n    let x = (function (x: i32) -> i32 { x }) + 1;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f() -> i64 { let x = ((a: i32) => a) as i64; x }"),
-        "function f() -> i64 {\n    let x = ((a: i32) => a) as i64;\n    x\n}\n"
+        fmt("function f() -> i64 { let x = (function (a: i32) -> i32 { a }) as i64; x }"),
+        "function f() -> i64 {\n    let x = (function (a: i32) -> i32 { a }) as i64;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("function f(a: bool, b: bool) -> bool { let x = a < (b => b); x }"),
-        "function f(a: bool, b: bool) -> bool {\n    let x = a < (b => b);\n    x\n}\n"
+        fmt("function f(a: bool, b: bool) -> bool { let x = a < (function (b: bool) -> bool { b }); x }"),
+        "function f(a: bool, b: bool) -> bool {\n    let x = a < (function (b: bool) -> bool { b });\n    x\n}\n"
     );
 }
 

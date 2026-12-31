@@ -94,22 +94,22 @@ fn generic_mod_instantiated_with_float_is_rejected_at_typecheck() {
     let cases = [
         (
             "function g<T>(a: T, b: T) -> T { return a % b; }\n\
-             offer function main() -> i32 { let _ = g<f32>(1.0, 2.0); return 0; }",
+             offer function main() -> i32 { let _ = g::<f32>(1.0, 2.0); return 0; }",
             "f32",
         ),
         (
             "function g<T>(a: T, b: T) -> T { return a % b; }\n\
-             offer function main() -> i32 { let _ = g<f64>(1.0, 2.0); return 0; }",
+             offer function main() -> i32 { let _ = g::<f64>(1.0, 2.0); return 0; }",
             "f64",
         ),
         (
             "function h<T>(a: T) -> T { let b = a; b %= a; return b; }\n\
-             offer function main() -> i32 { let _ = h<f32>(1.0); return 0; }",
+             offer function main() -> i32 { let _ = h::<f32>(1.0); return 0; }",
             "f32",
         ),
         (
             "function h<T>(a: T) -> T { let b = a; b %= a; return b; }\n\
-             offer function main() -> i32 { let _ = h<f64>(1.0); return 0; }",
+             offer function main() -> i32 { let _ = h::<f64>(1.0); return 0; }",
             "f64",
         ),
     ];
@@ -121,7 +121,7 @@ fn generic_mod_instantiated_with_float_is_rejected_at_typecheck() {
 #[test]
 fn generic_mod_mixed_width_is_rejected_at_typecheck() {
     let src = "function g<T>(a: T) -> i64 { return a % 1i64; }\n\
-               offer function main() -> i32 { let _ = g<i32>(1); return 0; }";
+               offer function main() -> i32 { let _ = g::<i32>(1); return 0; }";
     assert_one_diag(src, &["`%` needs integers", "i32", "i64"]);
 }
 
@@ -130,12 +130,12 @@ fn generic_mod_assign_with_non_int_value_is_rejected_at_typecheck() {
     let cases = [
         (
             "function h<T>(a: T) -> i32 { let b: i32 = 1; b %= a; return b; }\n\
-             offer function main() -> i32 { let _ = h<f64>(2.0); return 0; }",
+             offer function main() -> i32 { let _ = h::<f64>(2.0); return 0; }",
             "f64",
         ),
         (
             "function h<T>(a: T) -> i32 { let b: i32 = 1; b %= a; return b; }\n\
-             offer function main() -> i32 { let _ = h<bool>(true); return 0; }",
+             offer function main() -> i32 { let _ = h::<bool>(true); return 0; }",
             "bool",
         ),
     ];

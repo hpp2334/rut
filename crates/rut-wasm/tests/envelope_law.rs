@@ -21,7 +21,7 @@ import { Logger } from "ink";
 import { decode_json } from "json";
 offer function main() -> nil {
     let log = Logger::new("envelope");
-    let (n, e) = decode_json<i64>("42");
+    let (n, e) = decode_json::<i64>("42");
     if (e == nil) {
         log.info(f"n={n!}");
     }

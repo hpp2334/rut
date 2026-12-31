@@ -180,11 +180,11 @@ uncertain origin costs one itable hop, never a wrong static bind.
 
 ## Type questions
 
-The static identity question is `is_same_type<T, U>()`'s —
-`is_same_type<Circle, Square>()` folds to a constant, spelled on
+The static identity question is `is_same_type::<T, U>()`'s —
+`is_same_type::<Circle, Square>()` folds to a constant, spelled on
 types. What interfaces add is the erased side: an interface-typed value carries a real cell
 that still names its exact struct, and the erasure lane
-(`opaque::downcast<T>`) is the one recovery that reads it.
+(`opaque::downcast::<T>`) is the one recovery that reads it.
 
 Interface-typed values cannot be downcast to a concrete type at all —
 if you need `Circle`-specific behavior behind an `Area`, put that

@@ -49,10 +49,10 @@ function count12(m: map<str, i32>, seq: str, n: i32) -> i32 {
 
 function main_checksum(n: i32) -> i32 {
     let seq = lcg_seq(n);
-    let m: map<str, i32> = map<str, i32>::new();
+    let m: map<str, i32> = map::<str, i32>::new();
     let frag_sum = count12(m, seq, n);
     // 1-mers: four keys, total n
-    let m1: map<str, i32> = map<str, i32>::new();
+    let m1: map<str, i32> = map::<str, i32>::new();
     for (let i = 0; i < n; i += 1) {
         let kmer = seq.slice(i, i + 1);
         let p = m1.get(kmer);
@@ -63,7 +63,7 @@ function main_checksum(n: i32) -> i32 {
         }
     }
     // 2-mers: sixteen keys, total n - 1
-    let m2: map<str, i32> = map<str, i32>::new();
+    let m2: map<str, i32> = map::<str, i32>::new();
     for (let i = 0; i < n - 1; i += 1) {
         let kmer = seq.slice(i, i + 2);
         let p = m2.get(kmer);

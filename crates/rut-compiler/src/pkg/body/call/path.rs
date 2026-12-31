@@ -26,7 +26,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if generics.len() != 2 {
             self.compile
                 .build
-                .err(sp, "`is_same_type<T, U>()` takes two type arguments");
+                .err(sp, "`is_same_type::<T, U>()` takes two type arguments");
             return Some(Err(()));
         }
         let a = self.resolve_type_now(generics[0]);
@@ -376,7 +376,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The ambient constructors of the bare-path call ladder: the
     /// engine's prelude/native spellings answered at the call site —
-    /// `opaque(v)` the erasure box, `unopaque<T>(b)` the bad-cast
+    /// `opaque(v)` the erasure box, `unopaque::<T>(b)` the bad-cast
     /// recovery, `str(x)` the formatting native. `Ok(None)` — the name
     /// is none of the ambient spellings; the caller's rungs carry on.
     fn compile_ambient_call(
@@ -407,29 +407,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(Some(TY_OPAQUE))
             }
             sym::UNOPAQUE => {
-                // `unopaque<T>(b)`: the erasure box's inverse — the typed
-                // recovery. Where `downcast<T>` is the checked `?T` (a
-                // mismatch is `nil`), `unopaque<T>` is the bad-cast lane:
+                // `unopaque::<T>(b)`: the erasure box's inverse — the typed
+                // recovery. Where `downcast::<T>` is the checked `?T` (a
+                // mismatch is `nil`), `unopaque::<T>` is the bad-cast lane:
                 // a box whose runtime type is not `T` traps `BadUnbox`
                 // naming both types (`Unbox` is the runtime half; the
                 // compiler guards what it can know). The recovery is the
                 // seal's EXACT inversion: a box sealed as an interface
-                // object recovers by its own spelling (`unopaque<Shape>`
+                // object recovers by its own spelling (`unopaque::<Shape>`
                 // on a `Shape`-sealed box matches; the typed readers'
-                // effective-type resolution is `get<T>`'s, not this
+                // effective-type resolution is `get::<T>`'s, not this
                 // lane's). Every other mismatch is a runtime fact — the
                 // box's content is erased statically.
                 let (want_node, args) = match generics {
                     [g] => (*g, args),
                     _ => {
-                        self.compile.build.err(sp, "unopaque<T>(b) takes one explicit type argument and one `opaque` value");
+                        self.compile.build.err(sp, "unopaque::<T>(b) takes one explicit type argument and one `opaque` value");
                         return Err(());
                     }
                 };
                 if args.len() != 1 {
                     self.compile.build.err(
                         sp,
-                        "unopaque<T>(b) takes one explicit type argument and one `opaque` value",
+                        "unopaque::<T>(b) takes one explicit type argument and one `opaque` value",
                     );
                     return Err(());
                 }

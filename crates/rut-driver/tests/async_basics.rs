@@ -1222,7 +1222,7 @@ import { create_logger, logger_log } from "ink";
 
 struct LamBox { public n: i32;
     public function keep(self) -> Self {
-        let g = (c: Self) -> Self => { let d: Self = c; return d; };
+        let g = function (c: Self) -> Self { let d: Self = c; return d; };
         return g(self);
     }
 }

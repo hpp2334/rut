@@ -431,7 +431,7 @@ offer function main() {
   `struct DebugWrap<T> { inner: T; }`.
 - **The generic instantiation law**: a constructor method's binders
   come from explicit type arguments or the expected type — never from
-  the argument's shape (`DebugWrap<Point>::new(p)` — spell ALL binders
+  the argument's shape (`DebugWrap::<Point>::new(p)` — spell ALL binders
   or none; `let w: DebugWrap<i32> = DebugWrap::new(9)` takes them from
   the annotation). An undetermined binder refuses with the
   annotate-the-binding diagnostic, exactly like a generic function call.

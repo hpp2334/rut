@@ -24,7 +24,7 @@ const REFUSAL: &str =
 /// `type_of`, whose body spells `__builtin_typeof` — a word only the
 /// engine tree may spell.
 const APP: &str = "import { reflect } from \"builtin\";\noffer function main() -> i32 {\n    \
-                   let t = reflect::type_of<i32>();\n    \
+                   let t = reflect::type_of::<i32>();\n    \
                    if (t.name() != \"i32\") {\n        return 1;\n    }\n    \
                    return 0;\n}\n";
 

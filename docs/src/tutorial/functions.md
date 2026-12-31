@@ -138,8 +138,8 @@ function first<T>(xs: [T], fallback: T) -> T {
 
 offer function main() {
     let log = Logger::new("generics");
-    let head = first([10, 20], -1);      // first<i32> — inferred
-    let name = first(["a", "b"], "?");   // first<str> — a separate instance
+    let head = first([10, 20], -1);      // first::<i32> — inferred
+    let name = first(["a", "b"], "?");   // first::<str> — a separate instance
     log.info(f"head={head} name={name}");
 }
 ```
@@ -148,7 +148,7 @@ offer function main() {
 head=10 name=a
 ```
 
-`T` is inferred from the arguments; you rarely spell `first<i32>(..)`
+`T` is inferred from the arguments; you rarely spell `first::<i32>(..)`
 explicitly. Two rules to know:
 
 - A bare `T` has **no methods** — you cannot call anything on a value
@@ -269,8 +269,8 @@ offer function main() {
     };
     log.info(f"add={add(1, 2)} area={area_of(1)} sum={sum([1, 2, 3])}");
 
-    let head = first([10, 20], -1);       // first<i32> — monomorphized
-    let name = first(["a", "b"], "?");    // first<str> — separate instance
+    let head = first([10, 20], -1);       // first::<i32> — monomorphized
+    let name = first(["a", "b"], "?");    // first::<str> — separate instance
     log.info(f"head={head} name={name}");
 }
 ```

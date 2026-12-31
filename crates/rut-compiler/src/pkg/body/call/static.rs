@@ -116,7 +116,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let btext = self.spelling(base_name).to_string();
         let mtext = self.spelling(member_name).to_string();
         // Explicit type args on a static head are meaningful only where the
-        // member can use them (`Vec<u32>.from(..)` — the element type);
+        // member can use them (`Vec::<u32>::from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
         // An imported struct (own or linked) takes
         // them the same way.
@@ -146,14 +146,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             || walked_data
             || self.compile.scope.find_foreign_type(m, base).is_some()
             || self.compile.scope.foreign_generics_of().contains_key(&base);
-        // the boot map head takes its two type arguments (`map<K, V>::new`),
+        // the boot map head takes its two type arguments (`map::<K, V>::new`),
         // exactly like a generic struct takes the struct's.
         let is_map = base == sym::MAP;
         if !base_generics.is_empty() && !is_data && !is_map {
             self.compile.build.err(
                 sp,
                 format!(
-                    "generic type paths (`{}<..>::{}`) are not supported in this build",
+                    "generic type paths (`{}::<..>::{}`) are not supported in this build",
                     btext, mtext
                 ),
             );
@@ -286,8 +286,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
         mtext: &str,
     ) -> TcResult<Option<TypeId>> {
-        // the boot keyed table's statics: `map<K, V>::new()` and
-        // `map<K, V>::with_capacity(n)` — both lower to the one
+        // the boot keyed table's statics: `map::<K, V>::new()` and
+        // `map::<K, V>::with_capacity(n)` — both lower to the one
         // `MapNew` op, the type its operand (an op carries its
         // type), the VM reading `K`/`V` off the map's own row.
         if base == sym::MAP {
@@ -311,7 +311,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if !args.is_empty() {
                         self.compile.build.err(
                             sp,
-                            "`map<K, V>::new()` takes no arguments — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                            "`map::<K, V>::new()` takes no arguments — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
                         );
                         return Err(());
                     }
@@ -320,7 +320,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if args.len() != 1 {
                         self.compile.build.err(
                             sp,
-                            "`map<K, V>::with_capacity(n)` takes one `i32` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                            "`map::<K, V>::with_capacity(n)` takes one `i32` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
                         );
                         return Err(());
                     }
@@ -629,7 +629,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(
                     sp,
                     format!(
-                        "`{}`<..> takes {} type argument(s), {} given",
+                        "`{}::<..>` takes {} type argument(s), {} given",
                         btext,
                         generics.len(),
                         struct_args.len()

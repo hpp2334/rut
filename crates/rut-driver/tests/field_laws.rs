@@ -131,8 +131,8 @@ fn omitted_field_initializer_in_a_generic_body_uses_its_own_inst() {
                }\n\
                offer function main() -> i32 {\n\
                    let c = C { };\n\
-                   let g = G<i32> { v: 1 };\n\
-                   return make<i32>(2) + c.n + g.v + g.n;\n\
+                   let g = G::<i32> { v: 1 };\n\
+                   return make::<i32>(2) + c.n + g.v + g.n;\n\
                }\n";
     let out = compile(src);
     assert!(

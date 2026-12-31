@@ -97,7 +97,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.compile.build.err(
                         sp,
                         format!(
-                            "`completer<T>()` takes exactly one type argument — the minted future's element, {} given",
+                            "`completer::<T>()` takes exactly one type argument — the minted future's element, {} given",
                             explicit.len()
                         ),
                     );

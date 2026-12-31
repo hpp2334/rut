@@ -287,7 +287,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Some(Err(()));
         }
         // the qualified spelling folds exactly like the bare one
-        // (`builtin::ty::is_same_type<T, U>(..)`)
+        // (`builtin::ty::is_same_type::<T, U>(..)`)
         if let Some(r) = self.fold_is_same_type(name, generics, sp) {
             return Some(r);
         }

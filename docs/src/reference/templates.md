@@ -43,7 +43,7 @@ literal in a `Template` position.
 | `t.type_id(i) -> u32` | argument `i`'s runtime type id |
 
 Nothing else. Like `opaque`, a template cannot do anything until someone
-renders it: recover an argument with `opaque::downcast<T>(a)` — `i64`
+renders it: recover an argument with `opaque::downcast::<T>(a)` — `i64`
 stays `i64`, so locale decimal separators and number formats are the
 renderer's choice, never baked into a pre-rendered string.
 

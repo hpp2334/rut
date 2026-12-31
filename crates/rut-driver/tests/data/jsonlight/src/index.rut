@@ -16,7 +16,7 @@ offer function enc_i(v: i64) -> str {
 }
 
 offer function dec_i(s: str) -> str {
-    let (v, e) = decode_json<i64>(s);
+    let (v, e) = decode_json::<i64>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -24,7 +24,7 @@ offer function dec_i(s: str) -> str {
 }
 
 offer function dec_o(s: str) -> str {
-    let (v, e) = decode_json<str>(s);
+    let (v, e) = decode_json::<str>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -32,7 +32,7 @@ offer function dec_o(s: str) -> str {
 }
 
 offer function dec_b(s: str) -> str {
-    let (v, e) = decode_json<bool>(s);
+    let (v, e) = decode_json::<bool>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -43,7 +43,7 @@ offer function dec_b(s: str) -> str {
 }
 
 offer function dec_f(s: str) -> str {
-    let (v, e) = decode_json<f64>(s);
+    let (v, e) = decode_json::<f64>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -62,7 +62,7 @@ offer function enc_a() -> ?str {
 }
 
 offer function dec_a(s: str) -> str {
-    let (v, e) = decode_json<[i64]>(s);
+    let (v, e) = decode_json::<[i64]>(s);
     if (e != nil) {
         return "ERR";
     }
@@ -80,7 +80,7 @@ offer function dec_a(s: str) -> str {
 // ?T rides the BASE — the walker's optional lane (null answers the
 // (nil, nil) success, the top-level lift)
 offer function dec_q(s: str) -> str {
-    let (v, e) = decode_json<?i64>(s);
+    let (v, e) = decode_json::<?i64>(s);
     if (e != nil) {
         return "ERR";
     }

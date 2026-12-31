@@ -52,7 +52,7 @@ function key(i: i64) -> i64 {
 }
 
 function churn(n: i32, gn: i32) -> i64 {
-    let m: map<i64, Pt> = map<i64, Pt>::new();
+    let m: map<i64, Pt> = map::<i64, Pt>::new();
 
     // (1a) build — every key new; one fresh Pt cell per put
     let added: i64 = 0;
@@ -120,7 +120,7 @@ function churn(n: i32, gn: i32) -> i64 {
     // largest last. Then an overwrite pass (fresh cells, written after
     // the last grow — the checksum invariant above) and a full
     // read-back of y.
-    let g: map<i64, Pt> = map<i64, Pt>::new();
+    let g: map<i64, Pt> = map::<i64, Pt>::new();
     let added_g: i64 = 0;
     for (let i = 0; i < gn; i += 1) {
         if (g.put(key(i as i64), Pt { x: i.wrapping_add(1), y: i.wrapping_mul(2) })) {

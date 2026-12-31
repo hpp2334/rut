@@ -91,7 +91,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // append-only, so the const survives its reader.
     "disposal", // DISPOSAL_MARKER
     "cx",       // CX
-    // the erasure box's inverse: `unopaque<T>(b) -> T` — the typed
+    // the erasure box's inverse: `unopaque::<T>(b) -> T` — the typed
     // recovery whose mismatch is the bad-cast trap (downcast is the
     // checked `?T` recovery).
     "unopaque", // UNOPAQUE
@@ -178,7 +178,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // END (interner ids are wire vocabulary — append-only, never
     // renumbered).
     "__builtin_typeof", // BUILTIN_TYPEOF
-    // the static type question's ungated fn — `core::ty::is_same_type<T,
+    // the static type question's ungated fn — `core::ty::is_same_type::<T,
     // U>()` (the lir call-site fold keys on the well-known row + the
     // core-pkg origin). Appended at the END.
     "is_same_type", // IS_SAME_TYPE

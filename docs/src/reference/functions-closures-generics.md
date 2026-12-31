@@ -94,21 +94,21 @@ offer function main() {
   receiver. There is no `bar.g` value spelling — `bar.g` is a field
   access; write `Bar::g` or call it.
 - Concrete at the site: a generic struct spells its arguments on the head
-  (`Box<i32>::get`), or takes them from the expected `function` type's receiver
+  (`Box::<i32>::get`), or takes them from the expected `function` type's receiver
   slot (`let f: function(Box<i32>) -> i32 = Box::get;`). An unspelled generic
   diagnoses with the fix.
 - A generic member has no value — call it with its type arguments
-  (`Tally::put<i32>(t, v)`).
+  (`Tally::put::<i32>(t, v)`).
 - `async` members have no value — call them on a value.
 - Interface members are signatures, not bodies: there is nothing to
   point at.
 
 ## Closures
 
-The closure spellings are the **anonymous function** — a block body — and the
-**arrow form**, `(params) => expr`, whose right-hand side is the body
-expression. Both mint the same closure value and obey the capture law
-below:
+The closure spelling is the **anonymous function** — the keyword-headed
+`function (params) -> T { ... }` (or `function (params) { ... }` when it
+returns `nil`), with a block body. It mints a closure value and obeys the
+capture law below:
 
 ```rut
 import { Logger } from "ink";
@@ -120,7 +120,7 @@ offer function main() {
         let sq = r * r;
         return sq * 3.14159265f32;
     };
-    let inc: function(i32) -> i32 = (x: i32) => x + 1;   // the arrow form
+    let inc: function(i32) -> i32 = function (x: i32) -> i32 { return x + 1; };
     log.info(f"add={add(1, 2)} area={area_of(1)} inc={inc(1)}");
 }
 ```
@@ -131,6 +131,8 @@ add=3 area=3.1415927 inc=2
 
 - An anonymous function inhabits `function(P..) -> R` directly — it is a value of
   the function type, copyable like a primitive.
+- A closure is keyword-headed: bare `(` in expression position is always
+  grouping or a tuple, never a closure.
 - **The capture law**: primitives, `nil`, and `function` values copy — a
   captured scalar is the closure's own slot, and reassigning it inside
   the closure never moves the original. Ref-headed values (records,
@@ -156,8 +158,8 @@ function first<T>(xs: [T], fallback: T) -> T {
 
 offer function main() {
     let log = Logger::new("t");
-    let head = first([10, 20], -1);      // first<i32>   — monomorphized
-    let name = first(["a", "b"], "?");   // first<str>   — separate instance
+    let head = first([10, 20], -1);      // first::<i32>   — monomorphized
+    let name = first(["a", "b"], "?");   // first::<str>   — separate instance
     log.info(f"{head} {name}");
 }
 ```
@@ -168,8 +170,11 @@ offer function main() {
 
 - **Generics monomorphize at compile time**: each instantiation emits
   its own typed code. `T` infers from the arguments; explicit type
-  arguments may be spelled at call sites, including method calls:
-  `self.st.get<T>(self)`.
+  arguments are spelled with turbofish `::<...>` at value call sites —
+  free calls (`first::<i32>(xs, -1)`), method calls
+  (`self.st.get::<T>(self)`), static calls (`map::<str, i32>::new()`),
+  and record literals (`map::<str, i32>{ "a": 1 }`). Type positions keep
+  `<...>` (`let xs: [i32] = ...;`, `Box<i32>`).
 - Interface-typed arguments are ordinary arguments: a `T` instantiated at an
   interface type becomes a handle slot, implementing no interface and
   satisfying no bound.

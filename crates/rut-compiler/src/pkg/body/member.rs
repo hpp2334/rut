@@ -78,11 +78,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
-                    "`{dtext}::{mtext}` is generic — a generic member has no value; call it with its type arguments (`{dtext}::{mtext}<{binders}>(..)`)",
+                    "`{dtext}::{mtext}` is generic — a generic member has no value; call it with its type arguments (`{dtext}::{mtext}::<{binders}>(..)`)",
                 )
             } else {
                 format!(
-                    "`{dtext}::{mtext}` is generic — spell the type arguments (`{dtext}::{mtext}<..>`)"
+                    "`{dtext}::{mtext}` is generic — spell the type arguments (`{dtext}::{mtext}::<..>`)"
                 )
             };
             self.compile.build.err(member_span, msg);
@@ -219,7 +219,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.compile.build.err(
                         sp,
                         format!(
-                            "generic type paths (`{}<..>::{}`) are not supported in this build",
+                            "generic type paths (`{}::<..>::{}`) are not supported in this build",
                             self.spelling(head.name),
                             self.spelling(member.name)
                         ),
@@ -375,7 +375,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ResolvedHead::Nothing
     }
 
-    /// `Box<i32>::g` spelled the arguments; `Box::get` in a value
+    /// `Box::<i32>::g` spelled the arguments; `Box::get` in a value
     /// position takes them from the expected `function` type's first
     /// parameter (the receiver slot — the only place the struct appears).
     #[allow(clippy::too_many_arguments)] // the law's face — head, member, expected, span
@@ -396,7 +396,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(
                     self.name_at(head.name),
                     format!(
-                        "`{dtext}`<..> takes {} type argument(s), {} given",
+                        "`{dtext}::<..>` takes {} type argument(s), {} given",
                         generics.len(),
                         head.generics.len()
                     ),
@@ -429,7 +429,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.compile.build.err(
             self.name_at(head.name),
             format!(
-                "cannot infer the type arguments for `{dtext}` — spell them (`{dtext}<..>::{}`)",
+                "cannot infer the type arguments for `{dtext}` — spell them (`{dtext}::<..>::{}`)",
                 self.method_label_text(dname, mname)
             ),
         );

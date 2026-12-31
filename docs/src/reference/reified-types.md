@@ -10,8 +10,8 @@ language-facing contract; the descriptor itself is guest static data
 
 | Surface | Mechanism |
 |---|---|
-| `is_same_type<T, U>()` — the static type question | the compile-time type-identity fold (see [builtin::ty](#builtinty-the-ungated-question)) |
-| `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
+| `is_same_type::<T, U>()` — the static type question | the compile-time type-identity fold (see [builtin::ty](#builtinty-the-ungated-question)) |
+| `opaque::downcast::<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
 
@@ -25,7 +25,7 @@ struct Point { public x: i32; public y: i32; }
 
 offer function main() {
     let log = Logger::new("t");
-    log.info(f"same={is_same_type<Point, Point>()} other={is_same_type<Point, str>()}");
+    log.info(f"same={is_same_type::<Point, Point>()} other={is_same_type::<Point, str>()}");
 }
 ```
 
@@ -33,11 +33,11 @@ offer function main() {
 same=true other=false
 ```
 
-- `is_same_type<T, U>() -> bool` is the static type question's one
+- `is_same_type::<T, U>() -> bool` is the static type question's one
   public spelling. The answer is the **identity of the instantiated
   type**: unique per compiled program, stable across modules, comparable only.
   `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared. Every
-  instantiation is its own identity: `is_same_type<map<str, i32>,
+  instantiation is its own identity: `is_same_type::<map<str, i32>,
   map<str, bool>>()` is false.
 - Both type arguments are type operands — a concrete type, a generic
   parameter, an interface instantiation, a shape (`map<str, i32>`,
@@ -55,7 +55,7 @@ same=true other=false
   grammar itself.
 - The question is **not** accepted in a module-level `const`: those
   initializers are literals only, so `const SAME: bool =
-  is_same_type<Point, Point>();` refuses like any other non-literal
+  is_same_type::<Point, Point>();` refuses like any other non-literal
   (see [Modules and visibility](modules-and-visibility.md)).
 - Value size and alignment are implementation details, not a language
   surface.
@@ -122,14 +122,14 @@ call $Circle_area                                            // c.area()
 rut answers "what is this value's type?" in exactly three places, each
 with one spelling:
 
-- **Static** — `is_same_type<T, U>()`: the call folds to a constant
+- **Static** — `is_same_type::<T, U>()`: the call folds to a constant
   per instantiation, and the if's dead-arm pruning takes over
   dispatch (a closed-union generic's per-member body is the shape —
   see [builtin::ty](#builtinty-the-ungated-question) above).
-- **Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type
+- **Erased** — `opaque::downcast::<T>(o) != nil`: the box's runtime type
   is checked, and the match hands the payload back (see
   [opaque — erasure and downcast](opaque.md)).
-- **Reflective** — `builtin::reflect`'s `Value::get<T>()` answers on a
+- **Reflective** — `builtin::reflect`'s `Value::get::<T>()` answers on a
   value: a concrete `T` recovers by effective type, an interface `T`
   widens by declaration (`builtin::reflect` is a manifest-declared
   gate); this page cites it rather than spelling it.
@@ -147,7 +147,7 @@ legitimate see-through.
 Storing a value into an erasure box widens by the slot discipline: an
 integer box stores the 64-bit sign/zero-extended value, a float the
 64-bit width. A kind check plus
-`opaque::downcast<i64>()` / `downcast<f64>()` / `downcast<bool>()` /
-`downcast<str>()` is therefore total in-branch: within the successful
+`opaque::downcast::<i64>()` / `downcast::<f64>()` / `downcast::<bool>()` /
+`downcast::<str>()` is therefore total in-branch: within the successful
 branch the value's type is the exact concrete type, and everything
 downstream optimizes as if the value had never been erased.

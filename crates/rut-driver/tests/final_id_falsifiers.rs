@@ -84,7 +84,7 @@ export function lib_tag() -> i64 {
 }
 
 export function lib_pick(a: i64, b: i64) -> i64 {
-    let r: i64 = pick<i64>(a, b);
+    let r: i64 = pick::<i64>(a, b);
     return r;
 }
 
@@ -118,7 +118,7 @@ struct Cart {
 
 offer function main() -> i64 {
     let own = Cart { n: 5 };
-    let mine: i64 = pick<i64>(1, 2);
+    let mine: i64 = pick::<i64>(1, 2);
     return tag() + lib_tag() + own.get() + lib_cart(3) + mine + lib_pick(1, 2);
 }
 ";
@@ -173,8 +173,8 @@ import { wrap_a, wrap_b } from \"lib\";
 import { Holder } from \"util\";
 
 offer function main() -> i64 {
-    let a = wrap_a<i64>(5);
-    let b = wrap_b<i64>(6);
+    let a = wrap_a::<i64>(5);
+    let b = wrap_b::<i64>(6);
     return a.item + b.item;
 }
 ";
@@ -196,12 +196,12 @@ fn a_checked_generic_body_leaves_nothing_in_the_program() {
             .program
             .expect("linked program"),
     );
-    assert_eq!(got, 11, "wrap_a<i64>(5).item + wrap_b<i64>(6).item");
+    assert_eq!(got, 11, "wrap_a::<i64>(5).item + wrap_b::<i64>(6).item");
 }
 
 // ---- falsifier 3: one body per instantiation, program-wide ----------------
 
-/// the owner: `Pair` and its own `Pair<i64, str>::first` call.
+/// the owner: `Pair` and its own `Pair::<i64, str>::first` call.
 const PAIRZ: &str = "\
 export struct Pair<A, B> {
     public fst: A;
@@ -213,7 +213,7 @@ export struct Pair<A, B> {
 }
 
 export function own_first() -> i64 {
-    let p = Pair<i64, str> { fst: 40, snd: \"x\" };
+    let p = Pair::<i64, str> { fst: 40, snd: \"x\" };
     return p.first();
 }
 ";
@@ -223,14 +223,14 @@ const PAIR_APP: &str = "\
 import { Pair } from \"pairz\";
 
 offer function main() -> i64 {
-    let p = Pair<i64, str> { fst: 40, snd: \"x\" };
+    let p = Pair::<i64, str> { fst: 40, snd: \"x\" };
     return p.first() + 2;
 }
 ";
 
 #[test]
 fn one_body_per_instantiation_program_wide_is_kept() {
-    // the owner's own `Pair<i64, str>::first` call and a consumer's:
+    // the owner's own `Pair::<i64, str>::first` call and a consumer's:
     // exactly one body ships for the instantiation, and it carries ops
     // — the scenario of
     // `owner_generics.rs::one_instantiation_row_and_one_body_set_program_wide`,

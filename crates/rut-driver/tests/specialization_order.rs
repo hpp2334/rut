@@ -61,7 +61,7 @@ const APP_PAIR: &str = r#"
 import { Pair } from "pairz";
 export struct AppMark { public n: i64 }
 offer function main() -> i64 {
-    let p = Pair<i64, str> { fst: 40, snd: "x" };
+    let p = Pair::<i64, str> { fst: 40, snd: "x" };
     return p.first() + 2;
 }
 "#;
@@ -108,7 +108,7 @@ import { echo } from "echo";
 export struct Wrap<T> {
     public v: T;
     public function unwrapped(self) -> T {
-        return echo<T>(self.v);
+        return echo::<T>(self.v);
     }
 }
 export function wrap_marker() -> i64 {
@@ -118,7 +118,7 @@ export function wrap_marker() -> i64 {
     const APP: &str = r#"
 import { Wrap } from "wrap";
 offer function main() -> i64 {
-    let w = Wrap<i64> { v: 40 };
+    let w = Wrap::<i64> { v: 40 };
     return w.unwrapped() + 2;
 }
 "#;
@@ -152,8 +152,8 @@ import { Left } from "left";
 import { Right } from "right";
 export struct AppMark { public n: i64 }
 offer function main() -> i64 {
-    let a = Left<i64> { v: 20 };
-    let b = Right<i64> { v: 22 };
+    let a = Left::<i64> { v: 20 };
+    let b = Right::<i64> { v: 22 };
     return a.left() + b.right();
 }
 "#;
@@ -174,7 +174,7 @@ fn a_generic_cycle_is_refused_by_name() {
 export struct Rec<T> {
     public v: T;
     public function go(self) -> i64 {
-        let r = Rec<Rec<T>> { v: self };
+        let r = Rec::<Rec<T>> { v: self };
         return r.go();
     }
 }
@@ -182,7 +182,7 @@ export struct Rec<T> {
     const APP: &str = r#"
 import { Rec } from "recz";
 offer function main() -> i64 {
-    let r = Rec<i64> { v: 1 };
+    let r = Rec::<i64> { v: 1 };
     return r.go();
 }
 "#;
@@ -210,7 +210,7 @@ fn a_type_met_in_declare_is_asked_for() {
 import { Pair } from "pairz";
 export struct Holder { public p: Pair<i64, str> }
 offer function main() -> i64 {
-    let h = Holder { p: Pair<i64, str> { fst: 40, snd: "x" } };
+    let h = Holder { p: Pair::<i64, str> { fst: 40, snd: "x" } };
     return h.p.first() + 2;
 }
 "#;
@@ -223,7 +223,7 @@ fn consumer_and_owner_name_one_row() {
 import { Pair } from "pairz";
 export struct App1Mark { public n: i64 }
 export function from_app1() -> i64 {
-    let p = Pair<i64, str> { fst: 40, snd: "x" };
+    let p = Pair::<i64, str> { fst: 40, snd: "x" };
     return p.first();
 }
 "#;
@@ -232,7 +232,7 @@ import { Pair } from "pairz";
 import { from_app1 } from "app1";
 export struct App2Mark { public n: i64 }
 offer function main() -> i64 {
-    let p = Pair<i64, str> { fst: 0, snd: "y" };
+    let p = Pair::<i64, str> { fst: 0, snd: "y" };
     return p.first() + from_app1() + 2;
 }
 "#;
@@ -255,7 +255,7 @@ export struct Pair<A, B> {
     public snd: B;
 }
 export function make() -> Pair<i64, str> {
-    return Pair<i64, str> { fst: 40, snd: "x" };
+    return Pair::<i64, str> { fst: 40, snd: "x" };
 }
 export function marker() -> i64 { return 1; }
 "#;

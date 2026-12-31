@@ -151,7 +151,7 @@ offer function go() -> i64 {
     // the identity law: the lib's `Cell<i64>` and the consumer's ARE one
     // type — assignment flows both ways and the type question agrees
     mine = made;
-    if (is_same_type<Cell<i64>, Cell<i64>>()) {
+    if (is_same_type::<Cell<i64>, Cell<i64>>()) {
         return mine.v;
     }
     return -1;
@@ -173,7 +173,7 @@ fn cross_module_type_identity_is_one_row() {
 }
 
 /// The type vocabulary's identity pin: `is_same_type` answers the SAME
-/// row a value crossing proves (`is_same_type<Cell<i64>, Cell<i64>>()`
+/// row a value crossing proves (`is_same_type::<Cell<i64>, Cell<i64>>()`
 /// folds true across the link — the used type's instantiated row) and
 /// per-instantiation inside a generic body.
 const TYPEID_APP_SRC: &str = "\
@@ -185,7 +185,7 @@ offer function go() -> u32 {
     // the identity law through the vocabulary: the used type's
     // instantiation and the consumer's spelling ARE one type, so the
     // call folds true
-    if (is_same_type<Cell<i64>, Cell<i64>>()) {
+    if (is_same_type::<Cell<i64>, Cell<i64>>()) {
         return 1;
     }
     return 0;
@@ -193,7 +193,7 @@ offer function go() -> u32 {
 
 // every instantiation is its own identity: map<K,V> spellings differ
 offer function shapes() -> u32 {
-    if (is_same_type<map<str, i32>, map<str, bool>>()) {
+    if (is_same_type::<map<str, i32>, map<str, bool>>()) {
         return 0;
     }
     return 1;
@@ -201,17 +201,17 @@ offer function shapes() -> u32 {
 
 // the fold substitutes per instantiation inside a generic body
 export function which<T>() -> u32 {
-    if (is_same_type<T, i32>()) {
+    if (is_same_type::<T, i32>()) {
         return 32;
     }
-    if (is_same_type<T, i64>()) {
+    if (is_same_type::<T, i64>()) {
         return 64;
     }
     return 0;
 }
 
 offer function generic() -> u32 {
-    return which<i32>() + which<i64>();
+    return which::<i32>() + which::<i64>();
 }
 
 // a function VALUE carries its own signature type — the value and the function

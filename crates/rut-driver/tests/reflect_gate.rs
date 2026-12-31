@@ -79,7 +79,7 @@ fn reflect_qualified_and_module_spellings_gate_alike() {
     let qualified = r#"
 import { reflect } from "builtin";
 offer function main() -> i32 {
-    let v: reflect::Value = reflect::Value::of<i32>(5);
+    let v: reflect::Value = reflect::Value::of::<i32>(5);
     return 0;
 }
 "#;
@@ -94,7 +94,7 @@ offer function main() -> i32 {
     let module = r#"
 import * as builtin from "builtin";
 offer function main() -> i32 {
-    let v: builtin::reflect::Value = builtin::reflect::Value::of<i32>(5);
+    let v: builtin::reflect::Value = builtin::reflect::Value::of::<i32>(5);
     return 0;
 }
 "#;
@@ -154,7 +154,7 @@ fn is_same_type_needs_no_manifest() {
     let src = r#"
 import { is_same_type } from "builtin";
 offer function main() -> i32 {
-    if (is_same_type<i32, i32>()) { return 1; }
+    if (is_same_type::<i32, i32>()) { return 1; }
     return 0;
 }
 "#;
@@ -162,7 +162,7 @@ offer function main() -> i32 {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
-/// The qualified-head bypass pin: `reflect::type_of<i32>()` with
+/// The qualified-head bypass pin: `reflect::type_of::<i32>()` with
 /// NO `use` line resolves through the dep-module walk, not the use
 /// lane — the same per-pkg gate answers there, with the same message
 /// (and nothing else diagnoses alongside it).
@@ -171,7 +171,7 @@ fn qualified_call_heads_gate_like_use_lines() {
     let src = r#"
 import { reflect } from "builtin";
 offer function main() -> i32 {
-    let t = reflect::type_of<i32>();
+    let t = reflect::type_of::<i32>();
     return 0;
 }
 "#;
@@ -216,7 +216,7 @@ fn qualified_call_heads_compile_and_answer_with_the_flag() {
         r#"
 import { reflect } from "builtin";
 offer function main() -> i32 {
-    let t = reflect::type_of<i32>();
+    let t = reflect::type_of::<i32>();
     if (t.name() != "i32") { return 1; }
     return 0;
 }
@@ -294,21 +294,21 @@ function kind_name(v: reflect::Value) -> str {
 }
 
 offer function main() -> i32 {
-    let v = reflect::Value::of<Point>(Point::new(7, 9));
+    let v = reflect::Value::of::<Point>(Point::new(7, 9));
     if (kind_name(v) != "struct") { return 1; }
     let t = v.ty();
     if (t.field_count() != 2) { return 2; }
     if (t.field_name(0) != "x") { return 3; }
     let fx = v.field(0)!;
-    if (fx.get<i32>()! != 7) { return 4; }
-    let moved = reflect::Value::of<Point>(Point::new(1, 2));
-    if (!moved.set_field(0, reflect::Value::of<i32>(5))) { return 5; }
-    if (moved.field(0)!.get<i32>()! != 5) { return 6; }
-    let nine = reflect::Value::of<i32>(9);
+    if (fx.get::<i32>()! != 7) { return 4; }
+    let moved = reflect::Value::of::<Point>(Point::new(1, 2));
+    if (!moved.set_field(0, reflect::Value::of::<i32>(5))) { return 5; }
+    if (moved.field(0)!.get::<i32>()! != 5) { return 6; }
+    let nine = reflect::Value::of::<i32>(9);
     if (kind_name(nine) != "i32") { return 7; }
-    if (nine.get<i64>() != nil) { return 8; }
-    if (nine.get<i32>()! != 9) { return 9; }
-    if (reflect::type_of<Point>().name() != "Point") { return 10; }
+    if (nine.get::<i64>() != nil) { return 8; }
+    if (nine.get::<i32>()! != 9) { return 9; }
+    if (reflect::type_of::<Point>().name() != "Point") { return 10; }
     return 0;
 }
 "#,
@@ -340,7 +340,7 @@ export struct Widget implement Start {
 export enum Color { Red, Green }
 
 offer function main() -> i32 {
-    let t = reflect::type_of<Widget>();
+    let t = reflect::type_of::<Widget>();
     // field_name(-1) is "" — field 0's name would be "x"
     if (t.field_name(-1) != "") { return 1; }
     // field_type(-1) is nil — field 0's type would be i32's handle
@@ -349,18 +349,18 @@ offer function main() -> i32 {
     // would answer true
     if (t.field_visible(-1)) { return 3; }
     // member_name(-1) is "" — Color's member 0 would be "Red"
-    let c = reflect::type_of<Color>();
+    let c = reflect::type_of::<Color>();
     if (c.member_name(-1) != "") { return 4; }
     // dispatch at m < 0 is the undeclared nil — method 0 is live and
     // would answer 42
-    let v = reflect::Value::of<Widget>(Widget::new(1));
-    let d = v.ty().dispatch(reflect::type_of<Start>(), -1, []);
+    let v = reflect::Value::of::<Widget>(Widget::new(1));
+    let d = v.ty().dispatch(reflect::type_of::<Start>(), -1, []);
     if (d != nil) { return 5; }
     // the control: method 0 at the SAME type answers — the nil above
     // is the miss, not a dead lane
-    let d0 = v.ty().dispatch(reflect::type_of<Start>(), 0, []);
+    let d0 = v.ty().dispatch(reflect::type_of::<Start>(), 0, []);
     if (d0 == nil) { return 6; }
-    if (d0!.get<i32>()! != 42) { return 7; }
+    if (d0!.get::<i32>()! != 42) { return 7; }
     return 0;
 }
 "#,
@@ -377,13 +377,13 @@ import { reflect } from "builtin";
 
 offer function main() -> i32 {
     let xs: [i32] = [1, 2, 3];
-    let v = reflect::Value::of<[i32]>(xs);
+    let v = reflect::Value::of::<[i32]>(xs);
     if (v.kind() != reflect::Kind::Array) { return 1; }
     if (v.len()! != 3) { return 2; }
-    if (v.at(1)!.get<i32>()! != 2) { return 3; }
+    if (v.at(1)!.get::<i32>()! != 2) { return 3; }
 
-    let ages: map<str, i32> = map<str, i32>{ "apple": 1, "pear": 2 };
-    let m = reflect::Value::of<map<str, i32>>(ages);
+    let ages: map<str, i32> = map::<str, i32>{ "apple": 1, "pear": 2 };
+    let m = reflect::Value::of::<map<str, i32>>(ages);
     if (m.kind() != reflect::Kind::Map) { return 4; }
     if (m.len()! != 2) { return 5; }
     let pairs = m.entries()!;
@@ -392,8 +392,8 @@ offer function main() -> i32 {
     let pear_ok = false;
     let pi = 0;
     while (pi < pairs.len()) {
-        let k = pairs[pi].0.get<str>()!;
-        let val = pairs[pi].1.get<i32>()!;
+        let k = pairs[pi].0.get::<str>()!;
+        let val = pairs[pi].1.get::<i32>()!;
         if (k == "apple" && val == 1) { apple_ok = true; }
         if (k == "pear" && val == 2) { pear_ok = true; }
         pi = pi + 1;
@@ -401,10 +401,10 @@ offer function main() -> i32 {
     if (!apple_ok) { return 6; }
     if (!pear_ok) { return 7; }
 
-    let built = reflect::Value::of_map(reflect::type_of<map<str, i32>>(), [
-        (reflect::Value::of<str>("pear"), reflect::Value::of<i32>(2)),
-        (reflect::Value::of<str>("fig"), reflect::Value::of<i32>(3)),
-        (reflect::Value::of<str>("pear"), reflect::Value::of<i32>(9)),
+    let built = reflect::Value::of_map(reflect::type_of::<map<str, i32>>(), [
+        (reflect::Value::of::<str>("pear"), reflect::Value::of::<i32>(2)),
+        (reflect::Value::of::<str>("fig"), reflect::Value::of::<i32>(3)),
+        (reflect::Value::of::<str>("pear"), reflect::Value::of::<i32>(9)),
     ])!;
     if (built.len()! != 2) { return 8; }
     let back = built.entries()!;
@@ -413,8 +413,8 @@ offer function main() -> i32 {
     let fig_three = false;
     let bi = 0;
     while (bi < back.len()) {
-        let k = back[bi].0.get<str>()!;
-        let val = back[bi].1.get<i32>()!;
+        let k = back[bi].0.get::<str>()!;
+        let val = back[bi].1.get::<i32>()!;
         if (k == "pear" && val == 9) { pear_nine = true; }
         if (k == "fig" && val == 3) { fig_three = true; }
         bi = bi + 1;
@@ -436,9 +436,9 @@ const REEXPORT_ROOT_SRC: &str = r#"
 import { reflect } from "probe_dep";
 
 offer function main() -> i32 {
-    let v = reflect::Value::of<i32>(5);
-    let t = reflect::type_of<i32>();
-    if (v.get<i32>()! != 5) { return 1; }
+    let v = reflect::Value::of::<i32>(5);
+    let t = reflect::type_of::<i32>();
+    if (v.get::<i32>()! != 5) { return 1; }
     if (t.name() != "i32") { return 2; }
     return 0;
 }
@@ -578,8 +578,8 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
     let allowed = reexport_world(
         "import { reflect } from \"probe_dep\";\n\n\
          offer function main() -> i32 {\n\
-         \x20   let v = reflect::Value::of<i32>(5);\n\
-         \x20   if (v.get<i32>()! != 5) { return 1; }\n\
+         \x20   let v = reflect::Value::of::<i32>(5);\n\
+         \x20   if (v.get::<i32>()! != 5) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
         REEXPORT_DEP_SRC,
@@ -661,7 +661,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             .build()
     };
     let out = graph_of_world(leak_world(
-        "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of<i32>();\n    return 0;\n}\n",
+        "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of::<i32>();\n    return 0;\n}\n",
         false,
     ));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
@@ -677,7 +677,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     // compiles clean
     let c = rut_driver::Session::builder()
         .bundle(leak_world(
-            "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of<i32>();\n    return 0;\n}\n",
+            "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of::<i32>();\n    return 0;\n}\n",
             true,
         ))
         .build()
@@ -776,9 +776,9 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
                 "consumer",
                 "import { reflect } from \"probe_dep\";\n\n\
                  offer function go() -> i32 {\n\
-                 \x20   let v = reflect::Value::of<i32>(5);\n\
-                 \x20   let t = reflect::type_of<i32>();\n\
-                 \x20   if (v.get<i32>()! != 5) { return 1; }\n\
+                 \x20   let v = reflect::Value::of::<i32>(5);\n\
+                 \x20   let t = reflect::type_of::<i32>();\n\
+                 \x20   if (v.get::<i32>()! != 5) { return 1; }\n\
                  \x20   if (t.name() != \"i32\") { return 2; }\n\
                  \x20   return 0;\n\
                  }\n",

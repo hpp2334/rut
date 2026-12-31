@@ -7,7 +7,7 @@ export struct Crate {
     v: Box<i64>;
 
     public function make(v: i64) -> Self {
-        let items = Box<i64>::filled(v, 3);
+        let items = Box::<i64>::filled(v, 3);
         return Self { v: items };
     }
 

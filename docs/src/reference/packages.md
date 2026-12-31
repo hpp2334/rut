@@ -340,7 +340,7 @@ generic `T requires IntoFlow<E>` code must accept it). `Flow` itself
 carries the identity member, so a chain re-enters as a source. The sink
 is `FromFlow<E>`'s no-self member
 `function from_flow(it: Flow<E>) -> Self`, carried by the one sink
-adapter `ArrFlow<T>`: `ArrFlow<T>::from_flow(pipe).collected()` returns
+adapter `ArrFlow<T>`: `ArrFlow::<T>::from_flow(pipe).collected()` returns
 the materialized `[T]` (a set is `map<T, nil>` — there is no set or map
 sink). Nothing is auto-inserted: the entry is spelled — `Flow::new`, or
 your value's own `into_flow` — every time.
@@ -363,7 +363,7 @@ offer function main() -> nil {
     let picked: Flow<i32> = src(nums)
         .map(function(x: i32) -> i32 { return x * 10; })
         .filter(function(x: i32) -> bool { return x > 15; });
-    let arr: [i32] = ArrFlow<i32>::from_flow(picked).collected();
+    let arr: [i32] = ArrFlow::<i32>::from_flow(picked).collected();
     log.info(f"picked={arr.len()}");
 }
 ```
@@ -376,12 +376,12 @@ picked=3
 |---|---|
 | `Flow::new(drive)` | the raw entry — wrap a push function `function(function(E) -> bool) -> nil` |
 | `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, a user type carries the member in its own body (and names `IntoFlow<E>` on its head when generic bound code accepts it) |
-| `ArrFlow<T>` | the array sink adapter — `ArrFlow<T>::from_flow(pipe)` implements `FromFlow<T>`, and `collected()` unwraps `[T]`; arrays, `str`, `bytes`, and maps have no entry adapter |
+| `ArrFlow<T>` | the array sink adapter — `ArrFlow::<T>::from_flow(pipe)` implements `FromFlow<T>`, and `collected()` unwraps `[T]`; arrays, `str`, `bytes`, and maps have no entry adapter |
 | `map<R>(f: function(E) -> R) -> Flow<R>` | transform — introduces a new type variable, so annotate the lambda or spell the type argument; a function path infers |
 | `filter(p: function(E) -> bool) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |
 | `count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> Flow<(i32, E)>` | the one-drive consumers |
-| `W<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; `collected()` unwraps the materialized container |
+| `W::<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; `collected()` unwraps the materialized container |
 | `iterate(emit: function(E) -> bool)` | the raw drive — a plain `public function` member; `emit` returning `false` stops. Not a for-of target: `for..of` takes a sequence only — materialize the `[T]` (`ArrFlow::from_flow(pipe).collected()`) and loop that |
 
 **Import the interfaces you spell and the pipeline type**: `import {
@@ -457,7 +457,7 @@ export interface OverriddenJsonCodec {
 ```
 
 Bare types ride the walker directly — `encode_json(64 as i64)` and
-`decode_json<i64>("64")` need no wrapper and no bound. The entries
+`decode_json::<i64>("64")` need no wrapper and no bound. The entries
 declare no interface bound: `T` is whatever the program passes or asks
 for, and the standard shape is reflection's kind walk (a type with a
 different wire shape opts in through `OverriddenJsonCodec`):
@@ -470,7 +470,7 @@ offer function main() {
     let log = Logger::new("json");
     let (s, e) = encode_json(64 as i64);
     if (e != nil) { return; }
-    let (n, e2) = decode_json<i64>(s!);
+    let (n, e2) = decode_json::<i64>(s!);
     if (e2 != nil) { return; }
     log.info(f"{s!} {n!}");
 }

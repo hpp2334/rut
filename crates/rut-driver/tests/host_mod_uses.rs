@@ -291,7 +291,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
 
 #[test]
 fn the_fixture_generic_host_row_binds_named_and_namespace() {
-    let src = "import { pick, net } from \"fixture\";\n\noffer function main() -> i32 {\n    return pick<i32>(7) + net::pick<i32>(9);\n}\n";
+    let src = "import { pick, net } from \"fixture\";\n\noffer function main() -> i32 {\n    return pick::<i32>(7) + net::pick::<i32>(9);\n}\n";
     let build = || {
         let mut b = rut_driver::Bundle::builder().root("app");
         for p in common::fixture_pkgs("fixture") {

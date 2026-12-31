@@ -7,7 +7,7 @@ use crate::pkg::state::TcResult;
 use std::collections::HashMap;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
-    /// An imported GENERIC function (`decode_json<i64>(s)`): the type arguments
+    /// An imported GENERIC function (`decode_json::<i64>(s)`): the type arguments
     /// resolve from the site's explicit list, else unify structurally
     /// against the placeholder signature (`#T` leaves bind; wrappers
     /// recurse); the mirror instantiation's ledger row names the owner,
@@ -133,7 +133,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(
                     sp,
                     format!(
-                    "cannot infer type parameter `{}` of `{}` — annotate the call: `{}<..>(..)`",
+                    "cannot infer type parameter `{}` of `{}` — annotate the call: `{}::<..>(..)`",
                     p.text,
                     self.compile.scope.fn_text(&self.compile.build, name),
                     self.compile.scope.fn_text(&self.compile.build, name)
@@ -323,7 +323,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
-                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
+                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}::<{}>(..)`)",
                     owner,
                     name.text,
                     owner,
@@ -332,7 +332,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 )
             } else {
                 format!(
-                    "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
+                    "`{}::{}` is generic — spell the type arguments (`{}::{}::<..>`)",
                     owner, name.text, owner, name.text
                 )
             };

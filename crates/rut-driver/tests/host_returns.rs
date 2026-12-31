@@ -470,7 +470,7 @@ fn a_downcast_alias_read_through_call_decodes_its_payload() {
         "offer function main() -> ?str {\n\
          \x20   let s: str = \"ada\";\n\
          \x20   let b = opaque(s);\n\
-         \x20   return opaque::downcast<str>(b);\n\
+         \x20   return opaque::downcast::<str>(b);\n\
          }\n",
     );
     let answer: Option<RutStrHandle> = vm.call("main", ()).expect("the crossing");

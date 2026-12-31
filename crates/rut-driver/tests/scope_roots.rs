@@ -259,7 +259,7 @@ fn a_top_level_async_block_does_not_promote_the_parents_binding() {
 fn a_destructured_for_of_first_binder_promotes_when_read_in_its_body() {
     let compiled = compile_main(
         "offer function main() -> i32 {\n\
-             let m = map<str, i32>{ \"a\": 1 };\n\
+             let m = map::<str, i32>{ \"a\": 1 };\n\
              for (const (k, v) of m) {\n\
                  if (k == \"a\") { return v; }\n\
              }\n\

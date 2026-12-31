@@ -2,7 +2,8 @@
 //! stack plus an operand stack of expr SLOTS, reductions popping two
 //! operands and pushing one node, bottom-up. Binding powers follow
 //! the §4 table. Atoms (primary plus postfix chains) are built by
-//! `AtomFrame`; the two §4.2 far-decision scans live in `ty.rs`.
+//! `AtomFrame`; closures are keyword-headed and value generic arguments
+//! are turbofish-marked (`::<...>`) — no balancing scan exists.
 //!
 //! v2: operands are `ExprRef` slots; a failed operand under a pending
 //! operator becomes an `Error` SLOT — the binary completes with its
@@ -13,8 +14,8 @@ use crate::lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
-    IndexNode, LambdaNode, Lit, LitNode, MethodNode, ParamNode, ParamRef, PathNode, PathSeg,
-    RecordLitNode, SelfNode, TupleNode, TyRef, TypeidNode, UnOp, UnaryNode, WhenExprNode,
+    IndexNode, LambdaNode, Lit, LitNode, MethodNode, ParamRef, PathNode, PathSeg, RecordLitNode,
+    SelfNode, TupleNode, TyRef, TypeidNode, UnOp, UnaryNode, WhenExprNode,
 };
 
 use crate::parser::frame::{Done, Frame, Step};
@@ -117,37 +118,12 @@ impl ExprFrame {
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         debug_assert!(matches!(self.stage, ExprStage::Start));
         if self.mode == ExprMode::Full {
-            // lambda scan 1: `( params ) (: Type)? =>` — read-only (§4.2)
-            if matches!(p.tok(), Tok::LParen) && p.scan_is_lambda() {
-                self.stage = ExprStage::Operand;
-                return Step::Push(Frame::Lambda(LambdaFrame::paren(self.lo)));
-            }
-            // lambda scan 2: single-ident form `x =>`
             if let Tok::Ident(name) = p.tok().clone() {
-                if !is_reserved_kw(&name)
-                    && name != "else"
-                    && matches!(p.peek(1).tok, Tok::FatArrow)
-                {
-                    let sp = p.span();
-                    p.bump(); // ident
-                    p.bump(); // =>
-                    let param = ParamNode {
-                        span: sp,
-                        name: crate::Name {
-                            ident: p.names.intern(&name),
-                            span: sp,
-                        },
-                        ty: None,
-                    }
-                    .allocate(&mut p.ast);
-                    self.stage = ExprStage::Operand;
-                    return Step::Push(Frame::Lambda(LambdaFrame::single(self.lo, vec![param])));
-                }
-                // anonymous closure: `function (params) -> T { .. }`
+                // closure: `function (params) -> T { .. }`
                 if name == "function" && matches!(p.peek(1).tok, Tok::LParen) {
                     p.bump(); // function
                     self.stage = ExprStage::Operand;
-                    return Step::Push(Frame::Lambda(LambdaFrame::anon(self.lo)));
+                    return Step::Push(Frame::Lambda(LambdaFrame::new(self.lo)));
                 }
             }
         }
@@ -566,12 +542,12 @@ enum AtomStage {
         /// the keyword's own span — the anchored parse error's extent
         lo: Span,
     },
-    /// generic args on the HEAD segment (`Vec<u32>::from(..)`)
+    /// generic args on the HEAD segment (`Vec::<u32>::from(..)`)
     PathGen {
         segs: Vec<PathSeg>,
         args: Vec<crate::TyRef>,
     },
-    /// generic args on a later `::` segment (`Option<T>::Some(x)`)
+    /// generic args on a later `::` segment (`Option::<T>::Some(x)`)
     PathSegGen {
         segs: Vec<PathSeg>,
         name: Name,
@@ -807,12 +783,12 @@ impl AtomFrame {
                     generics: Vec::new(),
                 };
                 let segs = vec![first];
-                // generic args on the head segment: `Vec<f32>(1024)`
-                if matches!(p.tok(), Tok::Lt) && p.scan_is_generic_args() {
-                    self.generic_open = p.span();
+                // turbofish generic args on the head segment:
+                // `Vec::<f32>(1024)`
+                if let Some(lt) = p.eat_turbofish() {
+                    self.generic_open = lt;
                     self.generic_depth = 0;
                     self.has_generic = true;
-                    p.bump();
                     self.stage = AtomStage::PathGen {
                         segs,
                         args: Vec::new(),
@@ -878,7 +854,7 @@ impl AtomFrame {
         None
     }
 
-    // -- postfix loop: `.name` `.name<..>(..)` `(..)` `[..]` --
+    // -- postfix loop: `.name` `.name::<..>(..)` `(..)` `[..]` --
 
     fn postfix_top(&mut self, p: &mut Parser) -> Step {
         let mut e = match &self.stage {
@@ -947,11 +923,10 @@ impl AtomFrame {
                         e = node;
                         continue;
                     };
-                    if matches!(p.tok(), Tok::Lt) && p.scan_is_generic_args() {
-                        self.generic_open = p.span();
+                    if let Some(lt) = p.eat_turbofish() {
+                        self.generic_open = lt;
                         self.generic_depth = 0;
                         self.has_generic = true;
-                        p.bump();
                         self.stage = AtomStage::PostDotGen {
                             recv: e,
                             name: member,
@@ -1126,7 +1101,7 @@ impl AtomFrame {
         Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
     }
 
-    // -- struct literal: `Name { field: expr, .. }` / `Name<Ty> { .. }` --
+    // -- struct literal: `Name { field: expr, .. }` / `Name::<Ty> { .. }` --
 
     fn record_enter(&mut self, p: &mut Parser, head: crate::Name) -> Step {
         self.record_enter_gen(p, head, Vec::new())
@@ -1328,10 +1303,9 @@ impl AtomFrame {
                 self.has_generic = false;
                 return self.finish(p, node);
             };
-            if matches!(p.tok(), Tok::Lt) && p.scan_is_generic_args() {
-                self.generic_open = p.span();
+            if let Some(lt) = p.eat_turbofish() {
+                self.generic_open = lt;
                 self.has_generic = true;
-                p.bump();
                 let segs = match &mut self.stage {
                     AtomStage::PathColons { segs } => std::mem::take(segs),
                     _ => unreachable!(),
@@ -1375,7 +1349,7 @@ impl AtomFrame {
                 let args = std::mem::take(args);
                 let mut segs = std::mem::take(segs);
                 segs[0].generics = args;
-                // `Name<Ty> { .. }` — the generic record literal
+                // `Name::<Ty> { .. }` — the generic record literal
                 if segs.len() == 1 && matches!(p.tok(), Tok::LBrace) {
                     let head = segs[0].name;
                     let generics = std::mem::take(&mut segs[0].generics);
@@ -1873,46 +1847,23 @@ fn field_of_key(ast: &crate::Ast, key: ExprRef) -> Option<crate::Name> {
     }
 }
 
-// ---- lambdas: `( params ) (-> Type)? => expr | block` ----
+// ---- lambdas: `function ( params ) (-> Type)? { ... }` ----
 
 pub(crate) struct LambdaFrame {
     sp: Span,
     params: Option<Vec<ParamRef>>,
     ret: Option<crate::TyRef>,
     body_depth: u32,
-    /// anonymous-function form `function (params) -> T { .. }` — no `=>`, block required
-    anon: bool,
 }
 
 impl LambdaFrame {
-    /// `(a, b) -> T => ..` — params come from a ParamsFrame child
-    pub(crate) fn paren(sp: Span) -> Self {
-        LambdaFrame {
-            sp,
-            params: None,
-            ret: None,
-            body_depth: 0,
-            anon: false,
-        }
-    }
-    /// `x => ..` — the single param was pre-seeded by the caller
-    pub(crate) fn single(sp: Span, params: Vec<ParamRef>) -> Self {
-        LambdaFrame {
-            sp,
-            params: Some(params),
-            ret: None,
-            body_depth: 0,
-            anon: false,
-        }
-    }
     /// `function (params) -> T { .. }` — the `(` was not consumed
-    pub(crate) fn anon(sp: Span) -> Self {
+    pub(crate) fn new(sp: Span) -> Self {
         LambdaFrame {
             sp,
             params: None,
             ret: None,
             body_depth: 0,
-            anon: true,
         }
     }
 
@@ -1931,18 +1882,13 @@ impl LambdaFrame {
         if p.eat_punct(Tok::Arrow) {
             return Step::Push(Frame::Type(TypeFrame::new(p)));
         }
-        if !self.anon {
-            p.expect(Tok::FatArrow);
-        }
         self.body(p)
     }
 
     fn body(&mut self, p: &mut Parser) -> Step {
-        if self.anon {
-            // anonymous closures are block-bodied: `function (..) { .. }`
-            if !matches!(p.tok(), Tok::LBrace) {
-                p.err_here("anonymous closures take a block — `function (..) { .. }`");
-            }
+        // closures are block-bodied: `function (..) { .. }`
+        if !matches!(p.tok(), Tok::LBrace) {
+            p.err_here("anonymous closures take a block — `function (..) { .. }`");
         }
         if matches!(p.tok(), Tok::LBrace) {
             Step::Push(Frame::Block(BlockFrame::strict(p)))
@@ -1959,9 +1905,6 @@ impl LambdaFrame {
             }
             Done::Ty(t) => {
                 self.ret = Some(t);
-                if !self.anon {
-                    p.expect(Tok::FatArrow);
-                }
                 self.body(p)
             }
             Done::Expr(e) => {
@@ -1976,9 +1919,6 @@ impl LambdaFrame {
                 crate::parser::frame::FenceKind::Ty => {
                     p.last_ty_depth = p.fenced_expr_depth();
                     self.ret = Some(TyRef::Error(h));
-                    if !self.anon {
-                        p.expect(Tok::FatArrow);
-                    }
                     self.body(p)
                 }
                 crate::parser::frame::FenceKind::Block => {

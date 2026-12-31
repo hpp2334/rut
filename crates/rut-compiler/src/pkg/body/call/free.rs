@@ -216,7 +216,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(
                     sp,
                     format!(
-                        "cannot infer generic parameter `{}` — annotate the call: `{}<..>(..)`",
+                        "cannot infer generic parameter `{}` — annotate the call: `{}::<..>(..)`",
                         g.text,
                         self.spelling(name)
                     ),

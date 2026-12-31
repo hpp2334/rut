@@ -183,8 +183,9 @@ pub struct BlockNode {
     pub tail: Option<ExprRef>,
 }
 
-/// dotted path, possibly with generic args on any segment: `primes`,
-/// `Color.Red`, `Vec.from`, `MyMap<K, V>.new`
+/// `::`-separated path, possibly with generic args on any segment:
+/// `primes`, `Color::Red`, `Vec::from`, `MyMap::<K, V>::new`. Dotted
+/// access is a `FieldNode` and never a `PathNode`.
 #[derive(Clone, Debug)]
 pub struct PathNode {
     pub span: Span,
@@ -226,7 +227,7 @@ pub struct FieldInit {
 }
 
 /// a record literal `C { .. }` / `Self { .. }` / map literal — the ONE
-/// construction form (map<K,V>{..} shares it; the resolved head type
+/// construction form (map::<K, V>{..} shares it; the resolved head type
 /// decides data vs map)
 #[derive(Clone, Debug)]
 pub struct RecordLitNode {
@@ -250,7 +251,7 @@ pub struct ArrayRepeatNode {
     pub count: ExprRef,
 }
 
-/// `( params ) (-> Type)? => expr | block` / `fn (..) { .. }`
+/// `function ( params ) (-> Type)? { ... }`
 #[derive(Clone, Debug)]
 pub struct LambdaNode {
     pub span: Span,

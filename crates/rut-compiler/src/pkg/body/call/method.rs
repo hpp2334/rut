@@ -178,7 +178,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             return Ok(ty);
         }
-        // a generic METHOD call (`store.get<T>(a)`) resolves on a user
+        // a generic METHOD call (`store.get::<T>(a)`) resolves on a user
         // struct below (the inherent-method path takes the site's type
         // arguments); every other receiver shape has no generic member
         // surface in this build. A `#<param>` placeholder receiver defers
@@ -188,7 +188,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             && !matches!(self.compile.types.table().kind(rt), TyKind::Struct { .. })
             && !self.placeholder_head(rt)
         {
-            self.compile.build.err(sp, "generic method calls are not supported on this receiver — only struct methods take type arguments (the `store.get<T>` family)");
+            self.compile.build.err(sp, "generic method calls are not supported on this receiver — only struct methods take type arguments (the `store.get::<T>` family)");
             return Err(());
         }
         if let Some(ty) =
@@ -201,7 +201,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.compile.types.table().kind(rt).clone() == TyKind::Opaque {
             self.compile.build.err(
                 sp,
-                "`opaque` has no methods in this build — recover with `opaque::downcast<T>(o)`",
+                "`opaque` has no methods in this build — recover with `opaque::downcast::<T>(o)`",
             );
             return Err(());
         }

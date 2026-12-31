@@ -205,7 +205,11 @@ fn expression_depth_combines_across_structural_wraps() {
     assert_one_depth_no_cascade(&when_inner);
 
     // Lambda bodies and async blocks carry the same one depth value.
-    let lambda_inner = format!("const f = (x) => {}x{};\n", "!".repeat(35), ".b".repeat(35));
+    let lambda_inner = format!(
+        "const f = function (x) {{ {}x{}; }};\n",
+        "!".repeat(35),
+        ".b".repeat(35)
+    );
     assert_one_depth_no_cascade(&lambda_inner);
     let async_inner = format!(
         "const f = async {{ {}a{} }};\n",
@@ -217,7 +221,7 @@ fn expression_depth_combines_across_structural_wraps() {
 
 #[test]
 fn generic_postfix_method_chain_skims_its_angles() {
-    let src = format!("const x = a{};\n", ".b<i64>()".repeat(80));
+    let src = format!("const x = a{};\n", ".b::<i64>()".repeat(80));
     assert_one_depth_no_cascade(&src);
 }
 
@@ -294,7 +298,7 @@ fn type_depth_combines_at_expression_wraps() {
     // Lambda parameter type depth flows into the lambda node (+1) and
     // then into the surrounding expression operations.
     let lambda_param = format!(
-        "const f = ((x: {}i64) => x){};\n",
+        "const f = (function (x: {}i64) {{ x }}){};\n",
         "?".repeat(60),
         " + 1".repeat(5)
     );
@@ -316,27 +320,27 @@ fn expression_generic_type_depth_combines_with_wrappers() {
     // type argument through the expression wrapper and following ops.
     let cases = [
         format!(
-            "const x = Foo<{}i64>(1){};\n",
+            "const x = Foo::<{}i64>(1){};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = Foo<{}i64>::X{};\n",
+            "const x = Foo::<{}i64>::X{};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = Foo::Bar<{}i64>(1){};\n",
+            "const x = Foo::Bar::<{}i64>(1){};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = a.b<{}i64>(){};\n",
+            "const x = a.b::<{}i64>(){};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
         format!(
-            "const x = Foo<{}i64> {{ y: 1 }}{};\n",
+            "const x = Foo::<{}i64> {{ y: 1 }}{};\n",
             "?".repeat(62),
             " + 1".repeat(60)
         ),
@@ -348,7 +352,7 @@ fn expression_generic_type_depth_combines_with_wrappers() {
     // The same shape with the type depth in a call argument still
     // carries through the enclosing call and following ops.
     let method_arg = format!(
-        "const x = a.b(Foo<{}i64>(1)){};\n",
+        "const x = a.b(Foo::<{}i64>(1)){};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
@@ -364,7 +368,7 @@ fn break_and_continue_statements_are_counted() {
     let close = "} ".repeat(30);
     for kw in ["break", "continue"] {
         let deep = in_fn(&format!(
-            "{nested}let x = () => {{ {kw}; }}; let y = 1; {close}"
+            "{nested}let x = function () {{ {kw}; }}; let y = 1; {close}"
         ));
         assert_one_depth_no_cascade(&deep);
     }

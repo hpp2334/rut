@@ -233,7 +233,7 @@ ABI, and build](../reference/providers.md).
 
 The language keeps the engine vocabulary deliberately small: launch,
 abort, and await. Racing (`select2` / `select_all`) and the manually
-resolvable future (`completer<T>()`) are ordinary rut over the same
+resolvable future (`completer::<T>()`) are ordinary rut over the same
 package-private launcher rows; the typed surface is exported from
 `builtin` beside `Future<T>` — the losers
 of a race are cancelled through the ordinary abort path, and a

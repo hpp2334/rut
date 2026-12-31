@@ -1,6 +1,5 @@
-//! Types and the two far-decision balancing scans (§4.2):
-//! scan_is_lambda ( ( ... ) then => ) and scan_is_generic_args
-//! ( < ... > then ( or . ). Read-only lookahead; no backtracking.
+//! Types: paths, generics, tuples, fn types, nullable, arrays, and
+//! union bounds. Type position takes `<...>` directly — no scan.
 
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
@@ -482,99 +481,5 @@ pub(crate) fn ty_ref_depth(ast: &crate::Ast, ty: TyRef) -> u32 {
             }
             1 + max
         }
-    }
-}
-
-impl Parser<'_> {
-    /// §4.2 scan 1: `(` … `)` then `=>` (a `-> Type` may sit between).
-    /// Read-only; never mutates parser state.
-    pub(crate) fn scan_is_lambda(&self) -> bool {
-        let mut i = self.pos + 1;
-        let mut depth = 1i32;
-        while i < self.toks.len() {
-            match &self.toks[i].tok {
-                Tok::LParen | Tok::LBracket => depth += 1,
-                Tok::RParen | Tok::RBracket => {
-                    depth -= 1;
-                    if depth == 0 {
-                        i += 1;
-                        break;
-                    }
-                }
-                Tok::Eof => return false,
-                _ => {}
-            }
-            i += 1;
-        }
-        if i >= self.toks.len() {
-            return false;
-        }
-        // skip `-> Type` — scan until `=>` at angle/paren depth 0
-        if matches!(self.toks[i].tok, Tok::FatArrow) {
-            return true;
-        }
-        if !matches!(self.toks[i].tok, Tok::Arrow) {
-            return false;
-        }
-        let mut j = i + 1;
-        let mut angle = 0i32;
-        let mut paren = 0i32;
-        while j < self.toks.len() {
-            match &self.toks[j].tok {
-                Tok::FatArrow if angle == 0 && paren == 0 => return true,
-                Tok::Lt | Tok::Shl => angle += 1,
-                Tok::Gt => angle -= 1,
-                Tok::Shr => angle -= 2,
-                Tok::LParen => paren += 1,
-                Tok::RParen => paren -= 1,
-                Tok::Semi | Tok::Eof | Tok::RBrace if angle <= 0 && paren <= 0 => return false,
-                _ => {}
-            }
-            j += 1;
-        }
-        false
-    }
-
-    /// §4.2 scan 2: from a `<` (at `self.pos`), is this a generic-argument
-    /// list? Commits iff angle depth returns to 0 and the next token
-    /// continues a generic use.
-    pub(crate) fn scan_is_generic_args(&self) -> bool {
-        let mut depth = 1i32; // the `<` at self.pos
-        let mut i = self.pos + 1;
-        while i < self.toks.len() {
-            match &self.toks[i].tok {
-                Tok::Lt => depth += 1,
-                Tok::Shl => depth += 2,
-                Tok::Gt => depth -= 1,
-                Tok::Shr => depth -= 2,
-                Tok::LBracket => depth += 1,
-                Tok::RBracket => {
-                    depth -= 1;
-                    if depth <= 0 {
-                        return false;
-                    }
-                }
-                Tok::LParen => depth += 1,
-                Tok::RParen => {
-                    depth -= 1;
-                    if depth <= 0 {
-                        return false;
-                    }
-                }
-                Tok::Semi | Tok::Eof | Tok::RBrace => return false,
-                _ => {}
-            }
-            i += 1;
-            if depth == 0 {
-                return matches!(
-                    self.toks.get(i).map(|t| &t.tok),
-                    Some(Tok::LParen) | Some(Tok::Colon2) | Some(Tok::LBrace)
-                );
-            }
-            if depth < 0 {
-                return false;
-            }
-        }
-        false
     }
 }

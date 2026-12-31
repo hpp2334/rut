@@ -221,7 +221,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile.build.err(
                     sp,
                     format!(
-                        "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`len` (and the `map<K, V>::new`/`with_capacity` statics)",
+                        "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`len` (and the `map::<K, V>::new`/`with_capacity` statics)",
                         name_text
                     ),
                 );
@@ -434,7 +434,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .note_target(CallTarget::Builtin(BuiltinOp { symbol }));
     }
 
-    /// The erasure primitive's static member: `opaque.downcast<T>(o)`.
+    /// The erasure primitive's static member: `opaque.downcast::<T>(o)`.
     pub(super) fn static_opaque_member(
         &mut self,
         base: IdentId,
@@ -445,7 +445,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         mtext: &str,
     ) -> TcResult<Option<TypeId>> {
         // the erasure primitive's member static:
-        // `opaque.downcast<T>(o)` — construction is the call form
+        // `opaque.downcast::<T>(o)` — construction is the call form
         // `opaque(v)`. The lowercase spelling IS the interner's
         // own (`sym::OPAQUE`).
         if base == sym::OPAQUE {
@@ -454,7 +454,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if args.len() != 1 || member_generics.len() != 1 {
                         self.compile.build.err(
                             sp,
-                            "opaque.downcast<T>(o) takes one explicit type argument and one value",
+                            "opaque.downcast::<T>(o) takes one explicit type argument and one value",
                         );
                         return Err(());
                     }
@@ -469,7 +469,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // sealed AS that interface; every other
                     // content answers nil at runtime (the
                     // recovery stays exact — the effective-type
-                    // resolution is `get<T>`'s, not this lane's).
+                    // resolution is `get::<T>`'s, not this lane's).
                     let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
                     if t != TY_OPAQUE && !self.placeholder_mentions(t) {
                         self.compile.build.err(sp, "downcast takes an `opaque` box");
@@ -483,7 +483,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 _ => {
                     self.compile.build.err(sp, format!(
-                "`opaque` has no member `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
+                "`opaque` has no member `{}` — the primitive's member is `downcast::<T>`; construct with `opaque(v)`",
                 mtext
             ));
                     return Err(());

@@ -688,7 +688,7 @@ fn a_generic_owners_unbound_member_call_is_a_miss() {
     // the unbound call lane has no struct substitution — a residual
     // binder is silence, never `T` or a half-substituted `Box<i32>`
     let mut s = S::boot();
-    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
+    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box::<i32>::get(b);\n    let e = Box::<i32>::put(b, 2);\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let c", 1, 4));
     assert!(!md.contains("let c:"), "a generic owner is a miss: {md}");
@@ -1566,7 +1566,7 @@ fn declared_receiver_resolves_members() {
     // unbound shape). The member rides the binding's type.
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
+    let doc = "\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (is_same_type::<Counter, Counter>()) { return q.bump(); }\n    return 0;\n}\n";
     let uri = "file:///ws/pkg/src/index.rut";
     s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let md = markdown(s.hover_in(uri, doc, "q.bump();", 1, 2));
@@ -1790,7 +1790,7 @@ both_uri_shapes! {
         // annotation
         bump(
             &mut s,
-            "import * as m from \"@/m\";\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nfunction k() -> i32 { let q: Counter = m::mk(41); if (is_same_type<Counter, Counter>()) { return q.bump(); } return 0; }\n",
+            "import * as m from \"@/m\";\nimport { Counter } from \"@/m\";\nimport { is_same_type } from \"builtin\";\nfunction k() -> i32 { let q: Counter = m::mk(41); if (is_same_type::<Counter, Counter>()) { return q.bump(); } return 0; }\n",
             "q.bump()",
             2,
         );

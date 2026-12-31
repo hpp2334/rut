@@ -27,8 +27,7 @@ pub enum Tok {
     Colon,
     Colon2,
     Dot,
-    Arrow,
-    FatArrow, // : :: . -> =>
+    Arrow, // : :: . ->
     Plus,
     Minus,
     Star,
@@ -161,7 +160,6 @@ impl Token {
             Colon2 => "`::`".into(),
             Dot => "`.`".into(),
             Arrow => "`->`".into(),
-            FatArrow => "`=>`".into(),
             Plus => "`+`".into(),
             Minus => "`-`".into(),
             Star => "`*`".into(),

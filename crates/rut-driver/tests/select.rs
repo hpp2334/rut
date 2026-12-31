@@ -384,7 +384,7 @@ async function settle_later(log: opaque, done: Completer<str>) -> nil {
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     launch_future(waiter(log, f));
     launch_future(settle_later(log, done));
 }
@@ -413,7 +413,7 @@ async function waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil 
 
 offer function main() -> nil {
     let log = create_logger("t");
-    let (f, done) = completer<u32>();
+    let (f, done) = completer::<u32>();
     launch_future(waiter(log, f, done));
 }
 "#;
@@ -433,7 +433,7 @@ import { create_logger, logger_log } from "ink";
 
 // the callback side: settle the future when the "response" arrives
 function fake_fetch(tag: str) -> Future<str> {
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     launch_future(settle_later(done, tag));
     return f;
 }

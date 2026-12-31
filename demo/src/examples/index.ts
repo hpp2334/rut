@@ -93,7 +93,7 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-opaque",
     name: "opaque",
-    blurb: "opaque / opaque::downcast<T> -> ?T / is — erasure and checked recovery",
+    blurb: "opaque / opaque::downcast::<T> -> ?T / is — erasure and checked recovery",
     source: opaqueSrc,
   },
   {

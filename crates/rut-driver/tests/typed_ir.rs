@@ -116,7 +116,7 @@ fn generic_body_with_open_dispatch() {
         "interface Has { function get(self) -> i32; }\n\
          struct Box implement Has { public v: i32; public function get(self) -> i32 { return self.v; } }\n\
          function read<B requires Has>(b: B) -> i32 { return b.get(); }\n\
-         offer function main() -> i32 { let b = Box { v: 42 }; return read<Box>(b); }",
+         offer function main() -> i32 { let b = Box { v: 42 }; return read::<Box>(b); }",
     );
     assert_eq!(v, 42);
 }

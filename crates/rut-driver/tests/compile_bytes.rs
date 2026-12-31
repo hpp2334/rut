@@ -215,8 +215,8 @@ export struct Pair<A, B> {
 }
 
 offer function main() -> i64 {
-    let c = Cell<i64> { v: 7 };
-    let p = c.pair_with<i64>(5);
+    let c = Cell::<i64> { v: 7 };
+    let p = c.pair_with::<i64>(5);
     return c.get() + p.fst + p.snd;
 }
 "#;
@@ -243,9 +243,9 @@ struct Bag {
 
 offer function main() -> i64 {
     let b = Bag {};
-    let i: i64 = pick<i64>(5, 6);
+    let i: i64 = pick::<i64>(5, 6);
     let s: str = pick("a", "b");
-    let g: i64 = b.first_arg<i32>(9);
+    let g: i64 = b.first_arg::<i32>(9);
     let _ = s;
     return i + g;
 }
@@ -327,7 +327,7 @@ const CROSS_CONSUMER_SRC: &str = r#"
 import { Pair } from "pairz";
 
 offer function main() -> i64 {
-    let p = Pair<i64, str> { fst: 40, snd: "x" };
+    let p = Pair::<i64, str> { fst: 40, snd: "x" };
     return p.first() + 2;
 }
 "#;

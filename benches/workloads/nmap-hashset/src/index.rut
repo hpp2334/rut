@@ -11,7 +11,7 @@ import { Logger } from "ink";
 // Scale: n = 100000 keys.
 
 function churn(n: i32) -> i32 {
-    let s: map<i32, nil> = map<i32, nil>::new();
+    let s: map<i32, nil> = map::<i32, nil>::new();
     // add — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {
@@ -49,7 +49,7 @@ function churn(n: i32) -> i32 {
     }
     // a second set over the multiples of three, counted against the
     // survivors (the odd keys) of the first — intersection-style
-    let s2: map<i32, nil> = map<i32, nil>::new();
+    let s2: map<i32, nil> = map::<i32, nil>::new();
     let s2added = 0;
     for (let i = 0; i < n; i += 3) {
         if (s2.put(i.wrapping_mul(-1640531535), nil)) {

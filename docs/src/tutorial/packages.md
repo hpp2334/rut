@@ -148,7 +148,7 @@ copy member (`bytes::concat(a, b)` is the one materializer).
 ### Erasure and cleanup
 
 `opaque(v)` seals any value (interface objects included) for recovery
-with `opaque::downcast<T>(o) -> ?T` / `unopaque<T>(o) -> T` under its
+with `opaque::downcast::<T>(o) -> ?T` / `unopaque::<T>(o) -> T` under its
 exact static spelling — see [errors and optionality](errors.md). Marking
 a `[disposal]` member on a type gives it a cleanup hook that is
 engine-only: it runs when its cell's refcount reaches zero (drained at a
@@ -247,7 +247,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("map");
-    let counts: map<str, i32> = map<str, i32>{};
+    let counts: map<str, i32> = map::<str, i32>{};
     let fresh = counts.put("rut", 1);          // answers true when the key was NEWLY added
     let n = 1;
     let hit = counts["rut"];       // ?i32 — nil means absent
@@ -257,7 +257,7 @@ offer function main() {
     let size = counts.len();
     counts["runs"] = 2;                       // index write: insert or replace
 
-    let seen: map<str, nil> = map<str, nil>{ "x": nil };  // a set is the unit map
+    let seen: map<str, nil> = map::<str, nil>{ "x": nil };  // a set is the unit map
     let first = seen.put("y", nil);            // true — newly added
     let again = seen.put("x", nil);            // false — already there
     let unit_hit = seen["x"];                  // nil on a hit too (unit map)
@@ -283,8 +283,8 @@ unordered (a hash-table snapshot at loop start) and yields each entry
 pair once: `for (const (k, v) of counts)`. A set is the unit map
 `map<K, nil>` — keys only, a lookup answers `nil` on both a hit and a
 miss (`has` discriminates, `!` traps `NilDeref`); there is no set type
-and no set-literal shorthand. Construction spells `map<K, V>{}` or
-`map<K, V>::new()`; `with_capacity(n)` reserves up front and a negative
+and no set-literal shorthand. Construction spells `map::<K, V>{}` or
+`map::<K, V>::new()`; `with_capacity(n)` reserves up front and a negative
 capacity is an `Invalid` fault.
 
 ## `flow` — the push pipeline
@@ -295,7 +295,7 @@ returning `false` stops), and a Flow wraps one drive in adapter
 stages: a closure per stage, never per element. Entry is `Flow::new`
 (wrap a push function) or a user type's own
 `into_flow(self) -> Flow<E>` member; the only sink adapter is
-`ArrFlow<T>::from_flow(pipe).collected()`, which materializes the
+`ArrFlow::<T>::from_flow(pipe).collected()`, which materializes the
 `[T]` — and everything after is chaining:
 
 ```rut
@@ -347,7 +347,7 @@ Three laws to know:
   `map<T, nil>`, so there is no set or map sink). The sink adapter is
   spelled at the call site, never auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
-  the type argument (`.map<i32>(..)`), or pass a function path — a lambda
+  the type argument (`.map::<i32>(..)`), or pass a function path — a lambda
   that spells nothing diagnoses with the fix.
 - **Stateful stages are single-shot.** `take`/`skip` hold their
   counter in a record the drive mutates; a drained stage stays
@@ -430,7 +430,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (n, e) = decode_json<i64>("42");               // (?i64, ?E) — see errors
+    let (n, e) = decode_json::<i64>("42");               // (?i64, ?E) — see errors
     let (s, ee) = encode_json([1, 2, 3]);              // bare types ride the walker
     if (e == nil && ee == nil) {
         log.info(f"n={n!} s={s!}");
@@ -443,7 +443,7 @@ n=42 s=[1,2,3]
 ```
 
 Bare types ride the walker directly — `encode_json([1, 2, 3])` and
-`decode_json<[i64]>(doc)` need no wrapper and no bound: the standard
+`decode_json::<[i64]>(doc)` need no wrapper and no bound: the standard
 shape comes from the reflection (reflect's kind walk over `public`
 fields, arrays, maps and sets), and json's own manifest declares the
 capability (`builtin: { reflect: true }`) so your package inherits

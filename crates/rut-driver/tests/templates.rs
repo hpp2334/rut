@@ -43,10 +43,10 @@ fn vm(p: common::TestProgram, fuel: u64) -> rut_vm::interp::Vm {
 
 const HOLDER: &str = r#"
 import { is_same_type } from "builtin";
-function tag_for<U>() -> i32 { if (is_same_type<U, i32>()) { return 1; } return 2; }
+function tag_for<U>() -> i32 { if (is_same_type::<U, i32>()) { return 1; } return 2; }
 export struct Holder<T> {
     public v: T;
-    public tag: i32 = tag_for<T>();
+    public tag: i32 = tag_for::<T>();
 }
 export function make<T>(v: T) -> Holder<T> { return Holder { v: v }; }
 "#;
@@ -55,8 +55,8 @@ export function make<T>(v: T) -> Holder<T> { return Holder { v: v }; }
 fn a_field_initializer_lambda_specializes_per_struct_args() {
     let app = r#"import { make } from "lib";
 offer function main() -> i32 {
-    let a = make<i32>(3);
-    let b = make<str>("x");
+    let a = make::<i32>(3);
+    let b = make::<str>("x");
     return a.tag * 10 + b.tag;
 }
 "#;
@@ -72,7 +72,7 @@ fn a_field_initializer_calls_an_owner_private_generic_helper() {
 function helper<U>(u: U) -> U { return u; }
 export struct Style {
     public n: i32 = 7;
-    public make: function() -> i32 = function() -> i32 { return helper<i32>(3); };
+    public make: function() -> i32 = function() -> i32 { return helper::<i32>(3); };
 }
 "#;
     let app = r#"import { Style } from "lib";
@@ -125,7 +125,7 @@ export function apply<T>(x: T) -> T {
     let f = function(y: T) -> T { return y; };
     return f(x);
 }
-offer function main() -> i32 { return apply<i32>(7) + apply<str>("a").len() as i32; }
+offer function main() -> i32 { return apply::<i32>(7) + apply::<str>("a").len() as i32; }
 "#;
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
@@ -141,8 +141,8 @@ export function make<T>(x: T) -> Future<T> {
     return async { return x; };
 }
 offer function main() -> i32 {
-    let a = make<i32>(1);
-    let b = make<str>("x");
+    let a = make::<i32>(1);
+    let b = make::<str>("x");
     return 0;
 }
 "#;
@@ -153,7 +153,7 @@ offer function main() -> i32 {
 
 #[test]
 fn a_private_generic_helper_is_in_the_exported_template_closure() {
-    let src = "struct Wob { public x: i64; }\nfunction helper<T>(t: T) -> T { let w = Wob { x: 1 }; w.add2(2); return t; }\nexport function outer<T>(t: T) -> T { return helper<T>(t); }\noffer function main() -> i32 { return 0; }\n";
+    let src = "struct Wob { public x: i64; }\nfunction helper<T>(t: T) -> T { let w = Wob { x: 1 }; w.add2(2); return t; }\nexport function outer<T>(t: T) -> T { return helper::<T>(t); }\noffer function main() -> i32 { return 0; }\n";
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.program.is_none());
     assert!(
@@ -174,7 +174,7 @@ struct S<T> {
 offer function main() -> i32 {
     let s: S<i32> = S { v: 3 };
     let x: i32 = s.get();
-    let y: i32 = s.same<str>("a").len() as i32;
+    let y: i32 = s.same::<str>("a").len() as i32;
     return x + y;
 }
 "#;
@@ -198,7 +198,7 @@ struct Box<T> implement Show {
 }
 function touch(b: Box<i32>) -> i32 { return b.v; }
 offer function main() -> i32 {
-    let b = Box<i32> { v: 3 };
+    let b = Box::<i32> { v: 3 };
     return touch(b);
 }
 "#;
@@ -212,7 +212,7 @@ offer function main() -> i32 {
 fn a_package_local_generic_conformance_is_in_the_exported_decl_closure() {
     // `Box<i32>` is mentioned only in an exported declaration row
     // (`Uses.b`'s type), never in a template body; the declared-fill
-    // edge still brings `Box<T>::show` into the closure.
+    // edge still brings `Box::<T>::show` into the closure.
     let src = r#"
 interface Show { function show(self) -> i32; }
 export struct Box<T> implement Show {
@@ -237,7 +237,7 @@ export struct Holder<T> {
 "#;
     let app = r#"import { Holder } from "lib";
 async function run() -> i64 {
-    let h = Holder<i64> { v: 7 };
+    let h = Holder::<i64> { v: 7 };
     return await h.get();
 }
 offer function main() -> i32 { return 0; }
@@ -278,8 +278,9 @@ offer function main() -> i32 { let l = Loop { }; return l.n; }
 
 #[test]
 fn an_instantiation_cycle_is_one_diagnostic_with_the_owner_label() {
-    let lib = "export function cyc<T>() -> i32 { return cyc<[T]>(); }\n";
-    let app = "import { cyc } from \"lib\";\noffer function main() -> i32 { return cyc<i32>(); }\n";
+    let lib = "export function cyc<T>() -> i32 { return cyc::<[T]>(); }\n";
+    let app =
+        "import { cyc } from \"lib\";\noffer function main() -> i32 { return cyc::<i32>(); }\n";
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     let ds = diags(&g);
     assert_eq!(ds.len(), 1, "{ds:?}");
@@ -290,7 +291,7 @@ fn an_instantiation_cycle_is_one_diagnostic_with_the_owner_label() {
 #[test]
 fn a_template_diagnostic_renders_with_the_owner_label() {
     let lib = "struct Wob { n: i32; public function get(self) -> i32 { return self.n; } }\nexport function bad<T>(x: T) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n";
-    let app = "import { bad } from \"lib\";\noffer function main() -> i32 { let x = bad<i32>(1); return x; }\n";
+    let app = "import { bad } from \"lib\";\noffer function main() -> i32 { let x = bad::<i32>(1); return x; }\n";
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(
         g.diags
@@ -310,7 +311,7 @@ async function two() -> i32 { return 2; }
 async function run() -> i32 {
     let a: Future<i32> = one();
     let b: Future<i32> = two();
-    let r: Either2<i32, i32> = await select2<i32, i32>(a, b);
+    let r: Either2<i32, i32> = await select2::<i32, i32>(a, b);
     return r.a_value();
 }
 offer function main() -> i32 { return 0; }
@@ -325,9 +326,9 @@ fn a_consumer_specialization_compiles_select_all() {
     let src = r#"
 import { Future, select_all, completer, Completer } from "builtin";
 async function run() -> i32 {
-    let (f, done) = completer<i32>();
+    let (f, done) = completer::<i32>();
     let fs: [Future<i32>] = [f];
-    let p: Future<(u32, i32)> = select_all<i32>(fs);
+    let p: Future<(u32, i32)> = select_all::<i32>(fs);
     let _ = done.resolve(4);
     let (i, v) = await p;
     return v + i as i32;
@@ -344,7 +345,7 @@ fn a_consumer_specialization_compiles_completer() {
     let src = r#"
 import { Future, completer, Completer } from "builtin";
 offer function main() -> i32 {
-    let (f, done): (Future<i32>, Completer<i32>) = completer<i32>();
+    let (f, done): (Future<i32>, Completer<i32>) = completer::<i32>();
     let _ = f;
     let _ = done.resolve(3);
     return 0;
@@ -359,12 +360,12 @@ offer function main() -> i32 {
 fn a_cross_package_generic_template_calls_a_private_async_helper() {
     let lib = r#"
 async function pass<T>(x: T) -> T { return x; }
-export async function outer<T>(x: T) -> T { return await pass<T>(x); }
+export async function outer<T>(x: T) -> T { return await pass::<T>(x); }
 "#;
     let app = r#"
 import { outer } from "lib";
 offer function main() -> i32 {
-    let _f = outer<i32>(7);
+    let _f = outer::<i32>(7);
     return 0;
 }
 "#;

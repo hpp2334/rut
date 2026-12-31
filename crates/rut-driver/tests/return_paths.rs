@@ -206,13 +206,13 @@ offer function main() -> nil {
 
 #[test]
 fn accept_lambda_forms_that_return() {
-    // 11 — the arrow-expression form returns its expression; the
-    // anonymous block form with an explicit `return` — both clean
+    // 11 — the block-tailed anonymous form returns its tail expression;
+    // the block form with an explicit `return` — both clean
     run_ok(
         r#"
 offer function main() -> nil {
     let g: function() -> str = function () -> str { return "x"; };
-    let h: function() -> str = () -> str => "y";
+    let h: function() -> str = function () -> str { "y" };
     let s = g();
     let t = h();
 }

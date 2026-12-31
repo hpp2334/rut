@@ -272,7 +272,7 @@ inside guest release.
 
 - **Language erasure boxes** are ordinary runtime heap cells with
   checked downcast/identity/inner release (`opaque(v)`,
-  `opaque::downcast<T>`, `unopaque<T>`).
+  `opaque::downcast::<T>`, `unopaque::<T>`).
 - **Provider opaque handles** are global handles in `rut-host`'s
   `OpaqueTable`: a refcount + local mapping table with a generation
   fence. Packet occurrences are listed in `opaque_refs` (one global pin

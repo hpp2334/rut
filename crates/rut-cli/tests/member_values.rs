@@ -167,7 +167,7 @@ offer function main() {
     let log = Logger::new("t");
     let b = Bar::mk(1);
     let y = Bar::g;
-    log.info(f"{y(b, "ab")}");
+    let v = y(b, "ab"); log.info(f"{v}");
 }
 "#);
     assert_eq!(lines, vec!["3"], "{lines:?}");
@@ -285,7 +285,7 @@ struct Box<T> { v: T;
 offer function main() {
     let log = Logger::new("t");
     let f: function(Box<i32>) -> i32 = Box::get;
-    let b = Box<i32>::make(9);
+    let b = Box::<i32>::make(9);
     log.info(f"{f(b)}");
 }
 "#);
@@ -294,7 +294,7 @@ offer function main() {
 
 #[test]
 fn a_generic_member_value_names_the_call_form() {
-    // the value grammar cannot spell `Bar::put<i32>`, so the fix is the
+    // the value grammar cannot spell `Bar::put::<i32>`, so the fix is the
     // call spelling — the one that parses
     let ds = diags(
         r#"
@@ -311,7 +311,7 @@ offer function main() {
     );
     assert!(
         ds.iter().any(|d| d
-            == "`Bar::put` is generic — a generic member has no value; call it with its type arguments (`Bar::put<T>(..)`)"),
+            == "`Bar::put` is generic — a generic member has no value; call it with its type arguments (`Bar::put::<T>(..)`)"),
         "{ds:?}"
     );
 }
@@ -330,9 +330,9 @@ offer function main() {
 "#,
     );
     assert!(
-        ds.iter().any(
-            |d| d == "cannot infer the type arguments for `Box` — spell them (`Box<..>::make`)"
-        ),
+        ds.iter()
+            .any(|d| d
+                == "cannot infer the type arguments for `Box` — spell them (`Box::<..>::make`)"),
         "{ds:?}"
     );
 }
@@ -418,21 +418,21 @@ struct Pair { public a: i32;
 }
 
 offer function main() {
-    let f = Box<i32, str>::make;
+    let f = Box::<i32, str>::make;
     let _ = f;
-    let g = Pair<i32>::make;
+    let g = Pair::<i32>::make;
     let _ = g;
 }
 "#,
     );
     assert!(
         ds.iter()
-            .any(|d| d == "`Box`<..> takes 1 type argument(s), 2 given"),
+            .any(|d| d == "`Box::<..>` takes 1 type argument(s), 2 given"),
         "{ds:?}"
     );
     assert!(
         ds.iter()
-            .any(|d| d == "`Pair`<..> takes 0 type argument(s), 1 given"),
+            .any(|d| d == "`Pair::<..>` takes 0 type argument(s), 1 given"),
         "{ds:?}"
     );
 }
@@ -446,14 +446,14 @@ fn an_enum_head_with_generics_is_refused() {
 enum Color { Red, Blue }
 
 offer function main() {
-    let f = Color<i32>::red;
+    let f = Color::<i32>::red;
     let _ = f;
 }
 "#,
     );
     assert!(
         ds.iter()
-            .any(|d| d == "generic type paths (`Color<..>::red`) are not supported in this build"),
+            .any(|d| d == "generic type paths (`Color::<..>::red`) are not supported in this build"),
         "{ds:?}"
     );
 }
@@ -494,11 +494,11 @@ import { Cell } from "libx";
 
 offer function main() {
     let log = Logger::new("t");
-    let c = Cell<i32>::of(4);
+    let c = Cell::<i32>::of(4);
     let f: function(Cell<i32>) -> i32 = Cell::get;
     let x = f(c);
-    let d = Cell<i32>::of(1);
-    let y = Cell<i32>::put(d, 7);
+    let d = Cell::<i32>::of(1);
+    let y = Cell::<i32>::put(d, 7);
     log.info(f"{x} {y} {d.get()}");
 }
 "#,
@@ -519,17 +519,17 @@ import { Circle, Holder } from "libx";
 offer function main() {
     let log = Logger::new("t");
 
-    let h1 = Holder<i32>::of(0);
+    let h1 = Holder::<i32>::of(0);
     let c1 = Circle::of(4);
-    let a = Holder<i32>::show(h1, c1);    // direct
+    let a = Holder::<i32>::show(h1, c1);    // direct
 
-    let h2 = Holder<i32>::of(0);
+    let h2 = Holder::<i32>::of(0);
     let c2 = Circle::of(4);
     let b = h2.show(c2);                  // receiver
 
-    let h3 = Holder<i32>::of(0);
+    let h3 = Holder::<i32>::of(0);
     let c3 = Circle::of(4);
-    let f = Holder<i32>::show;            // value
+    let f = Holder::<i32>::show;            // value
     let d = f(h3, c3);
 
     log.info(f"{a} {b} {d}");
@@ -548,7 +548,7 @@ fn a_used_struct_method_read_names_the_value_spelling() {
 import { Holder } from "libx";
 
 offer function main() {
-    let h = Holder<i32>::of(0);
+    let h = Holder::<i32>::of(0);
     let y = h.show;
     let _ = y;
 }
@@ -556,7 +556,7 @@ offer function main() {
     );
     assert!(
         ds.iter().any(|d| d
-            == "`Holder<i32>` has no field `show` — a method is a value at `Holder<i32>::show`, or call it (`x.show(..)`)"),
+            == "`Holder<i32>` has no field `show` — a method is a value at `Holder::<i32>::show`, or call it (`x.show(..)`)"),
         "{ds:?}"
     );
 }
@@ -660,7 +660,7 @@ offer function main() {
     );
     assert!(
         ds.iter()
-            .any(|d| d == "`Bar::put` is generic — spell the type arguments (`Bar::put<..>`)"),
+            .any(|d| d == "`Bar::put` is generic — spell the type arguments (`Bar::put::<..>`)"),
         "{ds:?}"
     );
 
@@ -675,7 +675,7 @@ struct Bar { n: i32;
 offer function main() {
     let log = Logger::new("t");
     let b = Bar::of(0);
-    let x = Bar::put<i32>(b, 7);
+    let x = Bar::put::<i32>(b, 7);
     log.info(f"{x} {b.n}");
 }
 "#);

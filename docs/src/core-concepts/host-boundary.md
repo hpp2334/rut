@@ -217,7 +217,7 @@ Everything else — user structs, interface-typed values, closures, and
 futures — stays inside the guest. A declaration that violates the set is
 a compile error at the declaration, not a failed call at 2 a.m. A
 polymorphic crossing seals its value in an erasure box
-(`opaque(v)` at the call, `opaque::downcast<T>` after), checked, never
+(`opaque(v)` at the call, `opaque::downcast::<T>` after), checked, never
 silent — see [reified types](reified-types.md).
 
 ## The currency is checked records and shared handles

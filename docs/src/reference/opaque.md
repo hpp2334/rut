@@ -14,8 +14,8 @@ it. Its entire API:
 | Member | Meaning |
 |---|---|
 | `opaque(v)` | erasure: box any value, interface objects included, by its exact static spelling; answers the `opaque` box |
-| `opaque::downcast<T>(o) -> ?T` | checked recovery: the box's inner cell when the exact spelling matches, `nil` on a mismatch |
-| `unopaque<T>(o) -> T` | the erasure inverse: the typed value on an exact match, the `BadUnbox` trap on a mismatch |
+| `opaque::downcast::<T>(o) -> ?T` | checked recovery: the box's inner cell when the exact spelling matches, `nil` on a mismatch |
+| `unopaque::<T>(o) -> T` | the erasure inverse: the typed value on an exact match, the `BadUnbox` trap on a mismatch |
 
 ```rut
 import { Logger } from "ink";
@@ -26,12 +26,12 @@ enum Flavor { Sour, Sweet }
 offer function main() {
     let log = Logger::new("t");
     let box1 = opaque(Point { x: 1, y: 2 });   // erasure = call of the type name
-    let p = opaque::downcast<Point>(box1);      // ?Point — the nullable
+    let p = opaque::downcast::<Point>(box1);      // ?Point — the nullable
     when (p != nil) {
         true -> { log.info(f"point {p!.x} {p!.y}"); },
         else  -> { log.info("point: nil"); },
     }
-    let wrong = opaque::downcast<i32>(opaque(Flavor::Sour));  // nil, no trap
+    let wrong = opaque::downcast::<i32>(opaque(Flavor::Sour));  // nil, no trap
     log.info(f"wrong == nil: {wrong == nil}");
 }
 ```
@@ -61,7 +61,7 @@ wrong == nil: true
       let n = 5;
       let b = opaque(n);    // a prim payload COPIES the bits
       n = 9;                // ...so the source moving stays out
-      log.info(f"{opaque::downcast<i32>(b)!} vs {n}");
+      log.info(f"{opaque::downcast::<i32>(b)!} vs {n}");
   }
   ```
 
@@ -75,8 +75,8 @@ wrong == nil: true
 - **A mismatch is `nil`.** There is no flag and no zero value — the miss
   is the nullable's null; an unguarded dereference traps `NilDeref`,
   never a silent zero.
-- **`unopaque<T>` is the inverse — the bad-cast lane.** Where
-  `downcast<T>` reports a miss as `nil`, `unopaque<T>(b) -> T` demands
+- **`unopaque::<T>` is the inverse — the bad-cast lane.** Where
+  `downcast::<T>` reports a miss as `nil`, `unopaque::<T>(b) -> T` demands
   the sealed type: a match moves the payload out (the same inner-cell
   alias law — a record's recovery writes through to the source), a
   mismatch is the `BadUnbox` trap naming **both** the requested type and
@@ -89,7 +89,7 @@ wrong == nil: true
   offer function main() {
       let log = Logger::new("t");
       let b = opaque(7);
-      let n: i32 = unopaque<i32>(b);
+      let n: i32 = unopaque::<i32>(b);
       log.info(f"{n}");
   }
   ```
@@ -101,19 +101,19 @@ wrong == nil: true
   The split is the language's cast discipline: the box matches only its
   exact static spelling, so any mismatch — interface spelling included —
   is a runtime fact of the erased content and traps, never a silent
-  zero. Reach for `downcast<T>` when `nil` is a meaningful miss; reach
-  for `unopaque<T>` when only the exact type will do.
-- **Interface type arguments are legal.** `opaque::downcast<Drawable>`
-  and `unopaque<Drawable>` compile; an interface spelling recovers a box
+  zero. Reach for `downcast::<T>` when `nil` is a meaningful miss; reach
+  for `unopaque::<T>` when only the exact type will do.
+- **Interface type arguments are legal.** `opaque::downcast::<Drawable>`
+  and `unopaque::<Drawable>` compile; an interface spelling recovers a box
   sealed **as that interface**, and only that exact spelling matches (a
   box sealed as a concrete implementer does not match the interface
   spelling). Visibility stays a compile-time/static rule — no runtime
   visibility guard is involved.
 - **A box's type question is the recovery**: a statically-`opaque`
   value is an `opaque`, always — asking what the box "really is" is
-  the recovery's job. `opaque::downcast<T>(o) != nil` is the check and
+  the recovery's job. `opaque::downcast::<T>(o) != nil` is the check and
   the recovery in one spelling (the miss is the null; see the laws
-  above); the static identity question is `is_same_type<T, U>()`'s,
+  above); the static identity question is `is_same_type::<T, U>()`'s,
   spelled on types, never on boxes.
 
   ```rut
@@ -122,7 +122,7 @@ wrong == nil: true
   offer function main() {
       let log = Logger::new("t");
       let b = opaque("hello");
-      log.info(f"{opaque::downcast<str>(b) != nil} {opaque::downcast<i64>(b) == nil}");
+      log.info(f"{opaque::downcast::<str>(b) != nil} {opaque::downcast::<i64>(b) == nil}");
   }
   ```
 
@@ -133,8 +133,8 @@ wrong == nil: true
 - **Boxes are never equal unless identical**: `opaque(v) == opaque(v)`
   is `false` — two boxes, two cells. Box once, compare boxes.
 - **Interface values box too**: an interface object seals like any cell
-  under its exact static spelling, and `opaque::downcast<I>` /
-  `unopaque<I>` recover it at that interface spelling. Fixed arrays box
+  under its exact static spelling, and `opaque::downcast::<I>` /
+  `unopaque::<I>` recover it at that interface spelling. Fixed arrays box
   fine; their identity covers the element type.
 
 ## Composition and costs

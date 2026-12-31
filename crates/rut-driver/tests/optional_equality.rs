@@ -280,10 +280,10 @@ function array_reads() -> i64 {
 }
 
 function alias() -> i64 {
-    let a = opaque::downcast<i64>(opaque(5i64));
-    let b = opaque::downcast<i64>(opaque(5i64));
-    let c = opaque::downcast<i64>(opaque(6i64));
-    let n = opaque::downcast<i64>(opaque("s"));
+    let a = opaque::downcast::<i64>(opaque(5i64));
+    let b = opaque::downcast::<i64>(opaque(5i64));
+    let c = opaque::downcast::<i64>(opaque(6i64));
+    let n = opaque::downcast::<i64>(opaque("s"));
     let r: i64 = 0;
     r = r.wrapping_add(bit(a == b));
     r = r.wrapping_add(bit(a == c).wrapping_mul(2));
@@ -339,10 +339,10 @@ function nested_layers() -> i64 {
     let bar: ?[i64] = arr;
     let other_arr: [i64] = [1];
     let car: ?[i64] = other_arr;
-    let m: map<str, i32> = map<str, i32>{ "a": 1 };
+    let m: map<str, i32> = map::<str, i32>{ "a": 1 };
     let am: ?map<str, i32> = m;
     let bm: ?map<str, i32> = m;
-    let other_m: map<str, i32> = map<str, i32>{ "a": 1 };
+    let other_m: map<str, i32> = map::<str, i32>{ "a": 1 };
     let cm: ?map<str, i32> = other_m;
     let rec: Foo = Foo { x: 1 };
     let ar: ?Foo = rec;

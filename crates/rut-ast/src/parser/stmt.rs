@@ -1346,7 +1346,9 @@ impl PatternFrame {
                 return Step::Pop(Done::Failed);
             };
             self.sp = self.sp.to(name.span);
-            if matches!(p.tok(), Tok::Lt) && p.scan_is_generic_args() {
+            if matches!(p.tok(), Tok::Lt) {
+                // pattern position: `<` is always generic args — there is
+                // no comparison operator in a pattern
                 p.bump();
                 self.stage = PatStage::GenArgs { seg_name: name };
                 return self.genargs_top(p);

@@ -1,4 +1,4 @@
-//! The `completer<?T>` regression: the async mint's `Future<T>` struct
+//! The `completer::<?T>` regression: the async mint's `Future<T>` struct
 //! row must be looked up with the `?`-spelled element (the compiler's
 //! `elem_spelling`), not the raw boot-optional `type_name` (whose rows
 //! are named after their ELEMENT — `?str` is the row named `str`).
@@ -7,7 +7,7 @@
 //! mint (the engine's own `Future<?str>` cell); the completer row still
 //! derived `Future<str>` from `type_name` and trapped
 //! `Future<str> was not minted` at the mint call. This pins the lane
-//! end to end: `completer<?str>()` mints, resolves, and drains.
+//! end to end: `completer::<?str>()` mints, resolves, and drains.
 
 mod common;
 use common as rut_vm;
@@ -72,7 +72,7 @@ async function waiter(f: Future<?str>) -> i32 {
 }
 
 offer function main() -> nil {
-    let (f, done) = completer<?str>();
+    let (f, done) = completer::<?str>();
     launch_future(waiter(f));
     let ok = done.resolve(nil);
 }
@@ -93,7 +93,7 @@ async function waiter(f: Future<str>) -> i32 {
 }
 
 offer function main() -> nil {
-    let (f, done) = completer<str>();
+    let (f, done) = completer::<str>();
     launch_future(waiter(f));
     let ok = done.resolve("settled");
 }

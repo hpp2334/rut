@@ -135,7 +135,7 @@ faults `Invalid` if it reaches a host crossing ([value boundary](../reference/va
 `offer function` marks the host-callable surface — distinct from
 `export`, which is use-visibility for other rut modules and carries no
 crossing limits ([Modules and visibility](../reference/modules-and-visibility.md)). Erasure is the
-`opaque(v)` type-call and recovery is `opaque::downcast<T>(o) -> ?T` — a
+`opaque(v)` type-call and recovery is `opaque::downcast::<T>(o) -> ?T` — a
 wrong box answers `nil`, never a trap ([opaque — erasure and
 downcast](../reference/opaque.md)). Internal helpers are ordinary
 `function`s and may speak in full types.
@@ -197,7 +197,7 @@ tests also assert that a wrong-shaped argument traps cleanly.
   against the crossing rule at compile time, so a bad plan is a
   diagnostic, never a call-time surprise.
 - State lives rut-side; plain values cross and instances never do.
-- Erasure is `opaque(v)`; recovery is `opaque::downcast<T> -> ?T`.
+- Erasure is `opaque(v)`; recovery is `opaque::downcast::<T> -> ?T`.
 - Budgets (fuel + heap) are the embedder's call, and every embedder
   mistake comes back as a named trap.
 - The same file works as a library: offer functions are compilation roots, so

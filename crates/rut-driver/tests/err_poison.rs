@@ -197,7 +197,7 @@ fn poisoned_cast_want_is_quiet() {
 fn poisoned_is_same_type_test_is_quiet() {
     let src = "import { is_same_type } from \"builtin\";\n\
                offer function main() {\n\
-               \x20   if (is_same_type<Bogus, i32>()) {\n\
+               \x20   if (is_same_type::<Bogus, i32>()) {\n\
                \x20       let y = 1;\n\
                \x20   }\n\
                }\n";

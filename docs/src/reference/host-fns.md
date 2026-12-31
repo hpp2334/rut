@@ -216,7 +216,7 @@ Rules:
   table is retired: the key refuses loudly.
 - **`any` is not in the language.** An `any` spelling fails at
   resolution as an unknown type. Seal polymorphic values with
-  `opaque(v)` / `opaque::downcast<T>(v)` ([opaque](opaque.md)).
+  `opaque(v)` / `opaque::downcast::<T>(v)` ([opaque](opaque.md)).
 - **`intrinsic primitive` is builtin's boot vocabulary** — the one item
   only `builtin` spells: `intrinsic primitive str { .. }`,
   `intrinsic primitive i32 { .. }`. A bare `primitive` or an `intrinsic

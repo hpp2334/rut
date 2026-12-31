@@ -17,7 +17,7 @@ async function worker(f: Future<u32>, ms: u32) -> nil {
 }
 
 offer function main() -> str {
-    let (f, c) = completer<u32>();
+    let (f, c) = completer::<u32>();
     let done: Completer<u32> = c;
     let first = done.resolve(41);
     let second = done.resolve(7);

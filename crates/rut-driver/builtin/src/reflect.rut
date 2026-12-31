@@ -127,7 +127,7 @@ export struct Type {
         if (b == nil) {
             return nil;
         }
-        let ft = opaque::downcast<u32>(b!);
+        let ft = opaque::downcast::<u32>(b!);
         if (ft == nil) {
             return nil;
         }
@@ -152,7 +152,7 @@ export struct Type {
         if (b == nil) {
             return nil;
         }
-        let e = opaque::downcast<u32>(b!);
+        let e = opaque::downcast::<u32>(b!);
         if (e == nil) {
             return nil;
         }
@@ -163,7 +163,7 @@ export struct Type {
         if (b == nil) {
             return nil;
         }
-        let k = opaque::downcast<u32>(b!);
+        let k = opaque::downcast::<u32>(b!);
         if (k == nil) {
             return nil;
         }
@@ -174,7 +174,7 @@ export struct Type {
         if (b == nil) {
             return nil;
         }
-        let v = opaque::downcast<u32>(b!);
+        let v = opaque::downcast::<u32>(b!);
         if (v == nil) {
             return nil;
         }
@@ -254,7 +254,7 @@ export struct Value {
         if (b == nil) {
             return nil;
         }
-        return opaque::downcast<i32>(b!);
+        return opaque::downcast::<i32>(b!);
     }
     public function at(self, i: i32) -> ?Value {
         let b = reflect_value_at(self.h, i);
@@ -268,19 +268,19 @@ export struct Value {
         if (b == nil) {
             return nil;
         }
-        return opaque::downcast<[(Value, Value)]>(b!);
+        return opaque::downcast::<[(Value, Value)]>(b!);
     }
 
     // ---- the one typed recovery door: the engine row probes the
     // effective type (identity or declaration) and re-seals the
     // payload as T; the plain downcast finishes (the leaf
-    // get<i64>/get<str> are the same body) ----
+    // get::<i64>/get::<str> are the same body) ----
     public function get<T>(self) -> ?T {
         let b = reflect_value_get(self.h, __builtin_typeof T);
         if (b == nil) {
             return nil;
         }
-        return opaque::downcast<T>(b!);
+        return opaque::downcast::<T>(b!);
     }
 
     // ---- construction doors (type-methods, no receiver) — minting

@@ -106,6 +106,6 @@ export struct Completer<T> {
 
 // The mint: a `Future<T>` plus the right that settles it.
 export function completer<T>() -> (Future<T>, Completer<T>) {
-    let f = launcher::completer<T>();
+    let f = launcher::completer::<T>();
     return (f, Completer { f: f });
 }

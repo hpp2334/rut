@@ -1,6 +1,6 @@
 //! The ambient-vocabulary law: builtin's AMBIENT layer is vocabulary —
 //! the boot primitives and their member contracts (the erasure
-//! primitive's statics are `opaque(..)` / `opaque::downcast<T>`) —
+//! primitive's statics are `opaque(..)` / `opaque::downcast::<T>`) —
 //! with no `use` needed. EVERY fn is action and import-gated, and so
 //! is every opt-in struct (`StackTrace`, `Weak`, the async pair): a
 //! bare spelling names the `use builtin::{ .. }` fix. The type-name
@@ -51,7 +51,7 @@ fn builtins_resolve_with_no_use_statement() {
     // erasure primitive, its statics, the member calls. (The fns are
     // gated now — the ambient-vocabulary law; the miss table pins it.)
     let v = run_main(
-        "struct Point { public x: i32; public y: i32 }\n         offer function main() -> i32 {\n             let b = opaque(Point { x: 3, y: 4 });\n             let p = opaque::downcast<Point>(b);\n             if (p == nil) { return 1; }\n             let b2 = opaque(7);\n             let n = opaque::downcast<i32>(b2);\n             if (n == nil) { return 2; }\n             return p!.x + p!.y + n!;\n         }\n",
+        "struct Point { public x: i32; public y: i32 }\n         offer function main() -> i32 {\n             let b = opaque(Point { x: 3, y: 4 });\n             let p = opaque::downcast::<Point>(b);\n             if (p == nil) { return 1; }\n             let b2 = opaque(7);\n             let n = opaque::downcast::<i32>(b2);\n             if (n == nil) { return 2; }\n             return p!.x + p!.y + n!;\n         }\n",
     );
     assert_eq!(v, 14);
 }
@@ -74,7 +74,7 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
          }\n\
          offer function main() -> i32 {\n\
              let b = opaque(\"ab\");\n\
-             let s = opaque::downcast<str>(b);\n\
+             let s = opaque::downcast::<str>(b);\n\
              if (s!.len() == 99) { return 99; }\n\
              return total([1, 2, 3]);\n\
          }\n",
@@ -181,9 +181,9 @@ fn opaque_downcast_member_carries_the_nullable_contract() {
     let v = run_main(
         "offer function main() -> i32 {\n\
              let b = opaque(\"hello\");\n\
-             let miss = opaque::downcast<i64>(b);\n\
+             let miss = opaque::downcast::<i64>(b);\n\
              if (miss != nil) { return 1; }\n\
-             let s = opaque::downcast<str>(b);\n\
+             let s = opaque::downcast::<str>(b);\n\
              if (s == nil) { return 3; }\n\
              return s!.len() as i32;\n\
          }\n",
@@ -200,12 +200,12 @@ fn a_rut_box_holding_an_opaque_recovers_as_the_opaque() {
     let v = run_main(
         "offer function main() -> i32 {\n\
              let v = opaque(opaque(1));\n\
-             let inner = opaque::downcast<opaque>(v);\n\
+             let inner = opaque::downcast::<opaque>(v);\n\
              if (inner == nil) { return 1; }\n\
-             let n = opaque::downcast<i32>(inner!);\n\
+             let n = opaque::downcast::<i32>(inner!);\n\
              if (n == nil) { return 2; }\n\
              let plain = opaque(1);\n\
-             if (opaque::downcast<opaque>(plain) != nil) { return 3; }\n\
+             if (opaque::downcast::<opaque>(plain) != nil) { return 3; }\n\
              return n!;\n\
          }\n",
     );
@@ -214,7 +214,7 @@ fn a_rut_box_holding_an_opaque_recovers_as_the_opaque() {
 
 #[test]
 fn the_old_spellings_are_gone() {
-    // builtin-surface phase 2: the free `downcast<T>` fn is deleted (the
+    // builtin-surface phase 2: the free `downcast::<T>` fn is deleted (the
     // engine alias too) and the boot name IS `opaque` — the old call
     // spellings are ordinary unknown names now, they do not fall
     // through to some alias.
@@ -235,7 +235,7 @@ fn the_old_spellings_are_gone() {
     let out = compile(
         "offer function main() -> i32 {\n\
              let b = opaque(9);\n\
-             let n = downcast<i32>(b);\n\
+             let n = downcast::<i32>(b);\n\
              return n!;\n\
          }\n",
     );
@@ -256,7 +256,7 @@ fn opaque_type_position_resolves_under_both_spellings() {
          offer function main() -> i32 {\n\
              let b = keep(opaque(4));\n\
              let b2 = keep2(b);\n\
-             let n = opaque::downcast<i32>(b2);\n\
+             let n = opaque::downcast::<i32>(b2);\n\
              if (n == nil) { return 0; }\n\
              return n!;\n\
          }\n",

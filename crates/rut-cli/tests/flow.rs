@@ -68,7 +68,7 @@ offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5); nums.push(6);
-    let picked: [i32] = ArrFlow<i32>::from_flow(src(nums)
+    let picked: [i32] = ArrFlow::<i32>::from_flow(src(nums)
         .map(function(x: i32) -> i32 { return x * 2; })
         .filter(function(x: i32) -> bool { return x > 3; })
         .take(4)).collected();
@@ -101,7 +101,7 @@ offer function main() -> nil {
     let nums: [i32] = [];
     let i = 0;
     while (i < 10) { nums.push(i); i += 1; }
-    let page: [i32] = ArrFlow<i32>::from_flow(src(nums).skip(2).take(3)).collected();
+    let page: [i32] = ArrFlow::<i32>::from_flow(src(nums).skip(2).take(3)).collected();
     log.info(f"page n={page.len()} first={page[0]} last={page[page.len()-1]}");
     let total: i32 = src(nums).filter(function(x: i32) -> bool { return x % 2 == 0; }).count();
     log.info(f"evens={total}");
@@ -215,10 +215,10 @@ offer function main() -> nil {
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
     // identity: the chain re-enters as a source
-    let reentered: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow().map(function(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
+    let reentered: [i32] = ArrFlow::<i32>::from_flow(CountUp::new(4).into_flow().map(function(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
     log.info(f"reentered n={reentered.len()} last={reentered[reentered.len()-1]}");
     // the user source feeds the array sink through its member, spelled at the sink
-    let out: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow()).collected();
+    let out: [i32] = ArrFlow::<i32>::from_flow(CountUp::new(4).into_flow()).collected();
     log.info(f"countup n={out.len()} last={out[out.len()-1]}");
     // and drives its own iteration through its member
     let driven: [i32] = [];
@@ -266,7 +266,7 @@ offer function main() -> nil {
     let log = Logger::new("foreign");
     let nums: [i32] = [];
     nums.push(5); nums.push(6); nums.push(7);
-    let n: i32 = Tube<i32>::of(nums).into_flow().map(function(x: i32) -> i32 { return x * 10; }).count();
+    let n: i32 = Tube::<i32>::of(nums).into_flow().map(function(x: i32) -> i32 { return x * 10; }).count();
     log.info(f"tube n={n}");
 }
 "#);
@@ -352,7 +352,7 @@ offer function main() -> nil {
     let nums: [i32] = [];
     let i = 0;
     while (i < 100) { nums.push(i + 1); i += 1; }
-    let out: [i32] = ArrFlow<i32>::from_flow(src(nums).take(2)).collected();
+    let out: [i32] = ArrFlow::<i32>::from_flow(src(nums).take(2)).collected();
     log.info(f"out n={out.len()} first={out[0]} last={out[1]}");
 }
 "#);
@@ -388,9 +388,9 @@ offer function main() -> nil {
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
     // the bare function path: `map(double)` infers R from double's return
-    let a: [i32] = ArrFlow<i32>::from_flow(src(nums).map(double)).collected();
+    let a: [i32] = ArrFlow::<i32>::from_flow(src(nums).map(double)).collected();
     // the explicit spelling
-    let b: [i32] = ArrFlow<i32>::from_flow(src(nums).map<i32>(function(x: i32) -> i32 { return x * 2; })).collected();
+    let b: [i32] = ArrFlow::<i32>::from_flow(src(nums).map::<i32>(function(x: i32) -> i32 { return x * 2; })).collected();
     log.info(f"a={a.len()} b={b.len()}");
 }
 "#);
@@ -418,7 +418,7 @@ function src<T>(xs: [T]) -> Flow<T> {
 
 offer function main() -> nil {
     let nums: [i32] = [];
-    let out: [i32] = ArrFlow<i32>::from_flow(src(nums).map(function(x) { return x * 2; })).collected();
+    let out: [i32] = ArrFlow::<i32>::from_flow(src(nums).map(function(x) { return x * 2; })).collected();
 }
 "#,
         )

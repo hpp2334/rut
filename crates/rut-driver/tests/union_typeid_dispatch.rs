@@ -1,4 +1,4 @@
-//! The closed-union dispatch: `is_same_type<T, <prim>>()` folds at the
+//! The closed-union dispatch: `is_same_type::<T, <prim>>()` folds at the
 //! call site (the static type question answers at compile time), and
 //! the if lowerings prune the dead arm of a folded condition, which
 //! then neither compiles nor typechecks. The pair IS the closed-union
@@ -68,10 +68,10 @@ function bit(b: bool) -> i32 {
 }
 
 offer function main() -> i32 {
-    bit(is_same_type<f32, f32>()) * 1000
-        + bit(is_same_type<f32, f64>()) * 100
-        + bit(is_same_type<f64, f64>()) * 10
-        + bit(is_same_type<f64, f32>())
+    bit(is_same_type::<f32, f32>()) * 1000
+        + bit(is_same_type::<f32, f64>()) * 100
+        + bit(is_same_type::<f64, f64>()) * 10
+        + bit(is_same_type::<f64, f32>())
 }
 "#,
     );
@@ -89,11 +89,11 @@ function bit(b: bool) -> i32 {
 }
 
 function width<T requires f32 | f64>() -> i32 {
-    bit(is_same_type<T, f32>()) * 10 + bit(is_same_type<T, f64>())
+    bit(is_same_type::<T, f32>()) * 10 + bit(is_same_type::<T, f64>())
 }
 
 offer function main() -> i32 {
-    width<f32>() * 100 + width<f64>()
+    width::<f32>() * 100 + width::<f64>()
 }
 "#,
     );
@@ -112,7 +112,7 @@ fn folded_dispatch_prunes_the_dead_arm() {
 function only64(v: f64) -> f64 { v + 0.0 }
 
 function pick<T requires f32 | f64>(x: T) -> T {
-    if (is_same_type<T, f32>()) { x } else { only64(x) }
+    if (is_same_type::<T, f32>()) { x } else { only64(x) }
 }
 
 offer function main() -> i32 {
@@ -131,7 +131,7 @@ fn folded_dispatch_selects_through_an_else_if_chain() {
         r#"import { is_same_type } from "builtin";
 
 function width<T requires f32 | f64>(x: T) -> i32 {
-    if (is_same_type<T, f32>()) { 32 } else if (is_same_type<T, f64>()) { 64 } else { 0 }
+    if (is_same_type::<T, f32>()) { 32 } else if (is_same_type::<T, f64>()) { 64 } else { 0 }
 }
 
 offer function main() -> i32 {
@@ -151,7 +151,7 @@ fn folded_dispatch_in_the_value_form() {
 function only64(v: f64) -> f64 { v * 2.0 }
 
 function pick<T requires f32 | f64>(x: T) -> f64 {
-    if (is_same_type<T, f32>()) { 1.0 } else { only64(x) }
+    if (is_same_type::<T, f32>()) { 1.0 } else { only64(x) }
 }
 
 offer function main() -> i32 {
@@ -170,7 +170,7 @@ fn folded_dispatch_in_the_tail_statement_form() {
 function only64(v: f64) -> f64 { v * 3.0 }
 
 function pick<T requires f32 | f64>(x: T) -> f64 {
-    if (is_same_type<T, f32>()) {
+    if (is_same_type::<T, f32>()) {
         2.0
     } else {
         only64(x)
@@ -192,8 +192,8 @@ fn no_else_form_runs_only_the_live_arm() {
 
 offer function main() -> i32 {
     let n = 0;
-    if (is_same_type<f64, f32>()) { n = 10; }
-    if (is_same_type<f64, f64>()) { n = n + 1; }
+    if (is_same_type::<f64, f32>()) { n = 10; }
+    if (is_same_type::<f64, f64>()) { n = n + 1; }
     n
 }
 "#,
@@ -207,11 +207,11 @@ fn explicit_type_argument_picks_the_member() {
         r#"import { is_same_type } from "builtin";
 
 function width<T requires f32 | f64>(x: T) -> i32 {
-    if (is_same_type<T, f32>()) { 32 } else { 64 }
+    if (is_same_type::<T, f32>()) { 32 } else { 64 }
 }
 
 offer function main() -> i32 {
-    width<f64>(1.0) * 10 + width<f32>(2.0)
+    width::<f64>(1.0) * 10 + width::<f32>(2.0)
 }
 "#,
     );
@@ -226,7 +226,7 @@ fn a_union_bound_rejects_out_of_union_members() {
         r#"import { is_same_type } from "builtin";
 
 function width<T requires f32 | f64>(x: T) -> i32 {
-    if (is_same_type<T, f32>()) { 32 } else { 64 }
+    if (is_same_type::<T, f32>()) { 32 } else { 64 }
 }
 
 offer function main() -> i32 {

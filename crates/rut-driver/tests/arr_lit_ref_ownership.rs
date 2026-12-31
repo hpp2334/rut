@@ -147,10 +147,10 @@ fn generic_box_seal_follows_type_argument() {
           return opaque(v);
         }
         offer function main() -> i32 {
-          let b = wrap<u64>(7u64);
-          let x = unopaque<u64>(b);
-          let c = wrap<i64>(9i64);
-          let y = unopaque<i64>(c);
+          let b = wrap::<u64>(7u64);
+          let x = unopaque::<u64>(b);
+          let c = wrap::<i64>(9i64);
+          let y = unopaque::<i64>(c);
           return (x as i64 + y) as i32;
         }
         "#,

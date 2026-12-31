@@ -88,7 +88,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The value-position widening: [`Self::widens`] plus the
     /// BOXED-TO-BOXED pass. A trait-typed VALUE (`width: Readable<f64>`,
     /// already boxed at its binding) flowing into a DIFFERENT trait's
-    /// slot (`set<T>(s: Writable<T>, ..)`) finds no inherent members on
+    /// slot (`set::<T>(s: Writable<T>, ..)`) finds no inherent members on
     /// the box — the plain check refuses — but the value is not
     /// anonymous: origin counting pinned its concrete origin at the
     /// boxing site. The pass re-binds through that origin: conformance

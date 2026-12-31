@@ -204,7 +204,7 @@
       "package": "sse_fixture",
       "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
       "sha256": "a238c3096d62e817215275b68cc523ea72d89748bfa1c18d5ef2513457b59e39",
-      "spec_hash": "364e44d563051d5d",
+      "spec_hash": "3a02319704c1de62",
       "target": "x86_64-unknown-linux-gnu"
     },
     {
@@ -213,7 +213,7 @@
       "package": "sse_fixture",
       "recipe": "rut-provider-build-v2;toolchain=1.100.0;target=wasm32-wasip3;RUSTFLAGS=-C debuginfo=0 -C strip=symbols -C link-arg=--strip-all",
       "sha256": "d3f32d8c03456142b06d6839c3ca0d5f337c54817886ace53548c309b636b728",
-      "spec_hash": "364e44d563051d5d",
+      "spec_hash": "3a02319704c1de62",
       "target": "wasm32-wasip3"
     },
     {

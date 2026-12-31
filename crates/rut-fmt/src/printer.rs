@@ -1797,11 +1797,10 @@ impl<'a> P<'a> {
     }
 
     fn expr_flat(&self, h: ExprRef) -> bool {
-        match h {
-            ExprRef::Block(_) | ExprRef::WhenExpr(_) | ExprRef::If(_) => false,
-            ExprRef::Lambda(lh) => !matches!(lh.get(self.a).body, ExprRef::Block(_)),
-            _ => true,
-        }
+        !matches!(
+            h,
+            ExprRef::Block(_) | ExprRef::WhenExpr(_) | ExprRef::If(_) | ExprRef::Lambda(_)
+        )
     }
 
     // ---- patterns ----
@@ -1815,7 +1814,7 @@ impl<'a> P<'a> {
                 self.expr(h.get(self.a).expr);
             }
             PatRef::Path(h) => {
-                self.path(&h.get(self.a).segs);
+                self.pat_path(&h.get(self.a).segs);
             }
             PatRef::Wild(_) => {
                 self.text("_");
@@ -1828,7 +1827,8 @@ impl<'a> P<'a> {
         self.leave();
     }
 
-    fn path(&mut self, segs: &[PathSeg]) {
+    /// a pattern path — pattern generic arguments spell `<...>`
+    fn pat_path(&mut self, segs: &[PathSeg]) {
         for (i, seg) in segs.iter().enumerate() {
             if i > 0 {
                 self.text("::");
@@ -1836,6 +1836,27 @@ impl<'a> P<'a> {
             self.text(self.doc.text(seg.name.span));
             if !seg.generics.is_empty() {
                 self.text("<");
+                for (j, g) in seg.generics.iter().enumerate() {
+                    if j > 0 {
+                        self.text(", ");
+                    }
+                    self.ty(*g);
+                }
+                self.text(">");
+            }
+        }
+    }
+
+    /// an expression/value path — value generic arguments spell turbofish
+    /// `::<...>` before each segment's generics
+    fn expr_path(&mut self, segs: &[PathSeg]) {
+        for (i, seg) in segs.iter().enumerate() {
+            if i > 0 {
+                self.text("::");
+            }
+            self.text(self.doc.text(seg.name.span));
+            if !seg.generics.is_empty() {
+                self.text("::<");
                 for (j, g) in seg.generics.iter().enumerate() {
                     if j > 0 {
                         self.text(", ");
@@ -2183,7 +2204,7 @@ impl<'a> P<'a> {
                 self.text("}");
             }
             ExprRef::Path(h) => {
-                self.path(&h.get(self.a).segs);
+                self.expr_path(&h.get(self.a).segs);
             }
             ExprRef::Self_(h) => {
                 let d = h.get(self.a);
@@ -2207,7 +2228,7 @@ impl<'a> P<'a> {
                     self.text(self.doc.text(m.span));
                 }
                 if !d.generics.is_empty() {
-                    self.text("<");
+                    self.text("::<");
                     for (i, g) in d.generics.iter().enumerate() {
                         if i > 0 {
                             self.text(", ");
@@ -2444,7 +2465,7 @@ impl<'a> P<'a> {
             }
             ExprRef::Record(h) => {
                 let d = h.get(self.a);
-                self.ty(d.ty);
+                self.record_head(d.ty);
                 self.sp();
                 self.text("{");
                 let m = self.stamp();
@@ -2540,12 +2561,7 @@ impl<'a> P<'a> {
         }
     }
 
-    /// the lambda's two spellings (the parser's two forms):
-    /// - one type-less param, no ret → `x => body`;
-    /// - a Block body otherwise → `fn (params) (-> ret)? { .. }` (the
-    ///   anon form, block-bodied by grammar);
-    /// - an expr body otherwise → `(params) (-> ret)? => body` (the
-    ///   paren form, `=>`-connected by grammar).
+    /// the closure's one spelling: `function (params) (-> ret)? { .. }`
     fn lambda(
         &mut self,
         params: &[ParamRef],
@@ -2553,35 +2569,12 @@ impl<'a> P<'a> {
         body: ExprRef,
         lambda_span: Span,
     ) {
-        if params.len() == 1 && ret.is_none() {
-            if let ParamRef::Param(ph) = params[0] {
-                let d = ph.get(self.a);
-                if d.ty.is_none() {
-                    self.text(self.doc.text(d.name.span));
-                    self.sp();
-                    self.text("=>");
-                    self.sp();
-                    self.expr(body);
-                    return;
-                }
-            }
-        }
-        let block_body = matches!(body, ExprRef::Block(_));
-        if block_body {
-            self.text("function ");
-        }
+        self.text("function ");
         self.text("(");
         let spans: Vec<Span> = params.iter().map(|&p| p.span(self.a)).collect();
         let close = self.params_close_hi(params, Some(lambda_span.lo), lambda_span.hi);
         self.break_list(params, &spans, true, close, |p, it| p.param(*it));
         self.text(")");
-        if !block_body {
-            self.sp();
-            self.text("=>");
-            self.sp();
-            self.expr(body);
-            return;
-        }
         if let Some(r) = ret {
             self.text(" -> ");
             self.ty(r);
@@ -2590,9 +2583,19 @@ impl<'a> P<'a> {
         self.lambda_block(body);
     }
 
-    /// the lambda's block body: inline-flat attempt (the corpus's
-    /// `fn (x: i32) -> i32 { return x + 1; }` shape), broken fallback.
-    /// The tail rides the flat attempt without the `;`.
+    /// a record literal's head: value generic arguments spell turbofish
+    /// `::<...>` (unlike the type-position `ty` printer's `<...>`)
+    fn record_head(&mut self, t: TyRef) {
+        match t {
+            TyRef::Path(h) => self.expr_path(&h.get(self.a).segs),
+            TyRef::Self_(_) => self.text("Self"),
+            other => self.ty(other),
+        }
+    }
+
+    /// the closure's block body: inline-flat attempt (the corpus's
+    /// `function (x: i32) -> i32 { return x + 1; }` shape), broken
+    /// fallback. The tail rides the flat attempt without the `;`.
     fn lambda_block(&mut self, body: ExprRef) {
         let ExprRef::Block(b) = body else {
             self.expr(body);

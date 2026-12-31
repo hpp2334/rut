@@ -61,7 +61,7 @@ const KINDS: &[(&str, &str)] = &[
     ("unary", "-a"),
     ("binary", "a < b"),
     ("assign", "a = 1"),
-    ("lambda", "x => x"),
+    ("lambda", "function (x: i32) -> i32 { x }"),
     ("fstr", "f\"{a}\""),
     ("record", "P { a: 1 }"),
     ("tuple", "(a, 1)"),
@@ -201,8 +201,8 @@ fn paren_minimality_statement_value() {
     let cells: [(&str, &str, &str); 2] = [
         (
             "lambda",
-            "function f() { t = (x => x); }\n",
-            "function f() {\n    t = x => x;\n}\n",
+            "function f() { t = (function (x: i32) -> i32 { x }); }\n",
+            "function f() {\n    t = function (x: i32) -> i32 { x };\n}\n",
         ),
         (
             "assign",

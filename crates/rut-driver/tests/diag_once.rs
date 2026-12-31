@@ -179,7 +179,7 @@ fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
     let src = "struct Other<T> { n: T }\n\
                function g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
                offer function main() -> nil {\n\
-               \x20   let o = Other<i32> { n: 1 };\n\
+               \x20   let o = Other::<i32> { n: 1 };\n\
                \x20   g(o, 2);\n\
                \x20   return nil;\n\
                }\n";
@@ -200,7 +200,7 @@ fn the_reversed_param_order_answers_like_the_forward_one() {
     let src = "struct Other<T> { n: T }\n\
                function g<T>(y: T, x: Other<T>) -> nil { return nil; }\n\
                offer function main() -> nil {\n\
-               \x20   let o = Other<i32> { n: 1 };\n\
+               \x20   let o = Other::<i32> { n: 1 };\n\
                \x20   g(2, o);\n\
                \x20   return nil;\n\
                }\n";
@@ -248,7 +248,7 @@ fn an_unbindable_free_generic_still_names_the_inference_failure() {
     let src = "struct Other<T> { n: T }\n\
                function h<T>(x: Other<T>) -> nil { return nil; }\n\
                offer function main() -> nil {\n\
-               \x20   let o = Other<i32> { n: 1 };\n\
+               \x20   let o = Other::<i32> { n: 1 };\n\
                \x20   h(o);\n\
                \x20   return nil;\n\
                }\n";

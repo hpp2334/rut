@@ -6,7 +6,7 @@
 //!
 //! Pins here:
 //! - `a_qualified_generic_call_binds_at_bind`: `use calc::{ math }`
-//!   then `math::id<i32>(41)` — the dependency module's generic-fn
+//!   then `math::id::<i32>(41)` — the dependency module's generic-fn
 //!   row was laid eagerly at bind (`lay_tree_generic_fns`, a body
 //!   never binds), the owner compiles the instantiation's body, and
 //!   the program runs;
@@ -107,7 +107,7 @@ fn run_offer<R: rut_vm::interp::Ret>(prog: common::TestProgram, offer: &str) -> 
 #[test]
 fn a_qualified_generic_call_binds_at_bind() {
     let out = compile_app(
-        "import { math } from \"calc\";\n\noffer function main() -> i32 {\n    let x = math::id<i32>(41);\n    return x + 1;\n}\n",
+        "import { math } from \"calc\";\n\noffer function main() -> i32 {\n    let x = math::id::<i32>(41);\n    return x + 1;\n}\n",
         vec![],
         &["calc"],
         &[(

@@ -108,7 +108,7 @@ fn bytes_index_bounds_carries_site_and_frame() {
 #[test]
 fn runtime_helper_unbox_fault_reads_the_site_register() {
     let t = run_trap(
-        "offer function main() -> i32 {\n    let b = opaque(7);\n    let v: str = unopaque<str>(b);\n    return v.len();\n}\n",
+        "offer function main() -> i32 {\n    let b = opaque(7);\n    let v: str = unopaque::<str>(b);\n    return v.len();\n}\n",
     );
     assert_eq!(t.kind, rut_vm::TrapKind::BadUnbox);
     assert_eq!(

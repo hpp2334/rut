@@ -195,7 +195,7 @@ true true
   window out, and a reference-element slice retains its window's
   elements (see [String slicing and views](string-views.md)).
 - Erasure rides the same laws: `opaque(v)` aliases the payload's cell,
-  and `opaque::downcast<T>(o)`'s match is the box's own inner cell (see
+  and `opaque::downcast::<T>(o)`'s match is the box's own inner cell (see
   [opaque — erasure and downcast](opaque.md)).
 
 ## The answer channel

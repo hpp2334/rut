@@ -49,7 +49,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("optional");
-    let scores: map<str, i32> = map<str, i32>{ "rut": 41 };
+    let scores: map<str, i32> = map::<str, i32>{ "rut": 41 };
     let n = 0;
     let hit = scores["rut"];          // ?i32
     if (hit != nil) {
@@ -117,7 +117,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (n, e) = decode_json<i64>("42");
+    let (n, e) = decode_json::<i64>("42");
     if (e == nil) {
         log.info(f"n={n!}");
     } else {
@@ -161,7 +161,7 @@ import { Logger } from "ink";
 
 offer function main() {
     let log = Logger::new("json");
-    let (bad, be) = decode_json<i64>("[1,2,3]");
+    let (bad, be) = decode_json::<i64>("[1,2,3]");
     if (be != nil) {
         let why = be;
         // rejected at 0: got '[', wanted an i64
@@ -211,7 +211,7 @@ land in the host's diagnostics — see
 
 When a value must cross a boundary that cannot name its type — host
 handles, heterogeneous boxes — `opaque(v)` seals it and
-`opaque::downcast<T>(o) -> ?T` recovers it (`nil` on a wrong type,
+`opaque::downcast::<T>(o) -> ?T` recovers it (`nil` on a wrong type,
 never a trap):
 
 ```rut
@@ -222,7 +222,7 @@ struct Point { public x: i32; public y: i32 }
 offer function main() {
     let log = Logger::new("opaque");
     let box1 = opaque(Point { x: 1, y: 2 });
-    let p = opaque::downcast<Point>(box1);   // ?Point
+    let p = opaque::downcast::<Point>(box1);   // ?Point
     when (p != nil) {
         true -> { log.info(f"point {p!.x} {p!.y}"); },
         else -> { log.info("point: nil"); },
@@ -248,7 +248,7 @@ offer function main() {
     let log = Logger::new("json");
 
     // a successful decode: (value, nil)
-    let (n, e) = decode_json<i64>("42");
+    let (n, e) = decode_json::<i64>("42");
     if (e == nil) {
         log.info(f"n={n!}");
     } else {
@@ -267,7 +267,7 @@ offer function main() {
     }
 
     // a bad decode: the (nil, err) half answers the failure
-    let (bad, be) = decode_json<i64>("[1,2,3]");
+    let (bad, be) = decode_json::<i64>("[1,2,3]");
     if (be == nil) {
         log.info("unexpected success");
     } else {

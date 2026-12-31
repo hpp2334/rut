@@ -405,11 +405,11 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
 fn editing_inside_generic_and_break_budget_fences_stays_cold() {
     // Generic-argument depth in an expression path fences cold.
     let old = format!(
-        "const x = Foo<{}i64>(1){};\n",
+        "const x = Foo::<{}i64>(1){};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
-    let new = old.replacen("Foo<", "Bar<", 1);
+    let new = old.replacen("Foo::<", "Bar::<", 1);
     let mut d = doc(&old);
     assert_eq!(
         d.ast()
@@ -449,7 +449,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
     let nested = "if (true) { ".repeat(30);
     let close = "} ".repeat(30);
     let old = format!(
-        "function f() -> nil {{ {nested}let x = () => {{ break; }}; let y = 1; {close} }}\n"
+        "function f() -> nil {{ {nested}let x = function () {{ break; }}; let y = 1; {close} }}\n"
     );
     let new = old.replacen("let y = 1;", "let y = 2;", 1);
     let mut d = doc(&old);

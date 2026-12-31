@@ -48,7 +48,7 @@
 // dispatch — a type opts in by naming the interface on its head); the
 // main entries have no bound. No registry, no caller state, no
 // wrapper manufacture: `encode_json(64 as i64)` and
-// `decode_json<[Row]>(doc)` are the spellings.
+// `decode_json::<[Row]>(doc)` are the spellings.
 //
 // DECODE MODEL: DIRECT — the walker reads its expectations straight
 // off the cursor per the type's kind; there is NO DOM. A `[Row]`
@@ -1687,12 +1687,12 @@ function round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
 
 // The codec declaration: `struct P implement OverriddenJsonCodec`. Both
 // walkers dispatch by DECLARATION, symmetrically — encode probes
-// `v.get<OverriddenJsonCodec>()` at every node (the walker holds the
+// `v.get::<OverriddenJsonCodec>()` at every node (the walker holds the
 // value, so `get`'s subject always exists; CallI runs `to_json`);
 // decode probes `t.dispatch(.., OF_JSON, ..)` (the walker holds only
 // the reflect::Type; the engine runs the static `of_json` inline). No registry,
 // no caller state, no function-value convention, no bound on the entries —
-// `decode_json<A>(s)` works directly over plain containers.
+// `decode_json::<A>(s)` works directly over plain containers.
 export interface OverriddenJsonCodec {
     // encode's dispatch, any depth: write the custom shape onto `w`.
     // nil = success; non-nil = the typed error, which the walker
@@ -1720,7 +1720,7 @@ const OF_JSON: i32 = 1;
 // any depth.
 
 function write_value(v: reflect::Value, w: JsonWriter) {
-    let c = v.get<OverriddenJsonCodec>();
+    let c = v.get::<OverriddenJsonCodec>();
     if (c != nil) {
         let e = c!.to_json(w);
         if (e != nil) {
@@ -1741,18 +1741,18 @@ function write_value(v: reflect::Value, w: JsonWriter) {
             }
             write_value(v.unwrap()!, w);
         },
-        reflect::Kind::Bool -> { w.boolean(v.get<bool>()!); },
-        reflect::Kind::I8 -> { w.number(f"{v.get<i8>()! as i64}"); },
-        reflect::Kind::I16 -> { w.number(f"{v.get<i16>()! as i64}"); },
-        reflect::Kind::I32 -> { w.number(f"{v.get<i32>()! as i64}"); },
-        reflect::Kind::I64 -> { w.number(f"{v.get<i64>()!}"); },
-        reflect::Kind::U8 -> { w.number(f"{v.get<u8>()! as u64}"); },
-        reflect::Kind::U16 -> { w.number(f"{v.get<u16>()! as u64}"); },
-        reflect::Kind::U32 -> { w.number(f"{v.get<u32>()! as u64}"); },
-        reflect::Kind::U64 -> { w.number(f"{v.get<u64>()!}"); },
-        reflect::Kind::F32 -> { write_float(v.get<f32>()! as f64, w); },
-        reflect::Kind::F64 -> { write_float(v.get<f64>()!, w); },
-        reflect::Kind::Str -> { w.string(v.get<str>()!); },
+        reflect::Kind::Bool -> { w.boolean(v.get::<bool>()!); },
+        reflect::Kind::I8 -> { w.number(f"{v.get::<i8>()! as i64}"); },
+        reflect::Kind::I16 -> { w.number(f"{v.get::<i16>()! as i64}"); },
+        reflect::Kind::I32 -> { w.number(f"{v.get::<i32>()! as i64}"); },
+        reflect::Kind::I64 -> { w.number(f"{v.get::<i64>()!}"); },
+        reflect::Kind::U8 -> { w.number(f"{v.get::<u8>()! as u64}"); },
+        reflect::Kind::U16 -> { w.number(f"{v.get::<u16>()! as u64}"); },
+        reflect::Kind::U32 -> { w.number(f"{v.get::<u32>()! as u64}"); },
+        reflect::Kind::U64 -> { w.number(f"{v.get::<u64>()!}"); },
+        reflect::Kind::F32 -> { write_float(v.get::<f32>()! as f64, w); },
+        reflect::Kind::F64 -> { write_float(v.get::<f64>()!, w); },
+        reflect::Kind::Str -> { w.string(v.get::<str>()!); },
         reflect::Kind::Bytes -> { w.fail(EncodeErrorKind::KeyUnsupported); },
         reflect::Kind::Array -> {
             w.begin_array();
@@ -1852,20 +1852,20 @@ function write_key(k: reflect::Value, w: JsonWriter) {
 function key_text(k: reflect::Value, w: JsonWriter) -> ?str {
     return
         when (k.kind()) {
-            reflect::Kind::Str -> k.get<str>(),
-            reflect::Kind::Bool -> if (k.get<bool>()!) {
+            reflect::Kind::Str -> k.get::<str>(),
+            reflect::Kind::Bool -> if (k.get::<bool>()!) {
                 "true"
             } else {
                 "false"
             },
-            reflect::Kind::I8 -> f"{k.get<i8>()! as i64}",
-            reflect::Kind::I16 -> f"{k.get<i16>()! as i64}",
-            reflect::Kind::I32 -> f"{k.get<i32>()! as i64}",
-            reflect::Kind::I64 -> f"{k.get<i64>()!}",
-            reflect::Kind::U8 -> f"{k.get<u8>()! as u64}",
-            reflect::Kind::U16 -> f"{k.get<u16>()! as u64}",
-            reflect::Kind::U32 -> f"{k.get<u32>()! as u64}",
-            reflect::Kind::U64 -> f"{k.get<u64>()!}",
+            reflect::Kind::I8 -> f"{k.get::<i8>()! as i64}",
+            reflect::Kind::I16 -> f"{k.get::<i16>()! as i64}",
+            reflect::Kind::I32 -> f"{k.get::<i32>()! as i64}",
+            reflect::Kind::I64 -> f"{k.get::<i64>()!}",
+            reflect::Kind::U8 -> f"{k.get::<u8>()! as u64}",
+            reflect::Kind::U16 -> f"{k.get::<u16>()! as u64}",
+            reflect::Kind::U32 -> f"{k.get::<u32>()! as u64}",
+            reflect::Kind::U64 -> f"{k.get::<u64>()!}",
             else -> key_unsupported(w),
         };
 }
@@ -1880,8 +1880,8 @@ function key_unsupported(w: JsonWriter) -> ?str {
 // Only reflection construction: the walker's invariant is that the
 // box is cast by `t` — every branch's output's effective type is
 // exactly `t` (leaf boxing, composite construction, opt boxes, the
-// custom unwrap), so the entry's `get<T>()` is total. The entry's
-// static `T` never travels — `reflect::type_of<T>()` does, and the walker is
+// custom unwrap), so the entry's `get::<T>()` is total. The entry's
+// static `T` never travels — `reflect::type_of::<T>()` does, and the walker is
 // table-driven from there.
 
 // name -> position is this module's own rut loop (str only ever
@@ -1924,7 +1924,7 @@ function no_shape(r: JsonReader, t: reflect::Type) {
 function custom_result(pair: reflect::Value, r: JsonReader) -> ?reflect::Value {
     let e = pair.field(1)!.unwrap();
     if (e != nil) {
-        let err = e!.get<DecodeJsonError>()!;
+        let err = e!.get::<DecodeJsonError>()!;
         r.fail(err.kind, err.at as i32, err.got, err.expected);
         return nil;
     }
@@ -1934,7 +1934,7 @@ function custom_result(pair: reflect::Value, r: JsonReader) -> ?reflect::Value {
 function read_value(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
     // custom first: nil = undeclared (the method never ran, the reader
     // is untouched — the kind walk answers); non-nil = the pair box
-    let res = t.dispatch(reflect::type_of<OverriddenJsonCodec>(), OF_JSON, [reflect::Value::of<JsonReader>(r)]);
+    let res = t.dispatch(reflect::type_of::<OverriddenJsonCodec>(), OF_JSON, [reflect::Value::of::<JsonReader>(r)]);
     if (res != nil) {
         return custom_result(res!, r);
     }
@@ -1998,7 +1998,7 @@ function read_bool(r: JsonReader) -> ?reflect::Value {
     if (r.error() != nil) {
         return nil;
     }
-    return reflect::Value::of<bool>(v);
+    return reflect::Value::of::<bool>(v);
 }
 
 function read_str(r: JsonReader) -> ?reflect::Value {
@@ -2006,7 +2006,7 @@ function read_str(r: JsonReader) -> ?reflect::Value {
     if (r.error() != nil) {
         return nil;
     }
-    return reflect::Value::of<str>(v);
+    return reflect::Value::of::<str>(v);
 }
 
 function read_i64(r: JsonReader) -> ?reflect::Value {
@@ -2014,7 +2014,7 @@ function read_i64(r: JsonReader) -> ?reflect::Value {
     if (r.error() != nil) {
         return nil;
     }
-    return reflect::Value::of<i64>(v);
+    return reflect::Value::of::<i64>(v);
 }
 
 function read_f64(r: JsonReader) -> ?reflect::Value {
@@ -2022,7 +2022,7 @@ function read_f64(r: JsonReader) -> ?reflect::Value {
     if (r.error() != nil) {
         return nil;
     }
-    return reflect::Value::of<f64>(v);
+    return reflect::Value::of::<f64>(v);
 }
 
 function read_f32(r: JsonReader) -> ?reflect::Value {
@@ -2030,7 +2030,7 @@ function read_f32(r: JsonReader) -> ?reflect::Value {
     if (r.error() != nil) {
         return nil;
     }
-    return reflect::Value::of<f32>(v as f32);
+    return reflect::Value::of::<f32>(v as f32);
 }
 
 // the narrow lanes: read the 64-bit lane, range-check (the width is
@@ -2054,42 +2054,42 @@ function box_i8(v: ?i64) -> ?reflect::Value {
     if (v == nil) {
         return nil;
     }
-    return reflect::Value::of<i8>(v! as i8);
+    return reflect::Value::of::<i8>(v! as i8);
 }
 
 function box_i16(v: ?i64) -> ?reflect::Value {
     if (v == nil) {
         return nil;
     }
-    return reflect::Value::of<i16>(v! as i16);
+    return reflect::Value::of::<i16>(v! as i16);
 }
 
 function box_i32(v: ?i64) -> ?reflect::Value {
     if (v == nil) {
         return nil;
     }
-    return reflect::Value::of<i32>(v! as i32);
+    return reflect::Value::of::<i32>(v! as i32);
 }
 
 function box_u8(v: ?i64) -> ?reflect::Value {
     if (v == nil) {
         return nil;
     }
-    return reflect::Value::of<u8>(v! as u8);
+    return reflect::Value::of::<u8>(v! as u8);
 }
 
 function box_u16(v: ?i64) -> ?reflect::Value {
     if (v == nil) {
         return nil;
     }
-    return reflect::Value::of<u16>(v! as u16);
+    return reflect::Value::of::<u16>(v! as u16);
 }
 
 function box_u32(v: ?i64) -> ?reflect::Value {
     if (v == nil) {
         return nil;
     }
-    return reflect::Value::of<u32>(v! as u32);
+    return reflect::Value::of::<u32>(v! as u32);
 }
 
 // the u64 lane: JSON integers beyond i64's reach ride the number
@@ -2106,7 +2106,7 @@ function read_u64(r: JsonReader) -> ?reflect::Value {
         r.fail(DecodeErrorKind::WrongType, at as i32, lex, "a u64");
         return nil;
     }
-    return reflect::Value::of<u64>(v!);
+    return reflect::Value::of::<u64>(v!);
 }
 
 // the refusal lane: Nil (a bare `nil` target), Bytes, Fn, Interface,
@@ -2135,7 +2135,7 @@ function read_struct(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
     }
     // the no-zero-value law: there is no "empty reflect::Value" to placeholder
     // with — a map<i32, reflect::Value> is the buffer
-    let got = map<i32, reflect::Value>::new();
+    let got = map::<i32, reflect::Value>::new();
     r.begin_object();
     while (true) {
         let kt = r.key();
@@ -2260,7 +2260,7 @@ function read_map(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
 function parse_key(kt: reflect::Type, s: str, r: JsonReader) -> ?reflect::Value {
     return
         when (kt.kind()) {
-            reflect::Kind::Str -> reflect::Value::of<str>(s),
+            reflect::Kind::Str -> reflect::Value::of::<str>(s),
             reflect::Kind::I64 -> parse_key_i64(s, r),
             reflect::Kind::U64 -> parse_key_u64(s, r),
             reflect::Kind::Bool -> parse_key_bool(s, r),
@@ -2274,7 +2274,7 @@ function parse_key_i64(s: str, r: JsonReader) -> ?reflect::Value {
         r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "an i64 key");
         return nil;
     }
-    return reflect::Value::of<i64>(k!);
+    return reflect::Value::of::<i64>(k!);
 }
 
 function parse_key_u64(s: str, r: JsonReader) -> ?reflect::Value {
@@ -2283,7 +2283,7 @@ function parse_key_u64(s: str, r: JsonReader) -> ?reflect::Value {
         r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a u64 key");
         return nil;
     }
-    return reflect::Value::of<u64>(k!);
+    return reflect::Value::of::<u64>(k!);
 }
 
 function parse_key_bool(s: str, r: JsonReader) -> ?reflect::Value {
@@ -2292,7 +2292,7 @@ function parse_key_bool(s: str, r: JsonReader) -> ?reflect::Value {
         r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a bool key");
         return nil;
     }
-    return reflect::Value::of<bool>(k!);
+    return reflect::Value::of::<bool>(k!);
 }
 
 function parse_key_refused(s: str, r: JsonReader) -> ?reflect::Value {
@@ -2309,7 +2309,7 @@ function parse_key_refused(s: str, r: JsonReader) -> ?reflect::Value {
 // `(nil, nil)` success.
 export function encode_json<T>(v: T) -> (?str, ?EncodeJsonError) {
     let w = JsonWriter::new();
-    write_value(reflect::Value::of<T>(v), w);
+    write_value(reflect::Value::of::<T>(v), w);
     return w.finish();
 }
 
@@ -2318,14 +2318,14 @@ export function encode_json<T>(v: T) -> (?str, ?EncodeJsonError) {
 // inside, so a codec body can compose both default and custom cores);
 // errors ride the writer's own failure channel
 export function write_json<T>(v: T, w: JsonWriter) {
-    write_value(reflect::Value::of<T>(v), w);
+    write_value(reflect::Value::of::<T>(v), w);
 }
 
 // the shared decode tail — the ONE terminal door, shared by both
 // entries (the duplicated trailing block is gone by construction)
 function decode_text<T>(s: str) -> (?T, ?DecodeJsonError) {
     let r = JsonReader::new(s);
-    let v = read_value(reflect::type_of<T>(), r);
+    let v = read_value(reflect::type_of::<T>(), r);
     if (r.error() != nil) {
         return (nil, r.error());
     }
@@ -2336,7 +2336,7 @@ function decode_text<T>(s: str) -> (?T, ?DecodeJsonError) {
     // the box is cast by t (the walker's invariant), so the recovery
     // is total; a top-level `?T0` answers null as the (nil, nil)
     // success — err == nil disambiguates
-    let x = v!.get<T>();
+    let x = v!.get::<T>();
     if (x == nil) {
         return (nil, nil); // theoretically unreachable (the defensive leg)
     }
@@ -2344,7 +2344,7 @@ function decode_text<T>(s: str) -> (?T, ?DecodeJsonError) {
 }
 
 export function decode_json<T>(s: str) -> (?T, ?DecodeJsonError) {
-    return decode_text<T>(s);
+    return decode_text::<T>(s);
 }
 
 // STRICT UTF-8: the DFA validates every octet first —
@@ -2433,18 +2433,18 @@ export function decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError) {
                 }
             );
     }
-    return decode_text<T>(text!);
+    return decode_text::<T>(text!);
 }
 
 // the stream-level read combo: the walker on the CALLER's reader; the
 // answer seals under T (the box-is-cast-by-t invariant makes the
 // recovery total); errors ride the reader's own failure channel
 export function read_json<T>(r: JsonReader) -> ?T {
-    let v = read_value(reflect::type_of<T>(), r);
+    let v = read_value(reflect::type_of::<T>(), r);
     if (r.error() != nil) {
         return nil;
     }
-    return v!.get<T>();
+    return v!.get::<T>();
 }
 
 // a continuation octet: 0x80..=0xBF; answers the offending index (≥ 0)

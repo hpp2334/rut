@@ -52,7 +52,7 @@ fn recursive_generic_terminates() {
 #[test]
 fn explicit_generic_static_path() {
     let out = compile(
-        "struct Box<T> {\n             value: T;\n         \n\n             function new(v: T) -> Self { return Self { value: v }; }\n             function get(self) -> T { return self.value; }\n         }\n         offer function main() -> i32 {\n             let b = Box<i32>::new(7);\n             return b.get();\n         }\n",
+        "struct Box<T> {\n             value: T;\n         \n\n             function new(v: T) -> Self { return Self { value: v }; }\n             function get(self) -> T { return self.value; }\n         }\n         offer function main() -> i32 {\n             let b = Box::<i32>::new(7);\n             return b.get();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }

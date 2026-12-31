@@ -184,10 +184,10 @@ offer function main() -> i64 {
     let a = P { x: 1 };
     let b = P { x: 1 };
     let r: i64 = 0;
-    if (!(same<P>(a, b))) { r = r.wrapping_add(1); }
-    if (same<P>(a, a)) { r = r.wrapping_add(2); }
-    if (same<i64>(5, 5)) { r = r.wrapping_add(4); }
-    if (!(same<i64>(5, 6))) { r = r.wrapping_add(8); }
+    if (!(same::<P>(a, b))) { r = r.wrapping_add(1); }
+    if (same::<P>(a, a)) { r = r.wrapping_add(2); }
+    if (same::<i64>(5, 5)) { r = r.wrapping_add(4); }
+    if (!(same::<i64>(5, 6))) { r = r.wrapping_add(8); }
     return r;
 }
 ";
