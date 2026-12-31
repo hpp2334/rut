@@ -17,7 +17,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         ih: usize,
         midx: usize,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> (Vec<TypeId>, TypeId) {
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
@@ -48,7 +48,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         ih: usize,
         midx: usize,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         dname: Option<IdentId>,
         rt: TypeId,
         rreg: u16,
@@ -65,7 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
-        let is_disposal = m.marker == rut_ir::MARKER_DISPOSAL;
+        let is_disposal = m.marker == crate::vocab::MARKER_DISPOSAL;
         let (name, func, mgen) = (m.name, m.fid, m.generics);
         self.refuse_disposal_call(is_disposal, &name.text, sp)?;
         // the method's own binder ids (the subst vec's key half)
@@ -308,8 +308,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         dname: Option<IdentId>,
         rt: TypeId,
-        name: &rut_ir::Name,
-        full_subst: &[(rut_ir::Name, TypeId)],
+        name: &crate::vocab::Name,
+        full_subst: &[(crate::vocab::Name, TypeId)],
         needs_mirror: bool,
         func: u32,
     ) -> TcResult<u32> {
@@ -323,7 +323,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &self,
         dname: Option<IdentId>,
         struct_args: &[TypeId],
-    ) -> Vec<(rut_ir::Name, TypeId)> {
+    ) -> Vec<(crate::vocab::Name, TypeId)> {
         match dname.and_then(|d| self.compile.scope.foreign_generics_of().get(&d)) {
             Some(g) => g
                 .params
@@ -517,7 +517,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ih: usize,
         midx: usize,
         receiver: TypeId,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         ptys: &[TypeId],
         ret: TypeId,
         takes_self: bool,
@@ -536,8 +536,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             takes_self,
             params: ptys.iter().map(|t| self.compile.types.key_of(*t)).collect(),
             ret: self.compile.types.key_of(ret),
-            marker: if m.marker == rut_ir::MARKER_DISPOSAL {
-                Some(rut_ir::Name::new(sym::DISPOSAL_MARKER, "disposal"))
+            marker: if m.marker == crate::vocab::MARKER_DISPOSAL {
+                Some(crate::vocab::Name::new(sym::DISPOSAL_MARKER, "disposal"))
             } else {
                 None
             },
@@ -570,7 +570,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ih: usize,
         midx: usize,
         receiver: TypeId,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         ptys: &[TypeId],
         ret: TypeId,
         takes_self: bool,
@@ -594,8 +594,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         aregs: &[u16],
         ptys: &[TypeId],
         ret_ty: TypeId,
-        name: &rut_ir::Name,
-        full_subst: &[(rut_ir::Name, TypeId)],
+        name: &crate::vocab::Name,
+        full_subst: &[(crate::vocab::Name, TypeId)],
         takes_self: bool,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {

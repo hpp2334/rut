@@ -5,8 +5,8 @@
 
 use rut_ast::parser::{parse, parse_with_recover};
 use rut_ast::Doc;
+use rut_ast::Interner;
 use rut_ast::{ExprRef, FieldRef, ItemRef, MemberRef, ParamRef, StmtRef};
-use rut_ir::Interner;
 
 #[test]
 fn fail_fast_is_err_first_diag_no_tree() {

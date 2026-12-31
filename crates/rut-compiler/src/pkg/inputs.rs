@@ -4,7 +4,7 @@
 //! owns. Nothing a compile holds borrows the package table, and no
 //! graph table borrows into the actor.
 
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 use crate::graph::{CompiledDeps, ReachedDep};
 use crate::identity::Spec;
@@ -169,7 +169,7 @@ impl CompileInputs {
         self.deps.iter().find(|d| d.pkg.pkg() == name)
     }
 
-    pub(crate) fn dep_exports_named(&self, name: rut_ir::IdentId) -> Vec<&PkgCompiledData> {
+    pub(crate) fn dep_exports_named(&self, name: rut_ast::IdentId) -> Vec<&PkgCompiledData> {
         self.deps
             .iter()
             .chain(self.closure.iter())
@@ -210,7 +210,7 @@ impl CompileInputs {
     pub(crate) fn resolve_export(
         &self,
         module: &crate::keyed::ModuleRef,
-        name: rut_ir::IdentId,
+        name: rut_ast::IdentId,
     ) -> Option<&crate::keyed::ExportRow> {
         self.surface(module)?.iter().find(|e| e.name.id == name)
     }

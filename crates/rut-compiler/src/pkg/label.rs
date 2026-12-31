@@ -6,8 +6,8 @@ use crate::keyed::{label as type_label, IfaceKey, LabelMemo, LabelNames, NodeKey
 use crate::pkg::scope::PkgScope;
 use crate::pkg::Compile;
 use crate::pkg::CompileInputs;
-use rut_ir::types::TypeId;
-use rut_ir::Name;
+use crate::vocab::types::TypeId;
+use crate::vocab::Name;
 
 /// The compile-side labels: own scope plus the inputs' transitive data,
 /// with the compile's stored-label map (cell/derived rows only).
@@ -27,11 +27,14 @@ impl LabelNames for CompileLabels<'_, '_> {
                 return e.name.clone();
             }
         }
-        Name::new(rut_ir::sym::ERR, "?")
+        Name::new(rut_ast::sym::ERR, "?")
     }
 
     fn boot_label(&self, id: TypeId) -> Name {
-        rut_ir::types::TypeTable::boot().type_at(id).name.clone()
+        crate::vocab::types::TypeTable::boot()
+            .type_at(id)
+            .name
+            .clone()
     }
 
     fn stored_label(&self, key: &TypeKey) -> Option<&Name> {
@@ -49,7 +52,7 @@ impl LabelNames for CompileLabels<'_, '_> {
 impl Compile<'_> {
     /// The base label of a declared type by its name id, through the one
     /// label law (used by diagnostics that hold only the declaration id).
-    pub(crate) fn type_text_of(&self, id: rut_ir::IdentId) -> Option<String> {
+    pub(crate) fn type_text_of(&self, id: rut_ast::IdentId) -> Option<String> {
         let entry = self.build.decls().iter().find(|d| {
             d.name.id == id
                 && matches!(

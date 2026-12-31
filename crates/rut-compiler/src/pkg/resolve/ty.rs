@@ -39,7 +39,7 @@ impl Compile<'_> {
     pub(crate) fn mint_iface_inst_from_desc(
         &mut self,
         base_id: u32,
-        base_ident: &rut_ir::Name,
+        base_ident: &crate::vocab::Name,
         args: Vec<TypeId>,
     ) -> u32 {
         if let Some(id) = self.types.find_iface_inst(base_id, &args) {
@@ -58,7 +58,7 @@ impl Compile<'_> {
                     .join(", ")
             )
         };
-        let row_name = rut_ir::Name::new(base_ident.id, tname);
+        let row_name = crate::vocab::Name::new(base_ident.id, tname);
         let id = self.types.push_iface(IfaceDesc {
             name: row_name,
             base: base_ident.clone(),
@@ -126,7 +126,7 @@ impl Compile<'_> {
     /// spelling and an impl head land on one descriptor.
     pub(crate) fn mint_foreign_iface_inst(
         &mut self,
-        name: &rut_ir::Name,
+        name: &crate::vocab::Name,
         args: Vec<TypeId>,
     ) -> u32 {
         // the base descriptor is the DECLARATION's own row — the owner's

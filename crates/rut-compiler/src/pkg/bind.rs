@@ -3,10 +3,11 @@
 //! tables. The binder never reads another package's source or scope.
 
 use crate::pkg::Compile;
+use crate::vocab::types::TypeId;
+use crate::vocab::Linkage;
+use crate::vocab::Name;
+use rut_ast::IdentId;
 use rut_ast::Vis;
-use rut_ir::types::TypeId;
-use rut_ir::Linkage;
-use rut_ir::{IdentId, Name};
 
 use crate::filed::InFile;
 use crate::keyed::{
@@ -198,7 +199,7 @@ impl Compile<'_> {
     pub(crate) fn bind_deps(&mut self) -> TcResult<()> {
         self.bound = Bound::default();
         let mut refused = false;
-        for (prim, n, i) in rut_ir::primitives::prim_methods() {
+        for (prim, n, i) in crate::vocab::primitives::prim_methods() {
             self.scope.add_builtin_impl(n, prim, i);
         }
         let leaves: Vec<ImportLeaf> = self.inputs.imports.source_leaves().cloned().collect();
@@ -713,7 +714,9 @@ impl Compile<'_> {
             DeclSpec::Alias { target } => {
                 let target_key = match target {
                     crate::keyed::AliasTarget::Type(t) => t.clone(),
-                    crate::keyed::AliasTarget::Union(_) => TypeKey::Fixed(rut_ir::types::TY_ERR),
+                    crate::keyed::AliasTarget::Union(_) => {
+                        TypeKey::Fixed(crate::vocab::types::TY_ERR)
+                    }
                 };
                 let ty = self.place_dep_key(&target_key)?;
                 self.scope.record_foreign_type(site, target_name, ty);
@@ -883,7 +886,7 @@ impl Compile<'_> {
                 ret: rty,
                 fid,
                 generics: mgen.clone(),
-                marker: if marker.as_ref().map(|n| n.id) == Some(rut_ir::sym::DISPOSAL_MARKER) {
+                marker: if marker.as_ref().map(|n| n.id) == Some(rut_ast::sym::DISPOSAL_MARKER) {
                     1
                 } else {
                     0
@@ -1028,10 +1031,11 @@ impl Compile<'_> {
 }
 impl Compile<'_> {
     pub(crate) fn check_bound(&mut self) -> TcResult<()> {
-        let mut ambient: std::collections::HashSet<IdentId> = rut_ir::primitives::prim_methods()
-            .into_iter()
-            .map(|(_, n, _)| n)
-            .collect();
+        let mut ambient: std::collections::HashSet<IdentId> =
+            crate::vocab::primitives::prim_methods()
+                .into_iter()
+                .map(|(_, n, _)| n)
+                .collect();
         for dep in self.scope.foreign_iface_decls_iter() {
             ambient.insert(dep);
         }

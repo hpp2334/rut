@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use rut_ir::sym;
-use rut_ir::types::TypeId;
-use rut_ir::Name;
+use crate::vocab::types::TypeId;
+use crate::vocab::Name;
+use rut_ast::sym;
 
 use super::key::{IfaceKey, NodeKey, TypeKey};
 

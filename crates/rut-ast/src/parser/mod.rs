@@ -24,8 +24,8 @@
 use crate::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
 use crate::lexer::span::{Span, MAX_DEPTH};
 use crate::lexer::token::{Comment, Tok, Token};
+use crate::Interner;
 use crate::{BlockNode, CommentData, DocData, ErrorNode, Handle, ItemRef, ModuleNode};
-use rut_ir::Interner;
 
 mod expr;
 mod frame;

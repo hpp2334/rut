@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::parser::{spec_kind, SpecKind};
+use rut_ast::IdentId;
 use rut_ast::{Handle, ImportClause, ImportNode, ItemRef, Name, Vis};
-use rut_ir::IdentId;
 
 use crate::filed::InFile;
 use crate::graph::CompiledDeps;

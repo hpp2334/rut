@@ -7,9 +7,9 @@ mod inst;
 mod ty;
 
 use crate::keyed::IfaceDesc;
+use crate::vocab::types::*;
+use rut_ast::sym;
 use rut_ast::*;
-use rut_ir::sym;
-use rut_ir::types::*;
 
 use crate::module_tree::ModuleId;
 use crate::session::files::ModuleFileSpan;

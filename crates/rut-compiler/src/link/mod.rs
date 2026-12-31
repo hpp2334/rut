@@ -7,10 +7,10 @@ pub(crate) use glabel::GraphLabels;
 
 use std::collections::HashMap;
 
+use crate::vocab::types::{opt_row, TyKind, TypeId, TypeTable, BOOT_LEN};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ir::types::{opt_row, TyKind, TypeId, TypeTable, BOOT_LEN};
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 use crate::graph::{DiagLabels, ProgramGraph};
 use crate::identity::Spec;
@@ -347,7 +347,9 @@ impl<'w> Linker<'w> {
                 &mut self.names,
             );
             let kind = kind_in_names(&kind, &mut self.names);
-            type_table.rows.push(rut_ir::types::RutType { name, kind });
+            type_table
+                .rows
+                .push(crate::vocab::types::RutType { name, kind });
             let _ = entry.key;
         }
         let mut ifaces: Vec<IfaceDesc> = Vec::new();
@@ -375,7 +377,7 @@ impl<'w> Linker<'w> {
                             .iter()
                             .filter_map(|k| resolve_key(k, &type_ids))
                             .collect(),
-                        ret: resolve_key(&m.ret, &type_ids).unwrap_or(rut_ir::types::TY_NIL),
+                        ret: resolve_key(&m.ret, &type_ids).unwrap_or(crate::vocab::types::TY_NIL),
                     }
                 })
                 .collect();
@@ -617,8 +619,8 @@ impl<'w> Linker<'w> {
 /// Re-mint a `Name` into the link-local table: a well-known id is
 /// universal in every table (N3) and answers itself; any other id is
 /// re-interned from the spelling it carries.
-fn link_name(name: &rut_ir::Name, names: &mut Interner) -> rut_ir::Name {
-    if name.id.0 <= rut_ir::sym::RESOLVE.0 {
+fn link_name(name: &crate::vocab::Name, names: &mut Interner) -> crate::vocab::Name {
+    if name.id.0 <= rut_ast::sym::RESOLVE.0 {
         return name.clone();
     }
     name.in_names(names)

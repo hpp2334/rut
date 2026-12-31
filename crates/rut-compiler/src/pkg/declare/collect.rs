@@ -162,7 +162,9 @@ impl PkgScope<'_> {
                 .capability(m)
                 .map(|k| crate::keyed::CapabilityKey(k.into())),
             kind: DeclSpec::Alias {
-                target: crate::keyed::AliasTarget::Type(TypeKey::Fixed(rut_ir::types::TY_ERR)),
+                target: crate::keyed::AliasTarget::Type(TypeKey::Fixed(
+                    crate::vocab::types::TY_ERR,
+                )),
             },
         });
     }
@@ -177,7 +179,7 @@ impl Compile<'_> {
         m: ModuleId,
         node: TyRef,
         iface_id: u32,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
     ) -> TypeId {
         // a trait declaration's `Self` is the trait object at any
         // structural depth (`(?Self, ?E)` — the rut-json batch phase 1,
@@ -371,9 +373,9 @@ impl Compile<'_> {
             return;
         };
         let linkage = match linkage {
-            rut_ir::Linkage::Plain => Linkage::Plain,
-            rut_ir::Linkage::Host => Linkage::Host,
-            rut_ir::Linkage::Intrinsic => Linkage::Intrinsic,
+            crate::vocab::Linkage::Plain => Linkage::Plain,
+            crate::vocab::Linkage::Host => Linkage::Host,
+            crate::vocab::Linkage::Intrinsic => Linkage::Intrinsic,
         };
         let placeholder = self.types.decl_ty(&entry);
         let mut resolved: Vec<FieldInfo> = Vec::new();
@@ -390,7 +392,7 @@ impl Compile<'_> {
             }
             let fty = self.resolve_type(m, fd.ty, &[], Some(placeholder));
             resolved.push(FieldInfo {
-                name: rut_ir::Name::new(fd.name.ident, self.scope.spelling(m, fd.name)),
+                name: crate::vocab::Name::new(fd.name.ident, self.scope.spelling(m, fd.name)),
                 ty: fty,
                 vis: field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
@@ -454,13 +456,13 @@ impl Compile<'_> {
             return;
         };
         let linkage = match linkage {
-            rut_ir::Linkage::Plain => Linkage::Plain,
-            rut_ir::Linkage::Host => Linkage::Host,
-            rut_ir::Linkage::Intrinsic => Linkage::Intrinsic,
+            crate::vocab::Linkage::Plain => Linkage::Plain,
+            crate::vocab::Linkage::Host => Linkage::Host,
+            crate::vocab::Linkage::Intrinsic => Linkage::Intrinsic,
         };
         let generics = generics.clone();
         let ty = self.types.decl_ty(&entry);
-        let env: Vec<(rut_ir::Name, TypeId)> = generics
+        let env: Vec<(crate::vocab::Name, TypeId)> = generics
             .iter()
             .cloned()
             .map(|p| {
@@ -479,7 +481,7 @@ impl Compile<'_> {
             let fd = fh.get(self.scope.ast(m));
             let fty = self.resolve_type(m, fd.ty, &env, Some(ty));
             resolved.push(FieldInfo {
-                name: rut_ir::Name::new(fd.name.ident, self.scope.spelling(m, fd.name)),
+                name: crate::vocab::Name::new(fd.name.ident, self.scope.spelling(m, fd.name)),
                 ty: fty,
                 vis: field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
@@ -614,11 +616,11 @@ impl Compile<'_> {
         }
         // member values: sequential from 0 — each member's label is its
         // own source spelling (the AST name in hand)
-        let member_names: Vec<rut_ir::Name> = members
+        let member_names: Vec<crate::vocab::Name> = members
             .iter()
             .map(|mm| self.scope.ir_name(m, *mm))
             .collect();
-        let vals: Vec<(rut_ir::Name, i64)> = member_names
+        let vals: Vec<(crate::vocab::Name, i64)> = member_names
             .iter()
             .cloned()
             .enumerate()
@@ -753,7 +755,7 @@ impl Compile<'_> {
                             .scope
                             .gate_intrinsic_pkg(&mut self.build, self.scope.at_any(m, it.any()))
                         {
-                            if !rut_ir::primitives::is_boot_primitive(pname) {
+                            if !crate::vocab::primitives::is_boot_primitive(pname) {
                                 self.build.err(
                                     self.scope.name_at(m, d.name),
                                     format!(
@@ -783,7 +785,7 @@ impl Compile<'_> {
                                         continue;
                                     };
                                     let mname = mh.get(ast).name;
-                                    if !rut_ir::primitives::is_lowered_prim_member(
+                                    if !crate::vocab::primitives::is_lowered_prim_member(
                                         pname,
                                         mname.ident,
                                     ) {
@@ -826,7 +828,7 @@ impl Compile<'_> {
                     let bounds = node.requires.clone();
                     let generics = node.generics.clone();
                     let key = self.scope.node_key(m, it.any());
-                    let env: Vec<(rut_ir::Name, TypeId)> = generics
+                    let env: Vec<(crate::vocab::Name, TypeId)> = generics
                         .iter()
                         .map(|g| {
                             let n = self.scope.ir_name(m, *g);
@@ -887,7 +889,7 @@ impl Compile<'_> {
         // pass 2: data-body members are validated by `declare_all`
         // after `build_methods` has laid the method DeclSpec rows the
         // member pass reads (markers, duplicate names, contracts).
-        let mut seen_fns: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = Vec::new();
+        let mut seen_fns: Vec<(crate::vocab::Name, InFile<Handle<FnNode>>)> = Vec::new();
         for m in self.scope.files().modules() {
             let ast = self.scope.ast(m);
             for &it in self.scope.files().items(m) {

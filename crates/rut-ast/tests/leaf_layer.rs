@@ -11,7 +11,7 @@
 use rut_ast::lexer::lexer::lex_normalized;
 use rut_ast::lexer::token::Tok;
 use rut_ast::parser::parse_with_recover;
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 #[test]
 fn the_leaf_layer_is_one_call_away_and_deterministic() {

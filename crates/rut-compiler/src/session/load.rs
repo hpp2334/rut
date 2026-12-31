@@ -31,8 +31,9 @@
 
 use crate::filed::InFile;
 use crate::session::files::PkgFiles;
+use rut_ast::IdentId;
+use rut_ast::Interner;
 use rut_ast::{ItemRef, Vis};
-use rut_ir::{IdentId, Interner};
 use std::collections::BTreeMap;
 
 use crate::identity::Spec;

@@ -227,26 +227,26 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
 /// convention dies the row is deleted and the survivors renumber, so
 /// every id below names a live row.
 ///
-/// Used as `rut_ir::SELF` etc.
+/// Used as `rut_ast::sym::SELF` etc.
 pub const SELF: IdentId = IdentId(0); // `self`
 pub const SELF_TY: IdentId = IdentId(1); // `Self`
 pub const NIL: IdentId = IdentId(2);
 pub const LEN: IdentId = IdentId(4);
 pub const NEW: IdentId = IdentId(6);
 pub const SLICE: IdentId = IdentId(10);
-pub(crate) const BOOL: IdentId = IdentId(11);
+pub const BOOL: IdentId = IdentId(11);
 pub const STR: IdentId = IdentId(12);
 pub const BYTES: IdentId = IdentId(13);
 pub const F32: IdentId = IdentId(14);
 pub const F64: IdentId = IdentId(15);
-pub(crate) const I8: IdentId = IdentId(16);
-pub(crate) const I16: IdentId = IdentId(17);
-pub(crate) const I32: IdentId = IdentId(18);
-pub(crate) const I64: IdentId = IdentId(19);
-pub(crate) const U8: IdentId = IdentId(20);
-pub(crate) const U16: IdentId = IdentId(21);
-pub(crate) const U32: IdentId = IdentId(22);
-pub(crate) const U64: IdentId = IdentId(23);
+pub const I8: IdentId = IdentId(16);
+pub const I16: IdentId = IdentId(17);
+pub const I32: IdentId = IdentId(18);
+pub const I64: IdentId = IdentId(19);
+pub const U8: IdentId = IdentId(20);
+pub const U16: IdentId = IdentId(21);
+pub const U32: IdentId = IdentId(22);
+pub const U64: IdentId = IdentId(23);
 pub const OPAQUE: IdentId = IdentId(25);
 /// The iteration contract's name — a type is iterable when it registers
 /// `impl Iterable<E> for T` (the old `Iterator` spelling retired).
@@ -259,16 +259,16 @@ pub const ZEROED: IdentId = IdentId(32);
 pub const FROM_CODE: IdentId = IdentId(33);
 // builtin's numeric-method names (the integer prims' `primitive` bodies) + `NAN`, builtin's first const — well-known so every interner
 // agrees on the method-table keys
-pub(crate) const WRAPPING_ADD: IdentId = IdentId(34);
-pub(crate) const WRAPPING_SUB: IdentId = IdentId(35);
-pub(crate) const WRAPPING_MUL: IdentId = IdentId(36);
-pub(crate) const WRAPPING_SHL: IdentId = IdentId(37);
-pub(crate) const SATURATING_ADD: IdentId = IdentId(38);
-pub(crate) const SATURATING_SUB: IdentId = IdentId(39);
-pub(crate) const SATURATING_MUL: IdentId = IdentId(40);
-pub(crate) const CHECKED_ADD: IdentId = IdentId(41);
-pub(crate) const CHECKED_SUB: IdentId = IdentId(42);
-pub(crate) const CHECKED_MUL: IdentId = IdentId(43);
+pub const WRAPPING_ADD: IdentId = IdentId(34);
+pub const WRAPPING_SUB: IdentId = IdentId(35);
+pub const WRAPPING_MUL: IdentId = IdentId(36);
+pub const WRAPPING_SHL: IdentId = IdentId(37);
+pub const SATURATING_ADD: IdentId = IdentId(38);
+pub const SATURATING_SUB: IdentId = IdentId(39);
+pub const SATURATING_MUL: IdentId = IdentId(40);
+pub const CHECKED_ADD: IdentId = IdentId(41);
+pub const CHECKED_SUB: IdentId = IdentId(42);
+pub const CHECKED_MUL: IdentId = IdentId(43);
 // the json-perf batch phase 2's general scan/classify surface: the `str`
 // members `code_at`/`scan`/`starts_with` — well-known so every interner
 // agrees on the surface names (the tokenizer primitives ANY parser
@@ -313,41 +313,41 @@ pub const CONCAT: IdentId = IdentId(76);
 // (`?T` is a distinct type spelling, and the engine's string lookups
 // derive frame/struct names from `type_name`, so the row must carry it).
 pub const OPT_STR: IdentId = IdentId(80);
-pub(crate) const OPT_BYTES: IdentId = IdentId(81);
-pub(crate) const OPT_OPAQUE: IdentId = IdentId(82);
+pub const OPT_BYTES: IdentId = IdentId(81);
+pub const OPT_OPAQUE: IdentId = IdentId(82);
 // (v37 — the `typeid`/`typeof` spellings died with the vocabulary
 // amendment v3; the rows left the table, the survivors renumbered
 // dense.)
 // the float math surface — the `primitive f32`/`f64` bodies' member
-// names (the float members' one lowering table is
-// `crate::primitives::float_member`); appended: ids are wire vocabulary
-pub(crate) const SQRT: IdentId = IdentId(90);
-pub(crate) const FLOOR: IdentId = IdentId(91);
-pub(crate) const CEIL: IdentId = IdentId(92);
-pub(crate) const ROUND: IdentId = IdentId(93);
-pub(crate) const TRUNC: IdentId = IdentId(94);
-pub(crate) const EXP: IdentId = IdentId(95);
-pub(crate) const LN: IdentId = IdentId(96);
-pub(crate) const LOG2: IdentId = IdentId(97);
-pub(crate) const LOG10: IdentId = IdentId(98);
-pub(crate) const SIN: IdentId = IdentId(99);
-pub(crate) const COS: IdentId = IdentId(100);
-pub(crate) const TAN: IdentId = IdentId(101);
-pub(crate) const ASIN: IdentId = IdentId(102);
-pub(crate) const ACOS: IdentId = IdentId(103);
-pub(crate) const ATAN: IdentId = IdentId(104);
-pub(crate) const SINH: IdentId = IdentId(105);
-pub(crate) const COSH: IdentId = IdentId(106);
-pub(crate) const TANH: IdentId = IdentId(107);
-pub(crate) const POW: IdentId = IdentId(108);
-pub(crate) const ATAN2: IdentId = IdentId(109);
-pub(crate) const HYPOT: IdentId = IdentId(110);
-pub(crate) const COPYSIGN: IdentId = IdentId(111);
-pub(crate) const FMA: IdentId = IdentId(112);
-pub(crate) const ABS: IdentId = IdentId(113);
-pub(crate) const MIN: IdentId = IdentId(114);
-pub(crate) const MAX: IdentId = IdentId(115);
-pub(crate) const SIGNUM: IdentId = IdentId(116);
+// names (the compiler's primitive float-member table is the one
+// lowering table); appended: ids are wire vocabulary
+pub const SQRT: IdentId = IdentId(90);
+pub const FLOOR: IdentId = IdentId(91);
+pub const CEIL: IdentId = IdentId(92);
+pub const ROUND: IdentId = IdentId(93);
+pub const TRUNC: IdentId = IdentId(94);
+pub const EXP: IdentId = IdentId(95);
+pub const LN: IdentId = IdentId(96);
+pub const LOG2: IdentId = IdentId(97);
+pub const LOG10: IdentId = IdentId(98);
+pub const SIN: IdentId = IdentId(99);
+pub const COS: IdentId = IdentId(100);
+pub const TAN: IdentId = IdentId(101);
+pub const ASIN: IdentId = IdentId(102);
+pub const ACOS: IdentId = IdentId(103);
+pub const ATAN: IdentId = IdentId(104);
+pub const SINH: IdentId = IdentId(105);
+pub const COSH: IdentId = IdentId(106);
+pub const TANH: IdentId = IdentId(107);
+pub const POW: IdentId = IdentId(108);
+pub const ATAN2: IdentId = IdentId(109);
+pub const HYPOT: IdentId = IdentId(110);
+pub const COPYSIGN: IdentId = IdentId(111);
+pub const FMA: IdentId = IdentId(112);
+pub const ABS: IdentId = IdentId(113);
+pub const MIN: IdentId = IdentId(114);
+pub const MAX: IdentId = IdentId(115);
+pub const SIGNUM: IdentId = IdentId(116);
 // the type vocabulary's one spelling (v37 — `typeid` renamed): the
 // raw type-id word, spellable only inside core/core_host (the
 // `__builtin_*` namespace law); appended: ids are wire vocabulary
@@ -380,17 +380,17 @@ pub const TO_INT: IdentId = IdentId(125);
 // the crossing optionals' row names (the one-lane-table law): the boot
 // `?T` lane of every crossing elem — appended at the END (ids are wire
 // vocabulary)
-pub(crate) const OPT_U8: IdentId = IdentId(126);
-pub(crate) const OPT_U16: IdentId = IdentId(127);
-pub(crate) const OPT_U32: IdentId = IdentId(128);
-pub(crate) const OPT_U64: IdentId = IdentId(129);
-pub(crate) const OPT_I8: IdentId = IdentId(130);
-pub(crate) const OPT_I16: IdentId = IdentId(131);
-pub(crate) const OPT_I32: IdentId = IdentId(132);
-pub(crate) const OPT_I64: IdentId = IdentId(133);
-pub(crate) const OPT_F32: IdentId = IdentId(134);
-pub(crate) const OPT_F64: IdentId = IdentId(135);
-pub(crate) const OPT_BOOL: IdentId = IdentId(136);
+pub const OPT_U8: IdentId = IdentId(126);
+pub const OPT_U16: IdentId = IdentId(127);
+pub const OPT_U32: IdentId = IdentId(128);
+pub const OPT_U64: IdentId = IdentId(129);
+pub const OPT_I8: IdentId = IdentId(130);
+pub const OPT_I16: IdentId = IdentId(131);
+pub const OPT_I32: IdentId = IdentId(132);
+pub const OPT_I64: IdentId = IdentId(133);
+pub const OPT_F32: IdentId = IdentId(134);
+pub const OPT_F64: IdentId = IdentId(135);
+pub const OPT_BOOL: IdentId = IdentId(136);
 // the launcher's surface names (`builtin`'s seven package-private launcher
 // rows); appended: ids are wire vocabulary
 pub const LAUNCH: IdentId = IdentId(137);
@@ -412,52 +412,3 @@ pub const DECODE_UTF8_LOSSY: IdentId = IdentId(79);
 // well-known ids as the family identity for array/opt rows).
 pub const ARRAY: IdentId = IdentId(24);
 pub const OPT: IdentId = IdentId(52);
-
-/// The type a primitive name denotes (`sym::I32` -> `TY_I32`), or
-/// `None` for non-type names. Mirrors the resolver's primitive table.
-pub fn primitive_ty(id: IdentId) -> Option<crate::types::TypeId> {
-    use crate::types::*;
-    Some(match id {
-        NIL => TY_NIL,
-        BOOL => TY_BOOL,
-        STR => TY_STR,
-        BYTES => TY_BYTES,
-        F32 => TY_F32,
-        F64 => TY_F64,
-        I8 => TY_I8,
-        I16 => TY_I16,
-        I32 => TY_I32,
-        I64 => TY_I64,
-        U8 => TY_U8,
-        U16 => TY_U16,
-        U32 => TY_U32,
-        U64 => TY_U64,
-        _ => return None,
-    })
-}
-
-/// The primitive name a boot type id denotes (`TY_I32` -> `sym::I32`),
-/// or `None` for a non-primitive row. The inverse of [`primitive_ty`],
-/// plus `opaque` (the erasure box is a boot primitive with one member
-/// but no `primitive_ty` row).
-pub(crate) fn primitive_name(id: crate::types::TypeId) -> Option<IdentId> {
-    use crate::types::*;
-    Some(match id {
-        TY_NIL => NIL,
-        TY_BOOL => BOOL,
-        TY_STR => STR,
-        TY_BYTES => BYTES,
-        TY_F32 => F32,
-        TY_F64 => F64,
-        TY_I8 => I8,
-        TY_I16 => I16,
-        TY_I32 => I32,
-        TY_I64 => I64,
-        TY_U8 => U8,
-        TY_U16 => U16,
-        TY_U32 => U32,
-        TY_U64 => U64,
-        TY_OPAQUE => OPAQUE,
-        _ => return None,
-    })
-}

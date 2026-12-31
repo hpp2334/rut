@@ -46,11 +46,13 @@ mod document;
 pub mod lexer;
 mod names;
 pub mod parser;
+pub mod sym;
 
 pub use ast::*;
 pub use bindings::{expr_children, resolve as resolve_binding, BindKind, Binding};
 pub use document::Doc;
 pub use names::name_positions;
+pub use sym::{IdentId, Interner};
 // the specifier law's one spelling check — the grammar's own
 // vocabulary, root-reachable beside the tree it validates
 pub use parser::{spec_kind, SpecKind};

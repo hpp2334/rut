@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use rut_ir::types::TypeId;
-use rut_ir::Name;
+use crate::vocab::types::TypeId;
+use crate::vocab::Name;
 
 use crate::graph::ProgramGraph;
 use crate::keyed::{IfaceKey, LabelMemo, LabelNames, NodeKey, TypeKey};
@@ -37,11 +37,14 @@ impl LabelNames for GraphLabels<'_> {
         self.decls
             .get(&key)
             .map(|name| (*name).clone())
-            .unwrap_or_else(|| Name::new(rut_ir::sym::ERR, "?"))
+            .unwrap_or_else(|| Name::new(rut_ast::sym::ERR, "?"))
     }
 
     fn boot_label(&self, id: TypeId) -> Name {
-        rut_ir::types::TypeTable::boot().type_at(id).name.clone()
+        crate::vocab::types::TypeTable::boot()
+            .type_at(id)
+            .name
+            .clone()
     }
 
     fn stored_label(&self, key: &TypeKey) -> Option<&Name> {

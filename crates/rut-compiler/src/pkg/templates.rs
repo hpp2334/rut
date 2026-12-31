@@ -9,9 +9,10 @@
 use crate::pkg::Compile;
 use std::collections::{HashSet, VecDeque};
 
+use crate::vocab::types::{FieldInfo, FieldVis, TyKind, TypeId, TY_BOOL};
+use crate::vocab::Name;
+use rut_ast::sym;
 use rut_ast::{AnyHandle, FieldDeclNode, FnNode, Handle, MethodDeclNode, NodeKindId};
-use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId, TY_BOOL};
-use rut_ir::{sym, Name};
 
 use crate::filed::InFile;
 use crate::keyed::{
@@ -48,7 +49,7 @@ fn assign_target_key(target: &crate::typed::AssignTarget) -> Option<&TypeKey> {
     }
 }
 
-fn generic_param_keys(owner: &NodeKey, generics: &[rut_ir::Name]) -> Vec<GenericParamKey> {
+fn generic_param_keys(owner: &NodeKey, generics: &[crate::vocab::Name]) -> Vec<GenericParamKey> {
     generics
         .iter()
         .map(|g| GenericParamKey {
@@ -58,7 +59,7 @@ fn generic_param_keys(owner: &NodeKey, generics: &[rut_ir::Name]) -> Vec<Generic
         .collect()
 }
 
-fn entry_generics(entry: &DeclEntry) -> Vec<rut_ir::Name> {
+fn entry_generics(entry: &DeclEntry) -> Vec<crate::vocab::Name> {
     match &entry.kind {
         DeclSpec::Struct { generics, .. }
         | DeclSpec::Enum { generics, .. }
@@ -394,7 +395,7 @@ impl<'a> Substitution<'a> {
             .push((owner.clone(), params.to_vec(), args.to_vec()));
     }
     fn lookup(&self, owner: &NodeKey, param: &Name) -> Option<TypeKey> {
-        if param.id == rut_ir::sym::SELF_TY && owner == self.owner {
+        if param.id == rut_ast::sym::SELF_TY && owner == self.owner {
             return Some(TypeKey::Decl {
                 decl: owner.clone(),
                 type_args: self.args.to_vec(),
@@ -537,7 +538,7 @@ impl Compile<'_> {
                                 is_const: f.is_const,
                             });
                         }
-                        if *linkage == rut_ir::Linkage::Intrinsic {
+                        if *linkage == crate::vocab::Linkage::Intrinsic {
                             out.push(self.types.intrinsic_hidden_field(&mut self.names));
                         }
                         self.types.row_mut(reserved).kind = TyKind::Struct { fields: out };
@@ -990,13 +991,13 @@ impl Compile<'_> {
             .map(|p| {
                 self.types
                     .lookup_key(&p.ty)
-                    .unwrap_or(rut_ir::types::TY_ERR)
+                    .unwrap_or(crate::vocab::types::TY_ERR)
             })
             .collect();
         let ret = self
             .types
             .lookup_key(&ir.ret)
-            .unwrap_or(rut_ir::types::TY_NIL);
+            .unwrap_or(crate::vocab::types::TY_NIL);
         FuncShape {
             name: name.into(),
             params,
@@ -1035,7 +1036,7 @@ impl Compile<'_> {
                             let mvis = matches!(
                                 &m.kind,
                                 DeclSpec::Method {
-                                    vis: rut_ir::types::FieldVis::Pub,
+                                    vis: crate::vocab::types::FieldVis::Pub,
                                     ..
                                 }
                             );
@@ -1192,7 +1193,7 @@ impl Compile<'_> {
             else {
                 continue;
             };
-            let mut impl_methods: Vec<rut_ir::IdentId> = Vec::new();
+            let mut impl_methods: Vec<rut_ast::IdentId> = Vec::new();
             for ik in impls {
                 let entry = match ik {
                     IfaceKey::Decl { decl, .. } => self.decl(decl).cloned(),
@@ -1295,7 +1296,7 @@ impl Compile<'_> {
         );
         let ir =
             crate::pkg::body::FnCompiler::field_init_ir(self, &subst, sty, owner_any, init_node)?;
-        let name = rut_ir::Name::new(
+        let name = crate::vocab::Name::new(
             struct_entry.name.id,
             format!("{}$init.{}", struct_entry.name.text, field.name.text),
         );
@@ -1412,8 +1413,8 @@ impl Compile<'_> {
     fn placeholder_subst(
         &mut self,
         key: &NodeKey,
-        generics: &[rut_ir::Name],
-    ) -> Vec<(rut_ir::Name, TypeId)> {
+        generics: &[crate::vocab::Name],
+    ) -> Vec<(crate::vocab::Name, TypeId)> {
         generics
             .iter()
             .map(|g| {

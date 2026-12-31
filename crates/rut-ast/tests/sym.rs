@@ -1,4 +1,4 @@
-use rut_ir::sym::*;
+use rut_ast::sym::*;
 /// Every `sym::` constant must address its documented text — the
 /// table and the constants may never drift apart.
 #[test]

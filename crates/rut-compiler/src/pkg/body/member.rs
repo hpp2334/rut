@@ -10,7 +10,7 @@ use crate::pkg::body::call::ResolvedHead;
 /// lane and the call lane are the only consumers.
 pub(crate) struct MemberProj {
     /// struct substitution ++ the member's own (already spelled) args
-    pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
+    pub(crate) subst: Vec<(crate::vocab::Name, TypeId)>,
     /// [self_ty?, ...declared] — the callee body's own `params` rows
     pub(crate) ptys: Vec<TypeId>,
     pub(crate) ret: TypeId,
@@ -30,7 +30,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         dtext: &str,
         dname: IdentId,
-        struct_subst: &[(rut_ir::Name, TypeId)],
+        struct_subst: &[(crate::vocab::Name, TypeId)],
         self_ty: TypeId,
         mnode: InFile<Handle<MethodDeclNode>>,
         method_generics: &[TyRef],
@@ -98,7 +98,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the callee's module and instantiation own the signature —
         // the filed method node's own file, the window's module (BC5)
         let (ptys, ret) = self.in_module(mnode.file, |this| {
-            let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
+            let mbounds: Vec<(crate::vocab::Name, InFile<TyRef>)> = md
                 .bounds
                 .iter()
                 .map(|(g, t)| {
@@ -197,7 +197,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     self.compile.instantiate(n, args.clone(), sp)
                 };
-                let subst: Vec<(rut_ir::Name, TypeId)> = generics.into_iter().zip(args).collect();
+                let subst: Vec<(crate::vocab::Name, TypeId)> =
+                    generics.into_iter().zip(args).collect();
                 self.project_member(
                     &dtext,
                     n,
@@ -381,7 +382,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn struct_args(
         &mut self,
         head: &PathSeg,
-        generics: &[rut_ir::Name],
+        generics: &[crate::vocab::Name],
         dname: IdentId,
         mname: IdentId,
         takes_self: bool,

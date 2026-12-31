@@ -141,7 +141,7 @@ fn anonymous_families_share_one_id_across_packages() {
     // names the array type, and the root downcasts `<[i64]>` — z's row
     // again mounted first. The nested and singleton families are
     // covered structurally by `TypeTable::intern`'s own dedup pin in
-    // rut-ir's tests; they need no further
+    // the compiler's tests; they need no further
     // end-to-end program.
     let v = run_main(&[
         (

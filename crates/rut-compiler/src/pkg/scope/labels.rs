@@ -2,7 +2,7 @@
 //! row — compiler labels, never a reverse interner read). Type labels
 //! route through `LabelNames`/`label` (`pkg/label.rs`).
 
-use rut_ir::IdentId;
+use rut_ast::IdentId;
 
 use super::PkgScope;
 use crate::keyed::DeclSpec;
@@ -11,7 +11,7 @@ use crate::pkg::build::Build;
 impl<'a> PkgScope<'a> {
     /// A free function's label: the declared row, or the imported row that
     /// bound the name.
-    pub(crate) fn fn_label(&self, build: &Build<'_>, id: IdentId) -> Option<rut_ir::Name> {
+    pub(crate) fn fn_label(&self, build: &Build<'_>, id: IdentId) -> Option<crate::vocab::Name> {
         build
             .decls()
             .iter()

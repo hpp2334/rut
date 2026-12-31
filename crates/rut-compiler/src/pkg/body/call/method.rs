@@ -4,7 +4,12 @@ use crate::pkg::state::TcResult;
 
 /// `find_foreign_inherent`'s hit row: `(export row, method index,
 /// struct substitution args, decl name when the struct is generic)`.
-type ForeignInherentHit = (usize, usize, Vec<(rut_ir::Name, TypeId)>, Option<IdentId>);
+type ForeignInherentHit = (
+    usize,
+    usize,
+    Vec<(crate::vocab::Name, TypeId)>,
+    Option<IdentId>,
+);
 
 use crate::pkg::body::*;
 
@@ -13,7 +18,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_method(
         &mut self,
         recv: ExprRef,
-        name: rut_ir::Name,
+        name: crate::vocab::Name,
         name_sp: rut_ast::Name,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
@@ -418,7 +423,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     {
                         let (is_disposal, mname) = {
                             let m = &self.compile.scope.foreign_inherents()[ih].methods[midx];
-                            (m.marker == rut_ir::MARKER_DISPOSAL, m.name.text.to_string())
+                            (
+                                m.marker == crate::vocab::MARKER_DISPOSAL,
+                                m.name.text.to_string(),
+                            )
                         };
                         self.refuse_disposal_call(is_disposal, &mname, sp)?;
                         let takes_self = self.compile.types.exported_method_takes_self(
@@ -546,7 +554,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         iface: crate::keyed::IfaceKey,
         method: u16,
-        method_name: rut_ir::Name,
+        method_name: crate::vocab::Name,
         _slot: u32,
         param_tys: Vec<TypeId>,
         ret_ty: TypeId,

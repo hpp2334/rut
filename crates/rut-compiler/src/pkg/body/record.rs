@@ -42,7 +42,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 is_map: true,
             }
         } else {
-            let field_rows: Vec<(rut_ir::Name, TypeId)> =
+            let field_rows: Vec<(crate::vocab::Name, TypeId)> =
                 match self.compile.types.table().kind(sty).clone() {
                     TyKind::Struct { fields } => {
                         fields.into_iter().map(|f| (f.name, f.ty)).collect()
@@ -346,12 +346,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<(
         Vec<(
-            rut_ir::Name,
+            crate::vocab::Name,
             TypeId,
             Option<InFile<ExprRef>>,
             Option<InFile<Handle<FieldDeclNode>>>,
         )>,
-        Vec<(rut_ir::Name, TypeId)>,
+        Vec<(crate::vocab::Name, TypeId)>,
         bool,
         Option<InFile<AnyHandle>>,
         Option<(Spec, IdentId, Vec<TypeId>)>,
@@ -400,7 +400,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .map(|k| self.compile.types.lookup_key(k).unwrap_or(TY_ERR))
             .collect();
-        let struct_subst: Vec<(rut_ir::Name, TypeId)> = generics
+        let struct_subst: Vec<(crate::vocab::Name, TypeId)> = generics
             .iter()
             .cloned()
             .zip(arg_ids.iter().copied())
@@ -533,7 +533,7 @@ impl Compile<'_> {
     pub(crate) fn record_lit_key_is_value(
         &mut self,
         m: ModuleId,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         ty: TyRef,
     ) -> bool {
         let TyRef::Path(h) = ty else {

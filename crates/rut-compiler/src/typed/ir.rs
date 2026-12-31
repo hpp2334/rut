@@ -2,8 +2,9 @@
 //! type as a `TypeKey`; no node holds a compiled op, a virtual
 //! register or a branch label.
 
+use crate::vocab::Name;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
-use rut_ir::{Interner, Name};
+use rut_ast::Interner;
 
 use crate::keyed::{BindingId, CallTarget, NodeKey, TypeKey};
 use crate::session::files::ModuleFileSpan;
@@ -34,7 +35,7 @@ pub(crate) struct Mark(pub(crate) u32);
 #[derive(Clone, Debug)]
 pub(crate) struct BindingInfo {
     pub(crate) binding: BindingId,
-    pub(crate) name: rut_ir::Name,
+    pub(crate) name: crate::vocab::Name,
     pub(crate) ty: TypeKey,
 }
 

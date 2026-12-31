@@ -25,7 +25,7 @@ impl Compile<'_> {
             if matches!(
                 entry.kind,
                 DeclSpec::Function {
-                    linkage: rut_ir::Linkage::Host,
+                    linkage: crate::vocab::Linkage::Host,
                     ..
                 }
             ) {

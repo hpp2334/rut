@@ -11,7 +11,7 @@
 //! file against its store copy ([`mirror_ok`]): a missing or drifted
 //! copy drops the jump, never a wrong jump.
 
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 use crate::env;
 use crate::world::{File, Lane, Stamp};

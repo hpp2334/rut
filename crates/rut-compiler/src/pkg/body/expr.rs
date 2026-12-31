@@ -5,7 +5,7 @@
 use super::*;
 use crate::pkg::state::TypeComposing;
 use crate::pkg::state::{numeric_prim, TcResult};
-use rut_ir::sym;
+use rut_ast::sym;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- expressions ----

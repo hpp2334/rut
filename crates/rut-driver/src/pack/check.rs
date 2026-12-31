@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rut_ast::lexer::diag::{render_diags_grouped, Diag};
 use rut_ast::lexer::span::Span;
+use rut_ast::Interner;
 use rut_compiler::{refusal_msg, ModuleEdges, SpecEdge, SpecRefused};
-use rut_ir::Interner;
 
 use crate::fs::{join, normalize, Fs};
 use crate::pack::PackError;

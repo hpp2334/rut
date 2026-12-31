@@ -1684,7 +1684,6 @@ name = "rut-ast"
 version = "0.2.0"
 dependencies = [
  "once_cell",
- "rut-ir",
  "serde_json",
  "unicode-ident",
 ]
@@ -1740,7 +1739,6 @@ version = "0.2.0"
 dependencies = [
  "rut-abi",
  "rut-ast",
- "rut-ir",
  "rut-wasmcheck",
  "wasm-encoder 0.240.0",
  "wasmparser 0.240.0",
@@ -1761,7 +1759,6 @@ dependencies = [
  "rut-ast",
  "rut-compiler",
  "rut-host",
- "rut-ir",
  "rut-native",
  "rut-provider",
  "rut-testkit",
@@ -1845,10 +1842,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rut-ir"
-version = "0.2.0"
-
-[[package]]
 name = "rut-lsp"
 version = "0.2.0"
 dependencies = [
@@ -1857,7 +1850,6 @@ dependencies = [
  "rut-ast",
  "rut-compiler",
  "rut-driver",
- "rut-ir",
  "rut-testkit",
  "serde",
  "serde_json",

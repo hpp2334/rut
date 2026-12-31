@@ -8,6 +8,7 @@ use crate::keyed::{DeclSpec, GenericParamKey, NodeId, NodeKey, TypeKey};
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::TypeComposing;
 use crate::pkg::Compile;
+use crate::vocab::primitives::primitive_ty;
 use rut_abi::shape::Shape;
 use rut_ast::lexer::MAX_DEPTH;
 
@@ -20,7 +21,7 @@ use rut_ast::lexer::MAX_DEPTH;
 /// question. See [`Types::resolve`].
 pub(crate) type SigKey = (
     PkgFiled<AnyHandle>,
-    Vec<(rut_ir::Name, TypeId)>,
+    Vec<(crate::vocab::Name, TypeId)>,
     Option<TypeId>,
     ModuleId,
 );
@@ -34,7 +35,7 @@ impl Types {
     pub(crate) fn placeholder_env(
         &mut self,
         decl: PkgFiled<AnyHandle>,
-        params: &[rut_ir::Name],
+        params: &[crate::vocab::Name],
         args: &[TypeId],
     ) -> std::collections::HashMap<TypeId, TypeId> {
         params
@@ -62,7 +63,7 @@ impl Types {
     pub(crate) fn param_placeholder(
         &mut self,
         decl: PkgFiled<AnyHandle>,
-        p: rut_ir::Name,
+        p: crate::vocab::Name,
     ) -> TypeId {
         // laid once per (declaration, parameter): every later ask of the
         // same declaration reads the same row — the export row's
@@ -83,7 +84,7 @@ impl Types {
             return row;
         }
         let spelling: Box<str> = format!("#{}", p.text).into();
-        let name = rut_ir::Name::new(p.id, spelling);
+        let name = crate::vocab::Name::new(p.id, spelling);
         let kind_name = p;
         let type_key = TypeKey::GenericParam(key.clone());
         let row = self.push_row(TyKind::Param { name: kind_name }, type_key, name);
@@ -118,7 +119,7 @@ impl Types {
     pub(crate) fn carried_param_rows_named(
         &self,
         spellings: &[TypeId],
-        params: &[rut_ir::Name],
+        params: &[crate::vocab::Name],
     ) -> Vec<(IdentId, TypeId)> {
         let found = self.carried_param_rows(spellings);
         params
@@ -192,7 +193,7 @@ impl Types {
     pub(crate) fn carried_subst_env(
         &self,
         spellings: &[TypeId],
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> std::collections::HashMap<TypeId, TypeId> {
         let rows = self.carried_param_rows(spellings);
@@ -243,7 +244,7 @@ impl Types {
     }
 
     /// The interface descriptor's base trait name.
-    pub(crate) fn iface_base(&self, iface_id: u32) -> &rut_ir::Name {
+    pub(crate) fn iface_base(&self, iface_id: u32) -> &crate::vocab::Name {
         &self.iface(iface_id).base
     }
 
@@ -272,11 +273,11 @@ impl Types {
 
     /// Does `t` mention one of `params` as a `Param` row anywhere in its
     /// structure (the hint lane's gate)?
-    pub(crate) fn mentions(&self, t: TypeId, params: &[rut_ir::Name]) -> bool {
+    pub(crate) fn mentions(&self, t: TypeId, params: &[crate::vocab::Name]) -> bool {
         self.mentions_depth(t, params, 32)
     }
 
-    fn mentions_depth(&self, t: TypeId, params: &[rut_ir::Name], depth: u32) -> bool {
+    fn mentions_depth(&self, t: TypeId, params: &[crate::vocab::Name], depth: u32) -> bool {
         if depth == 0 {
             return false;
         }
@@ -455,7 +456,7 @@ impl Types {
         scope: &PkgScope,
         m: ModuleId,
         node: TyRef,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         depth: u32,
     ) -> Option<bool> {
         if depth >= MAX_DEPTH {
@@ -769,7 +770,7 @@ impl Compile<'_> {
                 &d.kind,
                 DeclSpec::Struct {
                     generics,
-                    linkage: rut_ir::Linkage::Intrinsic,
+                    linkage: crate::vocab::Linkage::Intrinsic,
                     ..
                 } if !generics.is_empty()
             )
@@ -802,7 +803,7 @@ impl Compile<'_> {
                 if matches!(
                     &entry.kind,
                     DeclSpec::Struct {
-                        linkage: rut_ir::Linkage::Intrinsic,
+                        linkage: crate::vocab::Linkage::Intrinsic,
                         ..
                     }
                 ) {
@@ -814,7 +815,7 @@ impl Compile<'_> {
             matches!(
                 &d.kind,
                 DeclSpec::Struct {
-                    linkage: rut_ir::Linkage::Intrinsic,
+                    linkage: crate::vocab::Linkage::Intrinsic,
                     ..
                 }
             ) && self.types.decl_ty(d) == ty
@@ -905,7 +906,7 @@ impl Compile<'_> {
         m: ModuleId,
         leaf: &PathSeg,
         sp: ModuleFileSpan,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         depth: u32,
         deep: &mut bool,
     ) -> TypeId {
@@ -947,7 +948,7 @@ impl Compile<'_> {
         entry: crate::keyed::DeclEntry,
         leaf: &PathSeg,
         sp: ModuleFileSpan,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         depth: u32,
         deep: &mut bool,
     ) -> TypeId {
@@ -1081,7 +1082,7 @@ impl Compile<'_> {
         m: ModuleId,
         segs: &[PathSeg],
         sp: ModuleFileSpan,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         depth: u32,
         deep: &mut bool,
     ) -> TypeId {
@@ -1236,7 +1237,7 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         node: TyRef,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         depth: u32,
         deep: &mut bool,
     ) -> TypeId {
@@ -1372,7 +1373,7 @@ impl Compile<'_> {
                     };
                 }
                 // primitives & builtins — names compare as symbols
-                let prim = sym::primitive_ty(name);
+                let prim = primitive_ty(name);
                 if let Some(p) = prim {
                     if !seg.generics.is_empty() {
                         self.build.err(
@@ -1746,7 +1747,7 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         node: TyRef,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> TypeId {
         let mut deep = false;
@@ -1757,7 +1758,7 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         generics: &[TyRef],
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         depth: u32,
         deep: &mut bool,
     ) -> Vec<TypeId> {
@@ -1778,7 +1779,7 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         node: TyRef,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         self_ty: Option<TypeId>,
         depth: u32,
         deep: &mut bool,
@@ -1863,7 +1864,7 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         node: TyRef,
-        env: &[(rut_ir::Name, TypeId)],
+        env: &[(crate::vocab::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> TypeId {
         // an annotation that names no env ident is ENV-INDEPENDENT: keyed
@@ -1878,7 +1879,8 @@ impl Compile<'_> {
                 return TY_ERR;
             }
         };
-        let key_env: Vec<(rut_ir::Name, TypeId)> = if mentions { env.to_vec() } else { Vec::new() };
+        let key_env: Vec<(crate::vocab::Name, TypeId)> =
+            if mentions { env.to_vec() } else { Vec::new() };
         // the memo key files the annotation node under the package and
         // module it resolves in — the key names the declaration's slot
         // (L7), like every stored shape

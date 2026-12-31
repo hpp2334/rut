@@ -35,7 +35,7 @@ pub(crate) use decls::{decls_of, DeclMap};
 
 use std::collections::HashMap;
 
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 use crate::doc::Document;
 

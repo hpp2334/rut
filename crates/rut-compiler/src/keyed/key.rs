@@ -2,8 +2,11 @@
 //! A key names a source node, a type, an interface or a body; the
 //! variants are the one spelling.
 
+use crate::vocab::Name;
+use crate::vocab::TypeId;
+use rut_ast::IdentId;
+use rut_ast::Interner;
 use rut_ast::NodeKindId;
-use rut_ir::{IdentId, Interner, Name, TypeId};
 
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
@@ -178,13 +181,13 @@ pub(crate) struct BoundRow {
 /// A resolved member's signature (Phase-2 vocabulary).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MemberSig {
-    pub(crate) generics: Vec<rut_ir::Name>,
+    pub(crate) generics: Vec<crate::vocab::Name>,
     pub(crate) takes_self: bool,
     pub(crate) params: Vec<TypeKey>,
     pub(crate) ret: TypeKey,
-    pub(crate) marker: Option<rut_ir::Name>,
+    pub(crate) marker: Option<crate::vocab::Name>,
     pub(crate) requires: Vec<BoundRow>,
-    pub(crate) vis: rut_ir::types::FieldVis,
+    pub(crate) vis: crate::vocab::types::FieldVis,
 }
 
 /// A resolved member key: owner, member node, receiver type, type args,

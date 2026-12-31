@@ -280,15 +280,17 @@ The AST keeps no interner: a parse interns its names into the unit's
 table, passed by `&mut` — the formatter run's, the LSP world's; in the
 compiler, the package's own table (`Pkg.names`), and each compile copies
 it. An id names a row of ONE table, so ids compare inside that table and
-only there; `rut_ir::Name::in_names` is the one door between two tables
-(it interns the spelling the `Name` carries). The table is one-way: text
-enters by `intern`, ids answer `lookup`, and no code reads a name's
-spelling back out of an id. A row that speaks carries `rut_ir::Name { id,
-text }` — the id compares, the text was rendered once, at mint, from a
-source span or from the row's own structure. The table pre-interns a
-fixed well-known table (`rut_ir::sym`: `self`, `Self`, `nil`, `main`,
-`iterate`, the primitive members, the primitives, …), so the well-known
-ids are the only ids that mean the same in every table, and special names
+only there; `Name::in_names` is the one door between two tables (it
+interns the spelling the `Name` carries; `Name` is the compiler-owned
+row label in `rut-compiler`'s private vocabulary, while the table itself
+— `Interner`, `IdentId` and `sym` — lives in `rut-ast`). The table is
+one-way: text enters by `intern`, ids answer `lookup`, and no code reads
+a name's spelling back out of an id. A row that speaks carries
+`Name { id, text }` — the id compares, the text was rendered once, at
+mint, from a source span or from the row's own structure. The table
+pre-interns a fixed well-known table (`rut_ast::sym`: `self`, `Self`,
+`nil`, `main`, `iterate`, the primitive members, the primitives, …), so
+the well-known ids are the only ids that mean the same in every table, and special names
 compare as `IdentId` equality, never by text.
 
 The generic geometry doors live on `Ast`: `root()`, `errors()`,

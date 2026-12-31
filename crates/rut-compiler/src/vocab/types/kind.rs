@@ -1,11 +1,10 @@
 use super::prim::{PrimTy, TypeId};
-use crate::sym::Name;
+use crate::vocab::Name;
 
 /// The per-field visibility dial a type descriptor's rows carry
 /// (`TyKind::Struct`'s fields): the declaring source's member dial,
 /// stamped at collection, copied by every mirror/instantiation rebuild.
-/// rut-ir has no AST dep, so
-/// this is the descriptor's own spelling of the AST's `Vis` — the
+/// This is the descriptor's own spelling of the AST's `Vis` — the
 /// compiler converts at its boundary. The gate reads it when the unit
 /// holds no decl for the record (a used struct, a mirror instantiation):
 /// `Pub` is the only dial that crosses packages, and the check is
@@ -14,7 +13,7 @@ use crate::sym::Name;
 /// machinery rows (tuples, capture cells) stamp
 /// `Pub`: machinery has no dial, never gated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldVis {
+pub(crate) enum FieldVis {
     /// `public` — usable from anywhere (a host struct stamps it at the
     /// crossing law; a plain struct keeps the field dial)
     Pub,
@@ -25,19 +24,19 @@ pub enum FieldVis {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct FieldInfo {
-    pub name: Name,
-    pub ty: TypeId,
+pub(crate) struct FieldInfo {
+    pub(crate) name: Name,
+    pub(crate) ty: TypeId,
     /// the field's own dial (see [`FieldVis`]) — stamped from the
     /// declaring AST at collection, `Pub` on synthesized rows
-    pub vis: FieldVis,
+    pub(crate) vis: FieldVis,
     /// the const field law's flag — stamped from the declaring AST at
     /// collection, `false` on synthesized rows
-    pub is_const: bool,
+    pub(crate) is_const: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum TyKind {
+pub(crate) enum TyKind {
     Nil,
     Prim(PrimTy),
     /// immutable UTF-8 string cell
@@ -68,7 +67,7 @@ pub enum TyKind {
     Struct {
         fields: Vec<FieldInfo>,
     },
-    /// `Future<T>` — the engine's own future cell (the parked-stack
+    /// `Future<T>` — the engine's own future cell (the stackless-future
     /// law): one ref-repr cell in one of three states (cold, running,
     /// settled), composed structurally like `map<K, V>` — no generic
     /// struct, no hidden slot, no template. The engine mints and drives
@@ -115,14 +114,14 @@ pub enum TyKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct RutType {
-    pub name: Name,
-    pub kind: TyKind,
+pub(crate) struct RutType {
+    pub(crate) name: Name,
+    pub(crate) kind: TyKind,
 }
 
 impl TyKind {
     /// Map every embedded type id and interface id through the closures.
-    pub fn map_ids(&mut self, ty: &dyn Fn(TypeId) -> TypeId, iface: &dyn Fn(u32) -> u32) {
+    pub(crate) fn map_ids(&mut self, ty: &dyn Fn(TypeId) -> TypeId, iface: &dyn Fn(u32) -> u32) {
         match self {
             TyKind::Nil
             | TyKind::Prim(_)

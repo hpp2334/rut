@@ -23,14 +23,14 @@ fn method_node(key: &crate::keyed::NodeKey) -> Option<InFile<Handle<MethodDeclNo
 pub(crate) enum MemberSrc {
     Local {
         node: InFile<Handle<MethodDeclNode>>,
-        env: Vec<(rut_ir::Name, TypeId)>,
+        env: Vec<(crate::vocab::Name, TypeId)>,
         /// the decl name the member's BodySpec keys under (`Box` for a
         /// `Box<i64>` member)
-        data: rut_ir::Name,
+        data: crate::vocab::Name,
     },
     Foreign {
-        subst: Vec<(rut_ir::Name, TypeId)>,
-        data: rut_ir::Name,
+        subst: Vec<(crate::vocab::Name, TypeId)>,
+        data: crate::vocab::Name,
     },
 }
 
@@ -169,8 +169,8 @@ impl Compile<'_> {
     /// Admission-only: no IR, no dispatch change.
     pub(crate) fn admit_bounds(
         &mut self,
-        bounds: &[(rut_ir::Name, InFile<TyRef>)],
-        subst: &[(rut_ir::Name, TypeId)],
+        bounds: &[(crate::vocab::Name, InFile<TyRef>)],
+        subst: &[(crate::vocab::Name, TypeId)],
         sp: ModuleFileSpan,
     ) {
         if bounds.is_empty() {
@@ -316,7 +316,7 @@ impl Compile<'_> {
     fn one_bound_member(
         &mut self,
         node: InFile<TyRef>,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         _in_union: bool,
     ) -> Vec<BoundMember> {
         let t = self.resolve_sig_ty_deep(node.file, node.value, subst, None);
@@ -330,7 +330,7 @@ impl Compile<'_> {
     fn resolve_bound_members_in(
         &mut self,
         node: InFile<TyRef>,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         in_union: bool,
     ) -> Vec<BoundMember> {
         let alias_head = match node.value {
@@ -391,7 +391,7 @@ impl Compile<'_> {
     pub(crate) fn resolve_bound_members(
         &mut self,
         node: InFile<TyRef>,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
     ) -> Vec<BoundMember> {
         self.resolve_bound_members_in(node, subst, false)
     }
@@ -471,7 +471,7 @@ impl Compile<'_> {
                         .table()
                         .try_type_at(tmpl)
                         .map(|r| r.name.clone())
-                        .unwrap_or_else(|| rut_ir::Name::new(*dname, ""));
+                        .unwrap_or_else(|| crate::vocab::Name::new(*dname, ""));
                     if ih.methods.iter().any(|m| m.name.id == name) {
                         let params = self
                             .scope

@@ -233,10 +233,9 @@ repo/
 ├── crates/
 │   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens, lexer,
 │   │                     #   diagnostics, splice), flat arena AST + dumper,
-│   │                     #   frame-machine parser (src/parser — one grammar)
-│   ├── rut-ir/           # shared semantic vocabulary: sym, types (minus
-│   │                     #   Shape), non-executable ops/Nat/Intrinsic
-│   │                     #   vocabulary, linkage/const/disposal markers
+│   │                     #   frame-machine parser (src/parser — one grammar),
+│   │                     #   and the name table (src/sym: sym well-known table,
+│   │                     #   Interner, IdentId)
 │   ├── rut-abi/          # the ONE wire/ABI home: Shape, packet, trap packet,
 │   │                     #   provider core ABI/signatures/result-block,
 │   │                     #   rut:provider WIT contract, capability catalog v2,
@@ -263,9 +262,11 @@ repo/
 │   │                     #   p3 + wasmtime-wasi-http p3, WASI 0.3 component
 │   │                     #   provider adapter + host worker, native provider
 │   │                     #   loader, memfd/native extraction, wake vtable
-│   ├── rut-compiler/     # pure library: front end over rut-ast, typed IR,
-│   │                     #   templates, Linker, private wasm/ backend,
-│   │                     #   Emitted/OfferSig/HostDemandRow, Spec, Manifest
+│   ├── rut-compiler/     # pure library: front end over rut-ast, private
+│   │                     #   vocab/ (Name, types, ops, primitives, linkage),
+│   │                     #   typed IR, templates, Linker, private wasm/
+│   │                     #   backend, Emitted/OfferSig/HostDemandRow,
+│   │                     #   Spec, Manifest
 │   ├── rut-driver/       # pure run chain: Bundle/Session/Compiled/Diag,
 │   │                     #   source-zip codec, manifest grammar, packer,
 │   │                     #   identity + provider records, builtin/ source
@@ -293,9 +294,9 @@ Dependency arrows point one way: `rut-abi` has none (no_std, alloc-free);
 `rut-abi` + `wasmparser`; `rut-host` → `rut-abi` (+ validation helpers);
 `rut-wasmi` → `wasmi` + `rut-abi`/`rut-host`/`rut-runtime(embed)`/
 `rut-wasmcheck`; `rut-wasmtime` → wasmtime/wasmtime-wasi/wasmtime-wasi-http + the same;
-`rut-compiler` → `rut-ast`/`rut-ir`/`rut-abi`/`rut-wasmcheck` (pure
+`rut-compiler` → `rut-ast`/`rut-abi`/`rut-wasmcheck` (pure
 library — no wasm-bindgen/engine/host/runtime deps); `rut-driver` →
-`rut-compiler`/`rut-ast`/`rut-abi`/`rut-host`/`rut-ir` (pure, no fs/net);
+`rut-compiler`/`rut-ast`/`rut-abi`/`rut-host` (pure, no fs/net);
 `rut-native` → `rut-driver` (+ the filesystem/wire); `rut-wasm` is the
 ONLY runtime/engine wasm-bindgen outer module (imports `rut-lsp` nowhere;
 `rut-lsp-wasm` is the separate LSP face); `rut-cli`/`demo` sit on top.

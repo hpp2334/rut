@@ -4,8 +4,8 @@
 //! rows themselves. `Dep` stays where it names or quotes the package;
 //! everything bound from one is `foreign` (the one-word law).
 
-use rut_ir::types::TypeId;
-use rut_ir::IdentId;
+use crate::vocab::types::TypeId;
+use rut_ast::IdentId;
 
 use super::PkgScope;
 use crate::identity::Spec;
@@ -71,7 +71,7 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn foreign_generic_impl_params_of(
         &self,
         name: IdentId,
-    ) -> Option<Vec<rut_ir::Name>> {
+    ) -> Option<Vec<crate::vocab::Name>> {
         self.foreign_generic_impl_params.get(&name).cloned()
     }
 
@@ -124,7 +124,7 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn record_foreign_generic_impl_params(
         &mut self,
         name: IdentId,
-        params: Vec<rut_ir::Name>,
+        params: Vec<crate::vocab::Name>,
     ) {
         self.foreign_generic_impl_params.insert(name, params);
     }
@@ -205,7 +205,7 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn record_foreign_fn(
         &mut self,
         site: Site,
-        name: rut_ir::Name,
+        name: crate::vocab::Name,
         func: u32,
         params: Vec<TypeId>,
         ret: TypeId,
@@ -238,7 +238,7 @@ impl<'a> PkgScope<'a> {
         &mut self,
         name: IdentId,
         prim: TypeId,
-        intrinsic: rut_ir::ops::Intrinsic,
+        intrinsic: crate::vocab::ops::Intrinsic,
     ) {
         self.builtin_impls
             .entry(name)
@@ -253,7 +253,7 @@ impl<'a> PkgScope<'a> {
         &self,
         name: IdentId,
         recv: TypeId,
-    ) -> Option<rut_ir::ops::Intrinsic> {
+    ) -> Option<crate::vocab::ops::Intrinsic> {
         self.builtin_impls
             .get(&name)?
             .iter()
@@ -292,7 +292,7 @@ impl<'a> PkgScope<'a> {
         &mut self,
         name: IdentId,
         owner: Spec,
-        params: Vec<rut_ir::Name>,
+        params: Vec<crate::vocab::Name>,
         template: TypeId,
         decl: NodeKey,
     ) {
@@ -327,7 +327,7 @@ impl<'a> PkgScope<'a> {
         site: Site,
         name: IdentId,
         ty: TypeId,
-        members: Vec<(rut_ir::Name, i64)>,
+        members: Vec<(crate::vocab::Name, i64)>,
     ) {
         self.foreign_enums.insert((site, name), (ty, members));
     }
@@ -350,10 +350,10 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn record_foreign_generic_fn(
         &mut self,
         site: Site,
-        name: rut_ir::Name,
+        name: crate::vocab::Name,
         owner: Spec,
         decl_module: Vec<Box<str>>,
-        params: Vec<rut_ir::Name>,
+        params: Vec<crate::vocab::Name>,
         args: Vec<TypeId>,
         ret: TypeId,
         is_intrinsic: bool,
@@ -450,9 +450,9 @@ impl<'a> PkgScope<'a> {
 // ---- the binding rows ----
 
 /// An foreign enum row: the minted ty plus `(variant name, discriminant)`.
-pub(crate) type ForeignEnumRow = (TypeId, Vec<(rut_ir::Name, i64)>);
+pub(crate) type ForeignEnumRow = (TypeId, Vec<(crate::vocab::Name, i64)>);
 /// An inherent-method lookup hit: `(function row, param list offset, params)`.
-pub(crate) type InherentRow = (usize, usize, Vec<(rut_ir::Name, TypeId)>);
+pub(crate) type InherentRow = (usize, usize, Vec<(crate::vocab::Name, TypeId)>);
 // ---- the per-file binding law ----
 
 /// One binding site: a module of the package — the per-file law, one
@@ -472,7 +472,7 @@ pub(crate) struct ForeignGeneric {
     /// the declaring pkg's spec
     pub(crate) owner: Spec,
     /// the generic parameters, in declaration order
-    pub(crate) params: Vec<rut_ir::Name>,
+    pub(crate) params: Vec<crate::vocab::Name>,
     /// the template row's id in THIS module's table (its field
     /// descriptors carry the placeholder leaves)
     pub(crate) template: TypeId,
@@ -486,7 +486,7 @@ pub(crate) struct ForeignGeneric {
 /// `host async function` is one row whose ret is `Future<T>`.
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignFn {
-    pub(crate) name: rut_ir::Name,
+    pub(crate) name: crate::vocab::Name,
     pub(crate) func: u32,
     pub(crate) params: Vec<TypeId>,
     pub(crate) ret: TypeId,
@@ -563,13 +563,13 @@ pub(crate) struct ForeignIface {
 /// read view of the compiled data).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GenMethodRow {
-    pub(crate) name: rut_ir::Name,
+    pub(crate) name: crate::vocab::Name,
     pub(crate) params: Vec<TypeId>,
     pub(crate) ret: TypeId,
     pub(crate) fid: u32,
-    pub(crate) generics: Vec<rut_ir::Name>,
+    pub(crate) generics: Vec<crate::vocab::Name>,
     pub(crate) marker: u8,
-    pub(crate) vis: rut_ir::types::FieldVis,
+    pub(crate) vis: crate::vocab::types::FieldVis,
 }
 
 #[derive(Clone, Debug)]
@@ -594,10 +594,10 @@ pub(crate) struct ForeignInherent {
 /// `async` generic export's ret is its composed `Future<T>`.
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignGenericFn {
-    pub(crate) name: rut_ir::Name,
+    pub(crate) name: crate::vocab::Name,
     pub(crate) owner: Spec,
     pub(crate) decl_module: Vec<Box<str>>,
-    pub(crate) params: Vec<rut_ir::Name>,
+    pub(crate) params: Vec<crate::vocab::Name>,
     pub(crate) args: Vec<TypeId>,
     pub(crate) ret: TypeId,
     pub(crate) is_intrinsic: bool,

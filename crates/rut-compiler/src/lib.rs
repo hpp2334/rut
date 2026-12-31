@@ -8,12 +8,14 @@
 //! `mono` the instantiation-queue driver and the dispatch tables,
 //! `declare/` and `resolve/` its declaration and resolution stages,
 //! `state/` the checker's type tables, `body/` the per-function
-//! compiler (the typed IR and its retained bodies);
+//! compiler (the typed IR and its retained bodies); `vocab/` the
+//! compiled-language vocabulary (row label, type table, ops, primitives,
+//! linkage);
 //! `wasm/` is the structured core-wasm backend; `mods/` is the mod-tree law;
 //! `host.rs` the one host-row lowering.
 //!
 //! PROVABLY PURE, and the dependency line IS the proof: this crate's
-//! `[dependencies]` are `rut-ast`, `rut-ir`, `rut-abi`, `rut-wasmcheck`
+//! `[dependencies]` are `rut-ast`, `rut-abi`, `rut-wasmcheck`
 //! and the pinned `wasm-encoder` — no fs, no paths, no net, no env, no
 //! engine, no host, no runtime (the grep gate). The staging half lives
 //! one crate up: `rut-driver` reads the world (the source zip, the
@@ -28,6 +30,10 @@
 // the stage-tree law — the source tree IS the pipeline: `pkg/` compiles
 // ONE package (every stage of that compile under one tree)
 mod pkg;
+
+// the compiler's private compiled-language vocabulary: compiled row
+// label, type ids/tables, semantic ops, primitive tables, linkage
+mod vocab;
 
 // the filed-node law's wrapper — every stored node rides `InFile`
 mod filed;

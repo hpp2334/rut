@@ -57,8 +57,8 @@
 
 use std::collections::HashSet;
 
+use rut_ast::Interner;
 use rut_compiler::{ModuleEdges, SpecEdge, SpecLookup, SpecRefused};
-use rut_ir::Interner;
 
 use crate::doc::Document;
 use crate::env::Io;

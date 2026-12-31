@@ -138,7 +138,7 @@ impl Compile<'_> {
         m: ModuleId,
         kind: &str,
         owner: &str,
-        seen: &mut Vec<rut_ir::IdentId>,
+        seen: &mut Vec<rut_ast::IdentId>,
         name: rut_ast::Name,
         sp: crate::session::files::ModuleFileSpan,
     ) -> bool {
@@ -242,7 +242,7 @@ impl Compile<'_> {
         }
         let mut clean = true;
         for group in groups {
-            let mut seen: Vec<rut_ir::IdentId> = Vec::new();
+            let mut seen: Vec<rut_ast::IdentId> = Vec::new();
             for name in group.names {
                 let sp = self.scope.name_at(group.m, name);
                 if self.check_unique_names(group.m, group.kind, &group.owner, &mut seen, name, sp) {
@@ -329,7 +329,11 @@ impl Compile<'_> {
     /// parameter name — never a runtime "cannot call" surprise.
     pub(crate) fn check_offers(&mut self) {
         // collect the current offer rows from Build in declaration order
-        let offers: Vec<(crate::keyed::NodeKey, rut_ir::Name, InFile<Handle<FnNode>>)> = self
+        let offers: Vec<(
+            crate::keyed::NodeKey,
+            crate::vocab::Name,
+            InFile<Handle<FnNode>>,
+        )> = self
             .build
             .decls()
             .iter()

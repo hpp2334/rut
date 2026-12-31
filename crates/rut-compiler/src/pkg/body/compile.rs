@@ -70,7 +70,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 (m.params.clone(), m.ret, b, m.name)
             }
         };
-        let mut bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = match found {
+        let mut bounds: Vec<(crate::vocab::Name, InFile<TyRef>)> = match found {
             FoundDecl::Fn(fh) => fh
                 .get(compile.scope.files())
                 .bounds
@@ -153,7 +153,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match *p {
                 ParamRef::SelfParam(_) => {
                     let b = c.bind_local(
-                        rut_ir::Name::new(sym::SELF, "self"),
+                        crate::vocab::Name::new(sym::SELF, "self"),
                         param_tys[i],
                         false,
                         Vec::new(),
@@ -248,7 +248,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 impl FnCompiler<'_, '_> {
     pub(crate) fn field_init_ir(
         compile: &mut Compile<'_>,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         sty: TypeId,
         owner: InFile<AnyHandle>,
         init_node: InFile<Handle<FieldDeclNode>>,

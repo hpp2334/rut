@@ -1,11 +1,11 @@
 //! The one-way interner law's mechanical gate: text may enter the
 //! interner (`intern`/`lookup`), but no prod code in the compiler, the
-//! engine, the IR or the LSP may read a name back out of an id, and no
-//! name's spelling may be inspected as structure. The gate walks the
-//! four src trees, strips comments, and refuses the shapes this plan
-//! killed. The dependency line and the phase's API are the compile-time
-//! half; this is the token half — prose changes cannot erode the law
-//! invisibly.
+//! frontend (`rut-ast`) or the LSP may read a name back out of an id,
+//! and no name's spelling may be inspected as structure. The gate walks
+//! the three src trees, strips comments, and refuses the shapes this
+//! plan killed. The dependency line and the phase's API are the
+//! compile-time half; this is the token half — prose changes cannot
+//! erode the law invisibly.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ const FORBIDDEN: [&str; 10] = [
     ".starts_with('#')",
 ];
 
-/// Every `.rs` file under one of the four src trees.
+/// Every `.rs` file under one of the three src trees.
 fn src_files() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -32,7 +32,7 @@ fn src_files() -> Vec<PathBuf> {
         .expect("workspace root")
         .to_path_buf();
     let mut out = Vec::new();
-    for crate_name in ["rut-compiler", "rut-ir", "rut-lsp"] {
+    for crate_name in ["rut-compiler", "rut-ast", "rut-lsp"] {
         let start = root.join("crates").join(crate_name).join("src");
         let mut stack = vec![start];
         while let Some(dir) = stack.pop() {
@@ -116,7 +116,7 @@ fn the_one_way_interner_law_holds() {
     let files = src_files();
     assert!(
         files.len() > 40,
-        "the walk found the four crate trees: {:?}",
+        "the walk found the three crate trees: {:?}",
         files
     );
     let mut hits: Vec<String> = Vec::new();

@@ -4,6 +4,7 @@
 use super::*;
 use crate::keyed::DeclSpec;
 use crate::pkg::Compile;
+use crate::vocab::primitives::primitive_ty;
 
 impl Types {
     // ---- the declared-conformance reader ----
@@ -11,7 +12,7 @@ impl Types {
     pub(crate) fn impl_env(
         &mut self,
         decl: PkgFiled<AnyHandle>,
-        generics: &[rut_ir::Name],
+        generics: &[crate::vocab::Name],
         args: &[TypeId],
     ) -> std::collections::HashMap<TypeId, TypeId> {
         self.placeholder_env(decl, generics, args)
@@ -64,7 +65,7 @@ impl Compile<'_> {
         let head_id = self.types.types.type_at(concrete).name.id;
         !(self.build.find_data(&self.scope, head_id).is_some()
             || self.build.find_enum(&self.scope, head_id).is_some()
-            || sym::primitive_ty(head_id).is_some()
+            || primitive_ty(head_id).is_some()
             || head_id == sym::MAP)
     }
 
@@ -225,7 +226,7 @@ impl Compile<'_> {
                 self.scope.foreign_generic_impls_of(base),
             ) {
                 if args.len() == params.len() {
-                    let subst: Vec<(rut_ir::Name, TypeId)> =
+                    let subst: Vec<(crate::vocab::Name, TypeId)> =
                         params.iter().cloned().zip(args.iter().copied()).collect();
                     let env = self.types.carried_subst_env(&rows, &subst, None);
                     return Some(self.subst_impl_rows(&rows, &env));

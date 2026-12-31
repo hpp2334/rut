@@ -6,7 +6,7 @@
 
 use crate::lexer::span::Span;
 use crate::lexer::MAX_DEPTH;
-use rut_ir::IdentId;
+use crate::IdentId;
 
 use crate::{ElseBranch, ExprRef, ItemRef, MethodRef, ParamRef, PatRef, StmtRef, TyRef};
 

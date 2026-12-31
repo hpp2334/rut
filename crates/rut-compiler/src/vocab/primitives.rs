@@ -1,5 +1,6 @@
-use crate::ops::Intrinsic;
-use crate::sym::{self, IdentId};
+use crate::vocab::ops::Intrinsic;
+use rut_ast::sym;
+use rut_ast::IdentId;
 
 /// The integer primitives' numeric-method lowering table: `(receiver
 /// prim, method name, intrinsic)` — one row per (prim × op). The
@@ -7,9 +8,13 @@ use crate::sym::{self, IdentId};
 /// `crates/rut-driver/builtin/src/primitives.rut`; the checker validates the source
 /// member set against this table and rut-compiler expands the call inline
 /// off the receiver's width. AMBIENT like the primitives themselves.
-pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)> {
-    use crate::ops::Intrinsic::*;
-    use crate::types::{TY_I16, TY_I32, TY_I64, TY_I8, TY_U16, TY_U32, TY_U64, TY_U8};
+pub(crate) fn prim_methods() -> Vec<(
+    crate::vocab::types::TypeId,
+    IdentId,
+    crate::vocab::ops::Intrinsic,
+)> {
+    use crate::vocab::ops::Intrinsic::*;
+    use crate::vocab::types::{TY_I16, TY_I32, TY_I64, TY_I8, TY_U16, TY_U32, TY_U64, TY_U8};
     const OPS: &[(IdentId, Intrinsic)] = &[
         (sym::WRAPPING_ADD, WrappingAdd),
         (sym::WRAPPING_SUB, WrappingSub),
@@ -34,8 +39,8 @@ pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrins
 /// the float math surface (`sqrt`..`signum`, engine-executed);
 /// `bool`/`nil` declare none. `map` is the one generic boot primitive
 /// (two type parameters); a set is not a primitive.
-pub fn is_boot_primitive(name: IdentId) -> bool {
-    use crate::types::{
+pub(crate) fn is_boot_primitive(name: IdentId) -> bool {
+    use crate::vocab::types::{
         TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
         TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
     };
@@ -47,13 +52,13 @@ pub fn is_boot_primitive(name: IdentId) -> bool {
         TY_U16, TY_U32, TY_U64, TY_OPAQUE,
     ]
     .iter()
-    .any(|&t| sym::primitive_name(t) == Some(name))
+    .any(|&t| primitive_name(t) == Some(name))
 }
 
 /// Is `(prim, member)` a lowered primitive member? The source
 /// `primitive` bodies may declare only these; anything else is a
 /// compile error (the lowering table is the law).
-pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
+pub(crate) fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
     if prim == sym::MAP {
         return matches!(
             member,
@@ -98,7 +103,7 @@ pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
     }
     prim_methods()
         .iter()
-        .any(|(recv, n, _)| sym::primitive_name(*recv) == Some(prim) && *n == member)
+        .any(|(recv, n, _)| primitive_name(*recv) == Some(prim) && *n == member)
 }
 
 /// The float primitives' numeric-method lowering table: `(receiver
@@ -110,8 +115,8 @@ pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
 /// The row order is the surface order: the 18 unary libm members,
 /// then `pow`/`atan2`/`hypot`/`copysign`, then `fma`, then the float
 /// helpers `abs`/`min`/`max`/`signum`.
-pub fn float_member(prim: IdentId, member: IdentId) -> Option<crate::ops::Nat> {
-    use crate::ops::Nat;
+pub(crate) fn float_member(prim: IdentId, member: IdentId) -> Option<crate::vocab::ops::Nat> {
+    use crate::vocab::ops::Nat;
     let (f64_row, member_of) = match prim {
         p if p == sym::F64 => (true, member),
         p if p == sym::F32 => (false, member),
@@ -188,8 +193,8 @@ pub fn float_member(prim: IdentId, member: IdentId) -> Option<crate::ops::Nat> {
 /// the unary libm members and the helpers take none, the binary
 /// members one, `fma` two. The lowering lane's arity gate reads this —
 /// the signature data rides beside the table.
-pub fn float_member_args(nat: crate::ops::Nat) -> u8 {
-    use crate::ops::Nat;
+pub(crate) fn float_member_args(nat: crate::vocab::ops::Nat) -> u8 {
+    use crate::vocab::ops::Nat;
     match nat {
         Nat::F64Fma | Nat::F32Fma => 2,
         Nat::F64Pow
@@ -206,4 +211,53 @@ pub fn float_member_args(nat: crate::ops::Nat) -> u8 {
         | Nat::F32Max => 1,
         _ => 0,
     }
+}
+
+/// The type a primitive name denotes (`sym::I32` -> `TY_I32`), or
+/// `None` for non-type names. Mirrors the resolver's primitive table.
+pub(crate) fn primitive_ty(id: IdentId) -> Option<crate::vocab::types::TypeId> {
+    use crate::vocab::types::*;
+    Some(match id {
+        sym::NIL => TY_NIL,
+        sym::BOOL => TY_BOOL,
+        sym::STR => TY_STR,
+        sym::BYTES => TY_BYTES,
+        sym::F32 => TY_F32,
+        sym::F64 => TY_F64,
+        sym::I8 => TY_I8,
+        sym::I16 => TY_I16,
+        sym::I32 => TY_I32,
+        sym::I64 => TY_I64,
+        sym::U8 => TY_U8,
+        sym::U16 => TY_U16,
+        sym::U32 => TY_U32,
+        sym::U64 => TY_U64,
+        _ => return None,
+    })
+}
+
+/// The primitive name a boot type id denotes (`TY_I32` -> `sym::I32`),
+/// or `None` for a non-primitive row. The inverse of [`primitive_ty`],
+/// plus `opaque` (the erasure box is a boot primitive with one member
+/// but no `primitive_ty` row).
+pub(crate) fn primitive_name(id: crate::vocab::types::TypeId) -> Option<IdentId> {
+    use crate::vocab::types::*;
+    Some(match id {
+        TY_NIL => sym::NIL,
+        TY_BOOL => sym::BOOL,
+        TY_STR => sym::STR,
+        TY_BYTES => sym::BYTES,
+        TY_F32 => sym::F32,
+        TY_F64 => sym::F64,
+        TY_I8 => sym::I8,
+        TY_I16 => sym::I16,
+        TY_I32 => sym::I32,
+        TY_I64 => sym::I64,
+        TY_U8 => sym::U8,
+        TY_U16 => sym::U16,
+        TY_U32 => sym::U32,
+        TY_U64 => sym::U64,
+        TY_OPAQUE => sym::OPAQUE,
+        _ => return None,
+    })
 }

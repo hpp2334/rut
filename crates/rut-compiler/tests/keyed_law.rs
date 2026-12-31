@@ -721,7 +721,7 @@ fn structural_opt_and_entry_label_cases() {
     assert!(composing.contains("TypeKey::Opt(Box::new(types.key_of(elem)))"));
     let opt_maker = fn_body(&composing, "fn mk_opt_row(");
     assert!(
-        opt_maker.contains("rut_ir::types::opt_row(elem)"),
+        opt_maker.contains("crate::vocab::types::opt_row(elem)"),
         "boot opt rows reuse the one-lane table"
     );
     assert!(

@@ -17,7 +17,7 @@ use rut_ast::{
     TyTupleNode, TyUnionNode,
 };
 
-use rut_ir::sym;
+use rut_ast::sym;
 
 use crate::world::File;
 
@@ -54,7 +54,7 @@ pub(crate) struct Ty {
 pub(crate) enum Shape {
     /// `i32`, `str`, `m::Bag<T>` — the segments' interner ids (the ids
     /// compare; the world's one table makes a spelling's id global)
-    /// beside the spellings rendered at mint (the `rut_ir::Name` law:
+    /// beside the spellings rendered at mint (the one way interner law:
     /// the id compares, the text speaks — the substitution's
     /// re-render reads them), and the last segment's arguments
     Named {
@@ -685,8 +685,8 @@ fn ty_ref_of_any(h: AnyHandle) -> Option<TyRef> {
 /// answers the constant spelling (text in, id out — the one-way door;
 /// nothing reads a name back)
 pub(crate) fn well_known(text: &str) -> IdentId {
-    static WK: std::sync::OnceLock<rut_ir::Interner> = std::sync::OnceLock::new();
-    WK.get_or_init(rut_ir::Interner::new)
+    static WK: std::sync::OnceLock<rut_ast::Interner> = std::sync::OnceLock::new();
+    WK.get_or_init(rut_ast::Interner::new)
         .lookup(text)
         .expect("a fixed-vocabulary spelling is a well-known row")
 }

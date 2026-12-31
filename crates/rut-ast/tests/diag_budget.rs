@@ -7,7 +7,7 @@ use rut_ast::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
 use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::span::Span;
 use rut_ast::Doc;
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 fn parse(src: &str) -> Doc {
     Doc::parse(src.to_string(), &mut Interner::new())

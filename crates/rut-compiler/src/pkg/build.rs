@@ -2,11 +2,11 @@
 //! local code sink, its declaration rows, the template closure and its
 //! dispatch rows. Private fields; every question and write is a door.
 
+use crate::vocab::types::TypeId;
 use rut_ast::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
 use rut_ast::lexer::span::Span;
 use rut_ast::Doc;
-use rut_ir::types::TypeId;
-use rut_ir::IdentId;
+use rut_ast::IdentId;
 use std::collections::HashMap;
 
 use crate::filed::InFile;
@@ -359,7 +359,7 @@ impl<'a> Build<'a> {
             if !matches!(
                 &entry.kind,
                 DeclSpec::Function {
-                    linkage: rut_ir::Linkage::Intrinsic,
+                    linkage: crate::vocab::Linkage::Intrinsic,
                     ..
                 }
             ) {
@@ -502,15 +502,15 @@ impl<'a> Build<'a> {
         self.body_irs.take(key)
     }
 
-    pub(crate) fn record_offers(&mut self, offers: Vec<(rut_ir::Name, LocalBody)>) {
+    pub(crate) fn record_offers(&mut self, offers: Vec<(crate::vocab::Name, LocalBody)>) {
         self.program.set_offers(offers);
     }
 
-    pub(crate) fn offers(&self) -> &[(rut_ir::Name, LocalBody)] {
+    pub(crate) fn offers(&self) -> &[(crate::vocab::Name, LocalBody)] {
         self.program.offers()
     }
 
-    pub(crate) fn offers_table(&self) -> Vec<(rut_ir::Name, LocalBody)> {
+    pub(crate) fn offers_table(&self) -> Vec<(crate::vocab::Name, LocalBody)> {
         let mut out = Vec::new();
         for d in &self.decls {
             if !matches!(d.kind, DeclSpec::Function { offer: true, .. }) {
@@ -613,7 +613,7 @@ impl Drop for CycleGuard {
 /// The package's code sink: local body/const numbering.
 pub(crate) struct ProgramCode {
     bodies: Vec<Option<BodyCode>>,
-    offers: Vec<(rut_ir::Name, LocalBody)>,
+    offers: Vec<(crate::vocab::Name, LocalBody)>,
     key_slots: HashMap<BodyKey, u32>,
     slot_keys: Vec<Option<BodyKey>>,
     slot_sites: Vec<Option<BodySite>>,
@@ -638,11 +638,11 @@ impl ProgramCode {
         self.bodies[fid as usize] = Some(code);
     }
 
-    pub(crate) fn set_offers(&mut self, offers: Vec<(rut_ir::Name, LocalBody)>) {
+    pub(crate) fn set_offers(&mut self, offers: Vec<(crate::vocab::Name, LocalBody)>) {
         self.offers = offers;
     }
 
-    pub(crate) fn offers(&self) -> &[(rut_ir::Name, LocalBody)] {
+    pub(crate) fn offers(&self) -> &[(crate::vocab::Name, LocalBody)] {
         &self.offers
     }
 

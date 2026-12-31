@@ -14,7 +14,7 @@ use crate::actor::wire;
 use crate::env;
 use crate::feature::inlay::InlayRow;
 use crate::world::{File, FileId, Lane, World};
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 pub(crate) struct Session {
     /// ONE world — every file the session knows (the prelude boots

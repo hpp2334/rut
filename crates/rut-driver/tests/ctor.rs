@@ -190,7 +190,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // member's marker dies at the parser
     let p = rut_ast::parser::parse_with_recover(
         "interface I { [disposal] function make() -> i32; }".to_string(),
-        &mut rut_ir::Interner::new(),
+        &mut rut_ast::Interner::new(),
     );
     let diags = p.ast().errors().to_vec();
     assert!(
@@ -203,7 +203,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // bracket groups)
     let p = rut_ast::parser::parse_with_recover(
         "[disposal] fn make() -> i32 { return 0; }".to_string(),
-        &mut rut_ir::Interner::new(),
+        &mut rut_ast::Interner::new(),
     );
     assert!(
         !p.ast().is_clean(),
@@ -215,7 +215,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
     let p = rut_ast::parser::parse_with_recover(
         "struct C { }\ninterface I { function m(self); }\nimpl I for C { [disposal] function m(self) { } }"
             .to_string(),
-        &mut rut_ir::Interner::new(),
+        &mut rut_ast::Interner::new(),
     );
     assert!(
         p.ast()

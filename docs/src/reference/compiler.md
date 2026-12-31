@@ -76,7 +76,7 @@ two vocabularies:
   its local id and one `LocalBody`. An `IdentId` is a local id like the
   rest: it names a row of ONE name table — the package's own
   (`Pkg.names`, minted at load) or a compile's copy of it — and no two
-  tables' ids are compared; the well-known ids (`rut_ir::sym`) are the
+  tables' ids are compared; the well-known ids (`rut_ast::sym`) are the
   only ones that mean the same in every table.
 
 `PkgCompiledData` carries a package's `modules`, `surfaces` (export rows,

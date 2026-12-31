@@ -3,7 +3,8 @@
 
 use crate::pkg::body::*;
 use crate::pkg::state::TypeComposing;
-use rut_ir::sym::{self, IdentId};
+use rut_ast::sym;
+use rut_ast::IdentId;
 
 use crate::keyed::{
     BodyCode, BodyKey, HostBodyCode, IntrinsicClass, NativeEntry, NativeShape, NativeTable,

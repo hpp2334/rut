@@ -2,18 +2,19 @@
 
 use std::collections::HashMap;
 
+use crate::vocab::types::{FieldInfo, FieldVis, TyKind};
+use crate::vocab::Name;
 use rut_ast::lexer::span::Span;
+use rut_ast::Interner;
 use rut_ast::Vis;
-use rut_ir::types::{FieldInfo, FieldVis, TyKind};
-use rut_ir::{Interner, Name};
 
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
 
 use super::key::{BodyKey, BoundRow, ConstValue, IfaceKey, NativeId, NodeKey, TypeKey};
 use crate::session::HostKey;
-use rut_ir::types::TypeId;
-use rut_ir::Linkage;
+use crate::vocab::types::TypeId;
+use crate::vocab::Linkage;
 
 /// One interface method descriptor (semantic vocabulary carried by the
 /// compiler's type table and the private Linker).
@@ -83,7 +84,7 @@ pub(crate) enum ExportTarget {
 /// value is a float literal (declared or negated) — derived from the
 /// one `DeclSpec::Const` row, never stored.
 pub(crate) fn const_crossable(ty: &TypeKey, value: &ConstValue) -> bool {
-    matches!(ty, TypeKey::Fixed(id) if *id == rut_ir::types::TY_F64)
+    matches!(ty, TypeKey::Fixed(id) if *id == crate::vocab::types::TY_F64)
         && matches!(value, ConstValue::Float(_))
 }
 

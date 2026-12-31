@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
 use rut_ast::parser::{spec_kind, SpecKind};
+use rut_ast::Interner;
 use rut_ast::{Ast, ItemRef, Span, Vis};
-use rut_ir::Interner;
 
 use super::{MidMiss, ModuleSource, SpecLookup, SpecRefused};
 

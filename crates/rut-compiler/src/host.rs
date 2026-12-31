@@ -24,10 +24,11 @@ use crate::pkg::Compile;
 use crate::keyed::{BodyCode, HostBodyCode};
 use crate::pkg::state::TcResult;
 use crate::session::files::{ModuleFileSpan, PkgFiles};
+use crate::vocab::primitives::primitive_ty;
+use crate::vocab::types::TypeId;
 use rut_abi::shape::{self, Node, Shape};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
-use rut_ir::types::TypeId;
 
 use crate::identity::Spec;
 use crate::keyed::{BodyKey, HostRowRecord, NodeId, NodeKey, TypeKey};
@@ -38,33 +39,33 @@ use crate::session::{HostBindingId, HostBindings, HostKey, HostRow, PackageTable
 /// the primitives, `str`/`bytes`, and `opaque`. A qualified/generic
 /// name is `None` — everything else a host signature may spell as a
 /// leaf is a row error.
-fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<shape::TypeId> {
-    if id == rut_ir::sym::OPAQUE {
+fn crossing_ty_id(id: rut_ast::sym::IdentId) -> Option<shape::TypeId> {
+    if id == rut_ast::sym::OPAQUE {
         Some(shape::TY_OPAQUE)
     } else {
-        rut_ir::sym::primitive_ty(id).map(|t| shape::TypeId::from_bits(t.as_bits()))
+        primitive_ty(id).map(|t| shape::TypeId::from_bits(t.as_bits()))
     }
 }
 
 /// True when the identifier names an admitted map key — the same set
 /// `Shape::map` const-enforces and the compiler's `Types::map_key_ok`
 /// admits: the integer primitives, `bool`, `str`, and `bytes`.
-fn admitted_map_key(id: rut_ir::sym::IdentId) -> bool {
-    if id == rut_ir::sym::STR || id == rut_ir::sym::BYTES {
+fn admitted_map_key(id: rut_ast::sym::IdentId) -> bool {
+    if id == rut_ast::sym::STR || id == rut_ast::sym::BYTES {
         return true;
     }
     matches!(
-        rut_ir::sym::primitive_ty(id),
+        primitive_ty(id),
         Some(t)
-            if t == rut_ir::types::TY_I8
-                || t == rut_ir::types::TY_I16
-                || t == rut_ir::types::TY_I32
-                || t == rut_ir::types::TY_I64
-                || t == rut_ir::types::TY_U8
-                || t == rut_ir::types::TY_U16
-                || t == rut_ir::types::TY_U32
-                || t == rut_ir::types::TY_U64
-                || t == rut_ir::types::TY_BOOL
+            if t == crate::vocab::types::TY_I8
+                || t == crate::vocab::types::TY_I16
+                || t == crate::vocab::types::TY_I32
+                || t == crate::vocab::types::TY_I64
+                || t == crate::vocab::types::TY_U8
+                || t == crate::vocab::types::TY_U16
+                || t == crate::vocab::types::TY_U32
+                || t == crate::vocab::types::TY_U64
+                || t == crate::vocab::types::TY_BOOL
     )
 }
 
@@ -87,7 +88,7 @@ fn shape_nodes(ast: &Ast, t: TyRef) -> usize {
         }
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
-            if segs.len() == 1 && segs[0].name.ident == rut_ir::sym::MAP {
+            if segs.len() == 1 && segs[0].name.ident == rut_ast::sym::MAP {
                 if let [k, v] = segs[0].generics.as_slice() {
                     return 1 + shape_nodes(ast, *k) + shape_nodes(ast, *v);
                 }
@@ -130,7 +131,7 @@ fn annotation_shape(
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
-            if segs.len() == 1 && segs[0].name.ident == rut_ir::sym::MAP {
+            if segs.len() == 1 && segs[0].name.ident == rut_ast::sym::MAP {
                 let generics = &segs[0].generics;
                 if generics.len() != 2 {
                     return Err(format!(
@@ -181,7 +182,7 @@ fn annotation_shape(
                 let segs = &ph.get(ast).segs;
                 if segs.len() == 1
                     && segs[0].generics.is_empty()
-                    && segs[0].name.ident == rut_ir::sym::NIL
+                    && segs[0].name.ident == rut_ast::sym::NIL
                 {
                     return Err(format!(
                         "host function `{fname}`: `{tyname}` — `?nil` has no lane; a host \
@@ -239,7 +240,7 @@ fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
     match t {
         TyRef::Path(h) => {
             let segs = &h.get(ast).segs;
-            if segs.len() == 1 && segs[0].name.ident == rut_ir::sym::MAP {
+            if segs.len() == 1 && segs[0].name.ident == rut_ast::sym::MAP {
                 if let [k, v] = segs[0].generics.as_slice() {
                     return format!(
                         "map<{}, {}>",
@@ -422,7 +423,7 @@ pub(crate) fn answer_shape(ret: Shape) -> (Shape, bool) {
 pub(crate) struct CollectedHostRow {
     pub(crate) row: HostRow,
     pub(crate) module: ModuleId,
-    pub(crate) leaf: rut_ir::Name,
+    pub(crate) leaf: crate::vocab::Name,
     pub(crate) decl: NodeKey,
     pub(crate) body_key: BodyKey,
 }
@@ -451,8 +452,10 @@ pub(crate) fn collect(
             }
             match row_of(files, m, ast, spec, engine_builtin, *fh) {
                 Ok(row) => {
-                    let leaf =
-                        rut_ir::Name::new(fd.name.ident, files.text(InFile::new(m, fd.name.span)));
+                    let leaf = crate::vocab::Name::new(
+                        fd.name.ident,
+                        files.text(InFile::new(m, fd.name.span)),
+                    );
                     let decl = NodeKey {
                         pkg: spec.clone(),
                         module: m,
@@ -562,7 +565,7 @@ pub(crate) struct HostRows {
 pub(crate) struct HostRowEntry {
     pub(crate) row: HostRow,
     pub(crate) module: ModuleId,
-    pub(crate) leaf: rut_ir::Name,
+    pub(crate) leaf: crate::vocab::Name,
     pub(crate) record: HostRowRecord,
     pub(crate) sig: (Vec<TypeId>, TypeId),
 }

@@ -33,7 +33,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 use crate::doc::Diag;
 use crate::world::World;

@@ -1,7 +1,8 @@
 //! Why a use path did not resolve — the resolver's error currency.
 //! The Display texts are the resolver's law (byte-for-byte); the
 //! `std::fmt::Display`/`std::error::Error` impls are hand-written —
-//! the crate's dependency line is exactly `rut-ast` + `rut-ir`, so
+//! the crate's dependency line is exactly `rut-ast`, `rut-abi`,
+//! `rut-wasmcheck` and `wasm-encoder`, so
 //! thiserror cannot ride (the wording matches the retired derive
 //! exactly).
 

@@ -13,8 +13,8 @@
 
 use rut_ast::lexer::diag::{Diag, DIAG_SUMMARY};
 use rut_ast::lexer::span::Span;
+use rut_ast::Interner;
 use rut_ast::{Ast, Doc, ItemRef};
-use rut_ir::Interner;
 
 use crate::mods::{ModuleEdges, ModuleSource};
 use crate::module_tree::ModuleId;

@@ -36,7 +36,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let struct_subst: Vec<(rut_ir::Name, TypeId)> =
+        let struct_subst: Vec<(crate::vocab::Name, TypeId)> =
             match self.compile.build.find_data(&self.compile.scope, dname) {
                 Some(d) => match &d.kind {
                     crate::keyed::DeclSpec::Struct { generics, .. } => generics
@@ -83,12 +83,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // first (the arity + resolution law — the helper), then the
         // resolved args join the struct's substitution
         // the checker's env keys by id; the tree's spans die here
-        let decl_generics: Vec<rut_ir::Name> = md
+        let decl_generics: Vec<crate::vocab::Name> = md
             .generics
             .iter()
             .map(|g| self.compile.scope.ir_name(mnode.file, *g))
             .collect();
-        let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
+        let mbounds: Vec<(crate::vocab::Name, InFile<TyRef>)> = md
             .bounds
             .iter()
             .map(|(g, t)| {
@@ -309,7 +309,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         file: ModuleId,
         bounds: &[(rut_ast::Name, TyRef)],
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         member: &NodeKey,
     ) -> Vec<BoundRow> {
         let mut out = Vec::new();
@@ -328,7 +328,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         file: ModuleId,
         t: TyRef,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
     ) -> BoundTarget {
         if let TyRef::Union(h) = t {
             let elems = h.get(self.compile.scope.ast(file)).elems.clone();
@@ -352,7 +352,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         file: ModuleId,
         t: TyRef,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
     ) -> TypeKey {
         let ty = self.resolve_bound_ast(file, t, subst);
         self.compile.types.key_of(ty)
@@ -362,7 +362,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         file: ModuleId,
         t: TyRef,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
     ) -> TypeId {
         self.in_module(file, |this| {
             Some(this.compile.resolve_type(file, t, subst, None))
@@ -375,7 +375,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         owner: &crate::keyed::DeclEntry,
         mnode: InFile<Handle<MethodDeclNode>>,
         receiver: TypeId,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         ptys: &[TypeId],
         ret: TypeId,
     ) -> MemberKey {
@@ -428,7 +428,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: IdentId,
         mnode: InFile<Handle<MethodDeclNode>>,
         receiver: TypeId,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         ptys: &[TypeId],
         ret: TypeId,
     ) {
@@ -449,7 +449,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: IdentId,
         mnode: InFile<Handle<MethodDeclNode>>,
         receiver: TypeId,
-        subst: &[(rut_ir::Name, TypeId)],
+        subst: &[(crate::vocab::Name, TypeId)],
         params: &[TypeId],
         ret: TypeId,
     ) {

@@ -6,8 +6,8 @@
 //! body spec's key. The rule each predicate carries is the rule
 //! `bodies.rs`' doc states; the tables are read by id, and no whole
 //! table is ever cloned.
+use crate::vocab::Linkage;
 use rut_ast::{AnyHandle, Handle};
-use rut_ir::Linkage;
 
 use crate::filed::InFile;
 use crate::keyed::{BodyKey, DeclSpec, NodeId, NodeKey};
@@ -102,7 +102,7 @@ impl Compile<'_> {
                 else {
                     continue;
                 };
-                if *vis != rut_ir::types::FieldVis::Pub || !mg.is_empty() {
+                if *vis != crate::vocab::types::FieldVis::Pub || !mg.is_empty() {
                     continue;
                 }
                 let Some(node) = method_node(mkey) else {
@@ -161,7 +161,7 @@ impl Compile<'_> {
                         else {
                             continue;
                         };
-                        if *vis == rut_ir::types::FieldVis::Pub || !mg.is_empty() {
+                        if *vis == crate::vocab::types::FieldVis::Pub || !mg.is_empty() {
                             continue;
                         }
                         let Some(node) = method_node(mkey) else {

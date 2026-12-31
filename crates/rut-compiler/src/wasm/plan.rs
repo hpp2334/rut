@@ -3,7 +3,7 @@
 //! this plan with wasm structured control; async bodies lower to the same
 //! operation vocabulary inside a state-machine function.
 
-use rut_ir::types::{PrimTy, TypeId};
+use crate::vocab::types::{PrimTy, TypeId};
 
 use crate::keyed::BodyKey;
 
@@ -45,10 +45,10 @@ pub(crate) enum WasmTy {
 impl WasmTy {
     pub(crate) fn of_type(ctx: &crate::wasm::ctx::Ctx<'_>, ty: TypeId) -> WasmTy {
         match ctx.kind(ty) {
-            Some(rut_ir::types::TyKind::Prim(PrimTy::I64))
-            | Some(rut_ir::types::TyKind::Prim(PrimTy::U64)) => WasmTy::I64,
-            Some(rut_ir::types::TyKind::Prim(PrimTy::F32)) => WasmTy::F32,
-            Some(rut_ir::types::TyKind::Prim(PrimTy::F64)) => WasmTy::F64,
+            Some(crate::vocab::types::TyKind::Prim(PrimTy::I64))
+            | Some(crate::vocab::types::TyKind::Prim(PrimTy::U64)) => WasmTy::I64,
+            Some(crate::vocab::types::TyKind::Prim(PrimTy::F32)) => WasmTy::F32,
+            Some(crate::vocab::types::TyKind::Prim(PrimTy::F64)) => WasmTy::F64,
             _ => WasmTy::I32,
         }
     }

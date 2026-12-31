@@ -3,7 +3,7 @@
 //! entry and loop body entry; async bodies also get self-cancellation
 //! checks at their return boundaries.
 
-use rut_ir::types::TY_NIL;
+use crate::vocab::types::TY_NIL;
 
 use crate::keyed::TypeKey;
 use crate::session::files::ModuleFileSpan;

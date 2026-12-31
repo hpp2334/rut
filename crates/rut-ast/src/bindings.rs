@@ -24,7 +24,7 @@
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::lexer::MAX_DEPTH;
-use rut_ir::IdentId;
+use crate::IdentId;
 
 use crate::{
     BlockNode, ElseBranch, ExprRef, FnNode, Handle, ItemRef, LetStmtNode, MethodRef, Name,

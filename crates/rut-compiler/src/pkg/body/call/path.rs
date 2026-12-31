@@ -2,7 +2,7 @@
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
-use rut_ir::sym;
+use rut_ast::sym;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The static type question's call-site fold (`builtin::ty::is_same_type`):
@@ -513,7 +513,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(crate::pkg::scope::ForeignFn {
             // the row's own name, spelled against ITS file's text (the
             // decl may live in another module than this call)
-            name: rut_ir::Name::new(
+            name: crate::vocab::Name::new(
                 node_name.ident,
                 self.compile
                     .scope

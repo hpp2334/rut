@@ -10,7 +10,6 @@ name = "rut_compiler"
 path = "src/lib.rs"
 
 [dependencies]
-rut-ir = { path = "../rut-ir" }
 rut-ast = { path = "../rut-ast" }
 rut-abi = { path = "../rut-abi" }
 rut-wasmcheck = { path = "../rut-wasmcheck" }

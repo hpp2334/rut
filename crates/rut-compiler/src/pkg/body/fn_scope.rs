@@ -14,7 +14,7 @@ use crate::typed::LocalRef;
 
 #[derive(Clone)]
 pub(crate) struct Local {
-    name: rut_ir::Name,
+    name: crate::vocab::Name,
     /// the binding's ordinal in its body's bind order
     binding: BindingId,
     ty: TypeId,
@@ -44,7 +44,7 @@ impl Local {
 /// scope pops.
 struct Scope {
     locals: Vec<Local>,
-    poisoned: std::collections::HashSet<rut_ir::IdentId>,
+    poisoned: std::collections::HashSet<rut_ast::IdentId>,
 }
 
 impl Scope {
@@ -153,7 +153,7 @@ impl FnScope {
 
     /// Poison a name — a binding whose `let` statement failed — in the
     /// current frame's innermost lexical scope.
-    pub(crate) fn poison(&mut self, name: rut_ir::IdentId) {
+    pub(crate) fn poison(&mut self, name: rut_ast::IdentId) {
         self.current_mut()
             .scopes
             .last_mut()
@@ -164,7 +164,7 @@ impl FnScope {
 
     /// The poisoned-binding check: `true` when `name` is poisoned in an
     /// active scope of the current frame.
-    pub(crate) fn is_poisoned(&self, name: rut_ir::IdentId) -> bool {
+    pub(crate) fn is_poisoned(&self, name: rut_ast::IdentId) -> bool {
         self.current()
             .scopes
             .iter()
@@ -219,7 +219,7 @@ impl FnScope {
     /// Bind in the current frame's innermost scope.
     pub(crate) fn bind(
         &mut self,
-        name: rut_ir::Name,
+        name: crate::vocab::Name,
         ty: TypeId,
         is_const: bool,
         origins: Vec<TypeId>,
@@ -259,7 +259,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Bind a local in the body's frame and record its typed-IR row.
     pub(crate) fn bind_local(
         &mut self,
-        name: rut_ir::Name,
+        name: crate::vocab::Name,
         ty: TypeId,
         is_const: bool,
         origins: Vec<TypeId>,

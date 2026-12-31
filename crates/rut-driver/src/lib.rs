@@ -8,8 +8,8 @@
 //! [`Compiled::dump`], and the engine-neutral input via
 //! [`Compiled::into_engine_input`]). The engine itself — the typed-IR
 //! compiler, Linker and structured core-wasm backend — lives in
-//! `rut-compiler` (its dependency line is exactly `rut-ast`, `rut-ir`,
-//! `rut-abi`, `rut-wasmcheck` and `wasm-encoder`); this crate stages the
+//! `rut-compiler` (its dependency line is exactly `rut-ast`, `rut-abi`,
+//! `rut-wasmcheck` and `wasm-encoder`); this crate stages the
 //! world: the source-zip format
 //! ([`bundle`]), the packer ([`Packer`]), the embedded builtin tree
 //! ([`BUILTIN_FILES`]), the package door ([`Package`]), and the mount

@@ -7,7 +7,7 @@
 //! all provide it (the capability gate's provision), and the union call
 //! answers the site's expected type or the first member's own return.
 
-use rut_ir::types::{TyKind, TypeId, TY_BOOL};
+use crate::vocab::types::{TyKind, TypeId, TY_BOOL};
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
@@ -163,9 +163,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 TyKind::Prim(_) => {
                     let i = self.compile.scope.builtin_impl(name, c)?;
                     Some(match i {
-                        rut_ir::ops::Intrinsic::CheckedAdd
-                        | rut_ir::ops::Intrinsic::CheckedSub
-                        | rut_ir::ops::Intrinsic::CheckedMul => {
+                        crate::vocab::ops::Intrinsic::CheckedAdd
+                        | crate::vocab::ops::Intrinsic::CheckedSub
+                        | crate::vocab::ops::Intrinsic::CheckedMul => {
                             crate::pkg::state::TypeComposing::tuple(vec![c, TY_BOOL])
                                 .intern(&mut self.compile.types, &mut self.compile.names)
                         }
@@ -220,7 +220,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn record_open_target(
         &mut self,
         bound: Option<BoundTarget>,
-        method: rut_ir::Name,
+        method: crate::vocab::Name,
         receiver: TypeKey,
         method_type_args: Vec<TypeKey>,
     ) {

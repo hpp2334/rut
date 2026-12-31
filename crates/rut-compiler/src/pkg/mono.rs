@@ -54,7 +54,7 @@ impl Compile<'_> {
 
     pub(crate) fn disposal_impls(&mut self) -> TcResult<()> {
         let decls: Vec<crate::keyed::DeclEntry> = self.build.decls().to_vec();
-        let disposal = rut_ir::sym::DISPOSAL_MARKER;
+        let disposal = rut_ast::sym::DISPOSAL_MARKER;
         for d in &decls {
             let DeclSpec::Struct { methods, .. } = &d.kind else {
                 continue;

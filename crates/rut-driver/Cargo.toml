@@ -10,7 +10,6 @@ name = "rut_driver"
 path = "src/lib.rs"
 
 [dependencies]
-rut-ir = { path = "../rut-ir" }
 rut-ast = { path = "../rut-ast" }
 # the pure engine — check + LIR, the graph compiler, the mount table,
 # the link pass; this crate stages the world and calls it

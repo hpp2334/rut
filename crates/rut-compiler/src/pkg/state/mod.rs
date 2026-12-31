@@ -7,10 +7,12 @@
 //! declare pass collected. Errors are Diags; a module with any diag
 //! stops before emit.
 
+use crate::vocab::types::*;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
+use rut_ast::sym;
+use rut_ast::IdentId;
+use rut_ast::Interner;
 use rut_ast::*;
-use rut_ir::types::*;
-use rut_ir::{sym, IdentId, Interner};
 
 use crate::filed::{InFile, PkgFiled};
 use crate::identity::Spec;
@@ -114,7 +116,7 @@ pub(crate) struct Types {
     map_key_instantiation: Option<ModuleFileSpan>,
     /// the stored labels of `CaptureCell`/`Derived` rows, maintained with
     /// their row names so label contexts read a map, never rescan rows.
-    stored_labels: std::collections::HashMap<TypeKey, rut_ir::Name>,
+    stored_labels: std::collections::HashMap<TypeKey, crate::vocab::Name>,
     /// the package compile's label memo: each key label derives once.
     label_memo: std::cell::RefCell<crate::keyed::LabelMemo>,
 }
@@ -169,7 +171,7 @@ impl Types {
 
     /// The stored labels of `CaptureCell`/`Derived` rows, keyed for O(1)
     /// lookup by every compile-side label context.
-    pub(crate) fn stored_labels(&self) -> &std::collections::HashMap<TypeKey, rut_ir::Name> {
+    pub(crate) fn stored_labels(&self) -> &std::collections::HashMap<TypeKey, crate::vocab::Name> {
         &self.stored_labels
     }
 
@@ -178,7 +180,7 @@ impl Types {
         self.label_memo.borrow_mut()
     }
 
-    fn record_stored_label(&mut self, key: &TypeKey, name: &rut_ir::Name) {
+    fn record_stored_label(&mut self, key: &TypeKey, name: &crate::vocab::Name) {
         if matches!(key, TypeKey::CaptureCell { .. } | TypeKey::Derived { .. }) {
             self.stored_labels.insert(key.clone(), name.clone());
             self.label_memo.get_mut().clear();
@@ -187,7 +189,7 @@ impl Types {
 
     /// Set a row's stored name, keeping the stored-label map and label
     /// memo coherent for `CaptureCell`/`Derived` rows.
-    pub(crate) fn set_row_name(&mut self, ty: TypeId, name: rut_ir::Name) {
+    pub(crate) fn set_row_name(&mut self, ty: TypeId, name: crate::vocab::Name) {
         if let Some(key) = self.keys.id_key(ty).cloned() {
             self.record_stored_label(&key, &name);
         }
@@ -209,8 +211,8 @@ impl Types {
 
     // ---- the table's read doors ----
 
-    /// the type rows, read — `TypeTable`'s own doors (`kind`,
-    /// `repr_of`, `type_at`, `is_ref`, `elem_of`) answer through it
+    /// the type rows, read — `TypeTable`'s own doors (`kind`, `type_at`)
+    /// answer through it
     pub(crate) fn table(&self) -> &TypeTable {
         &self.types
     }
@@ -382,7 +384,12 @@ impl Types {
     /// door calls it at every node). Reuse is by KEY over `Keys::by_id`,
     /// never the base's `(name.id, inst, kind)` scan. The three dispatch
     /// rows follow the rows.
-    pub(crate) fn intern_row(&mut self, kind: TyKind, key: TypeKey, name: rut_ir::Name) -> TypeId {
+    pub(crate) fn intern_row(
+        &mut self,
+        kind: TyKind,
+        key: TypeKey,
+        name: crate::vocab::Name,
+    ) -> TypeId {
         if let Some(ty) = self.keys.lookup(&key) {
             // A row reserved by `Types::place` before its children were
             // laid is an `Err` placeholder keyed at the same key; the
@@ -408,7 +415,12 @@ impl Types {
     /// Create the row unconditionally — the per-site rows (`param_rows`)
     /// keep `push` (Law 6: what stays outside the composing door). The
     /// three dispatch rows follow the rows.
-    pub(crate) fn push_row(&mut self, kind: TyKind, key: TypeKey, name: rut_ir::Name) -> TypeId {
+    pub(crate) fn push_row(
+        &mut self,
+        kind: TyKind,
+        key: TypeKey,
+        name: crate::vocab::Name,
+    ) -> TypeId {
         let ty = self.types.push(RutType {
             name: name.clone(),
             kind,
@@ -443,16 +455,16 @@ impl Types {
 
 /// Mint a synthesized row label: intern the spelling and carry the text
 /// the mint site built — never read a spelling back out of the id.
-pub(crate) fn mint(names: &mut Interner, s: &str) -> rut_ir::Name {
+pub(crate) fn mint(names: &mut Interner, s: &str) -> crate::vocab::Name {
     let id = names.intern(s);
-    rut_ir::Name::new(id, s)
+    crate::vocab::Name::new(id, s)
 }
 
-pub(crate) fn field_vis_of(fvis: Option<rut_ast::Vis>) -> rut_ir::types::FieldVis {
+pub(crate) fn field_vis_of(fvis: Option<rut_ast::Vis>) -> crate::vocab::types::FieldVis {
     match fvis {
-        Some(rut_ast::Vis::Pub) => rut_ir::types::FieldVis::Pub,
-        Some(rut_ast::Vis::Pkg) => rut_ir::types::FieldVis::Pkg,
-        Some(rut_ast::Vis::Self_) | None => rut_ir::types::FieldVis::Private,
+        Some(rut_ast::Vis::Pub) => crate::vocab::types::FieldVis::Pub,
+        Some(rut_ast::Vis::Pkg) => crate::vocab::types::FieldVis::Pkg,
+        Some(rut_ast::Vis::Self_) | None => crate::vocab::types::FieldVis::Private,
     }
 }
 
@@ -473,7 +485,7 @@ pub(crate) enum BodyNode {
 pub(crate) struct BodySpec {
     pub(crate) key: BodyNode,
     /// generic param → concrete type
-    pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
+    pub(crate) subst: Vec<(crate::vocab::Name, TypeId)>,
 }
 
 impl BodySpec {

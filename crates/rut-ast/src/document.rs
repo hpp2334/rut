@@ -36,8 +36,8 @@ use crate::lexer::source::{Edit, Source};
 use crate::lexer::span::Span;
 use crate::lexer::splice::{splice_tokens, TokenChange};
 use crate::lexer::token::{Tok, Token};
+use crate::Interner;
 use once_cell::sync::OnceCell;
-use rut_ir::Interner;
 
 use crate::bindings::{self, Binding};
 use crate::parser::{graft_table, parse_item_window};

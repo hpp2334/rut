@@ -7,10 +7,10 @@ use crate::pkg::scope::PkgScope;
 use crate::pkg::state::{BodyNode, BodySpec, TcResult};
 use crate::pkg::Compile;
 use crate::session::files::ModuleFileSpan;
+use crate::vocab::ops::*;
+use crate::vocab::types::*;
+use rut_ast::sym;
 use rut_ast::*;
-use rut_ir::ops::*;
-use rut_ir::sym;
-use rut_ir::types::*;
 use std::collections::HashMap;
 
 mod assign;
@@ -69,13 +69,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.compile.ty_name(ty).text.to_string()
     }
     /// A declared type's base label through the one label law.
-    pub(crate) fn type_label_text(&self, id: rut_ir::IdentId) -> String {
+    pub(crate) fn type_label_text(&self, id: rut_ast::IdentId) -> String {
         self.compile.type_text_of(id).unwrap_or_default()
     }
 
     /// A declared method's label on its struct (or a carried inherent /
     /// interface member's label).
-    pub(crate) fn method_label_text(&self, data: rut_ir::IdentId, name: rut_ir::IdentId) -> String {
+    pub(crate) fn method_label_text(
+        &self,
+        data: rut_ast::IdentId,
+        name: rut_ast::IdentId,
+    ) -> String {
         if let Some(d) = self.compile.build.find_data(&self.compile.scope, data) {
             if let crate::keyed::DeclSpec::Struct { methods, .. } = &d.kind {
                 for mk in methods {

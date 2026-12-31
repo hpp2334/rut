@@ -61,12 +61,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the checker's env keys by id; the tree's spans die at this
         // boundary (Phase 7 carries the Name through)
-        let decl_generics: Vec<rut_ir::Name> = fd
+        let decl_generics: Vec<crate::vocab::Name> = fd
             .generics
             .iter()
             .map(|g| self.compile.scope.ir_name(fnode.file, *g))
             .collect();
-        let bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
+        let bounds: Vec<(crate::vocab::Name, InFile<TyRef>)> = fd
             .bounds
             .iter()
             .map(|(g, t)| {
@@ -90,7 +90,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         // substitution: explicit args first, then inference from arguments
-        let mut subst: Vec<(rut_ir::Name, TypeId)> = Vec::new();
+        let mut subst: Vec<(crate::vocab::Name, TypeId)> = Vec::new();
         for (g, node) in decl_generics.iter().zip(generics.iter()) {
             let t = self.resolve_type_now(*node);
             subst.push((g.clone(), t));
@@ -293,7 +293,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let struct_subst: Vec<(rut_ir::Name, TypeId)> =
+        let struct_subst: Vec<(crate::vocab::Name, TypeId)> =
             match self.compile.build.find_data(&self.compile.scope, dname) {
                 Some(d) => match &d.kind {
                     crate::keyed::DeclSpec::Struct { generics, .. } => generics

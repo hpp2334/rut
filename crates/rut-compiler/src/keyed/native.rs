@@ -2,12 +2,13 @@
 //! inline-lowered intrinsic rows, keyed by well-known symbols. Pure data;
 //! `pkg/body/intrinsic/api.rs` reads it at the call site.
 
-use rut_ir::sym::{self, IdentId};
+use rut_ast::sym;
+use rut_ast::IdentId;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use super::key::{NativeId, TypeKey};
-use rut_ir::types::{TY_I32, TY_NIL, TY_OPAQUE};
+use crate::vocab::types::{TY_I32, TY_NIL, TY_OPAQUE};
 
 /// How one intrinsic row lowers at the call site.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -54,7 +54,7 @@ fn src_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn walked_files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    for crate_name in ["rut-compiler", "rut-ir", "rut-driver"] {
+    for crate_name in ["rut-compiler", "rut-driver"] {
         rs_files(&root.join("crates").join(crate_name).join("src"), &mut out);
     }
     for pkg in ["ink", "http", "flow", "json", "sse"] {

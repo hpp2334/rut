@@ -10,7 +10,6 @@ name = "rut_ast"
 path = "src/lib.rs"
 
 [dependencies]
-rut-ir = { path = "../rut-ir" }
 # the lazy TreeIndex cell — cold parses build the index on first read;
 # sync plain data, so `Ast` stays Send + Sync
 once_cell = "1"

@@ -1,9 +1,9 @@
 //! The crossing context and placement of keys into the compile's table.
 
 use crate::pkg::Compile;
+use crate::vocab::types::{FieldInfo, FieldVis, TyKind, TypeId};
+use crate::vocab::Name;
 use rut_ast::lexer::diag::Diag;
-use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
-use rut_ir::Name;
 
 use crate::keyed::{
     BodyKey, DeclSpec, IfaceBase, IfaceKey, MemberAccess, MemberKey, MemberSig, NodeKey,
@@ -16,7 +16,7 @@ use crate::session::files::ModuleFileSpan;
 
 impl Types {
     pub(crate) fn reserve_key(&mut self, key: &TypeKey) -> TypeId {
-        let label = Name::new(rut_ir::sym::ERR, "?");
+        let label = Name::new(rut_ast::sym::ERR, "?");
         self.push_row(TyKind::Err, key.clone(), label)
     }
 
@@ -144,7 +144,7 @@ impl Compile<'_> {
                         is_const: f.is_const,
                     });
                 }
-                if *linkage == rut_ir::Linkage::Intrinsic {
+                if *linkage == crate::vocab::Linkage::Intrinsic {
                     out.push(self.types.intrinsic_hidden_field(&mut self.names));
                 }
                 self.types.row_mut(reserved).kind = TyKind::Struct { fields: out };
@@ -699,16 +699,20 @@ impl PlaceError {
 /// the placed `TyKind` — the same table lowering's builtin member
 /// lowering follows.
 impl Compile<'_> {
-    pub(crate) fn builtin_member_ty(&self, recv: TypeId, name: rut_ir::IdentId) -> Option<TypeKey> {
-        use rut_ir::types::{PrimTy, TY_BOOL, TY_I32, TY_STR, TY_U32};
+    pub(crate) fn builtin_member_ty(
+        &self,
+        recv: TypeId,
+        name: rut_ast::IdentId,
+    ) -> Option<TypeKey> {
+        use crate::vocab::types::{PrimTy, TY_BOOL, TY_I32, TY_STR, TY_U32};
         let kind = self.types.table().kind(recv).clone();
         match kind {
             TyKind::Prim(p) => {
                 if let Some(i) = self.scope.builtin_impl(name, recv) {
                     return Some(match i {
-                        rut_ir::ops::Intrinsic::CheckedAdd
-                        | rut_ir::ops::Intrinsic::CheckedSub
-                        | rut_ir::ops::Intrinsic::CheckedMul => {
+                        crate::vocab::ops::Intrinsic::CheckedAdd
+                        | crate::vocab::ops::Intrinsic::CheckedSub
+                        | crate::vocab::ops::Intrinsic::CheckedMul => {
                             TypeKey::Tuple(vec![self.types.key_of(recv), TypeKey::Fixed(TY_BOOL)])
                         }
                         _ => self.types.key_of(recv),
@@ -716,39 +720,44 @@ impl Compile<'_> {
                 }
                 if matches!(p, PrimTy::F32 | PrimTy::F64) {
                     let prim_id = if matches!(p, PrimTy::F32) {
-                        rut_ir::sym::F32
+                        rut_ast::sym::F32
                     } else {
-                        rut_ir::sym::F64
+                        rut_ast::sym::F64
                     };
-                    if rut_ir::primitives::float_member(prim_id, name).is_some() {
+                    if crate::vocab::primitives::float_member(prim_id, name).is_some() {
                         return Some(self.types.key_of(recv));
                     }
                 }
                 None
             }
             TyKind::Array { elem } => match name {
-                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-                n if n == rut_ir::sym::SLICE => Some(self.types.key_of(recv)),
-                n if n == rut_ir::sym::PUSH => Some(TypeKey::Fixed(rut_ir::types::TY_NIL)),
-                n if n == rut_ir::sym::POP => Some(self.types.key_of(elem)),
+                n if n == rut_ast::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ast::sym::SLICE => Some(self.types.key_of(recv)),
+                n if n == rut_ast::sym::PUSH => Some(TypeKey::Fixed(crate::vocab::types::TY_NIL)),
+                n if n == rut_ast::sym::POP => Some(self.types.key_of(elem)),
                 _ => None,
             },
             TyKind::Str => match name {
-                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-                n if n == rut_ir::sym::SLICE => Some(TypeKey::Fixed(TY_STR)),
-                n if n == rut_ir::sym::CODE_AT => Some(TypeKey::Fixed(TY_U32)),
-                n if n == rut_ir::sym::STARTS_WITH => Some(TypeKey::Fixed(TY_BOOL)),
+                n if n == rut_ast::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ast::sym::SLICE => Some(TypeKey::Fixed(TY_STR)),
+                n if n == rut_ast::sym::CODE_AT => Some(TypeKey::Fixed(TY_U32)),
+                n if n == rut_ast::sym::STARTS_WITH => Some(TypeKey::Fixed(TY_BOOL)),
                 _ => None,
             },
             TyKind::Bytes => match name {
-                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-                n if n == rut_ir::sym::SLICE => Some(TypeKey::Fixed(rut_ir::types::TY_BYTES)),
+                n if n == rut_ast::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ast::sym::SLICE => {
+                    Some(TypeKey::Fixed(crate::vocab::types::TY_BYTES))
+                }
                 _ => None,
             },
             TyKind::Map { val, .. } => match name {
-                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-                n if n == rut_ir::sym::GET => Some(TypeKey::Opt(Box::new(self.types.key_of(val)))),
-                n if n == rut_ir::sym::PUT || n == rut_ir::sym::HAS || n == rut_ir::sym::REMOVE => {
+                n if n == rut_ast::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ast::sym::GET => Some(TypeKey::Opt(Box::new(self.types.key_of(val)))),
+                n if n == rut_ast::sym::PUT
+                    || n == rut_ast::sym::HAS
+                    || n == rut_ast::sym::REMOVE =>
+                {
                     Some(TypeKey::Fixed(TY_BOOL))
                 }
                 _ => None,

@@ -408,7 +408,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn folded_cond_now(&self, cond: IrNode) -> Option<u64> {
         match self.recorder.node_kind(cond) {
             Kind::Call { call } => match &call.target {
-                crate::keyed::CallTarget::Builtin(op) if op.symbol == rut_ir::sym::IS_SAME_TYPE => {
+                crate::keyed::CallTarget::Builtin(op)
+                    if op.symbol == rut_ast::sym::IS_SAME_TYPE =>
+                {
                     call.facts.folded_bool.map(|b| b as u64)
                 }
                 _ => None,

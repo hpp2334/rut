@@ -52,9 +52,9 @@ impl Compile<'_> {
         m: ModuleId,
         entry: &crate::keyed::DeclEntry,
         _struct_node: &rut_ast::StructNode,
-        generics: &[rut_ir::Name],
-        mths: &[(rut_ir::Name, InFile<Handle<MethodDeclNode>>)],
-        param_env: &[(rut_ir::Name, TypeId)],
+        generics: &[crate::vocab::Name],
+        mths: &[(crate::vocab::Name, InFile<Handle<MethodDeclNode>>)],
+        param_env: &[(crate::vocab::Name, TypeId)],
         sp: ModuleFileSpan,
     ) {
         let ty = self.types.decl_ty(entry);
@@ -181,7 +181,7 @@ impl Compile<'_> {
         m: ModuleId,
         entry: &crate::keyed::DeclEntry,
         iface_id: u32,
-        param_env: &[(rut_ir::Name, TypeId)],
+        param_env: &[(crate::vocab::Name, TypeId)],
         self_ty: TypeId,
     ) -> Result<(), String> {
         let type_text = entry.name.text.to_string();
@@ -339,7 +339,7 @@ impl Compile<'_> {
         entry: &crate::keyed::DeclEntry,
         _struct_node: &rut_ast::StructNode,
         impl_nodes: &[InFile<TyRef>],
-        param_env: &[(rut_ir::Name, TypeId)],
+        param_env: &[(crate::vocab::Name, TypeId)],
     ) {
         if impl_nodes.is_empty() {
             return;
@@ -493,9 +493,9 @@ impl Compile<'_> {
         };
         let generics = generics.clone();
         let linkage = match linkage {
-            rut_ir::Linkage::Plain => Linkage::Plain,
-            rut_ir::Linkage::Host => Linkage::Host,
-            rut_ir::Linkage::Intrinsic => Linkage::Intrinsic,
+            crate::vocab::Linkage::Plain => Linkage::Plain,
+            crate::vocab::Linkage::Host => Linkage::Host,
+            crate::vocab::Linkage::Intrinsic => Linkage::Intrinsic,
         };
         let struct_node = {
             let any = rut_ast::AnyHandle {
@@ -508,7 +508,7 @@ impl Compile<'_> {
         let Some(struct_node) = struct_node else {
             return;
         };
-        let mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = methods
+        let mths: Vec<(crate::vocab::Name, InFile<Handle<MethodDeclNode>>)> = methods
             .iter()
             .filter_map(|mk| {
                 let md = self.build.decl(mk)?;
@@ -541,7 +541,7 @@ impl Compile<'_> {
                 }
             }
         }
-        let param_env: Vec<(rut_ir::Name, TypeId)> = generics
+        let param_env: Vec<(crate::vocab::Name, TypeId)> = generics
             .iter()
             .cloned()
             .map(|p| {

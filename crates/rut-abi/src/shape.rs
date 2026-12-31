@@ -1,7 +1,7 @@
 //! Value shapes and leaf ids — the flat prefix encoding shared by the
 //! compiler, host demand rows, provider descriptors, engines and runtime.
 //!
-//! The representation is the one the old `rut-ir::types::Shape` used: a
+//! The representation is the one the old type-table Shape used: a
 //! fixed `[Node; SHAPE_CAP]` prefix array plus a `len` byte. The leaf ids
 //! are the boot type-row ids (0..=29), pinned numerically here so compiler
 //! conversion is a direct `from_bits`/`as_bits` mapping with no second
@@ -329,7 +329,7 @@ pub const SHAPE_BYTES_CAP: usize = 80;
 const FILL: Node = Node::Opt;
 
 /// A host signature's shape: `nodes[..len]` in prefix order. Copy and
-/// const-constructible, matching the old `rut-ir::types::Shape` layout.
+/// const-constructible, matching the retired type table's Shape layout.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Shape {
     nodes: [Node; SHAPE_CAP],

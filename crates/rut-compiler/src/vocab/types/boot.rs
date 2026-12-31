@@ -1,51 +1,53 @@
 use super::kind::{RutType, TyKind};
 use super::prim::{PrimTy, TypeId};
 use super::table::{TypeTable, BOOT_LEN};
-use crate::sym::{self, IdentId, Name};
+use crate::vocab::Name;
+use rut_ast::sym;
+use rut_ast::IdentId;
 
-pub const TY_NIL: TypeId = TypeId(0);
-pub const TY_U8: TypeId = TypeId(1);
-pub const TY_U16: TypeId = TypeId(2);
-pub const TY_U32: TypeId = TypeId(3);
-pub const TY_U64: TypeId = TypeId(4);
-pub const TY_I8: TypeId = TypeId(5);
-pub const TY_I16: TypeId = TypeId(6);
-pub const TY_I32: TypeId = TypeId(7);
-pub const TY_I64: TypeId = TypeId(8);
-pub const TY_F32: TypeId = TypeId(9);
-pub const TY_F64: TypeId = TypeId(10);
-pub const TY_BOOL: TypeId = TypeId(11);
-pub const TY_STR: TypeId = TypeId(12);
-pub const TY_OPAQUE: TypeId = TypeId(13);
+pub(crate) const TY_NIL: TypeId = TypeId(0);
+pub(crate) const TY_U8: TypeId = TypeId(1);
+pub(crate) const TY_U16: TypeId = TypeId(2);
+pub(crate) const TY_U32: TypeId = TypeId(3);
+pub(crate) const TY_U64: TypeId = TypeId(4);
+pub(crate) const TY_I8: TypeId = TypeId(5);
+pub(crate) const TY_I16: TypeId = TypeId(6);
+pub(crate) const TY_I32: TypeId = TypeId(7);
+pub(crate) const TY_I64: TypeId = TypeId(8);
+pub(crate) const TY_F32: TypeId = TypeId(9);
+pub(crate) const TY_F64: TypeId = TypeId(10);
+pub(crate) const TY_BOOL: TypeId = TypeId(11);
+pub(crate) const TY_STR: TypeId = TypeId(12);
+pub(crate) const TY_OPAQUE: TypeId = TypeId(13);
 /// immutable binary buffer
-pub const TY_BYTES: TypeId = TypeId(14);
+pub(crate) const TY_BYTES: TypeId = TypeId(14);
 /// the `?str` answer lane (the legal-host-returns phase): the boot row
 /// `Opt { elem: TY_STR }` a `.d.rut` `-> ?str` return maps to — the id
 /// the registry's `Option<String>` binding verifies against.
-pub const TY_OPT_STR: TypeId = TypeId(15);
+pub(crate) const TY_OPT_STR: TypeId = TypeId(15);
 /// the `?bytes` answer lane (the legal-host-returns phase): `Opt { elem: TY_BYTES }`.
-pub const TY_OPT_BYTES: TypeId = TypeId(16);
+pub(crate) const TY_OPT_BYTES: TypeId = TypeId(16);
 /// the `?opaque` answer lane (the legal-host-returns phase): `Opt { elem: TY_OPAQUE }`.
-pub const TY_OPT_OPAQUE: TypeId = TypeId(17);
+pub(crate) const TY_OPT_OPAQUE: TypeId = TypeId(17);
 /// the poison type — the row an unresolvable type annotation mints
 /// (the tykind-err lane). Boot ids are positional: rows append, and
 /// the crossing `?T` lanes append right after it.
-pub const TY_ERR: TypeId = TypeId(18);
+pub(crate) const TY_ERR: TypeId = TypeId(18);
 /// The crossing `?T` lanes (the one-lane-table law): the boot row
 /// `Opt { elem: TY_<PRIM> }` that a source- or host-spelled `?T` over
 /// a crossing elem answers — appended after the poison row, in the
 /// primitive order (`CROSSING_ELEMS`'s first eleven).
-pub const TY_OPT_U8: TypeId = TypeId(19);
-pub const TY_OPT_U16: TypeId = TypeId(20);
-pub const TY_OPT_U32: TypeId = TypeId(21);
-pub const TY_OPT_U64: TypeId = TypeId(22);
-pub const TY_OPT_I8: TypeId = TypeId(23);
-pub const TY_OPT_I16: TypeId = TypeId(24);
-pub const TY_OPT_I32: TypeId = TypeId(25);
-pub const TY_OPT_I64: TypeId = TypeId(26);
-pub const TY_OPT_F32: TypeId = TypeId(27);
-pub const TY_OPT_F64: TypeId = TypeId(28);
-pub const TY_OPT_BOOL: TypeId = TypeId(29);
+pub(crate) const TY_OPT_U8: TypeId = TypeId(19);
+pub(crate) const TY_OPT_U16: TypeId = TypeId(20);
+pub(crate) const TY_OPT_U32: TypeId = TypeId(21);
+pub(crate) const TY_OPT_U64: TypeId = TypeId(22);
+pub(crate) const TY_OPT_I8: TypeId = TypeId(23);
+pub(crate) const TY_OPT_I16: TypeId = TypeId(24);
+pub(crate) const TY_OPT_I32: TypeId = TypeId(25);
+pub(crate) const TY_OPT_I64: TypeId = TypeId(26);
+pub(crate) const TY_OPT_F32: TypeId = TypeId(27);
+pub(crate) const TY_OPT_F64: TypeId = TypeId(28);
+pub(crate) const TY_OPT_BOOL: TypeId = TypeId(29);
 
 impl TypeTable {
     /// The boot table: the shared boot rows, positional ids — rows
@@ -53,7 +55,7 @@ impl TypeTable {
     /// constructor of [`TypeTable`]: a program's table is born with
     /// these rows and grows only by push/intern, each new id final at
     /// the mint.
-    pub fn boot() -> TypeTable {
+    pub(crate) fn boot() -> TypeTable {
         TypeTable { rows: boot_rows() }
     }
 }
@@ -121,12 +123,12 @@ fn boot_rows() -> Vec<RutType> {
 
 /// The crossing elements — the ONE list `?T` has a lane for. `nil` has
 /// no `?nil` row.
-pub const CROSSING_ELEMS: [TypeId; 14] = [
+pub(crate) const CROSSING_ELEMS: [TypeId; 14] = [
     TY_U8, TY_U16, TY_U32, TY_U64, TY_I8, TY_I16, TY_I32, TY_I64, TY_F32, TY_F64, TY_BOOL, TY_STR,
     TY_BYTES, TY_OPAQUE,
 ];
 /// `OPT_ROWS[i]` is `?CROSSING_ELEMS[i]`'s boot row.
-pub const OPT_ROWS: [TypeId; 14] = [
+pub(crate) const OPT_ROWS: [TypeId; 14] = [
     TY_OPT_U8,
     TY_OPT_U16,
     TY_OPT_U32,
@@ -147,7 +149,7 @@ pub const OPT_ROWS: [TypeId; 14] = [
 /// other id (`nil`, an opt itself, a non-crossing row). The ONE home
 /// of "`?elem`'s boot row" — the checker's `mk_opt` reads it, nothing
 /// else re-spells a row.
-pub const fn opt_row(elem: TypeId) -> Option<TypeId> {
+pub(crate) const fn opt_row(elem: TypeId) -> Option<TypeId> {
     let bits = elem.as_bits();
     let mut i = 0;
     while i < CROSSING_ELEMS.len() {

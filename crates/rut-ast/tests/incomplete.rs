@@ -595,7 +595,7 @@ fn assert_unclosed_diag(src: &str, opener: u32) {
         (opener, opener + 1),
         "{src:?}: anchored at the opener"
     );
-    let fail = rut_ast::parser::parse(src.to_string(), &mut rut_ir::Interner::new());
+    let fail = rut_ast::parser::parse(src.to_string(), &mut rut_ast::Interner::new());
     assert!(fail.is_err(), "{src:?}: fail-fast refuses the source");
 }
 

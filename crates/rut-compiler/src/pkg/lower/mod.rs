@@ -7,7 +7,7 @@
 
 mod place;
 
-use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
+use crate::vocab::types::{FieldInfo, FieldVis, TyKind, TypeId};
 
 use crate::keyed::{BodyCode, BodyKey, CallTarget, HostBodyCode, NativeTable, NodeKey, TypeKey};
 use crate::pkg::state::TcResult;
@@ -94,8 +94,8 @@ impl Compile<'_> {
                         is_const: false,
                     }],
                 };
-                let cname = rut_ir::Name::new(
-                    rut_ir::sym::CELL,
+                let cname = crate::vocab::Name::new(
+                    rut_ast::sym::CELL,
                     format!("#cell@{}@{}", b.name.text, b.binding.0),
                 );
                 this.types.intern_row(kind, key, cname);
@@ -199,7 +199,7 @@ impl Compile<'_> {
     fn resolve_open_target(
         &mut self,
         receiver: &TypeKey,
-        method: &rut_ir::Name,
+        method: &crate::vocab::Name,
         method_type_args: &[TypeKey],
     ) -> Option<CallTarget> {
         let rt = self.types.lookup_key(receiver)?;

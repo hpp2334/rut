@@ -14,9 +14,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn free_generics(
         &self,
         node: TyRef,
-        decl_generics: &[rut_ir::Name],
-        subst: &[(rut_ir::Name, TypeId)],
-    ) -> Vec<rut_ir::Name> {
+        decl_generics: &[crate::vocab::Name],
+        subst: &[(crate::vocab::Name, TypeId)],
+    ) -> Vec<crate::vocab::Name> {
         let file = self.module();
         self.free_generics_in(self.ast(), file, node, decl_generics, subst)
     }
@@ -30,9 +30,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ast: &Ast,
         file: crate::module_tree::ModuleId,
         node: TyRef,
-        decl_generics: &[rut_ir::Name],
-        subst: &[(rut_ir::Name, TypeId)],
-    ) -> Vec<rut_ir::Name> {
+        decl_generics: &[crate::vocab::Name],
+        subst: &[(crate::vocab::Name, TypeId)],
+    ) -> Vec<crate::vocab::Name> {
         let mut out = Vec::new();
         self.collect_free(ast, file, node, decl_generics, subst, &mut out);
         out
@@ -43,9 +43,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ast: &Ast,
         file: crate::module_tree::ModuleId,
         node: TyRef,
-        decl_generics: &[rut_ir::Name],
-        subst: &[(rut_ir::Name, TypeId)],
-        out: &mut Vec<rut_ir::Name>,
+        decl_generics: &[crate::vocab::Name],
+        subst: &[(crate::vocab::Name, TypeId)],
+        out: &mut Vec<crate::vocab::Name>,
     ) {
         match node {
             TyRef::Path(h) => {
@@ -53,7 +53,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 for seg in &segs {
                     // the name spells against ITS file's text (the
                     // annotation's own file — not the walk's)
-                    let n = rut_ir::Name::new(
+                    let n = crate::vocab::Name::new(
                         seg.name.ident,
                         self.compile
                             .scope
@@ -99,8 +99,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         decl: InFile<AnyHandle>,
         node: TyRef,
-        decl_generics: &[rut_ir::Name],
-        subst: &[(rut_ir::Name, TypeId)],
+        decl_generics: &[crate::vocab::Name],
+        subst: &[(crate::vocab::Name, TypeId)],
     ) -> TypeId {
         let free = self.free_generics(node, decl_generics, subst);
         if free.is_empty() {
@@ -128,8 +128,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         param_node: TyRef,
         arg_ty: TypeId,
-        decl_generics: &[rut_ir::Name],
-        subst: &mut Vec<(rut_ir::Name, TypeId)>,
+        decl_generics: &[crate::vocab::Name],
+        subst: &mut Vec<(crate::vocab::Name, TypeId)>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         self.unify_generic_val(param_node, None, arg_ty, decl_generics, subst, sp)
@@ -146,11 +146,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         param_node: TyRef,
         arg_origins: Option<Vec<TypeId>>,
         arg_ty: TypeId,
-        decl_generics: &[rut_ir::Name],
-        subst: &mut Vec<(rut_ir::Name, TypeId)>,
+        decl_generics: &[crate::vocab::Name],
+        subst: &mut Vec<(crate::vocab::Name, TypeId)>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        let bind = |name: rut_ir::Name, ty: TypeId, subst: &mut Vec<(rut_ir::Name, TypeId)>| {
+        let bind = |name: crate::vocab::Name,
+                    ty: TypeId,
+                    subst: &mut Vec<(crate::vocab::Name, TypeId)>| {
             if let Some(e) = subst.iter_mut().rev().find(|(n, _)| n.id == name.id) {
                 e.1 = ty;
             } else {
@@ -350,8 +352,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         param_node: TyRef,
         path_segs: Option<Vec<PathSeg>>,
         arg_ty: TypeId,
-        decl_generics: &[rut_ir::Name],
-        subst: &mut Vec<(rut_ir::Name, TypeId)>,
+        decl_generics: &[crate::vocab::Name],
+        subst: &mut Vec<(crate::vocab::Name, TypeId)>,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<()>> {
         match param_node {
@@ -384,7 +386,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if path_segs.as_ref().is_some_and(|s| {
                     s.len() == 1
                         && !s[0].generics.is_empty()
-                        && s[0].name.ident == rut_ir::sym::FUTURE
+                        && s[0].name.ident == rut_ast::sym::FUTURE
                 }) && !self
                     .free_generics(param_node, decl_generics, subst)
                     .is_empty() =>

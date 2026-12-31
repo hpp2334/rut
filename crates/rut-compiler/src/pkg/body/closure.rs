@@ -86,7 +86,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             })
             .collect();
         let m = self.module();
-        let mut seen: Vec<rut_ir::IdentId> = Vec::new();
+        let mut seen: Vec<rut_ast::IdentId> = Vec::new();
         let mut duplicate = false;
         for (name, sp) in param_names {
             if self

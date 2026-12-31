@@ -9,22 +9,22 @@ use super::*;
 
 /// The env a site swapped with [`TyEnv::see_as`], handed back to
 /// [`TyEnv::unsee`]: the substitution and the `Self` type it replaced.
-pub(crate) type Saved = (Vec<(rut_ir::Name, TypeId)>, Option<TypeId>);
+pub(crate) type Saved = (Vec<(crate::vocab::Name, TypeId)>, Option<TypeId>);
 
 /// The constructor's input: the decl whose body this is. Open record.
 /// The root body is a plain sync frame; a nested body derives its frame
 /// through [`TyEnv::child`].
 pub(crate) struct TyEnvIn {
-    pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
+    pub(crate) subst: Vec<(crate::vocab::Name, TypeId)>,
     pub(crate) self_ty: Option<TypeId>,
     pub(crate) current_struct: Option<IdentId>,
-    pub(crate) bounds: Vec<(rut_ir::Name, InFile<TyRef>)>,
+    pub(crate) bounds: Vec<(crate::vocab::Name, InFile<TyRef>)>,
 }
 
 pub(crate) struct TyEnv {
     ret_ty: TypeId,
     self_ty: Option<TypeId>,
-    subst: Vec<(rut_ir::Name, TypeId)>,
+    subst: Vec<(crate::vocab::Name, TypeId)>,
     current_struct: Option<IdentId>,
     /// the body is an async fn/method's or an async block's — `await`
     /// is legal inside it
@@ -138,7 +138,7 @@ impl TyEnv {
         self.self_ty
     }
 
-    pub(crate) fn subst(&self) -> &[(rut_ir::Name, TypeId)] {
+    pub(crate) fn subst(&self) -> &[(crate::vocab::Name, TypeId)] {
         &self.subst
     }
 
@@ -241,7 +241,7 @@ impl TyEnv {
         self.union_syms.get(&local).copied()
     }
 
-    pub(crate) fn set_subst(&mut self, subst: Vec<(rut_ir::Name, TypeId)>) {
+    pub(crate) fn set_subst(&mut self, subst: Vec<(crate::vocab::Name, TypeId)>) {
         self.subst = subst;
     }
 
@@ -276,7 +276,7 @@ impl TyEnv {
     /// puts the caller's pair back.
     pub(crate) fn see_as(
         &mut self,
-        subst: Vec<(rut_ir::Name, TypeId)>,
+        subst: Vec<(crate::vocab::Name, TypeId)>,
         self_ty: Option<TypeId>,
     ) -> Saved {
         let saved = (std::mem::replace(&mut self.subst, subst), self.self_ty);

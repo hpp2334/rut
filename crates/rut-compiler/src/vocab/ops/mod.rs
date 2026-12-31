@@ -2,10 +2,10 @@
 //! `Op`/table/scalar layers are gone: typed IR is the only semantic IR
 //! and the compiler's wasm backend lowers it directly.
 
-pub use nat::Nat;
+pub(crate) use nat::Nat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Intrinsic {
+pub(crate) enum Intrinsic {
     WrappingAdd,
     WrappingSub,
     WrappingMul,

@@ -41,7 +41,8 @@
 //! keys) and its machinery is gone — two dep tables remain.
 //!
 //! The `Compiler` builder itself does no I/O — the crate's dependency line is
-//! the proof (exactly `rut-ast` + `rut-ir`); wasm hosts load in
+//! the proof (exactly `rut-ast`, `rut-abi`, `rut-wasmcheck` and
+//! `wasm-encoder`); wasm hosts load in
 //! memory, and the native reads ride the driver's `Fs` seam one crate
 //! up (the pack lane lives there too).
 
@@ -57,7 +58,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::sym;
+use rut_ast::sym;
 
 use crate::identity::Spec;
 use crate::link::Linked;

@@ -4,9 +4,10 @@
 //! gate's message ride beside them.
 
 use crate::pkg::Compile;
+use crate::vocab::types::{FieldVis, TyKind, TypeId};
+use rut_ast::sym;
+use rut_ast::IdentId;
 use rut_ast::*;
-use rut_ir::types::{FieldVis, TyKind, TypeId};
-use rut_ir::{sym, IdentId};
 
 use super::PkgScope;
 use crate::keyed::DeclSpec;

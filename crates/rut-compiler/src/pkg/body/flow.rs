@@ -118,7 +118,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// a source name paired with its spelling as an IR row label
-    pub(crate) fn ir_name(&self, n: rut_ast::Name) -> rut_ir::Name {
+    pub(crate) fn ir_name(&self, n: rut_ast::Name) -> crate::vocab::Name {
         self.compile.scope.ir_name(self.flow.module(), n)
     }
 

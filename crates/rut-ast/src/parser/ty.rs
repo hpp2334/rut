@@ -10,7 +10,7 @@ use crate::{
 
 use crate::parser::frame::{Done, Frame, Step};
 use crate::parser::{Name, Parser};
-use rut_ir::sym;
+use crate::sym;
 
 pub(crate) struct TypeFrame {
     lo: Span,

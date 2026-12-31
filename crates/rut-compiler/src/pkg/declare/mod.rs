@@ -7,9 +7,9 @@ mod collect;
 mod gates;
 mod members;
 
+use crate::vocab::types::*;
+use rut_ast::sym;
 use rut_ast::*;
-use rut_ir::sym;
-use rut_ir::types::*;
 
 use crate::filed::InFile;
 use crate::module_tree::ModuleId;
@@ -17,25 +17,23 @@ use crate::session::files::ModuleFileSpan;
 
 use crate::keyed::{DeclEntry, DeclSpec};
 use crate::pkg::build::Build;
-// `BodySpec` — the checker's instantiation record; named explicitly so it
-// outranks `rut_ir::types::BodySpec` (both globs export a name of the spelling)
 use crate::pkg::state::*;
 
 // ---- the keyed declaration rows (`DeclEntry`/`DeclSpec`) ----
 
-fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::Linkage {
+fn ir_linkage(l: rut_ast::Linkage) -> crate::vocab::Linkage {
     match l {
-        rut_ast::Linkage::Plain => rut_ir::Linkage::Plain,
-        rut_ast::Linkage::Host => rut_ir::Linkage::Host,
-        rut_ast::Linkage::Intrinsic => rut_ir::Linkage::Intrinsic,
+        rut_ast::Linkage::Plain => crate::vocab::Linkage::Plain,
+        rut_ast::Linkage::Host => crate::vocab::Linkage::Host,
+        rut_ast::Linkage::Intrinsic => crate::vocab::Linkage::Intrinsic,
     }
 }
 
-fn field_vis(v: Option<Vis>) -> rut_ir::types::FieldVis {
+fn field_vis(v: Option<Vis>) -> crate::vocab::types::FieldVis {
     match v {
-        Some(Vis::Pub) => rut_ir::types::FieldVis::Pub,
-        Some(Vis::Pkg) => rut_ir::types::FieldVis::Pkg,
-        _ => rut_ir::types::FieldVis::Private,
+        Some(Vis::Pub) => crate::vocab::types::FieldVis::Pub,
+        Some(Vis::Pkg) => crate::vocab::types::FieldVis::Pkg,
+        _ => crate::vocab::types::FieldVis::Private,
     }
 }
 
@@ -183,22 +181,23 @@ impl Compile<'_> {
                     let generics = generics.clone();
                     let methods = methods.clone();
                     let struct_filed = self.scope.pkg_filed_key(&entry.key);
-                    let struct_env: Vec<(rut_ir::Name, rut_ir::types::TypeId)> = generics
-                        .iter()
-                        .map(|g| {
-                            (
-                                g.clone(),
-                                self.types
-                                    .param_placeholder(struct_filed.clone(), g.clone()),
-                            )
-                        })
-                        .collect();
+                    let struct_env: Vec<(crate::vocab::Name, crate::vocab::types::TypeId)> =
+                        generics
+                            .iter()
+                            .map(|g| {
+                                (
+                                    g.clone(),
+                                    self.types
+                                        .param_placeholder(struct_filed.clone(), g.clone()),
+                                )
+                            })
+                            .collect();
                     let self_ty = if generics.is_empty() {
                         self.types.decl_ty(entry)
                     } else {
                         self.types.param_placeholder(
                             struct_filed.clone(),
-                            rut_ir::Name::new(rut_ir::sym::SELF_TY, "Self"),
+                            crate::vocab::Name::new(rut_ast::sym::SELF_TY, "Self"),
                         )
                     };
                     for mkey in methods {
@@ -217,7 +216,7 @@ impl Compile<'_> {
                         };
                         let mm = mnode.file;
                         let md = mnode.get(self.scope.files()).clone();
-                        let m_generics: Vec<rut_ir::Name> = md
+                        let m_generics: Vec<crate::vocab::Name> = md
                             .generics
                             .iter()
                             .map(|g| self.scope.ir_name(mm, *g))
@@ -239,7 +238,7 @@ impl Compile<'_> {
                             ret
                         };
                         let mreq = self.bound_rows(&mkey, mm, &env, &md.bounds);
-                        let native = if linkage == rut_ir::Linkage::Intrinsic {
+                        let native = if linkage == crate::vocab::Linkage::Intrinsic {
                             crate::keyed::NativeTable::get()
                                 .lookup(Some(entry.name.id), md.name.ident)
                                 .map(|e| e.id)
@@ -289,7 +288,7 @@ impl Compile<'_> {
                             })
                             .collect(),
                     };
-                    let env: Vec<(rut_ir::Name, rut_ir::types::TypeId)> = generics
+                    let env: Vec<(crate::vocab::Name, crate::vocab::types::TypeId)> = generics
                         .iter()
                         .map(|g| {
                             (
@@ -334,19 +333,20 @@ impl Compile<'_> {
                                     params.push(crate::keyed::TypeKey::IfaceObj(ikey.clone()));
                                 }
                                 ParamRef::SelfParam(_) => {
-                                    params
-                                        .push(crate::keyed::TypeKey::Fixed(rut_ir::types::TY_ERR));
+                                    params.push(crate::keyed::TypeKey::Fixed(
+                                        crate::vocab::types::TY_ERR,
+                                    ));
                                 }
                                 ParamRef::Param(ph) => {
                                     let ty = match ph.get(self.scope.ast(m)).ty {
                                         Some(t) => self.resolve_type(m, t, &env, iface_self),
-                                        None => rut_ir::types::TY_I32,
+                                        None => crate::vocab::types::TY_I32,
                                     };
                                     params.push(self.types.key_of(ty));
                                 }
-                                ParamRef::Error(_) => {
-                                    params.push(crate::keyed::TypeKey::Fixed(rut_ir::types::TY_I32))
-                                }
+                                ParamRef::Error(_) => params.push(crate::keyed::TypeKey::Fixed(
+                                    crate::vocab::types::TY_I32,
+                                )),
                             }
                         }
                         let ret = match md.ret {
@@ -357,7 +357,7 @@ impl Compile<'_> {
                                 let ty = self.resolve_type(m, r, &env, iface_self);
                                 self.types.key_of(ty)
                             }
-                            None => crate::keyed::TypeKey::Fixed(rut_ir::types::TY_NIL),
+                            None => crate::keyed::TypeKey::Fixed(crate::vocab::types::TY_NIL),
                         };
                         let ret = if md.is_async() {
                             crate::keyed::TypeKey::Future(Box::new(ret))
@@ -401,12 +401,12 @@ impl Compile<'_> {
                 }
                 let fd = fh.get(ast).clone();
                 let fname = self.scope.ir_name(m, fd.name);
-                let generics: Vec<rut_ir::Name> = fd
+                let generics: Vec<crate::vocab::Name> = fd
                     .generics
                     .iter()
                     .map(|g| self.scope.ir_name(m, *g))
                     .collect();
-                let env: Vec<(rut_ir::Name, rut_ir::types::TypeId)> = generics
+                let env: Vec<(crate::vocab::Name, crate::vocab::types::TypeId)> = generics
                     .iter()
                     .map(|g| {
                         (
@@ -453,7 +453,7 @@ impl Compile<'_> {
         &mut self,
         owner: &crate::keyed::NodeKey,
         m: ModuleId,
-        env: &[(rut_ir::Name, rut_ir::types::TypeId)],
+        env: &[(crate::vocab::Name, crate::vocab::types::TypeId)],
         bounds: &[(rut_ast::Name, TyRef)],
     ) -> Vec<crate::keyed::BoundRow> {
         let mut out = Vec::new();
@@ -486,7 +486,7 @@ impl Compile<'_> {
                     k => crate::keyed::BoundTarget::Type(k.clone()),
                 },
                 [] => crate::keyed::BoundTarget::Type(crate::keyed::TypeKey::Fixed(
-                    rut_ir::types::TY_ERR,
+                    crate::vocab::types::TY_ERR,
                 )),
                 many => crate::keyed::BoundTarget::Union(many.to_vec()),
             };
@@ -511,12 +511,12 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         ret: Option<TyRef>,
-        env: &[(rut_ir::Name, rut_ir::types::TypeId)],
-        self_ty: Option<rut_ir::types::TypeId>,
+        env: &[(crate::vocab::Name, crate::vocab::types::TypeId)],
+        self_ty: Option<crate::vocab::types::TypeId>,
     ) -> crate::keyed::TypeKey {
         let ty = match ret {
             Some(r) => self.resolve_type(m, r, env, self_ty),
-            None => rut_ir::types::TY_NIL,
+            None => crate::vocab::types::TY_NIL,
         };
         self.types.key_of(ty)
     }
@@ -525,18 +525,18 @@ impl Compile<'_> {
         &mut self,
         m: ModuleId,
         params: &[ParamRef],
-        env: &[(rut_ir::Name, rut_ir::types::TypeId)],
-        self_ty: Option<rut_ir::types::TypeId>,
+        env: &[(crate::vocab::Name, crate::vocab::types::TypeId)],
+        self_ty: Option<crate::vocab::types::TypeId>,
     ) -> Vec<crate::keyed::TypeKey> {
         let mut out = Vec::new();
         for p in params {
             let ty = match *p {
-                ParamRef::SelfParam(_) => self_ty.unwrap_or(rut_ir::types::TY_ERR),
+                ParamRef::SelfParam(_) => self_ty.unwrap_or(crate::vocab::types::TY_ERR),
                 ParamRef::Param(ph) => match ph.get(self.scope.ast(m)).ty {
                     Some(t) => self.resolve_type(m, t, env, self_ty),
-                    None => rut_ir::types::TY_I32,
+                    None => crate::vocab::types::TY_I32,
                 },
-                ParamRef::Error(_) => rut_ir::types::TY_I32,
+                ParamRef::Error(_) => crate::vocab::types::TY_I32,
             };
             out.push(self.types.key_of(ty));
         }

@@ -16,8 +16,8 @@ use rut_compiler::Spec;
 use rut_compiler::StagedPkg;
 
 /// The package name of the language's own lib — the one home is
-/// [`rut_ir::sym::ENGINE_PKG`].
-pub use rut_ir::sym::ENGINE_PKG as BUILTIN_PKG;
+/// [`rut_ast::sym::ENGINE_PKG`].
+pub use rut_ast::sym::ENGINE_PKG as BUILTIN_PKG;
 /// The store-relative directory `builtin` mirrors under.
 pub const BUILTIN_MIRROR: &str = "builtin";
 

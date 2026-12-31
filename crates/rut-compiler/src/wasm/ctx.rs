@@ -5,8 +5,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::vocab::types::{PrimTy, TyKind, TypeId, BOOT_LEN};
 use rut_abi::shape::{self, LeafId, Shape};
-use rut_ir::types::{PrimTy, TyKind, TypeId, BOOT_LEN};
 
 use crate::keyed::BodyKey;
 use crate::link::{Linked, LinkedBodyCode};
@@ -137,7 +137,7 @@ impl<'a> Ctx<'a> {
             .types
             .rows
             .iter()
-            .position(|r| r.name.id == rut_ir::sym::DISPOSAL_CONTEXT)
+            .position(|r| r.name.id == rut_ast::sym::DISPOSAL_CONTEXT)
             .map(|i| TypeId::from_bits(i as u32));
 
         // host rows: user host bodies carry a demand; builtins do not.
@@ -200,7 +200,7 @@ impl<'a> Ctx<'a> {
         }
         if let crate::keyed::TypeKey::Opt(inner) = key {
             if let crate::keyed::TypeKey::Fixed(e) = &**inner {
-                if let Some(id) = rut_ir::types::opt_row(*e) {
+                if let Some(id) = crate::vocab::types::opt_row(*e) {
                     return Some(id);
                 }
             }
@@ -545,7 +545,7 @@ impl<'a> Ctx<'a> {
                 self.shape_nodes(*val, out, depth + 1)?;
             }
             Some(TyKind::Struct { fields }) => {
-                if self.linked.types.rows[ty.as_bits() as usize].name.id != rut_ir::sym::TUPLE {
+                if self.linked.types.rows[ty.as_bits() as usize].name.id != rut_ast::sym::TUPLE {
                     return Err(crate::wasm::EmitError::new(format!(
                         "type `{}` is not a crossing shape",
                         self.type_name(ty)
@@ -687,7 +687,7 @@ fn desc_of_type(name: &str, kind: TyKind) -> Desc {
             d.fields = fields
                 .into_iter()
                 .map(|f| FieldD {
-                    flags: (if f.vis == rut_ir::types::FieldVis::Pub {
+                    flags: (if f.vis == crate::vocab::types::FieldVis::Pub {
                         1
                     } else {
                         0

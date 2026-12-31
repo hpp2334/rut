@@ -33,7 +33,7 @@ use rut_ast::{
     StmtRef, TyRef,
 };
 
-use rut_ir::sym;
+use rut_ast::sym;
 
 use crate::resolve::MemberTarget;
 use crate::world::ty::{bind_var, well_known, Shape, Ty, TyForm};

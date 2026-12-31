@@ -18,8 +18,8 @@
 use rut_ast::lexer::lexer::canonical;
 use rut_ast::lexer::source::Edit;
 
+use rut_ast::Interner;
 use rut_ast::{AstPrinter, Doc};
-use rut_ir::Interner;
 
 // ── the deterministic PRNG (no rand dep — xorshift64) ──
 

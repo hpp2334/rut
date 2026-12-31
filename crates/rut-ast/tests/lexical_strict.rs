@@ -4,7 +4,7 @@
 use rut_ast::lexer::lexer::{canonical, is_ident, lex};
 use rut_ast::lexer::token::Tok;
 use rut_ast::parser::parse_with_recover;
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 fn assert_parses_clean(src: &str) {
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());

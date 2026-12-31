@@ -3,8 +3,8 @@
 //! the scope keeps only `(module, name) -> NodeKey` bindings and the
 //! source-node helpers the declare pass reads.
 
+use rut_ast::IdentId;
 use rut_ast::*;
-use rut_ir::IdentId;
 
 use super::names::OneNameRow;
 use super::PkgScope;
@@ -18,7 +18,7 @@ impl<'a> PkgScope<'a> {
         m: ModuleId,
         name: IdentId,
         key: NodeKey,
-        label: rut_ir::Name,
+        label: crate::vocab::Name,
         kind: crate::pkg::scope::DeclKind,
     ) {
         self.bindings.insert(
@@ -156,7 +156,7 @@ impl<'a> PkgScope<'a> {
 
     /// A declared row's label, through its name binding (the re-export
     /// walk's id→text join — no type-table fallback).
-    pub(crate) fn declared_label(&self, id: IdentId) -> Option<rut_ir::Name> {
+    pub(crate) fn declared_label(&self, id: IdentId) -> Option<crate::vocab::Name> {
         self.bindings
             .values()
             .find(|b| b.name.id == id)

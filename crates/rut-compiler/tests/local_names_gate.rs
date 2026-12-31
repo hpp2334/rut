@@ -291,9 +291,9 @@ fn no_bare_crossing_id_survives() {
         for (i, line) in code.lines().enumerate() {
             let bare = [
                 ": IdentId",
-                ": rut_ir::IdentId",
+                ": rut_ast::IdentId",
                 "(IdentId)",
-                "(rut_ir::IdentId)",
+                "(rut_ast::IdentId)",
             ]
             .iter()
             .any(|token| line.contains(token));
@@ -301,7 +301,7 @@ fn no_bare_crossing_id_survives() {
                 assert!(
                     file == "keyed/key.rs"
                         && (line.contains("symbol: IdentId")
-                            || line.contains("symbol: rut_ir::IdentId")),
+                            || line.contains("symbol: rut_ast::IdentId")),
                     "{file}:{}: a bare crossing id: {line}",
                     i + 1
                 );

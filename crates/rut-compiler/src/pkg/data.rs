@@ -51,7 +51,7 @@ impl Compile<'_> {
             .iter()
             .enumerate()
             .map(|(i, row)| {
-                let id = rut_ir::types::TypeId::from_bits(i as u32);
+                let id = crate::vocab::types::TypeId::from_bits(i as u32);
                 let key = self.types.key_of(id);
                 let label = matches!(key, TypeKey::CaptureCell { .. } | TypeKey::Derived { .. })
                     .then(|| row.name.clone());
@@ -136,7 +136,7 @@ impl Compile<'_> {
         })
     }
 
-    fn iface_method_takes_self(&self, key: &IfaceKey, name: rut_ir::IdentId) -> Option<bool> {
+    fn iface_method_takes_self(&self, key: &IfaceKey, name: rut_ast::IdentId) -> Option<bool> {
         let IfaceKey::Decl { decl, .. } = key;
         let entry = self
             .build

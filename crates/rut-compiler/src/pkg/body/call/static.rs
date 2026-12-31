@@ -3,7 +3,7 @@
 use crate::pkg::body::*;
 use crate::pkg::scope::{ForeignGeneric, OwnBinding};
 use crate::pkg::state::{TcResult, TypeComposing};
-use rut_ir::sym;
+use rut_ast::sym;
 
 /// The static head's resolved answer — stage 1's vocabulary. The
 /// member stage is an exhaustive match over it; every variant owns its

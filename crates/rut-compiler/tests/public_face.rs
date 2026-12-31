@@ -103,6 +103,7 @@ fn internal_files() -> Vec<PathBuf> {
         "pkg/body",
         "pkg/lower",
         "typed",
+        "vocab",
     ] {
         collect_rs(&src.join(dir), &mut files);
     }

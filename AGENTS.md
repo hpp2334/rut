@@ -318,7 +318,8 @@ pipeline lives in the `Doc`.
   SEALED (`mod doc;` — a private decl hides even its own `pub`
   items), so the queries spell `crate::doc::…` and no consumer
   reaches past the ABI; `rut-ast` stays as shared tree vocabulary,
-  `rut-driver`/`rut-ir` are other lanes. The grammar tests drive the
+  `rut-driver` is another lane and `rut-ast` also owns the name table
+  (`sym`/`Interner`/`IdentId`). The grammar tests drive the
   parser via rut-ast's own test suite (the sanctioned seam, like
   the futures LocalPool); the fail-fast `parse` door exists for "a
   diag means stop" callers — today only rut-ast's own tests — while
@@ -342,8 +343,11 @@ pipeline lives in the `Doc`.
   rendered once at mint from its structure. A table is one unit's — the
   formatter run's, the LSP world's, a compiler package's — and
   `Name::in_names` is the one door between two tables (the
-  package-name-table law).
-  The source gate `crates/rut-compiler/tests/one_way_gate.rs` refuses
+  package-name-table law). `Interner`, `IdentId` and the well-known
+  `sym` table live in `rut-ast` (`rut_ast::sym`), and `Name` is the
+  compiler-owned row label in `rut-compiler`'s private vocabulary.
+  The source gate `crates/rut-compiler/tests/one_way_gate.rs` watches
+  `rut-ast` in place of the retired vocabulary crate and refuses
   the reverse doors (`interner.name(`, `.names()`, `sym::text(`) and the
   spelled-structure shapes (`.split_once('<')`, `.starts_with('#')`, …).
 - **The one-world law**: every file in the session's world — the
@@ -1288,19 +1292,19 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   outcomes/`WakeSource::WasiComponent`; native loader with memfd/
   `/proc/self/fd` or 0700 temp fallback + sha256 check + wake vtable;
   task drive/traps/reset/fuel/heap); preview1 loader gone.
-- `rut-compiler` depends on `rut-ast`, `rut-ir`, `rut-abi`,
-  `rut-wasmcheck` and `wasm-encoder`: front end over rut-ast, typed IR,
-  templates, private Linker, private `wasm/` backend, `Emitted`/`OfferSig`/
-  `HostDemandRow`/`EmitError`, `Spec`/`Spec::hash()`, `Manifest` provider
-  data. PURE library: no fs/paths/net/env/engine/host deps, no
-  wasm-bindgen; typed IR is the only semantic IR (no executable
-  op-stream artifact).
-- `rut-ir` depends on nothing/shared primitives: semantic/key/type
-  vocabulary + non-executable enums (`Intrinsic`, `Nat`, `Linkage`,
-  `ConstVal`, disposal markers) + `sym`/`Interner`; no executables, no
-  `Shape` duplicate (Shape lives in `rut-abi`).
-- `rut-driver` depends on `rut-compiler`/`rut-ast`/`rut-abi`/`rut-host`/
-  `rut-ir`: manifest grammar/pack/Bundle/`Session`/`Compiled` (source-only;
+- `rut-ast` depends on nothing/shared primitives: the frontend grammar and
+  tree plus the name table (`sym`/`Interner`/`IdentId`); no executables,
+  no `Shape` duplicate (Shape lives in `rut-abi`).
+- `rut-compiler` depends on `rut-ast`, `rut-abi`, `rut-wasmcheck` and
+  `wasm-encoder`: front end over rut-ast, its private compiled-language
+  vocabulary (`vocab/`: `Name`, types, ops, primitives, linkage,
+  disposal markers), typed IR, templates, private Linker, private
+  `wasm/` backend, `Emitted`/`OfferSig`/`HostDemandRow`/`EmitError`,
+  `Spec`/`Spec::hash()`, `Manifest` provider data. PURE library: no
+  fs/paths/net/env/engine/host deps, no wasm-bindgen; typed IR is the only
+  semantic IR (no executable op-stream artifact).
+- `rut-driver` depends on `rut-compiler`/`rut-ast`/`rut-abi`/`rut-host`:
+  manifest grammar/pack/Bundle/`Session`/`Compiled` (source-only;
   `Compiled::{diags,render_diags,ast_json,dump,provider_targets,
   into_engine_input}`; provider records keyed exact `Spec`); no host
   injection rails.

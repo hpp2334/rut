@@ -156,10 +156,10 @@ impl std::error::Error for ManifestError {}
 /// reserved engine name `builtin`. One home for manifest parsing and the
 /// CLI's scaffold.
 pub fn check_pkg_name(name: &str) -> Result<(), ManifestError> {
-    if name == rut_ir::sym::ENGINE_PKG {
+    if name == rut_ast::sym::ENGINE_PKG {
         return Err(ManifestError::new(format!(
             "`{}` is reserved — it names the language's engine package; choose another package name",
-            rut_ir::sym::ENGINE_PKG
+            rut_ast::sym::ENGINE_PKG
         )));
     }
     if !valid_pkg_name(name) {
@@ -256,7 +256,7 @@ fn parse_manifest_tree(
     // exempt — it IS the reserved package (see `parse_manifest_engine`).
     if let Some(name) = &m.name {
         if let Err(e) = check_pkg_name(name) {
-            if name == rut_ir::sym::ENGINE_PKG {
+            if name == rut_ast::sym::ENGINE_PKG {
                 if !engine_own {
                     return Err(e.with_path(path));
                 }
@@ -269,10 +269,10 @@ fn parse_manifest_tree(
         }
     }
     for (table, rows) in [("deps", &m.deps), ("dev-deps", &m.dev_deps)] {
-        if rows.contains_key(rut_ir::sym::ENGINE_PKG) {
+        if rows.contains_key(rut_ast::sym::ENGINE_PKG) {
             return Err(ManifestError::new(format!(
                 "`{}` is reserved — the engine package rides every world; a `[{table}]` row cannot name it",
-                rut_ir::sym::ENGINE_PKG
+                rut_ast::sym::ENGINE_PKG
             ))
             .with_path(path));
         }

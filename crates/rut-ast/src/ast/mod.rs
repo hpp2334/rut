@@ -55,12 +55,8 @@ pub(crate) use handle::{plain_alloc, slot_alloc, slot_any, slot_span};
 // and punches subtrees through these
 pub use crate::lexer::span::Span;
 pub(crate) use index::children_of;
-pub use rut_ir::IdentId;
-/// the session's name table — the parse entries take it by `&mut`; a
-/// consumer that only parses needs this type in hand, and the layering
-/// law (rut-lsp-wasm speaks `rut-lsp` only) says the tree crate hands
-/// it over rather than every host spelling a rut-ir dep
-pub use rut_ir::Interner;
+// the name table (`sym`/`Interner`/`IdentId`) is owned by this frontend
+// crate at `crate::sym` and re-exported at the crate root
 pub(crate) use store::remove_any;
 
 // items

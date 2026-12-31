@@ -15,7 +15,7 @@
 //! the one summary read; no free compile
 //! door and no free dump fn are public.
 
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 use crate::host::HostRows;
 use crate::identity::Spec;

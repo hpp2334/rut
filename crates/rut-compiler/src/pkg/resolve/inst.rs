@@ -136,7 +136,7 @@ impl Compile<'_> {
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         );
-                        let row_name = rut_ir::Name::new(row.name.id, label);
+                        let row_name = crate::vocab::Name::new(row.name.id, label);
                         let TyKind::Struct { fields } = &row.kind else {
                             unreachable!()
                         };
@@ -209,7 +209,7 @@ impl Compile<'_> {
     pub(crate) fn subst_carried_sig(
         &mut self,
         t: TypeId,
-        base: &rut_ir::Name,
+        base: &crate::vocab::Name,
         minted: u32,
         env: &std::collections::HashMap<TypeId, TypeId>,
     ) -> TypeId {
@@ -266,7 +266,7 @@ impl Compile<'_> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let row_name = rut_ir::Name::new(base_ident.id, tname);
+        let row_name = crate::vocab::Name::new(base_ident.id, tname);
         self.types.push_iface(IfaceDesc {
             name: row_name,
             base: base_ident.clone(),
@@ -342,7 +342,7 @@ impl Compile<'_> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let row_name = rut_ir::Name::new(base_name.id, name);
+        let row_name = crate::vocab::Name::new(base_name.id, name);
         let decl_key = decl.key.clone();
         let type_args: Vec<TypeKey> = args.iter().map(|&a| self.types.key_of(a)).collect();
         let key = TypeKey::Decl {
@@ -366,7 +366,7 @@ impl Compile<'_> {
                 }
             }
         }
-        let env: Vec<(rut_ir::Name, TypeId)> =
+        let env: Vec<(crate::vocab::Name, TypeId)> =
             generics.iter().cloned().zip(args.iter().cloned()).collect();
         let struct_node = {
             let any = rut_ast::AnyHandle {
@@ -377,7 +377,7 @@ impl Compile<'_> {
                 .map(|h| h.get(self.scope.ast(m)).clone())
         };
         if let Some(node) = &struct_node {
-            let bounds: Vec<(rut_ir::Name, crate::filed::InFile<TyRef>)> = node
+            let bounds: Vec<(crate::vocab::Name, crate::filed::InFile<TyRef>)> = node
                 .requires
                 .iter()
                 .map(|(g, t)| (self.scope.ir_name(m, *g), crate::filed::InFile::new(m, *t)))
@@ -404,13 +404,13 @@ impl Compile<'_> {
             }
             let fty = self.resolve_type(m, fd.ty, &env, Some(ty));
             resolved.push(FieldInfo {
-                name: rut_ir::Name::new(fd.name.ident, self.scope.spelling(m, fd.name)),
+                name: crate::vocab::Name::new(fd.name.ident, self.scope.spelling(m, fd.name)),
                 ty: fty,
                 vis: field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
             });
         }
-        if *linkage == rut_ir::Linkage::Intrinsic {
+        if *linkage == crate::vocab::Linkage::Intrinsic {
             resolved.push(self.types.intrinsic_hidden_field(&mut self.names));
         }
         self.types.restore_map_key_instantiation(saved_map_key);
@@ -458,7 +458,7 @@ impl Compile<'_> {
                 return TY_ERR;
             };
             let template = template.clone();
-            let subst: Vec<(rut_ir::Name, TypeId)> =
+            let subst: Vec<(crate::vocab::Name, TypeId)> =
                 g.params.iter().cloned().zip(args.iter().copied()).collect();
             let field_tys: Vec<TypeId> = template.iter().map(|f| f.ty).collect();
             let env = self.types.carried_subst_env(&field_tys, &subst, None);
@@ -469,7 +469,7 @@ impl Compile<'_> {
                     f
                 })
                 .collect();
-            let row_name = rut_ir::Name::new(base_name.id, name);
+            let row_name = crate::vocab::Name::new(base_name.id, name);
             let decl = match self.types.key_of(g.template) {
                 TypeKey::Decl { decl, .. } => decl,
                 _ => unreachable!("a carried generic template row is keyed by its declaration"),
@@ -600,7 +600,12 @@ impl Compile<'_> {
     /// it under `(base_key, args)`, then resolve the trait's methods
     /// from ITS file under the substitution (the filed decl's own — a
     /// re-export row lands on the DECLARING module).
-    fn mint_iface_under(&mut self, name: &rut_ir::Name, base_key: u32, args: Vec<TypeId>) -> u32 {
+    fn mint_iface_under(
+        &mut self,
+        name: &crate::vocab::Name,
+        base_key: u32,
+        args: Vec<TypeId>,
+    ) -> u32 {
         let base_label = self
             .build
             .find_iface(&self.scope, name.id)
@@ -619,7 +624,7 @@ impl Compile<'_> {
             )
         };
         let id = self.types.ifaces().len() as u32;
-        let row_name = rut_ir::Name::new(name.id, tname.clone());
+        let row_name = crate::vocab::Name::new(name.id, tname.clone());
         self.types.push_iface(IfaceDesc {
             name: row_name.clone(),
             base: name.clone(),
@@ -647,7 +652,7 @@ impl Compile<'_> {
         let DeclSpec::Interface { generics, .. } = &info.kind else {
             return id;
         };
-        let subst: Vec<(rut_ir::Name, TypeId)> =
+        let subst: Vec<(crate::vocab::Name, TypeId)> =
             generics.iter().cloned().zip(args.iter().cloned()).collect();
         let methods: Vec<MethodRef> = {
             let any = rut_ast::AnyHandle {
@@ -697,7 +702,7 @@ impl Compile<'_> {
                 rty
             };
             desc.methods.push(crate::keyed::IfaceMethod {
-                name: rut_ir::Name::new(md.name.ident, self.scope.spelling(m, md.name)),
+                name: crate::vocab::Name::new(md.name.ident, self.scope.spelling(m, md.name)),
                 params: ptys,
                 ret: rty,
             });
@@ -717,7 +722,7 @@ impl Compile<'_> {
     /// DESCRIPTOR under the same key every later legit mint (an
     /// annotation, a signature substitution) fetches — the emptiness
     /// then leaks into every signature mentioning it.
-    pub(crate) fn mk_iface_inst(&mut self, name: &rut_ir::Name, args: Vec<TypeId>) -> u32 {
+    pub(crate) fn mk_iface_inst(&mut self, name: &crate::vocab::Name, args: Vec<TypeId>) -> u32 {
         if self.scope.find_foreign_trait(name.id).is_some() {
             return self.mint_foreign_iface_inst(name, args);
         }

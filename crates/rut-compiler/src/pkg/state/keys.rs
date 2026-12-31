@@ -1,7 +1,7 @@
 //! The Keys capsule: the type rows' keys — one memo from a row id to
 //! its key, boot-seeded with the fixed prefix's two shapes.
 
-use rut_ir::types::{TyKind, TypeId, TypeTable, BOOT_LEN, OPT_ROWS};
+use crate::vocab::types::{TyKind, TypeId, TypeTable, BOOT_LEN, OPT_ROWS};
 
 use crate::keyed::{IfaceKey, TypeKey};
 

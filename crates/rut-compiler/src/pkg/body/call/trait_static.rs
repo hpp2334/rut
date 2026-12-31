@@ -149,7 +149,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let (ptys, ret_ty) = match md_sig {
                     Some(m) => {
                         self.refuse_disposal_call(
-                            m.marker == rut_ir::MARKER_DISPOSAL,
+                            m.marker == crate::vocab::MARKER_DISPOSAL,
                             &m.name.text,
                             sp,
                         )?;
@@ -311,7 +311,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let fields = fields
                     .iter()
                     .zip(out.iter())
-                    .map(|(f, o)| rut_ir::types::FieldInfo {
+                    .map(|(f, o)| crate::vocab::types::FieldInfo {
                         name: f.name.clone(),
                         ty: o.unwrap_or(f.ty),
                         vis: f.vis,
@@ -363,9 +363,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// beside its owner.
     fn foreign_static_fid(
         &mut self,
-        data: rut_ir::Name,
+        data: crate::vocab::Name,
         name: IdentId,
-        subst: Vec<(rut_ir::Name, TypeId)>,
+        subst: Vec<(crate::vocab::Name, TypeId)>,
         owner: crate::identity::Spec,
     ) -> TcResult<u32> {
         let _ = (data, name, subst, owner);
@@ -493,7 +493,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .iface_key(iface_id)
                     .cloned()
                     .expect("every interface descriptor records its key");
-                let method_name = rut_ir::Name::new(name, name_text);
+                let method_name = crate::vocab::Name::new(name, name_text);
                 return self
                     .finish_iface_call(
                         iface_key,
@@ -592,7 +592,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             let (is_disposal, mname) = {
                 let m = &self.compile.scope.foreign_inherents()[ih].methods[midx];
-                (m.marker == rut_ir::MARKER_DISPOSAL, m.name.text.to_string())
+                (
+                    m.marker == crate::vocab::MARKER_DISPOSAL,
+                    m.name.text.to_string(),
+                )
             };
             self.refuse_disposal_call(is_disposal, &mname, sp)?;
             let takes_self = self.compile.types.exported_method_takes_self(

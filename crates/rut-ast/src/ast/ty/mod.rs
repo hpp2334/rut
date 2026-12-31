@@ -1,5 +1,5 @@
 //! Types and the type slot. `TypeKind`-era names carry the `Ty` prefix
-//! (rut-ir's type-table kind owns `TyKind`).
+//! (the compiler's type-table kind owns `TyKind`).
 
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::PathSeg;

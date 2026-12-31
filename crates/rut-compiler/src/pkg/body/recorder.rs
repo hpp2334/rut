@@ -117,7 +117,7 @@ impl Recorder {
         self.params.clone()
     }
 
-    pub(crate) fn bind(&mut self, binding: BindingId, name: rut_ir::Name, ty: TypeKey) {
+    pub(crate) fn bind(&mut self, binding: BindingId, name: crate::vocab::Name, ty: TypeKey) {
         if !self.bindings.iter().any(|b| b.binding == binding) {
             self.bindings.push(BindingInfo { binding, name, ty });
         }

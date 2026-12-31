@@ -164,7 +164,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let ret = self.compile.subst_template_ty(gf.ret, &env);
         let _ = expected;
-        let subst: Vec<(rut_ir::Name, TypeId)> = gf
+        let subst: Vec<(crate::vocab::Name, TypeId)> = gf
             .params
             .iter()
             .map(|p| {
@@ -199,7 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         env: &mut HashMap<TypeId, TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        let names: Vec<rut_ir::Name> = gf.params.clone();
+        let names: Vec<crate::vocab::Name> = gf.params.clone();
         self.infer_named_placeholders(param, arg, &names, env, sp)
     }
 
@@ -208,7 +208,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `Future<T>`, a function shape, a record's fields)? The hint lane's
     /// gate: a param type that still carries an unbound placeholder
     /// anywhere must not reach the argument's compile as a hint.
-    pub(crate) fn mentions_template_row(&mut self, t: TypeId, params: &[rut_ir::Name]) -> bool {
+    pub(crate) fn mentions_template_row(
+        &mut self,
+        t: TypeId,
+        params: &[crate::vocab::Name],
+    ) -> bool {
         self.compile.types.mentions(t, params)
     }
 
@@ -223,7 +227,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         param: TypeId,
         arg: TypeId,
-        names: &[rut_ir::Name],
+        names: &[crate::vocab::Name],
         env: &mut HashMap<TypeId, TypeId>,
         _sp: ModuleFileSpan,
     ) -> TcResult<()> {
@@ -300,7 +304,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
-        let is_disposal = m.marker == rut_ir::MARKER_DISPOSAL;
+        let is_disposal = m.marker == crate::vocab::MARKER_DISPOSAL;
         let (name, mgen) = (m.name, m.generics);
         self.refuse_disposal_call(is_disposal, &name.text, member_span)?;
         // the method's own binder ids (the subst vec's key half)

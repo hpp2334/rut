@@ -3,9 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::vocab::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
 use rut_ast::lexer::MAX_DEPTH;
-use rut_ir::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
-use rut_ir::{sym, IdentId};
+use rut_ast::sym;
+use rut_ast::IdentId;
 
 use crate::keyed::{BindingId, BodyKey, BuiltinOp, CallTarget, NativeTable, TypeKey};
 use crate::link::{Linked, LinkedBodyCode};
@@ -5220,8 +5221,8 @@ fn norm_i32(v: i64, p: PrimTy) -> i32 {
 }
 
 fn int_method(ty: TypeId, symbol: IdentId) -> Option<IntMethod> {
-    use rut_ir::ops::Intrinsic as I;
-    let (_, _, i) = rut_ir::primitives::prim_methods()
+    use crate::vocab::ops::Intrinsic as I;
+    let (_, _, i) = crate::vocab::primitives::prim_methods()
         .into_iter()
         .find(|(t, n, _)| *t == ty && *n == symbol)?;
     Some(match i {
@@ -5239,14 +5240,14 @@ fn int_method(ty: TypeId, symbol: IdentId) -> Option<IntMethod> {
 }
 
 fn float_export_name(p: PrimTy, symbol: IdentId) -> Option<&'static str> {
+    use crate::vocab::ops::Nat;
     use rut_abi::runtime::values::{FLOAT_F32_NAMES, FLOAT_F64_NAMES};
-    use rut_ir::ops::Nat;
     let prim_id = if matches!(p, PrimTy::F32) {
         sym::F32
     } else {
         sym::F64
     };
-    let nat = rut_ir::primitives::float_member(prim_id, symbol)?;
+    let nat = crate::vocab::primitives::float_member(prim_id, symbol)?;
     let idx = match nat {
         Nat::F64Sqrt | Nat::F32Sqrt => 0,
         Nat::F64Floor | Nat::F32Floor => 1,
@@ -5275,7 +5276,6 @@ fn float_export_name(p: PrimTy, symbol: IdentId) -> Option<&'static str> {
         Nat::F64Min | Nat::F32Min => 24,
         Nat::F64Max | Nat::F32Max => 25,
         Nat::F64Signum | Nat::F32Signum => 26,
-        _ => return None,
     };
     Some(if matches!(p, PrimTy::F32) {
         FLOAT_F32_NAMES[idx]

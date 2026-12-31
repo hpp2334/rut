@@ -3,10 +3,10 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::vocab::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
 use rut_abi::packet::TrapKind;
 use rut_abi::runtime::runtime_export;
 use rut_ast::lexer::MAX_DEPTH;
-use rut_ir::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, Elements, EntityType, ExportKind,
     ExportSection, Function, FunctionSection, GlobalType, ImportSection, Instruction as I, MemArg,
@@ -813,7 +813,7 @@ impl WasmTy {
 }
 
 fn p_type_id(p: PrimTy) -> TypeId {
-    use rut_ir::types::*;
+    use crate::vocab::types::*;
     match p {
         PrimTy::U8 => TY_U8,
         PrimTy::U16 => TY_U16,

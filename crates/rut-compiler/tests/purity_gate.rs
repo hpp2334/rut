@@ -2,8 +2,9 @@
 //! fs, no paths, no net, no env, no VM, no driver. The gate walks
 //! `src/**/*.rs` at test time, strips `//` line comments and `/* */`
 //! block comments, then asserts the remaining text spells none of the
-//! forbidden tokens. The dependency line (exactly `rut-ast` +
-//! `rut-ir`) is the compile-time half of the same law; this is the
+//! forbidden tokens. The dependency line (exactly `rut-ast`, `rut-abi`,
+//! `rut-wasmcheck` and `wasm-encoder`) is the compile-time half of the
+//! same law; this is the
 //! token half — prose and comments included, so a future edit cannot
 //! erode the wall invisibly. The driver's twin gate
 //! (`rut-driver/tests/purity_gate.rs`) covers the staging crate the

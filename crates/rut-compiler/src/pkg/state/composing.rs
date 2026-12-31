@@ -7,19 +7,19 @@
 //! boot-row arm for a crossing `?T`, a tuple's field names — lives
 //! here and nowhere else under `crates/rut-compiler`.
 
-use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
-use rut_ir::{sym, Name};
+use crate::vocab::types::{FieldInfo, FieldVis, TyKind, TypeId};
+use crate::vocab::Name;
+use rut_ast::sym;
 
 use crate::keyed::TypeKey;
 
 use super::{mint, Types};
-use rut_ir::Interner;
+use rut_ast::Interner;
 
 /// One of the six structural shapes over ids already in hand — the
-/// five anonymous families (`is_anonymous_family_tag`,
-/// `rut-ir/src/program/inst.rs`) and an interface object. Private: a
-/// shape is named by a constructor, never by a variant, and it ends
-/// in `intern`.
+/// five anonymous families (`is_anonymous_family_tag`) and an interface
+/// object. Private: a shape is named by a constructor, never by a
+/// variant, and it ends in `intern`.
 pub(crate) struct TypeComposing {
     kind: Composing,
 }
@@ -34,7 +34,7 @@ enum Composing {
     Fn(Vec<TypeComposing>, Box<TypeComposing>),
     /// an interface's id in the descriptor table
     IfaceObj(u32),
-    /// `Future<T>` — the engine's own future cell (the parked-stack
+    /// `Future<T>` — the engine's own future cell (the stackless-future
     /// law): composed structurally like `map<K, V>`.
     Future(Box<TypeComposing>),
 }
@@ -178,15 +178,15 @@ impl TypeComposing {
 }
 
 /// `?T` — the Opt row's one spelling. A crossing elem answers its BOOT
-/// row through `rut_ir::types::opt_row` (the one-lane table): a source-
-/// or host-spelled `?T` over a crossing elem is ONE type — the boot
+/// row through `crate::vocab::types::opt_row` (the one-lane table): a
+/// source- or host-spelled `?T` over a crossing elem is ONE type — the boot
 /// id — so a wrapper fn returning a host row's optional widens by
 /// identity, never by shape (the nominal law). The boot rows ARE
 /// `Opt { elem }` of exactly the crossing elems, and every program's
 /// table carries them (boot_len). Anything else interns into the own
 /// block.
 fn mk_opt_row(types: &mut Types, _names: &mut Interner, elem: TypeId) -> TypeId {
-    if let Some(row) = rut_ir::types::opt_row(elem) {
+    if let Some(row) = crate::vocab::types::opt_row(elem) {
         return row;
     }
     let key = TypeKey::Opt(Box::new(types.key_of(elem)));

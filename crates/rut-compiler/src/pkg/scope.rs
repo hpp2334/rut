@@ -15,9 +15,10 @@
 //! the restore, the linked programs' bytes were identical — so this
 //! phase records **no bytes moved** and re-pins nothing.
 
+use crate::vocab::types::TypeId;
+use rut_ast::sym;
+use rut_ast::IdentId;
 use rut_ast::*;
-use rut_ir::types::TypeId;
-use rut_ir::{sym, IdentId};
 use std::collections::HashMap;
 
 use crate::filed::{InFile, PkgFiled};
@@ -56,7 +57,7 @@ pub(crate) enum DeclKind {
 #[derive(Clone, Debug)]
 pub(crate) struct DeclBinding {
     pub(crate) key: crate::keyed::NodeKey,
-    pub(crate) name: rut_ir::Name,
+    pub(crate) name: crate::vocab::Name,
     pub(crate) kind: DeclKind,
 }
 
@@ -145,7 +146,7 @@ pub(crate) struct PkgScope<'a> {
     /// the generic impl templates' parameter names, in declaration order
     /// (the same rows as `foreign_generic_impls`; used when a carried
     /// instantiation's base name was never bound in this file)
-    foreign_generic_impl_params: std::collections::HashMap<IdentId, Vec<rut_ir::Name>>,
+    foreign_generic_impl_params: std::collections::HashMap<IdentId, Vec<crate::vocab::Name>>,
     /// the generic type's TEMPLATE row, keyed by its base name — registered
     /// for every exported generic so a factory-carried instantiation can
     /// find the inherent surface without a source spelling of the name
@@ -183,7 +184,7 @@ pub(crate) struct PkgScope<'a> {
     // ---- level 4 — ambient and the hints ----
     /// the prelude's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
-    builtin_impls: std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
+    builtin_impls: std::collections::HashMap<IdentId, Vec<(TypeId, crate::vocab::ops::Intrinsic)>>,
     /// the prelude's import-gated names, keyed by IdentId — a
     /// resolution miss that hits it names the fix: `import { Name }
     /// from "builtin"`. Filled from the compiled prelude exports' rows.
@@ -226,7 +227,7 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn declared_label_for_key(
         &self,
         key: &crate::keyed::NodeKey,
-    ) -> Option<rut_ir::Name> {
+    ) -> Option<crate::vocab::Name> {
         if let Some(b) = self.bindings.values().find(|b| &b.key == key) {
             return Some(b.name.clone());
         }
@@ -357,8 +358,8 @@ impl<'a> PkgScope<'a> {
 
     /// A source name paired with its spelling as an IR row label.
     /// `m` is the file the name's span indexes.
-    pub(crate) fn ir_name(&self, m: ModuleId, n: rut_ast::Name) -> rut_ir::Name {
-        rut_ir::Name::new(n.ident, self.spelling(m, n))
+    pub(crate) fn ir_name(&self, m: ModuleId, n: rut_ast::Name) -> crate::vocab::Name {
+        crate::vocab::Name::new(n.ident, self.spelling(m, n))
     }
 
     /// A param slot's annotation node — `Some` only for a named
