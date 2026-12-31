@@ -18,7 +18,7 @@ offer function main() {
     let log = Logger::new("t");
     let xs: [i32] = [1, 2, 3];   // the literal allocates the cell
     let ys: [?Point] = [nil; 4]; // the repeat: a VALUE and a count
-    log.info(f"{xs.len()} {ys.len()}");
+    let v = xs.len(); let v2 = ys.len(); log.info(f"{v} {v2}");
 }
 ```
 
@@ -125,7 +125,7 @@ offer function main() {
     let tile = Tile { v: 7 };
     let w = Weak::new(tile);        // the struct-method construction
     let got: ?Tile = w.upgrade();  // the live referent, or nil once dead
-    log.info(f"{got!.v}");
+    let v2 = got!.v; log.info(f"{v2}");
 }
 ```
 
@@ -172,7 +172,7 @@ offer function main() {
     for (const (name, age) of ages) {      // destructured pair: name, age
         acc!.total += age;
     }
-    log.info(f"ada={ages[ada]!} total={acc!.total} count={ages.len()}");
+    let v = ages[ada]!; let v2 = acc!.total; let v3 = ages.len(); log.info(f"ada={v} total={v2} count={v3}");
 }
 ```
 

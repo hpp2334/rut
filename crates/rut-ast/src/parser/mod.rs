@@ -33,7 +33,7 @@ mod item;
 mod stmt;
 mod ty;
 
-use frame::{Done, FenceKind, Frame, Step};
+use frame::{Depth, Done, FenceKind, Frame, FrameEntry, FrameSlot, Step};
 
 /// The fail-fast entry: `Err` carries the FIRST diag and no tree was
 /// built; `Ok` implies a clean tree (`ast.is_clean()`). Takes the
@@ -68,9 +68,11 @@ pub fn parse_with_recover(src: String, names: &mut Interner) -> crate::Doc {
 /// into FRESH SLOTS of the live store. One engine, no second parser to
 /// drift (law 3).
 ///
-/// `toks` and `ast` are borrowed and swapped out for the frame
-/// machine's duration, then put back — the fresh nodes land in the
-/// caller's store. `lines` is the line-starts table in the coordinates
+/// `toks` is READ through the immutable slice — the parser never owns,
+/// clones, rewrites, or inserts into the token stream (`>>` splitting
+/// rides cursor state, not the stream); `ast` is swapped out for the
+/// frame machine's duration, then put back — the fresh nodes land in
+/// the caller's store. `lines` is the line-starts table in the coordinates
 /// `toks` index — the file's own table; the member door's line
 /// predicate reads it (the lexer computes it in the same byte scan — no
 /// second pass). `grafts` is the enriched comment table the doc chains
@@ -91,7 +93,7 @@ pub fn parse_with_recover(src: String, names: &mut Interner) -> crate::Doc {
 /// the span where a fresh budget overflow first triggered (if any).
 #[allow(clippy::too_many_arguments)] // the one engine entry — its window and its facts, spelled flat
 pub(crate) fn parse_item_window(
-    toks: &mut Vec<Token>,
+    toks: &[Token],
     lines: &[u32],
     ast: &mut crate::Ast,
     names: &mut Interner,
@@ -102,14 +104,16 @@ pub(crate) fn parse_item_window(
     diag_recorded: usize,
     diag_overflow: bool,
 ) -> (Vec<ItemRef>, Vec<Diag>, Option<u32>) {
-    let window = std::mem::take(toks);
     let store = std::mem::replace(ast, crate::Ast::new());
-    // the parser gets a SCRATCH copy of the window: the grammar may
-    // rewrite it locally (expect_gt splits a `>>` into two `>`), and
-    // the caller's stream must stay the COLD LEX — the splice lane's
-    // convergence and the edit lane's mappings both key on it
+    // the one-pass close-ahead table over this window's token indices
+    let close_ahead = close_ahead_table(toks);
+    // the parser reads the window through `&[Token]` — the stream is
+    // the COLD LEX and stays untouched: a split `>>` lives only in
+    // `pending` cursor state
     let mut p = Parser {
-        toks: window.clone(),
+        toks,
+        close_ahead,
+        pending: None,
         lines,
         pos: 0,
         max_pos: 0,
@@ -118,14 +122,9 @@ pub(crate) fn parse_item_window(
         diag_overflow,
         diag_overflow_at: None,
         frames: Vec::new(),
-        inbox: None,
         depth: 0,
         depth_reported: deep_already,
-        last_expr_depth: 0,
-        last_block_depth: 0,
-        last_ty_depth: 0,
-        last_pat_depth: 0,
-        fence_kind: FenceKind::Item,
+        child_depth: Depth::ZERO,
         ast: store,
         names,
         comments: grafts,
@@ -143,9 +142,6 @@ pub(crate) fn parse_item_window(
     let module = <ModuleNode as crate::NodeStore>::arena_mut(&mut p.ast)
         .remove(root.idx)
         .expect("the module frame always allocates its root");
-    // the PRISTINE window rides back out (the scratch copy — split
-    // tokens and all — is the parser's own and dies here)
-    *toks = window;
     *ast = p.ast;
     (module.items, diags, overflow_at)
 }
@@ -153,19 +149,15 @@ pub(crate) fn parse_item_window(
 /// One enriched comment row — the doc-graft's fuel. [`Parser::doc_above`]
 /// must answer "which `//` lines attach above this decl?" WITHOUT a
 /// text to slice, so the text-derived verdicts are computed ONCE per
-/// parse-lane entry (cold or edit window) into these rows: whether the
-/// comment starts its line, where the next code byte sits, and how
-/// many newlines the whitespace gap after the comment carries.
+/// parse-lane entry (cold or edit window) into these rows: where the
+/// next code byte sits, and how many newlines the whitespace gap after
+/// the comment carries. Only attachable `//` comments that start their
+/// line enter the table (L3); rows stay in source order.
 pub(crate) struct Graft {
     /// the comment's span, marker included
     span: Span,
     /// the rustc doc convention (`///` `//!` `/**` `/*!`)
     doc: bool,
-    /// a `//` line comment — only line comments attach (the
-    /// Go-convention rule this graft implements)
-    line: bool,
-    /// only whitespace precedes the comment on its line
-    line_initial: bool,
     /// the first non-whitespace byte at/after the comment's end —
     /// `u32::MAX` when only whitespace follows (the EOF edge)
     next_code: u32,
@@ -176,12 +168,13 @@ pub(crate) struct Graft {
 /// Enrich the lex lane's comment table against the file's NORMALIZED
 /// text — the one place the doc-graft touches text. `src` is ONE file's
 /// own text and the comments carry their file-relative spans (as the
-/// lexer produced them); every row offset the grammar reads (`span`,
-/// `next_code`) is emitted in the file's own coordinates. The EOF
-/// sentinel stays `(u32::MAX, 0)`: nothing follows the comment in THIS
-/// file. Called at the parse lane's entry (cold: `Doc::parse` /
-/// `Doc::parse`; edit: the refreshed window table), so the
-/// grammar-side [`Parser::doc_above`] rides pure rows.
+/// lexer produced them); only `//` line comments that start their line
+/// are emitted, in source order, with non-overlapping spans. Every row
+/// offset the grammar reads (`span`, `next_code`) is in the file's own
+/// coordinates; the EOF sentinel stays `(u32::MAX, 0)`: nothing follows
+/// the comment in THIS file. Called at the parse lane's entry (cold:
+/// `Doc::parse`; edit: the refreshed window table), so the grammar-side
+/// [`Parser::doc_above`] rides pure, pre-filtered rows.
 pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
     let mut out = Vec::with_capacity(comments.len());
     // the newline frontier — the lowest byte whose '\n' status is not
@@ -189,9 +182,15 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
     // walk serves every row)
     let mut frontier = 0usize;
     let mut last_nl: Option<usize> = None;
+    let mut prev_hi = 0usize;
     for c in comments {
         let lo = c.span.lo as usize;
         let hi = c.span.hi as usize;
+        debug_assert!(
+            lo >= prev_hi,
+            "comments arrive in source order with non-overlapping spans"
+        );
+        prev_hi = hi;
         while frontier < lo {
             if src.as_bytes()[frontier] == b'\n' {
                 last_nl = Some(frontier);
@@ -200,6 +199,10 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
         }
         let line_start = last_nl.map(|i| i + 1).unwrap_or(0);
         let line_initial = src[line_start..lo].trim().is_empty();
+        let line = src[lo..].starts_with("//");
+        if !(line && line_initial) {
+            continue;
+        }
         // the EOF sentinel stays the sentinel: nothing follows the
         // comment in THIS file, whatever the next file holds
         let (next_code, nl_after) =
@@ -214,13 +217,54 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
         out.push(Graft {
             span: c.span,
             doc: c.doc,
-            line: src[lo..].starts_with("//"),
-            line_initial,
             next_code,
             nl_after,
         });
     }
+    debug_assert!(
+        out.windows(2).all(|w| w[0].span.hi <= w[1].span.lo),
+        "filtered graft rows stay in source order"
+    );
     out
+}
+
+/// One-pass close-ahead table over a window's token indices: for each
+/// index, the nearest `RBrace` at or after it whose prefix brace balance
+/// equals the balance before that index (`usize::MAX` when none lies
+/// before the first `Eof`). A forward pass records the prefix balance,
+/// a backward pass keeps the nearest `RBrace` per balance — O(n) once
+/// per parse window, so [`Parser::close_ahead_at`] is O(1).
+fn close_ahead_table(toks: &[Token]) -> Vec<usize> {
+    let end = toks
+        .iter()
+        .position(|t| matches!(t.tok, Tok::Eof))
+        .unwrap_or(toks.len());
+    let mut table = vec![usize::MAX; toks.len()];
+    if end == 0 {
+        return table;
+    }
+    let mut prefix = Vec::with_capacity(end + 1);
+    let mut balance = 0i32;
+    prefix.push(balance);
+    for t in &toks[..end] {
+        match t.tok {
+            Tok::LBrace => balance += 1,
+            Tok::RBrace => balance -= 1,
+            _ => {}
+        }
+        prefix.push(balance);
+    }
+    let min = prefix.iter().copied().min().unwrap_or(0);
+    let max = prefix.iter().copied().max().unwrap_or(0);
+    let mut nearest = vec![usize::MAX; (max - min + 1) as usize];
+    for pos in (0..end).rev() {
+        let slot = (prefix[pos] - min) as usize;
+        if matches!(toks[pos].tok, Tok::RBrace) {
+            nearest[slot] = pos;
+        }
+        table[pos] = nearest[slot];
+    }
+    table
 }
 
 /// a name capture — the tree's own [`Name`](crate::Name): the ident's
@@ -230,12 +274,22 @@ pub(crate) fn graft_table(src: &str, comments: Vec<Comment>) -> Vec<Graft> {
 pub(crate) use crate::Name;
 
 pub(crate) struct Parser<'a> {
-    pub(crate) toks: Vec<Token>,
+    /// the lexer's immutable token window — read through the cursor,
+    /// never cloned, rewritten, or inserted into
+    pub(crate) toks: &'a [Token],
+    /// the window's one-pass close-ahead table (`usize::MAX` = no
+    /// same-level `RBrace` ahead), indexed by token slice position
+    close_ahead: Vec<usize>,
+    /// the virtual-token cursor state: the second `Gt` of a split
+    /// `Tok::Shr` consumed by [`Parser::expect_gt`]. `peek(0)`/`tok()`/
+    /// `span()`/`bump()` consult this before the slice offset; one
+    /// `bump` consumes it and the cursor resumes in the slice
+    pending: Option<Token>,
     /// the lexer's line-starts table over the same text `toks`
     /// indexes (absolute offsets — see [`parse_item_window`]); the
     /// member door's line predicate reads it. Non-empty:
-    /// `lex_normalized` seeds `[0]`. Swaps nothing — the f-string
-    /// hole sub-parse changes `toks` only, and hole tokens are
+    /// `lex_normalized` seeds `[0]`. Swaps nothing — interpolation
+    /// references ride their own scoped token cursor and tokens are
     /// doc-absolute too
     lines: &'a [u32],
     pub(crate) pos: usize,
@@ -248,28 +302,15 @@ pub(crate) struct Parser<'a> {
     diag_overflow: bool,
     /// where a fresh overflow event first triggered in this window
     diag_overflow_at: Option<u32>,
-    frames: Vec<Frame>,
-    inbox: Option<Done>,
+    frames: Vec<FrameSlot>,
     /// THE one depth budget counter: active structural AST parents.
     pub(crate) depth: u32,
     /// the once-only `nesting too deep` verdict (per file; `deep_already`
     /// presets it for edit ≡ cold).
     pub(crate) depth_reported: bool,
-    /// side-channel depth of the last completed expression (the ONE
-    /// AST-depth value carried through every expression frame).
-    pub(crate) last_expr_depth: u32,
-    /// side-channel depth of the last completed block (its deepest
-    /// statement expression's local depth, block node included).
-    pub(crate) last_block_depth: u32,
-    /// side-channel depth of the last completed type (TypeFrame AST
-    /// nesting), combined at expression/statement wraps.
-    pub(crate) last_ty_depth: u32,
-    /// side-channel depth of the last completed pattern (its generic
-    /// type arms included)
-    pub(crate) last_pat_depth: u32,
-    /// the refused child's result kind, for `Fenced` absorption and the
-    /// item-frame conversion.
-    fence_kind: FenceKind,
+    /// THE one structural depth record a completed frame hands its
+    /// parent: local AST height and the crossing opener/operator.
+    pub(crate) child_depth: Depth,
     // the capsule store — nodes land here, complete, once
     pub(crate) ast: crate::Ast,
     /// the session's name table — the parse interns into it by `&mut`
@@ -285,10 +326,16 @@ pub(crate) struct Parser<'a> {
 
 // ---- span/cursor helpers (C4: cursor only ever moves forward) ----
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     pub(crate) fn peek(&self, n: usize) -> &Token {
+        if n == 0 {
+            if let Some(t) = &self.pending {
+                return t;
+            }
+        }
+        let idx = self.pos + n - usize::from(self.pending.is_some());
         self.toks
-            .get(self.pos + n)
+            .get(idx)
             .unwrap_or_else(|| self.toks.last().unwrap())
     }
     pub(crate) fn tok(&self) -> &Tok {
@@ -297,15 +344,30 @@ impl Parser<'_> {
     pub(crate) fn span(&self) -> Span {
         self.peek(0).span
     }
-    pub(crate) fn bump(&mut self) -> Token {
+    /// Advance the cursor and answer the consumed token's span only —
+    /// no token payload is cloned to advance. A pending virtual `Gt`
+    /// is consumed first, then the slice cursor resumes.
+    pub(crate) fn bump(&mut self) -> Span {
         debug_assert!(self.pos >= self.max_pos, "cursor moved backwards (C4)");
         self.max_pos = self.pos;
-        let t = self.peek(0).clone();
-        self.prev_end = t.span.hi;
-        if self.pos < self.toks.len() - 1 {
-            self.pos += 1;
-        }
-        t
+        let sp = if let Some(t) = self.pending.take() {
+            t.span
+        } else {
+            let sp = self.peek(0).span;
+            if self.pos < self.toks.len() - 1 {
+                self.pos += 1;
+            }
+            sp
+        };
+        self.prev_end = sp.hi;
+        sp
+    }
+    /// Does an `RBrace` close at this cursor's own relative brace level
+    /// at or ahead of `pos`? O(1) lookup into the one-pass window table.
+    pub(crate) fn close_ahead_at(&self, pos: usize) -> bool {
+        self.close_ahead
+            .get(pos)
+            .is_some_and(|&at| at != usize::MAX)
     }
     /// exact span helper: [lo .. last consumed] (the item-span law,
     /// D6: a node's span ends at its OWN last consumed token)
@@ -324,28 +386,12 @@ impl Parser<'_> {
             == self.lines.partition_point(|&s| s < dot_hi)
     }
 
-    pub(crate) fn switch_to_hole(&mut self, toks: Vec<Token>) -> (Vec<Token>, usize) {
-        let old_toks = std::mem::replace(&mut self.toks, toks);
-        let old_pos = std::mem::replace(&mut self.pos, 0);
-        self.max_pos = 0;
-        (old_toks, old_pos)
-    }
-
-    pub(crate) fn restore_from_hole(&mut self, toks: Vec<Token>, pos: usize) {
-        self.toks = toks;
-        self.pos = pos;
-        self.max_pos = pos;
-    }
-
     pub(crate) fn at_eof(&self) -> bool {
         matches!(self.tok(), Tok::Eof)
     }
 
     pub(crate) fn at_kw(&self, kw: &str) -> bool {
         matches!(self.tok(), Tok::Ident(s) if s == kw)
-    }
-    pub(crate) fn at_kw2(&self, kw: &str) -> bool {
-        matches!(&self.peek(1).tok, Tok::Ident(s) if s.as_str() == kw)
     }
 
     /// The value-position turbofish `::<`: consume `::` then `<` and
@@ -355,7 +401,7 @@ impl Parser<'_> {
     pub(crate) fn eat_turbofish(&mut self) -> Option<Span> {
         if matches!(self.tok(), Tok::Colon2) && matches!(self.peek(1).tok, Tok::Lt) {
             self.bump(); // ::
-            Some(self.bump().span) // <
+            Some(self.bump()) // <
         } else {
             None
         }
@@ -390,11 +436,11 @@ impl Parser<'_> {
 
     pub(crate) fn expect(&mut self, tok: Tok) -> Option<Span> {
         if *self.tok() == tok {
-            Some(self.bump().span)
+            Some(self.bump())
         } else {
             let found = self.peek(0).describe();
             let want = Token {
-                tok: tok.clone(),
+                tok,
                 span: Span::new(0, 0),
             }
             .describe();
@@ -410,14 +456,18 @@ impl Parser<'_> {
     /// is the one verdict; the lexer stays identifier-only and only
     /// dedicated keyword heads read their words directly).
     pub(crate) fn expect_ident(&mut self, what: &str) -> Option<Name> {
-        if let Tok::Ident(name) = self.tok().clone() {
-            if !is_name_reserved(&name) {
-                let sp = self.bump().span;
-                return Some(Name {
-                    ident: self.names.intern(&name),
-                    span: sp,
-                });
-            }
+        if matches!(self.tok(), Tok::Ident(name) if !is_name_reserved(name)) {
+            // the one owned capture: the accepted ident's spelling, cloned
+            // once for interning (reserved words are refused without one)
+            let name = match self.tok() {
+                Tok::Ident(name) => name.clone(),
+                _ => unreachable!("checked as an accepted ident above"),
+            };
+            let sp = self.bump();
+            return Some(Name {
+                ident: self.names.intern(&name),
+                span: sp,
+            });
         }
         let found = self.peek(0).describe();
         self.err_here(format!("expected {what}, found {found}"));
@@ -441,33 +491,28 @@ impl Parser<'_> {
     }
 
     pub(crate) fn expect_gt(&mut self) -> bool {
-        match self.tok().clone() {
-            Tok::Gt => {
-                self.bump();
-                true
-            }
-            Tok::Shr => {
-                let sp = self.peek(0).span;
-                self.toks[self.pos] = Token {
-                    tok: Tok::Gt,
-                    span: Span::new(sp.lo, sp.lo + 1),
-                };
-                self.toks.insert(
-                    self.pos + 1,
-                    Token {
-                        tok: Tok::Gt,
-                        span: Span::new(sp.lo + 1, sp.hi),
-                    },
-                );
-                self.bump();
-                true
-            }
-            _ => {
-                let found = self.peek(0).describe();
-                self.err_here(format!("expected `>`, found {found}"));
-                false
-            }
+        if matches!(self.tok(), Tok::Gt) {
+            self.bump();
+            return true;
         }
+        if matches!(self.tok(), Tok::Shr) {
+            // split `>>` in CURSOR state only: consume the first `>` (its
+            // span is `lo..lo+1`) and hold the second `Gt` (`lo+1..hi`)
+            // as the pending virtual token until the next bump consumes it
+            let sp = self.span();
+            if self.pos < self.toks.len() - 1 {
+                self.pos += 1;
+            }
+            self.prev_end = sp.lo + 1;
+            self.pending = Some(Token {
+                tok: Tok::Gt,
+                span: Span::new(sp.lo + 1, sp.hi),
+            });
+            return true;
+        }
+        let found = self.peek(0).describe();
+        self.err_here(format!("expected `>`, found {found}"));
+        false
     }
 
     // ---- diags/fencing (the recovery ladder's plumbing) ----
@@ -509,7 +554,7 @@ impl Parser<'_> {
     /// absorption of `Done::Fenced`).
     pub(crate) fn shallow_block(&mut self, h: Handle<ErrorNode>) -> Handle<BlockNode> {
         let span = h.get(&self.ast).span;
-        self.last_block_depth = 1;
+        self.child_depth = Depth::new(1, span);
         BlockNode {
             span,
             closed: false,
@@ -519,22 +564,18 @@ impl Parser<'_> {
         .alloc_plain(&mut self.ast)
     }
 
+    /// THE one `>` budget comparison: every parser depth gate asks this.
+    pub(crate) fn over_depth(total: u32) -> bool {
+        total > MAX_DEPTH
+    }
+
     /// Is a completed expression of local AST depth `local` past the one
-    /// shared budget given the structural parents already active?
-    pub(crate) fn expr_depth_over(&self, local: u32) -> bool {
-        // `depth` includes the current expression frame (the expression
-        // root); local depth counts the AST parents under that root.
-        self.depth.saturating_sub(1).saturating_add(local) > MAX_DEPTH
-    }
-
-    /// The poison depth for a fenced (already over-budget) expression:
-    /// every further wrap refuses at once instead of rebuilding depth.
-    pub(crate) fn fenced_expr_depth(&self) -> u32 {
-        MAX_DEPTH
-    }
-
-    pub(crate) fn fence_kind(&self) -> FenceKind {
-        self.fence_kind
+    /// shared budget given the structural parents already active? `cost`
+    /// is the current expression frame's own active charge (1, or 0 for
+    /// an assignment RHS whose parent expression frame already counts the
+    /// assignment node).
+    pub(crate) fn expr_depth_over_for(&self, cost: u32, local: u32) -> bool {
+        Self::over_depth(self.depth.saturating_sub(cost).saturating_add(local))
     }
 
     /// Emit the once-only depth verdict at `span`.
@@ -548,21 +589,19 @@ impl Parser<'_> {
     // ---- docs at allocation (D7) ----
 
     /// the doc chain directly above `lo` — the Go-convention rules,
-    /// byte-identical to the hover lane this replaced. Walks the
-    /// ENRICHED rows backwards from `lo`: only `//` line comments that
-    /// start their line attach, the gap to the next row (or the decl)
-    /// must be whitespace, and past the first row at most one blank
-    /// line may separate them.
+    /// byte-identical to the hover lane this replaced. Binary searches
+    /// the pre-filtered, source-ordered rows for the last row ending at
+    /// or before `lo`, then walks only the attached chain backwards:
+    /// the gap to the next row (or the decl) must be whitespace, and
+    /// past the first row at most one newline may separate them.
     pub(crate) fn doc_above(&self, lo: u32) -> DocData {
         let cs = &self.comments;
         let mut out: Vec<CommentData> = Vec::new();
+        let mut idx = cs.partition_point(|c| c.span.hi <= lo) as isize - 1;
         let mut bound = lo;
         let mut first = true;
-        while let Some(c) = cs
-            .iter()
-            .rev()
-            .find(|c| c.span.hi <= bound && c.line && c.line_initial)
-        {
+        while idx >= 0 {
+            let c = &cs[idx as usize];
             let attaches = c.next_code == bound && (first || c.nl_after <= 1);
             if !attaches {
                 break;
@@ -573,6 +612,7 @@ impl Parser<'_> {
             });
             bound = c.span.lo;
             first = false;
+            idx -= 1;
         }
         out.reverse();
         DocData(out)
@@ -580,25 +620,76 @@ impl Parser<'_> {
 
     // ---- the driver loop ----
 
+    /// The ONE driver: an explicit frame stack with per-frame
+    /// `FrameEntry` records, depth budget, and one recovery
+    /// transaction. A `Step::Recover` pushes the driver's
+    /// `Frame::Recover(RecoverFrame)` above the requesting frame.
     fn run(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode> {
-        self.frames
-            .push(Frame::Module(frame::ModuleFrame::new(pre_items)));
+        let mut inbox: Option<Done> = None;
         let mut root = None;
-        while let Some(mut frame) = self.frames.pop() {
-            let done = self.inbox.take();
-            let step = frame.step(self, done);
+        self.frames.clear();
+        self.frames.push(FrameSlot {
+            frame: Frame::Module(frame::ModuleFrame::new(pre_items)),
+            entry: FrameEntry::capture(self),
+        });
+        while let Some(mut slot) = self.frames.pop() {
+            let _ = slot.entry.pos;
+            let done = inbox.take();
+            let step = slot.frame.step(self, done);
             match step {
                 Step::Push(child) => {
-                    self.frames.push(frame);
-                    self.push_child(child);
+                    self.frames.push(slot);
+                    let cost = child.depth_cost();
+                    if cost > 0 && Self::over_depth(self.depth.saturating_add(cost)) {
+                        let kind = child.fence_kind();
+                        let span = child.offender_span();
+                        let before = self
+                            .toks
+                            .partition_point(|t| t.span.lo < span.lo)
+                            .min(self.pos);
+                        let before_pos = self.pos;
+                        let mark = self.mark();
+                        self.report_depth(span);
+                        if child.is_loop_frame() {
+                            self.skim_loop_construct();
+                        } else {
+                            self.skim_construct(kind);
+                        }
+                        let h = self.fence(before, mark);
+                        self.child_depth = Depth::poison(span);
+                        inbox = Some(Done::Fenced(frame::Fenced {
+                            error: h,
+                            kind,
+                            consumed_boundary: self.pos != before_pos,
+                        }));
+                        continue;
+                    }
+                    self.depth = self.depth.saturating_add(cost);
+                    let entry = FrameEntry::capture(self);
+                    self.frames.push(FrameSlot {
+                        frame: child,
+                        entry,
+                    });
+                }
+                Step::Recover(req) => {
+                    let mark = slot.frame.recovery_mark(&slot.entry);
+                    let start_pos = self.pos;
+                    let entry = FrameEntry {
+                        pos: self.pos,
+                        diag_len: self.diags.len(),
+                        opener: req.offender,
+                    };
+                    self.frames.push(slot);
+                    self.frames.push(FrameSlot {
+                        frame: Frame::Recover(frame::RecoverFrame::new(req, mark, start_pos)),
+                        entry,
+                    });
                 }
                 Step::Pop(d) => {
-                    if frame.counts_depth() {
-                        self.depth = self.depth.saturating_sub(1);
-                    }
+                    self.depth = self.depth.saturating_sub(slot.frame.depth_cost());
                     match d {
                         Done::Root(h) => root = Some(h),
-                        d => self.inbox = Some(d),
+                        d => inbox = Some(d),
                     }
                 }
             }
@@ -606,34 +697,22 @@ impl Parser<'_> {
         root.expect("the module frame must complete the parse")
     }
 
-    fn push_child(&mut self, child: Frame) {
-        if child.counts_depth() && self.depth >= MAX_DEPTH {
-            let kind = child.fence_kind();
-            let span = child.offender_span(self);
-            let before = self
-                .toks
-                .partition_point(|t| t.span.lo < span.lo)
-                .min(self.pos);
-            let mark = self.mark();
-            self.fence_kind = kind;
-            match kind {
-                FenceKind::Ty => self.last_ty_depth = self.fenced_expr_depth(),
-                FenceKind::Expr | FenceKind::If | FenceKind::When | FenceKind::FStr => {
-                    self.last_expr_depth = self.fenced_expr_depth();
-                }
-                FenceKind::Pat => self.last_pat_depth = self.fenced_expr_depth(),
-                _ => {}
+    /// Skim a skipped `while`/`for` construct: keyword, balanced header
+    /// parens and balanced body so the following statement survives.
+    fn skim_loop_construct(&mut self) {
+        if self.at_kw("while") || self.at_kw("for") {
+            self.bump();
+            if matches!(self.tok(), Tok::LParen) {
+                self.skim_delimited();
             }
-            self.report_depth(span);
-            self.skim_construct(kind);
-            let h = self.fence(before, mark);
-            self.inbox = Some(Done::Fenced(h));
-            return;
+            if matches!(self.tok(), Tok::LBrace) {
+                self.skim_delimited();
+            } else {
+                self.skim_expr_rest();
+            }
+        } else {
+            self.skim_expr_rest();
         }
-        if child.counts_depth() {
-            self.depth += 1;
-        }
-        self.frames.push(child);
     }
 
     /// Skim the over-deep construct balanced so one budget hit consumes
@@ -664,28 +743,47 @@ impl Parser<'_> {
                     self.skim_expr_rest();
                 }
             }
-            FenceKind::Expr | FenceKind::Stmt | FenceKind::Item => self.skim_expr_rest(),
+            FenceKind::Expr | FenceKind::Stmt | FenceKind::Item | FenceKind::Interpolation => {
+                self.skim_expr_rest()
+            }
         }
     }
 
     /// Consume one balanced delimiter group starting at `(`, `[` or `{`.
+    /// The ONE delimiter-aware skipper: a type stack balances
+    /// braces/parens/brackets; strings/hash literals/interpolation
+    /// tokens are single tokens (no inner `;`/`,` is ever seen).
     pub(crate) fn skim_delimited(&mut self) {
-        let mut depth = 0i32;
+        let mut stack: Vec<Tok> = Vec::new();
         loop {
+            let close = stack.last() == Some(self.tok());
             match self.tok() {
                 Tok::Eof => return,
-                Tok::LParen | Tok::LBracket | Tok::LBrace => {
-                    depth += 1;
+                Tok::LParen => {
+                    stack.push(Tok::RParen);
+                    self.bump();
+                }
+                Tok::LBracket => {
+                    stack.push(Tok::RBracket);
+                    self.bump();
+                }
+                Tok::LBrace => {
+                    stack.push(Tok::RBrace);
                     self.bump();
                 }
                 Tok::RParen | Tok::RBracket | Tok::RBrace => {
-                    if depth == 0 {
+                    if stack.is_empty() {
                         return;
                     }
-                    depth -= 1;
-                    self.bump();
-                    if depth == 0 {
-                        return;
+                    if close {
+                        stack.pop();
+                        self.bump();
+                        if stack.is_empty() {
+                            return;
+                        }
+                    } else {
+                        // a stray closer inside the group is consumed
+                        self.bump();
                     }
                 }
                 _ => {
@@ -877,110 +975,13 @@ impl Parser<'_> {
         }
     }
 
-    /// A word that can begin a module item — the item-level resync's
-    /// boundary. Contextual words (`async`/`offer`) are included: at
-    /// module scope a stop before them is still progress.
-    fn item_start_word(w: &str) -> bool {
-        matches!(
-            w,
-            "import"
-                | "export"
-                | "public"
-                | "type"
-                | "const"
-                | "enum"
-                | "struct"
-                | "interface"
-                | "primitive"
-                | "intrinsic"
-                | "function"
-                | "offer"
-                | "host"
-                | "async"
-        )
-    }
-
-    /// Is the cursor on a word that can begin the next module item? A
-    /// declaration head needs a name after it (`struct D`,
-    /// `function f`, …), so a contextual word used as a TYPE name
-    /// (`implement Foo { .. }`) is not mistaken for the next item.
-    /// `export` is always a boundary: it is not a plausible interface
-    /// name and its scope may be parenthesized (`import` and
-    /// `public` are reserved — every occurrence of either is one).
+    /// Is the cursor on the next module item's declaration head? The
+    /// ONE item-head table answers; a contextual word without its name
+    /// (`implement Foo`, a type name) is not a head.
     pub(crate) fn at_item_start(&self) -> bool {
-        let Tok::Ident(w) = self.tok() else {
-            return false;
-        };
-        if w.as_str() == "export" || w.as_str() == "import" || w.as_str() == "public" {
-            return true;
-        }
-        Self::item_start_word(w) && matches!(&self.peek(1).tok, Tok::Ident(_))
-    }
-
-    pub(crate) fn sync_stmt(&mut self) {
-        let mut brace = 0i32;
-        loop {
-            match self.tok() {
-                Tok::Eof => return,
-                Tok::Semi => {
-                    self.bump();
-                    return;
-                }
-                Tok::LBrace => {
-                    brace += 1;
-                    self.bump();
-                }
-                Tok::RBrace => {
-                    if brace <= 0 {
-                        return; // let the enclosing frame see it
-                    }
-                    brace -= 1;
-                    self.bump();
-                    if brace == 0 {
-                        return;
-                    }
-                }
-                _ => {
-                    self.bump();
-                }
-            }
-        }
-    }
-
-    /// The ITEM-level resync. A bare `;` search can run through a
-    /// body when an item omits its terminator, so the walk also
-    /// returns at the close of one balanced `{..}` run and before a
-    /// token that can start the next declaration — but the first `;`
-    /// stops at any brace depth (the recovery ladder's pinned shape:
-    /// a damaged body's `}` strands for its own fence).
-    pub(crate) fn sync_item(&mut self) {
-        let mut brace = 0i32;
-        loop {
-            match self.tok().clone() {
-                Tok::Eof => return,
-                Tok::Semi => {
-                    self.bump();
-                    return;
-                }
-                Tok::LBrace => {
-                    brace += 1;
-                    self.bump();
-                }
-                Tok::RBrace => {
-                    if brace == 0 {
-                        return; // let the enclosing frame see it
-                    }
-                    brace -= 1;
-                    self.bump();
-                    if brace == 0 {
-                        return;
-                    }
-                }
-                Tok::Ident(w) if brace == 0 && Self::item_start_word(&w) => return,
-                _ => {
-                    self.bump();
-                }
-            }
+        match item::item_head(self) {
+            item::ItemHead::Declaration { kind, named } => kind.is_block_boundary() && named,
+            _ => false,
         }
     }
 }

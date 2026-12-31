@@ -183,13 +183,13 @@ async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i3
         return 1;
     }
     if (!resp!.ok()) {
-        eprint(f"rgh: CDN {resp!.status()}");
+        let v = resp!.status(); eprint(f"rgh: CDN {v}");
         return 1;
     }
     let (tree, e) = decode_root_bytes(await resp!.body());
     if (e != nil) {
         let why: DecodeJsonError = e!;
-        eprint(f"rgh: bad tree JSON at {why.at}");
+        let at2 = why.at; eprint(f"rgh: bad tree JSON at {at2}");
         return 1;
     }
     // ... print the tree ...

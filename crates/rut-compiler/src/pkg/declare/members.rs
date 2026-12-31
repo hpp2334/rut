@@ -28,6 +28,14 @@ impl PkgScope<'_> {
     }
 }
 
+/// The bracket-inclusive span and word of a method's marker modifier.
+fn marker_modifier(md: &MethodDeclNode) -> Option<(Span, rut_ast::Name)> {
+    md.modifiers.iter().find_map(|m| match &m.kind {
+        ModKind::Marker(word) => Some((m.span, *word)),
+        _ => None,
+    })
+}
+
 impl Compile<'_> {
     /// The bracket markers' CHECKER half: the parser accepts any
     /// `[word]`, this validates the DESIGNATED SURFACE's closed set
@@ -46,7 +54,6 @@ impl Compile<'_> {
     ///   target must be a CONCRETE struct (the row keys the
     ///   cell's type id; a generic type has no single concrete cell
     ///   type).
-    #[allow(clippy::too_many_arguments)] // the member pass's shape: module, entry, generics, method list, param env, span
     fn validate_markers(
         &mut self,
         m: ModuleId,
@@ -55,24 +62,27 @@ impl Compile<'_> {
         generics: &[crate::vocab::Name],
         mths: &[(crate::vocab::Name, InFile<Handle<MethodDeclNode>>)],
         param_env: &[(crate::vocab::Name, TypeId)],
-        sp: ModuleFileSpan,
     ) {
         let ty = self.types.decl_ty(entry);
         let disposal = sym::DISPOSAL_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {
             let md = mnode.get(self.scope.files());
-            let Some(word) = md.marker() else { continue };
+            let Some((marker_span, word)) = marker_modifier(md) else {
+                continue;
+            };
             let word_id = word.ident;
             // the marker's own spelling: the method's file's text —
-            // the filed node carries it
+            // the filed node carries it; the diagnostic anchors the
+            // bracket-inclusive modifier span
             let word_text = self
                 .scope
                 .files()
                 .text(InFile::new(mnode.file, word.span))
                 .to_string();
+            let anchor = InFile::new(mnode.file, marker_span);
             if word_id != disposal {
                 self.build.err(
-                    mnode.span(self.scope.files()),
+                    anchor,
                     format!(
                         "`[{word_text}]` is not a designated surface — the only marker is `[disposal]`"
                     ),
@@ -81,7 +91,7 @@ impl Compile<'_> {
             }
             if md.is_async() {
                 self.build.err(
-                    mnode.span(self.scope.files()),
+                    anchor,
                     format!(
                         "`[{word_text}]` marks a synchronous contract — `async` is not allowed here"
                     ),
@@ -96,7 +106,7 @@ impl Compile<'_> {
             });
             if already {
                 self.build.err(
-                    mnode.span(self.scope.files()),
+                    anchor,
                     format!(
                         "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
                         entry.name.text,
@@ -108,7 +118,7 @@ impl Compile<'_> {
                 w if w == disposal => {
                     if !generics.is_empty() {
                         self.build.err(
-                            sp,
+                            anchor,
                             format!(
                                 "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct's own body (the engine's row keys the cell's type id)",
                                 entry.name.text
@@ -118,7 +128,7 @@ impl Compile<'_> {
                     }
                     if !matches!(self.types.table().kind(ty), TyKind::Struct { .. }) {
                         self.build.err(
-                            sp,
+                            anchor,
                             format!(
                                 "`{}` cannot carry `[disposal]` — only a struct can (the engine calls the member on the record's cell at refcount zero)",
                                 entry.name.text
@@ -131,7 +141,7 @@ impl Compile<'_> {
                     let takes_self = params.next().is_some_and(|p| self.scope.is_self_param(*p));
                     if !takes_self {
                         self.build.err(
-                            mnode.span(self.scope.files()),
+                            anchor,
                             "a `[disposal]` member takes `self` first — the engine calls it on the pinned cell",
                         );
                     }
@@ -144,13 +154,13 @@ impl Compile<'_> {
                     };
                     if !cx_ok {
                         self.build.err(
-                            mnode.span(self.scope.files()),
+                            anchor,
                             "a `[disposal]` member's second parameter is `cx: DisposalContext` — the engine mints it per call",
                         );
                     }
                     if params.next().is_some() {
                         self.build.err(
-                            mnode.span(self.scope.files()),
+                            anchor,
                             "a `[disposal]` member takes exactly `(self, cx: DisposalContext)`",
                         );
                     }
@@ -161,7 +171,7 @@ impl Compile<'_> {
                         != TY_NIL
                     {
                         self.build.err(
-                            mnode.span(self.scope.files()),
+                            anchor,
                             "a `[disposal]` member returns nil — the engine ignores any answer",
                         );
                     }
@@ -533,9 +543,9 @@ impl Compile<'_> {
                 );
             }
             for (_, mh) in &mths {
-                if mh.get(self.scope.files()).marker().is_some() {
+                if let Some((marker_span, _)) = marker_modifier(mh.get(self.scope.files())) {
                     self.build.err(
-                        mh.span(self.scope.files()),
+                        InFile::new(mh.file, marker_span),
                         "an intrinsic struct carries no user contract",
                     );
                 }
@@ -552,11 +562,7 @@ impl Compile<'_> {
                 )
             })
             .collect();
-        let sp = mths
-            .first()
-            .map(|(_, mm)| mm.span(self.scope.files()))
-            .unwrap_or(self.scope.files().module_file_span(ModuleId(0)));
-        self.validate_markers(m, &entry, &struct_node, &generics, &mths, &param_env, sp);
+        self.validate_markers(m, &entry, &struct_node, &generics, &mths, &param_env);
         // the head's declared contracts: resolve each named interface and
         // prove the whole body against it ONCE, here (the declared-
         // conformance law — import sites never re-run the member-set search)

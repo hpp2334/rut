@@ -29,7 +29,7 @@ struct Node {
 offer function main() {
     let log = Logger::new("nodes");
     let n = Node { value: 1, left: nil, right: nil };
-    log.info(f"left is nil: {n.left == nil}");
+    let v = n.left == nil; log.info(f"left is nil: {v}");
 }
 ```
 
@@ -119,10 +119,10 @@ offer function main() {
     let log = Logger::new("json");
     let (n, e) = decode_json::<i64>("42");
     if (e == nil) {
-        log.info(f"n={n!}");
+        let v = n!; log.info(f"n={v}");
     } else {
         let why = e;
-        log.info(f"decode failed at {why!.at}");
+        let v2 = why!.at; log.info(f"decode failed at {v2}");
     }
 }
 ```
@@ -165,7 +165,7 @@ offer function main() {
     if (be != nil) {
         let why = be;
         // rejected at 0: got '[', wanted an i64
-        log.info(f"rejected at {why!.at}: got '{why!.got}', wanted {why!.expected}");
+        let v = why!.at; let v2 = why!.got; let v3 = why!.expected; log.info(f"rejected at {v}: got '{v2}', wanted {v3}");
     }
 }
 ```
@@ -224,7 +224,7 @@ offer function main() {
     let box1 = opaque(Point { x: 1, y: 2 });
     let p = opaque::downcast::<Point>(box1);   // ?Point
     when (p != nil) {
-        true -> { log.info(f"point {p!.x} {p!.y}"); },
+        true -> { let v = p!.x; let v2 = p!.y; log.info(f"point {v} {v2}"); },
         else -> { log.info("point: nil"); },
     }
 }
@@ -250,10 +250,10 @@ offer function main() {
     // a successful decode: (value, nil)
     let (n, e) = decode_json::<i64>("42");
     if (e == nil) {
-        log.info(f"n={n!}");
+        let v = n!; log.info(f"n={v}");
     } else {
         let why = e;
-        log.info(f"decode failed at {why!.at}: {why!.expected}");
+        let v2 = why!.at; let v3 = why!.expected; log.info(f"decode failed at {v2}: {v3}");
     }
 
     // encode answers the same shape: (?str, ?EncodeJsonError) —
@@ -272,7 +272,7 @@ offer function main() {
         log.info("unexpected success");
     } else {
         let why = be;
-        log.info(f"rejected at {why!.at}: got '{why!.got}', wanted {why!.expected}");
+        let v4 = why!.at; let v5 = why!.got; let v6 = why!.expected; log.info(f"rejected at {v4}: got '{v5}', wanted {v6}");
     }
 }
 ```

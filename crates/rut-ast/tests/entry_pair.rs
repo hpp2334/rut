@@ -86,11 +86,13 @@ fn fenced_fixture_three_homes() {
             _ => "other",
         })
         .collect();
-    // [0] the pre-seeded lex row, then the salvage, then the fences:
-    // the nameless fn AND the stray `}` it stranded are two fences
+    // [0] the pre-seeded lex row, then the salvage, then the fence:
+    // the balanced recovery consumes the whole nameless declaration
+    // (params, body and its own `}`) as ONE fence — no inner `;` ever
+    // strands a second `}` at module scope
     assert_eq!(
         kinds,
-        vec!["error", "import", "function", "error", "error"],
+        vec!["error", "import", "function", "error"],
         "{kinds:?}"
     );
 
@@ -111,7 +113,8 @@ fn fenced_fixture_three_homes() {
         .collect();
     assert_eq!(stmt_kinds, vec!["let", "error", "let"], "{stmt_kinds:?}");
 
-    // the nameless fn's ErrorNode: span covers the region, diags ride
+    // the nameless fn's ErrorNode: span covers the whole balanced
+    // declaration, diags ride
     let ItemRef::Error(eh) = items[3] else {
         panic!()
     };

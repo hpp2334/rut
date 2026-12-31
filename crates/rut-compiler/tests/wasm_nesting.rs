@@ -23,21 +23,43 @@ fn compile(src: &str) -> Compilation {
 
 fn assert_refused(name: &str, src: &str) {
     let out = compile(src);
-    let diag_depth = out.diags().iter().any(|d| d.msg == "nesting too deep");
+    let depth: Vec<_> = out
+        .diags()
+        .iter()
+        .filter(|d| d.msg == "nesting too deep")
+        .collect();
+    assert_eq!(
+        depth.len(),
+        1,
+        "{name}: want one `nesting too deep` row, got {:?}",
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    let d = depth[0];
+    assert!(
+        !d.file.is_empty(),
+        "{name}: depth refusal must carry its source file: {d:?}"
+    );
+    assert!(
+        d.end > d.start,
+        "{name}: depth refusal must carry a real span: {d:?}"
+    );
+    assert_eq!(
+        out.diags().len(),
+        1,
+        "{name}: only the crossing row may report, got {:?}",
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
     let emitted = out.emit_wasm();
-    let emit_depth = match &emitted {
-        Err(e) => e.to_string().contains("nesting too deep"),
-        Ok(_) => false,
-    };
     assert!(
         emitted.is_err(),
         "{name}: an over-depth program must not emit"
     );
-    assert!(
-        diag_depth || emit_depth,
-        "{name}: want `nesting too deep`, got diags {:?}",
-        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
-    );
+    if let Err(e) = &emitted {
+        assert!(
+            e.diag.is_some() || !e.to_string().contains("nesting too deep"),
+            "{name}: an emit depth refusal must be spanned, got bare `{e}`"
+        );
+    }
 }
 
 fn assert_emits(name: &str, src: &str) {
@@ -122,6 +144,37 @@ fn within_cap_deep_expressions_emit() {
         " }".repeat(nested)
     );
     assert_emits("within-cap nested while", &program(&loop_body));
+
+    // The parser/Flow/lowering/emitter metric is the same AST-parent
+    // count: 1 function-body block + 2 per nested while + 1 for the
+    // innermost assignment statement = 64 at N = 31.
+    let assign_loop = format!(
+        "let n = 0;\n{}n += 1;{}\nreturn n;",
+        "while (n < 1) { ".repeat(nested),
+        " }".repeat(nested)
+    );
+    assert_emits("within-cap nested while assignment", &program(&assign_loop));
+
+    let plain_assign = format!(
+        "let n = 0;\n{}n = 1;{}\nreturn n;",
+        "while (n < 1) { ".repeat(nested),
+        " }".repeat(nested)
+    );
+    assert_emits(
+        "within-cap nested while expression assignment",
+        &program(&plain_assign),
+    );
+
+    let shallower = nested - 1;
+    let deep_assign = format!(
+        "let n = 0;\n{}n += 1;{}\nreturn n;",
+        "while (n < 1) { ".repeat(shallower),
+        " }".repeat(shallower)
+    );
+    assert_emits(
+        "30 nested while assignment stays clean",
+        &program(&deep_assign),
+    );
 
     let terms = 40;
     let sum = format!("let x = {}1;\nreturn x;", "1 + ".repeat(terms - 1));

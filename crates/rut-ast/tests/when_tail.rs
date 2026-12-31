@@ -108,6 +108,27 @@ fn when_in_a_let_initializer_is_unchanged() {
 }
 
 #[test]
+fn empty_when_arms_diagnose_at_the_closing_brace_and_keep_the_next_statement() {
+    let src = "function f(b: bool) { when (b) {} let y = 2; }";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    let close = src.find("{}").unwrap() as u32 + 1;
+    assert_eq!(
+        diags[0].span,
+        rut_ast::lexer::span::Span::new(close, close + 1)
+    );
+    assert_eq!(diags[0].msg, "a `when` needs at least one arm");
+    let ast = doc.ast();
+    let body = last_fn_body(ast).get(ast);
+    assert_eq!(body.stmts.len(), 2, "{:?}", body.stmts);
+    let StmtRef::When(wh) = body.stmts[0] else {
+        panic!("expected the when statement, got {:?}", body.stmts[0]);
+    };
+    assert!(wh.get(ast).arms.is_empty());
+    assert!(matches!(body.stmts[1], StmtRef::Let(_)));
+}
+
+#[test]
 fn negative_literal_pattern_is_a_negated_literal() {
     let (doc, body) =
         fn_body("function f(n: i32) -> str { when (n) { -1 -> \"n\", else -> \"p\" } }");

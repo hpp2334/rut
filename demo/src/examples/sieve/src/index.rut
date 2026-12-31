@@ -22,5 +22,5 @@ offer function main() {
     let log = Logger::new("sieve");
     let primes = sieve(100);
     let last = primes[primes.len() - 1];
-    log.info(f"{primes.len()} primes up to 100, last={last}");
+    let v = primes.len(); log.info(f"{v} primes up to 100, last={last}");
 }

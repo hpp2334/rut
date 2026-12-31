@@ -1,20 +1,20 @@
-//! Lexer — mode-stack tokenizer. Two door shapes: [`lex_canonical`]
-//! takes the source BY VALUE and returns it (or its normalized twin)
-//! alongside the tokens — the caller cannot obtain spans indexing a
-//! text it does not hold — and the `&str` doors (`lex`/`lex_collect`)
-//! for tests and ad-hoc token streams. Handles `f"..."`
-//! interpolation holes (fully lexed token streams, brace-balanced),
-//! `r"..."` raw strings, hash-leveled multi-line raw and format strings
-//! (`r#"..."#`, `f#"..."#` — the hash count is the multi-line opt-in
-//! AND the quote-embedding level; level 0 stays newline-terminated),
-//! maximal munch with a longest-match table, and the bracket depth
-//! budget (C3 — exceeding it is a Diag, never a host crash).
+//! Lexer — one explicit frame machine over the source bytes. The frame
+//! stack carries the literal/interpolation contexts (`Normal`,
+//! `PlainString`, `RawString`, `FStrBody`, `Interpolation`); the one
+//! `run` loop consumes one unit from the top frame and pushes/pops
+//! frames explicitly — no recursive string helper chain. Handles
+//! `f"..."` interpolation token windows, `r"..."` raw strings,
+//! hash-leveled multi-line raw and format strings (`r#"..."#`,
+//! `f#"..."#` — the hash count is the multi-line opt-in AND the
+//! quote-embedding level; level 0 stays newline-terminated), maximal
+//! munch with a longest-match table, and the bracket depth budget (C3 —
+//! exceeding it is a Diag, never a host crash).
 
 use std::borrow::Cow;
 
 use super::diag::{Diag, DIAG_MAX};
 use super::span::{Span, MAX_DEPTH};
-use super::token::{Comment, FPart, FStrTok, FloatSuffix, IntSuffix, Tok, Token};
+use super::token::{Comment, FPart, FStrTok, FloatSuffix, IntSuffix, InterpolationTok, Tok, Token};
 
 /// Canonical-source normalization: one leading U+FEFF is stripped and
 /// every `\r\n` pair and every lone `\r` becomes `\n`. The DIRTY-PATH
@@ -81,8 +81,6 @@ pub(crate) fn lex_canonical_overflow(
 ) {
     match canonical(&src) {
         Cow::Borrowed(_) => {
-            // already canonical: the input IS the normalized text —
-            // lex over it and move it out untouched
             let (toks, diags, comments, lines, overflow) = lex_normalized_overflow(&src, collect);
             (src, toks, diags, comments, lines, overflow)
         }
@@ -174,6 +172,82 @@ pub(in crate::lexer) fn lex_window(
     (lx.toks, lx.diags, lx.comments)
 }
 
+/// One literal frame's kind — only for the unterminated diagnostic and
+/// the depth-base restore on unwind.
+#[derive(Clone, Copy)]
+enum LitKind {
+    Plain,
+    Raw,
+    FStr,
+}
+
+impl LitKind {
+    fn unterminated(self) -> &'static str {
+        match self {
+            LitKind::Plain => "unterminated string literal",
+            LitKind::Raw => "unterminated raw string literal",
+            LitKind::FStr => "unterminated format string",
+        }
+    }
+}
+
+enum LexCtx {
+    Normal,
+    PlainString {
+        lo: usize,
+        out: String,
+        depth_base: u32,
+    },
+    RawString {
+        lo: usize,
+        hash: usize,
+        bytes: Vec<u8>,
+        depth_base: u32,
+    },
+    FStrBody {
+        lo: usize,
+        hash: usize,
+        parts: Vec<FPart>,
+        lit: String,
+        /// a depth-budget overflow inside this literal suppresses its
+        /// unterminated row (one root cause, one row)
+        overflowed: bool,
+        depth_base: u32,
+    },
+    Interpolation {
+        open: usize,
+        /// brace nesting including the outer `{` (1 at top level)
+        brace: u32,
+        tokens: Vec<Token>,
+        depth_base: u32,
+    },
+}
+
+/// the frame action from one step of the machine.
+enum Act {
+    Keep,
+    Push(LexCtx),
+    Drop,
+}
+
+/// the owning literal of the current frame (the outermost literal
+/// whose source extent encloses the current bytes).
+#[derive(Clone, Copy)]
+struct Owner {
+    at: OwnerPos,
+    kind: LitKind,
+    hash: usize,
+    lo: usize,
+    depth_base: u32,
+    suppress: bool,
+}
+
+#[derive(Clone, Copy)]
+enum OwnerPos {
+    Current,
+    Stack(usize),
+}
+
 struct Lexer<'a> {
     src: &'a [u8],
     pos: usize,
@@ -187,9 +261,7 @@ struct Lexer<'a> {
     collect: bool,
     depth: u32,
     depth_reported: bool,
-    fstr_depth: u32,
-    fstr_outer_lo: Option<usize>,
-    fstr_stopped: bool,
+    frames: Vec<LexCtx>,
     /// the per-file budget was hit and further unique rows were suppressed
     diag_overflow: bool,
 }
@@ -206,19 +278,28 @@ impl<'a> Lexer<'a> {
             collect,
             depth: 0,
             depth_reported: false,
-            fstr_depth: 0,
-            fstr_outer_lo: None,
-            fstr_stopped: false,
+            frames: Vec::new(),
             diag_overflow: false,
         }
     }
 
     /// Record the line just opened: called AFTER advancing past a `\n`
     /// (`self.pos` is the byte the new line begins at). Every newline
-    /// the scan consumes goes through this — strings, comments, holes
-    /// included — so the table matches a cold recount exactly.
+    /// the scan consumes goes through this — strings, comments,
+    /// interpolations included — so the table matches a cold recount
+    /// exactly.
     fn note_line(&mut self) {
         self.line_starts.push(self.pos as u32);
+    }
+
+    /// Consume one byte, noting the line it opens when it is `\n`.
+    fn advance(&mut self) -> u8 {
+        let b = self.src[self.pos];
+        self.pos += 1;
+        if b == b'\n' {
+            self.note_line();
+        }
+        b
     }
 
     fn span(&self, lo: usize) -> Span {
@@ -227,10 +308,6 @@ impl<'a> Lexer<'a> {
 
     fn peek(&self) -> u8 {
         *self.src.get(self.pos).unwrap_or(&0)
-    }
-    /// Look `off` bytes ahead of `pos` without consuming.
-    fn peek_at(&self, off: usize) -> u8 {
-        *self.src.get(self.pos + off).unwrap_or(&0)
     }
     fn peek2(&self) -> u8 {
         *self.src.get(self.pos + 1).unwrap_or(&0)
@@ -251,13 +328,6 @@ impl<'a> Lexer<'a> {
 
     fn at_ident_start(&self) -> bool {
         matches!(self.current_char(), Some((c, _)) if is_ident_start_char(c))
-    }
-
-    fn push(&mut self, tok: Tok, lo: usize) {
-        self.toks.push(Token {
-            tok,
-            span: self.span(lo),
-        });
     }
 
     fn err(&mut self, span: Span, msg: impl Into<String>) {
@@ -286,7 +356,7 @@ impl<'a> Lexer<'a> {
     /// and `self.pos` at its end (`\n`-exclusive for lines, past `*/`
     /// for closed blocks, EOF for unterminated ones). Called from both
     /// skip sites ONLY when collecting — the token stream never moves.
-    fn note_comment(&mut self, lo: usize, closed: bool) {
+    fn note_comment(&mut self, lo: usize) {
         if !self.collect {
             return;
         }
@@ -308,110 +378,684 @@ impl<'a> Lexer<'a> {
                 hi -= 1;
             }
         }
-        let text_lo = lo + if doc { 3 } else { 2 };
-        let text_hi = if !line && closed { hi - 2 } else { hi };
-        let text = String::from_utf8_lossy(&self.src[text_lo..text_hi]).into_owned();
         self.comments.push(Comment {
             span: Span::new(lo as u32, hi as u32),
             doc,
-            text,
         });
     }
 
+    /// Emit a completed literal token into the current frame's parent
+    /// (an interpolation's token list) or the top-level stream.
+    fn emit_child(&mut self, tok: Tok, span: Span) {
+        if let Some(LexCtx::Interpolation { tokens, .. }) = self.frames.last_mut() {
+            tokens.push(Token { tok, span });
+        } else {
+            self.toks.push(Token { tok, span });
+        }
+    }
+
     fn run(&mut self) {
-        while !self.at_end() {
-            let lo = self.pos;
-            let c = self.peek();
-            match c {
-                b' ' | b'\t' => {
-                    self.pos += 1;
-                }
-                b'\n' => {
-                    self.pos += 1;
-                    self.note_line();
-                }
-                b'/' if self.peek2() == b'/' => {
-                    let Some(CommentScan::Line { end, closed }) = comment_at(self.src, self.pos)
-                    else {
-                        unreachable!("the arm's guard saw `//`");
-                    };
-                    self.pos = end;
-                    self.note_comment(lo, closed);
-                }
-                b'/' if self.peek2() == b'*' => {
-                    let Some(CommentScan::Block { end, closed }) = comment_at(self.src, self.pos)
-                    else {
-                        unreachable!("the arm's guard saw `/*`");
-                    };
-                    self.pos += 2;
-                    while self.pos < end {
-                        let b = self.src[self.pos];
-                        self.pos += 1;
-                        if b == b'\n' {
-                            self.note_line();
-                        }
-                    }
-                    if closed {
-                        self.pos += 2; // the closer
+        self.frames.push(LexCtx::Normal);
+        while let Some(mut ctx) = self.frames.pop() {
+            let act = match &mut ctx {
+                LexCtx::Normal => self.step_normal(),
+                LexCtx::PlainString { .. } => self.step_plain(&mut ctx),
+                LexCtx::RawString { .. } => self.step_raw(&mut ctx),
+                LexCtx::FStrBody { .. } => self.step_fstr(&mut ctx),
+                LexCtx::Interpolation { .. } => self.step_interp(&mut ctx),
+            };
+            match act {
+                Act::Keep => self.frames.push(ctx),
+                Act::Push(child) => {
+                    if self.frames.len() as u32 + 1 >= MAX_DEPTH {
+                        self.report_depth_at(self.span(self.pos));
+                        self.frames.push(ctx);
                     } else {
-                        self.err(self.span(lo), "unterminated block comment");
+                        self.frames.push(ctx);
+                        self.frames.push(child);
                     }
-                    self.note_comment(lo, closed);
                 }
-                b'"' => {
-                    self.pos += 1;
-                    let s = self.lex_plain_string_body(lo);
-                    self.push(Tok::Str(s), lo);
-                }
-                b'0'..=b'9' => self.lex_number(lo),
-                _ if self.at_ident_start() => self.lex_word(lo),
-                _ => self.lex_punct(lo),
+                Act::Drop => {}
             }
         }
         let lo = self.pos;
-        self.push(Tok::Eof, lo);
+        self.toks.push(Token {
+            tok: Tok::Eof,
+            span: Span::new(lo as u32, lo as u32),
+        });
     }
 
-    /// Body after the opening `"`; consumes through the closing `"`.
-    fn lex_plain_string_body(&mut self, lo: usize) -> String {
-        let mut out = String::new();
-        loop {
-            if self.at_end() || self.peek() == b'\n' {
-                self.err(self.span(lo), "unterminated string literal");
-                return out;
+    // ---- per-frame steps ----
+
+    fn step_normal(&mut self) -> Act {
+        if self.at_end() {
+            return Act::Drop;
+        }
+        let lo = self.pos;
+        match self.peek() {
+            b' ' | b'\t' => {
+                self.pos += 1;
+                Act::Keep
             }
-            let b = self.peek();
-            self.pos += 1;
-            match b {
-                b'"' => return out,
-                b'\\' => self.lex_escape(lo, &mut out),
-                _ => {
-                    // copy the full UTF-8 sequence
-                    let start = self.pos - 1;
-                    let len = utf8_len(b);
-                    self.pos = start + len;
-                    if self.pos > self.src.len() {
-                        self.pos = self.src.len();
-                        self.err(self.span(lo), "invalid UTF-8 in string literal");
-                        return out;
-                    }
-                    out.push_str(&String::from_utf8_lossy(&self.src[start..self.pos]));
+            b'\n' => {
+                self.advance();
+                Act::Keep
+            }
+            b'/' if self.peek2() == b'/' || self.peek2() == b'*' => {
+                self.scan_comment(false);
+                Act::Keep
+            }
+            b'"' => {
+                self.pos += 1;
+                Act::Push(LexCtx::PlainString {
+                    lo,
+                    out: String::new(),
+                    depth_base: self.depth,
+                })
+            }
+            b'\'' => {
+                if let Some(tok) = self.scan_char_literal() {
+                    let span = self.span(lo);
+                    self.toks.push(Token { tok, span });
                 }
+                Act::Keep
+            }
+            b'0'..=b'9' => {
+                let tok = self.scan_number(lo);
+                let span = self.span(lo);
+                self.toks.push(Token { tok, span });
+                Act::Keep
+            }
+            _ if self.at_ident_start() => self.step_normal_word(lo),
+            _ => {
+                if let Some(tok) = self.scan_punct(lo) {
+                    let span = self.span(lo);
+                    self.toks.push(Token { tok, span });
+                }
+                Act::Keep
             }
         }
     }
 
-    fn lex_escape(&mut self, lo: usize, out: &mut String) {
+    fn step_normal_word(&mut self, lo: usize) -> Act {
+        let word = self.scan_ident();
+        match word.as_str() {
+            "r" if self.peek() == b'"' || self.peek() == b'#' => {
+                if let Some(hash) = self.lex_str_prefix(lo, "r") {
+                    return Act::Push(LexCtx::RawString {
+                        lo,
+                        hash,
+                        bytes: Vec::new(),
+                        depth_base: self.depth,
+                    });
+                }
+                Act::Keep
+            }
+            "f" if self.peek() == b'"' || self.peek() == b'#' => {
+                if let Some(hash) = self.lex_str_prefix(lo, "f") {
+                    return Act::Push(LexCtx::FStrBody {
+                        lo,
+                        hash,
+                        parts: Vec::new(),
+                        lit: String::new(),
+                        overflowed: false,
+                        depth_base: self.depth,
+                    });
+                }
+                Act::Keep
+            }
+            "true" => {
+                let span = self.span(lo);
+                self.toks.push(Token {
+                    tok: Tok::Bool(true),
+                    span,
+                });
+                Act::Keep
+            }
+            "false" => {
+                let span = self.span(lo);
+                self.toks.push(Token {
+                    tok: Tok::Bool(false),
+                    span,
+                });
+                Act::Keep
+            }
+            w => {
+                let span = self.span(lo);
+                self.toks.push(Token {
+                    tok: Tok::Ident(w.to_string()),
+                    span,
+                });
+                Act::Keep
+            }
+        }
+    }
+
+    fn step_plain(&mut self, ctx: &mut LexCtx) -> Act {
+        let lo = match ctx {
+            LexCtx::PlainString { lo, .. } => *lo,
+            _ => unreachable!(),
+        };
+        let owner = self.owner_of(ctx);
+        let owner_hash = owner.map(|o| o.hash).unwrap_or(0);
         if self.at_end() {
-            self.err(self.span(lo), "unterminated escape");
-            return;
+            let o = owner.expect("a plain string has an owning literal");
+            self.terminate_owner(ctx, o);
+            return Act::Drop;
         }
         let b = self.peek();
         if b == b'\n' {
+            if owner_hash == 0 {
+                let o = owner.expect("a plain string has an owning literal");
+                self.terminate_owner(ctx, o);
+                return Act::Drop;
+            }
+            self.advance();
+            if let LexCtx::PlainString { out, .. } = ctx {
+                out.push('\n');
+            }
+            return Act::Keep;
+        }
+        match b {
+            b'"' => {
+                self.pos += 1;
+                let span = self.span(lo);
+                let tok = finish_literal(ctx).expect("plain string token");
+                self.emit_child(tok, span);
+                Act::Drop
+            }
+            b'\\' => {
+                let esc_lo = self.pos;
+                let level0 = owner_hash == 0;
+                let terminate = {
+                    let LexCtx::PlainString { out, .. } = ctx else {
+                        unreachable!()
+                    };
+                    self.lex_escape_into(out, esc_lo, level0)
+                };
+                if terminate {
+                    let o = owner.expect("a plain string has an owning literal");
+                    self.terminate_owner(ctx, o);
+                    return Act::Drop;
+                }
+                Act::Keep
+            }
+            _ => {
+                let LexCtx::PlainString { out, .. } = ctx else {
+                    unreachable!()
+                };
+                self.copy_literal_char(out, lo);
+                Act::Keep
+            }
+        }
+    }
+
+    fn step_raw(&mut self, ctx: &mut LexCtx) -> Act {
+        let (lo, hash) = match ctx {
+            LexCtx::RawString { lo, hash, .. } => (*lo, *hash),
+            _ => unreachable!(),
+        };
+        let owner = self.owner_of(ctx).expect("raw string owns itself");
+        if self.at_end() {
+            self.terminate_owner(ctx, owner);
+            return Act::Drop;
+        }
+        let b = self.peek();
+        if b == b'\n' {
+            if hash == 0 {
+                self.terminate_owner(ctx, owner);
+                return Act::Drop;
+            }
+            self.advance();
+            if let LexCtx::RawString { bytes, .. } = ctx {
+                bytes.push(b'\n');
+            }
+            return Act::Keep;
+        }
+        if b == b'"' {
+            if hash == 0 {
+                self.pos += 1;
+                let span = self.span(lo);
+                let tok = finish_literal(ctx).expect("raw token");
+                self.emit_child(tok, span);
+                return Act::Drop;
+            }
+            let run = self.hash_run_at(self.pos + 1);
+            if run >= hash {
+                self.pos += 1 + hash;
+                let span = self.span(lo);
+                let tok = finish_literal(ctx).expect("raw token");
+                self.emit_child(tok, span);
+                return Act::Drop;
+            }
             self.pos += 1;
-            self.note_line();
-            self.unknown_escape(lo, '\n');
+            if let LexCtx::RawString { bytes, .. } = ctx {
+                bytes.push(b'"');
+                bytes.extend(std::iter::repeat_n(b'#', run));
+            }
+            self.pos += run;
+            return Act::Keep;
+        }
+        self.advance();
+        if let LexCtx::RawString { bytes, .. } = ctx {
+            bytes.push(b);
+        }
+        Act::Keep
+    }
+
+    fn step_fstr(&mut self, ctx: &mut LexCtx) -> Act {
+        let (lo, hash) = match ctx {
+            LexCtx::FStrBody { lo, hash, .. } => (*lo, *hash),
+            _ => unreachable!(),
+        };
+        let owner = self.owner_of(ctx).expect("format string owns itself");
+        if self.at_end() {
+            self.terminate_owner(ctx, owner);
+            return Act::Drop;
+        }
+        let b = self.peek();
+        if b == b'\n' {
+            if hash == 0 {
+                self.terminate_owner(ctx, owner);
+                return Act::Drop;
+            }
+            self.advance();
+            if let LexCtx::FStrBody { lit, .. } = ctx {
+                lit.push('\n');
+            }
+            return Act::Keep;
+        }
+        match b {
+            b'"' => {
+                if hash == 0 {
+                    self.pos += 1;
+                    let span = self.span(lo);
+                    let tok = finish_literal(ctx).expect("format token");
+                    self.emit_child(tok, span);
+                    return Act::Drop;
+                }
+                let run = self.hash_run_at(self.pos + 1);
+                if run >= hash {
+                    self.pos += 1 + hash;
+                    let span = self.span(lo);
+                    let tok = finish_literal(ctx).expect("format token");
+                    self.emit_child(tok, span);
+                    return Act::Drop;
+                }
+                self.pos += 1;
+                if let LexCtx::FStrBody { lit, .. } = ctx {
+                    lit.push('"');
+                    lit.extend(std::iter::repeat_n('#', run));
+                }
+                self.pos += run;
+                Act::Keep
+            }
+            b'{' if self.peek2() == b'{' => {
+                self.pos += 2;
+                if let LexCtx::FStrBody { lit, .. } = ctx {
+                    lit.push('{');
+                }
+                Act::Keep
+            }
+            b'}' if self.peek2() == b'}' => {
+                self.pos += 2;
+                if let LexCtx::FStrBody { lit, .. } = ctx {
+                    lit.push('}');
+                }
+                Act::Keep
+            }
+            b'}' => {
+                let at = self.pos;
+                self.pos += 1;
+                self.err(
+                    Span::new(at as u32, self.pos as u32),
+                    "unmatched `}` in format string — write `}}` for a literal brace",
+                );
+                Act::Keep
+            }
+            b'{' => {
+                let open = self.pos;
+                self.pos += 1;
+                let depth_base = if let LexCtx::FStrBody {
+                    parts,
+                    lit,
+                    depth_base,
+                    ..
+                } = ctx
+                {
+                    if !lit.is_empty() {
+                        parts.push(FPart::Lit(std::mem::take(lit)));
+                    }
+                    *depth_base
+                } else {
+                    unreachable!()
+                };
+                Act::Push(LexCtx::Interpolation {
+                    open,
+                    brace: 1,
+                    tokens: Vec::new(),
+                    depth_base,
+                })
+            }
+            b'\\' => {
+                let esc_lo = self.pos;
+                let level0 = hash == 0;
+                let terminate = {
+                    let LexCtx::FStrBody { lit, .. } = ctx else {
+                        unreachable!()
+                    };
+                    self.lex_escape_into(lit, esc_lo, level0)
+                };
+                if terminate {
+                    self.terminate_owner(ctx, owner);
+                    return Act::Drop;
+                }
+                Act::Keep
+            }
+            _ => {
+                let LexCtx::FStrBody { lit, .. } = ctx else {
+                    unreachable!()
+                };
+                self.copy_literal_char(lit, lo);
+                Act::Keep
+            }
+        }
+    }
+
+    fn step_interp(&mut self, ctx: &mut LexCtx) -> Act {
+        let owner = self
+            .owner_of(ctx)
+            .expect("an interpolation sits inside a format string");
+        let brace = match ctx {
+            LexCtx::Interpolation { brace, .. } => *brace,
+            _ => unreachable!(),
+        };
+        if self.at_end() {
+            self.close_interp(ctx, false);
+            return Act::Drop;
+        }
+        let c = self.peek();
+        if c == b'\n' {
+            if owner.hash == 0 {
+                self.terminate_owner(ctx, owner);
+                return Act::Drop;
+            }
+            self.advance();
+            return Act::Keep;
+        }
+        if c == b' ' || c == b'\t' {
+            self.pos += 1;
+            return Act::Keep;
+        }
+        if c == b'/' && (self.peek2() == b'/' || self.peek2() == b'*') {
+            self.scan_comment(owner.hash == 0);
+            return Act::Keep;
+        }
+        if c == b'"' {
+            let has_tokens =
+                matches!(ctx, LexCtx::Interpolation { tokens, .. } if !tokens.is_empty());
+            if brace == 1
+                && has_tokens
+                && self.hash_run_at(self.pos + 1) >= owner.hash
+                && !self.plain_string_closes_at(self.pos)
+            {
+                self.close_interp(ctx, false);
+                return Act::Drop;
+            }
+            let lo = self.pos;
+            self.pos += 1;
+            return Act::Push(LexCtx::PlainString {
+                lo,
+                out: String::new(),
+                depth_base: self.depth,
+            });
+        }
+        if c == b'{' {
+            let at = self.pos;
+            self.pos += 1;
+            if let LexCtx::Interpolation { brace, tokens, .. } = ctx {
+                *brace += 1;
+                self.bracket_enter(at);
+                tokens.push(Token {
+                    tok: Tok::LBrace,
+                    span: Span::new(at as u32, self.pos as u32),
+                });
+            }
+            return Act::Keep;
+        }
+        if c == b'}' {
+            let at = self.pos;
+            self.pos += 1;
+            let span = Span::new(at as u32, self.pos as u32);
+            if brace == 1 {
+                self.close_interp(ctx, true);
+                return Act::Drop;
+            }
+            self.depth = self.depth.saturating_sub(1);
+            if let LexCtx::Interpolation { brace, tokens, .. } = ctx {
+                *brace -= 1;
+                tokens.push(Token {
+                    tok: Tok::RBrace,
+                    span,
+                });
+            }
+            return Act::Keep;
+        }
+        let mut pushed: Option<Token> = None;
+        if c == b'\'' {
+            let lo = self.pos;
+            if let Some(tok) = self.scan_char_literal() {
+                let span = self.span(lo);
+                pushed = Some(Token { tok, span });
+            }
+        } else if c.is_ascii_digit() {
+            let lo = self.pos;
+            let tok = self.scan_number(lo);
+            let span = self.span(lo);
+            pushed = Some(Token { tok, span });
+        } else if self.at_ident_start() {
+            let lo = self.pos;
+            let word = self.scan_ident();
+            let tok = match word.as_str() {
+                "true" => Tok::Bool(true),
+                "false" => Tok::Bool(false),
+                w => Tok::Ident(w.to_string()),
+            };
+            let span = self.span(lo);
+            pushed = Some(Token { tok, span });
+        } else {
+            let lo = self.pos;
+            if let Some(tok) = self.scan_punct(lo) {
+                let span = self.span(lo);
+                pushed = Some(Token { tok, span });
+            }
+        }
+        if let (Some(tok), LexCtx::Interpolation { tokens, .. }) = (pushed, ctx) {
+            tokens.push(tok);
+        }
+        Act::Keep
+    }
+
+    /// Close the current interpolation: append its token window to the
+    /// parent format body. A `}` closer gives a brace-inclusive span;
+    /// otherwise the span stops at the last token (or the `{` itself)
+    /// and the parser diagnoses the missing `}`.
+    fn close_interp(&mut self, ctx: &mut LexCtx, closed: bool) {
+        let LexCtx::Interpolation {
+            open,
+            tokens,
+            depth_base,
+            ..
+        } = ctx
+        else {
+            unreachable!()
+        };
+        let hi = if closed {
+            self.pos as u32
+        } else {
+            tokens.last().map(|t| t.span.hi).unwrap_or(*open as u32 + 1)
+        };
+        let span = Span::new(*open as u32, hi);
+        let tokens = std::mem::take(tokens);
+        self.depth = *depth_base;
+        let interp = InterpolationTok { span, tokens };
+        if let Some(LexCtx::FStrBody { parts, .. }) = self.frames.last_mut() {
+            parts.push(FPart::Interpolation(interp));
+        }
+    }
+
+    // ---- shared literal helpers ----
+
+    fn owner_of(&self, ctx: &LexCtx) -> Option<Owner> {
+        for (i, f) in self.frames.iter().enumerate().rev() {
+            match f {
+                LexCtx::FStrBody {
+                    hash,
+                    lo,
+                    overflowed,
+                    depth_base,
+                    ..
+                } => {
+                    return Some(Owner {
+                        at: OwnerPos::Stack(i),
+                        kind: LitKind::FStr,
+                        hash: *hash,
+                        lo: *lo,
+                        depth_base: *depth_base,
+                        suppress: *overflowed,
+                    })
+                }
+                LexCtx::RawString {
+                    hash,
+                    lo,
+                    depth_base,
+                    ..
+                } => {
+                    return Some(Owner {
+                        at: OwnerPos::Stack(i),
+                        kind: LitKind::Raw,
+                        hash: *hash,
+                        lo: *lo,
+                        depth_base: *depth_base,
+                        suppress: false,
+                    })
+                }
+                LexCtx::PlainString { lo, depth_base, .. } => {
+                    return Some(Owner {
+                        at: OwnerPos::Stack(i),
+                        kind: LitKind::Plain,
+                        hash: 0,
+                        lo: *lo,
+                        depth_base: *depth_base,
+                        suppress: false,
+                    })
+                }
+                LexCtx::Normal | LexCtx::Interpolation { .. } => {}
+            }
+        }
+        match ctx {
+            LexCtx::FStrBody {
+                hash,
+                lo,
+                overflowed,
+                depth_base,
+                ..
+            } => Some(Owner {
+                at: OwnerPos::Current,
+                kind: LitKind::FStr,
+                hash: *hash,
+                lo: *lo,
+                depth_base: *depth_base,
+                suppress: *overflowed,
+            }),
+            LexCtx::RawString {
+                hash,
+                lo,
+                depth_base,
+                ..
+            } => Some(Owner {
+                at: OwnerPos::Current,
+                kind: LitKind::Raw,
+                hash: *hash,
+                lo: *lo,
+                depth_base: *depth_base,
+                suppress: false,
+            }),
+            LexCtx::PlainString { lo, depth_base, .. } => Some(Owner {
+                at: OwnerPos::Current,
+                kind: LitKind::Plain,
+                hash: 0,
+                lo: *lo,
+                depth_base: *depth_base,
+                suppress: false,
+            }),
+            LexCtx::Normal | LexCtx::Interpolation { .. } => None,
+        }
+    }
+
+    fn terminate_owner(&mut self, ctx: &mut LexCtx, owner: Owner) {
+        let tok = match owner.at {
+            OwnerPos::Current => finish_literal(ctx).expect("current literal token"),
+            OwnerPos::Stack(i) => {
+                while self.frames.len() > i + 1 {
+                    self.frames.pop();
+                }
+                let mut owner_ctx = self.frames.pop().expect("owner frame is live");
+                finish_literal(&mut owner_ctx).expect("owner literal token")
+            }
+        };
+        self.depth = owner.depth_base;
+        let span = Span::new(owner.lo as u32, self.pos as u32);
+        if !owner.suppress {
+            self.err(span, owner.kind.unterminated());
+        }
+        self.emit_child(tok, span);
+    }
+
+    /// Copy one non-newline, non-escape character from the literal body
+    /// into `out` (full UTF-8 sequence on success).
+    fn copy_literal_char(&mut self, out: &mut String, lit_lo: usize) {
+        let start = self.pos;
+        let b = self.src[start];
+        if b < 0x80 {
+            self.pos += 1;
+            out.push(b as char);
             return;
+        }
+        let len = utf8_len(b);
+        let end = start + len;
+        if end > self.src.len() {
+            self.pos = self.src.len();
+            let span = self.span(lit_lo);
+            self.err(span, "invalid UTF-8 in string literal");
+            return;
+        }
+        self.pos = end;
+        out.push_str(&String::from_utf8_lossy(&self.src[start..end]));
+    }
+
+    /// Decode one escape beginning at `esc_lo` (`self.src[esc_lo] == b'\\'`),
+    /// appending the decoded character to `out`. Returns `true` when a
+    /// level-0 backslash-newline terminated the literal (the newline is
+    /// not consumed; the caller pops the owning literal).
+    fn lex_escape_into(&mut self, out: &mut String, esc_lo: usize, level0: bool) -> bool {
+        self.pos = esc_lo + 1;
+        if self.at_end() {
+            self.err(self.span(esc_lo), "unterminated escape");
+            return false;
+        }
+        let b = self.peek();
+        if b == b'\n' {
+            if level0 {
+                return true;
+            }
+            self.advance();
+            self.err(
+                self.span(esc_lo),
+                format!("unknown escape `\\{}`", render_char('\n')),
+            );
+            out.push('\n');
+            return false;
         }
         match b {
             b't' => {
@@ -444,67 +1088,234 @@ impl<'a> Lexer<'a> {
             }
             b'u' => {
                 self.pos += 1;
-                // \u{...}: 1-6 hex digits naming a valid Unicode scalar
                 if self.peek() != b'{' {
-                    self.err(self.span(lo), "expected `{` after \\u");
-                    return;
+                    self.err(self.span(esc_lo), "expected `{` after \\u");
+                    return false;
                 }
                 self.pos += 1;
                 let start = self.pos;
-                while !self.at_end() && self.peek() != b'}' {
-                    if self.peek() == b'\n' {
-                        self.pos += 1;
-                        self.note_line();
-                    } else {
-                        self.pos += 1;
+                loop {
+                    if self.at_end() {
+                        self.err(self.span(esc_lo), "unterminated \\u{...} escape");
+                        return false;
                     }
-                }
-                if self.at_end() {
-                    self.err(self.span(lo), "unterminated \\u{...} escape");
-                    return;
+                    let c = self.peek();
+                    if c == b'}' {
+                        break;
+                    }
+                    if c == b'\n' {
+                        if level0 {
+                            return true;
+                        }
+                        self.advance();
+                        continue;
+                    }
+                    self.pos += 1;
                 }
                 let hex = &self.src[start..self.pos];
-                self.pos += 1; // }
-                let valid =
-                    !hex.is_empty() && hex.len() <= 6 && hex.iter().all(u8::is_ascii_hexdigit);
-                let decoded = valid
-                    .then(|| std::str::from_utf8(hex).ok())
-                    .flatten()
-                    .and_then(|s| u32::from_str_radix(s, 16).ok())
-                    .and_then(char::from_u32);
-                match decoded {
-                    Some(c) => out.push(c),
-                    None => self.err(self.span(lo), "invalid \\u{...} escape"),
+                self.pos += 1; // the closing `}`
+                let span = Span::new(esc_lo as u32, self.pos as u32);
+                if hex.is_empty() {
+                    self.err(span, "invalid \\u{...} escape — no hex digits");
+                } else if !hex.iter().all(u8::is_ascii_hexdigit) {
+                    self.err(span, "invalid \\u{...} escape — not hexadecimal");
+                } else if hex.len() > 6 {
+                    self.err(span, "invalid \\u{...} escape — more than six hex digits");
+                } else {
+                    let text = std::str::from_utf8(hex).unwrap_or("");
+                    let val = u32::from_str_radix(text, 16).unwrap_or(u32::MAX);
+                    if (0xD800..=0xDFFF).contains(&val) {
+                        self.err(
+                            span,
+                            format!(
+                                "invalid \\u{{...}} escape — surrogate '{text}' is not a Unicode scalar value"
+                            ),
+                        );
+                    } else if let Some(c) = char::from_u32(val) {
+                        out.push(c);
+                    } else {
+                        self.err(span, "invalid \\u{...} escape — out of range");
+                    }
                 }
             }
             _ if b < 0x80 => {
                 self.pos += 1;
-                self.unknown_escape(lo, b as char);
+                self.err(
+                    self.span(esc_lo),
+                    format!("unknown escape `\\{}`", render_char(b as char)),
+                );
             }
             _ => match self.current_char() {
                 Some((c, len)) => {
                     self.pos += len;
-                    self.unknown_escape(lo, c);
+                    self.err(
+                        self.span(esc_lo),
+                        format!("unknown escape `\\{}`", render_char(c)),
+                    );
                 }
                 None => {
                     self.pos += 1;
                     self.err(
-                        self.span(lo),
+                        self.span(esc_lo),
                         format!("unknown escape `\\{}`", render_invalid_byte(b)),
                     );
                 }
             },
         }
+        false
     }
 
-    fn unknown_escape(&mut self, lo: usize, c: char) {
-        self.err(
-            self.span(lo),
-            format!("unknown escape `\\{}`", render_char(c)),
-        );
+    /// Skip one comment at `self.pos` through the one comment scanner.
+    /// At level 0 a block comment stops BEFORE its first raw newline
+    /// (the owning literal's newline transition does the rest); all
+    /// other comments consume their full extent, noting every line.
+    fn scan_comment(&mut self, level0: bool) {
+        let lo = self.pos;
+        match comment_at(self.src, lo) {
+            Some(CommentScan::Line { end }) => {
+                self.pos = end;
+                self.note_comment(lo);
+            }
+            Some(CommentScan::Block { end, closed }) => {
+                if level0 {
+                    if let Some(rel) = self.src[lo..end].iter().position(|&b| b == b'\n') {
+                        self.pos = lo + rel;
+                        return;
+                    }
+                }
+                self.pos += 2;
+                while self.pos < end {
+                    self.advance();
+                }
+                if closed {
+                    self.pos += 2;
+                } else {
+                    self.err(self.span(lo), "unterminated block comment");
+                }
+                self.note_comment(lo);
+            }
+            None => {}
+        }
     }
 
-    fn lex_number(&mut self, lo: usize) {
+    /// `'` in normal/interpolation token position: character literals do
+    /// not exist. Consume through the closing `'` on the same line (or
+    /// just the opener), emit one diagnostic, and return a `Str` token
+    /// carrying the quoted text so the parser does not pile on a second
+    /// missing-expression row.
+    fn scan_char_literal(&mut self) -> Option<Tok> {
+        const MSG: &str = "character literals do not exist — write a double-quoted string \"x\" or str::from_code(n)";
+        let lo = self.pos;
+        let mut j = lo + 1;
+        while j < self.src.len() && self.src[j] != b'\n' {
+            if self.src[j] == b'\'' {
+                let inner = String::from_utf8_lossy(&self.src[lo + 1..j]).into_owned();
+                self.pos = j + 1;
+                let span = Span::new(lo as u32, self.pos as u32);
+                self.err(span, MSG);
+                return Some(Tok::Str(inner));
+            }
+            if self.src[j] == b'\\' && j + 1 < self.src.len() && self.src[j + 1] != b'\n' {
+                j += 2;
+                continue;
+            }
+            j += 1;
+        }
+        self.pos = lo + 1;
+        self.err(Span::new(lo as u32, self.pos as u32), MSG);
+        None
+    }
+
+    /// At `self.pos`, can a plain-string literal opened here close on
+    /// this line (honoring backslash escapes)? Decides whether a `"`
+    /// inside an interpolation is a nested string token or the enclosing
+    /// format literal's closer.
+    fn plain_string_closes_at(&self, start: usize) -> bool {
+        let mut j = start + 1;
+        while j < self.src.len() {
+            match self.src[j] {
+                b'\n' => return false,
+                b'\\' => {
+                    if j + 1 < self.src.len() && self.src[j + 1] != b'\n' {
+                        j += 2;
+                    } else {
+                        return false;
+                    }
+                }
+                b'"' => return true,
+                _ => j += 1,
+            }
+        }
+        false
+    }
+
+    fn scan_ident(&mut self) -> String {
+        let start = self.pos;
+        while let Some((c, len)) = self.current_char() {
+            if !is_ident_continue_char(c) {
+                break;
+            }
+            self.pos += len;
+        }
+        String::from_utf8_lossy(&self.src[start..self.pos]).to_string()
+    }
+
+    /// Consume the `#` run after an `r`/`f` prefix plus the opening `"`.
+    /// Returns the delimiter level (0 with no `#`s), or `None` when the
+    /// prefix is malformed — the diagnostic is emitted and no literal
+    /// token is pushed (the trailing text lexes on its own).
+    fn lex_str_prefix(&mut self, lo: usize, word: &str) -> Option<usize> {
+        let mut n = 0usize;
+        while self.peek() == b'#' {
+            self.pos += 1;
+            n += 1;
+        }
+        if self.peek() != b'"' {
+            let hashes = "#".repeat(n);
+            self.err(
+                self.span(lo),
+                format!("expected `\"` after `{word}{hashes}` to open the string literal"),
+            );
+            return None;
+        }
+        self.pos += 1; // opening quote
+        Some(n)
+    }
+
+    fn hash_run_at(&self, start: usize) -> usize {
+        let mut n = 0usize;
+        while self.src.get(start + n) == Some(&b'#') {
+            n += 1;
+        }
+        n
+    }
+
+    fn report_depth_at(&mut self, span: Span) {
+        if !self.depth_reported {
+            self.depth_reported = true;
+            self.err(span, "nesting too deep");
+        }
+    }
+
+    fn bracket_enter(&mut self, lo: usize) {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH && !self.depth_reported {
+            self.report_depth_at(self.span(lo));
+            self.mark_literal_overflow();
+        }
+    }
+
+    /// A depth overflow inside a format literal makes that literal
+    /// suppress its "unterminated" row — the depth row is the root.
+    fn mark_literal_overflow(&mut self) {
+        for f in &mut self.frames {
+            if let LexCtx::FStrBody { overflowed, .. } = f {
+                *overflowed = true;
+            }
+        }
+    }
+
+    fn scan_number(&mut self, lo: usize) -> Tok {
         let mut is_float = false;
         if self.peek() == b'0' && matches!(self.peek2(), b'x' | b'X' | b'b' | b'B' | b'o' | b'O') {
             let radix = match self.peek2() {
@@ -514,9 +1325,6 @@ impl<'a> Lexer<'a> {
             };
             self.pos += 2;
             let start = self.pos;
-            // scan only digits the radix accepts — a trailing `u32`/`i64`
-            // suffix is alphanumeric too, and eating it here made every
-            // suffixed `0x..` literal fail with "out of range"
             let valid = |b: u8| match radix {
                 16 => b.is_ascii_hexdigit(),
                 8 => (b'0'..=b'7').contains(&b),
@@ -532,8 +1340,7 @@ impl<'a> Lexer<'a> {
                 .collect();
             if digits.is_empty() {
                 self.err(self.span(lo), "missing digits after base prefix");
-                self.push(Tok::Int(0, None), lo);
-                return;
+                return Tok::Int(0, None);
             }
             let value = match u64::from_str_radix(&digits, radix) {
                 Ok(v) => v,
@@ -543,13 +1350,10 @@ impl<'a> Lexer<'a> {
                 }
             };
             let sfx = self.try_int_suffix();
-            // garbage glued to the literal is an error with or without a
-            // real suffix: `123abc`, `0xFFu32x`
             if self.next_is_ident_continue() {
                 self.err(self.span(lo), "invalid numeric suffix");
             }
-            self.push(Tok::Int(value, sfx), lo);
-            return;
+            return Tok::Int(value, sfx);
         }
         // decimal
         while !self.at_end() && (self.peek().is_ascii_digit() || self.peek() == b'_') {
@@ -586,7 +1390,7 @@ impl<'a> Lexer<'a> {
             if sfx.is_none() && self.next_is_ident_continue() {
                 self.err(self.span(lo), "invalid numeric suffix");
             }
-            self.push(Tok::Float(f.to_bits(), sfx), lo);
+            Tok::Float(f.to_bits(), sfx)
         } else {
             let v = match raw.parse::<u64>() {
                 Ok(v) => v,
@@ -596,12 +1400,10 @@ impl<'a> Lexer<'a> {
                 }
             };
             let sfx = self.try_int_suffix();
-            // garbage glued to the literal is an error with or without a
-            // real suffix: `123abc`, `0xFFu32x`
             if self.next_is_ident_continue() {
                 self.err(self.span(lo), "invalid numeric suffix");
             }
-            self.push(Tok::Int(v, sfx), lo);
+            Tok::Int(v, sfx)
         }
     }
 
@@ -638,619 +1440,7 @@ impl<'a> Lexer<'a> {
         None
     }
 
-    fn lex_word(&mut self, lo: usize) {
-        // identifiers (incl. keywords), raw strings `r"..."`, f-strings `f"..."`
-        let start = self.pos;
-        while let Some((c, len)) = self.current_char() {
-            if !is_ident_continue_char(c) {
-                break;
-            }
-            self.pos += len;
-        }
-        let word = String::from_utf8_lossy(&self.src[start..self.pos]).to_string();
-        match word.as_str() {
-            "r" if self.peek() == b'"' || self.peek() == b'#' => {
-                if let Some(n) = self.lex_str_prefix(lo, "r") {
-                    let s = self.lex_raw_string_body(lo, n);
-                    self.push(Tok::RawStr(s), lo);
-                }
-            }
-            "f" if self.peek() == b'"' || self.peek() == b'#' => {
-                if self.fstr_depth >= MAX_DEPTH {
-                    if let Some(n) = self.lex_str_prefix(lo, "f") {
-                        self.report_fstr_depth(lo);
-                        self.fstr_stopped = true;
-                        self.skip_fstring_opaque(n);
-                        self.push(Tok::FStr(FStrTok::default()), lo);
-                    }
-                } else if let Some(n) = self.lex_str_prefix(lo, "f") {
-                    let f = self.lex_fstring(lo, n);
-                    self.push(Tok::FStr(f), lo);
-                }
-            }
-            "true" => self.push(Tok::Bool(true), lo),
-            "false" => self.push(Tok::Bool(false), lo),
-            w => self.push(Tok::Ident(w.to_string()), lo),
-        }
-    }
-
-    /// Consume the `#` run after an `r`/`f` prefix plus the opening `"`.
-    /// Returns the delimiter level (0 with no `#`s), or `None` when the
-    /// prefix is malformed — the diagnostic is emitted and no literal
-    /// token is pushed (the trailing text lexes on its own).
-    fn lex_str_prefix(&mut self, lo: usize, word: &str) -> Option<usize> {
-        let mut n = 0usize;
-        while self.peek() == b'#' {
-            self.pos += 1;
-            n += 1;
-        }
-        if self.peek() != b'"' {
-            let hashes = "#".repeat(n);
-            self.err(
-                self.span(lo),
-                format!("expected `\"` after `{word}{hashes}` to open the string literal"),
-            );
-            return None;
-        }
-        self.pos += 1; // opening quote
-        Some(n)
-    }
-
-    /// Body after the opening `"`. Every byte is literal; `\"` does NOT
-    /// close the string. Level 0 keeps the single-line law — a newline
-    /// terminates with a diagnostic. Level `n >= 1` is the multi-line
-    /// form: newlines are content, and the body closes at the first `"`
-    /// followed by at least `n` `#`s (exactly `n` consumed; the surplus
-    /// `#`s lex as stray characters).
-    fn lex_raw_string_body(&mut self, lo: usize, n: usize) -> String {
-        let mut out = Vec::new();
-        loop {
-            if self.at_end() || (n == 0 && self.peek() == b'\n') {
-                self.err(self.span(lo), "unterminated raw string literal");
-                return String::from_utf8_lossy(&out).to_string();
-            }
-            let b = self.peek();
-            self.pos += 1;
-            if b == b'"' {
-                if n == 0 {
-                    return String::from_utf8_lossy(&out).to_string();
-                }
-                let mut run = 0usize;
-                while self.peek_at(run) == b'#' {
-                    run += 1;
-                }
-                if run >= n {
-                    self.pos += n; // consume exactly n of the run
-                    return String::from_utf8_lossy(&out).to_string();
-                }
-                // a `"` whose `#` run is short is content, run included
-                out.push(b'"');
-                out.extend(std::iter::repeat_n(b'#', run));
-                self.pos += run;
-                continue;
-            }
-            if b == b'\n' {
-                self.note_line();
-            }
-            out.push(b);
-        }
-    }
-
-    /// `f"..."` — literal chunks with `{{`/`}}` escapes, holes fully lexed.
-    /// The lexer mode-stacks into hole lexing. Level 0 is single-line;
-    /// level `n >= 1` lets newlines through and closes at the first `"`
-    /// followed by at least `n` `#`s — any other `"` is a chunk byte.
-    fn lex_fstring(&mut self, lo: usize, n: usize) -> FStrTok {
-        if self.fstr_depth == 0 {
-            self.fstr_outer_lo = Some(lo);
-        }
-        self.fstr_depth += 1;
-        let out = self.lex_fstring_body(lo, n);
-        self.fstr_depth -= 1;
-        if self.fstr_depth == 0 {
-            self.fstr_outer_lo = None;
-            self.fstr_stopped = false;
-        }
-        out
-    }
-
-    fn lex_fstring_body(&mut self, lo: usize, n: usize) -> FStrTok {
-        let mut parts: Vec<FPart> = Vec::new();
-        let mut lit = String::new();
-        loop {
-            if self.at_end() || (n == 0 && self.peek() == b'\n') {
-                if !self.fstr_stopped {
-                    self.err(self.span(lo), "unterminated format string");
-                }
-                break;
-            }
-            let b = self.peek();
-            match b {
-                b'"' => {
-                    self.pos += 1;
-                    if n == 0 {
-                        break;
-                    }
-                    let mut run = 0usize;
-                    while self.peek_at(run) == b'#' {
-                        run += 1;
-                    }
-                    if run >= n {
-                        self.pos += n; // consume exactly n of the run
-                        break;
-                    }
-                    lit.push('"');
-                    lit.extend(std::iter::repeat_n('#', run));
-                    self.pos += run;
-                }
-                b'{' if self.peek2() == b'{' => {
-                    self.pos += 2;
-                    lit.push('{');
-                }
-                b'}' if self.peek2() == b'}' => {
-                    self.pos += 2;
-                    lit.push('}');
-                }
-                b'}' => {
-                    let at = self.pos;
-                    self.pos += 1;
-                    self.err(
-                        Span::new(at as u32, (at + 1) as u32),
-                        "unmatched `}` in format string — write `}}` for a literal brace",
-                    );
-                }
-                b'{' => {
-                    self.pos += 1;
-                    if !lit.is_empty() {
-                        parts.push(FPart::Lit(std::mem::take(&mut lit)));
-                    }
-                    let hole = self.lex_hole(lo);
-                    parts.push(FPart::Hole(hole));
-                }
-                b'\\' => {
-                    self.pos += 1;
-                    self.lex_escape(lo, &mut lit);
-                }
-                _ => {
-                    let start = self.pos;
-                    let len = utf8_len(b);
-                    self.pos += len;
-                    if b == b'\n' {
-                        self.note_line();
-                    }
-                    lit.push_str(&String::from_utf8_lossy(
-                        &self.src[start..self.pos.min(self.src.len())],
-                    ));
-                }
-            }
-        }
-        if !lit.is_empty() {
-            parts.push(FPart::Lit(lit));
-        }
-        FStrTok { parts }
-    }
-
-    /// Hole body: lex a balanced-brace token stream through the closing `}`.
-    /// A nested plain/raw string literal is REFUSED (the hole is exactly one
-    /// expression; a nested string binds to a name first) — the full literal
-    /// is still consumed so brace balance and diagnostics stay bounded. A
-    /// nested format literal stays legal and recurses under the depth guard.
-    fn lex_hole(&mut self, lo: usize) -> Vec<Token> {
-        let mut toks = Vec::new();
-        let mut depth = 1u32;
-        loop {
-            if self.at_end() || self.peek() == b'\n' {
-                if !self.fstr_stopped {
-                    self.err(self.span(lo), "unterminated format-string hole");
-                }
-                break;
-            }
-            let c = self.peek();
-            match c {
-                b' ' | b'\t' => {
-                    self.pos += 1;
-                    continue;
-                }
-                b'}' => {
-                    self.pos += 1;
-                    depth -= 1;
-                    if depth == 0 {
-                        break;
-                    }
-                    let hlo = self.pos - 1;
-                    self.push_hole_tok(&mut toks, Tok::RBrace, hlo);
-                    continue;
-                }
-                b'{' => {
-                    self.pos += 1;
-                    depth += 1;
-                    let hlo = self.pos - 1;
-                    self.push_hole_tok(&mut toks, Tok::LBrace, hlo);
-                    continue;
-                }
-                b'"' => {
-                    let q = self.pos;
-                    self.pos += 1; // opening quote
-                    self.skip_refused_plain_string();
-                    self.err(
-                        Span::new(q as u32, (q + 1) as u32),
-                        "nested string literals are not allowed inside an f-string hole — bind it to a name first",
-                    );
-                    continue;
-                }
-                b'r' if self.raw_string_prefix_len().is_some() => {
-                    let n = self.raw_string_prefix_len().expect("guarded above");
-                    let q = self.pos + 1 + n;
-                    self.pos = q + 1; // past the opening quote
-                    self.skip_refused_raw_string(n);
-                    self.err(
-                        Span::new(q as u32, (q + 1) as u32),
-                        "nested string literals are not allowed inside an f-string hole — bind it to a name first",
-                    );
-                    continue;
-                }
-                _ => {}
-            }
-            // lex one token into the hole
-            let hlo = self.pos;
-            let save_toks = std::mem::take(&mut self.toks);
-            let before = self.pos;
-            match c {
-                b'/' if self.peek2() == b'/' => {
-                    // hole-specific: the hole's own `}` terminates a
-                    // line comment here, so this stays the hole scan —
-                    // the comment grammar below (block) is the shared
-                    // routine's
-                    while !self.at_end() && self.peek() != b'\n' && self.peek() != b'}' {
-                        self.pos += 1;
-                    }
-                }
-                b'/' if self.peek2() == b'*' => {
-                    let Some(CommentScan::Block { end, closed }) = comment_at(self.src, self.pos)
-                    else {
-                        unreachable!("the arm's guard saw `/*`");
-                    };
-                    self.pos += 2;
-                    while self.pos < end {
-                        let b = self.src[self.pos];
-                        self.pos += 1;
-                        if b == b'\n' {
-                            self.note_line();
-                        }
-                    }
-                    if closed {
-                        self.pos += 2;
-                    }
-                }
-                b'0'..=b'9' => self.lex_number(hlo),
-                _ if self.at_ident_start() => self.lex_word(hlo),
-                _ => self.lex_punct(hlo),
-            }
-            debug_assert_eq!(before, hlo);
-            // restore the main token stream, keeping the freshly lexed token
-            let mut fresh = std::mem::replace(&mut self.toks, save_toks);
-            if let Some(t) = fresh.pop() {
-                if !matches!(t.tok, Tok::Eof) {
-                    toks.push(t);
-                }
-            }
-        }
-        toks.push(Token {
-            tok: Tok::Eof,
-            span: self.span(lo),
-        });
-        toks
-    }
-
-    /// At `r`, the hash count of a well-formed raw-string prefix (`r#*"`),
-    /// or `None` when `r` starts an ordinary identifier/punctuation.
-    fn raw_string_prefix_len(&self) -> Option<usize> {
-        if self.peek() != b'r' {
-            return None;
-        }
-        let n = self.hash_run_at(self.pos + 1);
-        if self.src.get(self.pos + 1 + n) == Some(&b'"') {
-            Some(n)
-        } else {
-            None
-        }
-    }
-
-    /// Consume a refused plain string literal through its closing quote
-    /// (or line end/EOF), honoring backslash escapes so `\"` never closes it.
-    fn skip_refused_plain_string(&mut self) {
-        loop {
-            if self.at_end() || self.peek() == b'\n' {
-                return;
-            }
-            let b = self.peek();
-            self.pos += 1;
-            match b {
-                b'"' => return,
-                b'\\' => {
-                    if self.at_end() {
-                        return;
-                    }
-                    let e = self.peek();
-                    if e == b'\n' {
-                        self.pos += 1;
-                        self.note_line();
-                    } else if e == b'u' && self.peek_at(1) == b'{' {
-                        self.pos += 2;
-                        while !self.at_end() && self.peek() != b'}' {
-                            if self.peek() == b'\n' {
-                                self.note_line();
-                            }
-                            self.pos += 1;
-                        }
-                        if !self.at_end() {
-                            self.pos += 1;
-                        }
-                    } else {
-                        let len = utf8_len(e).max(1);
-                        self.pos = (self.pos + len).min(self.src.len());
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// Consume a refused raw string literal body (after its opening quote),
-    /// following the hash-leveled close rules.
-    fn skip_refused_raw_string(&mut self, n: usize) {
-        loop {
-            if self.at_end() || (n == 0 && self.peek() == b'\n') {
-                return;
-            }
-            let b = self.peek();
-            self.pos += 1;
-            if b == b'\n' {
-                self.note_line();
-            }
-            if b == b'"' {
-                if n == 0 {
-                    return;
-                }
-                let run = self.hash_run_at(self.pos);
-                if run >= n {
-                    self.pos += n;
-                    return;
-                }
-                self.pos += run;
-            }
-        }
-    }
-
-    /// The lexer's once-only depth verdict, shared by bracket depth and
-    /// f-string recursion. The f-string row anchors at the OUTERMOST
-    /// f-string opener (the one whose token is being consumed as the
-    /// opaque fence).
-    fn report_fstr_depth(&mut self, lo: usize) {
-        if !self.depth_reported {
-            self.depth_reported = true;
-            let at = self.fstr_outer_lo.unwrap_or(lo) as u32;
-            self.err(Span::new(at, at + 1), "nesting too deep");
-        }
-    }
-
-    fn advance_opaque(&mut self) {
-        if self.at_end() {
-            return;
-        }
-        let b = self.src[self.pos];
-        self.pos += 1;
-        if b == b'\n' {
-            self.note_line();
-        }
-    }
-
-    fn hash_run_at(&self, start: usize) -> usize {
-        let mut n = 0usize;
-        while self.src.get(start + n) == Some(&b'#') {
-            n += 1;
-        }
-        n
-    }
-
-    /// At an `r`/`f` byte inside a skipped hole, is this a prefix (not
-    /// the tail of a longer word) followed by `#*"`?
-    fn string_prefix_at(&self) -> Option<(u8, usize)> {
-        let kind = self.peek();
-        if kind != b'r' && kind != b'f' {
-            return None;
-        }
-        if self.pos > 0 {
-            let prev = self.src[self.pos - 1];
-            if prev.is_ascii_alphanumeric() || prev == b'_' || prev == b'$' || prev >= 0x80 {
-                return None;
-            }
-        }
-        let n = self.hash_run_at(self.pos + 1);
-        if self.src.get(self.pos + 1 + n) == Some(&b'"') {
-            Some((kind, n))
-        } else {
-            None
-        }
-    }
-
-    fn skip_escape_opaque(&mut self) {
-        if self.at_end() {
-            return;
-        }
-        if self.peek() == b'u' && self.peek_at(1) == b'{' {
-            self.advance_opaque();
-            self.advance_opaque();
-            while !self.at_end() && self.peek() != b'}' {
-                self.advance_opaque();
-            }
-            if !self.at_end() {
-                self.advance_opaque();
-            }
-        } else {
-            self.advance_opaque();
-        }
-    }
-
-    fn skip_plain_string_opaque(&mut self) {
-        while !self.at_end() && self.peek() != b'\n' {
-            match self.peek() {
-                b'"' => {
-                    self.advance_opaque();
-                    return;
-                }
-                b'\\' => {
-                    self.advance_opaque();
-                    self.skip_escape_opaque();
-                }
-                _ => self.advance_opaque(),
-            }
-        }
-    }
-
-    fn skip_raw_string_opaque(&mut self, hash: usize) {
-        loop {
-            if self.at_end() || (hash == 0 && self.peek() == b'\n') {
-                return;
-            }
-            if self.peek() == b'"' {
-                self.advance_opaque();
-                if hash == 0 {
-                    return;
-                }
-                let run = self.hash_run_at(self.pos);
-                if run >= hash {
-                    for _ in 0..hash {
-                        self.advance_opaque();
-                    }
-                    return;
-                }
-                for _ in 0..run {
-                    self.advance_opaque();
-                }
-            } else {
-                self.advance_opaque();
-            }
-        }
-    }
-
-    /// The budget stop's opaque fence: consume one over-deep f-string
-    /// (including every deeper nested f-string/hole/string) iteratively
-    /// with an explicit stack - no recursion, no diagnostics - leaving
-    /// the cursor after its closing delimiter (or at EOF).
-    fn skip_fstring_opaque(&mut self, hash: usize) {
-        #[derive(Clone, Copy)]
-        enum Ctx {
-            FStr { hash: usize },
-            Hole { brace: u32 },
-        }
-        let mut stack: Vec<Ctx> = vec![Ctx::FStr { hash }];
-        while !stack.is_empty() && !self.at_end() {
-            let ctx = *stack.last().expect("nonempty");
-            match ctx {
-                Ctx::FStr { hash } => match self.peek() {
-                    b'\n' if hash == 0 => {
-                        stack.pop();
-                    }
-                    b'"' => {
-                        let run = self.hash_run_at(self.pos + 1);
-                        self.advance_opaque();
-                        if hash == 0 {
-                            stack.pop();
-                        } else if run >= hash {
-                            for _ in 0..hash {
-                                self.advance_opaque();
-                            }
-                            stack.pop();
-                        } else {
-                            for _ in 0..run {
-                                self.advance_opaque();
-                            }
-                        }
-                    }
-                    b'{' if self.peek_at(1) == b'{' => {
-                        self.advance_opaque();
-                        self.advance_opaque();
-                    }
-                    b'}' if self.peek_at(1) == b'}' => {
-                        self.advance_opaque();
-                        self.advance_opaque();
-                    }
-                    b'{' => {
-                        self.advance_opaque();
-                        stack.push(Ctx::Hole { brace: 1 });
-                    }
-                    b'\\' => {
-                        self.advance_opaque();
-                        self.skip_escape_opaque();
-                    }
-                    _ => self.advance_opaque(),
-                },
-                Ctx::Hole { brace } => match self.peek() {
-                    b'{' => {
-                        if let Some(Ctx::Hole { brace }) = stack.last_mut() {
-                            *brace += 1;
-                        }
-                        self.advance_opaque();
-                    }
-                    b'}' => {
-                        let next = brace.saturating_sub(1);
-                        self.advance_opaque();
-                        if next == 0 {
-                            stack.pop();
-                        } else if let Some(Ctx::Hole { brace }) = stack.last_mut() {
-                            *brace = next;
-                        }
-                    }
-                    b'"' => {
-                        self.advance_opaque();
-                        self.skip_plain_string_opaque();
-                    }
-                    b'/' if self.peek2() == b'/' => {
-                        while !self.at_end() && self.peek() != b'\n' && self.peek() != b'}' {
-                            self.advance_opaque();
-                        }
-                    }
-                    b'/' if self.peek2() == b'*' => {
-                        self.advance_opaque();
-                        self.advance_opaque();
-                        while !self.at_end() {
-                            if self.peek() == b'*' && self.peek_at(1) == b'/' {
-                                self.advance_opaque();
-                                self.advance_opaque();
-                                break;
-                            }
-                            self.advance_opaque();
-                        }
-                    }
-                    b'r' | b'f' => {
-                        if let Some((kind, h)) = self.string_prefix_at() {
-                            for _ in 0..(1 + h + 1) {
-                                self.advance_opaque();
-                            }
-                            if kind == b'f' {
-                                stack.push(Ctx::FStr { hash: h });
-                            } else {
-                                self.skip_raw_string_opaque(h);
-                            }
-                        } else {
-                            self.advance_opaque();
-                        }
-                    }
-                    _ => self.advance_opaque(),
-                },
-            }
-        }
-    }
-
-    fn push_hole_tok(&mut self, toks: &mut Vec<Token>, tok: Tok, lo: usize) {
-        toks.push(Token {
-            tok,
-            span: self.span(lo),
-        });
-    }
-
-    fn lex_punct(&mut self, lo: usize) {
+    fn scan_punct(&mut self, lo: usize) -> Option<Tok> {
         let rest = &self.src[self.pos..];
         let mut m: Option<(&[u8], Tok)> = None;
         for (text, tok) in LONGEST_MATCH {
@@ -1272,24 +1462,37 @@ impl<'a> Lexer<'a> {
                 }
             };
             self.err(self.span(lo), format!("unexpected character `{shown}`"));
-            return;
+            return None;
         };
         self.pos += text.len();
-        // bracket depth budget (C3)
         match tok {
-            Tok::LParen | Tok::LBrace | Tok::LBracket => {
-                self.depth += 1;
-                if self.depth > MAX_DEPTH && !self.depth_reported {
-                    self.depth_reported = true;
-                    self.err(self.span(lo), "nesting too deep");
-                }
-            }
+            Tok::LParen | Tok::LBrace | Tok::LBracket => self.bracket_enter(lo),
             Tok::RParen | Tok::RBrace | Tok::RBracket => {
                 self.depth = self.depth.saturating_sub(1);
             }
             _ => {}
         }
-        self.push(tok, lo);
+        Some(tok)
+    }
+}
+
+/// Finish the top literal frame into its token (flush the decoded
+/// literal chunks in order).
+fn finish_literal(ctx: &mut LexCtx) -> Option<Tok> {
+    match ctx {
+        LexCtx::PlainString { out, .. } => Some(Tok::Str(std::mem::take(out))),
+        LexCtx::RawString { bytes, .. } => Some(Tok::RawStr(
+            String::from_utf8_lossy(&std::mem::take(bytes)).into_owned(),
+        )),
+        LexCtx::FStrBody { parts, lit, .. } => {
+            if !lit.is_empty() {
+                parts.push(FPart::Lit(std::mem::take(lit)));
+            }
+            Some(Tok::FStr(FStrTok {
+                parts: std::mem::take(parts),
+            }))
+        }
+        LexCtx::Normal | LexCtx::Interpolation { .. } => None,
     }
 }
 
@@ -1408,17 +1611,17 @@ fn utf8_len(b: u8) -> usize {
     }
 }
 
-/// The comment grammar's ONE home — the main scan, the f-string
-/// hole's block-comment skip and the splice's gap walk all ask it, so
-/// the splice's window never disagrees with a cold lex about where a
-/// comment opens or whether it closed. A comment opens at byte `i`
-/// when the pair there is `//` or `/*`; the verdict carries the
-/// CONTENT end (the newline for a line comment — the newline itself
-/// not included; the `*` of `*/` for a block one) and whether the
-/// comment CLOSED (a `//` at the text's end and a `/*` with no `*/`
-/// stay open — an open comment holds every position past its opener).
+/// The comment grammar's ONE home — the main scan, the interpolation
+/// trivia skip and the splice's gap walk all ask it, so the splice's
+/// window never disagrees with a cold lex about where a comment opens
+/// or whether it closed. A comment opens at byte `i` when the pair
+/// there is `//` or `/*`; the verdict carries the CONTENT end (the
+/// newline for a line comment — the newline itself not included; the
+/// `*` of `*/` for a block one) and, for blocks, whether the comment
+/// CLOSED (a `/*` with no `*/` stays open — an open comment holds every
+/// position past its opener).
 pub(in crate::lexer) enum CommentScan {
-    Line { end: usize, closed: bool },
+    Line { end: usize },
     Block { end: usize, closed: bool },
 }
 
@@ -1429,10 +1632,7 @@ pub(in crate::lexer) fn comment_at(src: &[u8], i: usize) -> Option<CommentScan> 
             while j < src.len() && src[j] != b'\n' {
                 j += 1;
             }
-            Some(CommentScan::Line {
-                end: j,
-                closed: j < src.len(),
-            })
+            Some(CommentScan::Line { end: j })
         }
         (Some(b'/'), Some(b'*')) => {
             let mut j = i + 2;

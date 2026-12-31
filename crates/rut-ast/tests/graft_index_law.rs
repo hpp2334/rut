@@ -1,0 +1,437 @@
+//! The sorted-graft and one-pass-lookahead laws (L3, L5).
+//!
+//! The graft table holds only attachable `//` rows, `doc_above` binary
+//! searches them and walks only the attached chain (≡ the old linear
+//! reference walk), and `closes_at_own_level_ahead` reads a window-wide
+//! one-pass close-ahead table (≡ the reference forward scan on
+//! balanced, unbalanced, nested and EOF inputs).
+
+mod common;
+
+use common::parse;
+
+use rut_ast::lexer::lexer::lex_collect;
+use rut_ast::lexer::token::{Comment, Tok, Token};
+use rut_ast::{CommentData, Doc, Interner, ItemRef};
+
+fn between<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
+    let at = src
+        .find(start)
+        .unwrap_or_else(|| panic!("missing {start:?}"));
+    let rest = &src[at..];
+    let stop = rest
+        .find(end)
+        .unwrap_or_else(|| panic!("missing {end:?} after {start:?}"));
+    &rest[..stop]
+}
+
+fn line_initial(src: &str, lo: usize) -> bool {
+    let line_start = src[..lo].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    src[line_start..lo].trim().is_empty()
+}
+
+fn next_code_and_nl(src: &str, hi: usize) -> (u32, u32) {
+    match src[hi..].char_indices().find(|(_, ch)| !ch.is_whitespace()) {
+        Some((i, _)) => {
+            let at = hi + i;
+            (at as u32, src[hi..at].matches('\n').count() as u32)
+        }
+        None => (u32::MAX, 0),
+    }
+}
+
+/// The pre-index reference: a reverse linear walk over ALL comment rows
+/// applying the attachment rules directly.
+fn reference_doc_chain(src: &str, comments: &[Comment], lo: u32) -> Vec<CommentData> {
+    let mut out = Vec::new();
+    let mut bound = lo;
+    let mut first = true;
+    while let Some(c) = comments.iter().rev().find(|c| {
+        c.span.hi <= bound
+            && src[c.span.lo as usize..].starts_with("//")
+            && line_initial(src, c.span.lo as usize)
+    }) {
+        let (next_code, nl_after) = next_code_and_nl(src, c.span.hi as usize);
+        let attaches = next_code == bound && (first || nl_after <= 1);
+        if !attaches {
+            break;
+        }
+        out.push(CommentData {
+            span: c.span,
+            doc: c.doc,
+        });
+        bound = c.span.lo;
+        first = false;
+    }
+    out.reverse();
+    out
+}
+
+#[test]
+fn graft_index_law_is_the_table_lookup_mechanism() {
+    let src_of = |name: &str| {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src/parser")
+                .join(name),
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    };
+    let mod_rs = src_of("mod.rs");
+    let stmt_rs = src_of("stmt.rs");
+
+    // Graft rows are pre-filtered: no line/line_initial fields remain.
+    let graft_struct = between(&mod_rs, "pub(crate) struct Graft {", "\n}\n");
+    for field in ["span:", "doc:", "next_code:", "nl_after:"] {
+        assert!(graft_struct.contains(field), "Graft misses `{field}`");
+    }
+    for gone in ["line:", "line_initial:"] {
+        assert!(
+            !graft_struct.contains(gone),
+            "Graft must not carry `{gone}`"
+        );
+    }
+    assert!(!mod_rs.contains("line_initial:"));
+    assert!(
+        mod_rs.contains("if !(line && line_initial)"),
+        "graft_table must filter non-attachable comments before pushing"
+    );
+
+    // doc_above binary searches and walks only the attached chain.
+    let doc_above = between(
+        &mod_rs,
+        "pub(crate) fn doc_above",
+        "\n    // ---- the driver loop",
+    );
+    assert!(
+        doc_above.contains("partition_point"),
+        "doc_above must binary search the sorted rows"
+    );
+    assert!(
+        !doc_above.contains(".iter()") && !doc_above.contains(".rev()"),
+        "doc_above must not scan the table: {doc_above}"
+    );
+
+    // One close-ahead table per parse window, built once.
+    let window = between(
+        &mod_rs,
+        "pub(crate) fn parse_item_window(",
+        "\n/// One enriched comment row",
+    );
+    assert!(
+        window.contains("close_ahead_table(toks)"),
+        "parse_item_window must build the close-ahead table once"
+    );
+    assert!(
+        mod_rs.contains("pub(crate) fn close_ahead_at"),
+        "Parser must expose the O(1) close-ahead lookup"
+    );
+    assert!(
+        mod_rs.contains("fn close_ahead_table("),
+        "the one-pass close-ahead builder exists"
+    );
+
+    // The block guard reads the table — no forward brace scan remains.
+    let guard = between(&stmt_rs, "fn closes_at_own_level_ahead", "\n}\n");
+    assert!(
+        guard.contains("p.close_ahead_at(p.pos)"),
+        "the guard must be a table lookup: {guard}"
+    );
+    assert!(
+        !guard.contains("for ") && !guard.contains("Tok::LBrace") && !guard.contains("Tok::RBrace"),
+        "the guard must not scan tokens: {guard}"
+    );
+    assert!(
+        !stmt_rs.contains("for t in &p.toks")
+            && !stmt_rs.contains("for t in p.remaining_tokens()")
+            && !stmt_rs.contains("for t in p.toks"),
+        "stmt.rs must contain no forward brace scan"
+    );
+}
+
+#[test]
+fn doc_chains_match_the_reference_linear_walk() {
+    // Explicit expectations for the reference itself, so a broken
+    // reference cannot silently agree with a broken parser.
+    let proof = "/// one\n/// two\nconst target = 1;\n";
+    let (_, _, comments) = lex_collect(proof, true);
+    let target_lo = proof.find("const target").unwrap() as u32;
+    assert_eq!(
+        reference_doc_chain(proof, &comments, target_lo)
+            .iter()
+            .map(|c| proof[c.span.lo as usize..c.span.hi as usize].to_string())
+            .collect::<Vec<_>>(),
+        ["/// one", "/// two"]
+    );
+
+    let prefixes = [
+        "",
+        "/// one\n",
+        "// plain\n",
+        "/// one\n/// two\n",
+        "/// one\n/// two\n/// three\n",
+        "/// one\n\n/// two\n",
+        "/// one\n\n\n/// two\n",
+        "/// one\n/// two\n\n",
+        "/// one\n/// two\n\n\n",
+        "/* block */\n",
+        "/** doc block */\n",
+        "/// one\n/* gap */\n",
+        "const pad = 0;\n",
+        "const pad = 0; // trailing\n",
+        "const pad = 0; // trailing\n/// one\n",
+        "const pad = 0;\n/// one\n",
+        "/// one\n/// two\nconst pad = 0;\n",
+        "const pad = 0;\n/// one\n/// two\n",
+        "/** block doc */\n/// line\n",
+        "  /// indented\n",
+        "const pad = 0;\n\n/// one\n/// two\n",
+    ];
+    let suffixes = ["", "/// eof\n", "// trailing eof"];
+    for prefix in prefixes {
+        for suffix in suffixes {
+            let src = format!("{prefix}const target = 1;\n{suffix}");
+            let (_, _, comments) = lex_collect(&src, true);
+            let doc = Doc::parse(src.clone(), &mut Interner::new());
+            assert!(
+                doc.ast().errors().is_empty(),
+                "generated case must parse clean: {src:?}: {:?}",
+                doc.ast().errors()
+            );
+            let ast = doc.ast();
+            let items = ast.root().items(ast);
+            let mut seen_const = 0;
+            for item in items {
+                let ItemRef::ModuleConst(h) = *item else {
+                    panic!("only module consts expected in {src:?}");
+                };
+                let node = h.get(ast);
+                assert_eq!(
+                    node.doc.0,
+                    reference_doc_chain(&src, &comments, node.span.lo),
+                    "doc chain ≡ reference linear walk: {src:?}"
+                );
+                seen_const += 1;
+            }
+            assert!(seen_const >= 1, "at least the target const parses: {src:?}");
+        }
+    }
+
+    // Attachment facts directly through the public tree.
+    let src = "/// first\n/// second\nconst a = 1;\n";
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
+    let ast = doc.ast();
+    let ItemRef::ModuleConst(h) = ast.root().items(ast)[0] else {
+        panic!("const expected");
+    };
+    assert_eq!(
+        h.get(ast)
+            .doc
+            .lines(doc.text(doc.span()))
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+    let src = "/// one\n/* block */\nconst a = 1;\n";
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
+    let ast = doc.ast();
+    let ItemRef::ModuleConst(h) = ast.root().items(ast)[0] else {
+        panic!("const expected");
+    };
+    assert!(
+        h.get(ast).doc.is_empty(),
+        "a block comment breaks the chain"
+    );
+}
+
+fn reference_closes_at_own_level_ahead(toks: &[Token], pos: usize) -> bool {
+    let mut depth = 0i32;
+    for t in &toks[pos..] {
+        match t.tok {
+            Tok::LBrace => depth += 1,
+            Tok::RBrace => {
+                if depth == 0 {
+                    return true;
+                }
+                depth -= 1;
+            }
+            Tok::Eof => break,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn observe_close_ahead_decision(src: &str) -> bool {
+    let (doc, diags) = parse(src);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let refused = diags
+        .iter()
+        .any(|d| d.msg.contains("cannot appear inside a body"));
+    let unclosed = diags.iter().any(|d| d.msg.contains("unclosed `{`"));
+    if refused && !unclosed {
+        assert_eq!(
+            items.len(),
+            1,
+            "a balanced body keeps its declaration inside: {diags:?}"
+        );
+        true
+    } else if unclosed && !refused {
+        assert_eq!(
+            items.len(),
+            2,
+            "an unclosed body hands the declaration to the module: {diags:?}"
+        );
+        false
+    } else {
+        panic!("unexpected parse outcome for {src:?}: items={items:?}, diags={diags:?}");
+    }
+}
+
+#[test]
+fn closes_at_own_level_ahead_matches_the_reference_scan() {
+    let snippets = [
+        ("function inner() -> nil { return; }", "function inner"),
+        (
+            "function inner() -> nil { if (true) { return; } }",
+            "function inner",
+        ),
+        (
+            "function inner() -> nil { let s = \"}\"; }",
+            "function inner",
+        ),
+        (
+            "function inner() -> nil { /* } */ return; }",
+            "function inner",
+        ),
+        ("struct Inner { x: i32; }", "struct Inner"),
+    ];
+    let tails = [("\n}\n", "balanced"), ("\n", "unclosed")];
+    for (snippet, needle) in snippets {
+        for (tail, label) in tails {
+            let src = format!("function outer() -> nil {{\n    {snippet}{tail}");
+            let (toks, _, _) = lex_collect(&src, false);
+            let inner_lo = src.find(needle).unwrap() as u32;
+            let idx = toks
+                .iter()
+                .position(|t| t.span.lo == inner_lo)
+                .expect("the inner declaration head token");
+            let expected = reference_closes_at_own_level_ahead(&toks, idx);
+            let observed = observe_close_ahead_decision(&src);
+            assert_eq!(
+                observed, expected,
+                "{label}: `{snippet}` ref={expected} src={src:?}"
+            );
+        }
+    }
+
+    // Unbalanced/nested snippet shapes: the closer count across nested
+    // braces decides the reference exactly as the table does.
+    let nested_cases = [
+        (
+            "function inner() -> nil { if (true) { }",
+            "\n}\n}\n",
+            true,
+            "nested open plus two closers has a closer at own level",
+        ),
+        (
+            "function inner() -> nil { if (true) { }",
+            "\n}\n",
+            false,
+            "nested open plus one closer is still unclosed",
+        ),
+        (
+            "function inner() -> nil { let s = \"}\";",
+            "\n}\n}\n",
+            true,
+            "a brace inside a string does not close anything",
+        ),
+        (
+            "function inner() -> nil { let s = \"}\";",
+            "\n}\n",
+            false,
+            "a string brace alone cannot close the outer body",
+        ),
+        (
+            "function inner() -> nil { /* } */ return;",
+            "\n}\n}\n",
+            true,
+            "a brace inside a comment does not close anything",
+        ),
+        (
+            "function inner() -> nil { /* } */ return;",
+            "\n}\n",
+            false,
+            "a comment brace alone cannot close the outer body",
+        ),
+    ];
+    for (snippet, tail, want, why) in nested_cases {
+        let src = format!("function outer() -> nil {{\n    {snippet}{tail}");
+        let (toks, _, _) = lex_collect(&src, false);
+        let inner_lo = src.find("function inner").unwrap() as u32;
+        let idx = toks
+            .iter()
+            .position(|t| t.span.lo == inner_lo)
+            .expect("the inner declaration head token");
+        let expected = reference_closes_at_own_level_ahead(&toks, idx);
+        assert_eq!(expected, want, "{why}: reference scan");
+        let observed = observe_close_ahead_decision(&src);
+        assert_eq!(observed, expected, "{why}: parser table: {src:?}");
+    }
+
+    // Empty/EOF at the query position answers false in the reference.
+    let (toks, _, _) = lex_collect("", false);
+    let eof = toks.iter().position(|t| matches!(t.tok, Tok::Eof)).unwrap();
+    assert!(!reference_closes_at_own_level_ahead(&toks, eof));
+    assert_eq!(parse("").1.len(), 0, "an empty document is clean");
+}
+
+#[test]
+fn parse_corpus_stays_clean() {
+    let roots = [
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/rut-driver/builtin"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
+    ];
+    let mut files = Vec::new();
+    let mut stack = roots.to_vec();
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().map(|x| x == "rut").unwrap_or(false) {
+                files.push(p);
+            }
+        }
+    }
+    files.sort();
+    assert!(!files.is_empty(), "the corpus roots must exist");
+    let mut failures = Vec::new();
+    for path in &files {
+        let Ok(src) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let doc = Doc::parse(src, &mut Interner::new());
+        if let Some(first) = doc.ast().errors().first() {
+            failures.push(format!(
+                "{}:{}: {}",
+                path.display(),
+                first.span.lo,
+                first.msg
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} corpus file(s) failed:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

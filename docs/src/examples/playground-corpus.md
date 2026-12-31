@@ -114,7 +114,7 @@ offer function main() {
 
     let out = "";
     for (let i = 0; i < xs.len(); i += 1) {
-        out = f"{out}{xs[i]} ";      // rebinding `out`; the f-string form builds in place
+        let v = xs[i]; out = f"{out}{v} ";      // rebinding `out`; the f-string form builds in place
     }
     log.info(f"sorted: {out}");
 }
@@ -153,12 +153,12 @@ function erase_and_recover() {
 
     let p = opaque::downcast::<Point>(box1);       // ?Point — the nullable
     when (p != nil) {
-        true -> { log.info(f"point {p!.x} {p!.y}"); },
+        true -> { let v = p!.x; let v2 = p!.y; log.info(f"point {v} {v2}"); },
         else  -> { log.info("point: nil"); },
     }
     let wrong = opaque::downcast::<i32>(box2);     // wrong type: nil, no trap
-    log.info(f"sour? {opaque::downcast::<Flavor>(box2) != nil} wrong? {wrong == nil}");
-    log.info(f"str recovers: {opaque::downcast::<str>(box3) != nil}");   // the box's payload question is downcast's — check and recovery in one spelling
+    let v3 = opaque::downcast::<Flavor>(box2) != nil; let v4 = wrong == nil; log.info(f"sour? {v3} wrong? {v4}");
+    let v5 = opaque::downcast::<str>(box3) != nil; log.info(f"str recovers: {v5}");   // the box's payload question is downcast's — check and recovery in one spelling
 }
 
 offer function main() {

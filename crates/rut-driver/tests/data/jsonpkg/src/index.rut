@@ -119,7 +119,7 @@ offer function dec_i64(s: str) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v!}";
+    let v4 = v!; return f"OK:{v4}";
 }
 
 // ---- u64: the integer fold beyond i64's reach ----
@@ -129,7 +129,7 @@ offer function dec_u64(s: str) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v!}";
+    let v5 = v!; return f"OK:{v5}";
 }
 
 // ---- the narrow widths: the 64-bit read, the honest range gate ----
@@ -139,7 +139,7 @@ offer function dec_i8(s: str) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v! as i64}";
+    let v6 = v! as i64; return f"OK:{v6}";
 }
 
 offer function dec_u8(s: str) -> str {
@@ -147,7 +147,7 @@ offer function dec_u8(s: str) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v! as i64}";
+    let v7 = v! as i64; return f"OK:{v7}";
 }
 
 // ---- f64 ----
@@ -166,7 +166,7 @@ offer function dec_f64(s: str) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v!}";
+    let v8 = v!; return f"OK:{v8}";
 }
 
 // f64 round-trip stability: decode(encode(decode(c))) == decode(c)
@@ -229,7 +229,7 @@ offer function dec_str(s: str) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v!}";
+    let v9 = v!; return f"OK:{v9}";
 }
 
 // the escape ROUND trip (the survey's §2.3 escape policy, both halves
@@ -249,7 +249,7 @@ offer function str_rt(s: str) -> str {
     if (v! == s) {
         return "RT";
     }
-    return f"DRIFT:{v!}";
+    let v10 = v!; return f"DRIFT:{v10}";
 }
 
 // ---- [T] ----
@@ -264,7 +264,7 @@ offer function dec_arr(s: str) -> str {
     let acc = f"OK:len={n}";
     let i: i32 = 0;
     while (i < n) {
-        acc = f"{acc}:{a[i]}";
+        let v11 = a[i]; acc = f"{acc}:{v11}";
         i += 1;
     }
     return acc;
@@ -282,7 +282,7 @@ offer function dec_q_i64(s: str) -> str {
     if (q == nil) {
         return "OK:nil";
     }
-    return f"OK:{q!}";
+    let v12 = q!; return f"OK:{v12}";
 }
 
 offer function enc_q_nil() -> str {
@@ -342,7 +342,7 @@ offer function dec_row(s: str) -> str {
     if (row.note != nil) {
         note = row.note!;
     }
-    return f"OK:{row.id}:{row.name}:{row.scores.len()}:{note}";
+    let id2 = row.id; let name2 = row.name; let v13 = row.scores.len(); return f"OK:{id2}:{name2}:{v13}:{note}";
 }
 
 // the full round trip: encode, decode, compare field by field (the
@@ -394,7 +394,7 @@ offer function one_rt() -> str {
     if (e2 != nil) {
         return dec_err(e2);
     }
-    return f"RT:{v!.v}";
+    let v14 = v!.v; return f"RT:{v14}";
 }
 
 // every field private: the public face is empty, so the object encodes
@@ -471,7 +471,7 @@ offer function dec_map_str(s: str) -> str {
         return dec_err(e);
     }
     let m: map<str, i64> = v!;
-    return f"OK:len={m.len()}";
+    let v15 = m.len(); return f"OK:len={v15}";
 }
 
 offer function dec_map_str_get(s: str) -> str {
@@ -481,7 +481,7 @@ offer function dec_map_str_get(s: str) -> str {
     }
     let m: map<str, i64> = v!;
     let val: i64 = m.get("a")!;
-    return f"OK:len={m.len()}:v={val}";
+    let v16 = m.len(); return f"OK:len={v16}:v={val}";
 }
 
 offer function dec_map_i64(s: str) -> str {
@@ -490,7 +490,7 @@ offer function dec_map_i64(s: str) -> str {
         return dec_err(e);
     }
     let m: map<i64, i64> = v!;
-    return f"OK:len={m.len()}";
+    let v17 = m.len(); return f"OK:len={v17}";
 }
 
 offer function dec_map_bool(s: str) -> str {
@@ -499,7 +499,7 @@ offer function dec_map_bool(s: str) -> str {
         return dec_err(e);
     }
     let m: map<bool, i64> = v!;
-    return f"OK:len={m.len()}";
+    let v18 = m.len(); return f"OK:len={v18}";
 }
 
 offer function dec_map_u64(s: str) -> str {
@@ -508,7 +508,7 @@ offer function dec_map_u64(s: str) -> str {
         return dec_err(e);
     }
     let m: map<u64, i64> = v!;
-    return f"OK:len={m.len()}";
+    let v19 = m.len(); return f"OK:len={v19}";
 }
 
 // bytes keys have no JSON spelling: `{}` is a legal empty map, any
@@ -519,7 +519,7 @@ offer function dec_map_bytes(s: str) -> str {
         return dec_err(e);
     }
     let m: map<bytes, i64> = v!;
-    return f"OK:len={m.len()}";
+    let v20 = m.len(); return f"OK:len={v20}";
 }
 
 // an unparsable key text is WrongType naming the text
@@ -572,7 +572,7 @@ offer function dec_set_doc(s: str, ka: str, kb: str) -> str {
     if (m.has(kb)) {
         b = "true";
     }
-    return f"OK:len={m.len()}:{ka}={a}:{kb}={b}";
+    let v21 = m.len(); return f"OK:len={v21}:{ka}={a}:{kb}={b}";
 }
 
 // ---- the boundary pins: shapes with no JSON spelling ----
@@ -691,8 +691,8 @@ struct Point2 implement OverriddenJsonCodec {
 
     public function to_json(self, w: JsonWriter) -> ?EncodeJsonError {
         w.begin_array();
-        w.number(f"{self.x}");
-        w.number(f"{self.y}");
+        let x2 = self.x; w.number(f"{x2}");
+        let y2 = self.y; w.number(f"{y2}");
         w.end_array();
         return w.error(); // the stream's own error passes through; success nil
     }
@@ -744,7 +744,7 @@ offer function point_dec(s: str) -> str {
         return dec_err(e);
     }
     let p: Point2 = v!;
-    return f"OK:{p.x}:{p.y}";
+    let x3 = p.x; let y3 = p.y; return f"OK:{x3}:{y3}";
 }
 
 offer function point_rt() -> str {
@@ -819,7 +819,7 @@ offer function undeclared_point(s: str) -> str {
         return dec_err(e);
     }
     let f: Field = v!;
-    return f"OK:{f.p.x}:{f.p.y}:{f.n}";
+    let v22 = f.p.x; let v23 = f.p.y; let n2 = f.n; return f"OK:{v22}:{v23}:{n2}";
 }
 
 // the two-nils death, half two: non-nil = the pair box. B's of_json
@@ -1088,11 +1088,11 @@ offer function writer_demo() -> str {
     w.key("name");
     w.string("rut");
     w.key("n");
-    w.number(f"{-7}");
+    let v24 = -7; w.number(f"{v24}");
     w.key("ok");
     w.boolean(true);
     w.key("x");
-    w.number(f"{1.5}");
+    let v25 = 1.5; w.number(f"{v25}");
     w.key("rows");
     w.begin_array();
     w.number("1");
@@ -1107,7 +1107,7 @@ offer function writer_demo() -> str {
     if (f != nil) {
         return enc_err(f);
     }
-    return f"OK:{s!}";
+    let v26 = s!; return f"OK:{v26}";
 }
 
 offer function writer_not_finite(v: f64) -> str {
@@ -1129,7 +1129,7 @@ offer function writer_not_finite_after_run(v: f64) -> str {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("a");
-    w.number(f"{1}");
+    let v27 = 1; w.number(f"{v27}");
     w.key("bad");
     write_json(v, w);
     let e = w.error();
@@ -1179,7 +1179,7 @@ offer function dec_bytes_i64(b: bytes) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v!}";
+    let v28 = v!; return f"OK:{v28}";
 }
 
 offer function dec_bytes_str(b: bytes) -> str {
@@ -1187,7 +1187,7 @@ offer function dec_bytes_str(b: bytes) -> str {
     if (e != nil) {
         return dec_err(e);
     }
-    return f"OK:{v!}";
+    let v29 = v!; return f"OK:{v29}";
 }
 
 // ---- [T] encoders ----
@@ -1220,11 +1220,11 @@ offer function enc_arr_nested() -> str {
     let w = JsonWriter::new();
     w.begin_array();
     w.begin_array();
-    w.number(f"{1}");
-    w.number(f"{2}");
+    let v30 = 1; w.number(f"{v30}");
+    let v31 = 2; w.number(f"{v31}");
     w.end_array();
     w.begin_array();
-    w.number(f"{3}");
+    let v32 = 3; w.number(f"{v32}");
     w.end_array();
     w.end_array();
     let e = w.error();
@@ -1235,7 +1235,7 @@ offer function enc_arr_nested() -> str {
     if (f != nil) {
         return enc_err(f);
     }
-    return f"OK:{s!}";
+    let v33 = s!; return f"OK:{v33}";
 }
 
 // ---- the json-perf batch phase 1: the reader's per-byte classification
@@ -1286,7 +1286,7 @@ offer function classify_report() -> str {
     let acc = "";
     let i: i32 = 0;
     while (i < 256) {
-        acc = f"{acc}{classify_one(i)}";
+        let v34 = classify_one(i); acc = f"{acc}{v34}";
         i += 1;
     }
     return acc;
@@ -1320,7 +1320,7 @@ offer function classify_more_report() -> str {
     let acc = "";
     let i: i32 = 0;
     while (i < 256) {
-        acc = f"{acc}{classify_more_one(i)}";
+        let v35 = classify_more_one(i); acc = f"{acc}{v35}";
         i += 1;
     }
     return acc;
@@ -1336,7 +1336,7 @@ offer function writer_chunk_shapes() -> str {
     w.begin_array();
     let i: i32 = 0;
     while (i < 400) {
-        w.number(f"{i as i64}");
+        let v36 = i as i64; w.number(f"{v36}");
         i += 1;
     }
     w.end_array();
@@ -1366,7 +1366,7 @@ offer function writer_chunk_shapes() -> str {
     if (f != nil) {
         return enc_err(f);
     }
-    return f"OK:{s!}";
+    let v37 = s!; return f"OK:{v37}";
 }
 
 // a top-level flat stream with no containers at all
@@ -1374,7 +1374,7 @@ offer function writer_flat_stream() -> str {
     let w = JsonWriter::new();
     let i: i32 = 0;
     while (i < 300) {
-        w.number(f"{i as i64}");
+        let v38 = i as i64; w.number(f"{v38}");
         i += 1;
     }
     let e = w.error();
@@ -1385,7 +1385,7 @@ offer function writer_flat_stream() -> str {
     if (f != nil) {
         return enc_err(f);
     }
-    return f"OK:{s!}";
+    let v39 = s!; return f"OK:{v39}";
 }
 
 // Depth with a pending key: the key's bytes count in the offset
@@ -1416,7 +1416,7 @@ offer function writer_finish_dangling() -> str {
     if (e != nil) {
         return enc_err(e);
     }
-    return f"RAW:{s!}";
+    let v40 = s!; return f"RAW:{v40}";
 }
 
 // ---- the new-law fixtures -------------------------------------------
@@ -1445,7 +1445,7 @@ offer function reader_offset(s: str) -> str {
     if (r.error() != nil) {
         return dec_err(r.error());
     }
-    return f"OK:{r.offset()}";
+    let v41 = r.offset(); return f"OK:{v41}";
 }
 
 // Misuse: a key outside an object, and a close of the wrong kind

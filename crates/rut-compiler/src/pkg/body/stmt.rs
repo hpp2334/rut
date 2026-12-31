@@ -58,7 +58,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 StmtRef::Break(_) => {
                     if !self.recorder.in_loop() {
                         self.compile.build.err(sp, "`break` outside a loop");
-                        return Ok(());
+                        return Err(());
                     }
                     self.recorder.set_terminated(true);
                     let m = self.recorder.mark();
@@ -69,7 +69,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 StmtRef::Continue(_) => {
                     if !self.recorder.in_loop() {
                         self.compile.build.err(sp, "`continue` outside a loop");
-                        return Ok(());
+                        return Err(());
                     }
                     self.recorder.set_terminated(true);
                     let m = self.recorder.mark();

@@ -28,11 +28,11 @@ offer function main() {
     let box1 = opaque(Point { x: 1, y: 2 });   // erasure = call of the type name
     let p = opaque::downcast::<Point>(box1);      // ?Point — the nullable
     when (p != nil) {
-        true -> { log.info(f"point {p!.x} {p!.y}"); },
+        true -> { let v = p!.x; let v2 = p!.y; log.info(f"point {v} {v2}"); },
         else  -> { log.info("point: nil"); },
     }
     let wrong = opaque::downcast::<i32>(opaque(Flavor::Sour));  // nil, no trap
-    log.info(f"wrong == nil: {wrong == nil}");
+    let v3 = wrong == nil; log.info(f"wrong == nil: {v3}");
 }
 ```
 
@@ -61,7 +61,7 @@ wrong == nil: true
       let n = 5;
       let b = opaque(n);    // a prim payload COPIES the bits
       n = 9;                // ...so the source moving stays out
-      log.info(f"{opaque::downcast::<i32>(b)!} vs {n}");
+      let v = opaque::downcast::<i32>(b)!; log.info(f"{v} vs {n}");
   }
   ```
 
@@ -122,7 +122,7 @@ wrong == nil: true
   offer function main() {
       let log = Logger::new("t");
       let b = opaque("hello");
-      log.info(f"{opaque::downcast::<str>(b) != nil} {opaque::downcast::<i64>(b) == nil}");
+      let v = opaque::downcast::<str>(b) != nil; let v2 = opaque::downcast::<i64>(b) == nil; log.info(f"{v} {v2}");
   }
   ```
 
@@ -152,7 +152,7 @@ offer function main() {
     let log = Logger::new("t");
     let boxes: [opaque] = [opaque(Point { x: 3, y: 4 }), opaque("two")];
     let vec: [opaque] = [opaque(5)];
-    log.info(f"{boxes.len()} {vec.len()}");
+    let v = boxes.len(); let v2 = vec.len(); log.info(f"{v} {v2}");
 }
 ```
 

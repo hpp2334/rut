@@ -262,6 +262,7 @@ arenas! {
     assigns: crate::ast::expr::AssignNode => Assign, "Assign",
     lambdas: crate::ast::expr::LambdaNode => Lambda, "Lambda",
     fstrs: crate::ast::expr::FStrNode => FStr, "FStr",
+    interpolations: crate::ast::expr::InterpolationExpr => Interpolation, "Interpolation",
     record_lits: crate::ast::expr::RecordLitNode => RecordLit, "Record",
     tuples: crate::ast::expr::TupleNode => Tuple, "Tuple",
     array_lits: crate::ast::expr::ArrayLitNode => ArrayLit, "ArrayLit",

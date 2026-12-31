@@ -76,6 +76,31 @@ fn alias_is_transparent_in_params_fields_and_lets() {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
+fn run_main(src: &str) -> i32 {
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
+        .build()
+        .compile()
+        .expect("compile");
+    let out = common::GraphOutput::from_compiled(compiled.clone());
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let mut vm = common::TestVm::new_from_compiled(compiled)
+        .expect("compiled")
+        .build()
+        .expect("vm");
+    vm.call::<_, i32>("main", ()).expect("run")
+}
+
+fn alias_chain_source(n: usize) -> String {
+    let mut src = String::new();
+    for i in 0..n - 1 {
+        src.push_str(&format!("type T{i} = T{};\n", i + 1));
+    }
+    src.push_str(&format!("type T{} = i32;\n", n - 1));
+    src.push_str("offer function main() -> i32 { let v: T0 = 42; return v; }\n");
+    src
+}
+
 #[test]
 fn alias_chains_expand() {
     let out = compile(
@@ -86,6 +111,9 @@ fn alias_chains_expand() {
          offer function main() -> i32 { let v: A = 7; return f(v) as i32; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
+    for n in [800usize, 1000] {
+        assert_eq!(run_main(&alias_chain_source(n)), 42, "n={n}");
+    }
 }
 
 #[test]

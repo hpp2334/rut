@@ -4,7 +4,7 @@
 //! grammar. Blocks fence broken statements as `StmtRef::Error` slots
 //! beside the survivors.
 
-use crate::lexer::span::{Span, MAX_DEPTH};
+use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::{
     BlockNode, BreakNode, ContinueNode, ElseBranch, ExprRef, ForCNode, ForOfNode, Handle, IfNode,
@@ -13,10 +13,38 @@ use crate::{
 };
 
 use crate::parser::expr::{AtomFrame, AtomMode, ExprFrame, ExprMode};
-use crate::parser::frame::{Done, Frame, Step};
-use crate::parser::item::{refuse_scope_head, starts_module_item, UNCLOSED_BRACE_MSG};
+use crate::parser::frame::{Boundary, Depth, Done, FenceKind, Fenced, Frame, RecoverReq, Step};
+use crate::parser::item::{item_head, refuse_scope_head, ItemHead, UNCLOSED_BRACE_MSG};
 use crate::parser::ty::TypeFrame;
-use crate::parser::{Name, Parser};
+use crate::parser::{is_reserved_kw, Name, Parser};
+
+pub(crate) const STANDALONE_BLOCK_MSG: &str =
+    "a standalone block is not a statement — blocks belong to if/while/for/function/when";
+
+/// Does a malformed `let`'s fault token begin the next statement /
+/// expression (or close the enclosing construct / EOF)? Such a token
+/// stays for the parent; a tail token is consumed by recovery.
+fn let_fault_keeps_cursor(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::RBrace
+            | Tok::RParen
+            | Tok::RBracket
+            | Tok::Eof
+            | Tok::Ident(_)
+            | Tok::Int(..)
+            | Tok::Float(..)
+            | Tok::Str(_)
+            | Tok::RawStr(_)
+            | Tok::FStr(_)
+            | Tok::Bool(_)
+            | Tok::LParen
+            | Tok::LBracket
+            | Tok::LBrace
+            | Tok::Bang
+            | Tok::Minus
+    )
+}
 
 /// The optional `(a, b, ..)` destructuring list shared by `let` and
 /// `for` headers. `Some(None)` = a plain single binding; `None` = the
@@ -46,27 +74,16 @@ fn destructure_list(p: &mut Parser) -> Option<Option<Vec<crate::Name>>> {
 /// Does a `}` at the current block's own nesting level still lie ahead?
 /// Used by the module-item recovery guard: a balanced body keeps its
 /// in-block recovery, an actually unclosed body hands the next item back
-/// to the module frame.
+/// to the module frame. O(1): reads the window's one-pass close-ahead
+/// table built once at [`crate::parser::parse_item_window`].
 fn closes_at_own_level_ahead(p: &Parser) -> bool {
-    let mut depth = 0i32;
-    for t in &p.toks[p.pos..] {
-        match t.tok {
-            Tok::LBrace => depth += 1,
-            Tok::RBrace => {
-                if depth == 0 {
-                    return true;
-                }
-                depth -= 1;
-            }
-            Tok::Eof => break,
-            _ => {}
-        }
-    }
-    false
+    p.close_ahead_at(p.pos)
 }
 
 pub(crate) struct BlockFrame {
     lo: u32,
+    /// the block's `{` opener captured before consumption (depth anchor)
+    opener: Span,
     /// a strict block bails when `{` is missing; a lax one diagnoses
     /// and continues (v1's fn/method bodies had already expected the
     /// brace themselves)
@@ -79,38 +96,65 @@ pub(crate) struct BlockFrame {
     /// the tail expression: the last statement closed by the block's
     /// `}` (no `;`) — the block's implicit value, Rust-style
     tail: Option<ExprRef>,
-    /// the deepest statement expression inside this block
-    depth: u32,
+    /// the deepest statement/expression child Depth folded into this block
+    depth: Depth,
+    /// 1 for an ordinary BlockNode; 0 for a body block already charged by
+    /// its enclosing `if`/`while`/`for` construct
+    cost: u32,
     before: usize,
     dmark: usize,
 }
 
 impl BlockFrame {
     pub(crate) fn strict(p: &Parser) -> Self {
+        Self::with_cost(p, p.span().lo, 1)
+    }
+
+    /// A body block whose BlockNode is precharged by its enclosing
+    /// construct (`if`/`while`/`for`): its opener still anchors depth,
+    /// its cost is 0 so the construct pair costs 2 in one charge.
+    pub(crate) fn body(p: &Parser) -> Self {
+        Self::with_cost(p, p.span().lo, 0)
+    }
+
+    fn with_cost(p: &Parser, lo: u32, cost: u32) -> Self {
         BlockFrame {
-            lo: p.span().lo,
+            lo,
+            opener: p.span(),
             lax: false,
             braced: true,
             stmts: Vec::new(),
             tail: None,
-            depth: 0,
+            depth: Depth::ZERO,
+            cost,
             before: p.pos,
             dmark: p.mark(),
         }
     }
+
     /// a lax block expects its own `{` but keeps the caller's `lo` for
     /// the span
     pub(crate) fn lax(p: &Parser, lo: u32) -> Self {
         BlockFrame {
             lo,
+            opener: p.span(),
             lax: true,
             braced: false,
             stmts: Vec::new(),
             tail: None,
-            depth: 0,
+            depth: Depth::ZERO,
+            cost: 1,
             before: p.pos,
             dmark: p.mark(),
         }
+    }
+
+    pub(crate) fn opener(&self) -> Span {
+        self.opener
+    }
+
+    pub(crate) fn depth_cost(&self) -> u32 {
+        self.cost
     }
     /// the span of a CLOSING block: ends at its own last token — the
     /// `}` when the frame ate one, nothing when it never did
@@ -126,6 +170,7 @@ impl BlockFrame {
         if self.lax {
             if let Some(sp) = p.expect(Tok::LBrace) {
                 self.lo = sp.lo;
+                self.opener = sp;
                 self.braced = true;
             }
         } else if p.expect(Tok::LBrace).is_none() {
@@ -136,15 +181,17 @@ impl BlockFrame {
 
     fn next_stmt(&mut self, p: &mut Parser) -> Step {
         let closed = p.eat_punct(Tok::RBrace);
-        // A module-item head at a statement boundary closes the open
-        // block and returns to the module frame. The statement grammar
-        // owns the in-body `import`/`export` refusal when the block has
-        // its own `}` ahead (one diag, body survives); an actually
-        // unclosed body still recovers at the module-item head.
+        // A declaration head at a statement boundary closes an open
+        // (unclosed) block and returns to the module frame. A balanced
+        // body whose own `}` is still ahead keeps the declaration in
+        // the statement frame's refusal lane so the block survives.
         let item_head = !closed
             && !p.at_eof()
-            && starts_module_item(p)
-            && !((p.at_kw("import") || p.at_kw("export")) && closes_at_own_level_ahead(p));
+            && matches!(
+                item_head(p),
+                ItemHead::Declaration { kind, .. } if kind.is_block_boundary()
+            )
+            && (!self.braced || !closes_at_own_level_ahead(p));
         if closed || p.at_eof() || item_head {
             if !closed && self.braced {
                 p.err(Span::new(self.lo, self.lo + 1), UNCLOSED_BRACE_MSG);
@@ -158,37 +205,36 @@ impl BlockFrame {
                 tail: self.tail.take(),
             }
             .alloc_plain(&mut p.ast);
-            p.last_block_depth = 1 + self.depth;
+            p.child_depth = Depth::wrap(self.depth, self.opener);
             return Step::Pop(Done::Block(node));
         }
         self.before = p.pos;
         self.dmark = p.mark();
-        p.last_expr_depth = 0;
-        Step::Push(Frame::Stmt(StmtFrame::new()))
+        p.child_depth = Depth::ZERO;
+        Step::Push(Frame::Stmt(StmtFrame::new(p)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
             Done::Stmt(s) => {
-                self.depth = self.depth.max(p.last_expr_depth);
+                self.depth = self.depth.max(p.child_depth);
                 self.stmts.push(s);
             }
             Done::If(h) => {
-                self.depth = self.depth.max(p.last_expr_depth);
+                self.depth = self.depth.max(p.child_depth);
                 self.stmts.push(StmtRef::If(h));
             }
             Done::TailExpr(e) => {
-                self.depth = self.depth.max(p.last_expr_depth);
+                self.depth = self.depth.max(p.child_depth);
                 self.tail = Some(e);
             }
-            Done::Fenced(h) => self.stmts.push(StmtRef::Error(h)),
+            Done::Fenced(f) => self.stmts.push(StmtRef::Error(f.error)),
             Done::Failed => {
-                // the stmt-level fence: guarantee progress, resync, the
-                // region becomes an ErrorNode IN the block
+                // the child's failure is already at the next boundary;
+                // fence its region as one ErrorNode IN the block
                 if p.pos == self.before {
                     p.bump();
                 }
-                p.sync_stmt();
                 let (before, mark) = (self.before, self.dmark);
                 self.stmts.push(StmtRef::Error(p.fence(before, mark)));
             }
@@ -201,19 +247,23 @@ impl BlockFrame {
 // ---- statements ----
 
 pub(crate) struct StmtFrame {
-    lo: Span,
+    /// the statement's first token, stored before consumption
+    opener: Span,
     stage: StmtStage,
     /// the `while` condition, held between its expression and its body
     while_cond: Option<ExprRef>,
+    /// the statement's active depth charge: 2 for `while`/`for` (the
+    /// statement node plus its precharged body block), 0 otherwise
+    cost: u32,
     /// child AST depths accumulated for this statement node
-    depth_init: u32,
-    depth_cond: u32,
-    depth_iter: u32,
-    depth_update: u32,
-    depth_ty: u32,
-    /// the stmt start + diag watermark (the init-hole fence's extent)
-    before: usize,
-    dmark: usize,
+    depth_init: Depth,
+    depth_cond: Depth,
+    depth_iter: Depth,
+    depth_update: Depth,
+    depth_ty: Depth,
+    /// the diagnostic watermark when the statement began (the preserved
+    /// incomplete `let`'s Error slot rides the rows emitted since here)
+    diag_mark: usize,
 }
 
 enum StmtStage {
@@ -226,6 +276,14 @@ enum StmtStage {
     },
     /// `let`/`const` — waiting for the initializer
     LetInit {
+        is_const: bool,
+        name: Name,
+        destructure: Option<Vec<crate::Name>>,
+        ty: Option<TyRef>,
+    },
+    /// `let`/`const` — the recovered initializer fence, finishing the
+    /// statement as a real `LetStmt` with an Error init slot
+    LetRecover {
         is_const: bool,
         name: Name,
         destructure: Option<Vec<crate::Name>>,
@@ -268,183 +326,247 @@ enum StmtStage {
 }
 
 impl StmtFrame {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(p: &Parser) -> Self {
+        let opener = p.span();
+        let cost = if p.at_kw("while") || p.at_kw("for") {
+            2
+        } else {
+            0
+        };
         StmtFrame {
-            lo: Span::new(0, 0),
+            opener,
             stage: StmtStage::Dispatch,
             while_cond: None,
-            depth_init: 0,
-            depth_cond: 0,
-            depth_iter: 0,
-            depth_update: 0,
-            depth_ty: 0,
-            before: 0,
-            dmark: 0,
+            cost,
+            depth_init: Depth::ZERO,
+            depth_cond: Depth::ZERO,
+            depth_iter: Depth::ZERO,
+            depth_update: Depth::ZERO,
+            depth_ty: Depth::ZERO,
+            diag_mark: 0,
         }
     }
 
+    pub(crate) fn opener(&self) -> Span {
+        self.opener
+    }
+
+    pub(crate) fn depth_cost(&self) -> u32 {
+        self.cost
+    }
+
+    pub(crate) fn is_loop(&self) -> bool {
+        self.cost == 2
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = p.span();
-        self.before = p.pos;
-        self.dmark = p.mark();
-        self.depth_init = 0;
-        self.depth_cond = 0;
-        self.depth_iter = 0;
-        self.depth_update = 0;
-        self.depth_ty = 0;
-        match p.tok().clone() {
-            Tok::Ident(kw) => match kw.as_str() {
-                // `let` (always mutable) or `const` (the shallow
-                // opt-out) — same frame, a flag; the span starts at the
-                // head keyword
-                "let" | "const" => {
-                    let is_const = kw.as_str() == "const";
-                    p.bump();
-                    // `let (a, b) = ..` / `const (a, b) = ..` — tuple
-                    // destructuring; the row's binding name is the FIRST
-                    // list member (no extra token is consumed — v1's shape)
-                    let Some(destructure) = destructure_list(p) else {
-                        return Step::Pop(Done::Failed);
+        self.diag_mark = p.mark();
+        self.depth_init = Depth::ZERO;
+        self.depth_cond = Depth::ZERO;
+        self.depth_iter = Depth::ZERO;
+        self.depth_update = Depth::ZERO;
+        self.depth_ty = Depth::ZERO;
+        // `let` (always mutable) or `const` (the shallow opt-out) — same
+        // frame, a flag; the span starts at the head keyword
+        if p.at_kw("let") || p.at_kw("const") {
+            let is_const = p.at_kw("const");
+            p.bump();
+            // `let (a, b) = ..` / `const (a, b) = ..` — tuple
+            // destructuring; the row's binding name is the FIRST list
+            // member (no extra token is consumed — v1's shape)
+            let Some(destructure) = destructure_list(p) else {
+                return Step::Recover(RecoverReq {
+                    kind: FenceKind::Stmt,
+                    region_lo: self.opener.lo,
+                    offender: p.span(),
+                    boundary: Boundary::Semicolon,
+                });
+            };
+            let mut mut_span = None;
+            let name = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
+                Some(n) => n,
+                None => {
+                    if matches!(p.tok(), Tok::Ident(s) if s == "mut") {
+                        mut_span = Some(p.span());
+                    }
+                    let Some(name) = p.expect_ident("a binding name") else {
+                        return Step::Recover(RecoverReq {
+                            kind: FenceKind::Stmt,
+                            region_lo: self.opener.lo,
+                            offender: p.span(),
+                            boundary: Boundary::Semicolon,
+                        });
                     };
-                    let name = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
-                        Some(n) => n,
-                        None => {
-                            let Some(name) = p.expect_ident("a binding name") else {
-                                return Step::Pop(Done::Failed);
-                            };
-                            name
+                    name
+                }
+            };
+            if let Some(sp) = mut_span {
+                if !is_const && !matches!(p.tok(), Tok::Eq | Tok::Colon | Tok::Semi) {
+                    let example = match p.tok() {
+                        Tok::Ident(next) if !is_reserved_kw(next) => {
+                            format!("write `let {next} = 0;`")
                         }
+                        _ => "write `let name = 0;`".to_string(),
                     };
-                    if p.eat_punct(Tok::Colon) {
-                        self.stage = StmtStage::LetTy {
-                            is_const,
-                            name,
-                            destructure,
-                        };
-                        return Step::Push(Frame::Type(TypeFrame::new(p)));
+                    p.err(
+                        sp,
+                        format!(
+                            "`mut` is not a keyword — bindings are mutable by default; {example}"
+                        ),
+                    );
+                    return Step::Recover(RecoverReq {
+                        kind: FenceKind::Stmt,
+                        region_lo: self.opener.lo,
+                        offender: sp,
+                        boundary: Boundary::Semicolon,
+                    });
+                }
+            }
+            if p.eat_punct(Tok::Colon) {
+                self.stage = StmtStage::LetTy {
+                    is_const,
+                    name,
+                    destructure,
+                };
+                return Step::Push(Frame::Type(TypeFrame::new(p)));
+            }
+            return self.let_eq(p, is_const, name, destructure, None);
+        }
+        if p.at_kw("if") {
+            return Step::Push(Frame::If(IfFrame::new(p)));
+        }
+        if p.at_kw("while") {
+            p.bump();
+            let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
+            self.stage = StmtStage::WhileCond;
+            return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)));
+        }
+        if p.at_kw("for") {
+            return self.for_header(p);
+        }
+        if p.at_kw("return") {
+            p.bump();
+            if matches!(p.tok(), Tok::Semi) {
+                p.expect(Tok::Semi);
+                let depth = Depth::new(1, self.opener);
+                if let Some(step) = self.over_stmt_depth(p, depth) {
+                    return step;
+                }
+                return Step::Pop(Done::Stmt(
+                    ReturnNode {
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                        value: None,
                     }
-                    self.let_eq(p, is_const, name, destructure, None)
+                    .allocate(&mut p.ast),
+                ));
+            }
+            self.stage = StmtStage::RetVal;
+            return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+        }
+        if p.at_kw("when") {
+            self.stage = StmtStage::When;
+            return Step::Push(Frame::When(WhenFrame::new(p)));
+        }
+        if p.at_kw("break") {
+            p.bump();
+            p.expect(Tok::Semi);
+            let depth = Depth::new(1, self.opener);
+            if let Some(step) = self.over_stmt_depth(p, depth) {
+                return step;
+            }
+            return Step::Pop(Done::Stmt(
+                BreakNode {
+                    span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                 }
-                "if" => Step::Push(Frame::If(IfFrame::new())),
-                "while" => {
-                    p.bump();
-                    p.expect(Tok::LParen);
-                    self.stage = StmtStage::WhileCond;
-                    Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+                .allocate(&mut p.ast),
+            ));
+        }
+        if p.at_kw("continue") {
+            p.bump();
+            p.expect(Tok::Semi);
+            let depth = Depth::new(1, self.opener);
+            if let Some(step) = self.over_stmt_depth(p, depth) {
+                return step;
+            }
+            return Step::Pop(Done::Stmt(
+                ContinueNode {
+                    span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                 }
-                "for" => self.for_header(p),
-                "return" => {
-                    p.bump();
-                    if matches!(p.tok(), Tok::Semi) {
-                        p.expect(Tok::Semi);
-                        if let Some(step) = self.over_stmt_depth(p, 1) {
-                            return step;
-                        }
-                        return Step::Pop(Done::Stmt(
-                            ReturnNode {
-                                span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                                value: None,
-                            }
-                            .allocate(&mut p.ast),
-                        ));
-                    }
-                    self.stage = StmtStage::RetVal;
-                    Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
-                }
-                "when" => {
-                    self.stage = StmtStage::When;
-                    Step::Push(Frame::When(WhenFrame::new()))
-                }
-                "break" => {
-                    p.bump();
-                    p.expect(Tok::Semi);
-                    if let Some(step) = self.over_stmt_depth(p, 1) {
-                        return step;
-                    }
-                    Step::Pop(Done::Stmt(
-                        BreakNode {
-                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                        }
-                        .allocate(&mut p.ast),
-                    ))
-                }
-                "continue" => {
-                    p.bump();
-                    p.expect(Tok::Semi);
-                    if let Some(step) = self.over_stmt_depth(p, 1) {
-                        return step;
-                    }
-                    Step::Pop(Done::Stmt(
-                        ContinueNode {
-                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                        }
-                        .allocate(&mut p.ast),
-                    ))
-                }
-                // the top-level law: `import` (and its `export … from`
-                // re-export) declares at module scope, `public` is a
-                // member modifier. The head is refused ONCE at its own
-                // span, the line resyncs through its `;`, and the frame
-                // hands the fence up itself — the block's Failed
-                // recovery would sync a second time and swallow the
-                // next statement
-                "import" | "export" => {
-                    refuse_scope_head(p, kw.as_str());
-                    // the edge's own `;` ends the line — the refusal is
-                    // ONE diag and the line is the fence's whole extent
-                    // (a balanced-brace sync would strand the edge's
-                    // `from "…" ;` tail as a second, lying diag); a `}`
-                    // at the line's own depth is the block's own and stays
-                    let mut depth = 0i32;
-                    loop {
-                        match p.tok() {
-                            Tok::Semi | Tok::Eof => break,
-                            Tok::LBrace => {
-                                depth += 1;
-                                p.bump();
-                            }
-                            Tok::RBrace => {
-                                if depth == 0 {
-                                    break;
-                                }
-                                depth -= 1;
-                                p.bump();
-                            }
-                            _ => {
-                                p.bump();
-                            }
-                        }
-                    }
-                    p.eat_punct(Tok::Semi);
-                    let (before, mark) = (self.before, self.dmark);
-                    Step::Pop(Done::Stmt(StmtRef::Error(p.fence(before, mark))))
-                }
-                "public" => {
-                    refuse_scope_head(p, kw.as_str());
-                    p.sync_stmt();
-                    p.eat_punct(Tok::Semi);
-                    let (before, mark) = (self.before, self.dmark);
-                    Step::Pop(Done::Stmt(StmtRef::Error(p.fence(before, mark))))
-                }
-                _ => self.expr_stmt(p),
-            },
-            _ => self.expr_stmt(p),
+                .allocate(&mut p.ast),
+            ));
+        }
+        // the top-level law: `import` (and its `export … from`
+        // re-export) declares at module scope, `public` is a member
+        // modifier. One refusal row at the head, one explicit recovery
+        // transaction through the statement terminator.
+        if p.at_kw("import") || p.at_kw("export") || p.at_kw("public") {
+            let head = p.span();
+            let kw = if p.at_kw("import") {
+                "import"
+            } else if p.at_kw("export") {
+                "export"
+            } else {
+                "public"
+            };
+            refuse_scope_head(p, kw);
+            return Step::Recover(RecoverReq {
+                kind: FenceKind::Stmt,
+                region_lo: self.opener.lo,
+                offender: head,
+                boundary: Boundary::Semicolon,
+            });
+        }
+        if matches!(p.tok(), Tok::LBrace) {
+            let span = p.span();
+            p.err(span, STANDALONE_BLOCK_MSG);
+            return Step::Recover(RecoverReq {
+                kind: FenceKind::Stmt,
+                region_lo: self.opener.lo,
+                offender: span,
+                boundary: Boundary::BalancedBrace,
+            });
+        }
+        if let Some(step) = self.refuse_declaration(p) {
+            return step;
+        }
+        self.expr_stmt(p)
+    }
+
+    /// A declaration head at statement position is one located row at
+    /// the head; the one recovery transaction consumes the balanced
+    /// declaration body (or its `;`) once so later statements survive.
+    fn refuse_declaration(&mut self, p: &mut Parser) -> Option<Step> {
+        match item_head(p) {
+            ItemHead::Declaration { kind, .. } if kind.is_block_boundary() => {
+                let head = p.span();
+                p.err(head, kind.decl_message());
+                Some(Step::Recover(RecoverReq {
+                    kind: FenceKind::Stmt,
+                    region_lo: self.opener.lo,
+                    offender: head,
+                    boundary: Boundary::BalancedBrace,
+                }))
+            }
+            _ => None,
         }
     }
 
     /// Count a statement node's AST parent level against the one budget;
-    /// past MAX_DEPTH emit the once-only verdict at the statement opener
-    /// and return a shallow Error statement fence.
-    fn over_stmt_depth(&mut self, p: &mut Parser, depth: u32) -> Option<Step> {
-        if p.depth.saturating_add(depth) > MAX_DEPTH {
+    /// past MAX_DEPTH emit the once-only verdict at the deepest crossing
+    /// child's opener/operator (`depth.at`) and return a shallow Error
+    /// statement fence.
+    fn over_stmt_depth(&mut self, p: &mut Parser, depth: Depth) -> Option<Step> {
+        let total = p.depth.saturating_sub(self.cost).saturating_add(depth.n);
+        if Parser::over_depth(total) {
+            let at = if depth.n > 0 { depth.at } else { self.opener };
             let mark = p.mark();
-            p.report_depth(self.lo);
-            let full = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
+            p.report_depth(at);
+            let full = Span::new(self.opener.lo, p.prev_end.max(self.opener.lo));
             let h = p.fence_span(full, mark);
-            p.last_expr_depth = p.fenced_expr_depth();
+            p.child_depth = Depth::poison(at);
             Some(Step::Pop(Done::Stmt(StmtRef::Error(h))))
         } else {
-            p.last_expr_depth = depth;
+            p.child_depth = depth;
             None
         }
     }
@@ -462,14 +584,76 @@ impl StmtFrame {
         destructure: Option<Vec<crate::Name>>,
         ty: Option<TyRef>,
     ) -> Step {
-        p.expect(Tok::Eq);
+        if matches!(p.tok(), Tok::Eq) {
+            let eq = p.bump();
+            self.stage = StmtStage::LetInit {
+                is_const,
+                name,
+                destructure,
+                ty,
+            };
+            return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, eq)));
+        }
+        // missing `=`: one located row; a typed let keeps its LetStmt
+        // with the annotation and an Error init slot
+        let _ = p.expect(Tok::Eq);
+        if ty.is_some() {
+            return self.preserve_let(p, is_const, name, destructure, ty);
+        }
         self.stage = StmtStage::LetInit {
             is_const,
             name,
             destructure,
             ty,
         };
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, self.opener)))
+    }
+
+    /// Keep the statement a real `LetStmt` with an Error init slot:
+    /// a parsed annotation or the incomplete typing rung is what the
+    /// LSP's definition/annotation completion walks. The fault token
+    /// either begins the next statement / is a closer (leave it for
+    /// the parent) or is the current statement's tail (the one
+    /// recovery transaction consumes it once).
+    fn preserve_let(
+        &mut self,
+        p: &mut Parser,
+        is_const: bool,
+        name: Name,
+        destructure: Option<Vec<crate::Name>>,
+        ty: Option<TyRef>,
+    ) -> Step {
+        self.depth_init = Depth::ZERO;
+        if let_fault_keeps_cursor(p.tok()) {
+            self.finish_let_fenced(p, is_const, name, destructure, ty)
+        } else {
+            self.stage = StmtStage::LetRecover {
+                is_const,
+                name,
+                destructure,
+                ty,
+            };
+            Step::Recover(RecoverReq {
+                kind: FenceKind::Expr,
+                region_lo: self.opener.lo,
+                offender: p.span(),
+                boundary: Boundary::Semicolon,
+            })
+        }
+    }
+
+    fn finish_let_fenced(
+        &mut self,
+        p: &mut Parser,
+        is_const: bool,
+        name: Name,
+        destructure: Option<Vec<crate::Name>>,
+        ty: Option<TyRef>,
+    ) -> Step {
+        let span = Span::new(self.opener.lo, p.prev_end.max(self.opener.lo));
+        let mark = self.diag_mark;
+        let h = p.fence_span(span, mark);
+        self.finish_let(p, is_const, name, destructure, ty, ExprRef::Error(h))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -483,12 +667,29 @@ impl StmtFrame {
         init: ExprRef,
     ) -> Step {
         p.expect(Tok::Semi);
-        let depth = 1 + self.depth_init.max(self.depth_ty);
+        self.finish_let(p, is_const, name, destructure, ty, init)
+    }
+
+    /// The `let`/`const` node's depth gate + allocation, with no
+    /// `;` expectation — the normal completion (`let_done`) supplies
+    /// the `;`, and recovered statements use the same node shape.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_let(
+        &mut self,
+        p: &mut Parser,
+        is_const: bool,
+        name: Name,
+        destructure: Option<Vec<crate::Name>>,
+        ty: Option<TyRef>,
+        init: ExprRef,
+    ) -> Step {
+        let child = self.depth_init.max(self.depth_ty);
+        let depth = Depth::wrap(child, self.opener);
         if let Some(step) = self.over_stmt_depth(p, depth) {
             return step;
         }
         let node = crate::LetStmtNode {
-            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+            span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
             is_const,
             name,
             destructure,
@@ -499,37 +700,50 @@ impl StmtFrame {
         Step::Pop(Done::Stmt(node))
     }
 
-    fn let_hole(
-        &mut self,
-        p: &mut Parser,
-        is_const: bool,
-        name: Name,
-        destructure: Option<Vec<crate::Name>>,
-        ty: Option<TyRef>,
-    ) -> Step {
-        // the ladder's part tier: the init failed — the LET survives
-        // with an Error slot
-        p.sync_stmt();
-        let (before, mark) = (self.before, self.dmark);
-        let hole = ExprRef::Error(p.fence(before, mark));
-        self.let_done(p, is_const, name, destructure, ty, hole)
+    fn let_hole(&mut self, p: &mut Parser) -> Step {
+        // the failed initializer/annotation: one recovery transaction
+        // consumes the balanced statement tail (through `;`) and the
+        // block absorbs the typed ErrorStmt — no second `;` expectation
+        Step::Recover(RecoverReq {
+            kind: FenceKind::Stmt,
+            region_lo: self.opener.lo,
+            offender: p.span(),
+            boundary: Boundary::Semicolon,
+        })
     }
 
     fn for_header(&mut self, p: &mut Parser) -> Step {
         p.bump(); // for
-        p.expect(Tok::LParen);
+        if !matches!(p.tok(), Tok::LParen) {
+            p.expect(Tok::LParen);
+            let offender = p.span();
+            p.err(offender, "expected `let` in a for header");
+            return Step::Recover(RecoverReq {
+                kind: FenceKind::Stmt,
+                region_lo: self.opener.lo,
+                offender,
+                boundary: Boundary::BalancedBrace,
+            });
+        }
         // the header head: `const` (the shallow opt-out — for-of's
-        // per-iteration binding) or the plain `let`
+        // per-iteration binding) or the plain `let`; the `(` stays for
+        // the one recovery skipper when the head is missing
+        if !matches!(&p.peek(1).tok, Tok::Ident(s) if s == "let" || s == "const") {
+            let offender = p.peek(1).span;
+            p.err(offender, "expected `let` in a for header");
+            return Step::Recover(RecoverReq {
+                kind: FenceKind::Stmt,
+                region_lo: self.opener.lo,
+                offender,
+                boundary: Boundary::BalancedBrace,
+            });
+        }
+        p.bump(); // (
         let is_const = if p.at_kw("const") {
             p.bump();
             true
         } else {
-            if !p.at_kw("let") {
-                p.err_here("expected `let` in a for header");
-                p.sync_stmt();
-                return Step::Pop(Done::Failed);
-            }
-            p.bump();
+            p.bump(); // let
             false
         };
         let Some(destructure) = destructure_list(p) else {
@@ -546,13 +760,13 @@ impl StmtFrame {
         };
         // for-of vs for-c: peek `of` vs `=`
         if p.at_kw("of") {
-            p.bump();
+            let of = p.bump();
             self.stage = StmtStage::ForIter {
                 var,
                 destructure,
                 is_const,
             };
-            return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+            return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, of)));
         }
         // the induction variable is genuinely reassigned by the loop —
         // `const` is refused here (the one dedicated diag)
@@ -562,12 +776,17 @@ impl StmtFrame {
         if destructure.is_some() {
             p.err_here("a for-c induction variable takes no destructuring pattern");
         }
-        p.expect(Tok::Eq);
+        let eq = p.expect(Tok::Eq).unwrap_or(self.opener);
         self.stage = StmtStage::ForInit { var };
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, eq)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
+        if let Done::Fenced(f) = &d {
+            if f.kind == FenceKind::Stmt {
+                return Step::Pop(Done::Stmt(StmtRef::Error(f.error)));
+            }
+        }
         match (std::mem::replace(&mut self.stage, StmtStage::Dispatch), d) {
             (
                 StmtStage::LetTy {
@@ -577,12 +796,19 @@ impl StmtFrame {
                 },
                 Done::Ty(t),
             ) => {
-                self.depth_ty = p.last_ty_depth;
-                self.let_eq(p, is_const, name, destructure, Some(t))
+                self.depth_ty = p.child_depth;
+                if p.mark() > self.diag_mark {
+                    // the type frame already emitted its located row
+                    // (e.g. partial `layout::` at the typing edge):
+                    // keep the parsed type without a second `=` row
+                    self.preserve_let(p, is_const, name, destructure, Some(t))
+                } else {
+                    self.let_eq(p, is_const, name, destructure, Some(t))
+                }
             }
             // the incomplete rung: the annotation is being typed — the
-            // let survives (absent annotation, Error-slot init), the
-            // same shape the failed-init lane produces
+            // let survives with no type and an Error-slot init; a bare
+            // `;` stays the Wave-2 ErrorStmt fence
             (
                 StmtStage::LetTy {
                     is_const,
@@ -590,7 +816,13 @@ impl StmtFrame {
                     destructure,
                 },
                 Done::Failed,
-            ) => self.let_hole(p, is_const, name, destructure, None),
+            ) => {
+                if matches!(p.tok(), Tok::Semi) {
+                    self.let_hole(p)
+                } else {
+                    self.preserve_let(p, is_const, name, destructure, None)
+                }
+            }
             (
                 StmtStage::LetInit {
                     is_const,
@@ -600,35 +832,59 @@ impl StmtFrame {
                 },
                 Done::Expr(e),
             ) => {
-                self.depth_init = p.last_expr_depth;
+                self.depth_init = p.child_depth;
                 self.let_done(p, is_const, name, destructure, ty, e)
             }
-            // the failed init: the let survives with an Error slot
+            // the failed init: a typed let preserves its annotation and
+            // an Error init slot; an untyped failed init stays the
+            // one-row ErrorStmt fence
             (
                 StmtStage::LetInit {
                     is_const,
                     name,
                     destructure,
-                    ty,
+                    ty: Some(ty),
                 },
                 Done::Failed,
-            ) => self.let_hole(p, is_const, name, destructure, ty),
+            ) => self.preserve_let(p, is_const, name, destructure, Some(ty)),
+            (
+                StmtStage::LetInit {
+                    is_const: _,
+                    name: _,
+                    destructure: _,
+                    ty: None,
+                },
+                Done::Failed,
+            ) => self.let_hole(p),
+            (
+                StmtStage::LetRecover {
+                    is_const,
+                    name,
+                    destructure,
+                    ty,
+                },
+                Done::Fenced(Fenced { error: h, .. }),
+            ) => {
+                self.depth_init = Depth::ZERO;
+                self.finish_let(p, is_const, name, destructure, ty, ExprRef::Error(h))
+            }
             (StmtStage::WhileCond, Done::Expr(cond)) => {
-                self.depth_cond = p.last_expr_depth;
+                self.depth_cond = p.child_depth;
                 p.expect(Tok::RParen);
                 self.while_cond = Some(cond);
                 self.stage = StmtStage::WhileBody;
-                Step::Push(Frame::Block(BlockFrame::strict(p)))
+                Step::Push(Frame::Block(BlockFrame::body(p)))
             }
             (StmtStage::WhileBody, Done::Block(body)) => {
-                let depth = 1 + self.depth_cond.max(p.last_block_depth);
+                let child = self.depth_cond.max(p.child_depth);
+                let depth = Depth::wrap(child, self.opener);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 let cond = self.while_cond.take().expect("while without a condition");
                 Step::Pop(Done::Stmt(
                     WhileNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         cond,
                         body,
                     }
@@ -643,7 +899,7 @@ impl StmtFrame {
                 },
                 Done::Expr(iter),
             ) => {
-                self.depth_iter = p.last_expr_depth;
+                self.depth_iter = p.child_depth;
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyOf {
                     var,
@@ -651,22 +907,22 @@ impl StmtFrame {
                     is_const,
                     iter,
                 };
-                Step::Push(Frame::Block(BlockFrame::strict(p)))
+                Step::Push(Frame::Block(BlockFrame::body(p)))
             }
             (StmtStage::ForInit { var }, Done::Expr(init)) => {
-                self.depth_init = p.last_expr_depth;
-                p.expect(Tok::Semi);
+                self.depth_init = p.child_depth;
+                let semi = p.expect(Tok::Semi).unwrap_or(self.opener);
                 self.stage = StmtStage::ForCond { var, init };
-                Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+                Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)))
             }
             (StmtStage::ForCond { var, init }, Done::Expr(cond)) => {
-                self.depth_cond = p.last_expr_depth;
-                p.expect(Tok::Semi);
+                self.depth_cond = p.child_depth;
+                let semi = p.expect(Tok::Semi).unwrap_or(self.opener);
                 self.stage = StmtStage::ForUpdate { var, init, cond };
-                Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+                Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)))
             }
             (StmtStage::ForUpdate { var, init, cond }, Done::Expr(update)) => {
-                self.depth_update = p.last_expr_depth;
+                self.depth_update = p.child_depth;
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyC {
                     var,
@@ -674,7 +930,7 @@ impl StmtFrame {
                     cond,
                     update,
                 };
-                Step::Push(Frame::Block(BlockFrame::strict(p)))
+                Step::Push(Frame::Block(BlockFrame::body(p)))
             }
             (
                 StmtStage::ForBodyOf {
@@ -685,13 +941,14 @@ impl StmtFrame {
                 },
                 Done::Block(body),
             ) => {
-                let depth = 1 + self.depth_iter.max(p.last_block_depth);
+                let child = self.depth_iter.max(p.child_depth);
+                let depth = Depth::wrap(child, self.opener);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
                     ForOfNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         var,
                         destructure,
                         is_const,
@@ -710,17 +967,18 @@ impl StmtFrame {
                 },
                 Done::Block(body),
             ) => {
-                let depth = 1 + self
+                let child = self
                     .depth_init
                     .max(self.depth_cond)
                     .max(self.depth_update)
-                    .max(p.last_block_depth);
+                    .max(p.child_depth);
+                let depth = Depth::wrap(child, self.opener);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
                     ForCNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         var,
                         init,
                         cond,
@@ -731,14 +989,14 @@ impl StmtFrame {
                 ))
             }
             (StmtStage::RetVal, Done::Expr(v)) => {
-                let depth = 1 + p.last_expr_depth;
+                let depth = Depth::wrap(p.child_depth, self.opener);
                 p.expect(Tok::Semi);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
                     ReturnNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         value: Some(v),
                     }
                     .allocate(&mut p.ast),
@@ -761,7 +1019,7 @@ impl StmtFrame {
                 // else stays the statement form
                 if matches!(p.tok(), Tok::RBrace) {
                     let node = WhenExprNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         scrut,
                         arms,
                     }
@@ -771,7 +1029,7 @@ impl StmtFrame {
                 p.eat_punct(Tok::Semi);
                 Step::Pop(Done::Stmt(
                     WhenStmtNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         scrut,
                         arms,
                     }
@@ -791,9 +1049,9 @@ impl StmtFrame {
                     name,
                     destructure,
                 },
-                Done::Fenced(h),
+                Done::Fenced(Fenced { error: h, .. }),
             ) => {
-                self.depth_ty = p.fenced_expr_depth();
+                self.depth_ty = Depth::poison(p.span());
                 self.let_eq(p, is_const, name, destructure, Some(TyRef::Error(h)))
             }
             (
@@ -803,28 +1061,29 @@ impl StmtFrame {
                     destructure,
                     ty,
                 },
-                Done::Fenced(h),
+                Done::Fenced(Fenced { error: h, .. }),
             ) => {
-                self.depth_init = p.fenced_expr_depth();
+                self.depth_init = Depth::poison(p.span());
                 self.let_done(p, is_const, name, destructure, ty, ExprRef::Error(h))
             }
-            (StmtStage::WhileCond, Done::Fenced(h)) => {
-                self.depth_cond = p.fenced_expr_depth();
+            (StmtStage::WhileCond, Done::Fenced(Fenced { error: h, .. })) => {
+                self.depth_cond = Depth::poison(p.span());
                 p.expect(Tok::RParen);
                 self.while_cond = Some(ExprRef::Error(h));
                 self.stage = StmtStage::WhileBody;
-                Step::Push(Frame::Block(BlockFrame::strict(p)))
+                Step::Push(Frame::Block(BlockFrame::body(p)))
             }
-            (StmtStage::WhileBody, Done::Fenced(h)) => {
+            (StmtStage::WhileBody, Done::Fenced(Fenced { error: h, .. })) => {
                 let body = p.shallow_block(h);
-                let depth = 1 + self.depth_cond.max(p.last_block_depth);
+                let child = self.depth_cond.max(p.child_depth);
+                let depth = Depth::wrap(child, self.opener);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 let cond = self.while_cond.take().expect("while without a condition");
                 Step::Pop(Done::Stmt(
                     WhileNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         cond,
                         body,
                     }
@@ -837,9 +1096,9 @@ impl StmtFrame {
                     destructure,
                     is_const,
                 },
-                Done::Fenced(h),
+                Done::Fenced(Fenced { error: h, .. }),
             ) => {
-                self.depth_iter = p.fenced_expr_depth();
+                self.depth_iter = Depth::poison(p.span());
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyOf {
                     var,
@@ -847,29 +1106,29 @@ impl StmtFrame {
                     is_const,
                     iter: ExprRef::Error(h),
                 };
-                Step::Push(Frame::Block(BlockFrame::strict(p)))
+                Step::Push(Frame::Block(BlockFrame::body(p)))
             }
-            (StmtStage::ForInit { var }, Done::Fenced(h)) => {
-                self.depth_init = p.fenced_expr_depth();
-                p.expect(Tok::Semi);
+            (StmtStage::ForInit { var }, Done::Fenced(Fenced { error: h, .. })) => {
+                self.depth_init = Depth::poison(p.span());
+                let semi = p.expect(Tok::Semi).unwrap_or(self.opener);
                 self.stage = StmtStage::ForCond {
                     var,
                     init: ExprRef::Error(h),
                 };
-                Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+                Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)))
             }
-            (StmtStage::ForCond { var, init }, Done::Fenced(h)) => {
-                self.depth_cond = p.fenced_expr_depth();
-                p.expect(Tok::Semi);
+            (StmtStage::ForCond { var, init }, Done::Fenced(Fenced { error: h, .. })) => {
+                self.depth_cond = Depth::poison(p.span());
+                let semi = p.expect(Tok::Semi).unwrap_or(self.opener);
                 self.stage = StmtStage::ForUpdate {
                     var,
                     init,
                     cond: ExprRef::Error(h),
                 };
-                Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+                Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)))
             }
-            (StmtStage::ForUpdate { var, init, cond }, Done::Fenced(h)) => {
-                self.depth_update = p.fenced_expr_depth();
+            (StmtStage::ForUpdate { var, init, cond }, Done::Fenced(Fenced { error: h, .. })) => {
+                self.depth_update = Depth::poison(p.span());
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyC {
                     var,
@@ -877,7 +1136,7 @@ impl StmtFrame {
                     cond,
                     update: ExprRef::Error(h),
                 };
-                Step::Push(Frame::Block(BlockFrame::strict(p)))
+                Step::Push(Frame::Block(BlockFrame::body(p)))
             }
             (
                 StmtStage::ForBodyOf {
@@ -886,16 +1145,17 @@ impl StmtFrame {
                     is_const,
                     iter,
                 },
-                Done::Fenced(h),
+                Done::Fenced(Fenced { error: h, .. }),
             ) => {
                 let body = p.shallow_block(h);
-                let depth = 1 + self.depth_iter.max(p.last_block_depth);
+                let child = self.depth_iter.max(p.child_depth);
+                let depth = Depth::wrap(child, self.opener);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
                     ForOfNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         var,
                         destructure,
                         is_const,
@@ -912,20 +1172,21 @@ impl StmtFrame {
                     cond,
                     update,
                 },
-                Done::Fenced(h),
+                Done::Fenced(Fenced { error: h, .. }),
             ) => {
                 let body = p.shallow_block(h);
-                let depth = 1 + self
+                let child = self
                     .depth_init
                     .max(self.depth_cond)
                     .max(self.depth_update)
-                    .max(p.last_block_depth);
+                    .max(p.child_depth);
+                let depth = Depth::wrap(child, self.opener);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
                     ForCNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         var,
                         init,
                         cond,
@@ -935,21 +1196,21 @@ impl StmtFrame {
                     .allocate(&mut p.ast),
                 ))
             }
-            (StmtStage::RetVal, Done::Fenced(h)) => {
-                let depth = 1 + p.fenced_expr_depth();
+            (StmtStage::RetVal, Done::Fenced(Fenced { error: h, .. })) => {
+                let depth = Depth::wrap(Depth::poison(p.span()), self.opener);
                 p.expect(Tok::Semi);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
                     ReturnNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
                         value: Some(ExprRef::Error(h)),
                     }
                     .allocate(&mut p.ast),
                 ))
             }
-            (StmtStage::Expr, Done::Fenced(h)) => {
+            (StmtStage::Expr, Done::Fenced(Fenced { error: h, .. })) => {
                 let e = ExprRef::Error(h);
                 if matches!(p.tok(), Tok::RBrace) {
                     return Step::Pop(Done::TailExpr(e));
@@ -957,15 +1218,31 @@ impl StmtFrame {
                 p.expect(Tok::Semi);
                 Step::Pop(Done::Stmt(StmtRef::Expr(e)))
             }
-            (StmtStage::When, Done::Fenced(h)) => {
+            (StmtStage::When, Done::Fenced(Fenced { error: h, .. })) => {
                 p.eat_punct(Tok::Semi);
                 Step::Pop(Done::Stmt(StmtRef::Error(h)))
             }
-            (StmtStage::Dispatch, Done::Fenced(h)) => {
+            (StmtStage::Dispatch, Done::Fenced(Fenced { error: h, .. })) => {
                 p.eat_punct(Tok::Semi);
                 Step::Pop(Done::Stmt(StmtRef::Error(h)))
             }
-            (_, Done::Failed) => Step::Pop(Done::Failed),
+            (stage, Done::Failed) => {
+                let boundary = match stage {
+                    StmtStage::ForIter { .. }
+                    | StmtStage::ForInit { .. }
+                    | StmtStage::ForCond { .. }
+                    | StmtStage::ForUpdate { .. }
+                    | StmtStage::ForBodyOf { .. }
+                    | StmtStage::ForBodyC { .. } => Boundary::BalancedBrace,
+                    _ => Boundary::Semicolon,
+                };
+                Step::Recover(RecoverReq {
+                    kind: FenceKind::Stmt,
+                    region_lo: self.opener.lo,
+                    offender: p.span(),
+                    boundary,
+                })
+            }
             (_, d) => unreachable!("statement frame received the wrong child: {:?}", d),
         }
     }
@@ -975,11 +1252,13 @@ impl StmtFrame {
 
 pub(crate) struct IfFrame {
     lo: u32,
+    /// the `if` keyword span captured before consumption
+    opener: Span,
     stage: IfStage,
     cond: Option<ExprRef>,
     then: Option<Handle<BlockNode>>,
     /// deepest child (condition / then / else) AST depth
-    depth: u32,
+    depth: Depth,
 }
 
 enum IfStage {
@@ -989,25 +1268,32 @@ enum IfStage {
 }
 
 impl IfFrame {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(p: &Parser) -> Self {
+        let opener = p.span();
         IfFrame {
-            lo: 0,
+            lo: opener.lo,
+            opener,
             stage: IfStage::Cond,
             cond: None,
             then: None,
-            depth: 0,
+            depth: Depth::ZERO,
         }
     }
 
+    pub(crate) fn opener(&self) -> Span {
+        self.opener
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = p.bump().span.lo; // if
-        p.expect(Tok::LParen);
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        let _ = p.bump(); // if
+        self.lo = self.opener.lo;
+        let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
+        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         let d = match d {
-            Done::Fenced(h) => match self.stage {
+            Done::Fenced(Fenced { error: h, .. }) => match self.stage {
                 IfStage::Cond => Done::Expr(ExprRef::Error(h)),
                 IfStage::Then => Done::Block(p.shallow_block(h)),
                 IfStage::Else => Done::Block(p.shallow_block(h)),
@@ -1017,18 +1303,18 @@ impl IfFrame {
         match self.stage {
             IfStage::Cond => match d {
                 Done::Expr(cond) => {
-                    self.depth = self.depth.max(p.last_expr_depth);
+                    self.depth = self.depth.max(p.child_depth);
                     p.expect(Tok::RParen);
                     self.cond = Some(cond);
                     self.stage = IfStage::Then;
-                    Step::Push(Frame::Block(BlockFrame::strict(p)))
+                    Step::Push(Frame::Block(BlockFrame::body(p)))
                 }
                 Done::Failed => Step::Pop(Done::Failed),
                 _ => unreachable!("if condition is an expression"),
             },
             IfStage::Then => match d {
                 Done::Block(then) => {
-                    self.depth = self.depth.max(p.last_block_depth);
+                    self.depth = self.depth.max(p.child_depth);
                     self.then = Some(then);
                     self.stage = IfStage::Else;
                     self.else_branch(p)
@@ -1038,11 +1324,11 @@ impl IfFrame {
             },
             IfStage::Else => match d {
                 Done::Block(els) => {
-                    self.depth = self.depth.max(p.last_block_depth);
+                    self.depth = self.depth.max(p.child_depth);
                     self.finish(p, Some(ElseBranch::Block(els)))
                 }
                 Done::If(els) => {
-                    self.depth = self.depth.max(p.last_expr_depth);
+                    self.depth = self.depth.max(p.child_depth);
                     self.finish(p, Some(ElseBranch::If(els)))
                 }
                 Done::Failed => Step::Pop(Done::Failed),
@@ -1055,7 +1341,7 @@ impl IfFrame {
         if p.at_kw("else") {
             p.bump();
             if p.at_kw("if") {
-                Step::Push(Frame::If(IfFrame::new()))
+                Step::Push(Frame::If(IfFrame::new(p)))
             } else {
                 Step::Push(Frame::Block(BlockFrame::strict(p)))
             }
@@ -1074,7 +1360,7 @@ impl IfFrame {
             els,
         }
         .alloc_plain(&mut p.ast);
-        p.last_expr_depth = 1 + self.depth;
+        p.child_depth = Depth::wrap(self.depth, self.opener);
         Step::Pop(Done::If(node))
     }
 }
@@ -1082,7 +1368,8 @@ impl IfFrame {
 // ---- `when ( expr ) { arms }` — shared by stmt and expr positions ----
 
 pub(crate) struct WhenFrame {
-    lo: Span,
+    /// the `when` keyword span captured before consumption
+    opener: Span,
     stage: WhenStage,
     scrut: Option<ExprRef>,
     arms: Vec<Handle<WhenArmNode>>,
@@ -1091,7 +1378,7 @@ pub(crate) struct WhenFrame {
     arm_pats: Vec<PatRef>,
     arm_is_block: bool,
     /// deepest scrutinee / arm body AST depth
-    depth: u32,
+    depth: Depth,
     before: usize,
     dmark: usize,
 }
@@ -1104,51 +1391,54 @@ enum WhenStage {
 }
 
 impl WhenFrame {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(p: &Parser) -> Self {
         WhenFrame {
-            lo: Span::new(0, 0),
+            opener: p.span(),
             stage: WhenStage::Scrut,
             scrut: None,
             arms: Vec::new(),
             arm_sp: Span::new(0, 0),
             arm_pats: Vec::new(),
             arm_is_block: false,
-            depth: 0,
+            depth: Depth::ZERO,
             before: 0,
             dmark: 0,
         }
     }
 
+    pub(crate) fn opener(&self) -> Span {
+        self.opener
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = p.span();
-        p.bump(); // when
-        p.expect(Tok::LParen);
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        let _ = p.bump(); // when
+        let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
+        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         let d = match d {
-            Done::Fenced(h) => match self.stage {
-                WhenStage::Scrut => Done::Expr(ExprRef::Error(h)),
+            Done::Fenced(f) => match self.stage {
+                WhenStage::Scrut => Done::Expr(ExprRef::Error(f.error)),
                 WhenStage::Pats => {
-                    p.last_pat_depth = p.fenced_expr_depth();
-                    Done::Pat(PatRef::Error(h))
+                    p.child_depth = Depth::poison(p.span());
+                    Done::Pat(PatRef::Error(f.error))
                 }
                 WhenStage::Body => {
-                    if p.fence_kind() == crate::parser::frame::FenceKind::Block {
-                        Done::Block(p.shallow_block(h))
+                    if f.kind == FenceKind::Block {
+                        Done::Block(p.shallow_block(f.error))
                     } else {
-                        Done::Expr(ExprRef::Error(h))
+                        Done::Expr(ExprRef::Error(f.error))
                     }
                 }
-                WhenStage::Arms => return Step::Pop(Done::Fenced(h)),
+                WhenStage::Arms => return Step::Pop(Done::Fenced(f)),
             },
             other => other,
         };
         match self.stage {
             WhenStage::Scrut => match d {
                 Done::Expr(scrut) => {
-                    self.depth = self.depth.max(p.last_expr_depth);
+                    self.depth = self.depth.max(p.child_depth);
                     p.expect(Tok::RParen);
                     p.expect(Tok::LBrace);
                     self.scrut = Some(scrut);
@@ -1160,13 +1450,13 @@ impl WhenFrame {
             },
             WhenStage::Pats => match d {
                 Done::Pat(pat) => {
-                    self.depth = self.depth.max(p.last_pat_depth);
+                    self.depth = self.depth.max(p.child_depth);
                     self.arm_pats.push(pat);
                     if p.eat_punct(Tok::Comma) {
                         if matches!(p.tok(), Tok::Arrow) {
                             self.step_body(p)
                         } else {
-                            Step::Push(Frame::Pattern(PatternFrame::new()))
+                            Step::Push(Frame::Pattern(PatternFrame::new(p)))
                         }
                     } else {
                         self.step_body(p)
@@ -1186,10 +1476,14 @@ impl WhenFrame {
     }
 
     fn arms_top(&mut self, p: &mut Parser) -> Step {
-        if p.eat_punct(Tok::RBrace) {
+        if matches!(p.tok(), Tok::RBrace) {
+            let close = p.bump();
             let scrut = self.scrut.take().expect("when without a scrutinee");
             let arms = std::mem::take(&mut self.arms);
-            p.last_expr_depth = 1 + self.depth;
+            if arms.is_empty() {
+                p.err(close, "a `when` needs at least one arm");
+            }
+            p.child_depth = Depth::wrap(self.depth, self.opener);
             return Step::Pop(Done::WhenParts { scrut, arms });
         }
         self.before = p.pos;
@@ -1197,7 +1491,7 @@ impl WhenFrame {
         self.arm_sp = p.span();
         self.arm_pats = Vec::new();
         self.stage = WhenStage::Pats;
-        Step::Push(Frame::Pattern(PatternFrame::new()))
+        Step::Push(Frame::Pattern(PatternFrame::new(p)))
     }
 
     fn step_body(&mut self, p: &mut Parser) -> Step {
@@ -1213,12 +1507,7 @@ impl WhenFrame {
     }
 
     fn arm_body(&mut self, p: &mut Parser, d: Done) -> Step {
-        let body_depth = match &d {
-            Done::Expr(_) => p.last_expr_depth,
-            Done::Block(_) => p.last_block_depth,
-            _ => 0,
-        };
-        self.depth = self.depth.max(body_depth);
+        self.depth = self.depth.max(p.child_depth);
         let body = match d {
             Done::Expr(e) => e,
             Done::Block(b) => ExprRef::Block(b),
@@ -1253,12 +1542,16 @@ impl WhenFrame {
 // ---- patterns ----
 
 pub(crate) struct PatternFrame {
+    /// the pattern's first token captured before consumption
+    opener: Span,
     sp: Span,
     stage: PatStage,
     segs: Vec<PathSeg>,
     genargs: Vec<TyRef>,
+    /// the `<` opener of the current generic-argument list
+    gen_open: Span,
     /// deepest generic-argument type depth in the path pattern
-    ty_depth: u32,
+    ty_depth: Depth,
 }
 
 enum PatStage {
@@ -1273,69 +1566,74 @@ enum PatStage {
 }
 
 impl PatternFrame {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(p: &Parser) -> Self {
+        let sp = p.span();
         PatternFrame {
-            sp: Span::new(0, 0),
+            opener: sp,
+            sp,
             stage: PatStage::Path,
             segs: Vec::new(),
             genargs: Vec::new(),
-            ty_depth: 0,
+            gen_open: sp,
+            ty_depth: Depth::ZERO,
         }
     }
 
+    pub(crate) fn opener(&self) -> Span {
+        self.opener
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.sp = p.span();
-        p.last_pat_depth = 0;
-        match p.tok().clone() {
-            Tok::Int(..) | Tok::Float(..) | Tok::Bool(_) | Tok::Str(_) | Tok::RawStr(_) => {
-                self.stage = PatStage::Lit;
-                Step::Push(Frame::Atom(AtomFrame::new(self.sp, AtomMode::Bare)))
-            }
-            Tok::Minus => {
-                // negative literal pattern
-                self.stage = PatStage::NegLit;
-                Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::UnaryOnly)))
-            }
-            Tok::Ident(kw) if kw == "else" => {
-                p.bump();
-                Step::Pop(Done::Pat(
-                    PatElseNode { span: self.sp }.allocate(&mut p.ast),
-                ))
-            }
-            Tok::Ident(name) if name == "_" => {
-                p.bump();
-                Step::Pop(Done::Pat(
-                    PatWildNode { span: self.sp }.allocate(&mut p.ast),
-                ))
-            }
-            Tok::Ident(name) if name == "nil" => {
-                // `nil` is a reserved word, not a path name — keep it as
-                // a one-segment pattern path so the compiler owns the
-                // `nil`-is-not-a-pattern diagnostic.
-                let sp = p.bump().span;
-                let ident = p.names.intern("nil");
-                Step::Pop(Done::Pat(
-                    PatPathNode {
-                        span: self.sp,
-                        segs: vec![PathSeg {
-                            name: Name { ident, span: sp },
-                            generics: Vec::new(),
-                        }],
-                    }
-                    .allocate(&mut p.ast),
-                ))
-            }
-            Tok::Ident(_) => {
-                // path, possibly with generic args, possibly a constructor
-                self.stage = PatStage::Path;
-                self.path_run(p)
-            }
-            _ => {
-                let found = p.peek(0).describe();
-                p.err_here(format!("expected a pattern, found {found}"));
-                Step::Pop(Done::Failed)
-            }
+        p.child_depth = Depth::ZERO;
+        if matches!(
+            p.tok(),
+            Tok::Int(..) | Tok::Float(..) | Tok::Bool(_) | Tok::Str(_) | Tok::RawStr(_)
+        ) {
+            self.stage = PatStage::Lit;
+            return Step::Push(Frame::Atom(AtomFrame::new(self.sp, AtomMode::Bare)));
         }
+        if matches!(p.tok(), Tok::Minus) {
+            // negative literal pattern
+            self.stage = PatStage::NegLit;
+            return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::UnaryOnly)));
+        }
+        if p.at_kw("else") {
+            p.bump();
+            return Step::Pop(Done::Pat(
+                PatElseNode { span: self.sp }.allocate(&mut p.ast),
+            ));
+        }
+        if p.at_kw("_") {
+            p.bump();
+            return Step::Pop(Done::Pat(
+                PatWildNode { span: self.sp }.allocate(&mut p.ast),
+            ));
+        }
+        if p.at_kw("nil") {
+            // `nil` is a reserved word, not a path name — keep it as a
+            // one-segment pattern path so the compiler owns the
+            // `nil`-is-not-a-pattern diagnostic.
+            let sp = p.bump();
+            let ident = p.names.intern("nil");
+            return Step::Pop(Done::Pat(
+                PatPathNode {
+                    span: self.sp,
+                    segs: vec![PathSeg {
+                        name: Name { ident, span: sp },
+                        generics: Vec::new(),
+                    }],
+                }
+                .allocate(&mut p.ast),
+            ));
+        }
+        if matches!(p.tok(), Tok::Ident(_)) {
+            // path, possibly with generic args, possibly a constructor
+            self.stage = PatStage::Path;
+            return self.path_run(p);
+        }
+        let found = p.peek(0).describe();
+        p.err_here(format!("expected a pattern, found {found}"));
+        Step::Pop(Done::Failed)
     }
 
     /// `::`-separated path segments; generic args pause at a child frame
@@ -1349,7 +1647,7 @@ impl PatternFrame {
             if matches!(p.tok(), Tok::Lt) {
                 // pattern position: `<` is always generic args — there is
                 // no comparison operator in a pattern
-                p.bump();
+                self.gen_open = p.bump();
                 self.stage = PatStage::GenArgs { seg_name: name };
                 return self.genargs_top(p);
             }
@@ -1373,10 +1671,10 @@ impl PatternFrame {
 
     fn path_end(&mut self, p: &mut Parser) -> Step {
         let segs = std::mem::take(&mut self.segs);
-        p.last_pat_depth = if self.ty_depth > 0 {
-            1 + self.ty_depth
+        p.child_depth = if self.ty_depth.n > 0 {
+            Depth::wrap(self.ty_depth, self.gen_open)
         } else {
-            0
+            Depth::ZERO
         };
         Step::Pop(Done::Pat(
             PatPathNode {
@@ -1391,7 +1689,7 @@ impl PatternFrame {
         if p.eat_punct(Tok::Gt) {
             return self.genargs_done(p);
         }
-        Step::Push(Frame::Type(TypeFrame::new(p)))
+        Step::Push(Frame::Type(TypeFrame::at(p, self.gen_open)))
     }
 
     fn genargs_done(&mut self, p: &mut Parser) -> Step {
@@ -1412,7 +1710,7 @@ impl PatternFrame {
         match d {
             Done::Expr(e) => match self.stage {
                 PatStage::Lit | PatStage::NegLit => {
-                    p.last_pat_depth = 1 + p.last_expr_depth;
+                    p.child_depth = Depth::wrap(p.child_depth, self.opener);
                     Step::Pop(Done::Pat(
                         PatLitNode {
                             span: self.sp,
@@ -1425,7 +1723,7 @@ impl PatternFrame {
             },
             Done::Ty(t) => {
                 debug_assert!(matches!(self.stage, PatStage::GenArgs { .. }));
-                self.ty_depth = self.ty_depth.max(p.last_ty_depth);
+                self.ty_depth = self.ty_depth.max(p.child_depth);
                 self.genargs.push(t);
                 if p.eat_punct(Tok::Comma) {
                     self.genargs_top(p)
@@ -1434,13 +1732,13 @@ impl PatternFrame {
                     self.genargs_done(p)
                 }
             }
-            Done::Fenced(h) => match self.stage {
+            Done::Fenced(Fenced { error: h, .. }) => match self.stage {
                 PatStage::GenArgs { .. } => {
-                    p.last_ty_depth = p.fenced_expr_depth();
+                    p.child_depth = Depth::poison(p.span());
                     self.absorb(p, Done::Ty(TyRef::Error(h)))
                 }
                 _ => {
-                    p.last_expr_depth = p.fenced_expr_depth();
+                    p.child_depth = Depth::poison(p.span());
                     self.absorb(p, Done::Expr(ExprRef::Error(h)))
                 }
             },

@@ -384,7 +384,7 @@ export struct EventSource {
         if (self.headers == "") {
             self.headers = f"{name}: {value}";
         } else {
-            self.headers = f"{self.headers}\n{name}: {value}";
+            let headers2 = self.headers; self.headers = f"{headers2}\n{name}: {value}";
         }
         return self;
     }

@@ -146,7 +146,7 @@ offer function main() {
     let name = "rut";
     let s = "hi\tname";              // plain: escapes processed
     let raw = r"C:\temp\log.txt";    // raw: every byte is literal
-    let t = f"hi {name}!";           // format: placeholders evaluated
+    let t = f"hi {name}!";           // format: interpolation references evaluated
     log.info(f"{s} | {raw} | {t}");
 }
 ```
@@ -160,14 +160,23 @@ Plain and format strings share the same documented escapes —
 Unicode scalar); any other escape (`\'`, `\0`, …) is an `unknown escape`
 diagnostic. Raw strings process no escapes.
 
-In an f-string, `{ expr }` splices **one complete expression** —
-identifiers, calls, arithmetic — and nested plain or raw string literals
-are refused (bind one to a variable first) with
-``nested string literals are not allowed inside an f-string hole — bind it to a name first``.
-A token left over after the expression is refused with
-``unexpected token in format-string placeholder — the hole holds one expression``.
-`{{` and `}}` are literal braces; a lone `}` is refused with
+In an f-string, `{ reference }` splices **one reference** —
+`Interpolation := '{' Trivia* Reference Trivia* '}'`,
+`Reference := 'self' | Path`, `Path := Ident ('::' Ident)*` — the receiver
+`self` or a `::`-separated path such as `name` or `Color::Red`; bind any
+computed expression to a local first (`let n = base + 1; f"{n}"`).
+Comments and whitespace inside `{ ... }` are trivia. `Self` is a type
+spelling, not a value reference — use `self`. `{{` and `}}` are literal
+braces; a lone `}` is refused with
 ``unmatched `}` in format string — write `}}` for a literal brace``.
+An interpolation never holds a call, operator, field, index, literal, or
+nested string/format literal — each invalid interpolation is one parser
+diagnostic at the offending token or opener (`an interpolation needs a
+reference`, `an interpolation holds one reference — write {name}`,
+`expected '}' to close interpolation`). A level-0 literal is single-line
+— a newline anywhere in it, including inside an interpolation or comment,
+is an `unterminated format string` diagnostic at the opener; at level `#`
+and above, newlines and comments may span lines.
 
 ```rut
 import { Logger } from "ink";
@@ -190,7 +199,7 @@ significant digit's exponent is -6..=20, scientific `1e22`, `1e300`,
 (contents), and enum members (their name: `Color::Green` renders
 `Green`). Composite values — structs, arrays, tuples, `?T` boxes,
 `opaque` — are a compile error inside an f-string:
-`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first ``.
+`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first ``.
 
 ### Multi-line literals — `r#"..."#` and `f#"..."#`
 
@@ -223,11 +232,11 @@ query:
 ```
 
 `f#"..."#` is the format string with the same body law: documented
-escapes and `{{`/`}}` work as usual, lone `}` is refused, chunks may span
-lines, and holes stay single-line at every level (including one
-expression, no nested plain/raw string literals). Raw and format still do
-not combine (`rf#"..."#` does not parse). The level rules live in
-[the reference](../reference/literals-and-inference.md).
+escapes and `{{`/`}}` work as usual, lone `}` is refused, chunks and
+interpolation comments may span lines, and interpolations reference
+`self` or a `::`-separated path (never a nested string or format literal).
+Raw and format still do not combine (`rf#"..."#` does not parse). The
+level rules live in [the reference](../reference/literals-and-inference.md).
 
 ## Sequences and buffers
 
@@ -241,7 +250,7 @@ offer function main() {
     let log = Logger::new("arrays");
     let arr = [1, 2, 3];         // [i32] — the literal allocates the cell
     let zero: [u8] = [0u8; 34];  // 34 slots of 0
-    log.info(f"len={arr.len()} first={arr[0]} zero.len={zero.len()}");
+    let v = arr.len(); let v2 = arr[0]; let v3 = zero.len(); log.info(f"len={v} first={v2} zero.len={v3}");
 }
 ```
 
@@ -276,7 +285,7 @@ offer function main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let ok = decode_utf8_lossy(b) == "rut runs";   // true — content comparison
-    log.info(f"len={b.len()} roundtrip={ok}");
+    let v = b.len(); log.info(f"len={v} roundtrip={ok}");
 }
 ```
 
@@ -301,7 +310,7 @@ offer function main() {
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
     p.x = 4;            // q.x is 4 now
-    log.info(f"q.x={q.x}");
+    let x2 = q.x; log.info(f"q.x={x2}");
 }
 ```
 
@@ -350,7 +359,7 @@ offer function main() {
     let log = Logger::new("tuples");
     let (q, r) = divmod(17, 5);   // destructuring
     let t = (1, true);
-    log.info(f"q={q} r={r} t.0={t.0}");
+    let v = t.0; log.info(f"q={q} r={r} t.0={v}");
 }
 ```
 
@@ -411,7 +420,7 @@ function literals(name: str) {
     let bin = bytes::zeroed(64);     // 64 zeroed octets
     let p = Point { x: 1, y: 2 };    // record literal: no `new`
 
-    log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
+    let x2 = p.x; let v = zero[0]; let v2 = grow.len(); let v3 = bin.len(); log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={x2} zero[0]={v} len={v2} bin={v3}");
 }
 
 offer function main() {

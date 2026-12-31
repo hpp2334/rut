@@ -7,7 +7,7 @@
     { "pkg": "flow", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/flow/versions/0.2.0/pkg.zip", "sha256": "2529333317dd3b49fba72c575504213fd04e44d085d076f6d4784612c0309943" },
     { "pkg": "http", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/http/versions/0.2.0/pkg.zip", "sha256": "a2ced5c6778b518a324b95aa14b208b6a8fe086cbe79a54fb16d9b1cf4e08377" },
     { "pkg": "ink",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/ink/versions/0.2.0/pkg.zip",  "sha256": "f1d365b90e3b9d0ffca6c9f70259603cf93fcad15e07b4f54c78774452ff0674" },
-    { "pkg": "json", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/json/versions/0.2.0/pkg.zip", "sha256": "a63249fbc342e0863c256e7e5934220a1768db6538c94888cfe843d8a3bb2a47" },
-    { "pkg": "sse",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/sse/versions/0.2.0/pkg.zip",  "sha256": "a814712a16eb935495e890f165fdbda5f0ff42e8bd75fc23b6e653e711e86d19" }
+    { "pkg": "json", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/json/versions/0.2.0/pkg.zip", "sha256": "90ae62b42708e62b5a09d57e0a37141fbac58e1008278c4cbfd8b45eef759f31" },
+    { "pkg": "sse",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/sse/versions/0.2.0/pkg.zip",  "sha256": "5005d74d3b8edcc63b693a7eaeec670ab90b17b0403eeab15a398a5e1ad472ad" }
   ]
 }

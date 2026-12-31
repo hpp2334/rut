@@ -126,14 +126,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Path(ph) => {
                 self.compile_path(node, ph.get(self.ast()).segs.clone(), expected, sp)
             }
-            ExprRef::Self_(sh) => {
+            ExprRef::Self_(_) => {
                 // the receiver reads through the same single-name lane a
-                // `self` path did (the synthesized binding; `Self` in
-                // value position keeps its old unknown-name diagnostic)
-                let is_ty = sh.get(self.ast()).is_ty;
+                // `self` path did (the synthesized binding)
                 let seg = PathSeg {
                     name: rut_ast::Name {
-                        ident: if is_ty { sym::SELF_TY } else { sym::SELF },
+                        ident: sym::SELF,
                         span: sp.span(),
                     },
                     generics: Vec::new(),

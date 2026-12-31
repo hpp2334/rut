@@ -86,6 +86,50 @@ fn alias_head_enters_the_same_literal() {
 }
 
 #[test]
+fn path_head_records_carry_every_segment_and_generic() {
+    let (doc, e) = init("function f() { let r = dep::Rec { x: 1 }; }");
+    let ast = doc.ast();
+    let ExprRef::Record(h) = e else {
+        panic!("expected a path-head record literal");
+    };
+    let TyRef::Path(t) = h.get(ast).ty else {
+        panic!("expected a path head");
+    };
+    let names: Vec<String> = t
+        .get(ast)
+        .segs
+        .iter()
+        .map(|s| doc.text(s.name.span).to_string())
+        .collect();
+    assert_eq!(names, ["dep", "Rec"]);
+    assert_eq!(struct_fields(ast, e).len(), 1);
+
+    let (doc, e) = init("function f() { let r = a::Box::<i32> { v: 1 }; }");
+    let ast = doc.ast();
+    let ExprRef::Record(h) = e else {
+        panic!("expected a generic path-head record literal");
+    };
+    let TyRef::Path(t) = h.get(ast).ty else {
+        panic!("expected a path head");
+    };
+    let names: Vec<String> = t
+        .get(ast)
+        .segs
+        .iter()
+        .map(|s| doc.text(s.name.span).to_string())
+        .collect();
+    assert_eq!(names, ["a", "Box"]);
+    let segs = &t.get(ast).segs;
+    assert!(segs[0].generics.is_empty());
+    assert_eq!(segs[1].generics.len(), 1);
+    let TyRef::Path(g) = segs[1].generics[0] else {
+        panic!("expected a path type argument");
+    };
+    assert_eq!(doc.text(g.get(ast).segs[0].name.span), "i32");
+    assert_eq!(struct_fields(ast, e).len(), 1);
+}
+
+#[test]
 fn nested_literal_is_a_record_value() {
     let (doc, e) = init(r#"function f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#);
     let ast = doc.ast();
@@ -177,8 +221,8 @@ fn binding_pass_registers_every_destructured_loop_name() {
 
 #[test]
 fn an_unterminated_record_literal_still_returns() {
-    // the recovery loop must make progress at EOF: an f-string hole
-    // whose expression opens a record literal and never closes used to
+    // the recovery loop must make progress at EOF: an interpolation
+    // followed by an open record-literal token and never closed used to
     // spin the struct frame forever
     let (doc, diags) = parse("function f() { let x = f\"CHECKSUM {sint {\n");
     assert!(!diags.is_empty(), "the incomplete text reports its gap");

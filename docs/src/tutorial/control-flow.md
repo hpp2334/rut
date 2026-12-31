@@ -59,7 +59,7 @@ offer function main() {
     let log = Logger::new("if-expr");
     for (let n of [95, 72, 10]) {
         let verdict = if (n > 50) { "pass" } else { "fail" };
-        log.info(f"{n}: {grade(n)}, {verdict}");
+        let v = grade(n); log.info(f"{n}: {v}, {verdict}");
     }
 }
 ```
@@ -94,7 +94,7 @@ offer function main() {
         marks[m] = 1;
         m += i;
     }
-    log.info(f"marks[4]={marks[4]} marks[5]={marks[5]} stopped at m={m}");
+    let v = marks[4]; let v2 = marks[5]; log.info(f"marks[4]={v} marks[5]={v2} stopped at m={m}");
 }
 ```
 
@@ -179,7 +179,7 @@ offer function main() {
     let log = Logger::new("swap");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
-    log.info(f"first={xs[0]} last={xs[2]}");
+    let v = xs[0]; let v2 = xs[2]; log.info(f"first={v} last={v2}");
 }
 ```
 
@@ -210,7 +210,7 @@ function fact(n: i32) -> i32 {
 
 offer function main() {
     let log = Logger::new("tail");
-    log.info(f"{plus_one(41)} {fact(5)}");
+    let v = plus_one(41); let v2 = fact(5); log.info(f"{v} {v2}");
 }
 ```
 
@@ -243,7 +243,7 @@ function classify(n: i32) -> str {
 offer function main() {
     let log = Logger::new("when");
     for (let n of [0, 2, 9]) {
-        log.info(f"{n}: {classify(n)}");
+        let v = classify(n); log.info(f"{n}: {v}");
     }
 }
 ```
@@ -375,7 +375,7 @@ offer function main() {
     let log = Logger::new("nullable");
     let p: ?Point = Point { x: 1, y: 2 };
     when (p != nil) {
-        true  -> { log.info(f"point {p!.x} {p!.y}"); },
+        true  -> { let v = p!.x; let v2 = p!.y; log.info(f"point {v} {v2}"); },
         false -> { log.info("point: nil"); },
     }
 }
@@ -422,7 +422,7 @@ function light_for(i: i32) -> Light {
 offer function main() {
     let log = Logger::new("light");
     let raw = when (1) { 0 -> 1 == 0, else -> 1 > 0 };
-    log.info(f"{light_for(0)} {light_for(1)} {light_for(5)} {raw}");
+    let v = light_for(0); let v2 = light_for(1); let v3 = light_for(5); log.info(f"{v} {v2} {v3} {raw}");
 }
 ```
 
@@ -465,7 +465,7 @@ offer function main() {
     let log = Logger::new("lights");
 
     for (let n of [0, 2, 9]) {
-        log.info(f"{n}: {classify(n)}");
+        let v = classify(n); log.info(f"{n}: {v}");
     }
 
     let i = 0;

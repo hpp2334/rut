@@ -102,7 +102,7 @@ function kind<T requires Ridge | Trench>(x: T) -> str { return "geo"; }
 
 offer function main() {
     let log = Logger::new("t");
-    log.info(f"{name(Ridge { depth: 3 })} {kind(Trench { depth: 1 })}");
+    let v = name(Ridge { depth: 3 }); let v2 = kind(Trench { depth: 1 }); log.info(f"{v} {v2}");
 }
 ```
 

@@ -35,7 +35,7 @@ offer function main() {
     let log = Logger::new("cells");
     let a: ?Node = Node { next: nil };
     let b = a;              // one retain
-    log.info(f"a == b: {a == b}");   // one cell — it dies when the LAST of a, b goes away
+    let v = a == b; log.info(f"a == b: {v}");   // one cell — it dies when the LAST of a, b goes away
 }
 ```
 
@@ -93,7 +93,7 @@ struct Connection {
     }
 
     [disposal] function close(self, cx: DisposalContext) {
-        self.log.info(f"closed {self.url}");
+        let url2 = self.url; self.log.info(f"closed {url2}");
     }
 }
 
@@ -157,9 +157,9 @@ offer function main() {
     let log = Logger::new("rc");
     let m = Model { name: "doc" };
     let v = View { model: nil, observer: Weak::new(m) };   // observe without owning
-    log.info(f"holding {m.name}; the view holds only a weak edge");
+    let name2 = m.name; log.info(f"holding {name2}; the view holds only a weak edge");
     m = Model { name: "next" };   // the old cell's last strong reference dies here
-    log.info(f"upgrade() answers nil: {v.observer!.upgrade() == nil}");
+    let v2 = v.observer!.upgrade() == nil; log.info(f"upgrade() answers nil: {v2}");
 }
 ```
 

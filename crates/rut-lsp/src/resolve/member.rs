@@ -266,7 +266,7 @@ pub(crate) fn recv_ty(w: &World, file: FileId, pos: u32, recv: Recv) -> Option<T
     let ast = w.file(file).doc.ast();
     match recv {
         Recv::Expr(e) => match e {
-            ExprRef::Self_(h) if !h.get(ast).is_ty => {
+            ExprRef::Self_(_) => {
                 // the enclosing type lives in the HOME file — the
                 // only file whose spans index the cursor's
                 // offsets (a foreign world file's byte spans are

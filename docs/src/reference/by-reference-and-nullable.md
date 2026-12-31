@@ -25,7 +25,7 @@ offer function main() {
     let p = Point { x: 1, y: 2 };
     let q = p;              // SHARE: one cell, two names — no copy
     p.x = 4;                // q.x is 4 now
-    log.info(f"{q.x}");
+    let x2 = q.x; log.info(f"{x2}");
 }
 ```
 
@@ -172,7 +172,7 @@ offer function main() {
     let header = bytes::from([1, 2, 3]);
     let alias = header;                                     // shares: one buffer, two names
     let diverged = bytes::concat(header, bytes::zeroed(0)); // a fresh buffer, same octets
-    log.info(f"{alias == header} {diverged == header}");
+    let v = alias == header; let v2 = diverged == header; log.info(f"{v} {v2}");
 }
 ```
 

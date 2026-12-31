@@ -84,7 +84,10 @@ fn node_at_finds_the_deepest_node() {
 fn node_at_lands_on_error_fences() {
     let (doc, diags) = parse(BROKEN);
     let ast = doc.ast();
-    assert_eq!(diags.len(), 2, "the fence owns its region's diags");
+    // one fault, one diagnostic: the generic declaration row owns the
+    // region (no duplicate generic row from the recovery transaction)
+    assert_eq!(diags.len(), 1, "one row for the one garbage item");
+    assert_eq!(diags[0].msg, "expected a declaration, found `oops`");
     let pos = BROKEN.find("oops").unwrap() as u32;
     let h = ast.node_at(pos).expect("the fence covers the garbage");
     assert!(

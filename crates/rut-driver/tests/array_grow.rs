@@ -218,7 +218,7 @@ import { DisposalContext } from "builtin";
 struct A {
     n: i32 = 0;
     [disposal] function release(self, cx: DisposalContext) {
-        Logger::new("t").info(f"gone {self.n}");
+        let n2 = self.n; Logger::new("t").info(f"gone {n2}");
     }
 }
 offer function main() -> i32 {

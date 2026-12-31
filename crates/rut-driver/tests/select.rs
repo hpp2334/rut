@@ -83,9 +83,9 @@ async function quick(log: opaque) -> str {
 async function raced(log: opaque) -> nil {
     let winner = await select2(slow(log), quick(log));
     if (winner.is_a()) {
-        logger_log(log, 2, f"slow: {winner.a_value()}");
+        let v = winner.a_value(); logger_log(log, 2, f"slow: {v}");
     } else {
-        logger_log(log, 2, f"quick: {winner.b_value()}");
+        let v2 = winner.b_value(); logger_log(log, 2, f"quick: {v2}");
     }
 }
 
@@ -119,7 +119,7 @@ async function fetch(log: opaque) -> str {
 async function fetch_or_timeout(log: opaque) -> nil {
     let winner = await select2(fetch(log), sleep(50));
     if (winner.is_a()) {
-        logger_log(log, 2, f"got {winner.a_value()}");
+        let v = winner.a_value(); logger_log(log, 2, f"got {v}");
     } else {
         logger_log(log, 2, "timeout");
     }
@@ -151,7 +151,7 @@ struct Tracked {
     n: i32 = 0;
 
     [disposal] function dispose_tracked(self, cx: DisposalContext) {
-        Logger::new("t").info(f"gone {self.n}");
+        let n2 = self.n; Logger::new("t").info(f"gone {n2}");
     }
 }
 
@@ -317,7 +317,7 @@ struct Tracked {
     tag: str;
 
     [disposal] function dispose_tracked(self, cx: DisposalContext) {
-        Logger::new("t").info(f"cancelled {self.tag}");
+        let tag2 = self.tag; Logger::new("t").info(f"cancelled {tag2}");
     }
 }
 
@@ -446,7 +446,7 @@ async function settle_later(done: Completer<str>, tag: str) -> nil {
 async function fetch_or_timeout(log: opaque) -> nil {
     let winner = await select2(fake_fetch("payload"), sleep(5_000));
     if (winner.is_a()) {
-        logger_log(log, 2, f"got {winner.a_value()}");
+        let v = winner.a_value(); logger_log(log, 2, f"got {v}");
     } else {
         logger_log(log, 2, "timeout");
     }

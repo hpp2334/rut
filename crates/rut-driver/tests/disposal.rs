@@ -67,7 +67,7 @@ use std::rc::Rc;
 
 const DISP: &str = r#"
 import { DisposalContext } from "builtin";
-struct A { public n: i32 = 0;  [disposal] function release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
+struct A { public n: i32 = 0;  [disposal] function release(self, cx: DisposalContext) { let n2 = self.n; Logger::new("t").info(f"gone {n2}"); } }
 "#;
 
 #[test]

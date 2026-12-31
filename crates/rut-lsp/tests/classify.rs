@@ -74,11 +74,11 @@ fn members_fields_and_locals() {
 }
 
 #[test]
-fn f_string_tiles_and_lexes_holes() {
+fn f_string_tiles_and_classifies_interpolation_references() {
     let mut s = S::boot();
-    let src = "function f() -> nil { log.info(f\"{color_name(Color::Red)} area={c.area()}\"); }";
+    let src = "function f(c: C) -> nil { log.info(f\"{Color::Red} c={c}\"); }";
     let toks = toks_of(&mut s, "file:///t/fstring.rut", src);
-    // the whole literal tiles with strings + hole tokens, no overlap
+    // the whole literal tiles with strings + interpolation tokens, no overlap
     let lit = src.find("f\"").unwrap();
     let lit_end = src.find("\");").unwrap() + 1; // past the closing quote
     let inside: Vec<&Tok> = toks
@@ -92,10 +92,10 @@ fn f_string_tiles_and_lexes_holes() {
         prev_hi = t.hi;
     }
     assert_eq!(prev_hi, lit_end);
-    // hole contents classify: `Color` type, `Red` enumMember, `area` method
+    // interpolation references classify: `Color` type, `Red` enumMember, `c` variable
     assert_eq!(types_of(&toks, "Color"), vec![t::TYPE]);
     assert_eq!(types_of(&toks, "Red"), vec![t::ENUM_MEMBER]);
-    assert_eq!(types_of(&toks, "area"), vec![t::METHOD]);
+    assert_eq!(types_of(&toks, "c"), vec![t::PARAMETER, t::VARIABLE]);
 }
 
 #[test]

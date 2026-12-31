@@ -62,30 +62,38 @@ fn an_edit_inside_a_literal_reanchors_to_the_literal() {
 }
 
 #[test]
-fn an_fstr_suffix_shifts_its_holes_with_it() {
+fn an_fstr_suffix_shifts_its_interpolations_with_it() {
     // the edit sits BEFORE the f-string, so the FStr token rides the
-    // shifted suffix — its hole tokens must move with it
+    // shifted suffix — its interpolation span and tokens must move with it
     let text = "let n = 2;\nlet s = f\"x{a}y\";\n";
     let new = "let q = 0;\nlet n = 2;\nlet s = f\"x{a}y\";\n";
     let (_, mut toks) = src_toks(text);
     apply_edit(text, new, &mut toks);
     let (_, cold) = src_toks(new);
     assert_eq!(toks, cold, "spliced ≡ cold");
-    let (span, hole_lo) = toks
+    let (span, interp) = toks
         .iter()
         .find_map(|t: &Token| match &t.tok {
             Tok::FStr(f) => {
-                let hole = f.parts.iter().find_map(|p| match p {
-                    FPart::Hole(h) => h.iter().find(|t| t.tok != Tok::Eof),
+                let interp = f.parts.iter().find_map(|p| match p {
+                    FPart::Interpolation(interp) => Some((interp.span, interp.tokens.clone())),
                     FPart::Lit(_) => None,
                 });
-                Some((t.span, hole.map(|h| h.span)))
+                Some((t.span, interp))
             }
             _ => None,
         })
         .expect("the f-string token survives");
     assert_eq!(span.lo, 30, "the token shifted by the inserted 11 bytes");
-    assert_eq!(hole_lo.map(|s| s.lo), Some(34), "the hole shifted with it");
+    let (ispan, itoks) = interp.expect("the interpolation survives");
+    assert_eq!(
+        (ispan.lo, ispan.hi),
+        (33, 36),
+        "brace-inclusive shifted span"
+    );
+    assert_eq!(itoks.len(), 1, "one ordinary token, no synthetic EOF");
+    assert_eq!(itoks[0].span.lo, 34, "the reference token shifted with it");
+    assert_eq!(itoks[0].span.hi, 35);
 }
 
 #[test]

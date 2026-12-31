@@ -7,7 +7,7 @@ mod common;
 use common as rut_vm;
 use rut_vm::interp::Vm;
 
-use rut_driver::Diag;
+use rut_driver::{Diag, Manifest, Pkg};
 use rut_host::RutStrHandle;
 
 fn compile(src: &str) -> common::GraphOutput {
@@ -379,9 +379,48 @@ offer function main() -> i32 {
 "#,
     );
     assert!(
-        msg.contains("`when` pattern `Right` does not match the scrutinee type `Left`"),
+        msg.contains("`when` pattern `Right::C` does not match the scrutinee type `Left`"),
         "got: {msg}"
     );
+}
+
+#[test]
+fn nullable_scrutinee_prints_written_pattern_path() {
+    let msg = one_diag(
+        r#"
+enum Color { Red, Green }
+
+offer function main() -> i32 {
+    let c: ?Color = Color::Red;
+    return when (c) {
+        Color::Red -> 1,
+        else -> 0,
+    };
+}
+"#,
+    );
+    assert!(
+        msg.contains("`when` pattern `Color::Red` does not match the scrutinee type `?Color`"),
+        "got: {msg}"
+    );
+}
+
+#[test]
+fn unqualified_enum_member_pattern_is_unknown() {
+    let d = one_diag_full(
+        r#"
+enum Color { Red, Green }
+
+offer function main() -> i32 {
+    let c = Color::Red;
+    return when (c) {
+        Red -> 1,
+        Color::Green -> 2,
+    };
+}
+"#,
+    );
+    assert_eq!(d.msg, "unknown pattern `Red`");
 }
 
 // ---- literals ----
@@ -917,7 +956,7 @@ offer function main() -> str {
 
 #[test]
 fn generic_placeholder_scrutinee_defers_coverage() {
-    compile_ok(
+    let v = run_i32(
         r#"
 function pick<T>(x: T) -> i32 {
     return when (x) {
@@ -926,9 +965,37 @@ function pick<T>(x: T) -> i32 {
     };
 }
 
-offer function main() -> i32 { return 0; }
+offer function main() -> i32 {
+    if (pick::<bool>(true) != 1) { return 1; }
+    if (pick::<bool>(false) != 2) { return 2; }
+    0
+}
 "#,
     );
+    assert_eq!(v, 0);
+}
+
+#[test]
+fn generic_placeholder_no_else_rejects_non_enumerable_specialization() {
+    for ty in ["i32", "i64"] {
+        let msg = one_diag(&format!(
+            r#"
+function pick<T>(x: T) -> i32 {{
+    return when (x) {{
+        1 -> 10,
+    }};
+}}
+
+offer function main() -> i32 {{ pick::<{ty}>(1) }}
+"#
+        ));
+        assert!(
+            msg.contains("needs an `else` arm")
+                && msg.contains(&format!("`{ty}`"))
+                && msg.contains("only enums and `bool` are enumerable"),
+            "{ty}: got: {msg}"
+        );
+    }
 }
 
 #[test]
@@ -943,9 +1010,274 @@ function pick<T>(x: T) -> i32 {
 }
 
 offer function main() -> i32 {
-    pick::<i32>(0)
+    if (pick::<i32>(1) != 10) { return 1; }
+    if (pick::<i32>(0) != 20) { return 2; }
+    if (pick::<i64>(1) != 10) { return 3; }
+    0
 }
 "#,
     );
-    assert_eq!(v, 20);
+    assert_eq!(v, 0);
+}
+
+#[test]
+fn generic_placeholder_enum_qualified_arms_match() {
+    let v = run_i32(
+        r#"
+enum Color { Red, Green, Blue }
+
+function pick<T>(x: T) -> i32 {
+    return when (x) {
+        Color::Red -> 1,
+        Color::Green -> 2,
+        Color::Blue -> 3,
+    };
+}
+
+offer function main() -> i32 {
+    pick::<Color>(Color::Red) * 100
+        + pick::<Color>(Color::Green) * 10
+        + pick::<Color>(Color::Blue)
+}
+"#,
+    );
+    assert_eq!(v, 123);
+}
+
+#[test]
+fn generic_placeholder_arm_mismatch_surfaces_at_specialization() {
+    let msg = one_diag(
+        r#"
+function pick<T>(x: T) -> i32 {
+    return when (x) {
+        true -> 1,
+        false -> 2,
+    };
+}
+
+offer function main() -> i32 {
+    pick::<i32>(1)
+}
+"#,
+    );
+    assert!(
+        msg.contains("`when` pattern `true` does not match the scrutinee type `i32`"),
+        "got: {msg}"
+    );
+}
+
+// ---- divergent arms / control flow ----
+
+#[test]
+fn enum_when_str_arm_returning_returns_value() {
+    let v = run_str(
+        r#"
+enum Light { Green, Yellow, Red }
+
+function action(l: Light) -> str {
+    return when (l) {
+        Light::Green -> { return "g"; },
+        Light::Yellow -> "y",
+        Light::Red -> "r",
+    };
+}
+
+offer function main() -> str {
+    action(Light::Green)
+}
+"#,
+    );
+    assert_eq!(v, "g");
+}
+
+#[test]
+fn when_break_arm_in_loop_accumulates() {
+    let v = run_i32(
+        r#"
+offer function main() -> i32 {
+    let acc = 0;
+    let i = 0;
+    while (i < 6) {
+        let v = when (i) {
+            3 -> { break; },
+            else -> i * 2,
+        };
+        acc += v;
+        i += 1;
+    }
+    acc
+}
+"#,
+    );
+    assert_eq!(v, 6);
+}
+
+#[test]
+fn when_continue_arm_in_loop_accumulates() {
+    let v = run_i32(
+        r#"
+offer function main() -> i32 {
+    let acc = 0;
+    let i = 0;
+    while (i < 6) {
+        let v = when (i) {
+            2 -> { i += 1; continue; },
+            else -> i,
+        };
+        acc += v;
+        i += 1;
+    }
+    acc
+}
+"#,
+    );
+    assert_eq!(v, 13);
+}
+
+#[test]
+fn all_diverging_when_tail_satisfies_return_type() {
+    let v = run_i32(
+        r#"
+function pick(n: i32) -> i32 {
+    when (n) {
+        1 -> { return 10; },
+        else -> { return 20; },
+    }
+}
+
+offer function main() -> i32 {
+    pick(1) + pick(2)
+}
+"#,
+    );
+    assert_eq!(v, 30);
+}
+
+// ---- namespace paths / empty forms ----
+
+fn compile_dep(app_src: &str, dep_src: &str) -> common::GraphOutput {
+    let dep = Pkg::builder("pal", dep_src).build();
+    let app = Pkg::builder("app", app_src)
+        .manifest(Manifest::lib("app", &["pal"]))
+        .build();
+    match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(dep)
+                .pkg(app)
+                .root("app")
+                .build(),
+        )
+        .build()
+        .compile()
+    {
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
+            program: None,
+        },
+    }
+}
+
+#[test]
+fn dep_namespace_enum_pattern_runs() {
+    let app_src = r#"
+import { Color } from "pal";
+import * as pal from "pal";
+
+offer function main() -> i32 {
+    let c = Color::Red;
+    return when (c) {
+        pal::Color::Red -> 1,
+        pal::Color::Green -> 2,
+    };
+}
+"#;
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(Pkg::builder("pal", "export enum Color { Red, Green }\n").build())
+                .pkg(
+                    Pkg::builder("app", app_src)
+                        .manifest(Manifest::lib("app", &["pal"]))
+                        .build(),
+                )
+                .root("app")
+                .build(),
+        )
+        .build()
+        .compile()
+        .expect("compile");
+    let out = common::GraphOutput::from_compiled(compiled.clone());
+    assert!(out.diags.is_empty(), "diags: {:?}", msgs(&out.diags));
+    let mut vm = Vm::new_from_compiled(compiled)
+        .expect("compiled parts")
+        .build()
+        .expect("vm");
+    let v: i32 = vm.call("main", ()).expect("run");
+    assert_eq!(v, 1);
+}
+
+#[test]
+fn dep_namespace_pattern_mismatch_prints_written_path() {
+    let out = compile_dep(
+        r#"
+import * as pal from "pal";
+
+enum Other { A }
+
+offer function main() -> i32 {
+    let o = Other::A;
+    return when (o) {
+        pal::Color::Red -> 1,
+        else -> 0,
+    };
+}
+"#,
+        "export enum Color { Red, Green }
+",
+    );
+    let ms = msgs(&out.diags);
+    assert_eq!(out.diags.len(), 1, "one diagnostic: {ms:?}");
+    assert!(
+        ms[0]
+            .contains("`when` pattern `pal::Color::Red` does not match the scrutinee type `Other`"),
+        "got: {ms:?}"
+    );
+}
+
+#[test]
+fn empty_when_is_rejected() {
+    let out = compile(
+        r#"
+offer function main() -> i32 {
+    when (1) { }
+    0
+}
+"#,
+    );
+    let ms = msgs(&out.diags);
+    assert!(!out.diags.is_empty(), "empty when rejected: {ms:?}");
+    assert!(
+        ms.iter()
+            .any(|m| m.contains("a `when` needs at least one arm")),
+        "got: {ms:?}"
+    );
+}
+
+#[test]
+fn empty_enum_when_is_rejected() {
+    let out = compile(
+        r#"
+enum Empty { }
+
+function over(e: Empty) -> i32 {
+    return when (e) { else -> 0 };
+}
+
+offer function main() -> i32 { 0 }
+"#,
+    );
+    let ms = msgs(&out.diags);
+    assert!(!out.diags.is_empty(), "empty enum rejected: {ms:?}");
 }

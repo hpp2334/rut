@@ -472,7 +472,7 @@ import { create_logger, logger_log } from "ink";
 
 async function consumer(log: opaque, f: Future<str>, tag: str) -> nil {
     let v = await f;
-    logger_log(log, 2, f"{tag}:got={v} len={v.len()}");
+    let v2 = v.len(); logger_log(log, 2, f"{tag}:got={v} len={v2}");
 }
 
 async function producer_heap(log: opaque, done: Completer<str>, tag: str) -> nil {

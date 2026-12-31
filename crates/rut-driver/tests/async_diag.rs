@@ -632,3 +632,94 @@ async function go(log: opaque) -> nil {
         "the cancelled child never wins: {sink:?}"
     );
 }
+
+#[test]
+fn when_tail_future_arms_report_per_arm_expected_with_hint() {
+    let ds = graph_diags(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    when (true) {
+        true -> work(),
+        false -> work(),
+    }
+}
+"#,
+    );
+    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    assert_eq!(ms.len(), 2, "one row per arm, got {ms:?}");
+    for m in &ms {
+        assert!(
+            m.contains("`when` arm is `Future<nil>`, `nil` expected"),
+            "got: {m}"
+        );
+        assert!(
+            m.contains(
+                "`Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it"
+            ),
+            "got: {m}"
+        );
+        assert!(!m.contains("arms must agree"), "got: {m}");
+    }
+}
+
+#[test]
+fn when_let_future_arms_report_per_arm_expected_with_hint() {
+    let ds = graph_diags(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    let x: nil = when (true) {
+        true -> work(),
+        false -> work(),
+    };
+    let _ = x;
+}
+"#,
+    );
+    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    assert_eq!(ms.len(), 2, "one row per arm, got {ms:?}");
+    for m in &ms {
+        assert!(
+            m.contains("`when` arm is `Future<nil>`, `nil` expected"),
+            "got: {m}"
+        );
+        assert!(
+            m.contains(
+                "`Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it"
+            ),
+            "got: {m}"
+        );
+        assert!(!m.contains("arms must agree"), "got: {m}");
+    }
+}
+
+#[test]
+fn when_statement_future_arms_report_discarded_hint() {
+    let ds = graph_diags(
+        r#"
+async function work() -> nil { }
+
+offer function main() -> nil {
+    when (true) {
+        true -> work(),
+        false -> work(),
+    }
+    let x = 0;
+}
+"#,
+    );
+    let ms: Vec<String> = ds.iter().map(|d| d.msg.clone()).collect();
+    assert_eq!(ms.len(), 2, "one row per discarded arm, got {ms:?}");
+    for m in &ms {
+        assert!(m.contains("discarded"), "got: {m}");
+        assert!(m.contains("Future<nil>"), "got: {m}");
+        assert!(
+            m.contains("await") && m.contains("launch_future"),
+            "got: {m}"
+        );
+        assert!(!m.contains("arms must agree"), "got: {m}");
+    }
+}

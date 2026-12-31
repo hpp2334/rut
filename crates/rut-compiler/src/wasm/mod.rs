@@ -7,8 +7,10 @@
 //! never exposes executable IR.
 
 use rut_abi::shape::Shape;
+use rut_ast::lexer::diag::Diag;
 
 use crate::key::Spec;
+use crate::session::files::ModuleFileSpan;
 use crate::session::Compilation;
 
 /// One callable offer exported by the guest.
@@ -52,15 +54,21 @@ pub struct Emitted {
     pub host_demands: Vec<HostDemandRow>,
 }
 
-/// A loud, diagnostic-bearing emission refusal.
+/// A loud, diagnostic-bearing emission refusal. When the refusal came
+/// from a source node, `diag` carries the located `Diag` (file label,
+/// span and message) the driver renders through its one renderer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmitError {
     pub msg: String,
+    pub diag: Option<Diag>,
 }
 
 impl EmitError {
     pub(crate) fn new(msg: impl Into<String>) -> EmitError {
-        EmitError { msg: msg.into() }
+        EmitError {
+            msg: msg.into(),
+            diag: None,
+        }
     }
 }
 
@@ -72,11 +80,54 @@ impl std::fmt::Display for EmitError {
 
 impl std::error::Error for EmitError {}
 
+/// The backend's internal refusal: the public message plus its source
+/// site when one exists (the owning package and the filed span).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EmitFault {
+    pub(crate) msg: String,
+    pub(crate) pkg: Option<Spec>,
+    pub(crate) span: Option<ModuleFileSpan>,
+}
+
+impl EmitFault {
+    pub(crate) fn new(msg: impl Into<String>) -> EmitFault {
+        EmitFault {
+            msg: msg.into(),
+            pkg: None,
+            span: None,
+        }
+    }
+
+    /// Attach a source site only when the fault has none yet (the
+    /// innermost node wins).
+    pub(crate) fn or_at(mut self, pkg: &Spec, span: ModuleFileSpan) -> EmitFault {
+        if self.span.is_none() && !span.is_none() {
+            self.pkg = Some(pkg.clone());
+            self.span = Some(span);
+        }
+        self
+    }
+}
+
+impl From<EmitError> for EmitFault {
+    fn from(e: EmitError) -> EmitFault {
+        EmitFault::new(e.msg)
+    }
+}
+
 pub(crate) fn emit_wasm(compilation: &Compilation) -> Result<Emitted, EmitError> {
     let Some(linked) = &compilation.linked else {
         return Err(EmitError::new("compile produced no linked program"));
     };
-    crate::wasm::emit::emit(compilation, linked)
+    crate::wasm::emit::emit(compilation, linked).map_err(|f| {
+        let diag = match (&f.pkg, f.span) {
+            (Some(pkg), Some(span)) if !span.is_none() => {
+                Some(compilation.emit_diag(pkg, span, f.msg.clone()))
+            }
+            _ => None,
+        };
+        EmitError { msg: f.msg, diag }
+    })
 }
 
 mod ctx;

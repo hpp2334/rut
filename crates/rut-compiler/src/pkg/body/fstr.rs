@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// The `ExprRef` a valid interpolation target compiles as; a fenced
+/// `Error` target has none (the parser already diagnosed it).
+fn interpolation_target(ast: &rut_ast::Ast, ih: Handle<InterpolationExpr>) -> Option<ExprRef> {
+    match &ih.get(ast).target {
+        InterpolationRef::Path(h) => Some(ExprRef::Path(*h)),
+        InterpolationRef::Self_(h) => Some(ExprRef::Self_(*h)),
+        InterpolationRef::Error(_) => None,
+    }
+}
+
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_fstr(
         &mut self,
@@ -20,17 +30,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let ch = self.recorder.peek_children(m);
         let mut ci = 0usize;
-        let ir_parts = parts
-            .iter()
-            .map(|p| match p {
-                FPartAst::Lit(s) => crate::typed::FStrPart::Lit(s.clone().into()),
-                FPartAst::Hole(_) => {
+        let mut ir_parts = Vec::new();
+        for p in &parts {
+            match p {
+                FPartAst::Lit(s) => ir_parts.push(crate::typed::FStrPart::Lit(s.clone().into())),
+                FPartAst::Interpolation(ih) => {
+                    if interpolation_target(self.ast(), *ih).is_none() {
+                        continue;
+                    }
                     let n = ch.get(ci).copied().unwrap_or(ch[0]);
                     ci += 1;
-                    crate::typed::FStrPart::Hole(n)
+                    ir_parts.push(crate::typed::FStrPart::Interpolation(n));
                 }
-            })
-            .collect();
+            }
+        }
         let kind = crate::typed::Kind::FStr { parts: ir_parts };
         self.recorder
             .node(kind, self.compile.types.key_of(ty), m, sp);
@@ -63,19 +76,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if parts.len() < 2 {
             return Ok(false);
         }
-        let FPartAst::Hole(e0) = &parts[0] else {
+        let FPartAst::Interpolation(ih0) = &parts[0] else {
             return Ok(false);
         };
-        let ExprRef::Path(ph0) = *e0 else {
-            return Ok(false);
+        let ph0 = match &ih0.get(self.ast()).target {
+            InterpolationRef::Path(h) => *h,
+            _ => return Ok(false),
         };
         let segs = ph0.get(self.ast()).segs.clone();
         if segs.len() != 1 || segs[0].name.ident != name || !segs[0].generics.is_empty() {
             return Ok(false);
         }
         for p in &parts[1..] {
-            if let FPartAst::Hole(e) = p {
-                if self.expr_mentions(*e, name) {
+            if let FPartAst::Interpolation(ih) = p {
+                let Some(e) = interpolation_target(self.ast(), *ih) else {
+                    continue;
+                };
+                if self.expr_mentions(e, name) {
                     return Ok(false);
                 }
             }
@@ -85,15 +102,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(true)
     }
 
-    /// Typecheck f-string parts: a literal is already `str`, a hole its
-    /// value (must be formattable; the pop demand applies at the hole).
+    /// Typecheck f-string parts: a literal is already `str`; an
+    /// interpolation's target reference is compiled and checked (must be
+    /// formattable; the pop demand applies at the target span). A
+    /// fenced `Error` target was already diagnosed by the parser and is
+    /// skipped clean.
     fn compile_fstr_parts(&mut self, parts: &[FPartAst], sp: ModuleFileSpan) -> TcResult<()> {
         let _ = sp;
         for p in parts {
             match p {
                 FPartAst::Lit(_) => {}
-                FPartAst::Hole(e) => {
-                    let t = self.compile_expr(*e, None)?;
+                FPartAst::Interpolation(ih) => {
+                    let Some(e) = interpolation_target(self.ast(), *ih) else {
+                        continue;
+                    };
+                    let t = self.compile_expr(e, None)?;
                     self.demand_assert(t, self.at_any(e.any()))?;
                     self.check_formattable(t, self.at_any(e.any()))?;
                 }
@@ -117,7 +140,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             TyKind::Prim(_) | TyKind::Str | TyKind::Enum { .. } => Ok(()),
             _ => {
                 self.compile.build.err(sp, format!(
-                    "`{}` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first",
+                    "`{}` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first",
                     self.ty_name(ty)
                 ));
                 Err(())
@@ -126,7 +149,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Does the AST expression mention `name` as a value? A purely
-    /// syntactic scan over the hole's tree (no capture law, no IR).
+    /// syntactic scan over the expression's tree (no capture law, no IR).
     fn expr_mentions(&mut self, node: ExprRef, name: IdentId) -> bool {
         match node {
             ExprRef::Block(bh) => self.block_mentions(bh, name),
@@ -136,14 +159,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .segs
                 .first()
                 .is_some_and(|s| s.name.ident == name),
-            ExprRef::Self_(h) => {
-                let n = if h.get(self.ast()).is_ty {
-                    sym::SELF_TY
-                } else {
-                    sym::SELF
-                };
-                n == name
-            }
+            ExprRef::Self_(_) => sym::SELF == name,
             ExprRef::Call(h) => {
                 let (callee, args) = {
                     let n = h.get(self.ast());
@@ -205,16 +221,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.expr_mentions(expr, name)
             }
             ExprRef::FStr(h) => {
-                let holes: Vec<ExprRef> = h
+                let targets: Vec<ExprRef> = h
                     .get(self.ast())
                     .parts
                     .iter()
                     .filter_map(|p| match p {
-                        FPartAst::Hole(e) => Some(*e),
+                        FPartAst::Interpolation(ih) => interpolation_target(self.ast(), *ih),
                         FPartAst::Lit(_) => None,
                     })
                     .collect();
-                holes.iter().any(|e| self.expr_mentions(*e, name))
+                targets.iter().any(|e| self.expr_mentions(*e, name))
             }
             ExprRef::Record(h) => {
                 let (ty, fields) = {

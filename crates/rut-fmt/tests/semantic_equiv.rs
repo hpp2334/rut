@@ -143,7 +143,7 @@ offer function main() {
 }
 
 #[test]
-fn fstring_holes_and_escapes_survive_formatting() {
+fn fstring_interpolations_and_escapes_survive_formatting() {
     probe(
         "fstring",
         r#"
@@ -151,7 +151,7 @@ import { print } from "print";
 offer function main() {
     let name = "fmt";
     let n = 42;
-    print(f"hi {name} n={n} sum={n + 8} braced={{literal}} tab\tend");
+    let v = n + 8; print(f"hi {name} n={n} sum={v} braced={{literal}} tab\tend");
 }
 "#,
     );
@@ -172,7 +172,7 @@ offer function main() {
     let xs = [1, 2, 3];
     let rep = [0; 3];
     let p = P { x: 1, y: 2 };
-    print(f"{empty.len()} {xs.len()} {rep[1]} {p.x + p.y}");
+    let v = empty.len(); let v2 = xs.len(); let v3 = rep[1]; let v4 = p.x + p.y; print(f"{v} {v2} {v3} {v4}");
 }
 "#,
     );
@@ -194,7 +194,7 @@ struct Task {
 offer function main() {
     let id = 7;
     let t = Task { id, title: "Eat an apple", completed: false };
-    print(f"{t.id} {t.title} {t.completed}");
+    let id2 = t.id; let title2 = t.title; let completed2 = t.completed; print(f"{id2} {title2} {completed2}");
 }
 "#;
     let want = run(src).unwrap_or_else(|e| panic!("shorthand: original does not run: {e}"));
@@ -266,7 +266,7 @@ offer function main() {
     let a = xs[1] + xs.len();            // index + method
     let pair = pick(xs, 2);              // the (T, ok) record
     if (pair.1) {
-        print(f"{a} {pair.0}");
+        let v = pair.0; print(f"{a} {v}");
     }
 }
 "#,
@@ -295,7 +295,7 @@ offer function main() {
             b.v = 1 + 2
         };
         await g;
-        print(f"tail {b.v}");
+        let v2 = b.v; print(f"tail {v2}");
     };
     launch_future(f);
 }
@@ -361,18 +361,17 @@ offer function main() {
 }
 
 #[test]
-fn when_in_an_fstring_hole_survives_formatting() {
-    // ground truth 2: `f"{when (n) { .. }}"` printed the hole on four
-    // lines and the formatted text failed with `unterminated
-    // format-string hole`. The when's VALUE rides the log line — the
-    // program's observable.
+fn when_bound_temporary_survives_formatting() {
+    // ground truth 2: a bound `when` temporary cited in an f-string
+    // interpolation runs and formats identically. The when's VALUE rides
+    // the log line — the program's observable.
     probe(
-        "when-hole",
+        "when-bound",
         r#"
 import { print } from "print";
 offer function main() {
     let n = 2;
-    let msg = f"n={when (n) { 1 -> 10, else -> 20 }}";
+    let v = when (n) { 1 -> 10, else -> 20 }; let msg = f"n={v}";
     print(msg);
 }
 "#,
@@ -398,7 +397,7 @@ struct Point implement Shape {
 }
 offer function main() {
     let p = Point { x: 2.0, y: 3.0 };
-    print(f"{p.area()}");
+    let v = p.area(); print(f"{v}");
 }
 "#,
     );

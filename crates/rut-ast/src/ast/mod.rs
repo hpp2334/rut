@@ -75,8 +75,9 @@ pub use stmt::{
 pub use expr::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode,
-    IfExprNode, IndexNode, LambdaNode, Lit, LitNode, MethodNode, PathNode, PathSeg, RecordLitNode,
-    SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
+    IfExprNode, IndexNode, InterpolationExpr, InterpolationRef, LambdaNode, Lit, LitNode,
+    MethodNode, PathNode, PathSeg, RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode,
+    WhenArmNode, WhenExprNode,
 };
 // types + patterns
 pub use pat::{PatElseNode, PatLitNode, PatPathNode, PatRef, PatWildNode};

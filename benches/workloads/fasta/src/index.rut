@@ -1,7 +1,7 @@
 import { Logger } from "ink";
 // fasta — LCG-driven nucleotide string building (the benchmark-game
 // string churn). The result accumulates into one `str`: `out =
-// f"{out}{..}"` lowers to a concat whose destination is the accumulator,
+// f"{out}{piece}"` lowers to a concat whose destination is the accumulator,
 // so the engine appends into the uniquely-owned cell — amortized O(n),
 // not a copy of the growing prefix per piece.
 // Scale: n = 10000.
@@ -14,12 +14,12 @@ function fasta(n: i32) -> str {
     for (let i = 0; i < n; i += 1) {
         x = (x.wrapping_mul(1103515245)).wrapping_add(12345);
         let idx = ((x >> 16) % 4) as i32;
-        out = f"{out}{letters[idx]}";
+        let v = letters[idx]; out = f"{out}{v}";
         checksum += idx;
     }
-    return f"{checksum}:{out.len()}";
+    let v2 = out.len(); return f"{checksum}:{v2}";
 }
 
 offer function main() -> nil {
-    Logger::new("app").info(f"CHECKSUM {fasta(10000)}");
+    let v3 = fasta(10000); Logger::new("app").info(f"CHECKSUM {v3}");
 }

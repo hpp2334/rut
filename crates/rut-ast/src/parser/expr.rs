@@ -7,22 +7,31 @@
 //!
 //! v2: operands are `ExprRef` slots; a failed operand under a pending
 //! operator becomes an `Error` SLOT — the binary completes with its
-//! hole (the recovery ladder's part tier).
+//! recovery fence (the recovery ladder's part tier).
 
 use crate::lexer::span::{Span, MAX_DEPTH};
-use crate::lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
+use crate::lexer::token::{FPart, FStrTok, FloatSuffix, InterpolationTok, Tok, Token};
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
-    IndexNode, LambdaNode, Lit, LitNode, MethodNode, ParamRef, PathNode, PathSeg, RecordLitNode,
-    SelfNode, TupleNode, TyRef, TypeidNode, UnOp, UnaryNode, WhenExprNode,
+    IndexNode, InterpolationExpr, InterpolationRef, LambdaNode, Lit, LitNode, MethodNode, ParamRef,
+    PathNode, PathSeg, RecordLitNode, SelfNode, TupleNode, TyRef, TypeidNode, UnOp, UnaryNode,
+    WhenExprNode,
 };
 
-use crate::parser::frame::{Done, Frame, Step};
+use crate::parser::frame::{Boundary, Depth, Done, FenceKind, Frame, RecoverReq, Step};
 use crate::parser::item::ParamsFrame;
-use crate::parser::stmt::{BlockFrame, IfFrame, WhenFrame};
+use crate::parser::stmt::{BlockFrame, IfFrame, WhenFrame, STANDALONE_BLOCK_MSG};
 use crate::parser::ty::TypeFrame;
-use crate::parser::{is_reserved_kw, Name, Parser};
+use crate::parser::{is_name_reserved, is_reserved_kw, Name, Parser};
+
+/// The value-position `Self` refusal — one row at the `Self` token; the
+/// `Self { .. }` record head stays legal via `SelfTyNode`.
+pub(crate) const SELF_VALUE_MSG: &str = "`Self` is a type name, not a value — spell the struct's own name (`C::new(..)`, not `Self::new(..)`) or use `self`";
+/// The interpolation-reference grammar's rows.
+const INTERP_NEEDS_REF: &str = "an interpolation needs a reference";
+const INTERP_HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
+const INTERP_MISSING_CLOSE: &str = "expected '}' to close interpolation";
 
 /// Can this token begin a type? The `__builtin_typeof` operand's gate —
 /// the anchored malformed-operand error fires when it cannot.
@@ -56,13 +65,20 @@ struct OpEntry {
 
 pub(crate) struct ExprFrame {
     pub(crate) mode: ExprMode,
+    /// the expression node's own span start
     lo: Span,
+    /// the opener span for the one depth diagnostic (a consumed `(`/`[`
+    /// or assignment operator when the caller built this frame after it)
+    opener: Span,
+    /// active depth charge: 1 for an ordinary expression frame, 0 for an
+    /// assignment RHS (the assignment node is counted by its parent frame)
+    cost: u32,
     stage: ExprStage,
     ops: Vec<OpEntry>,
     operands: Vec<ExprRef>,
     /// operand depths parallel to `operands` (Pratt reductions track
     /// `1 + max(lhs, rhs)`)
-    depths: Vec<u32>,
+    depths: Vec<Depth>,
     /// prefix operators swept for the operand being fetched
     prefixes: Vec<(Pfx, Span)>,
     /// the binding level of the last <=6-level operator shifted — the
@@ -93,9 +109,19 @@ enum ExprStage {
 
 impl ExprFrame {
     pub(crate) fn new(p: &Parser, mode: ExprMode) -> Self {
+        Self::at(p, mode, p.span())
+    }
+
+    /// An expression frame built after its caller consumed the opener
+    /// (paren/array/assignment operator): the consumed token anchors the
+    /// depth diagnostic while the node span still starts at the inner
+    /// token.
+    pub(crate) fn at(p: &Parser, mode: ExprMode, opener: Span) -> Self {
         ExprFrame {
             mode,
             lo: p.span(),
+            opener,
+            cost: 1,
             stage: ExprStage::Start,
             ops: Vec::new(),
             operands: Vec::new(),
@@ -111,20 +137,30 @@ impl ExprFrame {
         }
     }
 
+    /// An assignment's RHS expression: its parent expression frame
+    /// already counts the assignment node, so this frame charges 0.
+    pub(crate) fn rhs(p: &Parser, opener: Span) -> Self {
+        let mut f = Self::at(p, ExprMode::Full, opener);
+        f.cost = 0;
+        f
+    }
+
     pub(crate) fn opener(&self) -> Span {
-        self.lo
+        self.opener
+    }
+
+    pub(crate) fn depth_cost(&self) -> u32 {
+        self.cost
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         debug_assert!(matches!(self.stage, ExprStage::Start));
         if self.mode == ExprMode::Full {
-            if let Tok::Ident(name) = p.tok().clone() {
-                // closure: `function (params) -> T { .. }`
-                if name == "function" && matches!(p.peek(1).tok, Tok::LParen) {
-                    p.bump(); // function
-                    self.stage = ExprStage::Operand;
-                    return Step::Push(Frame::Lambda(LambdaFrame::new(self.lo)));
-                }
+            // closure: `function (params) -> T { .. }`
+            if p.at_kw("function") && matches!(p.peek(1).tok, Tok::LParen) {
+                p.bump(); // function
+                self.stage = ExprStage::Operand;
+                return Step::Push(Frame::Lambda(LambdaFrame::new(self.lo)));
             }
         }
         self.fetch_operand(p)
@@ -142,7 +178,10 @@ impl ExprFrame {
         if let Some(f) = self.sweep(p) {
             return Step::Push(f);
         }
-        Step::Push(Frame::Atom(AtomFrame::new(p.span(), AtomMode::Postfix)))
+        let expr_cost = self.cost;
+        Step::Push(Frame::Atom(
+            AtomFrame::new(p.span(), AtomMode::Postfix).with_expr_cost(expr_cost),
+        ))
     }
 
     fn sweep(&mut self, p: &mut Parser) -> Option<Frame> {
@@ -157,7 +196,11 @@ impl ExprFrame {
             // the unary chain's operators are AST parents too: past
             // MAX_DEPTH the once-only verdict fires and the excess ops
             // are consumed iteratively (no recursive descent, no cascade)
-            if p.depth.saturating_add(self.prefixes.len() as u32) >= MAX_DEPTH {
+            let total = p
+                .depth
+                .saturating_add(self.prefixes.len() as u32)
+                .saturating_add(1);
+            if Parser::over_depth(total) {
                 let sp = p.span();
                 if self.prefix_fence.is_none() {
                     let mark = p.mark();
@@ -176,7 +219,7 @@ impl ExprFrame {
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
             Done::Expr(e) => {
-                let cd = p.last_expr_depth;
+                let cd = p.child_depth;
                 match self.stage {
                     ExprStage::Operand => self.operand_done(p, e, cd),
                     ExprStage::AssignRhs => self.assign_rhs_done(p, e, cd),
@@ -189,61 +232,64 @@ impl ExprFrame {
                 debug_assert!(matches!(self.stage, ExprStage::AsTy));
                 self.cast_done(p, t)
             }
-            Done::Fenced(h) => match self.stage {
+            Done::Fenced(f) => match self.stage {
                 ExprStage::Operand => {
-                    self.operand_done(p, ExprRef::Error(h), p.fenced_expr_depth())
+                    let pd = Depth::poison(p.span());
+                    self.operand_done(p, ExprRef::Error(f.error), pd)
                 }
                 ExprStage::AssignRhs => {
-                    self.assign_rhs_done(p, ExprRef::Error(h), p.fenced_expr_depth())
+                    let pd = Depth::poison(p.span());
+                    self.assign_rhs_done(p, ExprRef::Error(f.error), pd)
                 }
                 ExprStage::AsTy => {
-                    p.last_ty_depth = p.fenced_expr_depth();
-                    self.cast_done(p, TyRef::Error(h))
+                    p.child_depth = Depth::poison(p.span());
+                    self.cast_done(p, TyRef::Error(f.error))
                 }
                 ExprStage::Start => unreachable!("expr frame absorbs after start"),
             },
             Done::Failed => {
                 // a failed operand: under a PENDING operator it becomes
-                // an Error SLOT (the binary completes with its hole);
+                // an Error SLOT (the binary completes with its fence);
                 // otherwise the failure propagates to the parent's fence
                 if self.ops.is_empty() && self.stage == ExprStage::Operand {
                     return Step::Pop(Done::Failed);
                 }
                 let (pos, mark) = (self.operand_pos, self.operand_mark);
                 let hole = ExprRef::Error(p.fence(pos, mark));
+                let zero = Depth::new(0, p.span());
                 if self.stage == ExprStage::AssignRhs {
-                    return self.assign_rhs_done(p, hole, 0);
+                    return self.assign_rhs_done(p, hole, zero);
                 }
-                self.operand_done(p, hole, 0)
+                self.operand_done(p, hole, zero)
             }
             _ => unreachable!("expr frame receives expressions or types"),
         }
     }
 
-    fn operand_done(&mut self, p: &mut Parser, e: ExprRef, child_depth: u32) -> Step {
+    fn operand_done(&mut self, p: &mut Parser, e: ExprRef, child_depth: Depth) -> Step {
         let mut e = e;
         let mut d = child_depth;
         let n = self.prefixes.len() as u32;
-        if let Some((_off, mark)) = self.prefix_fence.take() {
+        if let Some((off, mark)) = self.prefix_fence.take() {
             let full = Span::new(self.lo.lo, e.span(&p.ast).hi.max(self.lo.lo));
             let h = p.fence_span(full, mark);
             e = ExprRef::Error(h);
-            d = p.fenced_expr_depth();
+            d = Depth::poison(off);
             self.prefixes.clear();
-        } else if p.expr_depth_over(d) {
+        } else if p.expr_depth_over_for(self.cost, d.n) {
             // the operand itself already outran the budget (a child frame
             // fenced it): fence this occurrence too, keeping one row.
             let mark = p.mark();
             let full = e.span(&p.ast);
-            p.report_depth(full);
+            p.report_depth(if d.n > 0 { d.at } else { full });
             let h = p.fence_span(full, mark);
             e = ExprRef::Error(h);
-            d = p.fenced_expr_depth();
+            d = Depth::poison(if d.n > 0 { d.at } else { full });
             self.prefixes.clear();
-        } else if n > 0 && p.expr_depth_over(d.saturating_add(n)) {
+        } else if n > 0 && p.expr_depth_over_for(self.cost, d.n.saturating_add(n)) {
             // wrapping prefixes adds one AST parent per operator: find the
             // innermost-to-outermost prefix that crosses the budget
-            let allowed = MAX_DEPTH.saturating_sub(p.depth).saturating_sub(d).min(n);
+            let allowed = MAX_DEPTH.saturating_sub(p.depth).saturating_sub(d.n).min(n);
             let idx = (n - allowed - 1) as usize;
             let offending = self.prefixes.get(idx).map_or_else(
                 || self.prefixes.first().map(|x| x.1).unwrap_or(p.span()),
@@ -258,7 +304,7 @@ impl ExprFrame {
             p.report_depth(offending);
             let h = p.fence_span(full, mark);
             e = ExprRef::Error(h);
-            d = p.fenced_expr_depth();
+            d = Depth::poison(offending);
             self.prefixes.clear();
         } else {
             while let Some((pfx, sp)) = self.prefixes.pop() {
@@ -275,11 +321,11 @@ impl ExprFrame {
                     }
                     .allocate(&mut p.ast),
                 };
-                d = d.saturating_add(1);
+                d = Depth::wrap(d, sp);
             }
         }
         if self.mode == ExprMode::UnaryOnly {
-            p.last_expr_depth = d;
+            p.child_depth = d;
             return Step::Pop(Done::Expr(e));
         }
         self.operands.push(e);
@@ -287,9 +333,9 @@ impl ExprFrame {
         self.oploop(p)
     }
 
-    fn assign_rhs_done(&mut self, p: &mut Parser, value: ExprRef, value_depth: u32) -> Step {
+    fn assign_rhs_done(&mut self, p: &mut Parser, value: ExprRef, value_depth: Depth) -> Step {
         let target = self.operands.pop().expect("assignment without a target");
-        let target_depth = self.depths.pop().unwrap_or(0);
+        let target_depth = self.depths.pop().unwrap_or(Depth::ZERO);
         let sp = target.span(&p.ast);
         match target {
             ExprRef::Path(_) | ExprRef::Field(_) | ExprRef::Index(_) => {}
@@ -300,15 +346,15 @@ impl ExprFrame {
                 );
             }
         }
-        let new_depth = 1 + target_depth.max(value_depth);
         let op_span = self.pending_assign_span.take().unwrap_or(sp);
-        if p.expr_depth_over(new_depth) {
+        let new_depth = Depth::wrap(target_depth.max(value_depth), op_span);
+        if p.expr_depth_over_for(self.cost, new_depth.n) {
             let mark = p.mark();
-            p.report_depth(op_span);
+            p.report_depth(new_depth.at);
             let full = sp.to(value.span(&p.ast));
             let h = p.fence_span(full, mark);
             self.operands.push(ExprRef::Error(h));
-            self.depths.push(p.fenced_expr_depth());
+            self.depths.push(Depth::poison(new_depth.at));
             return self.oploop(p);
         }
         let node = AssignNode {
@@ -325,18 +371,18 @@ impl ExprFrame {
 
     fn cast_done(&mut self, p: &mut Parser, ty: TyRef) -> Step {
         let lhs = self.operands.pop().expect("`as` without a left-hand side");
-        let lhs_depth = self.depths.pop().unwrap_or(0);
-        let ty_depth = p.last_ty_depth;
+        let lhs_depth = self.depths.pop().unwrap_or(Depth::ZERO);
+        let ty_depth = p.child_depth;
         let sp = lhs.span(&p.ast);
         let op_span = self.pending_cast_span.take().unwrap_or(sp);
-        let new_depth = 1 + lhs_depth.max(ty_depth);
-        if p.expr_depth_over(new_depth) {
+        let new_depth = Depth::wrap(lhs_depth.max(ty_depth), op_span);
+        if p.expr_depth_over_for(self.cost, new_depth.n) {
             let mark = p.mark();
-            p.report_depth(op_span);
+            p.report_depth(new_depth.at);
             let full = Span::new(sp.lo, p.prev_end.max(sp.lo));
             let h = p.fence_span(full, mark);
             self.operands.push(ExprRef::Error(h));
-            self.depths.push(p.fenced_expr_depth());
+            self.depths.push(Depth::poison(new_depth.at));
             return self.oploop(p);
         }
         let node = CastNode {
@@ -419,8 +465,8 @@ impl ExprFrame {
             self.reduce_one(p);
         }
         let e = self.operands.pop().expect("expr frame without a result");
-        let d = self.depths.pop().unwrap_or(0);
-        p.last_expr_depth = d;
+        let d = self.depths.pop().unwrap_or(Depth::ZERO);
+        p.child_depth = d;
         Step::Pop(Done::Expr(e))
     }
 
@@ -437,7 +483,7 @@ impl ExprFrame {
         self.pending_assign = op;
         self.pending_assign_span = Some(op_span);
         self.stage = ExprStage::AssignRhs;
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        Step::Push(Frame::Expr(ExprFrame::rhs(p, op_span)))
     }
 
     fn reduce_while(&mut self, p: &mut Parser, bp: u8) {
@@ -447,22 +493,23 @@ impl ExprFrame {
     }
 
     fn reduce_one(&mut self, p: &mut Parser) {
+        let current_cost = self.cost;
         let top = self
             .ops
             .pop()
             .expect("reduction on an empty operator stack");
         let rhs = self.operands.pop().unwrap();
-        let rhs_d = self.depths.pop().unwrap_or(0);
+        let rhs_d = self.depths.pop().unwrap_or(Depth::ZERO);
         let lhs = self.operands.pop().unwrap();
-        let lhs_d = self.depths.pop().unwrap_or(0);
-        let new_depth = 1 + lhs_d.max(rhs_d);
-        if p.expr_depth_over(new_depth) {
+        let lhs_d = self.depths.pop().unwrap_or(Depth::ZERO);
+        let new_depth = Depth::wrap(lhs_d.max(rhs_d), top.span);
+        if p.expr_depth_over_for(current_cost, new_depth.n) {
             let mark = p.mark();
-            p.report_depth(top.span);
+            p.report_depth(new_depth.at);
             let span = lhs.span(&p.ast).to(rhs.span(&p.ast));
             let h = p.fence_span(span, mark);
             self.operands.push(ExprRef::Error(h));
-            self.depths.push(p.fenced_expr_depth());
+            self.depths.push(Depth::poison(new_depth.at));
             return;
         }
         let lo = lhs.span(&p.ast).lo;
@@ -492,32 +539,33 @@ pub(crate) struct AtomFrame {
     lo: Span,
     mode: AtomMode,
     stage: AtomStage,
-    /// the one local AST-depth value of the expression built so far
-    /// (leaf 0; every node adds 1 over its deepest child).
-    depth: u32,
-    /// the largest child expression depth seen while building the
+    /// the one local AST-depth record of the expression built so far
+    /// (leaf 0; every node wraps the deepest child and keeps its at).
+    depth: Depth,
+    /// the deepest child expression depth seen while building the
     /// current container/call/index node.
-    sub_depth: u32,
+    sub_depth: Depth,
     /// the most recent postfix link / generic `<` token span (the
     /// offending operator/link for a wrap refusal).
     wrap_span: Span,
     /// deep type-argument depth in the current path/call/record head
-    generic_depth: u32,
+    generic_depth: Depth,
     has_generic: bool,
     generic_open: Span,
     /// the record-literal entry's key expression, held while its value
     /// is being parsed (`None` = the next completed expression is the
     /// key)
     cur_key: Option<ExprRef>,
-    /// the record entry's start + diag watermark — the error entry's
-    /// fence extent
+    /// the record entry's start token — the error entry's fence extent
     field_before: usize,
-    field_mark: usize,
+    /// the enclosing expression frame's active cost (0 for assignment RHS)
+    expr_cost: u32,
 }
 
 enum AtomStage {
     Primary,
     Paren {
+        open: Span,
         first: bool,
         e: Option<ExprRef>,
         elems: Vec<ExprRef>,
@@ -588,23 +636,36 @@ impl AtomFrame {
             lo,
             mode,
             stage: AtomStage::Primary,
-            depth: 0,
-            sub_depth: 0,
+            depth: Depth::ZERO,
+            sub_depth: Depth::ZERO,
             wrap_span: lo,
-            generic_depth: 0,
+            generic_depth: Depth::ZERO,
             has_generic: false,
             generic_open: lo,
             cur_key: None,
             field_before: 0,
-            field_mark: 0,
+            expr_cost: 1,
         }
+    }
+
+    pub(crate) fn with_expr_cost(mut self, cost: u32) -> Self {
+        self.expr_cost = cost;
+        self
+    }
+
+    pub(crate) fn opener(&self) -> Span {
+        self.lo
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         debug_assert!(matches!(self.stage, AtomStage::Primary));
         let sp = p.span();
-        match p.tok().clone() {
+        if matches!(p.tok(), Tok::Ident(_)) {
+            return self.ident_atom(p, sp);
+        }
+        match p.tok() {
             Tok::Int(v, sfx) => {
+                let (v, sfx) = (*v, *sfx);
                 p.bump();
                 let e = LitNode {
                     span: sp,
@@ -614,6 +675,7 @@ impl AtomFrame {
                 self.finish(p, e)
             }
             Tok::Float(bits, sfx) => {
+                let (bits, sfx) = (*bits, *sfx);
                 p.bump();
                 let e = LitNode {
                     span: sp,
@@ -623,6 +685,8 @@ impl AtomFrame {
                 self.finish(p, e)
             }
             Tok::Str(s) => {
+                // the literal payload is the one owned capture
+                let s = s.clone();
                 p.bump();
                 let e = LitNode {
                     span: sp,
@@ -632,6 +696,7 @@ impl AtomFrame {
                 self.finish(p, e)
             }
             Tok::RawStr(s) => {
+                let s = s.clone();
                 p.bump();
                 let e = LitNode {
                     span: sp,
@@ -641,6 +706,7 @@ impl AtomFrame {
                 self.finish(p, e)
             }
             Tok::Bool(b) => {
+                let b = *b;
                 p.bump();
                 let e = LitNode {
                     span: sp,
@@ -650,12 +716,14 @@ impl AtomFrame {
                 self.finish(p, e)
             }
             Tok::FStr(f) => {
+                let f = f.clone();
                 p.bump();
                 Step::Push(Frame::FStr(FStrFrame::new(f, sp)))
             }
             Tok::LParen => {
                 p.bump();
                 self.stage = AtomStage::Paren {
+                    open: sp,
                     first: true,
                     e: None,
                     elems: Vec::new(),
@@ -667,136 +735,14 @@ impl AtomFrame {
                 self.stage = AtomStage::Array { elems: Vec::new() };
                 self.array_top(p)
             }
-            Tok::Ident(name) => {
-                if name == "when" && matches!(p.peek(1).tok, Tok::LParen) {
-                    return Step::Push(Frame::When(WhenFrame::new()));
-                }
-                // `if (cond) { .. }` — the if ATOM (the expression form)
-                if name == "if" && matches!(p.peek(1).tok, Tok::LParen) {
-                    return Step::Push(Frame::If(IfFrame::new()));
-                }
-                // `nil` — the empty value
-                if name == "nil" {
-                    p.bump();
-                    let e = LitNode {
-                        span: sp,
-                        lit: Lit::Nil,
-                    }
-                    .allocate(&mut p.ast);
-                    return self.finish(p, e);
-                }
-                // `inf` — the infinity float literal (the ident fold,
-                // the `true`/`false` precedent — no lexer keyword; the
-                // family is f64 END-TO-END, so the row carries the f64
-                // suffix and no f32-default question ever opens).
-                // `-inf` is unary negation on this literal, folded at
-                // the const lowering. `inf` as a NAME stays a plain
-                // ident — only expression position folds.
-                if name == "inf" {
-                    p.bump();
-                    let e = LitNode {
-                        span: sp,
-                        lit: Lit::Float(f64::INFINITY.to_bits(), Some(FloatSuffix::F64)),
-                    }
-                    .allocate(&mut p.ast);
-                    return self.finish(p, e);
-                }
-                // `nan` — the NaN float literal (the `inf` twin): the
-                // identifier folds in expression position only, f64
-                // END-TO-END like every non-finite spelling. `-nan` is
-                // ordinary unary negation; the sign bit is not surface.
-                if name == "nan" {
-                    p.bump();
-                    let e = LitNode {
-                        span: sp,
-                        lit: Lit::Float(f64::NAN.to_bits(), Some(FloatSuffix::F64)),
-                    }
-                    .allocate(&mut p.ast);
-                    return self.finish(p, e);
-                }
-                // anonymous closure: handled at the expression start
-                if name == "function" && matches!(p.peek(1).tok, Tok::LParen) {
-                    p.err_here(
-                        "closures are expressions — `function (..) { .. }` cannot appear here",
-                    );
-                }
-                if name == "self" {
-                    p.bump();
-                    let e = SelfNode {
-                        span: sp,
-                        is_ty: false,
-                    }
-                    .allocate(&mut p.ast);
-                    return self.finish(p, e);
-                }
-                if name == "Self" {
-                    p.bump();
-                    // `Self { .. }` — the struct-private literal
-                    if matches!(p.tok(), Tok::LBrace) {
-                        return self.record_enter_self(p, sp);
-                    }
-                    let e = SelfNode {
-                        span: sp,
-                        is_ty: true,
-                    }
-                    .allocate(&mut p.ast);
-                    return self.finish(p, e);
-                }
-                // struct literal: `Ident {` (struct only)
-                if matches!(p.peek(1).tok, Tok::LBrace) && !is_reserved_kw(&name) {
-                    let ident = p.names.intern(&name);
-                    p.bump(); // the type ident
-                    return self.record_enter(p, crate::Name { ident, span: sp });
-                }
-                // `async { .. }` — the async block primitive
-                if name == "async" && matches!(p.peek(1).tok, Tok::LBrace) {
-                    let lo = sp.lo;
-                    p.bump();
-                    self.stage = AtomStage::AsyncBody { lo };
-                    return Step::Push(Frame::Block(BlockFrame::strict(p)));
-                }
-                // `__builtin_typeof T` — the raw type-id value (a `u32`,
-                // folded at compile time; the `__builtin_*` namespace
-                // law gates the spelling to core/core_host): one TYPE
-                // operand (no call form; the operand is the type
-                // grammar itself)
-                if name == "__builtin_typeof" {
-                    p.bump();
-                    if !tok_starts_type(p.tok()) {
-                        let found = p.peek(0).describe();
-                        p.err(
-                            sp,
-                            format!("`__builtin_typeof` needs a type operand — found {found}"),
-                        );
-                        return Step::Pop(Done::Failed);
-                    }
-                    self.stage = AtomStage::TypeidTy { lo: sp };
-                    return Step::Push(Frame::Type(TypeFrame::new(p)));
-                }
-                // every remaining ident is a path head — read it through
-                // the one name gate (keyword-headed forms returned above)
-                let Some(head) = p.expect_ident("a path segment") else {
-                    return Step::Pop(Done::Failed);
-                };
-                let first = PathSeg {
-                    name: head,
-                    generics: Vec::new(),
-                };
-                let segs = vec![first];
-                // turbofish generic args on the head segment:
-                // `Vec::<f32>(1024)`
-                if let Some(lt) = p.eat_turbofish() {
-                    self.generic_open = lt;
-                    self.generic_depth = 0;
-                    self.has_generic = true;
-                    self.stage = AtomStage::PathGen {
-                        segs,
-                        args: Vec::new(),
-                    };
-                    return self.genarg_top(p);
-                }
-                self.stage = AtomStage::PathColons { segs };
-                self.pathcolons_top(p)
+            Tok::LBrace => {
+                p.err(sp, STANDALONE_BLOCK_MSG);
+                Step::Recover(RecoverReq {
+                    kind: FenceKind::Expr,
+                    region_lo: sp.lo,
+                    offender: sp,
+                    boundary: Boundary::BalancedBrace,
+                })
             }
             _ => {
                 let found = p.peek(0).describe();
@@ -806,14 +752,149 @@ impl AtomFrame {
         }
     }
 
+    /// Identifier-headed atoms and the keyword folds. Every keyword test
+    /// is a borrowed match; only an adopted identifier spelling is cloned
+    /// once for interning.
+    fn ident_atom(&mut self, p: &mut Parser, sp: Span) -> Step {
+        if p.at_kw("when") && matches!(p.peek(1).tok, Tok::LParen) {
+            return Step::Push(Frame::When(WhenFrame::new(p)));
+        }
+        // `if (cond) { .. }` — the if ATOM (the expression form)
+        if p.at_kw("if") && matches!(p.peek(1).tok, Tok::LParen) {
+            return Step::Push(Frame::If(IfFrame::new(p)));
+        }
+        // `nil` — the empty value
+        if p.at_kw("nil") {
+            p.bump();
+            let e = LitNode {
+                span: sp,
+                lit: Lit::Nil,
+            }
+            .allocate(&mut p.ast);
+            return self.finish(p, e);
+        }
+        // `inf` — the infinity float literal (the ident fold, the
+        // `true`/`false` precedent — no lexer keyword; the family is f64
+        // END-TO-END, so the row carries the f64 suffix and no
+        // f32-default question ever opens). `-inf` is unary negation on
+        // this literal, folded at the const lowering. `inf` as a NAME
+        // stays a plain ident — only expression position folds.
+        if p.at_kw("inf") {
+            p.bump();
+            let e = LitNode {
+                span: sp,
+                lit: Lit::Float(f64::INFINITY.to_bits(), Some(FloatSuffix::F64)),
+            }
+            .allocate(&mut p.ast);
+            return self.finish(p, e);
+        }
+        // `nan` — the NaN float literal (the `inf` twin), f64 END-TO-END
+        // like every non-finite spelling. `-nan` is ordinary unary
+        // negation; the sign bit is not surface.
+        if p.at_kw("nan") {
+            p.bump();
+            let e = LitNode {
+                span: sp,
+                lit: Lit::Float(f64::NAN.to_bits(), Some(FloatSuffix::F64)),
+            }
+            .allocate(&mut p.ast);
+            return self.finish(p, e);
+        }
+        // anonymous closure: handled at the expression start
+        if p.at_kw("function") && matches!(p.peek(1).tok, Tok::LParen) {
+            p.err_here("closures are expressions — `function (..) { .. }` cannot appear here");
+        }
+        if p.at_kw("self") {
+            p.bump();
+            let e = SelfNode { span: sp }.allocate(&mut p.ast);
+            return self.finish(p, e);
+        }
+        if p.at_kw("Self") {
+            p.bump();
+            // `Self { .. }` — the struct-private literal
+            if matches!(p.tok(), Tok::LBrace) {
+                return self.record_enter_self(p, sp);
+            }
+            // value-position `Self` is one located refusal; fence the
+            // `::` path tail/generics/postfix/call chain through the
+            // statement terminator and hand back an Error slot
+            let mark = p.mark();
+            p.err(sp, SELF_VALUE_MSG);
+            skim_self_value_chain(p);
+            let full = Span::new(sp.lo, p.prev_end.max(sp.lo));
+            let h = p.fence_span(full, mark);
+            p.child_depth = Depth::new(1, sp);
+            return Step::Pop(Done::Expr(ExprRef::Error(h)));
+        }
+        // struct literal: `Ident {` (struct only)
+        if matches!(p.peek(1).tok, Tok::LBrace)
+            && !matches!(p.tok(), Tok::Ident(name) if is_reserved_kw(name))
+        {
+            let name = match p.tok() {
+                Tok::Ident(name) => name.clone(),
+                _ => unreachable!("checked an identifier above"),
+            };
+            let ident = p.names.intern(&name);
+            p.bump(); // the type ident
+            return self.record_enter(p, crate::Name { ident, span: sp });
+        }
+        // `async { .. }` — the async block primitive
+        if p.at_kw("async") && matches!(p.peek(1).tok, Tok::LBrace) {
+            let lo = sp.lo;
+            p.bump();
+            self.stage = AtomStage::AsyncBody { lo };
+            return Step::Push(Frame::Block(BlockFrame::strict(p)));
+        }
+        // `__builtin_typeof T` — the raw type-id value (a `u32`, folded at
+        // compile time; the `__builtin_*` namespace law gates the spelling
+        // to core/core_host): one TYPE operand (no call form; the operand
+        // is the type grammar itself)
+        if p.at_kw("__builtin_typeof") {
+            p.bump();
+            if !tok_starts_type(p.tok()) {
+                let found = p.peek(0).describe();
+                p.err(
+                    sp,
+                    format!("`__builtin_typeof` needs a type operand — found {found}"),
+                );
+                return Step::Pop(Done::Failed);
+            }
+            self.stage = AtomStage::TypeidTy { lo: sp };
+            return Step::Push(Frame::Type(TypeFrame::new(p)));
+        }
+        // every remaining ident is a path head — read it through the one
+        // name gate (keyword-headed forms returned above)
+        let Some(head) = p.expect_ident("a path segment") else {
+            return Step::Pop(Done::Failed);
+        };
+        let first = PathSeg {
+            name: head,
+            generics: Vec::new(),
+        };
+        let segs = vec![first];
+        // turbofish generic args on the head segment: `Vec::<f32>(1024)`
+        if let Some(lt) = p.eat_turbofish() {
+            self.generic_open = lt;
+            self.generic_depth = Depth::ZERO;
+            self.has_generic = true;
+            self.stage = AtomStage::PathGen {
+                segs,
+                args: Vec::new(),
+            };
+            return self.genarg_top(p);
+        }
+        self.stage = AtomStage::PathColons { segs };
+        self.pathcolons_top(p)
+    }
+
     /// a completed atom: check its depth, then into the postfix loop or
     /// straight out (Bare)
     fn finish(&mut self, p: &mut Parser, e: ExprRef) -> Step {
-        if p.expr_depth_over(self.depth) {
+        if p.expr_depth_over_for(self.expr_cost, self.depth.n) {
             return self.fence_over(p, self.wrap_span);
         }
         if self.mode == AtomMode::Bare {
-            p.last_expr_depth = self.depth;
+            p.child_depth = self.depth;
             return Step::Pop(Done::Expr(e));
         }
         self.stage = AtomStage::Postfix { e };
@@ -829,7 +910,7 @@ impl AtomFrame {
         p.skim_postfix_chain();
         let full = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
         let h = p.fence_span(full, mark);
-        p.last_expr_depth = p.fenced_expr_depth();
+        p.child_depth = Depth::poison(offend);
         Step::Pop(Done::Expr(ExprRef::Error(h)))
     }
 
@@ -837,7 +918,8 @@ impl AtomFrame {
     /// current expression in one more AST parent.
     fn over_link(&mut self, p: &mut Parser, span: Span) -> Option<Step> {
         self.wrap_span = span;
-        if p.expr_depth_over(1 + self.depth) {
+        let new_depth = Depth::wrap(self.depth, span);
+        if p.expr_depth_over_for(self.expr_cost, new_depth.n) {
             return Some(self.fence_over(p, span));
         }
         None
@@ -846,8 +928,8 @@ impl AtomFrame {
     /// Build check for a node whose actual depth includes child depths
     /// (call args, index expression, container elements): refuse/fence
     /// if the wrapped node exceeds the budget.
-    fn check_node(&mut self, p: &mut Parser, new_depth: u32) -> Option<Step> {
-        if p.expr_depth_over(new_depth) {
+    fn check_node(&mut self, p: &mut Parser, new_depth: Depth) -> Option<Step> {
+        if p.expr_depth_over_for(self.expr_cost, new_depth.n) {
             let offend = self.wrap_span;
             return Some(self.fence_over(p, offend));
         }
@@ -877,24 +959,24 @@ impl AtomFrame {
                     // diag reports the gap, and the next statement
                     // parses whole (the trailing dot at end-of-line is
                     // the editor's shape by construction)
-                    let on_line = p.member_on_line(dot.span.hi, p.span().lo);
+                    let on_line = p.member_on_line(dot.hi, p.span().lo);
                     let member = if !on_line && !p.at_reserved_kw() {
-                        p.err(dot.span, "a member name must stay on its '.''s line");
+                        p.err(dot, "a member name must stay on its '.''s line");
                         None
                     } else {
                         // `.0`/`.1` — tuple field access (the int
                         // token's span IS the member's recorded span);
                         // the same line predicate gates it — a
                         // later-line index is the same mid-typing shape
-                        match p.tok().clone() {
-                            Tok::Int(v, None) => {
-                                let sp = p.bump().span;
-                                Some(crate::Name {
-                                    ident: p.names.intern(&v.to_string()),
-                                    span: sp,
-                                })
-                            }
-                            _ => p.expect_ident("a member name"),
+                        if let Tok::Int(v, None) = p.tok() {
+                            let v = *v;
+                            let sp = p.bump();
+                            Some(crate::Name {
+                                ident: p.names.intern(&v.to_string()),
+                                span: sp,
+                            })
+                        } else {
+                            p.expect_ident("a member name")
                         }
                     };
                     let Some(member) = member else {
@@ -906,7 +988,7 @@ impl AtomFrame {
                         if on_line && p.at_reserved_kw() {
                             p.bump();
                         }
-                        let new_depth = 1 + self.depth;
+                        let new_depth = Depth::wrap(self.depth, self.wrap_span);
                         if let Some(step) = self.check_node(p, new_depth) {
                             return step;
                         }
@@ -925,7 +1007,7 @@ impl AtomFrame {
                     };
                     if let Some(lt) = p.eat_turbofish() {
                         self.generic_open = lt;
-                        self.generic_depth = 0;
+                        self.generic_depth = Depth::ZERO;
                         self.has_generic = true;
                         self.stage = AtomStage::PostDotGen {
                             recv: e,
@@ -939,7 +1021,7 @@ impl AtomFrame {
                             return step;
                         }
                         p.bump();
-                        self.sub_depth = 0;
+                        self.sub_depth = Depth::ZERO;
                         self.stage = AtomStage::PostDotCall {
                             recv: e,
                             name: member,
@@ -949,7 +1031,7 @@ impl AtomFrame {
                         };
                         return self.call_top(p);
                     }
-                    let new_depth = 1 + self.depth;
+                    let new_depth = Depth::wrap(self.depth, self.wrap_span);
                     if let Some(step) = self.check_node(p, new_depth) {
                         return step;
                     }
@@ -966,7 +1048,7 @@ impl AtomFrame {
                         return step;
                     }
                     p.bump();
-                    self.sub_depth = 0;
+                    self.sub_depth = Depth::ZERO;
                     self.stage = AtomStage::PostCall {
                         callee: e,
                         args: Vec::new(),
@@ -979,9 +1061,10 @@ impl AtomFrame {
                         return step;
                     }
                     p.bump();
-                    self.sub_depth = 0;
+                    self.sub_depth = Depth::ZERO;
                     self.stage = AtomStage::PostIndex { recv: e };
-                    return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+                    let open = self.wrap_span;
+                    return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, open)));
                 }
                 Tok::Bang => {
                     if let Some(step) = self.over_link(p, p.span()) {
@@ -993,7 +1076,7 @@ impl AtomFrame {
                     // `f!.x()` chains (`!` rides beside `.`, `(`, `[`;
                     // `!=` maximal-munches separately in the lexer)
                     p.bump();
-                    let new_depth = 1 + self.depth;
+                    let new_depth = Depth::wrap(self.depth, self.wrap_span);
                     if let Some(step) = self.check_node(p, new_depth) {
                         return step;
                     }
@@ -1005,7 +1088,7 @@ impl AtomFrame {
                     self.depth = new_depth;
                 }
                 _ => {
-                    p.last_expr_depth = self.depth;
+                    p.child_depth = self.depth;
                     return Step::Pop(Done::Expr(e));
                 }
             }
@@ -1025,21 +1108,22 @@ impl AtomFrame {
                 // the ordinary expression error
                 if elems.is_empty() {
                     let Some(v) = e else {
-                        p.err(
-                            Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                            "expected an expression",
-                        );
-                        return Step::Pop(Done::Failed);
+                        let span = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
+                        let mark = p.mark();
+                        p.err(span, "expected an expression");
+                        let h = p.fence_span(span, mark);
+                        p.child_depth = Depth::ZERO;
+                        return Step::Pop(Done::Expr(ExprRef::Error(h)));
                     };
                     self.depth = self.sub_depth;
-                    self.sub_depth = 0;
+                    self.sub_depth = Depth::ZERO;
                     return self.finish(p, v);
                 }
                 let mut elems = elems;
                 if let Some(v) = e {
                     elems.push(v);
                 }
-                let new_depth = 1 + self.sub_depth;
+                let new_depth = Depth::wrap(self.sub_depth, self.lo);
                 if let Some(step) = self.check_node(p, new_depth) {
                     return step;
                 }
@@ -1049,12 +1133,12 @@ impl AtomFrame {
                 }
                 .allocate(&mut p.ast);
                 self.depth = new_depth;
-                self.sub_depth = 0;
-                p.last_expr_depth = self.depth;
+                self.sub_depth = Depth::ZERO;
+                p.child_depth = self.depth;
                 return self.finish(p, node);
             }
-            let (first, has_e) = match &self.stage {
-                AtomStage::Paren { first, e, .. } => (*first, e.is_some()),
+            let (open, first, has_e) = match &self.stage {
+                AtomStage::Paren { open, first, e, .. } => (*open, *first, e.is_some()),
                 _ => unreachable!(),
             };
             if !first && matches!(p.tok(), Tok::Comma) {
@@ -1065,14 +1149,14 @@ impl AtomFrame {
                     }
                 }
                 p.bump();
-                return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+                return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, open)));
             }
             if first && matches!(p.tok(), Tok::Comma) {
                 p.err_here("expected an expression");
                 p.bump();
                 continue;
             }
-            return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+            return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, open)));
         }
     }
 
@@ -1084,7 +1168,7 @@ impl AtomFrame {
                 AtomStage::Array { elems } => std::mem::take(elems),
                 _ => unreachable!(),
             };
-            let new_depth = 1 + self.sub_depth;
+            let new_depth = Depth::wrap(self.sub_depth, self.lo);
             if let Some(step) = self.check_node(p, new_depth) {
                 return step;
             }
@@ -1094,11 +1178,12 @@ impl AtomFrame {
             }
             .allocate(&mut p.ast);
             self.depth = new_depth;
-            self.sub_depth = 0;
-            p.last_expr_depth = self.depth;
+            self.sub_depth = Depth::ZERO;
+            p.child_depth = self.depth;
             return self.finish(p, node);
         }
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        let open = self.lo;
+        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, open)))
     }
 
     // -- struct literal: `Name { field: expr, .. }` / `Name::<Ty> { .. }` --
@@ -1111,8 +1196,8 @@ impl AtomFrame {
     /// a path spelling
     fn record_enter_self(&mut self, p: &mut Parser, name_span: Span) -> Step {
         p.bump(); // {
-        self.sub_depth = 0;
-        self.generic_depth = 0;
+        self.sub_depth = Depth::ZERO;
+        self.generic_depth = Depth::ZERO;
         self.has_generic = false;
         let ty = crate::SelfTyNode { span: name_span }.allocate(&mut p.ast);
         self.stage = AtomStage::Record {
@@ -1131,18 +1216,25 @@ impl AtomFrame {
         // the type ident is consumed at every call site; its OWN token
         // span rides in as the head's `Name` — the literal's head type
         // node spans the operand's own first token
-        p.bump(); // {
-        self.sub_depth = 0;
-        self.generic_depth = 0;
-        self.has_generic = false;
-        let ty = crate::TyPathNode {
-            span: self.lo,
-            segs: vec![PathSeg {
+        let span = self.lo;
+        self.record_enter_path(
+            p,
+            span,
+            vec![PathSeg {
                 name: head,
                 generics,
             }],
-        }
-        .allocate(&mut p.ast);
+        )
+    }
+
+    /// `a::b::C { .. }` / `a::Box::<T> { .. }` — the record literal's
+    /// head is the multi-segment `::` path type node (written span).
+    fn record_enter_path(&mut self, p: &mut Parser, span: Span, segs: Vec<PathSeg>) -> Step {
+        p.bump(); // {
+        self.sub_depth = Depth::ZERO;
+        self.generic_depth = Depth::ZERO;
+        self.has_generic = false;
+        let ty = crate::TyPathNode { span, segs }.allocate(&mut p.ast);
         self.stage = AtomStage::Record {
             ty,
             fields: Vec::new(),
@@ -1165,7 +1257,6 @@ impl AtomFrame {
             return self.record_pop(p);
         }
         self.field_before = p.pos;
-        self.field_mark = p.mark();
         Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
     }
 
@@ -1205,31 +1296,21 @@ impl AtomFrame {
         }
     }
 
-    /// a failed entry: fence its region as one Error slot and keep the
-    /// literal a real node (the struct frame's recovery law)
+    /// a failed entry: the one recovery transaction fences the bad
+    /// entry region once (up to the `,` / enclosing `}`), and the
+    /// returned Error expression rides the entry as its hole.
     fn struct_failed(&mut self, p: &mut Parser) -> Step {
-        p.sync_stmt();
-        let hole = ExprRef::Error(p.fence(self.field_before, self.field_mark));
-        let (key, colon) = match self.cur_key.take() {
-            Some(key) => (key, true),
-            None => (hole, false),
-        };
-        let field = field_of_key(&p.ast, key);
-        match &mut self.stage {
-            AtomStage::Record { fields, .. } => fields.push(FieldInit {
-                key,
-                field,
-                colon,
-                value: hole,
-            }),
-            _ => unreachable!("struct field at the wrong stage"),
-        }
-        if p.eat_punct(Tok::Comma) || !matches!(p.tok(), Tok::RBrace) {
-            self.record_top(p)
-        } else {
-            p.expect(Tok::RBrace);
-            self.record_pop(p)
-        }
+        let region_lo = p
+            .toks
+            .get(self.field_before)
+            .map(|t| t.span.lo)
+            .unwrap_or_else(|| p.span().lo);
+        Step::Recover(RecoverReq {
+            kind: FenceKind::Expr,
+            region_lo,
+            offender: p.span(),
+            boundary: Boundary::Comma,
+        })
     }
 
     fn record_pop(&mut self, p: &mut Parser) -> Step {
@@ -1237,7 +1318,7 @@ impl AtomFrame {
             AtomStage::Record { ty, fields } => (*ty, std::mem::take(fields)),
             _ => unreachable!(),
         };
-        let new_depth = 1 + self.depth.max(self.sub_depth);
+        let new_depth = Depth::wrap(self.depth.max(self.sub_depth), self.lo);
         if let Some(step) = self.check_node(p, new_depth) {
             return step;
         }
@@ -1248,8 +1329,8 @@ impl AtomFrame {
         }
         .allocate(&mut p.ast);
         self.depth = new_depth;
-        self.sub_depth = 0;
-        p.last_expr_depth = self.depth;
+        self.sub_depth = Depth::ZERO;
+        p.child_depth = self.depth;
         self.finish(p, node)
     }
 
@@ -1262,17 +1343,27 @@ impl AtomFrame {
                     AtomStage::PathColons { segs } => std::mem::take(segs),
                     _ => unreachable!(),
                 };
+                let path_span = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
+                let generic = self.has_generic;
+                let path_depth = if generic {
+                    Depth::wrap(self.generic_depth, self.generic_open)
+                } else {
+                    Depth::ZERO
+                };
+                self.depth = self.depth.max(path_depth);
+                self.wrap_span = if generic { self.generic_open } else { self.lo };
+                self.generic_depth = Depth::ZERO;
+                self.has_generic = false;
+                // any path head followed by `{` enters the one record
+                // literal (data/map/variant construction)
+                if matches!(p.tok(), Tok::LBrace) {
+                    return self.record_enter_path(p, path_span, segs);
+                }
                 let node = PathNode {
-                    span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                    span: path_span,
                     segs,
                 }
                 .allocate(&mut p.ast);
-                let generic = self.has_generic;
-                let path_depth = if generic { 1 + self.generic_depth } else { 0 };
-                self.depth = self.depth.max(path_depth);
-                self.wrap_span = if generic { self.generic_open } else { self.lo };
-                self.generic_depth = 0;
-                self.has_generic = false;
                 return self.finish(p, node);
             }
             let Some(name) = p.expect_ident("a path segment") else {
@@ -1296,10 +1387,14 @@ impl AtomFrame {
                 }
                 .allocate(&mut p.ast);
                 let generic = self.has_generic;
-                let path_depth = if generic { 1 + self.generic_depth } else { 0 };
+                let path_depth = if generic {
+                    Depth::wrap(self.generic_depth, self.generic_open)
+                } else {
+                    Depth::ZERO
+                };
                 self.depth = self.depth.max(path_depth);
                 self.wrap_span = if generic { self.generic_open } else { self.lo };
-                self.generic_depth = 0;
+                self.generic_depth = Depth::ZERO;
                 self.has_generic = false;
                 return self.finish(p, node);
             };
@@ -1331,12 +1426,31 @@ impl AtomFrame {
         if p.eat_punct(Tok::Gt) {
             return self.genarg_done(p);
         }
-        Step::Push(Frame::Type(TypeFrame::new(p)))
+        if self.generic_missing_close(p) {
+            return Step::Pop(Done::Failed);
+        }
+        let open = self.generic_open;
+        Step::Push(Frame::Type(TypeFrame::at(p, open)))
+    }
+
+    /// A generic-argument list that reaches a statement boundary
+    /// (`;` / enclosing `}`) without its closing `>` is one located
+    /// refusal at the `<` opener, never a binary-comparison fallback.
+    fn generic_missing_close(&mut self, p: &mut Parser) -> bool {
+        if matches!(p.tok(), Tok::Semi | Tok::RBrace | Tok::LBrace) {
+            let lt = self.generic_open;
+            p.err(lt, "expected '>' to close type arguments");
+            true
+        } else {
+            false
+        }
     }
 
     fn genarg_after_arg(&mut self, p: &mut Parser) -> Step {
         if p.eat_punct(Tok::Comma) {
             self.genarg_top(p)
+        } else if self.generic_missing_close(p) {
+            Step::Pop(Done::Failed)
         } else {
             p.expect_gt();
             self.genarg_done(p)
@@ -1349,17 +1463,8 @@ impl AtomFrame {
                 let args = std::mem::take(args);
                 let mut segs = std::mem::take(segs);
                 segs[0].generics = args;
-                // `Name::<Ty> { .. }` — the generic record literal
-                if segs.len() == 1 && matches!(p.tok(), Tok::LBrace) {
-                    let head = segs[0].name;
-                    let generics = std::mem::take(&mut segs[0].generics);
-                    let head_depth = 1 + self.generic_depth;
-                    self.depth = self.depth.max(head_depth);
-                    self.wrap_span = self.generic_open;
-                    self.generic_depth = 0;
-                    self.has_generic = false;
-                    return self.record_enter_gen(p, head, generics);
-                }
+                // `Name::<Ty> { .. }` and `a::Name::<Ty> { .. }` both
+                // leave through the path-colon exit's `{` check
                 self.stage = AtomStage::PathColons { segs };
                 self.pathcolons_top(p)
             }
@@ -1383,7 +1488,7 @@ impl AtomFrame {
                         return step;
                     }
                     p.bump();
-                    self.sub_depth = 0;
+                    self.sub_depth = Depth::ZERO;
                     if self.has_generic {
                         self.wrap_span = self.generic_open;
                     }
@@ -1396,10 +1501,10 @@ impl AtomFrame {
                     };
                     self.call_top(p)
                 } else {
-                    let new_depth = 1 + self.depth.max(self.generic_depth);
                     if self.has_generic {
                         self.wrap_span = self.generic_open;
                     }
+                    let new_depth = Depth::wrap(self.depth.max(self.generic_depth), self.wrap_span);
                     if let Some(step) = self.check_node(p, new_depth) {
                         return step;
                     }
@@ -1410,7 +1515,7 @@ impl AtomFrame {
                     }
                     .allocate(&mut p.ast);
                     self.depth = new_depth;
-                    self.generic_depth = 0;
+                    self.generic_depth = Depth::ZERO;
                     self.has_generic = false;
                     self.stage = AtomStage::Postfix { e: node };
                     self.postfix_top(p)
@@ -1426,7 +1531,8 @@ impl AtomFrame {
             self.record_rparen(p.expect(Tok::RParen));
             return self.call_done(p);
         }
-        Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+        let open = self.wrap_span;
+        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, open)))
     }
 
     fn call_after_arg(&mut self, p: &mut Parser) -> Step {
@@ -1461,14 +1567,17 @@ impl AtomFrame {
         else {
             unreachable!("call failure at the wrong stage")
         };
-        let new_depth = 1 + self.depth.max(self.sub_depth).max(self.generic_depth);
         if self.has_generic {
             self.wrap_span = self.generic_open;
         }
+        let new_depth = Depth::wrap(
+            self.depth.max(self.sub_depth).max(self.generic_depth),
+            self.wrap_span,
+        );
         if let Some(step) = self.check_node(p, new_depth) {
             return step;
         }
-        self.generic_depth = 0;
+        self.generic_depth = Depth::ZERO;
         self.has_generic = false;
         let node = CallNode {
             span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
@@ -1478,7 +1587,7 @@ impl AtomFrame {
         }
         .allocate(&mut p.ast);
         self.depth = new_depth;
-        self.sub_depth = 0;
+        self.sub_depth = Depth::ZERO;
         self.stage = AtomStage::Postfix { e: node };
         self.postfix_top(p)
     }
@@ -1500,14 +1609,17 @@ impl AtomFrame {
             }
             _ => unreachable!("member-call failure at the wrong stage"),
         };
-        let new_depth = 1 + self.depth.max(self.sub_depth).max(self.generic_depth);
         if self.has_generic {
             self.wrap_span = self.generic_open;
         }
+        let new_depth = Depth::wrap(
+            self.depth.max(self.sub_depth).max(self.generic_depth),
+            self.wrap_span,
+        );
         if let Some(step) = self.check_node(p, new_depth) {
             return step;
         }
-        self.generic_depth = 0;
+        self.generic_depth = Depth::ZERO;
         self.has_generic = false;
         let node = MethodNode {
             span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
@@ -1519,7 +1631,7 @@ impl AtomFrame {
         }
         .allocate(&mut p.ast);
         self.depth = new_depth;
-        self.sub_depth = 0;
+        self.sub_depth = Depth::ZERO;
         self.stage = AtomStage::Postfix { e: node };
         self.postfix_top(p)
     }
@@ -1534,14 +1646,17 @@ impl AtomFrame {
                 let callee = *callee;
                 let args = std::mem::take(args);
                 let rparen = *rparen;
-                let new_depth = 1 + self.depth.max(self.sub_depth).max(self.generic_depth);
                 if self.has_generic {
                     self.wrap_span = self.generic_open;
                 }
+                let new_depth = Depth::wrap(
+                    self.depth.max(self.sub_depth).max(self.generic_depth),
+                    self.wrap_span,
+                );
                 if let Some(step) = self.check_node(p, new_depth) {
                     return step;
                 }
-                self.generic_depth = 0;
+                self.generic_depth = Depth::ZERO;
                 self.has_generic = false;
                 let node = CallNode {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
@@ -1551,7 +1666,7 @@ impl AtomFrame {
                 }
                 .allocate(&mut p.ast);
                 self.depth = new_depth;
-                self.sub_depth = 0;
+                self.sub_depth = Depth::ZERO;
                 self.stage = AtomStage::Postfix { e: node };
                 self.postfix_top(p)
             }
@@ -1567,14 +1682,17 @@ impl AtomFrame {
                 let generics = std::mem::take(generics);
                 let args = std::mem::take(args);
                 let rparen = *rparen;
-                let new_depth = 1 + self.depth.max(self.sub_depth).max(self.generic_depth);
                 if self.has_generic {
                     self.wrap_span = self.generic_open;
                 }
+                let new_depth = Depth::wrap(
+                    self.depth.max(self.sub_depth).max(self.generic_depth),
+                    self.wrap_span,
+                );
                 if let Some(step) = self.check_node(p, new_depth) {
                     return step;
                 }
-                self.generic_depth = 0;
+                self.generic_depth = Depth::ZERO;
                 self.has_generic = false;
                 let node = MethodNode {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
@@ -1586,7 +1704,7 @@ impl AtomFrame {
                 }
                 .allocate(&mut p.ast);
                 self.depth = new_depth;
-                self.sub_depth = 0;
+                self.sub_depth = Depth::ZERO;
                 self.stage = AtomStage::Postfix { e: node };
                 self.postfix_top(p)
             }
@@ -1595,6 +1713,15 @@ impl AtomFrame {
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
+        // the atom's own expression-level recovery: the transaction
+        // already consumed the region; hand the shallow Error operand
+        // up without re-entering the indentation/primary depth path
+        if let Done::Fenced(f) = &d {
+            if matches!(self.stage, AtomStage::Primary) && f.kind == FenceKind::Expr {
+                p.child_depth = Depth::ZERO;
+                return Step::Pop(Done::Expr(ExprRef::Error(f.error)));
+            }
+        }
         match d {
             // the async block's body landed: the block IS the expression
             Done::Block(b) => match self.stage {
@@ -1604,13 +1731,13 @@ impl AtomFrame {
                         body: b,
                     }
                     .allocate(&mut p.ast);
-                    self.depth = 1 + p.last_block_depth;
+                    self.depth = Depth::wrap(p.child_depth, self.lo);
                     self.finish(p, e)
                 }
                 _ => unreachable!("atom frame received a block outside the async body"),
             },
             Done::Expr(e) => {
-                let cd = p.last_expr_depth;
+                let cd = p.child_depth;
                 match &mut self.stage {
                     AtomStage::Primary => {
                         self.depth = self.depth.max(cd);
@@ -1626,6 +1753,7 @@ impl AtomFrame {
                         first,
                         e: slot,
                         elems,
+                        ..
                     } => {
                         self.sub_depth = self.sub_depth.max(cd);
                         if *first {
@@ -1640,17 +1768,18 @@ impl AtomFrame {
                         self.sub_depth = self.sub_depth.max(cd);
                         elems.push(e);
                         // `;` switches to the repeat form `[ v; n ]`
-                        if p.eat_punct(Tok::Semi) {
+                        if matches!(p.tok(), Tok::Semi) {
+                            let semi = p.bump();
                             let value = elems.pop().expect("repeat value");
                             self.stage = AtomStage::Repeat { value };
-                            return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+                            return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)));
                         }
                         if p.eat_punct(Tok::Comma) {
                             self.array_top(p)
                         } else {
                             p.expect(Tok::RBracket);
                             let elems = std::mem::take(elems);
-                            let new_depth = 1 + self.sub_depth;
+                            let new_depth = Depth::wrap(self.sub_depth, self.lo);
                             if let Some(step) = self.check_node(p, new_depth) {
                                 return step;
                             }
@@ -1660,8 +1789,8 @@ impl AtomFrame {
                             }
                             .allocate(&mut p.ast);
                             self.depth = new_depth;
-                            self.sub_depth = 0;
-                            p.last_expr_depth = self.depth;
+                            self.sub_depth = Depth::ZERO;
+                            p.child_depth = self.depth;
                             self.finish(p, node)
                         }
                     }
@@ -1669,7 +1798,7 @@ impl AtomFrame {
                         self.sub_depth = self.sub_depth.max(cd);
                         let value = *value;
                         p.expect(Tok::RBracket);
-                        let new_depth = 1 + self.sub_depth;
+                        let new_depth = Depth::wrap(self.sub_depth, self.lo);
                         if let Some(step) = self.check_node(p, new_depth) {
                             return step;
                         }
@@ -1680,8 +1809,8 @@ impl AtomFrame {
                         }
                         .allocate(&mut p.ast);
                         self.depth = new_depth;
-                        self.sub_depth = 0;
-                        p.last_expr_depth = self.depth;
+                        self.sub_depth = Depth::ZERO;
+                        p.child_depth = self.depth;
                         self.finish(p, node)
                     }
                     AtomStage::Record { .. } => {
@@ -1700,7 +1829,7 @@ impl AtomFrame {
                         self.sub_depth = cd;
                         let recv = *recv;
                         p.expect(Tok::RBracket);
-                        let new_depth = 1 + self.depth.max(self.sub_depth);
+                        let new_depth = Depth::wrap(self.depth.max(self.sub_depth), self.wrap_span);
                         if let Some(step) = self.check_node(p, new_depth) {
                             return step;
                         }
@@ -1711,7 +1840,7 @@ impl AtomFrame {
                         }
                         .allocate(&mut p.ast);
                         self.depth = new_depth;
-                        self.sub_depth = 0;
+                        self.sub_depth = Depth::ZERO;
                         self.stage = AtomStage::Postfix { e: node };
                         self.postfix_top(p)
                     }
@@ -1733,14 +1862,15 @@ impl AtomFrame {
                             ty: t,
                         }
                         .allocate(&mut p.ast);
-                        self.depth = self.depth.max(1 + p.last_ty_depth);
+                        let ty_depth = p.child_depth;
+                        self.depth = self.depth.max(Depth::wrap(ty_depth, self.lo));
                         return self.finish(p, node);
                     }
                     AtomStage::PathGen { args, .. }
                     | AtomStage::PathSegGen { args, .. }
                     | AtomStage::PostDotGen { args, .. } => {
                         self.has_generic = true;
-                        self.generic_depth = self.generic_depth.max(p.last_ty_depth);
+                        self.generic_depth = self.generic_depth.max(p.child_depth);
                         args.push(t);
                     }
                     _ => unreachable!("atom frame received a type at the wrong stage"),
@@ -1749,7 +1879,7 @@ impl AtomFrame {
             }
             Done::WhenParts { scrut, arms } => {
                 debug_assert!(matches!(self.stage, AtomStage::Primary));
-                self.depth = p.last_expr_depth;
+                self.depth = p.child_depth;
                 let node = WhenExprNode {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
                     scrut,
@@ -1760,7 +1890,7 @@ impl AtomFrame {
             }
             Done::If(h) => {
                 debug_assert!(matches!(self.stage, AtomStage::Primary));
-                self.depth = p.last_expr_depth;
+                self.depth = p.child_depth;
                 // the if frame minted the statement node; its field set
                 // IS the expression's — re-mint as an expression. An
                 // `else if` chain stays `ElseBranch::If` — statement
@@ -1775,21 +1905,21 @@ impl AtomFrame {
                 .allocate(&mut p.ast);
                 self.finish(p, node)
             }
-            Done::Fenced(h) => match self.stage {
+            Done::Fenced(f) => match self.stage {
                 AtomStage::AsyncBody { .. } => {
-                    let b = p.shallow_block(h);
+                    let b = p.shallow_block(f.error);
                     self.absorb(p, Done::Block(b))
                 }
                 AtomStage::TypeidTy { .. }
                 | AtomStage::PathGen { .. }
                 | AtomStage::PathSegGen { .. }
                 | AtomStage::PostDotGen { .. } => {
-                    p.last_ty_depth = p.fenced_expr_depth();
-                    self.absorb(p, Done::Ty(TyRef::Error(h)))
+                    p.child_depth = Depth::poison(p.span());
+                    self.absorb(p, Done::Ty(TyRef::Error(f.error)))
                 }
                 _ => {
-                    p.last_expr_depth = p.fenced_expr_depth();
-                    self.absorb(p, Done::Expr(ExprRef::Error(h)))
+                    p.child_depth = Depth::poison(p.span());
+                    self.absorb(p, Done::Expr(ExprRef::Error(f.error)))
                 }
             },
             Done::Failed => match self.stage {
@@ -1853,7 +1983,8 @@ pub(crate) struct LambdaFrame {
     sp: Span,
     params: Option<Vec<ParamRef>>,
     ret: Option<crate::TyRef>,
-    body_depth: u32,
+    /// the body's completed structural Depth
+    body: Depth,
 }
 
 impl LambdaFrame {
@@ -1863,7 +1994,7 @@ impl LambdaFrame {
             sp,
             params: None,
             ret: None,
-            body_depth: 0,
+            body: Depth::ZERO,
         }
     }
 
@@ -1879,8 +2010,9 @@ impl LambdaFrame {
     }
 
     fn after_params(&mut self, p: &mut Parser) -> Step {
-        if p.eat_punct(Tok::Arrow) {
-            return Step::Push(Frame::Type(TypeFrame::new(p)));
+        if matches!(p.tok(), Tok::Arrow) {
+            let arrow = p.bump();
+            return Step::Push(Frame::Type(TypeFrame::at(p, arrow)));
         }
         self.body(p)
     }
@@ -1908,27 +2040,26 @@ impl LambdaFrame {
                 self.body(p)
             }
             Done::Expr(e) => {
-                self.body_depth = p.last_expr_depth;
+                self.body = p.child_depth;
                 Step::Pop(Done::Expr(self.mk(p, e)))
             }
             Done::Block(b) => {
-                self.body_depth = p.last_block_depth;
+                self.body = p.child_depth;
                 Step::Pop(Done::Expr(self.mk(p, ExprRef::Block(b))))
             }
-            Done::Fenced(h) => match p.fence_kind() {
-                crate::parser::frame::FenceKind::Ty => {
-                    p.last_ty_depth = p.fenced_expr_depth();
-                    self.ret = Some(TyRef::Error(h));
+            Done::Fenced(f) => match f.kind {
+                FenceKind::Ty => {
+                    self.ret = Some(TyRef::Error(f.error));
                     self.body(p)
                 }
-                crate::parser::frame::FenceKind::Block => {
-                    let b = p.shallow_block(h);
-                    self.body_depth = p.last_block_depth;
+                FenceKind::Block => {
+                    let b = p.shallow_block(f.error);
+                    self.body = p.child_depth;
                     Step::Pop(Done::Expr(self.mk(p, ExprRef::Block(b))))
                 }
                 _ => {
-                    self.body_depth = 0;
-                    Step::Pop(Done::Expr(self.mk(p, ExprRef::Error(h))))
+                    self.body = Depth::ZERO;
+                    Step::Pop(Done::Expr(self.mk(p, ExprRef::Error(f.error))))
                 }
             },
             Done::Failed => Step::Pop(Done::Failed),
@@ -1944,14 +2075,15 @@ impl LambdaFrame {
                 crate::ParamRef::Param(h) => h.get(&p.ast).ty,
                 _ => None,
             })
-            .fold(0u32, |m, t| {
+            .fold(Depth::ZERO, |m, t| {
                 m.max(crate::parser::ty::ty_ref_depth(&p.ast, t))
             });
         let ret = self.ret.take();
         let ret_depth = ret
             .map(|t| crate::parser::ty::ty_ref_depth(&p.ast, t))
-            .unwrap_or(0);
-        let depth = 1 + self.body_depth.max(params_depth).max(ret_depth);
+            .unwrap_or(Depth::ZERO);
+        let child = self.body.max(params_depth).max(ret_depth);
+        let depth = Depth::wrap(child, self.sp);
         let node = LambdaNode {
             span: Span::new(self.sp.lo, p.prev_end.max(self.sp.lo)),
             params,
@@ -1959,23 +2091,17 @@ impl LambdaFrame {
             body,
         }
         .allocate(&mut p.ast);
-        p.last_expr_depth = depth;
+        p.child_depth = depth;
         node
     }
 }
 
-// ---- f-strings: holes are sub-slice frames ----
+// ---- f-strings: one scoped cursor over each interpolation's tokens ----
 
 pub(crate) struct FStrFrame {
     sp: Span,
     parts_in: Vec<FPart>,
-    idx: usize,
     parts: Vec<FPartAst>,
-    /// the deepest completed hole expression's AST depth
-    max_depth: u32,
-    /// the outer token slice and position, saved while a hole is being
-    /// parsed by the same loop (depth/flags are carried, never reset)
-    saved: Option<(Vec<Token>, usize)>,
 }
 
 impl FStrFrame {
@@ -1983,10 +2109,7 @@ impl FStrFrame {
         FStrFrame {
             sp,
             parts_in: f.parts,
-            idx: 0,
             parts: Vec::new(),
-            max_depth: 0,
-            saved: None,
         }
     }
 
@@ -1995,26 +2118,20 @@ impl FStrFrame {
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        while self.idx < self.parts_in.len() {
-            match self.parts_in[self.idx].clone() {
-                FPart::Lit(s) => {
-                    self.parts.push(FPartAst::Lit(s));
-                    self.idx += 1;
-                }
-                FPart::Hole(hole_toks) => {
-                    // sub-parse over the hole's token slice
-                    self.idx += 1;
-                    let mut toks = hole_toks;
-                    toks.push(Token {
-                        tok: Tok::Eof,
-                        span: self.sp,
-                    });
-                    self.saved = Some(p.switch_to_hole(toks));
-                    return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+        // the owned parts move out once — no per-part token clone
+        for part in std::mem::take(&mut self.parts_in) {
+            match part {
+                FPart::Lit(s) => self.parts.push(FPartAst::Lit(s)),
+                FPart::Interpolation(tok) => {
+                    let interp = parse_interpolation(p, tok);
+                    self.parts.push(FPartAst::Interpolation(interp));
                 }
             }
         }
-        p.last_expr_depth = 1 + self.max_depth;
+        // The structural FStrNode is the one AST parent; interpolation
+        // references are its Path/Self leaf children (no expression
+        // frame is pushed for them).
+        p.child_depth = Depth::new(1, self.sp);
         Step::Pop(Done::Expr(
             FStrNode {
                 span: self.sp,
@@ -2024,35 +2141,162 @@ impl FStrFrame {
         ))
     }
 
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            Done::Expr(e) => {
-                self.max_depth = self.max_depth.max(p.last_expr_depth);
-                if !p.at_eof() {
-                    let sp = p.span();
-                    p.err(
-                        sp,
-                        "unexpected token in format-string placeholder — the hole holds one expression",
-                    );
-                    while !p.at_eof() {
-                        p.bump();
+    pub(crate) fn absorb(&mut self, _p: &mut Parser, d: Done) -> Step {
+        unreachable!("f-string frame parses its interpolation references directly: {d:?}")
+    }
+}
+
+/// The interpolation-reference production `Reference := 'self' | Path`
+/// over one `InterpolationTok`'s ordinary token window — a scoped typed
+/// cursor local to this call; the outer `Parser` token stream/cursor is
+/// untouched. One diagnostic at the offending token/opener, an
+/// `InterpolationRef::Error` target, never `Lit("")`.
+fn parse_interpolation(p: &mut Parser, tok: InterpolationTok) -> crate::Handle<InterpolationExpr> {
+    let span = tok.span;
+    let body = &tok.tokens[..];
+    // a closed interpolation's span includes its `}` byte (the lexer
+    // leaves the closing brace out of the token list); an unterminated
+    // one's span stops at its last token's end.
+    let last_end = body.last().map(|t| t.span.hi).unwrap_or(span.lo + 1);
+    let closed = span.hi > last_end;
+
+    let mut fail: Option<(Span, String)> = None;
+    let mut target: Option<InterpolationRef> = None;
+    if !closed {
+        fail = Some((
+            Span::new(span.lo, span.lo + 1),
+            INTERP_MISSING_CLOSE.to_string(),
+        ));
+    } else if body.is_empty() {
+        fail = Some((span, INTERP_NEEDS_REF.to_string()));
+    } else {
+        let first = &body[0];
+        match &first.tok {
+            Tok::Ident(s) if s == "self" => {
+                if body.len() > 1 {
+                    fail = Some((body[1].span, INTERP_HOLDS_ONE.to_string()));
+                } else {
+                    let node = p.ast.alloc(SelfNode { span: first.span });
+                    target = Some(InterpolationRef::Self_(node));
+                }
+            }
+            Tok::Ident(s) if s == "Self" => {
+                fail = Some((first.span, SELF_VALUE_MSG.to_string()));
+            }
+            Tok::Ident(s) if !is_name_reserved(s) => {
+                let mut seg_tokens: Vec<&Token> = vec![first];
+                let mut i = 1usize;
+                let mut bad: Option<(Span, String)> = None;
+                while i < body.len() && body[i].tok == Tok::Colon2 {
+                    if i + 1 >= body.len() {
+                        bad = Some((body[i].span, INTERP_HOLDS_ONE.to_string()));
+                        break;
+                    }
+                    match &body[i + 1].tok {
+                        Tok::Ident(seg) if !is_name_reserved(seg) => {
+                            if seg == "self" {
+                                bad = Some((body[i + 1].span, INTERP_HOLDS_ONE.to_string()));
+                                break;
+                            }
+                            if seg == "Self" {
+                                bad = Some((body[i + 1].span, SELF_VALUE_MSG.to_string()));
+                                break;
+                            }
+                            seg_tokens.push(&body[i + 1]);
+                            i += 2;
+                        }
+                        _ => {
+                            bad = Some((body[i + 1].span, INTERP_HOLDS_ONE.to_string()));
+                            break;
+                        }
                     }
                 }
-                self.parts.push(FPartAst::Hole(e));
+                if bad.is_none() && i < body.len() {
+                    bad = Some((body[i].span, INTERP_HOLDS_ONE.to_string()));
+                }
+                if let Some(b) = bad {
+                    fail = Some(b);
+                } else {
+                    let segs: Vec<PathSeg> = seg_tokens
+                        .iter()
+                        .map(|t| {
+                            let Tok::Ident(s) = &t.tok else {
+                                unreachable!()
+                            };
+                            PathSeg {
+                                name: Name {
+                                    ident: p.names.intern(s),
+                                    span: t.span,
+                                },
+                                generics: Vec::new(),
+                            }
+                        })
+                        .collect();
+                    let pspan = Span::new(
+                        seg_tokens[0].span.lo,
+                        seg_tokens.last().expect("a path has a head").span.hi,
+                    );
+                    let node = p.ast.alloc(PathNode { span: pspan, segs });
+                    target = Some(InterpolationRef::Path(node));
+                }
             }
-            Done::Fenced(h) => {
-                self.max_depth = self.max_depth.max(p.fenced_expr_depth());
-                self.parts.push(FPartAst::Hole(ExprRef::Error(h)));
+            _ => {
+                fail = Some((first.span, INTERP_HOLDS_ONE.to_string()));
             }
-            Done::Failed => {
-                p.err(self.sp, "could not parse the format-string placeholder");
-                self.parts.push(FPartAst::Lit(String::new()));
-            }
-            _ => unreachable!("f-string frame receives expressions"),
         }
-        if let Some((toks, pos)) = self.saved.take() {
-            p.restore_from_hole(toks, pos);
+    }
+
+    let target = if let Some((err_span, msg)) = fail {
+        let mark = p.mark();
+        p.err(err_span, msg);
+        let h = p.fence_span(span, mark);
+        InterpolationRef::Error(h)
+    } else {
+        target.expect("a valid interpolation has a reference target")
+    };
+    InterpolationExpr { span, target }.alloc_plain(&mut p.ast)
+}
+
+/// Value-position `Self`: consume its `::` path tail / generics /
+/// postfix / call chain through the statement boundary (not the
+/// boundary itself) so the next statement parses clean.
+fn skim_self_value_chain(p: &mut Parser) {
+    let mut depth = 0i32;
+    let mut angle = 0i32;
+    loop {
+        match p.tok() {
+            Tok::Eof => return,
+            Tok::LParen | Tok::LBracket | Tok::LBrace => {
+                depth += 1;
+                p.bump();
+            }
+            Tok::RParen | Tok::RBracket | Tok::RBrace => {
+                if depth == 0 {
+                    return;
+                }
+                depth -= 1;
+                p.bump();
+            }
+            Tok::Semi | Tok::Comma if depth == 0 && angle == 0 => return,
+            Tok::Lt if depth == 0 => {
+                angle += 1;
+                p.bump();
+            }
+            Tok::Gt if depth == 0 && angle > 0 => {
+                angle -= 1;
+                p.bump();
+            }
+            Tok::Shl if depth == 0 => {
+                angle += 2;
+                p.bump();
+            }
+            Tok::Shr if depth == 0 && angle > 0 => {
+                angle = (angle - 2).max(0);
+                p.bump();
+            }
+            _ => {
+                p.bump();
+            }
         }
-        self.step(p)
     }
 }

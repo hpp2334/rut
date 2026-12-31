@@ -354,28 +354,19 @@ fn classify_pat(doc: &Doc, p: PatRef, out: &mut Vec<(Span, TokenType)>) {
 
 fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
     let ast = doc.ast();
+    // node-local classifications only; every child expression is
+    // reached through the one child walk (`rut_ast::expr_children`)
     match e {
-        // `self` — the receiver — and the `Self` type spelling: the
-        // tree's own kinds, classified from the node (the AST pass
-        // runs after the token pass, so its struct stands here)
+        // `self` — the receiver (the AST pass runs after the token
+        // pass, so its keyword struct stands here)
         ExprRef::Self_(h) => {
-            let d = h.get(ast);
-            let ty = if d.is_ty {
-                TokenType::Type
-            } else {
-                TokenType::Keyword
-            };
-            out.push((d.span, ty));
+            out.push((h.get(ast).span, TokenType::Keyword));
         }
         // `d.draw(g)`, `Box.from(..)` — the name trails its receiver
         ExprRef::Method(h) => {
             let d = h.get(ast);
             if let Some(n) = d.member {
                 emit(doc.text(n.span), n.span, TokenType::Method, out);
-            }
-            classify_expr(doc, d.recv, out);
-            for a in &d.args {
-                classify_expr(doc, *a, out);
             }
             for g in &d.generics {
                 classify_ty(doc, *g, out);
@@ -384,18 +375,15 @@ fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
         ExprRef::Field(h) => {
             let d = h.get(ast);
             emit(doc.text(d.name.span), d.name.span, TokenType::Property, out);
-            classify_expr(doc, d.recv, out);
         }
-        // record entries: a data field label (`Point { x: 1 }`), or the
-        // written key expression when the key is not a bare name
+        // record entries: a data field label (`Point { x: 1 }`); a
+        // written key expression rides `expr_children`
         ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
-                match fi.field {
-                    Some(f) => emit(doc.text(f.span), f.span, TokenType::Property, out),
-                    None => classify_expr(doc, fi.key, out),
+                if let Some(f) = fi.field {
+                    emit(doc.text(f.span), f.span, TokenType::Property, out);
                 }
-                classify_expr(doc, fi.value, out);
             }
             classify_ty(doc, d.ty, out);
         }
@@ -412,129 +400,74 @@ fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
                 }
             }
         }
-        // a bare call `name(args)` colors its callee as a function (free
-        // fns and fn-typed locals read alike); casts `x as i32` keep
-        // their type color via the primitive guard below. The callee
-        // walks FIRST — its lone-seg path pushes `variable` at the same
-        // start, and the call's `function` push must land last to win
-        // the equal-start tie (the flat-arena order this replaces)
-        ExprRef::Call(h) => {
+        // the block's statements are not expression children; its tail
+        // is reached through `expr_children`
+        ExprRef::Block(h) => {
             let d = h.get(ast);
-            classify_expr(doc, d.callee, out);
-            for a in &d.args {
-                classify_expr(doc, *a, out);
-            }
-            if let ExprRef::Path(ph) = d.callee {
-                let pd = ph.get(ast);
-                if pd.segs.len() == 1 {
-                    let name = doc.text(pd.segs[0].name.span);
-                    if !is_primitive_ty(name) {
-                        emit(name, pd.segs[0].name.span, TokenType::Function, out);
-                    }
-                }
+            for s in &d.stmts {
+                classify_stmt(doc, *s, out);
             }
         }
-        ExprRef::Block(h) => classify_block(doc, h, out),
         ExprRef::Lambda(h) => {
             let d = h.get(ast);
             classify_params(doc, &d.params, out);
             if let Some(r) = d.ret {
                 classify_ty(doc, r, out);
             }
-            classify_expr(doc, d.body, out);
-        }
-        // f-string holes are real expression slots — they classify in
-        // place (the hole's own recorded spans tile inside the literal)
-        ExprRef::FStr(h) => {
-            let d = h.get(ast);
-            for part in &d.parts {
-                if let rut_ast::FPartAst::Hole(e) = part {
-                    classify_expr(doc, *e, out);
-                }
-            }
-        }
-        ExprRef::Index(h) => {
-            let d = h.get(ast);
-            classify_expr(doc, d.recv, out);
-            classify_expr(doc, d.idx, out);
-        }
-        ExprRef::Unary(h) => classify_expr(doc, h.get(ast).expr, out),
-        ExprRef::Binary(h) => {
-            let d = h.get(ast);
-            classify_expr(doc, d.lhs, out);
-            classify_expr(doc, d.rhs, out);
-        }
-        ExprRef::Assign(h) => {
-            let d = h.get(ast);
-            classify_expr(doc, d.target, out);
-            classify_expr(doc, d.value, out);
-        }
-        ExprRef::Tuple(h) => {
-            for e in &h.get(ast).elems {
-                classify_expr(doc, *e, out);
-            }
-        }
-        ExprRef::ArrayLit(h) => {
-            for e in &h.get(ast).elems {
-                classify_expr(doc, *e, out);
-            }
-        }
-        ExprRef::ArrayRepeat(h) => {
-            let d = h.get(ast);
-            classify_expr(doc, d.value, out);
-            classify_expr(doc, d.count, out);
         }
         ExprRef::WhenExpr(h) => {
             let d = h.get(ast);
-            classify_expr(doc, d.scrut, out);
             for a in &d.arms {
                 let arm = a.get(ast);
                 for p in &arm.pats {
                     classify_pat(doc, *p, out);
                 }
-                classify_expr(doc, arm.body, out);
             }
         }
-        ExprRef::If(h) => {
-            let d = h.get(ast);
-            classify_expr(doc, d.cond, out);
-            classify_block(doc, d.then, out);
-            match d.els {
-                Some(ElseBranch::If(ih)) => {
-                    // `else if` links hold if STATEMENTS: flattened —
-                    // each link's condition and block join the walk
-                    let mut link = Some(ih);
-                    while let Some(i) = link {
-                        let nd = i.get(ast);
-                        classify_expr(doc, nd.cond, out);
-                        classify_block(doc, nd.then, out);
-                        match nd.els {
-                            Some(ElseBranch::If(next)) => link = Some(next),
-                            Some(ElseBranch::Block(b)) => {
-                                classify_block(doc, b, out);
-                                break;
-                            }
-                            None => break,
-                        }
-                    }
-                }
-                Some(ElseBranch::Block(b)) => classify_block(doc, b, out),
-                None => {}
-            }
-        }
-        ExprRef::Await(h) => classify_expr(doc, h.get(ast).expr, out),
-        ExprRef::Assert(h) => classify_expr(doc, h.get(ast).expr, out),
-        ExprRef::AsyncBlock(h) => classify_block(doc, h.get(ast).body, out),
         ExprRef::Cast(h) => {
             let d = h.get(ast);
-            classify_expr(doc, d.expr, out);
             classify_ty(doc, d.ty, out);
         }
-        // the `typeid` word rides the token layer (a reserved keyword
-        // is token-owned); the type operand classifies
+        // the `typeid` word rides the token layer; the type operand
+        // classifies
         ExprRef::Typeid(h) => classify_ty(doc, h.get(ast).ty, out),
-        // literals and paths' leaves carry no child slots to walk
-        ExprRef::Lit(_) | ExprRef::Error(_) => {}
+        // f-string literal chunks are token-owned; interpolation targets
+        // ride `expr_children` as ordinary path/self references
+        ExprRef::FStr(_) => {}
+        // literals, errors, and purely expression-child nodes carry no
+        // node-local names
+        ExprRef::Lit(_)
+        | ExprRef::Error(_)
+        | ExprRef::Call(_)
+        | ExprRef::Tuple(_)
+        | ExprRef::ArrayLit(_)
+        | ExprRef::ArrayRepeat(_)
+        | ExprRef::Index(_)
+        | ExprRef::Unary(_)
+        | ExprRef::Binary(_)
+        | ExprRef::Assign(_)
+        | ExprRef::If(_)
+        | ExprRef::Await(_)
+        | ExprRef::Assert(_)
+        | ExprRef::AsyncBlock(_) => {}
+    }
+    rut_ast::expr_children(ast, e, &mut |c| classify_expr(doc, c, out));
+    // a bare call `name(args)` colors its callee as a function (free
+    // fns and fn-typed locals read alike); casts `x as i32` keep their
+    // type color via the primitive guard. The callee walks FIRST — its
+    // lone-seg path pushes `variable` at the same start, and the call's
+    // `function` push must land last to win the equal-start tie
+    if let ExprRef::Call(h) = e {
+        let d = h.get(ast);
+        if let ExprRef::Path(ph) = d.callee {
+            let pd = ph.get(ast);
+            if pd.segs.len() == 1 {
+                let name = doc.text(pd.segs[0].name.span);
+                if !is_primitive_ty(name) {
+                    emit(name, pd.segs[0].name.span, TokenType::Function, out);
+                }
+            }
+        }
     }
 }
 

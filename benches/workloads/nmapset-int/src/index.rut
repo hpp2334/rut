@@ -75,5 +75,5 @@ function churn(n: i32) -> i32 {
 }
 
 offer function main() -> nil {
-    Logger::new("app").info(f"CHECKSUM {churn(100000)}");
+    let v = churn(100000); Logger::new("app").info(f"CHECKSUM {v}");
 }

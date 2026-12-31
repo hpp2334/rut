@@ -235,8 +235,8 @@ For example:
   ``let `x` is `nil` but the initializer is `Future<nil>` — `Future<nil>` is a cold future; `await` it to get `nil`, or `launch_future` it``
 - `1 + work()` (a `Future<i32>` operand):
   ``operands cannot mix `i32` and `Future<i32>` — `Future<i32>` is a cold future; `await` it to get `i32`, or `launch_future` it``
-- an f-string hole or call argument with a future appends/emits the same
-  await/launch hint.
+- a format-string interpolation reference holding a `Future<T>` or a call
+  argument with a future appends/emits the same await/launch hint.
 
 A `LaunchedFutureHandle<T>` receipt is not a `Future`: `launch_future` on
 a receipt reports

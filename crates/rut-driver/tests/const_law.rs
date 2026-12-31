@@ -136,7 +136,7 @@ struct Task { public done: bool }
 offer function main() -> nil {
     const t = Task { done: false };
     t.done = true;
-    Logger::new("law").info(f"done={t.done}");
+    let done2 = t.done; Logger::new("law").info(f"done={done2}");
 }
 "#,
     );
@@ -151,7 +151,7 @@ fn const_index_write_runs() {
 offer function main() -> nil {
     const xs = [1, 2, 3];
     xs[1] = 20;
-    Logger::new("law").info(f"{xs[1]}");
+    let v = xs[1]; Logger::new("law").info(f"{v}");
 }
 "#,
     );
@@ -233,7 +233,7 @@ offer function main() -> nil {
     let tasks = [Task { done: false }];
     for (let t of tasks) {
         t.done = true;
-        Logger::new("law").info(f"t.done={t.done}");
+        let done2 = t.done; Logger::new("law").info(f"t.done={done2}");
     }
     let v = 1;
     for (let w of [v]) {
@@ -345,7 +345,7 @@ offer function main() -> nil {
         return t.done;
     };
     flip();
-    Logger::new("law").info(f"done={t.done}");
+    let done2 = t.done; Logger::new("law").info(f"done={done2}");
 }
 "#,
     );

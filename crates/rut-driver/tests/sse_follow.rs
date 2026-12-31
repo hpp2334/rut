@@ -23,7 +23,7 @@ async function events(url: str) -> nil {
         let e: SseEvent = ev!;
         let id: str = "-";
         if (e.id != nil) { id = e.id!; }
-        print(f"ev={e.event} data={e.data} id={id}");
+        let event2 = e.event; let data2 = e.data; print(f"ev={event2} data={data2} id={id}");
     }
     let lid = src.last_event_id();
     if (lid == nil) { print("last-id=nil"); }
@@ -39,7 +39,7 @@ async function events_then_close(url: str) -> nil {
         return;
     }
     let e: SseEvent = ev!;
-    print(f"ev={e.event} data={e.data}");
+    let event3 = e.event; let data3 = e.data; print(f"ev={event3} data={data3}");
     let stopped = src.close();
     print(f"closed={stopped}");
     let again = await src.next();
@@ -55,7 +55,7 @@ async function facts_probe(url: str) -> nil {
         return;
     }
     let e: SseEvent = ev!;
-    print(f"ev={e.event} data={e.data} id={e.id!}");
+    let event4 = e.event; let data4 = e.data; let v = e.id!; print(f"ev={event4} data={data4} id={v}");
     let lid = src.last_event_id();
     if (lid == nil) { print("mid-id=nil"); }
     else { let t: str = lid!; print(f"mid-id={t}"); }

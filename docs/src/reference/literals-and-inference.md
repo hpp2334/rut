@@ -79,7 +79,7 @@ const SCALE: f32 = 1;
 
 offer function main() {
     let log = Logger::new("consts");
-    log.info(f"{PI} {SCALE} {PI > 3.14}");
+    let v = PI > 3.14; log.info(f"{PI} {SCALE} {v}");
 }
 ```
 
@@ -103,7 +103,7 @@ offer function main() {
     let big = inf;
     let small = -inf;
     let missing = nan;
-    log.info(f"{big > 1.0e308f64} {small < -1.0e308f64} {missing != missing}");
+    let v = big > 1.0e308f64; let v2 = small < -1.0e308f64; let v3 = missing != missing; log.info(f"{v} {v2} {v3}");
 }
 ```
 
@@ -138,7 +138,7 @@ offer function main() {
     let cast = 300 as u8;      // 44 — keeps the low 8 bits
     let x = 3;
     let y = 4;
-    log.info(f"{cast} {((x * x + y * y) as f64).sqrt()}");
+    let v = ((x * x + y * y) as f64).sqrt(); log.info(f"{cast} {v}");
 }
 ```
 
@@ -193,7 +193,7 @@ offer function main() {
     let log = Logger::new("t");
     let pair = (1, "two");         // (i32, str)
     let (n, s) = pair;
-    log.info(f"{n} {s} {divmod(7, 2).0}");
+    let v = divmod(7, 2).0; log.info(f"{n} {s} {v}");
 }
 ```
 
@@ -213,17 +213,30 @@ ever happens implicitly):
 |---|---|---|
 | plain | `"hi\tname"` | escapes processed: `\t \n \r \b \f \\ \" \u{...}` |
 | raw | `r"C:\temp\log.txt"` | **no** escape processing; every byte is literal |
-| format | `f"hi {name}, n={n}"` | Rust-style placeholders, evaluated at runtime |
+| format | `f"hi {name}, n={n}"` | `{reference}` interpolations, evaluated at runtime |
 | multi-line | `r#"..."#`, `f#"..."#` | the `#` count sets the level: newlines are content, `"` needs no escape |
 
 Only the documented escapes are accepted: `\t \n \r \b \f \\ \" \u{...}`.
-`\u{...}` is 1–6 hex digits naming a valid Unicode scalar; any other escape
-— `\'` and `\0` included — is an `unknown escape` diagnostic. Raw strings
-process no escapes at all.
+Plain and format bodies share one escape scanner; every escape diagnostic
+spans from the backslash through the escape (`\q`). `\u{...}` requires
+1–6 hex digits naming a valid Unicode scalar and names its exact failure
+(no hex digits, not hexadecimal, more than six hex digits, a surrogate
+that is not a Unicode scalar value, out of range, or unterminated); any
+other escape — `\'` and `\0` included — is an `unknown escape`. Raw
+strings process no escapes at all. Single quotes never spell a character:
+`'x'` is the one ``character literals do not exist — write a double-quoted
+string "x" or str::from_code(n)`` diagnostic at the quoted span.
 
 All three level-0 forms are single-line: the body closes at the first
-`"`, and a newline inside it is an *unterminated string* diagnostic —
-a forgotten close quote fails on its own line.
+`"`, and a raw newline anywhere in a level-0 literal's source extent —
+including inside a format string's interpolation or a comment there —
+terminates it with `unterminated string literal`, `unterminated raw
+string literal`, or `unterminated format string` at its opener; the newline
+is not consumed, so the next line lexes normally. At level 0 a backslash
+immediately followed by a newline also terminates the literal at its
+opener without consuming the newline; at level `n >= 1` the same pair is
+an `unknown escape` anchored at the backslash and the newline stays
+content. A forgotten close quote fails on its own line.
 
 Raw and format do not combine at any level (`rf#"..."#` does not
 parse).
@@ -266,38 +279,113 @@ query:
 - **Values are LF-only**: the source's CRLF is normalized before
   lexing, so a multi-line value never contains `\r`.
 - **`f#"..."#` is the format string under the same body law**: documented
-  escapes and `{{`/`}}` work exactly as at level 0, literal chunks may
-  span lines, and holes stay single-line (a hole spilling past its line
-  is a diagnostic — bind the expression to a name first).
+  escapes and `{{`/`}}` work exactly as at level 0, literal chunks and
+  interpolation trivia (whitespace and comments) may span lines, and every
+  interpolation holds one reference (`self` or a `::` path). Comments are
+  ordinary lexer trivia: `f#"a={n /* x\ny */}"#` is valid.
 - The formatter reprints the literal VERBATIM — the author's hash
   level is spelling, and spelling survives: `r#""#` stays `r#""#` even
   when `r""` would fit. Formatting never re-indents literal content.
 
 ## Format literals — `f"..."`
 
-- `{ expr }` splices **exactly one complete expression**'s value over the
-  hole's whole token stream: identifiers, paths, calls, arithmetic,
-  record/array/index/postfix forms — nested format literals included
-  under `MAX_DEPTH`. Nested plain or raw string literals are refused at
-  the opening quote with
-  ``nested string literals are not allowed inside an f-string hole — bind it to a name first``
-  (bind one to a name first); any token left after the expression is
-  refused at its span with
-  ``unexpected token in format-string placeholder — the hole holds one expression``.
-  The lexer balances braces to find the closing `}`.
+An interpolation is a **reference production**, not a general expression:
+
+```text
+Interpolation := '{' Trivia* Reference Trivia* '}'
+Reference     := 'self' | Path
+Path          := Ident ('::' Ident)*
+Trivia        := whitespace | comment
+```
+
+- `{ reference }` splices **one reference** — the receiver `self` or a
+  `::`-separated `Path` (`name`, `module::MAX`, `Color::Red`). Comments
+  and whitespace around the reference are lexer trivia and invisible; the
+  reference's AST is its `PathNode` or `SelfNode`. Paths have no generic
+  arguments (`<` is a parser diagnostic). An interpolation is not an
+  arbitrary expression: a call, method, field `.`, index, literal,
+  operator, nested plain/raw/format string, or trailing token is refused
+  at the offending token with
+  `an interpolation holds one reference — write {name}`; an empty or
+  whitespace-only interpolation is `an interpolation needs a reference` at
+  the `{...}` span; a missing `}` is `expected '}' to close interpolation`
+  at the opening `{`. Every invalid interpolation is exactly one parser
+  diagnostic and still yields an `InterpolationExpr` whose target is
+  `InterpolationRef::Error` — the rest of the literal and the following
+  statements parse clean. Bind a computed expression to a local first:
+  `let m = n + 1; f"value={m}"`.
+- `Self` is a type spelling, not a value reference: `f"{Self}"` draws the
+  one `` `Self` is a type name, not a value — spell the struct's own name
+  (`C::new(..)`, not `Self::new(..)`) or use `self` `` diagnostic at the
+  `Self` token; use `self` for the receiver.
+- Comments are trivia: `f"{ n /* a comment */ }"` is valid. A level-0
+  literal is single-line across its whole source extent — a raw newline
+  inside its interpolation or inside a comment there is the ordinary
+  `unterminated format string` at the `f"` opener, with no parser row. At
+  level `n >= 1` newlines and comments may span lines:
+  `f#"a={n /* x\ny */}"#` is valid, and its raw span keeps the comment.
 - `{{` and `}}` are literal braces; a lone `}` is refused with
   ``unmatched `}` in format string — write `}}` for a literal brace``.
   Escapes work exactly like plain strings — documented escapes only,
-  unknown escapes refused. Holes stay single-line at every hash level.
+  unknown escapes refused, anchored at the backslash.
+- The formatter reprints the literal verbatim and each interpolation
+  verbatim from its `InterpolationExpr.span` source slice (braces, spacing
+  and comments preserved); it never scans for braces or re-derives the
+  reference.
 - The literal desugars at compile time to a concatenation of the literal
-  chunks and one `str(x)` conversion per placeholder — an engine
+  chunks and one `str(x)` conversion per reference — an engine
   per-type formatting call, no runtime parsing:
 
 ```text
-f"a={a} b={f(b())}"   ->   concat("a=", str(a), " b=", str(f(b())))
+let m = n + 1;
+f"value={m}"   ->   concat("value=", str(m))
 ```
 
-Formattable types and their rendering:
+A valid runnable sample:
+
+```rut
+import { Logger } from "ink";
+
+enum Color { Red, Green }
+
+offer function main() {
+    let log = Logger::new("fstr");
+    let n = 3;
+    let m = n + 1;
+    let s = f"value={m}";              // bound reference
+    let c = f"{ n /* a comment */ }";  // comments are trivia
+    let ml = f#"a={n /* x
+y */}"#;                             // valid at level >= 1
+    let red = f"{Color::Red}";         // enum-member path reference
+    log.info(s);
+    log.info(c);
+    log.info(ml);
+    log.info(red);
+}
+```
+
+The grammar in source form, with the one-diagnostic errors:
+
+```text
+f"{n}"                    valid
+f"{ n /* a comment */ }"  valid: comments are trivia
+f"{module::MAX}"          valid: a `::` path reference
+f"{Color::Red}"           valid: an enum-member path reference
+f"{self}"                 valid: the receiver reference
+f#"a={n /* x
+y */}"#                   valid at level >= 1: comments may span lines
+
+f"x={}"            error: an interpolation needs a reference
+f"x={n"            error: expected '}' to close interpolation        (at `{`)
+f"x={n + 1}"       error: an interpolation holds one reference — write {name} (at `+`)
+f"x={a.b}"         error: an interpolation holds one reference — write {name} (at `.`)
+f"x={f()}"         error: an interpolation holds one reference — write {name} (at `(`)
+f"x={Self}"        error: `Self` is a type name, not a value — spell the struct's own name (`C::new(..)`, not `Self::new(..)`) or use `self`
+f"a={n /* x
+y */}"                 error: unterminated format string   (level 0, at `f"`)
+```
+
+Types that render inside an interpolation and their rendering:
 
 | Type | Rendering |
 |---|---|
@@ -310,7 +398,9 @@ Formattable types and their rendering:
 Everything else — struct values, arrays, `?T`
 boxes, `opaque`, tuples — is a **compile error** inside `f"..."`
 (preventing accidental implementation-detail printing):
-`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first ``.
+`` `Point` is not formattable inside f"..." — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first ``.
+A `Future<T>` reference gets the shared cold-future `await`/`launch_future`
+hint instead (see [Async and await](async.md#discarded-futures-and-value-position-hints)).
 Route developer output through your host logger (for example the `ink`
 package's `Logger::debug(f"...")`).
 

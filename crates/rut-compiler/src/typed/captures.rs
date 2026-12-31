@@ -82,7 +82,7 @@ fn walk(ir: &TypedIr, node: IrNode, depth: u32, scan: &mut Scan) {
         | Kind::ErrorExpr
         | Kind::ErrorStmt
         | Kind::RuntimeIntrinsic { .. } => {}
-        Kind::Path { plan } | Kind::SelfExpr { plan, .. } => walk_plan(plan, depth, scan),
+        Kind::Path { plan } | Kind::SelfExpr { plan } => walk_plan(plan, depth, scan),
         Kind::Call { call } | Kind::Method { call, .. } => walk_call(ir, call, depth, scan),
         Kind::Field { recv, .. } => walk(ir, *recv, depth, scan),
         Kind::Index { recv, idx, .. } => {
@@ -122,7 +122,7 @@ fn walk(ir: &TypedIr, node: IrNode, depth: u32, scan: &mut Scan) {
         }
         Kind::FStr { parts } => {
             for p in parts {
-                if let FStrPart::Hole(n) = p {
+                if let FStrPart::Interpolation(n) = p {
                     walk(ir, *n, depth, scan);
                 }
             }

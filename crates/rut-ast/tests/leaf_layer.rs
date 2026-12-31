@@ -9,7 +9,7 @@
 //! facade); the rest of that file's laws moved onto the entry pair.
 
 use rut_ast::lexer::lexer::lex_normalized;
-use rut_ast::lexer::token::Tok;
+use rut_ast::lexer::token::{Comment, Tok};
 use rut_ast::parser::parse_with_recover;
 use rut_ast::Interner;
 
@@ -63,11 +63,12 @@ fn comments_collect_with_the_rustc_doc_convention() {
         "{comments:#?}"
     );
     // text: the marker stripped, spacing left for the renderer
-    assert_eq!(comments[0].text, " doc line");
-    assert_eq!(comments[2].text, " plain");
-    assert_eq!(comments[4].text, " doc block ");
+    assert_eq!(comments[0].text(text), " doc line");
+    assert_eq!(comments[2].text(text), " plain");
+    assert_eq!(comments[4].text(text), " doc block ");
     assert_eq!(
-        comments[5].text, "",
+        comments[5].text(text),
+        "",
         "the empty block comment has no interior"
     );
     // spans are in byte order and slice to the marker
@@ -100,16 +101,23 @@ fn trailing_spaces_trim_off_line_comment_spans_only() {
 }
 
 #[test]
-fn fstring_hole_interiors_are_not_document_trivia() {
-    // a comment inside an f-string hole is FStr TOKEN interior — the
-    // bytes belong to the token, not to the document trivia table
-    let src = "function main() -> nil {\n    let s = f\"{ x /* hole */ }\";\n}\n";
+fn interpolation_comments_are_document_trivia() {
+    // a comment inside an interpolation is ordinary lexer trivia — the
+    // one comment scanner skips it and collects it into the document
+    // trivia table like any other comment
+    let src = "function main() -> nil {\n    let s = f\"{ x /* inside */ }\";\n}\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
     let (_, _, comments, _) = lex_normalized(text, true);
+    assert_eq!(comments.len(), 1, "{comments:?}");
+    assert_eq!(
+        &text[comments[0].span.lo as usize..comments[0].span.hi as usize],
+        "/* inside */"
+    );
     assert!(
-        comments.is_empty(),
-        "hole interiors never collect: {comments:?}"
+        comments[0].text(text).contains("inside"),
+        "{:?}",
+        comments[0].text(text)
     );
 }
 
@@ -128,5 +136,48 @@ fn an_unterminated_block_comment_collects_and_diagnoses() {
     // the span still collects (to EOF) — printable trivia beats lost bytes
     assert_eq!(comments.len(), 1, "{comments:?}");
     assert_eq!(comments[0].span.hi as usize, doc.text(doc.span()).len());
-    assert_eq!(comments[0].text, " never closed");
+    assert_eq!(comments[0].text(text), " never closed");
+}
+
+#[test]
+fn comment_text_is_a_source_view_over_every_shape() {
+    let src = concat!(
+        "/// doc line\n",
+        "//! inner doc\n",
+        "// plain\n",
+        "//// four\n",
+        "/** doc block */\n",
+        "/**/\n",
+        "/*! inner block */\n",
+        "/* plain block */\n",
+        "// trailing spaces   \n",
+        "function main() -> nil {\n}\n",
+        "/* never closed",
+    );
+    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let text = doc.text(doc.span());
+    let (_, _, comments, _) = lex_normalized(text, true);
+    let got: Vec<&str> = comments.iter().map(|c| c.text(text)).collect();
+    assert_eq!(
+        got,
+        vec![
+            " doc line",
+            " inner doc",
+            " plain",
+            "// four",
+            " doc block ",
+            "",
+            " inner block ",
+            " plain block ",
+            " trailing spaces",
+            " never closed",
+        ],
+        "{comments:#?}"
+    );
+    // the row is span + doc only — a literal with those two fields builds it
+    let row = Comment {
+        span: comments[0].span,
+        doc: comments[0].doc,
+    };
+    assert_eq!(row.text(text), " doc line");
 }

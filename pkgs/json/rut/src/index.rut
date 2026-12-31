@@ -207,7 +207,7 @@ export struct JsonWriter {
                     p = f"{p}.{kn}";
                 }
             } else {
-                p = f"{p}[{self.st_n[i]}]";
+                let v2 = self.st_n[i]; p = f"{p}[{v2}]";
             }
             i += 1;
         }
@@ -409,7 +409,7 @@ export struct JsonWriter {
     function quote_slow(self, s: str, first: i32) -> str {
         let out = "\"";
         if (first > 0) {
-            out = f"{out}{s.slice(0, first)}";
+            let v3 = s.slice(0, first); out = f"{out}{v3}";
         }
         let n = s.len();
         let i: i32 = first;
@@ -1123,7 +1123,7 @@ export struct JsonReader {
         while (i < rl) {
             let c = raw.code_at(i) as i32;
             if (c != 0x5C) {
-                out = f"{out}{raw.slice(i, i + 1)}";
+                let v4 = raw.slice(i, i + 1); out = f"{out}{v4}";
                 i += 1;
                 continue;
             }
@@ -1742,14 +1742,14 @@ function write_value(v: reflect::Value, w: JsonWriter) {
             write_value(v.unwrap()!, w);
         },
         reflect::Kind::Bool -> { w.boolean(v.get::<bool>()!); },
-        reflect::Kind::I8 -> { w.number(f"{v.get::<i8>()! as i64}"); },
-        reflect::Kind::I16 -> { w.number(f"{v.get::<i16>()! as i64}"); },
-        reflect::Kind::I32 -> { w.number(f"{v.get::<i32>()! as i64}"); },
-        reflect::Kind::I64 -> { w.number(f"{v.get::<i64>()!}"); },
-        reflect::Kind::U8 -> { w.number(f"{v.get::<u8>()! as u64}"); },
-        reflect::Kind::U16 -> { w.number(f"{v.get::<u16>()! as u64}"); },
-        reflect::Kind::U32 -> { w.number(f"{v.get::<u32>()! as u64}"); },
-        reflect::Kind::U64 -> { w.number(f"{v.get::<u64>()!}"); },
+        reflect::Kind::I8 -> { let v5 = v.get::<i8>()! as i64; w.number(f"{v5}"); },
+        reflect::Kind::I16 -> { let v6 = v.get::<i16>()! as i64; w.number(f"{v6}"); },
+        reflect::Kind::I32 -> { let v7 = v.get::<i32>()! as i64; w.number(f"{v7}"); },
+        reflect::Kind::I64 -> { let v8 = v.get::<i64>()!; w.number(f"{v8}"); },
+        reflect::Kind::U8 -> { let v9 = v.get::<u8>()! as u64; w.number(f"{v9}"); },
+        reflect::Kind::U16 -> { let v10 = v.get::<u16>()! as u64; w.number(f"{v10}"); },
+        reflect::Kind::U32 -> { let v11 = v.get::<u32>()! as u64; w.number(f"{v11}"); },
+        reflect::Kind::U64 -> { let v12 = v.get::<u64>()!; w.number(f"{v12}"); },
         reflect::Kind::F32 -> { write_float(v.get::<f32>()! as f64, w); },
         reflect::Kind::F64 -> { write_float(v.get::<f64>()!, w); },
         reflect::Kind::Str -> { w.string(v.get::<str>()!); },
@@ -1858,14 +1858,14 @@ function key_text(k: reflect::Value, w: JsonWriter) -> ?str {
             } else {
                 "false"
             },
-            reflect::Kind::I8 -> f"{k.get::<i8>()! as i64}",
-            reflect::Kind::I16 -> f"{k.get::<i16>()! as i64}",
-            reflect::Kind::I32 -> f"{k.get::<i32>()! as i64}",
-            reflect::Kind::I64 -> f"{k.get::<i64>()!}",
-            reflect::Kind::U8 -> f"{k.get::<u8>()! as u64}",
-            reflect::Kind::U16 -> f"{k.get::<u16>()! as u64}",
-            reflect::Kind::U32 -> f"{k.get::<u32>()! as u64}",
-            reflect::Kind::U64 -> f"{k.get::<u64>()!}",
+            reflect::Kind::I8 -> { let v13 = k.get::<i8>()! as i64; f"{v13}" },
+            reflect::Kind::I16 -> { let v14 = k.get::<i16>()! as i64; f"{v14}" },
+            reflect::Kind::I32 -> { let v15 = k.get::<i32>()! as i64; f"{v15}" },
+            reflect::Kind::I64 -> { let v16 = k.get::<i64>()!; f"{v16}" },
+            reflect::Kind::U8 -> { let v17 = k.get::<u8>()! as u64; f"{v17}" },
+            reflect::Kind::U16 -> { let v18 = k.get::<u16>()! as u64; f"{v18}" },
+            reflect::Kind::U32 -> { let v19 = k.get::<u32>()! as u64; f"{v19}" },
+            reflect::Kind::U64 -> { let v20 = k.get::<u64>()!; f"{v20}" },
             else -> key_unsupported(w),
         };
 }
@@ -1912,7 +1912,7 @@ function member_index(t: reflect::Type, name: str) -> ?i32 {
 
 // the decode refusal: no reflective shape for this target
 function no_shape(r: JsonReader, t: reflect::Type) {
-    r.fail(DecodeErrorKind::WrongType, r.offset() as i32, "", f"no reflective shape: {t.name()}");
+    let v21 = t.name(); r.fail(DecodeErrorKind::WrongType, r.offset() as i32, "", f"no reflective shape: {v21}");
 }
 
 // the dispatch pair's unpack — `(payload: ?t, err: ?DecodeJsonError)`.
@@ -1984,7 +1984,7 @@ function read_enum(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
     }
     let mi = member_index(t, name);
     if (mi == nil) {
-        r.fail(DecodeErrorKind::WrongType, at, name, f"an enum member of {t.name()}");
+        let v22 = t.name(); r.fail(DecodeErrorKind::WrongType, at, name, f"an enum member of {v22}");
         return nil;
     }
     return reflect::Value::of_enum_member(t, mi!);
@@ -2171,11 +2171,11 @@ function read_struct(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
             if (ft.kind() == reflect::Kind::Optional) {
                 fields.push(reflect::Value::of_opt(ft, nil)!); // ?T missing = nil (never refuses)
             } else {
-                r.fail(
+                let v23 = t.field_name(j); r.fail(
                     DecodeErrorKind::WrongType,
                     r.offset() as i32,
                     "",
-                    f"field `{t.field_name(j)}`",
+                    f"field `{v23}`",
                 );
                 return nil;
             }

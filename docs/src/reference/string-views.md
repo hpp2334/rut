@@ -44,7 +44,7 @@ import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("t");
     let accented = "héllo!";
-    log.info(f"{accented.len()} {encode_utf8(accented).len()} {accented.slice(1, 2)}");
+    let v = accented.len(); let v2 = encode_utf8(accented).len(); let v3 = accented.slice(1, 2); log.info(f"{v} {v2} {v3}");
 }
 ```
 
@@ -132,7 +132,7 @@ offer function main() {
     w[0] = 20;                     // copies w's window; v is unchanged
     w.push(9);                     // [20, 3, 9]
     v.push(5);                     // v copies once, then grows
-    log.info(f"[{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}] [{w[0]} {w[1]} {w[2]}]");
+    let v2 = v[0]; let v3 = v[1]; let v4 = v[2]; let v5 = v[3]; let v6 = v[4]; let v7 = w[0]; let v8 = w[1]; let v9 = w[2]; log.info(f"[{v2} {v3} {v4} {v5} {v6}] [{v7} {v8} {v9}]");
 }
 ```
 

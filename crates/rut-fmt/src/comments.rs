@@ -1,8 +1,8 @@
 //! Comment reattachment — the policy over the lexer's side table.
 //! Comments are collected at the LEXER (`lex_collect`, the skip the
 //! scanner performs anyway promoted to data — main-scan comments only;
-//! f-string hole interiors are `FStr` token interiors, not document
-//! trivia); this module no longer scans bytes. It classifies each
+//! f-string interpolation interiors are `FStr` token interiors, not
+//! document trivia); this module no longer scans bytes. It classifies each
 //! collected comment for the printer:
 //!
 //! - a run starting on the same source line as the PRECEDING token's

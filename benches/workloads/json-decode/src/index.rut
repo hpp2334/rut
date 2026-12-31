@@ -99,10 +99,10 @@ function gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
         let rev = (((x >> 7) % 9000) as i32) + 1000;
         let ka = ((x >> 3) % 24) as i32;
         let kb = ((x >> 9) % 24) as i32;
-        let row = f"{{\"id\":{id},\"name\":\"mm-{alpha[na]}{alpha[nb]}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]}{alpha[tb1]}\",\"{alpha[ta2]}{alpha[tb2]}\",\"{alpha[ta3]}{alpha[tb3]}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]}{alpha[kb]}\"}}}}";
+        let v6 = alpha[na]; let v7 = alpha[nb]; let v8 = b2s(ok); let v9 = alpha[ta1]; let v10 = alpha[tb1]; let v11 = alpha[ta2]; let v12 = alpha[tb2]; let v13 = alpha[ta3]; let v14 = alpha[tb3]; let v15 = alpha[ka]; let v16 = alpha[kb]; let row = f"{{\"id\":{id},\"name\":\"mm-{v6}{v7}\",\"active\":{v8},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{v9}{v10}\",\"{v11}{v12}\",\"{v13}{v14}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{v15}{v16}\"}}}}";
         parts.push(row);
     }
-    return f"[{str::join(parts)}]";
+    let v17 = str::join(parts); return f"[{v17}]";
 }
 
 // ------------------------------------------------------------------ JSON ---
@@ -177,7 +177,7 @@ function is_digit(c: str) -> bool {
 function join_chars(cs: [str]) -> str {
     let out = "";
     for (let i = 0; i < cs.len(); i += 1) {
-        out = f"{out}{cs[i]}";
+        let v18 = cs[i]; out = f"{out}{v18}";
     }
     return out;
 }
@@ -219,7 +219,7 @@ function jparse_value(cur: ?Cur) -> (opaque, str) {
     if (c == "-" || is_digit(c)) { return jparse_number(cur); }
     if (c == "[") { return jparse_array(cur); }
     if (c == "{") { return jparse_object(cur); }
-    return (noopaque(), f"json: unexpected `{c}` at index {cur!.pos}");
+    let v19 = cur!.pos; return (noopaque(), f"json: unexpected `{c}` at index {v19}");
 }
 
 function jparse_lit(cur: ?Cur, word: str, v: Json) -> (opaque, str) {
@@ -249,7 +249,7 @@ function jparse_string(cur: ?Cur) -> (opaque, str) {
             open = false;
         } else if (c == "\\") {
             if (cur!.pos >= cur!.cs.len()) {
-                return (noopaque(), f"json: unterminated escape at index {cur!.pos}");
+                let v20 = cur!.pos; return (noopaque(), f"json: unterminated escape at index {v20}");
             }
             let e = cur!.cs[cur!.pos];
             cur!.pos = cur!.pos + 1;
@@ -264,7 +264,7 @@ function jparse_string(cur: ?Cur) -> (opaque, str) {
             else if (e == "u") {
                 return (noopaque(), "json: \\u escapes are not supported in this build");
             } else {
-                return (noopaque(), f"json: bad escape at index {cur!.pos - 1}");
+                let v21 = cur!.pos - 1; return (noopaque(), f"json: bad escape at index {v21}");
             }
         } else {
             out.push(c);
@@ -320,7 +320,7 @@ function jparse_array(cur: ?Cur) -> (opaque, str) {
             cur!.pos = cur!.pos + 1;
             again = false;
         } else {
-            return (noopaque(), f"json: expected `,` or `]` at index {cur!.pos}");
+            let v22 = cur!.pos; return (noopaque(), f"json: expected `,` or `]` at index {v22}");
         }
     }
     cur!.depth = cur!.depth - 1;
@@ -343,7 +343,7 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
     while (again) {
         jskip(cur);
         if (jpeek(cur) != "\"") {
-            return (noopaque(), f"json: expected a key string at index {cur!.pos}");
+            let v23 = cur!.pos; return (noopaque(), f"json: expected a key string at index {v23}");
         }
         let key = jparse_string(cur);
         if (key.1 != "") { return (noopaque(), key.1); }
@@ -351,7 +351,7 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
         let kstr = kdoc!.str;
         jskip(cur);
         if (jpeek(cur) != ":") {
-            return (noopaque(), f"json: expected `:` at index {cur!.pos}");
+            let v24 = cur!.pos; return (noopaque(), f"json: expected `:` at index {v24}");
         }
         cur!.pos = cur!.pos + 1;
         let val = jparse_value(cur);
@@ -366,7 +366,7 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
             cur!.pos = cur!.pos + 1;
             again = false;
         } else {
-            return (noopaque(), f"json: expected a comma or close-brace at index {cur!.pos}");
+            let v25 = cur!.pos; return (noopaque(), f"json: expected a comma or close-brace at index {v25}");
         }
     }
     cur!.depth = cur!.depth - 1;

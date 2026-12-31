@@ -24,7 +24,7 @@ struct Rect {
 offer function main() {
     let log = Logger::new("t");
     let r = Rect { w: 3, h: 4 };
-    log.info(f"area={r.area()}");
+    let v = r.area(); log.info(f"area={v}");
 }
 ```
 
@@ -33,7 +33,10 @@ area=12
 ```
 
 `Self` names the struct inside its body, in signatures (`-> Self`) and in
-the record literal (`Self { .. }`) alike.
+the record literal (`Self { .. }`) alike. `Self` is a type spelling and
+the `Self { .. }` literal head only — never a value reference; write
+`self` for the receiver or the struct's own name for associated members
+(`Rect::new(..)`, not `Self::new(..)`).
 
 Names are unique within the declaration: a field declared twice in the
 same struct is an error at the second entry — `` duplicate field `a` on
@@ -99,7 +102,7 @@ offer function main() {
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
     let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares q's cell
-    log.info(f"{s.color} {r.max.x}");
+    let color2 = s.color; let v = r.max.x; log.info(f"{color2} {v}");
 }
 ```
 
@@ -119,7 +122,7 @@ when the field dial leaves nothing hidden.
 A struct with **no fields** is vacuously open — `C {}` is legal wherever
 `C` is visible. A private field with an initializer still seals the
 literal outside its visibility scope: the initializer is struct code, not
-a caller-visible hole in the shape.
+a caller-visible gap in the shape.
 
 Spelling a literal the site cannot see diagnoses, naming the first
 invisible field in declaration order:
@@ -148,7 +151,7 @@ offer function main() {
     let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
-    log.info(f"{t.id} {t.title} {t.done}");
+    let id2 = t.id; let title2 = t.title; let done2 = t.done; log.info(f"{id2} {title2} {done2}");
 }
 ```
 
@@ -189,7 +192,7 @@ offer function main() {
     c.hits = 10;               // legal: hits is not const
     c.bump();
     // c.step = 2;             // REFUSED — the gate is absolute, inside and outside, own module and foreign
-    log.info(f"hits={c.hits} step={c.step}");
+    let hits2 = c.hits; let step2 = c.step; log.info(f"hits={hits2} step={step2}");
 }
 ```
 
@@ -247,7 +250,7 @@ message:
   write-through — see [Modules and visibility](modules-and-visibility.md)).
 - A method **without** a `self` parameter is a **struct method** —
   invoked on the struct itself (`Rect::new(..)`; inside the body spell
-  the struct name too — `Rect::new(..)`, not `Self.new(..)`). Presence
+  the struct name too — `Rect::new(..)`, not `Self::new(..)`). Presence
   or absence of `self` is the whole distinction.
   Struct methods are ordinary functions: they validate, default, cache,
   register, or hand out singletons.
@@ -275,7 +278,7 @@ struct Counter {
 offer function main() {
     let log = Logger::new("t");
     let c = Counter::new().bump().bump();
-    log.info(f"{c.value()}");
+    let v = c.value(); log.info(f"{v}");
 }
 ```
 
@@ -319,7 +322,7 @@ struct Rect {
 offer function main() {
     let log = Logger::new("t");
     let r = Rect::from_square(3);
-    log.info(f"area={r.area()}");
+    let v = r.area(); log.info(f"area={v}");
 }
 ```
 
@@ -397,7 +400,7 @@ struct Meters {
     inner: i64;
 
     public function new(v: i64) -> Self { return Self { inner: v }; }
-    public function label(self) -> str { return f"{self.inner}m"; }
+    public function label(self) -> str { let inner2 = self.inner; return f"{inner2}m"; }
 }
 struct RawId { inner: i32; }      // where only the module builds it,
                                   // no constructor method is needed
@@ -461,7 +464,7 @@ offer function main() {
     let p = Point { x: 1, y: 2 };
     let q = p;                       // SHARE: q and p name one cell (O(1))
     p.x = 4;                         // q.x is 4 now — sharing is the law
-    log.info(f"{q.x}");
+    let x2 = q.x; log.info(f"{x2}");
 }
 ```
 
@@ -534,7 +537,7 @@ struct Counter {
 offer function main() {
     let log = Logger::new("t");
     let c = Counter::new().bump().bump();
-    log.info(f"{c.value()}");
+    let v = c.value(); log.info(f"{v}");
 }
 ```
 

@@ -55,37 +55,68 @@ so it is fuzzable and reusable in an LSP or formatter.
 
 ### Format strings
 
-`f"..."` is the one construct the lexer must understand structurally,
-because placeholders hold expressions, not strings:
+`f"..."` is the one construct the lexer understands structurally:
+interpolations hold references, not arbitrary expressions. The lexer
+produces ordinary tokens inside each interpolation; the parser owns the
+reference production.
 
 ```rust
 struct FStrTok { parts: Vec<FPart> }
 enum FPart {
-    Lit(String),      // decoded like a plain string; {{ }} -> { }
-    Hole(Vec<Token>), // a FULLY LEXED token stream, `}`-terminated
+    Lit(String),                     // decoded like a plain string; {{ }} -> { }
+    Interpolation(InterpolationTok), // InterpolationTok { span, tokens }
+}
+struct InterpolationTok { span: Span, tokens: Vec<Token> } // brace-inclusive; no synthetic EOF
+
+enum FPartAst {
+    Lit(String),
+    Interpolation(Handle<InterpolationExpr>),
+}
+struct InterpolationExpr { span: Span, target: InterpolationRef } // span includes { }
+enum InterpolationRef {
+    Path(Handle<PathNode>),
+    Self_(Handle<SelfNode>),
+    Error(Handle<ErrorNode>),
 }
 ```
 
-The lexer enters hole mode after `{` (not `{{`), balances braces, and lexes
-normally until depth 0. Holes are re-lexed, not stored as text, so
-placeholder expressions carry real spans inside the literal's span. A hole
-holds **exactly one complete expression**: the hole parser consumes its
-whole token stream, and any leftover token is refused at its span with
-``unexpected token in format-string placeholder — the hole holds one expression``.
-Nested plain or raw string literals inside a hole are refused at the
-opening quote with
-``nested string literals are not allowed inside an f-string hole — bind it to a name first``
-— the lexer still consumes the full literal (escapes and hash level
-included) so brace balance and diagnostics stay bounded. Nested format
-literals (`f"{f"{...}"}"`) remain legal under `MAX_DEPTH`. A lone `}` in
-the format text is refused with
-``unmatched `}` in format string — write `}}` for a literal brace``;
-`{{` and `}}` are the literal-brace spellings. Only documented escapes
-(`\t \n \r \b \f \\ \" \u{...}`) are accepted; `\u{...}` requires 1–6
-hex digits and a valid Unicode scalar value, and any other escape
-(`\'`, `\0`, …) is an `unknown escape`. See
-[Templates](templates.md) and [literals and inference](literals-and-inference.md)
-for the surface semantics.
+The lexer pushes an `Interpolation` frame after `{` (not `{{`), lexes
+ordinary tokens and drops comments/whitespace as trivia, and closes at
+the matching `}` into `InterpolationTok { span, tokens }` (no synthetic
+`EOF`). `shift_token` shifts the interpolation span and every inner token
+span recursively. The parser owns the grammar:
+
+```text
+Interpolation := '{' Trivia* Reference Trivia* '}'
+Reference     := 'self' | Path
+Path          := Ident ('::' Ident)*
+Trivia        := whitespace | comment
+```
+
+A reference is a `PathNode` (`::`-separated, empty generics — `<` is a
+parser diagnostic) or the receiver `SelfNode`; `Self` itself is not a
+value reference and draws the one type-only parser row at the `Self`
+token. Comments are trivia: they stay inside the raw `InterpolationExpr`
+span but not in the reference. An interpolation never nests a string,
+call, method, field, index, literal, operator, or format literal — the
+lexer lexes nested quotes as ordinary plain-string tokens, and the parser
+rejects the first non-reference token once. Each invalid interpolation
+yields exactly one located parser diagnostic at the offending token/opener
+(`an interpolation needs a reference`, `an interpolation holds one
+reference — write {name}`, `expected '}' to close interpolation`, or the
+`Self` type-only row), its target is `InterpolationRef::Error`, and the
+literal and following statements parse clean. A lone `}` in the format
+text is refused with ``unmatched `}` in format string — write `}}` for a
+literal brace``; `{{` and `}}` are the literal-brace spellings. Only
+documented escapes (`\t \n \r \b \f \\ \" \u{...}`) are accepted;
+`\u{...}` requires 1–6 hex digits and a valid Unicode scalar value, and
+any other escape (`\'`, `\0`, …) is an `unknown escape` anchored at the
+backslash. Level 0 keeps the whole literal on one line — a newline
+anywhere in its extent (including an interpolation or a comment there) is
+the ordinary `unterminated format string`/`unterminated string literal`
+at the opener; level `n >= 1` (`f#"..."#`, `r#"..."#`) allows newlines and
+comments to span lines. See [Templates](templates.md) and [literals and
+inference](literals-and-inference.md) for the surface semantics.
 
 Raw strings `r"..."` carry no escapes — the body is literal bytes up to
 the closing `"`: the FIRST `"` closes the string, `\` or not (to hold a
@@ -95,7 +126,9 @@ inference](literals-and-inference.md)). The `#` count after the
 newline inside the body is an *unterminated* diagnostic), and at level
 `n >= 1` (`r#"..."#`, `f#"..."#`) the body spans lines and closes at
 the first `"` followed by `n` or more `#`s — any shorter-`#`-run `"` is
-content. Holes stay single-line at every level.
+content. Lexer contexts are explicit frames (normal, plain/raw string,
+format body, interpolation); a newline in a level-0 literal unwinds its
+frames to normal with one diagnostic.
 
 ### Depth budget
 
@@ -103,17 +136,25 @@ One budget makes C3 a law — `MAX_DEPTH = 64` (`rut_ast::lexer::MAX_DEPTH`,
 defined in `rut-ast/src/lexer/span.rs`) — with no separate lexer or
 expression budget.
 
-The metric is AST nesting depth, not the number of active grammar frames.
-Every construct that introduces a structural AST parent counts one level:
-nested `if`/loops/`when`/blocks, left-deep binary chains (Pratt operand
-depth), every field/index/method/assert postfix link, and type syntax
-(`?`, `[T]`, tuple, `fn`, union, generic argument). F-string frames and
-holes count too: `switch_to_hole` carries the current depth into the hole
-subparse. The lexer enforces the same constant with `fstr_depth` for
-f-string recursion and bracket depth for raw brace nesting: past the cap it
-emits one `nesting too deep` at the outer f-string opener and consumes the
-remainder iteratively as one opaque token/error fence, suppressing inner
-unterminated rows caused by the stop.
+The metric is AST **node** parents (`MAX_DEPTH = 64`), not the number of
+active grammar frames. A construct that introduces structural AST nodes
+counts one level per parent node: `if (...) { ... }` contributes 2
+(`IfNode` + its body `BlockNode`; the same holds for `while`/`for` bodies,
+and each `when` arm block contributes its own `BlockNode`), a terminal leaf
+init counts 1, left-deep binary chains count their Pratt AST parents, every
+field/index/method/assert postfix link counts its node, and type syntax
+(`?`, `[T]`, tuple, `fn`, union, generic argument) counts each wrapper. A
+format string counts its one structural `FStrNode` parent and each
+interpolation reference is its `PathNode`/`SelfNode` leaf child.
+
+The worked formula for a function whose body wraps `N` nested `if` bodies
+around a `let` with a leaf init is
+`1 (function body Block) + 2N (If + Block) + 1 (let init) <= 64`, so
+`N = 31` fits exactly and a 32nd nested `if` (or `while`) is one
+`nesting too deep` row. The lexer's explicit context frames enforce the
+same constant: past the cap it emits one `nesting too deep` at the crossing
+opener and unwinds its frames, suppressing inner unterminated rows caused
+by the stop.
 
 A depth hit emits exactly one `nesting too deep` diagnostic per file at the
 offending opener/operator/link, returns a shallow fenced node
@@ -121,13 +162,12 @@ offending opener/operator/link, returns a shallow fenced node
 shallow child — no `expected an expression` cascade. The frame machine and
 operator engine themselves use constant host stack.
 
-Downstream recursive walks are defense-in-depth over the same constant: the
+Downstream lanes share the same AST-node metric and constant: the
 compiler's `Flow::descend` (statements, blocks, `if`/`while`/`when`,
-patterns, types), the type resolver, wasm lowering/emission
-(`EmitError::new("nesting too deep")`), the AST printer (a truncated
-placeholder beyond the cap), the formatter printer (a clean refusal), and
-the LSP/bindings/names walkers. Over-depth answers the lane's ordinary
-error, never a panic or host stack overflow.
+patterns, types), the type resolver, wasm lowering/emission, the AST
+printer (a truncated placeholder beyond the cap), the formatter printer (a
+clean refusal), and the LSP/bindings/names walkers. Over-depth answers the
+lane's ordinary error, never a panic or host stack overflow.
 
 ## The parser
 
@@ -162,7 +202,7 @@ powers, loosest to tightest:
 
 Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose
 without special cases. The assert `!` rides the same loop — `f!.x()`,
-`f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `as` is the only
+`f![i] = v`, `let v = f!; f"{v}"`; one `!` peels one `?` layer. `as` is the only
 cast; `__builtin_typeof` is the type vocabulary's raw-id word — a
 compiler internal, spellable only inside the engine package (`builtin`); user code
 asks the static question through `is_same_type::<T, U>()` (see
@@ -278,13 +318,26 @@ The node vocabulary is flat-re-exported from the crate root: item nodes
 `LambdaNode`, `WhenExprNode`, `IfExprNode`, `AwaitNode`,
 `AsyncBlockNode`, `TypeidNode`, `CastNode`, `CallNode`, `MethodNode`,
 `FieldNode`, `IndexNode`, `AssertNode`, `UnaryNode`, `BinaryNode`,
-`AssignNode`, `BlockNode`, `FStrNode`), pattern nodes, and type nodes
-(`TyPathNode`, `SelfTyNode`, `TyFnNode`, `TyOptNode`, `TyArrayNode`,
-`TyTupleNode`, `TyUnionNode`). A node that has a name carries
-`Name { ident, span }`: the id compares within the unit's own table and
-the span's slice in the owning `Doc` renders (`Doc::text(name.span)`).
-Visibility is derived from spanned modifier nodes on the declaration
-(`modifiers`), never stored as a duplicated flag.
+`AssignNode`, `BlockNode`, `FStrNode`, `InterpolationExpr`), pattern nodes,
+and type nodes (`TyPathNode`, `SelfTyNode`, `TyFnNode`, `TyOptNode`,
+`TyArrayNode`, `TyTupleNode`, `TyUnionNode`). A node that has a name
+carries `Name { ident, span }`: the id compares within the unit's own
+table and the span's slice in the owning `Doc` renders
+(`Doc::text(name.span)`). Visibility is derived from spanned modifier
+nodes on the declaration (`modifiers`), never stored as a duplicated flag.
+
+`InterpolationExpr` is a real arena node (`NodeKindId::Interpolation`,
+`plain_alloc!`) and not an `ExprRef`: its `span` is brace-inclusive and
+its `target` is `InterpolationRef::{Path(Handle<PathNode>),
+Self_(Handle<SelfNode>), Error(Handle<ErrorNode>)}`. `PathNode`/`PathSeg`
+spell `::`-separated paths — dotted access is `FieldNode`, never a path,
+and interpolation paths carry empty generics. `SelfNode` is only the
+receiver `self`; `SelfTyNode` owns type-position `Self` (including the
+`Self { .. }` record-literal head), and any other `Self` in expression or
+interpolation-reference position is a parser diagnostic at the `Self`
+token. The one expression child enumeration (`rut_ast::expr_children`) is
+exhaustive over every `ExprRef`; an `FStrNode` yields each interpolation
+target (`Path`/`Self_`/`Error`).
 
 The AST keeps no interner: a parse interns its names into the unit's
 table, passed by `&mut` — the formatter run's, the LSP world's; in the
@@ -370,8 +423,9 @@ from the AST:
   spelling would not re-parse to the same node; literals (numbers, strings, raw
   strings, f-string template text) reprint VERBATIM from their source
   spans: `0xF8FAFCFFu64`, `1_000_000`, `2.50`, `"\u{41}"`, and raw hash
-  levels survive exactly. Only f-string hole expressions are
-  re-formatted — the formatter re-derives nothing else.
+  levels survive exactly. Every interpolation is reprinted VERBATIM from
+  its `InterpolationExpr.span` source slice (braces, trivia and comments
+  preserved) — the formatter re-derives nothing else.
 - **Tested invariants** — every corpus file formats, reparses clean, and is
   idempotent (`fmt(fmt(x)) == fmt(x)`); probe programs run through the full
   pipeline before and after formatting and log identical output.

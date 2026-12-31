@@ -55,9 +55,14 @@ fn multiline_fstr_parts_keep_the_newlines() {
         panic!("last chunk, got {:?}", parts[2]);
     };
     assert_eq!(c, "\nend");
-    let FPartAst::Hole(_) = &parts[1] else {
-        panic!("middle hole, got {:?}", parts[1]);
+    let FPartAst::Interpolation(interp) = &parts[1] else {
+        panic!("middle interpolation, got {:?}", parts[1]);
     };
+    let ast = doc.ast();
+    assert!(
+        matches!(interp.get(ast).target, rut_ast::InterpolationRef::Path(_)),
+        "a `{{n}}` reference",
+    );
 }
 
 #[test]

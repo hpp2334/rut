@@ -124,10 +124,23 @@ The message families name the construct and the fix:
   mixed optional rule (`mixed optional compare — spell \`p! == t\` or
   compare the optional with \`nil\``). A `Future` operand gets the
   missing-await/launch wording, never width advice.
-- An f-string hole that cannot format its expression says `` `Point` is
-  not formattable inside f"..." — write a `to_string() -> str` method on
-  the type and call it in the hole, or bind a `str` first `` — never a
-  nonexistent API.
+- A format-string interpolation reference that cannot format its value
+  says `` `Point` is not formattable inside f"..." — write a
+  `to_string() -> str` method on the type and call it in the interpolation,
+  or bind a `str` first `` — never a nonexistent API. A `Future<T>`
+  reference gets the shared cold-future `await`/`launch_future` hint
+  instead.
+- An invalid format-string interpolation is one parser diagnostic at the
+  offending token/opener: `an interpolation needs a reference` (empty or
+  trivia-only `{}`), `an interpolation holds one reference — write {name}`
+  (a non-reference token: a call, field, index, literal, operator, nested
+  plain/raw/format string, or a trailing token),
+  `expected '}' to close interpolation` (at the opening `{`), or
+  `` `Self` is a type name, not a value — spell the struct's own name
+  (`C::new(..)`, not `Self::new(..)`) or use `self` `` at `Self`. The
+  failed interpolation keeps an `InterpolationExpr` with an
+  `InterpolationRef::Error` target, and the following statements parse
+  clean — never a second lexer row or an end-of-file cascade.
 - Integer literals are judged against the expected target type: a fitting
   value names that type's suffix (`integer literal 4294967295 exceeds the
   \`i32\` default — add an explicit suffix like \`u32\``; a float position

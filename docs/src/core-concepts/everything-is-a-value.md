@@ -38,7 +38,7 @@ offer function main() {
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
     p.x = 4;            // q.x is 4 now — sharing is the law
-    log.info(f"q.x = {q.x}");   // read through the other alias
+    let x2 = q.x; log.info(f"q.x = {x2}");   // read through the other alias
 }
 ```
 
@@ -90,9 +90,9 @@ function lookup(id: i64) -> ?User {
 offer function main() {
     let log = Logger::new("values");
     let u = lookup(7);                // ?User
-    log.info(f"u.name = {u!.name}");  // the assert — traps HERE if nil
+    let v = u!.name; log.info(f"u.name = {v}");  // the assert — traps HERE if nil
     let missing = lookup(8);
-    log.info(f"miss is nil: {missing == nil}");   // guard where absence is expected
+    let v2 = missing == nil; log.info(f"miss is nil: {v2}");   // guard where absence is expected
 }
 ```
 
@@ -169,7 +169,7 @@ offer function main() {
     let log = Logger::new("values");
     let (raw, err) = parse_hex("4869");
     if (err != "") { log.info(f"err: {err}"); return; }   // propagate
-    log.info(f"ok: {decode_utf8_lossy(raw)} ({raw.len()} bytes)");
+    let v = decode_utf8_lossy(raw); let v2 = raw.len(); log.info(f"ok: {v} ({v2} bytes)");
     let (raw, err) = parse_hex("486");
     if (err != "") { log.info(f"err: {err}"); }           // the failure channel
 }

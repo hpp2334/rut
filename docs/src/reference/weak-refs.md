@@ -50,7 +50,7 @@ struct Node {
 
 function use_node(n: Node) {
     let log = Logger::new("t");
-    log.info(f"node {n.value}");
+    let value2 = n.value; log.info(f"node {value2}");
 }
 
 offer function main() {
@@ -99,7 +99,7 @@ node 1
       let log = Logger::new("t");
       let v = make();
       let w = Weak::new(v);  // watches the binding v — lives as long as v does
-      log.info(f"{w.upgrade() != nil}");
+      let v2 = w.upgrade() != nil; log.info(f"{v2}");
   }
   ```
 

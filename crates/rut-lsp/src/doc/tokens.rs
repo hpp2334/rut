@@ -43,22 +43,20 @@ pub(crate) fn token_type(tok: &Tok) -> Option<TokenType> {
 }
 
 /// One token; f-strings tile exactly — string for the literal gaps, then
-/// recursion into each hole's fully-lexed token stream (real spans inside
-/// the literal's span).
+/// recursion into each interpolation's ordinary token stream (real spans
+/// inside the literal's span).
 pub(crate) fn classify_token(t: &Token, out: &mut Vec<(Span, TokenType)>) {
     if let Tok::FStr(f) = &t.tok {
         let mut cursor = t.span.lo;
         for part in &f.parts {
-            if let FPart::Hole(hole) = part {
-                if let (Some(first), Some(last)) = (hole.first(), hole.last()) {
-                    if first.span.lo > cursor {
-                        out.push((Span::new(cursor, first.span.lo), TokenType::String));
-                    }
-                    for ht in hole {
-                        classify_token(ht, out);
-                    }
-                    cursor = last.span.hi;
+            if let FPart::Interpolation(dtok) = part {
+                if dtok.span.lo > cursor {
+                    out.push((Span::new(cursor, dtok.span.lo), TokenType::String));
                 }
+                for ht in &dtok.tokens {
+                    classify_token(ht, out);
+                }
+                cursor = dtok.span.hi;
             }
         }
         if t.span.hi > cursor {

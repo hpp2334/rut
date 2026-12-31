@@ -68,7 +68,7 @@ struct Point implement Area {
 offer function main() {
     let log = Logger::new("areas");
     let p = Point { x: 3, y: 4 };
-    log.info(f"area = {p.area()}");     // a concrete receiver: static
+    let v = p.area(); log.info(f"area = {v}");     // a concrete receiver: static
 }
 ```
 

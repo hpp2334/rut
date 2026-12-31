@@ -349,25 +349,19 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>, dept
             for g in &d.generics {
                 ty_names(ast, *g, out, depth + 1);
             }
-            expr_names(ast, d.recv, out, depth + 1);
-            for a in &d.args {
-                expr_names(ast, *a, out, depth + 1);
-            }
         }
         ExprRef::Field(h) => {
             let d = h.get(ast);
             put(d.name.span, d.name.ident, out);
-            expr_names(ast, d.recv, out, depth + 1);
         }
-        // record entries: a data field label, or the key expression
+        // record entries: a data field label (the key expression is a
+        // child when it is not one)
         ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
-                match &fi.field {
-                    Some(f) => put(f.span, f.ident, out),
-                    None => expr_names(ast, fi.key, out, depth + 1),
+                if let Some(f) = &fi.field {
+                    put(f.span, f.ident, out);
                 }
-                expr_names(ast, fi.value, out, depth + 1);
             }
             ty_names(ast, d.ty, out, depth + 1);
         }
@@ -380,111 +374,44 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>, dept
                 }
             }
         }
-        ExprRef::Call(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.callee, out, depth + 1);
-            for a in &d.args {
-                expr_names(ast, *a, out, depth + 1);
-            }
+        ExprRef::Block(h) => {
+            block_names(ast, h, out, depth + 1);
+            return;
         }
-        ExprRef::Block(h) => block_names(ast, h, out, depth + 1),
         ExprRef::Lambda(h) => {
             let d = h.get(ast);
             param_names(ast, &d.params, out, depth + 1);
             if let Some(r) = d.ret {
                 ty_names(ast, r, out, depth + 1);
             }
-            expr_names(ast, d.body, out, depth + 1);
-        }
-        // f-string holes are real expression slots — they enumerate in
-        // place (the hole's own recorded spans tile inside the literal)
-        ExprRef::FStr(h) => {
-            for part in &h.get(ast).parts {
-                if let crate::FPartAst::Hole(e) = part {
-                    expr_names(ast, *e, out, depth + 1);
-                }
-            }
-        }
-        ExprRef::Index(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.recv, out, depth + 1);
-            expr_names(ast, d.idx, out, depth + 1);
-        }
-        ExprRef::Unary(h) => expr_names(ast, h.get(ast).expr, out, depth + 1),
-        ExprRef::Binary(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.lhs, out, depth + 1);
-            expr_names(ast, d.rhs, out, depth + 1);
-        }
-        ExprRef::Assign(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.target, out, depth + 1);
-            expr_names(ast, d.value, out, depth + 1);
-        }
-        ExprRef::Tuple(h) => {
-            for e in &h.get(ast).elems {
-                expr_names(ast, *e, out, depth + 1);
-            }
-        }
-        ExprRef::ArrayLit(h) => {
-            for e in &h.get(ast).elems {
-                expr_names(ast, *e, out, depth + 1);
-            }
-        }
-        ExprRef::ArrayRepeat(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.value, out, depth + 1);
-            expr_names(ast, d.count, out, depth + 1);
         }
         ExprRef::WhenExpr(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.scrut, out, depth + 1);
-            for a in &d.arms {
-                let arm = a.get(ast);
-                for p in &arm.pats {
+            for a in &h.get(ast).arms {
+                for p in &a.get(ast).pats {
                     pat_names(ast, *p, out, depth + 1);
                 }
-                expr_names(ast, arm.body, out, depth + 1);
             }
         }
-        ExprRef::If(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.cond, out, depth + 1);
-            block_names(ast, d.then, out, depth + 1);
-            match d.els {
-                Some(ElseBranch::If(ih)) => {
-                    // `else if` links hold if STATEMENTS: flattened
-                    let mut link = Some(ih);
-                    while let Some(i) = link {
-                        let nd = i.get(ast);
-                        expr_names(ast, nd.cond, out, depth + 1);
-                        block_names(ast, nd.then, out, depth + 1);
-                        match nd.els {
-                            Some(ElseBranch::If(next)) => link = Some(next),
-                            Some(ElseBranch::Block(b)) => {
-                                block_names(ast, b, out, depth + 1);
-                                break;
-                            }
-                            None => break,
-                        }
-                    }
-                }
-                Some(ElseBranch::Block(b)) => block_names(ast, b, out, depth + 1),
-                None => {}
-            }
-        }
-        ExprRef::Await(h) => expr_names(ast, h.get(ast).expr, out, depth + 1),
-        ExprRef::Assert(h) => expr_names(ast, h.get(ast).expr, out, depth + 1),
-        ExprRef::AsyncBlock(h) => block_names(ast, h.get(ast).body, out, depth + 1),
-        ExprRef::Cast(h) => {
-            let d = h.get(ast);
-            expr_names(ast, d.expr, out, depth + 1);
-            ty_names(ast, d.ty, out, depth + 1);
-        }
+        ExprRef::Cast(h) => ty_names(ast, h.get(ast).ty, out, depth + 1),
         // the type operand's own names (`__builtin_typeof map<str, i32>`
         // spells none, `__builtin_typeof Vec<T>` spells T)
         ExprRef::Typeid(h) => ty_names(ast, h.get(ast).ty, out, depth + 1),
         // the receiver spellings and the literals carry no name slots
-        ExprRef::Self_(_) | ExprRef::Lit(_) | ExprRef::Error(_) => {}
+        ExprRef::Self_(_) | ExprRef::Lit(_) | ExprRef::Error(_) | ExprRef::Call(_) => {}
+        ExprRef::Index(_)
+        | ExprRef::Assert(_)
+        | ExprRef::Unary(_)
+        | ExprRef::Binary(_)
+        | ExprRef::Assign(_)
+        | ExprRef::FStr(_)
+        | ExprRef::Tuple(_)
+        | ExprRef::ArrayLit(_)
+        | ExprRef::ArrayRepeat(_)
+        | ExprRef::If(_)
+        | ExprRef::Await(_)
+        | ExprRef::AsyncBlock(_) => {}
     }
+    crate::bindings::expr_children(ast, e, &mut |c| {
+        expr_names(ast, c, out, depth + 1);
+    });
 }

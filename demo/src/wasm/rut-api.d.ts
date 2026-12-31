@@ -45,7 +45,7 @@ export interface AstRecordField {
   node: AstNode;
 }
 export interface AstBound { ident: string; ty: AstNode }
-/** f-string part: a hole expression node, or a literal chunk */
+/** f-string part: an interpolation reference node, or a literal chunk */
 export type AstFPart = AstNode | { kind: "FStrLit"; str: string };
 
 interface Base { id: number; span: Span2 }

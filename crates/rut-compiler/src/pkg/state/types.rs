@@ -26,6 +26,15 @@ pub(crate) type SigKey = (
     ModuleId,
 );
 
+/// One direct alias hop in [`Compile::validate_alias_at`]'s iterative chain:
+/// the alias declaration and the target path that named the next alias.
+struct AliasChainStep {
+    name: IdentId,
+    key: NodeKey,
+    ref_span: ModuleFileSpan,
+    ref_name: String,
+}
+
 impl Types {
     /// Build the placeholder environment keyed by the `Param` row's
     /// `TypeId`: parameter ident → its placeholder row → the concrete
@@ -834,54 +843,217 @@ impl Compile<'_> {
     /// the scope stays a shared borrow here, so this door answers the
     /// body's lanes too.
     pub(crate) fn validate_alias(&mut self, name: IdentId) {
-        if self.scope.alias_done(name) {
+        self.validate_alias_at(name, 0);
+    }
+
+    /// Iterative alias-chain validation: direct alias hops advance in this
+    /// loop without host recursion and without spending structural depth;
+    /// the terminal target resolves through the structural resolver starting
+    /// at the accumulated structural depth, so `MAX_DEPTH` still guards
+    /// expansion through aliases.
+    fn validate_alias_at(&mut self, start: IdentId, base_depth: u32) {
+        if self.scope.alias_done(start) {
             return;
         }
+        let mut chain: Vec<AliasChainStep> = Vec::new();
+        let mut in_chain: std::collections::HashSet<IdentId> = std::collections::HashSet::new();
+        let mut current = start;
+        loop {
+            if self.scope.alias_done(current) {
+                if let Some(target) = self.alias_target_of(current) {
+                    self.settle_alias_chain(chain, target);
+                }
+                return;
+            }
+            if self.scope.alias_visiting(current) || in_chain.contains(&current) {
+                self.emit_recursive_alias(current);
+                if !in_chain.contains(&current) {
+                    self.scope.finish_alias(current);
+                }
+                let target = crate::keyed::AliasTarget::Type(self.types.key_of(TY_ERR));
+                self.settle_alias_chain(chain, target);
+                return;
+            }
+            let Some(entry) = self.build.find_alias(&self.scope, current).cloned() else {
+                return;
+            };
+            let any = rut_ast::AnyHandle {
+                kind: entry.key.node.kind,
+                idx: entry.key.node.idx,
+            };
+            let Some(h) = any.downcast::<rut_ast::AliasNode>() else {
+                return;
+            };
+            self.scope.begin_alias(current);
+            let ast = self.scope.ast(entry.key.module);
+            let target = InFile::new(entry.key.module, h.get(ast).target);
+            let target_span = self.scope.at_any(target.file, target.value.any());
+            if let Some((next, shown)) = self.direct_alias_ref(target.file, target.value) {
+                chain.push(AliasChainStep {
+                    name: current,
+                    key: entry.key,
+                    ref_span: target_span,
+                    ref_name: shown,
+                });
+                in_chain.insert(current);
+                current = next;
+                continue;
+            }
+            let resolved = self.resolve_alias_target(target, base_depth);
+            self.set_alias_target(&entry.key, resolved.clone());
+            self.scope.finish_alias(current);
+            self.settle_alias_chain(chain, resolved);
+            return;
+        }
+    }
+
+    /// Is this alias target a bare/qualified reference to another alias
+    /// declaration in this package, with no type arguments? Direct hops are
+    /// the chain loop's edges; every other spelling resolves structurally.
+    fn direct_alias_ref(&self, m: ModuleId, node: TyRef) -> Option<(IdentId, String)> {
+        let TyRef::Path(h) = node else {
+            return None;
+        };
+        let path = h.get(self.scope.ast(m));
+        let segs = &path.segs;
+        if segs.is_empty() || segs.iter().any(|s| !s.generics.is_empty()) {
+            return None;
+        }
+        if segs.len() == 1 {
+            let seg = &segs[0];
+            let name = seg.name.ident;
+            if self.build.alias_in(&self.scope, m, name).is_some() {
+                return Some((name, self.scope.spelling(m, seg.name).to_string()));
+            }
+            if let Some(crate::pkg::scope::OwnBinding::Decl { module, node }) =
+                self.scope.own_binding(m, name)
+            {
+                if let Some(entry) = self.build.decl_at(module, node) {
+                    if matches!(entry.kind, DeclSpec::Alias { .. })
+                        && self.scope.vis_crosses(m, entry.key.module, entry.vis)
+                    {
+                        return Some((name, self.scope.spelling(m, seg.name).to_string()));
+                    }
+                }
+            }
+            return None;
+        }
+        let head_sp = segs[0].name;
+        let head_mod = self.scope.resolve_ns_head(m, head_sp)?;
+        let leaf = segs.last()?;
+        let interior = &segs[1..segs.len() - 1];
+        let walked = self.scope.walk_ns_path(m, head_mod, interior).ok()?;
+        let entry = self.build.alias_in(&self.scope, walked, leaf.name.ident)?;
+        if !self.scope.vis_crosses(m, entry.key.module, entry.vis) {
+            return None;
+        }
+        Some((
+            leaf.name.ident,
+            self.scope.spelling(m, leaf.name).to_string(),
+        ))
+    }
+
+    fn alias_target_of(&self, name: IdentId) -> Option<crate::keyed::AliasTarget> {
+        let entry = self.build.find_alias(&self.scope, name)?;
+        match &entry.kind {
+            DeclSpec::Alias { target } => Some(target.clone()),
+            _ => None,
+        }
+    }
+
+    fn set_alias_target(&mut self, key: &NodeKey, target: crate::keyed::AliasTarget) {
+        if let Some(e) = self.build.decl_mut(key) {
+            e.kind = DeclSpec::Alias { target };
+        }
+    }
+
+    /// Emit the one recursive-alias row once, at the re-entered alias's
+    /// declaration span.
+    fn emit_recursive_alias(&mut self, name: IdentId) {
         let Some(entry) = self.build.find_alias(&self.scope, name).cloned() else {
             return;
         };
-        if self.scope.alias_visiting(name) {
-            let sp = self.scope.files().module_file_span(entry.key.module);
-            self.build.err(
-                sp,
-                format!(
-                    "recursive type alias `{}` — an alias chain must end at a real type",
-                    entry.name.text
-                ),
-            );
-            self.scope.finish_alias(name);
-            return;
-        }
-        self.scope.begin_alias(name);
         let any = rut_ast::AnyHandle {
             kind: entry.key.node.kind,
             idx: entry.key.node.idx,
         };
-        let Some(h) = any.downcast::<rut_ast::AliasNode>() else {
-            self.scope.finish_alias(name);
-            return;
+        let sp = match any.downcast::<rut_ast::AliasNode>() {
+            Some(h) => self.scope.at(entry.key.module, h),
+            None => self.scope.files().module_file_span(entry.key.module),
         };
-        let ast = self.scope.ast(entry.key.module);
-        let target = InFile::new(entry.key.module, h.get(ast).target);
-        let resolved = match target.value {
+        self.build.err(
+            sp,
+            format!(
+                "recursive type alias `{}` — an alias chain must end at a real type",
+                entry.name.text
+            ),
+        );
+    }
+
+    /// Settle the direct hops that led to `resolved`: every earlier alias
+    /// inherits the terminal target (a union alias is bound-only in a type
+    /// position and hands the chain `TY_ERR`).
+    fn settle_alias_chain(
+        &mut self,
+        chain: Vec<AliasChainStep>,
+        resolved: crate::keyed::AliasTarget,
+    ) {
+        let mut result = resolved;
+        for step in chain.into_iter().rev() {
+            let target = match &result {
+                crate::keyed::AliasTarget::Type(k) => crate::keyed::AliasTarget::Type(k.clone()),
+                crate::keyed::AliasTarget::Union(_) => {
+                    self.build.err(
+                        step.ref_span,
+                        format!(
+                            "`{}` is a union alias — unions are bound-only, legal only in `requires` bounds",
+                            step.ref_name
+                        ),
+                    );
+                    crate::keyed::AliasTarget::Type(self.types.key_of(TY_ERR))
+                }
+            };
+            self.set_alias_target(&step.key, target.clone());
+            self.scope.finish_alias(step.name);
+            result = target;
+        }
+    }
+
+    fn resolve_alias_target(
+        &mut self,
+        target: InFile<TyRef>,
+        base_depth: u32,
+    ) -> crate::keyed::AliasTarget {
+        let mut deep = false;
+        match target.value {
             TyRef::Union(uh) => {
                 let elems = uh.get(self.scope.ast(target.file)).elems.clone();
                 let mut keys = Vec::new();
                 for e in elems {
-                    let t = self.resolve_sig_ty_deep(target.file, e, &[], None);
+                    let t = self.resolve_sig_ty_deep_at(
+                        target.file,
+                        e,
+                        &[],
+                        None,
+                        base_depth,
+                        &mut deep,
+                    );
                     keys.push(self.types.key_of(t));
                 }
                 crate::keyed::AliasTarget::Union(keys)
             }
             _ => {
-                let t = self.resolve_sig_ty_deep(target.file, target.value, &[], None);
+                let t = self.resolve_sig_ty_deep_at(
+                    target.file,
+                    target.value,
+                    &[],
+                    None,
+                    base_depth,
+                    &mut deep,
+                );
                 crate::keyed::AliasTarget::Type(self.types.key_of(t))
             }
-        };
-        if let Some(e) = self.build.decl_mut(&entry.key) {
-            e.kind = DeclSpec::Alias { target: resolved };
         }
-        self.scope.finish_alias(name);
     }
 
     /// One type declaration's entry in module `m` by its declared spelling —
@@ -1033,7 +1205,7 @@ impl Compile<'_> {
                 TypeComposing::iface_obj(id).intern(&mut self.types, &mut self.names)
             }
             DeclSpec::Alias { .. } => {
-                self.validate_alias(entry.name.id);
+                self.validate_alias_at(entry.name.id, depth.saturating_sub(1));
                 if !generics.is_empty() {
                     self.build.err(
                         sp,
@@ -1679,7 +1851,7 @@ impl Compile<'_> {
                     // here: unions are bound-only. The verdict settles
                     // in pass 1b; a later reader reads the memo.
                     if self.build.alias_in(&self.scope, m, name).is_some() {
-                        self.validate_alias(name);
+                        self.validate_alias_at(name, depth.saturating_sub(1));
                         let aentry = self.build.alias_in(&self.scope, m, name).cloned();
                         if !seg.generics.is_empty() {
                             self.build.err(

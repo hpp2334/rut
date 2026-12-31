@@ -241,7 +241,7 @@ struct Node {
             let b = self.back!.upgrade();  // INSIDE dispose: the parent's box died first —
             if (b != nil) { panic("cycle resurrected"); }   // the nulling preceded user code
         }
-        Logger::new("w").info(f"{self.name} gone");
+        let name2 = self.name; Logger::new("w").info(f"{name2} gone");
     }
 }
 function build() -> ?Node {

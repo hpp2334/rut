@@ -57,7 +57,7 @@ function aliases() {
     let t: Trench = Trench { d: 400 };
 
     // name(r) and name(t) are two admitted instantiations of one generic
-    log.info(f"trip={trip} plain={plain} {name(r)}/{name(t)} kind={kind(t)}");
+    let v = name(r); let v2 = name(t); let v3 = kind(t); log.info(f"trip={trip} plain={plain} {v}/{v2} kind={v3}");
     // let n: i32 = name(t);        // ERROR: i32 has no Labeled member —
     //                              // the bound names itself at the call
     // let u: Ridge = Ridge { h: 1 };

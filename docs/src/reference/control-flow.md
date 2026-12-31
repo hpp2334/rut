@@ -19,7 +19,7 @@ construct is exhaustive.
 
 The statement form runs its effect. The same spelling is also an
 **expression**: wherever an expression goes — a `let` initializer, a
-call argument, an operand, an f-string hole, a `when` scrutinee — the
+call argument, an operand, a `when` scrutinee — the
 construct branches and produces the taken arm's value:
 
 ```rut
@@ -98,7 +98,7 @@ function fact(n: i32) -> i32 {
 
 offer function main() {
     let log = Logger::new("tails");
-    log.info(f"{classify(72)} {fact(5)}");
+    let v = classify(72); let v2 = fact(5); log.info(f"{v} {v2}");
 }
 ```
 
@@ -188,7 +188,7 @@ offer function main() {
     for (let row of rows) {            // the body assigns the element
         row[0] = 99;                       // the write reaches the sequence
     }
-    log.info(f"total={total} rows[1][0]={rows[1][0]}");
+    let v = rows[1][0]; log.info(f"total={total} rows[1][0]={v}");
 }
 ```
 
@@ -215,7 +215,7 @@ function describe(n: i32) -> str {
 
 offer function main() {
     let log = Logger::new("t");
-    log.info(f"{describe(0)} {describe(2)} {describe(10)}");
+    let v = describe(0); let v2 = describe(2); let v3 = describe(10); log.info(f"{v} {v2} {v3}");
 }
 ```
 
@@ -324,7 +324,7 @@ offer function main() {
     let log = Logger::new("t");
     let n = 3;
     let raw = when (n) { 0 -> n == 0, else -> n > 0 };
-    log.info(f"{label(true)} {label(false)} {raw}");
+    let v = label(true); let v2 = label(false); log.info(f"{v} {v2} {raw}");
 }
 ```
 
@@ -343,7 +343,7 @@ offer function main() {
     let log = Logger::new("t");
     let p: ?Point = Point { x: 7, y: 0 };
     when (p != nil) {
-        true -> { log.info(f"{p!.x}"); },
+        true -> { let v = p!.x; log.info(f"{v}"); },
         else -> { /* absent */ },
     }
 }

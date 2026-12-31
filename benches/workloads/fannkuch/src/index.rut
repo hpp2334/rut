@@ -70,5 +70,5 @@ function fannkuch(n: i32) -> i32 {
 }
 
 offer function main() -> nil {
-    Logger::new("app").info(f"CHECKSUM {fannkuch(7)}");
+    let v = fannkuch(7); Logger::new("app").info(f"CHECKSUM {v}");
 }

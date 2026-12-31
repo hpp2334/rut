@@ -12,7 +12,7 @@ pub use access::{AssertNode, CallNode, FieldNode, IndexNode, MethodNode};
 pub use control::{
     AsyncBlockNode, AwaitNode, CastNode, IfExprNode, TypeidNode, WhenArmNode, WhenExprNode,
 };
-pub use fstring::{FPartAst, FStrNode};
+pub use fstring::{FPartAst, FStrNode, InterpolationExpr, InterpolationRef};
 pub use lit::{Lit, LitNode};
 pub use ops::{AssignNode, BinOp, BinaryNode, UnOp, UnaryNode};
 
@@ -20,15 +20,17 @@ use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::lexer::span::Span;
 
-/// one dotted-path segment, generic args included — shared by expr
-/// paths, type paths, and pattern paths.
+/// one `::`-separated path segment, generic args included — shared by
+/// expr paths, type paths, and pattern paths. Dotted access is a
+/// `FieldNode`, never a path segment.
 #[derive(Clone, Debug)]
 pub struct PathSeg {
     /// the segment ident and its own token span (recorded at the match
     /// site — the classifier's position recovery used to token-walk
     /// for it)
     pub name: crate::Name,
-    /// generic arguments — type slots
+    /// generic arguments — type slots (interpolation references carry
+    /// empty generics)
     pub generics: Vec<crate::ast::ty::TyRef>,
 }
 
@@ -129,8 +131,8 @@ impl ExprRef {
     pub fn is_error(self) -> bool {
         matches!(self, ExprRef::Error(_))
     }
-    /// the receiver `self` (or the `Self` type spelling — `is_ty`)
-    /// — the tree-driven kind; no text comparison downstream
+    /// the receiver `self` — the tree-driven kind; no text comparison
+    /// downstream
     pub fn is_self(self) -> bool {
         matches!(self, ExprRef::Self_(_))
     }
@@ -185,21 +187,21 @@ pub struct BlockNode {
 
 /// `::`-separated path, possibly with generic args on any segment:
 /// `primes`, `Color::Red`, `Vec::from`, `MyMap::<K, V>::new`. Dotted
-/// access is a `FieldNode` and never a `PathNode`.
+/// access is a `FieldNode` and never a `PathNode`; interpolation
+/// references have empty generics and no `.`/call/index access.
 #[derive(Clone, Debug)]
 pub struct PathNode {
     pub span: Span,
     pub segs: Vec<PathSeg>,
 }
 
-/// `self` — the receiver value — or the `Self` type spelling in value
-/// position (`is_ty`; lowering diagnoses it outside a type body). One
-/// token, no segments.
+/// `self` — the receiver value. One token, no segments; the `Self`
+/// type spelling is `SelfTyNode` (type positions and the `Self { .. }`
+/// record head), and any other `Self` in value position is a parser
+/// diagnostic.
 #[derive(Clone, Copy, Debug)]
 pub struct SelfNode {
     pub span: Span,
-    /// the TYPE spelling `Self` (vs the receiver `self`)
-    pub is_ty: bool,
 }
 
 /// tuple expression `(a, b, ..)` — a record with numeric fields

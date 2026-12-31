@@ -1,0 +1,353 @@
+//! Depth-diagnostic spans: the one `nesting too deep` row anchors at the
+//! actual crossing opener/operator (never an inner leaf or ancestor node),
+//! and the parser carries one structural `Depth { n, at }` record.
+
+mod common;
+
+use common::parse;
+use rut_ast::lexer::diag::render_diags;
+use rut_ast::lexer::span::Span;
+
+fn line_col(src: &str, pos: u32) -> (usize, usize) {
+    let before = &src[..pos as usize];
+    let line = before.matches('\n').count() + 1;
+    let col = before.rsplit('\n').next().unwrap().chars().count() + 1;
+    (line, col)
+}
+
+fn snippet_caret(out: &str) -> (String, String) {
+    let lines: Vec<&str> = out.lines().collect();
+    let snippet = lines
+        .iter()
+        .find(|l| l.contains(" | "))
+        .and_then(|l| l.split_once(" | "))
+        .map(|(_, s)| s.to_string())
+        .unwrap_or_default();
+    let caret = lines
+        .iter()
+        .filter(|l| l.contains(" | "))
+        .nth(1)
+        .and_then(|l| l.split_once(" | "))
+        .map(|(_, s)| s.to_string())
+        .unwrap_or_default();
+    (snippet, caret)
+}
+
+/// Assert exactly one diagnostic with span `[lo, lo + token.len())`,
+/// the given message, and a rendered caret over exactly that token.
+fn assert_one_depth_at(src: &str, lo: u32, token: &str) {
+    let (_, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "want exactly one diagnostic: {diags:?}");
+    let d = &diags[0];
+    assert_eq!(d.msg, "nesting too deep");
+    assert_eq!(
+        d.span,
+        Span::new(lo, lo + token.len() as u32),
+        "diagnostic must anchor at `{token}` ({} bytes), got {:?}",
+        token.len(),
+        &src[d.span.lo as usize..d.span.hi as usize]
+    );
+    let rendered = render_diags(src, &diags);
+    let (snippet, caret) = snippet_caret(&rendered);
+    assert!(!snippet.is_empty(), "rendered snippet missing:\n{rendered}");
+    assert_eq!(
+        caret.trim_start(),
+        "^".repeat(token.len()),
+        "rendered caret must cover `{token}`:\n{rendered}"
+    );
+    let indent = caret.len() - caret.trim_start().len();
+    if !snippet.contains('…') {
+        assert_eq!(
+            snippet.get(indent..indent + token.len()),
+            Some(token),
+            "caret aligns under `{token}`:\n{snippet}\n{caret}"
+        );
+    }
+    let _ = line_col(src, lo);
+}
+
+/// Inside a function body, the body Block is one extra AST parent, so the
+/// 63rd nested opener is the crossing one.
+fn in_fn_let(expr: &str) -> String {
+    format!("function f() -> nil {{ let x = {expr}; }}\n")
+}
+
+fn in_fn_ty(ty: &str) -> String {
+    format!("function f() -> nil {{ let x: {ty} = 0; }}\n")
+}
+
+fn nested_blocks(keyword: &str, n: usize) -> String {
+    let cond = if keyword == "if" { "true" } else { "false" };
+    format!(
+        "function f() -> nil {{\n{}    let x = 1;\n{}}}\n",
+        format!("    {keyword} ({cond}) {{\n").repeat(n),
+        "    }\n".repeat(n)
+    )
+}
+
+fn nth_from_end(src: &str, needle: &str, n: usize) -> u32 {
+    let positions: Vec<usize> = src.match_indices(needle).map(|(i, _)| i).collect();
+    positions[positions.len() - n] as u32
+}
+
+#[test]
+fn nested_while_31_is_clean_and_32_anchors_the_32nd_while() {
+    let ok = nested_blocks("while", 31);
+    let (_, diags) = parse(&ok);
+    assert!(diags.is_empty(), "31 nested whiles parse clean: {diags:?}");
+
+    let src = nested_blocks("while", 32);
+    let lo = nth_from_end(&src, "while", 1);
+    assert_eq!(line_col(&src, lo), (33, 5), "the 32nd while is line 33");
+    assert_one_depth_at(&src, lo, "while");
+}
+
+#[test]
+fn nested_if_31_is_clean_and_32_anchors_the_32nd_if() {
+    let ok = nested_blocks("if", 31);
+    let (_, diags) = parse(&ok);
+    assert!(diags.is_empty(), "31 nested ifs parse clean: {diags:?}");
+
+    let src = nested_blocks("if", 32);
+    let lo = nth_from_end(&src, "if", 1);
+    assert_eq!(line_col(&src, lo), (33, 5), "the 32nd if is line 33");
+    assert_one_depth_at(&src, lo, "if");
+}
+
+#[test]
+fn nested_expression_openers_anchor_the_crossing_opener() {
+    // parentheses: 63 nested groups parse clean; the 64th `(` crosses.
+    let ok = format!("const x = {}1{};\n", "(".repeat(63), ")".repeat(63));
+    let (_, diags) = parse(&ok);
+    assert!(diags.is_empty(), "63 nested parens parse clean: {diags:?}");
+    let src = format!("const x = {}1{};\n", "(".repeat(64), ")".repeat(64));
+    let lo = src.find("1").unwrap() as u32 - 1; // the 64th `(` is just before `1`
+    assert_eq!(&src[lo as usize..lo as usize + 1], "(");
+    assert_one_depth_at(&src, lo, "(");
+
+    // arrays: the 64th `[` crosses (not the inner `1`).
+    let ok = format!("const x = {}1{};\n", "[".repeat(63), "]".repeat(63));
+    let (_, diags) = parse(&ok);
+    assert!(diags.is_empty(), "63 nested arrays parse clean: {diags:?}");
+    let src = format!("const x = {}1{};\n", "[".repeat(64), "]".repeat(64));
+    let lo = src.find("1").unwrap() as u32 - 1;
+    assert_eq!(&src[lo as usize..lo as usize + 1], "[");
+    assert_one_depth_at(&src, lo, "[");
+
+    // nullable types: the 64th `?` crosses (not the inner `i64`).
+    let ok = format!("const x: {}i64 = 0;\n", "?".repeat(63));
+    let (_, diags) = parse(&ok);
+    assert!(diags.is_empty(), "63 nested `?` parse clean: {diags:?}");
+    let src = format!("const x: {}i64 = 0;\n", "?".repeat(64));
+    let lo = src.find("i64").unwrap() as u32 - 1;
+    assert_eq!(&src[lo as usize..lo as usize + 1], "?");
+    assert_one_depth_at(&src, lo, "?");
+
+    // generic arguments: the 64th `Box<` opener `<` crosses.
+    let ok = format!("const x: {}i64{} = 0;\n", "Box<".repeat(63), ">".repeat(63));
+    let (_, diags) = parse(&ok);
+    assert!(
+        diags.is_empty(),
+        "63 nested generics parse clean: {diags:?}"
+    );
+    let src = format!("const x: {}i64{} = 0;\n", "Box<".repeat(64), ">".repeat(64));
+    let lo = src.find("i64").unwrap() as u32 - 1;
+    assert_eq!(&src[lo as usize..lo as usize + 1], "<");
+    assert_one_depth_at(&src, lo, "<");
+
+    // Inside a function body's extra Block parent, the 63rd nested
+    // opener is the crossing one: `(` / `[` / `?` / `Box<`.
+    let fn_cases = [
+        (
+            format!("{}1{}", "(".repeat(63), ")".repeat(63)),
+            in_fn_let as fn(&str) -> String,
+        ),
+        (
+            format!("{}1{}", "[".repeat(63), "]".repeat(63)),
+            in_fn_let as fn(&str) -> String,
+        ),
+        (
+            format!("{}i64", "?".repeat(63)),
+            in_fn_ty as fn(&str) -> String,
+        ),
+        (
+            format!("{}i64{}", "Box<".repeat(63), ">".repeat(63)),
+            in_fn_ty as fn(&str) -> String,
+        ),
+    ];
+    for (body, wrap) in fn_cases {
+        // The 62-deep form fits; building it by trimming one outer opener.
+        let shorter = match body.as_bytes()[0] {
+            b'(' => body.replacen('(', "", 1).replacen(')', "", 1),
+            b'[' => body.replacen('[', "", 1).replacen(']', "", 1),
+            b'?' => body.replacen('?', "", 1),
+            _ => {
+                // Box<...> — strip the first `Box<` and matching final `>`.
+                let rest = body.strip_prefix("Box<").unwrap();
+                let rest = rest.strip_suffix('>').unwrap();
+                rest.to_string()
+            }
+        };
+        let ok_src = wrap(&shorter);
+        let (_, diags) = parse(&ok_src);
+        assert!(
+            diags.is_empty(),
+            "62 nested openers in a fn body parse clean: {diags:?}"
+        );
+        let src = wrap(&body);
+        let token = match body.as_bytes()[0] {
+            b'(' => "(",
+            b'[' => "[",
+            b'?' => "?",
+            _ => "<",
+        };
+        let lo = match token {
+            "(" | "[" | "?" => src.find("i64").or_else(|| src.find('1')).unwrap() as u32 - 1,
+            _ => src.find("i64").unwrap() as u32 - 1,
+        };
+        assert_eq!(&src[lo as usize..lo as usize + 1], token);
+        assert_one_depth_at(&src, lo, token);
+    }
+}
+
+#[test]
+fn binary_chain_anchors_the_crossing_operator_not_let() {
+    // 64 terms (63 `+` operators) in a let initializer: the crossing site
+    // is the deepest `+` operator (the leftmost link of the left-deep
+    // chain), never the `let` keyword.
+    let src = format!(
+        "function f() -> nil {{ let x = {}1; }}\n",
+        "1 + ".repeat(63)
+    );
+    let lo = src.find('+').unwrap() as u32;
+    assert_eq!(&src[lo as usize..lo as usize + 1], "+");
+    assert!(lo != src.find("let").unwrap() as u32, "not the `let` span");
+    assert_one_depth_at(&src, lo, "+");
+
+    // 65 terms: still one row at the crossing operator.
+    let src65 = format!(
+        "function f() -> nil {{ let x = {}1; }}\n",
+        "1 + ".repeat(64)
+    );
+    let lo65 = src65.find('+').unwrap() as u32;
+    assert_one_depth_at(&src65, lo65, "+");
+
+    // 65-term expression statement crosses inside the expression at a `+`.
+    let stmt = format!("function f() -> nil {{ {}1; }}\n", "1 + ".repeat(64));
+    let lo_stmt = stmt.find('+').unwrap() as u32;
+    assert_one_depth_at(&stmt, lo_stmt, "+");
+}
+
+#[test]
+fn fstring_boundary_anchors_the_literal_opener_not_an_interpolation_leaf() {
+    // 62 nested parens leave room for the FStrNode parent; the 63rd paren
+    // pushes the literal frame past the cap and must anchor at the `f"`.
+    let ok = format!(
+        "const s = {}f\"{{a}}\"{};\n",
+        "(".repeat(62),
+        ")".repeat(62)
+    );
+    let (_, diags) = parse(&ok);
+    assert!(
+        diags.is_empty(),
+        "62 parens + f-string parse clean: {diags:?}"
+    );
+
+    let src = format!(
+        "const s = {}f\"{{a}}\"{};\n",
+        "(".repeat(63),
+        ")".repeat(63)
+    );
+    let lo = src.find("f\"").unwrap() as u32;
+    assert_one_depth_at(&src, lo, "f\"{a}\"");
+    let (_, diags) = parse(&src);
+    let text = &src[diags[0].span.lo as usize..diags[0].span.hi as usize];
+    assert!(text.starts_with("f\""), "literal opener anchors: {text:?}");
+}
+
+#[test]
+fn recovery_with_over_depth_reports_once_at_the_crossing_opener() {
+    // A malformed statement repairs through the one recovery transaction,
+    // then an over-depth statement reports once at the crossing `(` with
+    // no follow-on row and the next statement still parses.
+    let src = format!(
+        "function f() -> nil {{\n    let bad = ;\n    let x = {}1{};\n    let y = 2;\n}}\n",
+        "(".repeat(64),
+        ")".repeat(64)
+    );
+    let (_, diags) = parse(&src);
+    assert_eq!(diags.len(), 2, "one fault + one depth row: {diags:?}");
+    let depth: Vec<_> = diags
+        .iter()
+        .filter(|d| d.msg == "nesting too deep")
+        .collect();
+    assert_eq!(depth.len(), 1, "one depth row: {diags:?}");
+    let d = depth[0];
+    let lo = src.rfind('(').unwrap() as u32;
+    assert_eq!(d.span, Span::new(lo, lo + 1), "crossing `(` span");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected an expression")),
+        "the earlier statement's specific row stays: {diags:?}"
+    );
+    assert!(
+        !diags.iter().any(|d| d.msg.contains("expected `;`")),
+        "no recovery cascade after the depth fence: {diags:?}"
+    );
+
+    // The over-depth fence itself is one row at the crossing opener.
+    let deep = format!(
+        "function f() -> nil {{ let x = {}1{}; let y = 2; }}\n",
+        "(".repeat(64),
+        ")".repeat(64)
+    );
+    let lo = deep.rfind('(').unwrap() as u32;
+    assert_one_depth_at(&deep, lo, "(");
+}
+
+fn parser_source(name: &str) -> String {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/parser")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+#[test]
+fn parser_keeps_one_depth_record_and_no_side_channels() {
+    let frame = parser_source("frame.rs");
+    let module = parser_source("mod.rs");
+    let stmt = parser_source("stmt.rs");
+    let expr = parser_source("expr.rs");
+    let ty = parser_source("ty.rs");
+    let all = [&frame, &module, &stmt, &expr, &ty]
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    for gone in [
+        "last_expr_depth",
+        "last_block_depth",
+        "last_ty_depth",
+        "last_pat_depth",
+        "max_depth",
+        "body_depth",
+        "switch_to_hole",
+        "restore_from_hole",
+    ] {
+        assert!(!all.contains(gone), "retired depth side channel `{gone}`");
+    }
+    assert!(frame.contains("pub(crate) struct Depth {"));
+    assert!(frame.contains("pub(crate) n: u32"));
+    assert!(frame.contains("pub(crate) at: Span"));
+    assert!(module.contains("pub(crate) fn over_depth(total: u32) -> bool"));
+    // one depth budget record on the parser hand-off
+    let start = module.find("pub(crate) struct Parser<'a> {").unwrap();
+    let end = module[start..].find("\n}").unwrap() + start;
+    let parser_struct = &module[start..end];
+    assert_eq!(
+        parser_struct.matches("child_depth: Depth").count(),
+        1,
+        "one Depth hand-off record"
+    );
+}

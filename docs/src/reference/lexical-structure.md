@@ -49,8 +49,9 @@ a mid-file BOM are `unexpected character` diagnostics at their span.
 
 `$` is an ordinary identifier character, valid anywhere in a name:
 `on_mount$`, `viewport_size$`, `$temp`, `$x1`, even `$` alone. There is no
-`$` punctuation token and no `$`-interpolation (f-string holes use
-`{ }` — see [Literals and inference](literals-and-inference.md)).
+`$` punctuation token and no `$`-interpolation: a format string holds one
+reference per `{ Trivia* Reference Trivia* }` (`Reference := 'self' | Path`)
+— see [Literals and inference](literals-and-inference.md).
 
 The **trailing** `$` is a naming convention, not a lexical category: it
 marks *dispatch-inverted* members — anything a runtime fires or owns
@@ -95,7 +96,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `type` | the alias introducer (`type Km = Meters;` — see [Type aliases and union bounds](type-aliases.md)) |
 | `offer` | `offer function` at module scope publishes the function to the embedder — the old `entry` word is an ordinary identifier again |
 | `self` | the explicit receiver, first parameter of an instance method |
-| `Self` | names the enclosing type inside its body; the literal `Self { .. }` constructs it |
+| `Self` | the enclosing type in type positions (`-> Self`, `?Self`, `[Self]`) and the head of the `Self { .. }` record literal only; a value-position `Self` is rejected at parse — use `self` or the struct's own name |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
 | `as` | the numeric cast (`x as u32`) — numeric primitives on both sides, with the right-hand side a type-naming position (the typechecker rejects non-numeric types) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
 | `from` | the edge's specifier word (`import { A } from "x"`) — an ordinary identifier everywhere else (spell `let from = …` freely) |
@@ -151,9 +152,11 @@ Two separators, one law:
 
 A path never spells `.`; a value access never spells `::`. Namespace
 heads resolve the surfaces a file's import edges bound
-(see [Modules and visibility](modules-and-visibility.md)); `Self`
-spells the enclosing type inside its own body (the literal, its
-members through the ordinary value-access postfix).
+(see [Modules and visibility](modules-and-visibility.md)); `Self` spells
+the enclosing type inside its own body in type positions and as the head
+of the `Self { .. }` record literal, never a value — use the struct's own
+name for `::` members (`Rect::new(..)`, not `Self::new(..)`) or `self`
+for the receiver.
 
 A member name rides its `.`'s own line: the name after a dot — a
 tuple index (`t.0`) included — must be a non-reserved identifier on

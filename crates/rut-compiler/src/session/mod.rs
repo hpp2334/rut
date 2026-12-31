@@ -84,6 +84,9 @@ pub struct Compilation {
     pub(crate) diags: Vec<crate::session::PackageDiag>,
     pub(crate) linked: Option<Linked>,
     pub(crate) emitted: std::sync::OnceLock<Result<crate::Emitted, crate::EmitError>>,
+    /// the diagnostic file label for each loaded package's module rows
+    /// (row order = `ModuleId`), built by the one package-label law.
+    pub(crate) module_files: BTreeMap<Spec, Vec<String>>,
 }
 
 impl Compilation {
@@ -98,6 +101,29 @@ impl Compilation {
         self.emitted
             .get_or_init(|| crate::wasm::emit_wasm(self))
             .clone()
+    }
+
+    /// The one located emit diagnostic: the file label follows the
+    /// package/module label law (`label` at the root, `label/<module>`
+    /// for a child), the span is the filed source site.
+    pub(crate) fn emit_diag(
+        &self,
+        pkg: &Spec,
+        at: crate::session::files::ModuleFileSpan,
+        msg: impl Into<String>,
+    ) -> rut_ast::lexer::diag::Diag {
+        let file = self
+            .module_files
+            .get(pkg)
+            .and_then(|rows| rows.get(at.file.0 as usize))
+            .cloned()
+            .unwrap_or_default();
+        let diag = rut_ast::lexer::diag::Diag::new(at.span(), msg);
+        if file.is_empty() {
+            diag
+        } else {
+            diag.in_file(file)
+        }
     }
 }
 
@@ -339,10 +365,18 @@ impl Compiler {
                 }
             })
             .collect();
+        let module_files: BTreeMap<Spec, Vec<String>> = table
+            .packages()
+            .map(|(spec, pkg)| {
+                let label = table.label(spec).into_owned();
+                (spec.clone(), pkg.files.module_diag_files(&label))
+            })
+            .collect();
         Compilation {
             diags: package_diags,
             linked: outcome.linked,
             emitted: std::sync::OnceLock::new(),
+            module_files,
         }
     }
 }

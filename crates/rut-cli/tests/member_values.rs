@@ -145,7 +145,7 @@ offer function main() {
     let log = Logger::new("t");
     let b = Tally::of(1);
     let f: function(Tally, i32) -> i32 = Tally::plus;   // the member value
-    log.info(f"{f(b, 2)}");
+    let v = f(b, 2); log.info(f"{v}");
 }
 "#);
     assert_eq!(lines, vec!["3"], "{lines:?}");
@@ -190,7 +190,7 @@ offer function main() {
     let mk = Tally::of;
     let b = mk(4);
     let f: function(Tally, i32) -> i32 = Tally::plus;
-    log.info(f"{f(b, 2)}");
+    let v = f(b, 2); log.info(f"{v}");
 }
 "#);
     assert_eq!(lines, vec!["6"], "{lines:?}");
@@ -220,7 +220,7 @@ offer function main() {
     let y = Tally::bump(b);       // the direct form
     let z = (Tally::bump)(c);     // the same AST as the line above
     // the receiver is shared, never copied: all three moved their own `Tally`
-    log.info(f"{x} {y} {z} {a.n} {b.n} {c.n}");
+    let n2 = a.n; let n3 = b.n; let n4 = c.n; log.info(f"{x} {y} {z} {n2} {n3} {n4}");
 }
 "#);
     assert_eq!(lines, vec!["1 1 1 1 1 1"], "{lines:?}");
@@ -241,7 +241,7 @@ offer function main() {
     let f = Pair::sum;
     let g = Pair::zero;
     let p = Pair { a: 2, b: 3 };
-    log.info(f"{f(p)} {g()}");
+    let v = f(p); let v2 = g(); log.info(f"{v} {v2}");
 }
 "#);
     assert_eq!(lines, vec!["5 0"], "{lines:?}");
@@ -264,7 +264,7 @@ offer function main() {
     let b = Counter::of(0);
     let y = Counter::bump;
     let a = y(b);
-    log.info(f"{a} {b.n}");
+    let n2 = b.n; log.info(f"{a} {n2}");
 }
 "#);
     assert_eq!(lines, vec!["1 1"], "{lines:?}");
@@ -286,7 +286,7 @@ offer function main() {
     let log = Logger::new("t");
     let f: function(Box<i32>) -> i32 = Box::get;
     let b = Box::<i32>::make(9);
-    log.info(f"{f(b)}");
+    let v2 = f(b); log.info(f"{v2}");
 }
 "#);
     assert_eq!(lines, vec!["9"], "{lines:?}");
@@ -397,7 +397,7 @@ offer function main() {
     let log = Logger::new("t");
     let b = C::of(2);
     let f = C::secret;
-    log.info(f"{f(b)}");
+    let v = f(b); log.info(f"{v}");
 }
 "#);
     assert_eq!(lines, vec!["2"], "{lines:?}");
@@ -499,7 +499,7 @@ offer function main() {
     let x = f(c);
     let d = Cell::<i32>::of(1);
     let y = Cell::<i32>::put(d, 7);
-    log.info(f"{x} {y} {d.get()}");
+    let v = d.get(); log.info(f"{x} {y} {v}");
 }
 "#,
     );
@@ -676,7 +676,7 @@ offer function main() {
     let log = Logger::new("t");
     let b = Bar::of(0);
     let x = Bar::put::<i32>(b, 7);
-    log.info(f"{x} {b.n}");
+    let n2 = b.n; log.info(f"{x} {n2}");
 }
 "#);
     assert_eq!(lines, vec!["1 1"], "{lines:?}");
@@ -800,7 +800,7 @@ offer function main() {
     let log = Logger::new("t");
     let f: (function (Tally, i32) -> u64) = function (t, n) -> u64 { return t.plus(n) as u64; };
     let b = Tally::of(1);
-    log.info(f"{f(b, 2)}");
+    let v = f(b, 2); log.info(f"{v}");
 }
 "#);
     assert_eq!(lines, vec!["3"], "{lines:?}");

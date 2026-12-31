@@ -116,7 +116,10 @@ fn index_and_iteration_disclosed() {
              let w = b.slice(0, 2);\n\
              let wsum = 0;\n\
              for (let c of w) { wsum += c as i32; }\n\
-             return f\"{b[0] as i32},{b[1] as i32},{sum}|{w[0] as i32},{wsum}\";\n\
+             let b0 = b[0] as i32;\n\
+             let b1 = b[1] as i32;\n\
+             let w0 = w[0] as i32;\n\
+             return f\"{b0},{b1},{sum}|{w0},{wsum}\";\n\
          }\n",
     );
     assert_eq!(
@@ -145,7 +148,12 @@ fn slice_reads_through() {
              let eq_parent = w == b;\n\
              let (wt, wte) = decode_utf8(w);\n\
              let (dt, dte) = decode_utf8(deep);\n\
-             return f\"{w.len()}:{w[0] as i32}:{wt!}:{deep.len()}:{dt!}:{eq_owned}:{eq_view}:{eq_parent}\";\n\
+             let wlen = w.len();\n\
+             let w0 = w[0] as i32;\n\
+             let wtv = wt!;\n\
+             let dlen = deep.len();\n\
+             let dtv = dt!;\n\
+             return f\"{wlen}:{w0}:{wtv}:{dlen}:{dtv}:{eq_owned}:{eq_view}:{eq_parent}\";\n\
          }\n",
     );
     assert_eq!(
@@ -198,7 +206,13 @@ fn concat_materializes() {
              let (jt, jte) = decode_utf8(j);\n\
              let (ft, fte) = decode_utf8(flat);\n\
              let (bt, bte) = decode_utf8(b);\n\
-             return f\"{j.len()}:{jt!}:{ft!}:{empty.len()}:{bt!}:{b.len()}\";\n\
+             let jlen = j.len();\n\
+             let jtv = jt!;\n\
+             let ftv = ft!;\n\
+             let elen = empty.len();\n\
+             let btv = bt!;\n\
+             let blen = b.len();\n\
+             return f\"{jlen}:{jtv}:{ftv}:{elen}:{btv}:{blen}\";\n\
          }\n",
     );
     assert_eq!(

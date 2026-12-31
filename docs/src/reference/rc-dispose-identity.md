@@ -51,7 +51,7 @@ import { Logger } from "ink";
 struct Conn { public log: Logger; public url: str;
 
     [disposal] function close(self, cx: DisposalContext) {
-        self.log.info(f"closed {self.url}");
+        let url2 = self.url; self.log.info(f"closed {url2}");
     }
 }
 
@@ -119,7 +119,7 @@ offer function main() {
     let tile = Tile { v: 7 };
     let w = Weak::new(tile);        // does NOT keep the cell alive
     let got: ?Tile = w.upgrade();  // the live referent, or nil once dead
-    log.info(f"{got!.v}");
+    let v2 = got!.v; log.info(f"{v2}");
 }
 ```
 

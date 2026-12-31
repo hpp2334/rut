@@ -37,9 +37,9 @@ use crate::lexer::MAX_DEPTH;
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, Doc, FPartAst, FStrNode, FieldNode, IfExprNode,
-    IndexNode, LambdaNode, LitNode, MethodNode, Name, PatLitNode, PatPathNode, PathNode, PathSeg,
-    RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
-    TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
+    IndexNode, InterpolationExpr, LambdaNode, LitNode, MethodNode, Name, PatLitNode, PatPathNode,
+    PathNode, PathSeg, RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode,
+    TyTupleNode, TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
 
 // ---- the print tree ----
@@ -84,7 +84,7 @@ struct PrintBound {
 }
 enum PrintFPart {
     Lit(String),
-    Hole(PrintNode),
+    Interpolation(PrintNode),
 }
 
 enum PrintVal {
@@ -1063,6 +1063,32 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
     }
 }
 
+fn interpolation_dump(
+    doc: &Doc,
+    h: Handle<InterpolationExpr>,
+    next: &mut u32,
+    depth: u32,
+) -> PrintNode {
+    let a = doc.ast();
+    let d = h.get(a);
+    let span = (d.span.lo, d.span.hi);
+    if depth >= MAX_DEPTH {
+        return truncated_node(span, next);
+    }
+    let id = take_id(next);
+    let target = match d.target {
+        crate::InterpolationRef::Path(p) => expr_dump(doc, ExprRef::Path(p), next, depth + 1),
+        crate::InterpolationRef::Self_(s) => expr_dump(doc, ExprRef::Self_(s), next, depth + 1),
+        crate::InterpolationRef::Error(e) => error_dump(doc, e, next, depth + 1),
+    };
+    PrintNode {
+        id,
+        kind: <InterpolationExpr as NodeKind>::NAME,
+        span,
+        fields: vec![field("target", PrintVal::Node(Box::new(target)))],
+    }
+}
+
 fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
     let a = doc.ast();
     let span = (r.span(a).lo, r.span(a).hi);
@@ -1238,9 +1264,9 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
                         .iter()
                         .map(|p| match p {
                             FPartAst::Lit(s) => PrintFPart::Lit(s.clone()),
-                            FPartAst::Hole(e) => {
-                                PrintFPart::Hole(expr_dump(doc, *e, next, depth + 1))
-                            }
+                            FPartAst::Interpolation(interp) => PrintFPart::Interpolation(
+                                interpolation_dump(doc, *interp, next, depth + 1),
+                            ),
                         })
                         .collect(),
                 ),
@@ -1569,7 +1595,7 @@ fn val_json(v: &PrintVal, out: &mut String) {
                         json_escape(s, out);
                         out.push('}');
                     }
-                    PrintFPart::Hole(n) => node_json(n, out),
+                    PrintFPart::Interpolation(n) => node_json(n, out),
                 }
             }
             out.push(']');
@@ -1749,7 +1775,7 @@ fn val_text(label: &str, v: &PrintVal, d: usize, src: &str, out: &mut String) {
             for p in ps {
                 match p {
                     PrintFPart::Lit(s) => out.push_str(&format!("{}- {s:?}\n", ind(d + 1))),
-                    PrintFPart::Hole(n) => node_text(n, d + 1, src, out),
+                    PrintFPart::Interpolation(n) => node_text(n, d + 1, src, out),
                 }
             }
         }
@@ -1973,6 +1999,9 @@ fn print_node_of(doc: &Doc, h: AnyHandle, next: &mut u32, depth: u32) -> PrintNo
     }
     if let Some(x) = h.downcast::<FStrNode>() {
         return expr_dump(doc, ExprRef::FStr(x), next, depth);
+    }
+    if let Some(x) = h.downcast::<InterpolationExpr>() {
+        return interpolation_dump(doc, x, next, depth);
     }
     if let Some(x) = h.downcast::<RecordLitNode>() {
         return expr_dump(doc, ExprRef::Record(x), next, depth);

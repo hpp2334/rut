@@ -35,7 +35,7 @@ function grade(n: i32) -> i32 {
 offer function main() {
     let log = Logger::new("if-expr");
     for (let n of [95, 72, 10]) {
-        log.info(f"{n}: {classify(n)} grade={grade(n)}");
+        let v = classify(n); let v2 = grade(n); log.info(f"{n}: {v} grade={v2}");
     }
-    log.info(f"fact(5)={fact(5)}");
+    let v3 = fact(5); log.info(f"fact(5)={v3}");
 }

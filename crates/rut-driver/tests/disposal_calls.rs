@@ -158,14 +158,14 @@ import { DisposalContext } from "builtin";
 struct Child {
     public n: i32 = 0;
     [disposal] function release(self, cx: DisposalContext) {
-        Logger::new("t").info(f"child {self.n}");
+        let n2 = self.n; Logger::new("t").info(f"child {n2}");
     }
 }
 struct Parent {
     public child: Child;
     public n: i32 = 0;
     [disposal] function release(self, cx: DisposalContext) {
-        Logger::new("t").info(f"parent {self.n}");
+        let n3 = self.n; Logger::new("t").info(f"parent {n3}");
     }
 }
 offer function main() -> i32 {

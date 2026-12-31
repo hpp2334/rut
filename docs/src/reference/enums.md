@@ -46,7 +46,7 @@ enum Light { Red, Yellow, Green }
 offer function main() {
     let log = Logger::new("t");
     let l = Light::Yellow;
-    log.info(f"{l == Light::Yellow}");   // true — members are immortal singleton cells
+    let v = l == Light::Yellow; log.info(f"{v}");   // true — members are immortal singleton cells
 }
 ```
 

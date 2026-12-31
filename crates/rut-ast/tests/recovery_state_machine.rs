@@ -1,0 +1,155 @@
+//! Recovery state-machine pins: one diagnostic per fault, balanced
+//! recovery preserving the next construct, `ErrorNode.span` covering
+//! `[region_lo, recovery_end]`, and the single recovery owner.
+
+mod common;
+
+use common::{first_fn_body, parse};
+
+use rut_ast::lexer::span::Span;
+use rut_ast::{ItemRef, StmtRef};
+
+#[test]
+fn one_fault_one_diagnostic_and_the_next_statement_parses_clean() {
+    let src = "function f() {\n    let x = ; let y = 2;\n    return y;\n}\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one row per fault: {diags:?}");
+    let semi = src.find(';').unwrap() as u32;
+    assert_eq!(diags[0].span, Span::new(semi, semi + 1));
+    assert_eq!(diags[0].msg, "expected an expression, found `;`");
+
+    let ast = doc.ast();
+    let body = first_fn_body(ast);
+    let b = body.get(ast);
+    assert_eq!(b.stmts.len(), 3, "{:?}", b.stmts);
+    assert!(matches!(b.stmts[0], StmtRef::Error(_)));
+    let StmtRef::Let(next) = b.stmts[1] else {
+        panic!("the same-line next let must survive: {:?}", b.stmts[1]);
+    };
+    assert_eq!(doc.text(next.get(ast).name.span), "y");
+    assert!(matches!(b.stmts[2], StmtRef::Return(_)));
+    assert!(b.closed);
+
+    let StmtRef::Error(err) = b.stmts[0] else {
+        unreachable!()
+    };
+    let let_at = src.find("let x").unwrap() as u32;
+    let semi_hi = src.find(';').unwrap() as u32 + 1;
+    let e = err.get(ast);
+    assert_eq!(e.span, Span::new(let_at, semi_hi));
+    assert_eq!(e.diags.len(), 1, "the fenced region carries its one diag");
+    assert_eq!(e.diags[0].span, Span::new(semi, semi + 1));
+    assert_eq!(ast.root().items(ast).len(), 1, "no module-scope cascade");
+}
+
+#[test]
+fn consumed_boundary_prevents_a_second_expect_of_the_semicolon() {
+    for bad in ["let x = ;", "let x: ;", "const c = ;"] {
+        let src = format!("function f() {{ {bad} let y = 2; }}");
+        let (_, diags) = parse(&src);
+        assert_eq!(diags.len(), 1, "`{bad}`: {diags:?}");
+        assert!(
+            !diags.iter().any(|d| d.msg.starts_with("expected `;`")),
+            "`{bad}`: no re-expect of the consumed `;`: {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn balanced_recovery_does_not_truncate_nested_payloads_at_inner_semicolons() {
+    let src = "function outer() {\n    let before = 1;\n    struct S { a: i32; b: i32; }\n    let after = 2;\n}\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one declaration row: {diags:?}");
+    let at = src.find("struct S").unwrap() as u32;
+    assert_eq!(diags[0].span, Span::new(at, at + 6));
+    let ast = doc.ast();
+    let body = first_fn_body(ast);
+    let b = body.get(ast);
+    assert_eq!(b.stmts.len(), 3, "{:?}", b.stmts);
+    let StmtRef::Error(err) = b.stmts[1] else {
+        panic!("the nested declaration is one ErrorStmt: {:?}", b.stmts[1]);
+    };
+    let close_hi = src.find("b: i32; }").unwrap() as u32 + 9;
+    assert_eq!(
+        err.get(ast).span,
+        Span::new(at, close_hi),
+        "the ErrorNode spans the whole balanced declaration"
+    );
+    assert_eq!(err.get(ast).diags.len(), 1);
+    let StmtRef::Let(after) = b.stmts[2] else {
+        panic!("the following statement survives: {:?}", b.stmts[2]);
+    };
+    assert_eq!(doc.text(after.get(ast).name.span), "after");
+    assert!(b.closed);
+}
+
+#[test]
+fn no_generic_row_pairs_with_a_specific_statement_row() {
+    let src = "function f(xs: [i32]) {\n    for (e of xs) { work(e); }\n    let after = 2;\n}\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "specific row only: {diags:?}");
+    assert_eq!(diags[0].msg, "expected `let` in a for header");
+    assert_ne!(diags[0].msg, "expected a declaration");
+    let ast = doc.ast();
+    let body = first_fn_body(ast);
+    let b = body.get(ast);
+    assert_eq!(b.stmts.len(), 2, "{:?}", b.stmts);
+    assert!(matches!(b.stmts[0], StmtRef::Error(_)));
+    let StmtRef::Let(after) = b.stmts[1] else {
+        panic!("the next statement survives: {:?}", b.stmts[1]);
+    };
+    assert_eq!(doc.text(after.get(ast).name.span), "after");
+    assert!(b.closed);
+}
+
+#[test]
+fn class_at_module_scope_consumes_its_balanced_body_and_the_next_item_parses() {
+    let src = "function before() -> i32 { return 0; }\nclass Foo { public x: i32; }\nfunction after() -> i32 { return 1; }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one row for the `class` head: {diags:?}");
+    let class_at = src.find("class").unwrap() as u32;
+    assert_eq!(diags[0].span, Span::new(class_at, class_at + 5));
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 3, "{items:?}");
+    assert!(matches!(items[0], ItemRef::Fn(_)));
+    assert!(matches!(items[1], ItemRef::Error(_)));
+    let ItemRef::Fn(after) = items[2] else {
+        panic!("the next item must parse whole: {:?}", items[2]);
+    };
+    assert_eq!(doc.text(after.get(ast).name.span), "after");
+}
+
+#[test]
+fn statement_frames_route_through_recovery_and_no_frame_calls_sync() {
+    let stmt = include_str!("../src/parser/stmt.rs");
+    let expr = include_str!("../src/parser/expr.rs");
+    let frame = include_str!("../src/parser/frame.rs");
+    let parser = include_str!("../src/parser/mod.rs");
+    for (name, src) in [("stmt.rs", stmt), ("expr.rs", expr)] {
+        assert!(
+            !src.contains("sync_stmt"),
+            "{name} must not call the one recovery owner's sync_stmt"
+        );
+        assert!(
+            !src.contains("sync_item"),
+            "{name} must not call the one recovery owner's sync_item"
+        );
+    }
+    assert!(
+        stmt.contains("Step::Recover"),
+        "statement frames return the explicit Recover transition"
+    );
+    assert!(
+        frame.contains("RecoverFrame"),
+        "the recovery frame lives on the frame stack"
+    );
+    assert!(
+        !parser.contains("switch_to_hole") && !parser.contains("restore_from_hole"),
+        "no root token-stream swap remains"
+    );
+    assert!(
+        !stmt.contains("starts_module_item") && !expr.contains("starts_module_item"),
+        "the item-head table is the one boundary head derivation"
+    );
+}

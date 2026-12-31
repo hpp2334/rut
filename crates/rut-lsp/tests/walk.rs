@@ -1453,7 +1453,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     // (b) the caller forms check clean: the float members (ambient —
     // core auto-rides) and a builtin::math const (`use builtin::math::{ PI }`)
     // plus a plain std use, over the SAME store-mounted world
-    let used = "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\noffer function main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {math::PI}\");\n}\n";
+    let used = "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\noffer function main() {\n    let log = Logger::new(\"w\");\n    let sv = 4.0.sqrt();\n    log.info(f\"{sv} {math::PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),

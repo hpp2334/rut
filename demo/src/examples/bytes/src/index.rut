@@ -18,22 +18,22 @@ offer function main() {
     let s = "rut runs";
     let b = encode_utf8(s);
     let (back, derr) = decode_utf8(b);
-    log.info(f"round={back! == s && derr == nil} octets={b.len()} chars={s.len()}");
+    let v = back! == s && derr == nil; let v2 = b.len(); let v3 = s.len(); log.info(f"round={v} octets={v2} chars={v3}");
 
     // building buffers directly: from a [u8], or zeroed to a length
     let header = bytes::from([82, 85, 84]);
     let scratch = bytes::zeroed(16);
     let (hdr, herr) = decode_utf8(header);
-    log.info(f"header={hdr!} scratch.len={scratch.len()}");
+    let v4 = hdr!; let v5 = scratch.len(); log.info(f"header={v4} scratch.len={v5}");
 
     // the sharing law: assignment aliases — one buffer, two names
     let alias = header;
-    log.info(f"alias same content: {alias == header}");
+    let v6 = alias == header; log.info(f"alias same content: {v6}");
 
     // bytes is a first-struct value: it shares into records and lanes
     // like any cell (a map key lane takes it DIRECTLY — the host hashes
     // the octets), and `len` counts octets, not codepoints
     let multi = encode_utf8("héllo");
     let (mtxt, merr) = decode_utf8(multi);
-    log.info(f"octets={multi.len()} chars={mtxt!.len()}");
+    let v7 = multi.len(); let v8 = mtxt!.len(); log.info(f"octets={v7} chars={v8}");
 }

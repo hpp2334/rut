@@ -260,12 +260,11 @@ fn unknown_callee_stays_silent() {
 #[test]
 fn f_string_commas_do_not_count() {
     let mut s = S::boot();
-    let src = "function inner(a: i32, b: i32) -> i32 {\n    return a;\n}\nfunction show(c: str, a: i32, b: i32) -> i32 {\n    return a;\n}\noffer function main() -> i32 {\n    return show(f\"{inner(1, 2)}-{inner(3, 4)}\", 5, 6);\n}\n";
+    let src = "function show(c: str, a: i32, b: i32) -> i32 {\n    return a;\n}\noffer function main() -> i32 {\n    let a = 1;\n    let b = 2;\n    return show(f\"{a}, {b /* , , */}\", 5, 6);\n}\n";
     let uri = "file:///t/main.rut";
-    // the f-string carries four commas inside its holes (nested
-    // calls) and its literal — all inside ONE token. If any of them
-    // counted, the cursor on `5` would read slot 5 (out of range →
-    // no help) instead of slot 1
+    // the f-string carries commas in its literal text and comment — all
+    // inside ONE token. If any of them counted, the cursor on `5` would
+    // read a later slot instead of slot 1
     let (lbl, slot, _) = slot_of(&s.sig_in(uri, src, ", 5, 6", 1, 2));
     assert_eq!(lbl, "function show(c: str, a: i32, b: i32) -> i32");
     assert_eq!(slot, Some(1));

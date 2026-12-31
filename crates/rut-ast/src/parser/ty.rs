@@ -7,12 +7,19 @@ use crate::{
     PathSeg, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyUnionNode,
 };
 
-use crate::parser::frame::{Done, Frame, Step};
+use crate::parser::frame::{Depth, Done, Frame, Step};
 use crate::parser::{Name, Parser};
 use crate::sym;
 
 pub(crate) struct TypeFrame {
+    /// the type node's own span start (the current token when the frame
+    /// is entered — the inner type for a consumed prefix opener)
     lo: Span,
+    /// the opener span for the one depth diagnostic (a consumed `?`/
+    /// `[`/`(`/`<` when the caller built this frame after the opener)
+    opener: Span,
+    /// the `<` opener of the current generic-argument list
+    generic_open: Span,
     /// A completed type continues on `|` as a union bound —
     /// only where unions are legal (the alias target and `requires`
     /// bounds); elsewhere `|` stays the binary operator
@@ -20,7 +27,7 @@ pub(crate) struct TypeFrame {
     stage: TyStage,
     /// the deepest child type / generic argument depth seen while
     /// building this type node
-    children: u32,
+    children: Depth,
     /// the current path carried at least one `<..>` generic argument
     has_generics: bool,
 }
@@ -33,10 +40,12 @@ enum TyStage {
     Bracket,
     /// `(A, B)` / `(T)` — tuple, grouping
     Tuple {
+        open: Span,
         elems: Vec<TyRef>,
     },
     /// `fn(...)`: collecting parameter types
     FnParams {
+        open: Span,
         params: Vec<TyRef>,
     },
     /// `fn(...) ->`: waiting for the return type
@@ -61,11 +70,20 @@ enum TyStage {
 
 impl TypeFrame {
     pub(crate) fn new(p: &Parser) -> Self {
+        Self::at(p, p.span())
+    }
+
+    /// A type frame built after its caller consumed the opener (`?`,
+    /// `[`, `(`, `<`): the opener span anchors the depth diagnostic; the
+    /// node's own span still starts at the current inner token.
+    pub(crate) fn at(p: &Parser, opener: Span) -> Self {
         TypeFrame {
             lo: p.span(),
+            opener,
+            generic_open: opener,
             allow_union: false,
             stage: TyStage::Init,
-            children: 0,
+            children: Depth::ZERO,
             has_generics: false,
         }
     }
@@ -73,43 +91,48 @@ impl TypeFrame {
     /// A position where a union is legal: the alias target
     /// (`type U = A | B;`) and a `requires` bound (`T requires A | B`).
     pub(crate) fn new_bound(p: &Parser) -> Self {
-        TypeFrame {
-            lo: p.span(),
-            allow_union: true,
-            stage: TyStage::Init,
-            children: 0,
-            has_generics: false,
-        }
+        let mut f = Self::at(p, p.span());
+        f.allow_union = true;
+        f
     }
 
     pub(crate) fn opener(&self) -> Span {
-        self.lo
+        self.opener
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         match self.stage {
             TyStage::Init => {
                 // `?T` — the nullable type: prefix, binds tightest
-                if p.eat_punct(Tok::Question) {
+                if matches!(p.tok(), Tok::Question) {
+                    let q = p.bump();
                     self.stage = TyStage::Opt;
-                    return Step::Push(Frame::Type(TypeFrame::new(p)));
+                    return Step::Push(Frame::Type(TypeFrame::at(p, q)));
                 }
                 // `[T]` — the array type
-                if p.eat_punct(Tok::LBracket) {
+                if matches!(p.tok(), Tok::LBracket) {
+                    let lb = p.bump();
                     self.stage = TyStage::Bracket;
-                    return Step::Push(Frame::Type(TypeFrame::new(p)));
+                    return Step::Push(Frame::Type(TypeFrame::at(p, lb)));
                 }
                 // tuple type `(A, B)` / grouping `(T)`
-                if p.eat_punct(Tok::LParen) {
-                    self.stage = TyStage::Tuple { elems: Vec::new() };
-                    return self.tuple_top(p);
+                if matches!(p.tok(), Tok::LParen) {
+                    let lp = p.bump();
+                    self.stage = TyStage::Tuple {
+                        open: lp,
+                        elems: Vec::new(),
+                    };
+                    return self.tuple_top(p, lp);
                 }
                 // function type: `function(Store, P) -> R`
                 if p.at_kw("function") && matches!(p.peek(1).tok, Tok::LParen) {
                     p.bump();
-                    p.expect(Tok::LParen);
-                    self.stage = TyStage::FnParams { params: Vec::new() };
-                    return self.fnparams_top(p);
+                    let lp = p.expect(Tok::LParen).unwrap_or(self.lo);
+                    self.stage = TyStage::FnParams {
+                        open: lp,
+                        params: Vec::new(),
+                    };
+                    return self.fnparams_top(p, lp);
                 }
                 // `__builtin_typeof` in type position — the misplacement
                 // the vocabulary law diagnoses (it is a value spelling)
@@ -136,7 +159,7 @@ impl TypeFrame {
                         }],
                     }
                     .allocate(&mut p.ast);
-                    return self.pop_or_union(p, t, 0);
+                    return self.pop_or_union(p, t, Depth::ZERO);
                 }
                 // a trait name in type position is the object type
                 self.stage = TyStage::Path { segs: Vec::new() };
@@ -167,9 +190,9 @@ impl TypeFrame {
                 }
                 .allocate(&mut p.ast);
                 let depth = if self.has_generics {
-                    1 + self.children
+                    Depth::wrap(self.children, self.generic_open)
                 } else {
-                    0
+                    Depth::ZERO
                 };
                 return self.pop_or_union(p, t, depth);
             };
@@ -183,11 +206,12 @@ impl TypeFrame {
                     span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
                 }
                 .allocate(&mut p.ast);
-                return self.pop_or_union(p, t, 0);
+                return self.pop_or_union(p, t, Depth::ZERO);
             }
             if matches!(p.tok(), Tok::Lt) {
                 // type position: `<` is always generic args
-                p.bump();
+                let lt = p.bump();
+                self.generic_open = lt;
                 let segs = match &mut self.stage {
                     TyStage::Path { segs } => std::mem::take(segs),
                     _ => unreachable!(),
@@ -197,7 +221,7 @@ impl TypeFrame {
                     seg_name: name,
                     args: Vec::new(),
                 };
-                return self.genargs_top(p);
+                return self.genargs_top(p, lt);
             }
             if let TyStage::Path { segs, .. } = &mut self.stage {
                 segs.push(PathSeg {
@@ -230,35 +254,37 @@ impl TypeFrame {
         }
         .allocate(&mut p.ast);
         let depth = if self.has_generics {
-            1 + self.children
+            Depth::wrap(self.children, self.generic_open)
         } else {
-            0
+            Depth::ZERO
         };
         self.pop_or_union(p, t, depth)
     }
 
     /// A completed type either pops — or a `|` follows and it continues
     /// as a union bound.
-    fn pop_or_union(&mut self, p: &mut Parser, t: TyRef, depth: u32) -> Step {
-        if self.allow_union && p.eat_punct(Tok::Pipe) {
+    fn pop_or_union(&mut self, p: &mut Parser, t: TyRef, depth: Depth) -> Step {
+        if self.allow_union && matches!(p.tok(), Tok::Pipe) {
+            let op = p.bump();
             self.children = depth;
             self.stage = TyStage::Union { elems: vec![t] };
-            return Step::Push(Frame::Type(TypeFrame::new(p)));
+            return Step::Push(Frame::Type(TypeFrame::at(p, op)));
         }
-        p.last_ty_depth = depth;
+        p.child_depth = depth;
         Step::Pop(Done::Ty(t))
     }
 
     /// a union member completed: continue on `|`, else build the node
-    fn union_absorb(&mut self, p: &mut Parser, t: TyRef, child_depth: u32) -> Step {
+    fn union_absorb(&mut self, p: &mut Parser, t: TyRef, child_depth: Depth) -> Step {
         self.children = self.children.max(child_depth);
         let elems = match &mut self.stage {
             TyStage::Union { elems } => elems,
             _ => unreachable!("union absorb at the wrong stage"),
         };
         elems.push(t);
-        if p.eat_punct(Tok::Pipe) {
-            return Step::Push(Frame::Type(TypeFrame::new(p)));
+        if matches!(p.tok(), Tok::Pipe) {
+            let op = p.bump();
+            return Step::Push(Frame::Type(TypeFrame::at(p, op)));
         }
         let elems = std::mem::take(elems);
         let node = TyUnionNode {
@@ -266,15 +292,15 @@ impl TypeFrame {
             elems,
         }
         .allocate(&mut p.ast);
-        let depth = 1 + self.children;
+        let depth = Depth::wrap(self.children, self.lo);
         self.pop_or_union(p, node, depth)
     }
 
-    fn genargs_top(&mut self, p: &mut Parser) -> Step {
+    fn genargs_top(&mut self, p: &mut Parser, opener: Span) -> Step {
         if p.eat_punct(Tok::Gt) {
             return self.genargs_done(p);
         }
-        Step::Push(Frame::Type(TypeFrame::new(p)))
+        Step::Push(Frame::Type(TypeFrame::at(p, opener)))
     }
 
     fn genargs_done(&mut self, p: &mut Parser) -> Step {
@@ -297,17 +323,17 @@ impl TypeFrame {
         self.path_resume(p)
     }
 
-    fn fnparams_top(&mut self, p: &mut Parser) -> Step {
+    fn fnparams_top(&mut self, p: &mut Parser, opener: Span) -> Step {
         if p.eat_punct(Tok::RParen) {
             return self.step_fn_ret(p);
         }
-        Step::Push(Frame::Type(TypeFrame::new(p)))
+        Step::Push(Frame::Type(TypeFrame::at(p, opener)))
     }
 
     /// tuple type element list — at least one element; `()` is the
     /// ordinary "expected a type name" error (the empty type is `nil`)
-    fn tuple_top(&mut self, p: &mut Parser) -> Step {
-        Step::Push(Frame::Type(TypeFrame::new(p)))
+    fn tuple_top(&mut self, p: &mut Parser, opener: Span) -> Step {
+        Step::Push(Frame::Type(TypeFrame::at(p, opener)))
     }
 
     /// the parameter list closed (or failed): optional `->` then the
@@ -315,10 +341,10 @@ impl TypeFrame {
     /// implicit nil is not a name, and no synthesized path is minted)
     fn step_fn_ret(&mut self, p: &mut Parser) -> Step {
         let params = match &mut self.stage {
-            TyStage::FnParams { params } => std::mem::take(params),
+            TyStage::FnParams { params, .. } => std::mem::take(params),
             _ => unreachable!(),
         };
-        if !p.eat_punct(Tok::Arrow) {
+        if !matches!(p.tok(), Tok::Arrow) {
             self.stage = TyStage::Init;
             let t = TyFnNode {
                 span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
@@ -326,17 +352,18 @@ impl TypeFrame {
                 ret: None,
             }
             .allocate(&mut p.ast);
-            let depth = 1 + self.children;
+            let depth = Depth::wrap(self.children, self.lo);
             return self.pop_or_union(p, t, depth);
         }
+        let arrow = p.bump();
         self.stage = TyStage::FnRet { params };
-        Step::Push(Frame::Type(TypeFrame::new(p)))
+        Step::Push(Frame::Type(TypeFrame::at(p, arrow)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
             Done::Ty(t) => {
-                let cd = p.last_ty_depth;
+                let cd = p.child_depth;
                 match &mut self.stage {
                     TyStage::Union { .. } => self.union_absorb(p, t, cd),
                     TyStage::Opt => {
@@ -345,7 +372,7 @@ impl TypeFrame {
                             inner: t,
                         }
                         .allocate(&mut p.ast);
-                        let depth = 1 + cd;
+                        let depth = Depth::wrap(cd, self.lo);
                         self.pop_or_union(p, node, depth)
                     }
                     TyStage::Bracket => {
@@ -355,14 +382,15 @@ impl TypeFrame {
                             elem: t,
                         }
                         .allocate(&mut p.ast);
-                        let depth = 1 + cd;
+                        let depth = Depth::wrap(cd, self.lo);
                         self.pop_or_union(p, node, depth)
                     }
-                    TyStage::Tuple { elems } => {
+                    TyStage::Tuple { open, elems } => {
+                        let open = *open;
                         self.children = self.children.max(cd);
                         elems.push(t);
                         if p.eat_punct(Tok::Comma) {
-                            return self.tuple_top(p);
+                            return self.tuple_top(p, open);
                         }
                         p.expect(Tok::RParen);
                         let elems = std::mem::take(elems);
@@ -376,14 +404,15 @@ impl TypeFrame {
                             elems,
                         }
                         .allocate(&mut p.ast);
-                        let depth = 1 + self.children;
+                        let depth = Depth::wrap(self.children, self.lo);
                         self.pop_or_union(p, node, depth)
                     }
-                    TyStage::FnParams { params } => {
+                    TyStage::FnParams { open, params } => {
+                        let open = *open;
                         self.children = self.children.max(cd);
                         params.push(t);
                         if p.eat_punct(Tok::Comma) {
-                            self.fnparams_top(p)
+                            self.fnparams_top(p, open)
                         } else {
                             p.expect(Tok::RParen);
                             self.step_fn_ret(p)
@@ -397,14 +426,15 @@ impl TypeFrame {
                             ret: Some(t),
                         }
                         .allocate(&mut p.ast);
-                        let depth = 1 + self.children.max(cd);
+                        let depth = Depth::wrap(self.children.max(cd), self.lo);
                         self.pop_or_union(p, node, depth)
                     }
                     TyStage::GenArgs { args, .. } => {
                         self.children = self.children.max(cd);
                         args.push(t);
                         if p.eat_punct(Tok::Comma) {
-                            self.genargs_top(p)
+                            let open = self.generic_open;
+                            self.genargs_top(p, open)
                         } else {
                             p.expect_gt();
                             self.genargs_done(p)
@@ -413,12 +443,12 @@ impl TypeFrame {
                     _ => unreachable!("type frame received a type at the wrong stage"),
                 }
             }
-            Done::Fenced(h) => {
-                p.last_ty_depth = p.fenced_expr_depth();
-                self.absorb(p, Done::Ty(TyRef::Error(h)))
+            Done::Fenced(f) => {
+                p.child_depth = Depth::poison(p.span());
+                self.absorb(p, Done::Ty(TyRef::Error(f.error)))
             }
             Done::Failed => {
-                p.last_ty_depth = 0;
+                p.child_depth = Depth::ZERO;
                 match self.stage {
                     // v1: a failed parameter type breaks to the arrow
                     TyStage::FnParams { .. } => self.step_fn_ret(p),
@@ -431,55 +461,62 @@ impl TypeFrame {
 }
 
 /// The AST depth of a concrete type node (leaf paths 0, every `?`,
-/// `[T]`, tuple, fn, union, or generic-argument wrapper +1). Used by
-/// expression/statement frames that consume a type child (lambda
-/// params, pattern generic arms) after the TypeFrame popped.
-pub(crate) fn ty_ref_depth(ast: &crate::Ast, ty: TyRef) -> u32 {
+/// `[T]`, tuple, fn, union, or generic-argument wrapper +1), with the
+/// crossing opener/operator of the deepest node. Used by lambda frames
+/// that consume a type child after the TypeFrame popped.
+pub(crate) fn ty_ref_depth(ast: &crate::Ast, ty: TyRef) -> Depth {
     match ty {
-        TyRef::Self_(_) | TyRef::Error(_) => 0,
+        TyRef::Self_(_) | TyRef::Error(_) => Depth::ZERO,
         TyRef::Path(h) => {
-            let mut max = 0u32;
+            let n = h.get(ast);
+            let mut max = Depth::ZERO;
             let mut any = false;
-            for seg in &h.get(ast).segs {
+            for seg in &n.segs {
                 for g in &seg.generics {
                     any = true;
                     max = max.max(ty_ref_depth(ast, *g));
                 }
             }
             if any {
-                1 + max
+                Depth::wrap(max, n.span)
             } else {
-                0
+                Depth::ZERO
             }
         }
-        TyRef::Opt(h) => 1 + ty_ref_depth(ast, h.get(ast).inner),
-        TyRef::Array(h) => 1 + ty_ref_depth(ast, h.get(ast).elem),
+        TyRef::Opt(h) => {
+            let n = h.get(ast);
+            Depth::wrap(ty_ref_depth(ast, n.inner), n.span)
+        }
+        TyRef::Array(h) => {
+            let n = h.get(ast);
+            Depth::wrap(ty_ref_depth(ast, n.elem), n.span)
+        }
         TyRef::Tuple(h) => {
             let n = h.get(ast);
             let max = n
                 .elems
                 .iter()
-                .fold(0u32, |m, t| m.max(ty_ref_depth(ast, *t)));
-            1 + max
+                .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(ast, *t)));
+            Depth::wrap(max, n.span)
         }
         TyRef::Union(h) => {
             let n = h.get(ast);
             let max = n
                 .elems
                 .iter()
-                .fold(0u32, |m, t| m.max(ty_ref_depth(ast, *t)));
-            1 + max
+                .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(ast, *t)));
+            Depth::wrap(max, n.span)
         }
         TyRef::Fn(h) => {
             let n = h.get(ast);
             let mut max = n
                 .params
                 .iter()
-                .fold(0u32, |m, t| m.max(ty_ref_depth(ast, *t)));
+                .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(ast, *t)));
             if let Some(r) = n.ret {
                 max = max.max(ty_ref_depth(ast, r));
             }
-            1 + max
+            Depth::wrap(max, n.span)
         }
     }
 }

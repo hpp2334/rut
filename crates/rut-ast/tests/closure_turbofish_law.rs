@@ -393,8 +393,6 @@ fn ast_type_surface_has_no_generic_recovery_metadata_for_old_spelling() {
                 "a value path in `Box<i32>(1)` carries no generics"
             );
         }
-        for child in rut_ast::expr_children(ast, e) {
-            stack.push(child);
-        }
+        rut_ast::expr_children(ast, e, &mut |child| stack.push(child));
     }
 }

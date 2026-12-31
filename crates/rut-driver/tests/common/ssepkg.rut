@@ -18,7 +18,7 @@ function ev_text(e: ?SseEvent) -> str {
     let v: SseEvent = e!;
     let id: str = "-";
     if (v.id != nil) { id = v.id!; }
-    return f"EV:{v.event}|{v.data}|{id}";
+    let event2 = v.event; let data2 = v.data; return f"EV:{event2}|{data2}|{id}";
 }
 
 function id_text(v: ?str) -> str {
@@ -80,7 +80,7 @@ offer function multibyte() -> str {
     let b = ev_text(p.next());
     p.feed(encode_utf8("\n"));
     let c = ev_text(p.next());
-    return f"{a};{b};{c};{id_text(p.last_event_id())}";
+    let v2 = id_text(p.last_event_id()); return f"{a};{b};{c};{v2}";
 }
 
 // ---- the BOM gate -------------------------------------------------------
@@ -136,7 +136,7 @@ offer function fields() -> str {
     let p = SseParser::new();
     p.feed(encode_utf8("event: tick\nid: 7\nretry: 250\ndata: 1\n\n"));
     let a = ev_text(p.next());
-    return f"{a};{id_text(p.last_event_id())};{retry_text(p.retry_hint())}";
+    let v3 = id_text(p.last_event_id()); let v4 = retry_text(p.retry_hint()); return f"{a};{v3};{v4}";
 }
 
 // id-only / retry-only frames set the line-time facts but dispatch
@@ -146,14 +146,14 @@ offer function fact_only() -> str {
     let p = SseParser::new();
     p.feed(encode_utf8("id: 9\n\nretry: 100\n\ndata: x\n\n"));
     let a = ev_text(p.next());
-    return f"{a};{id_text(p.last_event_id())};{retry_text(p.retry_hint())}";
+    let v5 = id_text(p.last_event_id()); let v6 = retry_text(p.retry_hint()); return f"{a};{v5};{v6}";
 }
 
 offer function nul_id() -> str {
     let p = SseParser::new();
     p.feed(encode_utf8("id: a\u{0}b\n\ndata: x\n\n"));
     let a = ev_text(p.next());
-    return f"{a};{id_text(p.last_event_id())}";
+    let v7 = id_text(p.last_event_id()); return f"{a};{v7}";
 }
 
 // the spec's reset: a bare `id:` clears the fact — no Last-Event-ID
@@ -173,14 +173,14 @@ offer function ignored_fields() -> str {
     let p = SseParser::new();
     p.feed(encode_utf8("retry: fast\ncustom: v\ndata: 1\n\n"));
     let a = ev_text(p.next());
-    return f"{a};{retry_text(p.retry_hint())}";
+    let v8 = retry_text(p.retry_hint()); return f"{a};{v8}";
 }
 
 offer function retry_saturates() -> str {
     let p = SseParser::new();
     p.feed(encode_utf8("retry: 99999999999999999999\ndata: x\n\n"));
     let a = ev_text(p.next());
-    return f"{a};{retry_text(p.retry_hint())}";
+    let v9 = retry_text(p.retry_hint()); return f"{a};{v9}";
 }
 
 // ---- stream-end laws ------------------------------------------------------

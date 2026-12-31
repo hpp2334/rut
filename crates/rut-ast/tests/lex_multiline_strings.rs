@@ -9,7 +9,7 @@
 
 use rut_ast::lexer::diag::{render_diags, DIAG_SUMMARY};
 use rut_ast::lexer::lexer::lex;
-use rut_ast::lexer::token::Tok;
+use rut_ast::lexer::token::{FPart, Tok};
 
 /// The single `RawStr` token of a one-literal source, plus its diags.
 fn raw_of(src: &str) -> (String, usize) {
@@ -186,17 +186,20 @@ fn surplus_hashes_after_close_are_stray() {
 // -------------------------------------------------------------- f-string
 
 #[test]
-fn fstr1_spans_lines_and_keeps_holes() {
-    let (f, d) = fstr_of("f#\"a\n{x}\nb\"#");
+fn fstr1_spans_lines_and_keeps_interpolations() {
+    let src = "f#\"a\n{x}\nb\"#";
+    let (f, d) = fstr_of(src);
     assert_eq!(d, 0);
     assert_eq!(lit_chunks(&f), vec!["a\n", "\nb"]);
-    match &f.parts[1] {
-        rut_ast::lexer::token::FPart::Hole(hole) => {
-            // the hole stream: Ident(x), Eof
-            assert!(matches!(&hole[0].tok, Tok::Ident(s) if s == "x"));
-        }
-        other => panic!("expected a hole, got {other:?}"),
-    }
+    let FPart::Interpolation(interp) = &f.parts[1] else {
+        panic!("expected one interpolation, got {:?}", f.parts[1]);
+    };
+    let open = src.find("{x}").unwrap() as u32;
+    assert_eq!(interp.span.lo, open, "brace-inclusive interpolation span");
+    assert_eq!(interp.span.hi, open + 3);
+    assert_eq!(interp.tokens.len(), 1, "ordinary tokens, no synthetic EOF");
+    assert!(matches!(&interp.tokens[0].tok, Tok::Ident(s) if s == "x"));
+    assert_eq!(interp.tokens[0].span.lo, open + 1);
 }
 
 #[test]
@@ -209,29 +212,45 @@ fn fstr1_embeds_quotes_and_braces() {
 
 #[test]
 fn fstr1_escapes_still_work() {
-    let (f, d) = fstr_of("f#\"a\\tb\\nc {1}\"#");
+    let (f, d) = fstr_of("f#\"a\\tb\\nc {n}\"#");
     assert_eq!(d, 0);
     assert_eq!(lit_chunks(&f), vec!["a\tb\nc "]);
 }
 
 #[test]
-fn fstr_holes_stay_single_line() {
-    // a hole spilling past its line diagnoses, multi-line body or not;
-    // the following line resumes as literal text, where the lone `}` is
-    // its own refusal
-    let (_, diags) = lex("f#\"a {\nx} b\"#");
+fn fstr_level0_newline_in_interpolation_unterminates() {
+    // level 0 owns the line break of its whole source extent: a raw
+    // newline inside an interpolation (or a comment there) is the
+    // ordinary unterminated format string at the opener, never a
+    // per-interpolation diagnostic.
+    for src in ["f\"a {\nx}", "f\"a {x /* c\nd */}"] {
+        let (_, diags) = lex(src);
+        assert_eq!(diags.len(), 1, "{src:?}: one row: {diags:?}");
+        assert_eq!(diags[0].msg, "unterminated format string", "{src:?}");
+        assert_eq!(diags[0].span.lo, 0, "{src:?}: anchored at the opener");
+    }
+}
+
+#[test]
+fn fstr_level1_newlines_and_comments_are_valid_trivia() {
+    // a level >= 1 literal allows newlines inside its body, its
+    // interpolation, and comments there — comments are ordinary trivia.
+    let (f, d) = fstr_of("f#\"a {\nx\n} b\"#");
+    assert_eq!(d, 0);
+    assert_eq!(lit_chunks(&f), vec!["a ", " b"]);
+    let FPart::Interpolation(interp) = &f.parts[1] else {
+        panic!("expected one interpolation, got {:?}", f.parts[1]);
+    };
     assert!(
-        diags
+        interp
+            .tokens
             .iter()
-            .any(|d| d.msg.contains("unterminated format-string hole")),
-        "{diags:?}"
+            .any(|t| matches!(&t.tok, Tok::Ident(s) if s == "x")),
+        "the reference token survives: {:?}",
+        interp.tokens
     );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("unmatched `}` in format string")),
-        "{diags:?}"
-    );
+    let (_, diags) = lex("f#\"a {x /* c\nd */} b\"#");
+    assert!(diags.is_empty(), "comment newlines are trivia: {diags:?}");
 }
 
 #[test]
@@ -249,50 +268,56 @@ fn fstr_lone_brace_is_refused_but_doubled_is_literal() {
 }
 
 #[test]
-fn fstr_hole_refuses_nested_plain_and_raw_strings() {
-    const NESTED: &str =
-        "nested string literals are not allowed inside an f-string hole — bind it to a name first";
-    // a nested plain literal: `\"` and the inner `}` neither close the
-    // literal nor disturb the hole's brace balance
+fn fstr_nested_strings_are_ordinary_tokens() {
+    // Interpolation context lexes ordinary tokens: a nested string is a
+    // plain `Str` token (no lexer refusal), and an `f`/`r` prefix stays
+    // an ordinary identifier, never a nested format token.
     let src = r#"f"a={"x\"}y"}b""#;
     let (toks, diags) = lex(src);
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].msg, NESTED);
-    assert_eq!(diags[0].span.lo as usize, src.find("\"x").unwrap());
+    assert!(
+        diags.is_empty(),
+        "no lexer interpolation diagnostics: {diags:?}"
+    );
     let Tok::FStr(f) = &toks[0].tok else {
         panic!("expected one format literal, got {toks:?}");
     };
     assert_eq!(lit_chunks(f), vec!["a=", "b"]);
-    match &f.parts[1] {
-        rut_ast::lexer::token::FPart::Hole(hole) => {
-            assert!(
-                hole.iter()
-                    .all(|t| !matches!(t.tok, Tok::Str(_) | Tok::RawStr(_))),
-                "refused literal leaks a token: {hole:?}"
-            );
-        }
-        other => panic!("expected a hole, got {other:?}"),
-    }
-    // a nested raw literal with its own hash level and an embedded `}`
-    let src = r##"f"a={r#"x"}y"#}b""##;
+    let FPart::Interpolation(interp) = &f.parts[1] else {
+        panic!("expected one interpolation, got {:?}", f.parts[1]);
+    };
+    assert!(
+        interp.tokens.iter().any(|t| matches!(t.tok, Tok::Str(_))),
+        "nested string is an ordinary Str token: {:?}",
+        interp.tokens
+    );
+    assert!(
+        interp.tokens.iter().all(|t| !matches!(t.tok, Tok::FStr(_))),
+        "never a nested FStr"
+    );
+
+    let src = r#"f"a={r"x"}b""#;
     let (toks, diags) = lex(src);
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].msg, NESTED);
-    assert_eq!(diags[0].span.lo as usize, src.find("r#\"").unwrap() + 2);
+    assert!(diags.is_empty(), "{diags:?}");
     let Tok::FStr(f) = &toks[0].tok else {
         panic!("expected one format literal, got {toks:?}");
     };
-    assert_eq!(lit_chunks(f), vec!["a=", "b"]);
-    match &f.parts[1] {
-        rut_ast::lexer::token::FPart::Hole(hole) => {
-            assert!(
-                hole.iter()
-                    .all(|t| !matches!(t.tok, Tok::Str(_) | Tok::RawStr(_))),
-                "refused literal leaks a token: {hole:?}"
-            );
-        }
-        other => panic!("expected a hole, got {other:?}"),
-    }
+    let FPart::Interpolation(interp) = &f.parts[1] else {
+        panic!("expected one interpolation, got {:?}", f.parts[1]);
+    };
+    assert!(
+        matches!(&interp.tokens[0].tok, Tok::Ident(s) if s == "r"),
+        "`r` is an ordinary identifier: {:?}",
+        interp.tokens
+    );
+    assert!(
+        interp.tokens.iter().any(|t| matches!(t.tok, Tok::Str(_))),
+        "the nested string is an ordinary Str: {:?}",
+        interp.tokens
+    );
+    assert!(
+        interp.tokens.iter().all(|t| !matches!(t.tok, Tok::FStr(_))),
+        "never a nested FStr"
+    );
 }
 
 #[test]

@@ -53,7 +53,7 @@ struct Circle implement Shape { r: f64;
 offer function main() {
     let log = Logger::new("interfaces");
     let c = Circle { r: 1.0 };
-    log.info(f"{c.name()}={c.area()}");
+    let v = c.name(); let v2 = c.area(); log.info(f"{v}={v2}");
 }
 ```
 
@@ -110,7 +110,7 @@ struct Circle {
 offer function main() {
     let log = Logger::new("interfaces");
     let c = Circle::new(1.0);
-    log.info(f"r={c.r}");
+    let r2 = c.r; log.info(f"r={r2}");
 }
 ```
 
@@ -151,7 +151,7 @@ struct Square implement Shape { side: f64;
 
 
 function describe(s: Shape) -> str {
-    return f"{s.name()}={s.area()}";
+    let v = s.name(); let v2 = s.area(); return f"{v}={v2}";
 }
 
 offer function main() {
@@ -205,7 +205,7 @@ struct Square implement Shape { side: f64;
 offer function main() {
     let log = Logger::new("interfaces");
     let s: Shape = Square { side: 2.0 };   // admitted by the declaration
-    log.info(f"area={s.area()}");
+    let v = s.area(); log.info(f"area={v}");
 }
 ```
 
@@ -245,7 +245,7 @@ offer function main() {
     for (let s of shapes) {
         total += s.area();       // dispatches per element
     }
-    log.info(f"total={total} n={shapes.len()}");
+    let v = shapes.len(); log.info(f"total={total} n={v}");
 }
 ```
 
@@ -354,7 +354,7 @@ offer function main() {
         got.push(v);
         return true;
     });
-    log.info(f"n={got.len()} first={got[0]} last={got[got.len()-1]}");
+    let v2 = got.len(); let v3 = got[0]; let v4 = got[got.len()-1]; log.info(f"n={v2} first={v3} last={v4}");
 }
 ```
 
@@ -400,7 +400,7 @@ struct Square implement Shape { side: f64;
 
 
 function describe(s: Shape) -> str {
-    return f"{s.name()}={s.area()}";
+    let v = s.name(); let v2 = s.area(); return f"{v}={v2}";
 }
 
 offer function main() {
@@ -418,7 +418,7 @@ offer function main() {
     for (let s of shapes) {
         total += s.area();                     // itable per element
     }
-    log.info(f"total={total} n={shapes.len()}");
+    let v3 = shapes.len(); log.info(f"total={total} n={v3}");
 }
 ```
 

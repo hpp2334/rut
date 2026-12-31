@@ -548,14 +548,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None => self.widens(tail_ty, ret_ty),
         };
         if !ok {
-            self.compile.build.err(
-                sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
-                format!(
-                    "tail type mismatch: `{}` expected, `{}` is the body's tail",
-                    self.ty_name(ret_ty),
-                    self.ty_name(tail_ty)
-                ),
+            let base = format!(
+                "tail type mismatch: `{}` expected, `{}` is the body's tail",
+                self.ty_name(ret_ty),
+                self.ty_name(tail_ty)
             );
+            let msg = match self.future_value_hint(tail_ty, ret_ty) {
+                Some(hint) => format!("{base} — {hint}"),
+                None => base,
+            };
+            self.compile
+                .build
+                .err(sp_lo.range(sp_lo.value.lo, sp_lo.value.lo), msg);
         }
         self.recorder.set_terminated(true);
     }

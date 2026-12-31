@@ -18,20 +18,20 @@ offer function main() {
     let line = "hello world, rut here";
     let word = line.slice(6, 11);            // "world" — no copy
     let want = "world";
-    log.info(f"word={word} len={word.len()} eq={word == want}");
+    let v = word.len(); let v2 = word == want; log.info(f"word={word} len={v} eq={v2}");
 
     // a view IS a str: iterate it, slice it again (flattens to the root)
     let n = 0;
     for (let c of word) { n += 1; }
-    log.info(f"iterated={n} reslice={word.slice(1, 3)}");
+    let v3 = word.slice(1, 3); log.info(f"iterated={n} reslice={v3}");
 
     // codepoints vs bytes: the accented string has 6 codepoints, 7 octets
     let accented = "héllo!";
-    log.info(f"chars={accented.len()} octets={encode_utf8(accented).len()}");
-    log.info(f"accent={accented.slice(1, 2)}");
+    let v4 = accented.len(); let v5 = encode_utf8(accented).len(); log.info(f"chars={v4} octets={v5}");
+    let v6 = accented.slice(1, 2); log.info(f"accent={v6}");
 
     // the codepoint surface: read the first codepoint, build one back
     let first = accented.code_at(0);
     let same = str::from_code(first);
-    log.info(f"code={first} back={same} round={same == accented.slice(0, 1)}");
+    let v7 = same == accented.slice(0, 1); log.info(f"code={first} back={same} round={v7}");
 }

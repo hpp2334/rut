@@ -32,5 +32,5 @@ function count(n: ?Node) -> i32 {
 offer function main() {
     let log = Logger::new("tree");
     let root = make(3, 1);
-    log.info(f"nodes={count(root)}");
+    let v2 = count(root); log.info(f"nodes={v2}");
 }

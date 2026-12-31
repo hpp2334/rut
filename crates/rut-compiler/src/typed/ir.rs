@@ -124,18 +124,17 @@ pub(crate) struct FieldHop {
     pub(crate) ty: TypeKey,
 }
 
-/// One f-string part.
+/// One f-string part: a literal chunk or an interpolation's IR node.
 #[derive(Clone, Debug)]
 pub(crate) enum FStrPart {
     Lit(Box<str>),
-    Hole(IrNode),
+    Interpolation(IrNode),
 }
 
 /// A resolved pattern test.
 #[derive(Clone, Debug)]
 pub(crate) enum PatternPlan {
     Always,
-    Never,
     Lit {
         lit: LitVal,
         ty: TypeKey,
@@ -147,10 +146,28 @@ pub(crate) enum PatternPlan {
     },
 }
 
+/// A template-deferred pattern's source facts: source span, written text,
+/// and (for a literal pattern) the raw literal still to be resolved
+/// against the concrete scrutinee type at specialization.
+#[derive(Clone, Debug)]
+pub(crate) struct DeferredPattern {
+    pub(crate) span: ModuleFileSpan,
+    pub(crate) text: Box<str>,
+    pub(crate) lit: Option<DeferredLit>,
+}
+
+/// The raw source literal of a template-deferred literal pattern.
+#[derive(Clone, Debug)]
+pub(crate) struct DeferredLit {
+    pub(crate) lit: rut_ast::Lit,
+    pub(crate) negated: bool,
+}
+
 /// One when arm: its patterns and its body node.
 #[derive(Clone, Debug)]
 pub(crate) struct WhenArmIr {
     pub(crate) pats: Vec<PatternPlan>,
+    pub(crate) deferred: Vec<DeferredPattern>,
     pub(crate) body: IrNode,
 }
 
@@ -306,7 +323,6 @@ pub(crate) enum Kind {
         plan: PathPlan,
     },
     SelfExpr {
-        is_ty: bool,
         plan: PathPlan,
     },
     Call {
@@ -589,7 +605,7 @@ fn map_assign_target(t: &mut AssignTarget, f: &mut dyn FnMut(TypeKey) -> TypeKey
 
 fn map_pattern(p: &mut PatternPlan, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
     match p {
-        PatternPlan::Always | PatternPlan::Never => {}
+        PatternPlan::Always => {}
         PatternPlan::Lit { ty, scrut_ty, .. } => {
             map_key(ty, f);
             map_key(scrut_ty, f);
@@ -602,7 +618,7 @@ fn map_kind_keys(kind: &mut Kind, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
     use Kind::*;
     match kind {
         Block { .. } | Lit { .. } | Tuple { .. } | FStr { .. } | Unary { .. } | Binary { .. } => {}
-        Path { plan } | SelfExpr { plan, .. } => map_plan_keys(plan, f),
+        Path { plan } | SelfExpr { plan } => map_plan_keys(plan, f),
         Call { call } | Method { call, .. } => map_call_keys(call, f),
         Field {
             recv_ty, field_ty, ..
@@ -926,7 +942,6 @@ impl Subst<'_> {
     fn pat(&self, p: &PatternPlan) -> PatternPlan {
         match p {
             PatternPlan::Always => PatternPlan::Always,
-            PatternPlan::Never => PatternPlan::Never,
             PatternPlan::Lit { lit, ty, scrut_ty } => PatternPlan::Lit {
                 lit: lit.clone(),
                 ty: self.key(ty),
@@ -956,8 +971,7 @@ impl Subst<'_> {
             Path { plan } => Path {
                 plan: self.plan(plan),
             },
-            SelfExpr { is_ty, plan } => SelfExpr {
-                is_ty: *is_ty,
+            SelfExpr { plan } => SelfExpr {
                 plan: self.plan(plan),
             },
             Call { call } => Call {
@@ -1086,6 +1100,7 @@ impl Subst<'_> {
                     .iter()
                     .map(|a| WhenArmIr {
                         pats: a.pats.iter().map(|p| self.pat(p)).collect(),
+                        deferred: a.deferred.clone(),
                         body: a.body,
                     })
                     .collect(),
@@ -1188,6 +1203,7 @@ impl Subst<'_> {
                     .iter()
                     .map(|a| WhenArmIr {
                         pats: a.pats.iter().map(|p| self.pat(p)).collect(),
+                        deferred: a.deferred.clone(),
                         body: a.body,
                     })
                     .collect(),
@@ -1351,7 +1367,6 @@ impl ReMint<'_> {
     fn pat(&mut self, p: &PatternPlan) -> PatternPlan {
         match p {
             PatternPlan::Always => PatternPlan::Always,
-            PatternPlan::Never => PatternPlan::Never,
             PatternPlan::Lit { lit, ty, scrut_ty } => PatternPlan::Lit {
                 lit: lit.clone(),
                 ty: self.key(ty),
@@ -1381,8 +1396,7 @@ impl ReMint<'_> {
             Path { plan } => Path {
                 plan: self.plan(plan),
             },
-            SelfExpr { is_ty, plan } => SelfExpr {
-                is_ty: *is_ty,
+            SelfExpr { plan } => SelfExpr {
                 plan: self.plan(plan),
             },
             Call { call } => Call {
@@ -1511,6 +1525,7 @@ impl ReMint<'_> {
                     .iter()
                     .map(|a| WhenArmIr {
                         pats: a.pats.iter().map(|p| self.pat(p)).collect(),
+                        deferred: a.deferred.clone(),
                         body: a.body,
                     })
                     .collect(),
@@ -1613,6 +1628,7 @@ impl ReMint<'_> {
                     .iter()
                     .map(|a| WhenArmIr {
                         pats: a.pats.iter().map(|p| self.pat(p)).collect(),
+                        deferred: a.deferred.clone(),
                         body: a.body,
                     })
                     .collect(),

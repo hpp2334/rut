@@ -194,3 +194,54 @@ fn contextual_words_remain_ordinary_identifiers() {
         }
     }
 }
+
+#[test]
+fn bare_host_field_and_function_are_exactly_one_row_each() {
+    for (src, what) in [
+        ("struct S { public host: i32; }", "a field name"),
+        ("struct S { host: i32; next: i32; }", "a field name"),
+        ("function host() -> nil { }", "a function name"),
+        (
+            "struct S { function host(self) -> i32 { return 0; } }",
+            "a method name",
+        ),
+    ] {
+        let (diags, _) = host_diag(src);
+        assert_eq!(diags.len(), 1, "`{src}` must be exactly one row: {diags:?}");
+        let off = src.find("host").unwrap() as u32;
+        assert_eq!(
+            diags[0].msg,
+            format!("expected {what}, found `host`"),
+            "`{src}` keeps the exact kind wording"
+        );
+        assert_eq!(diags[0].span, Span::new(off, off + 4));
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.msg.contains("expected `function` after `host`")),
+            "`{src}` must not re-dispatch as a host linkage head: {diags:?}"
+        );
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.msg.contains("expected a declaration")),
+            "`{src}` must not trail a declaration cascade: {diags:?}"
+        );
+    }
+    // the malformed field is fenced and the next field survives
+    let (doc, diags) = parse("struct S { host: i32; next: i32; }");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    let ast = doc.ast();
+    let ItemRef::Struct(h) = ast.root().items(ast)[0] else {
+        panic!("expected the struct survivor");
+    };
+    let d = h.get(ast);
+    assert_eq!(
+        d.fields.len(),
+        2,
+        "one error field + one survivor: {:?}",
+        d.fields
+    );
+    assert!(d.fields[0].is_error());
+    assert!(d.fields[1].as_field().is_some(), "the next field parses");
+}

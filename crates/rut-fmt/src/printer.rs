@@ -33,26 +33,18 @@
 //! source (`P::src_slice`) — radix, underscores, exponent shapes,
 //! escape spellings, and raw-string hash levels survive byte-exact
 //! (the LSP verbatim law's fmt twin). The f-string composite slices
-//! its delimiters and chunk text and reprints only the hole
-//! expressions (live subtrees — fmt's whole job); the walk is driven
-//! by the hole expr spans, never by brace counting. Nothing is
-//! re-derived: the `Lit` value payloads stay in the AST for the
-//! compiler and fmt simply stops reading them.
+//! its delimiters, literal chunks, and each interpolation verbatim from
+//! the source by the `InterpolationExpr` span (braces, trivia and
+//! comments preserved — never reformatted); the walk is driven by the
+//! interpolation spans, never by brace counting. Nothing is re-derived:
+//! the `Lit` value payloads stay in the AST for the compiler and fmt
+//! simply stops reading them.
 //!
 //! **Flat mode** (`in_flat`): when-arm INLINE bodies print
 //! their statements without newline hooks — drains are suppressed (the
 //! enclosing arm's end drain catches the runs; the block's own lines
 //! flush the comments the scanner places on the arm's line; the comment
 //! positions were trailing by scan).
-//!
-//! **The hole zone** (`hole_depth`): an f-string hole is a SINGLE-LINE
-//! ZONE — the language's own law (`lex_hole` errors on a newline in a
-//! hole at every hash level). The zone is hard: no layout newline may
-//! fire inside (`nl`/`nl_band`/`blank` assert it), no try-flat site
-//! can flip to broken while it is up (`over_on_flat`), and the
-//! block-carrying atoms print the source's own flat spellings
-//! (`{ p -> b, p -> b }`, `async { .. }`). A hole wider than the line
-//! stays on one line; the enclosing statement breaks instead.
 //!
 //! **Spans (v2)**: node spans are EXACT — a node ends at its own last
 //! token (`prev_end`), no next-token tail — so `span.hi` IS the
@@ -261,12 +253,6 @@ pub(super) struct P<'a> {
     pending: Option<usize>,
     /// the inline-flat depth (arm bodies): drains suppress, breaks skip
     in_flat: usize,
-    /// the hard-flat depth (an f-string hole): a hole is a SINGLE-LINE
-    /// ZONE — no layout newline may fire inside (`nl`/`nl_band`/
-    /// `blank` assert it), no try-flat site can flip to broken while
-    /// it is up (`over_on_flat`), and the break machinery honors it
-    /// through [`P::flat`]
-    hole_depth: usize,
     /// newlines emitted INSIDE multi-line literal content (`r#"..."#`,
     /// `f#"..."#`) — the flat-attempt probe discounts them: a multi-line
     /// literal is an atom that fits, not a child break
@@ -301,7 +287,6 @@ impl<'a> P<'a> {
             level: 0,
             pending: Some(0),
             in_flat: 0,
-            hole_depth: 0,
             lit_nl: 0,
             depth: 0,
             too_deep: None,
@@ -389,11 +374,6 @@ impl<'a> P<'a> {
 
     /// finish the open line; the NEXT line re-indents at `self.level`
     fn nl(&mut self) {
-        assert_eq!(
-            self.hole_depth, 0,
-            "a layout newline inside an f-string hole — a hole is a \
-             single-line zone"
-        );
         self.trim_tail();
         if !self.out.ends_with('\n') {
             self.out.push('\n');
@@ -404,11 +384,6 @@ impl<'a> P<'a> {
     /// one blank line between the finished content and the coming one
     /// (runs of source blanks collapse to one)
     fn blank(&mut self) {
-        assert_eq!(
-            self.hole_depth, 0,
-            "a layout newline inside an f-string hole — a hole is a \
-             single-line zone"
-        );
         self.trim_tail();
         if !self.out.is_empty() && !self.out.ends_with('\n') {
             self.out.push('\n');
@@ -443,14 +418,8 @@ impl<'a> P<'a> {
     /// flat attempt failed: a newline appeared inside it (a comment or
     /// a child break), or the resulting line exceeds the width. Newlines
     /// inside multi-line literal content do NOT count — the literal is
-    /// an atom that fits wherever its first line does. Inside a hole
-    /// the attempt can never fail: the hard-flat zone has no broken
-    /// fallback, so the probe stays false while it is up and the hole
-    /// prints on one line however wide it is.
+    /// an atom that fits wherever its first line does.
     fn over_on_flat(&self, m: Mark) -> bool {
-        if self.hole_depth > 0 {
-            return false;
-        }
         let nls = self.out[m.len..].matches('\n').count();
         if nls > self.lit_nl - m.lit_nl {
             return true;
@@ -459,10 +428,10 @@ impl<'a> P<'a> {
     }
 
     /// the flat test: a soft inline-flat context (arm/lambda bodies,
-    /// the rhs try-flats) OR the hole's hard-flat zone — the drains
-    /// suppress and the two-mode break decisions skip
+    /// the rhs try-flats) — the drains suppress and the two-mode break
+    /// decisions skip
     fn flat(&self) -> bool {
-        self.in_flat > 0 || self.hole_depth > 0
+        self.in_flat > 0
     }
 }
 
@@ -706,9 +675,9 @@ impl<'a> P<'a> {
         debug_assert_eq!(items.len(), spans.len());
         if items.is_empty() {
             if self.has_pending_before(close_hi) {
-                if self.hole_depth == 0 && self.flat() {
+                if self.flat() {
                     self.nl(); // force the enclosing flat attempt to roll back
-                } else if self.hole_depth == 0 {
+                } else {
                     self.drain_close(close_hi);
                 }
             }
@@ -742,7 +711,7 @@ impl<'a> P<'a> {
         }
         let pending_close = self.has_pending_before(close_hi);
         if self.flat() {
-            if pending_close && self.hole_depth == 0 {
+            if pending_close {
                 self.nl(); // force the enclosing flat attempt to roll back
             }
             return; // inline-flat context: no two-mode decision, no break
@@ -809,11 +778,6 @@ impl<'a> P<'a> {
     /// SUCCEEDING fresh lines (until the level restores) live at that
     /// deeper band
     fn nl_band(&mut self) {
-        assert_eq!(
-            self.hole_depth, 0,
-            "a layout newline inside an f-string hole — a hole is a \
-             single-line zone"
-        );
         self.trim_tail();
         self.out.push('\n');
         self.level += 1;
@@ -1639,8 +1603,8 @@ impl<'a> P<'a> {
         if self.flat() {
             // the inline-flat shape (arm/lambda bodies inside flat
             // contexts); a comment inside the block forces the enclosing
-            // flat attempt to roll back (a hole is single-line by law)
-            if self.hole_depth == 0 && self.has_pending_before(span.hi) {
+            // flat attempt to roll back
+            if self.has_pending_before(span.hi) {
                 self.nl();
             }
             self.text("{");
@@ -1685,32 +1649,7 @@ impl<'a> P<'a> {
     /// the arm list — ALWAYS one per line (the shape): pattern
     /// alternatives, `->`, the body (flat attempt with rollback to a
     /// broken block), trailing comma, then the line's own comments.
-    /// Inside a hole the shape is the source's own flat spelling
-    /// `{ p -> b, p -> b }` — the arm list's newlines would tear the
-    /// hole (law 2).
     fn arms(&mut self, arms: &[Handle<WhenArmNode>], node: Span) {
-        if self.hole_depth > 0 {
-            self.text("{");
-            self.sp();
-            for (i, a) in arms.iter().enumerate() {
-                if i > 0 {
-                    self.text(", ");
-                }
-                let arm = a.get(self.a);
-                for (j, p) in arm.pats.iter().enumerate() {
-                    if j > 0 {
-                        self.text(", ");
-                    }
-                    self.pat(*p);
-                }
-                self.sp();
-                self.text("->");
-                self.sp();
-                self.arm_body(arm.body);
-            }
-            self.text(" }");
-            return;
-        }
         self.text("{");
         let saved_drain = self.drain_hi;
         self.drain_hi = self.content_end(node);
@@ -2112,7 +2051,7 @@ impl<'a> P<'a> {
                 let stmts: Vec<StmtRef> = blk.stmts.to_vec();
                 let tail = blk.tail;
                 if self.flat() {
-                    if self.hole_depth == 0 && self.has_pending_before(b_span.hi) {
+                    if self.has_pending_before(b_span.hi) {
                         self.nl();
                     }
                     self.text("{");
@@ -2155,9 +2094,7 @@ impl<'a> P<'a> {
             }
             ExprRef::AsyncBlock(h) => {
                 let d = h.get(self.a);
-                // `async { .. }` — the async primitive. Inside a hole
-                // the mint prints the source's own flat spelling (a
-                // hole is a single-line zone); outside one the block
+                // `async { .. }` — the async primitive. The block
                 // always breaks (a mint is a statement-sized thing).
                 // The tail prints like a statement (the comment drains
                 // ride it), minus the `;` — the whole mint prints,
@@ -2165,20 +2102,6 @@ impl<'a> P<'a> {
                 let blk = d.body.get(self.a);
                 let stmts: Vec<StmtRef> = blk.stmts.to_vec();
                 let tail = blk.tail;
-                if self.hole_depth > 0 {
-                    self.text("async ");
-                    self.text("{");
-                    for s in &stmts {
-                        self.sp();
-                        self.stmt_tokens(*s);
-                    }
-                    if let Some(t) = tail {
-                        self.sp();
-                        self.expr_tokens(t);
-                    }
-                    self.text(" }");
-                    return;
-                }
                 let body_span = d.body.span(self.a);
                 self.text("async ");
                 self.text("{");
@@ -2206,9 +2129,8 @@ impl<'a> P<'a> {
             ExprRef::Path(h) => {
                 self.expr_path(&h.get(self.a).segs);
             }
-            ExprRef::Self_(h) => {
-                let d = h.get(self.a);
-                self.text(if d.is_ty { "Self" } else { "self" });
+            ExprRef::Self_(_) => {
+                self.text("self");
             }
             ExprRef::Call(h) => {
                 let d = h.get(self.a);
@@ -2282,7 +2204,7 @@ impl<'a> P<'a> {
                 );
                 if let Some(osp) = op_span {
                     let line = self.drain_inline_trailing(lhs_span.hi, osp.lo);
-                    if line && self.hole_depth == 0 {
+                    if line {
                         self.nl();
                     }
                 }
@@ -2290,7 +2212,7 @@ impl<'a> P<'a> {
                 self.text(op_text);
                 if let Some(osp) = op_span {
                     let line = self.drain_inline_trailing(osp.hi, rhs_span.lo);
-                    if line && self.hole_depth == 0 {
+                    if line {
                         self.nl();
                     }
                 }
@@ -2314,7 +2236,7 @@ impl<'a> P<'a> {
                     );
                     if let Some(osp) = op_span {
                         let line = self.drain_inline_trailing(lhs_span.hi, osp.lo);
-                        if line && self.hole_depth == 0 {
+                        if line {
                             self.nl();
                         }
                     }
@@ -2345,7 +2267,7 @@ impl<'a> P<'a> {
                 self.in_flat += 1;
                 if let Some(osp) = op_span {
                     let line = self.drain_inline_trailing(target_span.hi, osp.lo);
-                    if line && self.hole_depth == 0 {
+                    if line {
                         self.nl();
                     }
                 }
@@ -2353,7 +2275,7 @@ impl<'a> P<'a> {
                 self.text(op_text);
                 if let Some(osp) = op_span {
                     let line = self.drain_inline_trailing(osp.hi, value_span.lo);
-                    if line && self.hole_depth == 0 {
+                    if line {
                         self.nl();
                     }
                 }
@@ -2364,7 +2286,7 @@ impl<'a> P<'a> {
                     self.rollback(m);
                     if let Some(osp) = op_span {
                         let line = self.drain_inline_trailing(target_span.hi, osp.lo);
-                        if line && self.hole_depth == 0 {
+                        if line {
                             self.nl();
                         }
                     }
@@ -2384,20 +2306,31 @@ impl<'a> P<'a> {
             }
             ExprRef::FStr(h) => {
                 let d = h.get(self.a);
-                // The composite prints VERBATIM: delimiters and chunk
-                // text slice out of the source (hash levels, escape
-                // spellings, the `{{`/`}}` doublings survive byte-exact
-                // — no multiline promotion); only the hole expressions
-                // reprint (live subtrees — fmt's whole job). The walk
-                // is driven by the hole EXPR spans, never by brace
-                // counting: a chunk's braces exist only as `{{`/`}}`
-                // pairs, so the nearest `{` behind a hole expr is its
-                // opener and the first `}` at/after its end is its
-                // closer. `FPartAst::Lit` payloads are IGNORED here
-                // (the compiler keeps the decoded chunks); `f""` has an
-                // EMPTY parts vec — the delimiter slicing must not
-                // depend on parts.
+                // The composite prints VERBATIM: delimiters, literal
+                // chunks, and each interpolation slice out of the source
+                // (hash levels, escape spellings, the `{{`/`}}`
+                // doublings, the interpolation's braces/trivia/comments
+                // survive byte-exact — no multiline promotion, no
+                // brace scanning). The walk is driven by the
+                // `InterpolationExpr` spans: everything before the span
+                // is literal source, the span itself is the verbatim
+                // interpolation, and the cursor resumes past its
+                // closing brace. `FPartAst::Lit` payloads are IGNORED
+                // here (the compiler keeps the decoded chunks); `f""`
+                // has an EMPTY parts vec — the delimiter slicing must
+                // not depend on parts.
                 let sp = d.span;
+                // comments inside an interpolation print as part of the
+                // verbatim slice below — consume their runs without
+                // emitting them a second time
+                while let Some(r) = self.runs.get(self.ri) {
+                    if r.lo >= sp.lo && r.hi <= sp.hi {
+                        self.passed = self.passed.max(r.hi);
+                        self.ri += 1;
+                    } else {
+                        break;
+                    }
+                }
                 let b = self.src.as_bytes();
                 // open delimiter: `f` + n `#`s + `"` (lex_str_prefix's
                 // shape)
@@ -2427,39 +2360,17 @@ impl<'a> P<'a> {
                 self.text_lit(&self.src[sp.lo as usize..open_end]);
                 let mut cursor = open_end;
                 for part in &d.parts {
-                    if let FPartAst::Hole(e) = part {
-                        let he = e.span(self.a);
-                        // the chunk gap before the hole: scan back
-                        // from the expr to the hole's `{`
-                        let mut k = he.lo as usize;
-                        while k > cursor && b[k - 1] != b'{' {
-                            k -= 1;
-                        }
-                        assert!(
-                            k > cursor && b[k - 1] == b'{',
-                            "f-string hole opener `{{` not found behind its expression"
-                        );
-                        self.text_lit(&self.src[cursor..k - 1]);
-                        self.text("{");
-                        self.hole_depth += 1;
-                        self.expr(*e);
-                        self.hole_depth -= 1;
-                        // the hole's `}`: the first one at/after the
-                        // expr's end
-                        let mut m = he.hi as usize;
-                        while m < close_start && b[m] != b'}' {
-                            m += 1;
-                        }
-                        assert!(
-                            b.get(m) == Some(&b'}'),
-                            "f-string hole closer `}}` not found after its expression"
-                        );
-                        self.text("}");
-                        cursor = m + 1;
+                    if let FPartAst::Interpolation(ih) = part {
+                        let interp = ih.get(self.a);
+                        let lo = interp.span.lo as usize;
+                        let hi = interp.span.hi as usize;
+                        self.text_lit(&self.src[cursor..lo]);
+                        self.text_lit(&self.src[lo..hi]);
+                        cursor = hi;
                     }
                 }
-                // the tail chunk between the last hole (or the open
-                // delimiter) and the close delimiter
+                // the tail chunk between the last interpolation (or the
+                // open delimiter) and the close delimiter
                 self.text_lit(&self.src[cursor..close_start]);
                 self.text_lit(&self.src[close_start..sp.hi as usize]);
             }

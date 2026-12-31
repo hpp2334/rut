@@ -85,12 +85,9 @@ fn expr_ty_at<'a>(
         ExprRef::FStr(_) => Some(Ty::named_wk("str")),
         // `self` — the receiver: the enclosing type (the walk's own
         // law), HOME-scoped — the only file whose spans index the
-        // token's offsets; the `Self` type spelling has no value type
+        // token's offsets
         ExprRef::Self_(h) => {
             let d: &SelfNode = h.get(ast);
-            if d.is_ty {
-                return None;
-            }
             super::enclosing_type(std::iter::once(home), d.span.lo)
                 .map(|t| Ty::named(t.ident(), t.name().to_string()))
         }
@@ -862,9 +859,15 @@ fn expr_return(ast: &Ast, e: ExprRef, depth: u32) -> Option<ExprRef> {
     match e {
         ExprRef::Block(b) => first_return(ast, b, depth + 1),
         ExprRef::Lambda(_) => None,
-        _ => rut_ast::expr_children(ast, e)
-            .into_iter()
-            .find_map(|c| expr_return(ast, c, depth + 1)),
+        _ => {
+            let mut found = None;
+            rut_ast::expr_children(ast, e, &mut |c| {
+                if found.is_none() {
+                    found = expr_return(ast, c, depth + 1);
+                }
+            });
+            found
+        }
     }
 }
 

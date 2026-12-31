@@ -183,7 +183,7 @@ fn fstring_rejects_non_formattable_types_with_the_honest_fix() {
     let msg = assert_span_last(&out, struct_src, "test", "shape");
     assert_eq!(
         msg,
-        "`Shape` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first"
+        "`Shape` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first"
     );
 
     let array_src = "offer function main() -> nil {\n\
@@ -194,27 +194,28 @@ fn fstring_rejects_non_formattable_types_with_the_honest_fix() {
     let msg = assert_span_last(&out, array_src, "test", "arr");
     assert_eq!(
         msg,
-        "`Array<i32>` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first"
+        "`Array<i32>` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first"
     );
 
     let nil_src = "offer function main() -> nil {\n\
-                   \x20   let z = f\"{nil}\";\n\
+                   \x20   let nil_val: nil = nil;\n\
+                   \x20   let z = f\"{nil_val}\";\n\
                    }\n";
     let out = compile_module(nil_src);
-    let msg = assert_span_last(&out, nil_src, "test", "nil");
+    let msg = assert_span_last(&out, nil_src, "test", "nil_val");
     assert_eq!(
         msg,
-        "`nil` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first"
+        "`nil` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first"
     );
 
     let opaque_src = "function show(o: opaque) -> str { return f\"{o}\"; }\n\
                       offer function main() -> nil {}\n";
     let out = compile_module(opaque_src);
-    let hole = opaque_src.find("{o}").expect("hole") + 1;
-    let msg = assert_span_at(&out, opaque_src, "test", hole, hole + 1);
+    let reference = opaque_src.find("{o}").expect("interpolation") + 1;
+    let msg = assert_span_at(&out, opaque_src, "test", reference, reference + 1);
     assert_eq!(
         msg,
-        "`opaque` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the hole, or bind a `str` first"
+        "`opaque` is not formattable inside f\"...\" — write a `to_string() -> str` method on the type and call it in the interpolation, or bind a `str` first"
     );
 }
 
@@ -222,10 +223,11 @@ fn fstring_rejects_non_formattable_types_with_the_honest_fix() {
 fn fstring_future_uses_the_missing_await_diagnostic() {
     let src = "async function work() -> i32 { return 1; }\n\
                offer function main() -> nil {\n\
-               \x20   let z = f\"{work()}\";\n\
+               \x20   let w = work();\n\
+               \x20   let z = f\"{w}\";\n\
                }\n";
     let out = compile_module(src);
-    let msg = assert_span_last(&out, src, "test", "work()");
+    let msg = assert_span_last(&out, src, "test", "w");
     assert_eq!(
         msg,
         "`Future<i32>` is a cold future; `await` it to get `i32`, or `launch_future` it"
@@ -523,6 +525,53 @@ fn negative_literals_are_range_diagnostics_at_the_unary() {
         assert_eq!(msg, "integer literal -5 does not fit `u32`");
         assert!(!msg.contains("Overflow"));
     }
+}
+
+// ---- emit refusals -----------------------------------------------------
+
+#[test]
+fn emitted_refusal_renders_a_located_caret_not_an_emit_tag() {
+    let dep = "offer function main() -> i32 { return 7; }\n";
+    let app = "offer function main() -> i32 { return 0; }\n";
+    let out = compile_dep(app, dep);
+    let d = one_diag(&out);
+    assert_eq!(d.msg, "duplicate callable offer name `main`");
+    assert!(
+        d.file == "app" || d.file == "dep",
+        "the emit refusal names its owning package file: {d:?}"
+    );
+    assert!(
+        d.end > d.start,
+        "the emit refusal carries a real source span: {d:?}"
+    );
+    let src = if d.file == "app" { app } else { dep };
+    let line = src.lines().next().expect("source line");
+    assert!(
+        out.rendered
+            .contains("error: duplicate callable offer name `main`"),
+        "the rendered refusal keeps the message:\n{}",
+        out.rendered
+    );
+    assert!(
+        out.rendered.contains(&format!("--> {}:1:", d.file)),
+        "the rendered refusal points at its source:\n{}",
+        out.rendered
+    );
+    assert!(
+        out.rendered.contains(line),
+        "the rendered refusal includes the source line:\n{}",
+        out.rendered
+    );
+    assert!(
+        out.rendered.contains('^'),
+        "the rendered refusal includes a caret:\n{}",
+        out.rendered
+    );
+    assert!(
+        !out.rendered.contains("error: emit:"),
+        "no bare emit tag may remain:\n{}",
+        out.rendered
+    );
 }
 
 // ---- verified import / enum / field suggestions ------------------------

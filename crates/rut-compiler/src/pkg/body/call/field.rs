@@ -214,7 +214,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         segs[0].name.ident
                     }
-                    ExprRef::Self_(h) if !h.get(self.ast()).is_ty => sym::SELF,
+                    ExprRef::Self_(_) => sym::SELF,
                     _ => return None,
                 };
                 let base_ty = self.fn_scope.lookup(head)?.1.ty();

@@ -376,10 +376,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             for p in parts.iter().skip(1) {
                                 match p {
                                     FPartAst::Lit(s) => out.push(FStrPart::Lit(s.clone().into())),
-                                    FPartAst::Hole(_) => {
+                                    FPartAst::Interpolation(ih) => {
+                                        if matches!(
+                                            &ih.get(self.ast()).target,
+                                            InterpolationRef::Error(_)
+                                        ) {
+                                            continue;
+                                        }
                                         let n = ch.get(ci).copied().unwrap_or(ch[0]);
                                         ci += 1;
-                                        out.push(FStrPart::Hole(n));
+                                        out.push(FStrPart::Interpolation(n));
                                     }
                                 }
                             }

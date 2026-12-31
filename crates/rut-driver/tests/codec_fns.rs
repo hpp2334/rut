@@ -78,7 +78,11 @@ fn encode_utf8_roundtrips() {
              if (back == nil) { return \"nil\"; }\n\
              let lossy = decode_utf8_lossy(b);\n\
              let empty = encode_utf8(\"\");\n\
-             return f\"{b.len()}:{b == encode_utf8(s)}:{back!}:{lossy}:{empty.len()}\";\n\
+             let blen = b.len();\n\
+             let same = b == encode_utf8(s);\n\
+             let backv = back!;\n\
+             let elen = empty.len();\n\
+             return f\"{blen}:{same}:{backv}:{lossy}:{elen}\";\n\
          }\n",
     );
     assert_eq!(
@@ -107,7 +111,10 @@ fn decode_utf8_success_pin() {
              let (m, me) = decode_utf8(bytes::from([]));\n\
              if (me != nil) { return \"empty-err\"; }\n\
              if (m == nil) { return \"empty-nil\"; }\n\
-             return f\"{s!}|{w!}|{m!}\";\n\
+             let sv = s!;\n\
+             let wv = w!;\n\
+             let mv = m!;\n\
+             return f\"{sv}|{wv}|{mv}\";\n\
          }\n",
     );
     assert_eq!(v, "héllo|bc|", "the success leg is the decoded str");

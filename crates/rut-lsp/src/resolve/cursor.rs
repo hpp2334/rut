@@ -144,10 +144,9 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
         };
     }
     if let Some(s) = h.downcast::<SelfNode>() {
-        let sd = s.get(ast);
         return Cursor::Selfy {
-            is_ty: sd.is_ty,
-            span: sd.span,
+            is_ty: false,
+            span: s.get(ast).span,
         };
     }
     // 3. a declaring name under the caret — node decls and binding rows

@@ -283,61 +283,49 @@ fn fstr_escaped_newline_stays_escaped_level_zero() {
 }
 
 #[test]
-fn fstr_chunk_bytes_stay_verbatim_holes_reprint() {
-    // chunk gaps around a hole were empty — the hole's interior
-    // whitespace is the live expr's business and gets re-formatted
+fn fstr_chunk_bytes_stay_verbatim_interpolations_reprint() {
+    // the interpolation source slice is printed VERBATIM — spacing and
+    // comments inside `{ ... }` are not the formatter's business
     assert_eq!(
-        fmt("function f() {\n    let t = f\"{ x + 1 }\";\n}"),
-        "function f() {\n    let t = f\"{x + 1}\";\n}\n"
+        fmt("function f() {\n    let t = f\"{ x }\";\n}"),
+        "function f() {\n    let t = f\"{ x }\";\n}\n"
     );
-    // escaped braces beside a hole survive byte-exact (`{{` chunk
-    // bytes then the hole's lone opener)
+    // escaped braces beside an interpolation survive byte-exact (`{{`
+    // chunk bytes then the interpolation's lone opener)
     assert_eq!(
         fmt("function f() {\n    let x = 1;\n    let t = f\"{{{x}}}\";\n}"),
         "function f() {\n    let x = 1;\n    let t = f\"{{{x}}}\";\n}\n"
     );
-    // adjacent holes, an empty template, and a NESTED f-string in a
-    // hole (the grammar admits it — lex_hole routes the `f` ident
-    // through the word lane, so the inner literal lexes whole)
+    // adjacent interpolations, an empty template, and a comment inside
+    // the interpolation stay verbatim
     assert_eq!(
-        fmt("function f() {\n    let a = 1;\n    let b = 2;\n    let t = f\"{a}{b}\";\n    let e = f\"\";\n    let n = f\"x{f\"{a}\"}y\";\n}"),
-        "function f() {\n    let a = 1;\n    let b = 2;\n    let t = f\"{a}{b}\";\n    let e = f\"\";\n    let n = f\"x{f\"{a}\"}y\";\n}\n"
+        fmt("function f() {\n    let a = 1;\n    let b = 2;\n    let t = f\"{a}{ b /* c */ }\";\n    let e = f\"\";\n}"),
+        "function f() {\n    let a = 1;\n    let b = 2;\n    let t = f\"{a}{ b /* c */ }\";\n    let e = f\"\";\n}\n"
     );
 }
 
 #[test]
-fn a_hole_prints_on_one_line_at_every_level() {
-    // law 2: a hole is a single-line zone — the block-carrying atoms
-    // print the source's own flat spelling inside the hole, at every
-    // hash level (the book: "Holes stay single-line at every level")
+fn interpolation_spans_print_verbatim_at_every_level() {
+    // a comment inside the interpolation stays verbatim at every hash
+    // level, including a multiline block comment at level >= 1
     assert_eq!(
-        fmt("function f(n: i32) -> i32 { let s = f\"{when (n) { 1 -> 2, else -> 3 }}\"; s }"),
-        "function f(n: i32) -> i32 {\n    let s = f\"{when (n) { 1 -> 2, else -> 3 }}\";\n    s\n}\n"
+        fmt("function f() {\n    let s = f\"{a /* c */}\";\n}"),
+        "function f() {\n    let s = f\"{a /* c */}\";\n}\n"
     );
-    assert_eq!(
-        fmt("function f(n: i32) -> i32 { let s = f#\"{when (n) { 1 -> 2, else -> 3 }}\"#; s }"),
-        "function f(n: i32) -> i32 {\n    let s = f#\"{when (n) { 1 -> 2, else -> 3 }}\"#;\n    s\n}\n"
-    );
-    assert_eq!(
-        fmt("function f(n: i32) -> i32 { let s = f##\"{when (n) { 1 -> 2, else -> 3 }}\"##; s }"),
-        "function f(n: i32) -> i32 {\n    let s = f##\"{when (n) { 1 -> 2, else -> 3 }}\"##;\n    s\n}\n"
-    );
-    // the flat spellings are the source's own: block-valued arms and
-    // the async mint
-    assert_eq!(
-        fmt("function f(n: i32) -> i32 { let s = f\"{when (n) { 1 -> { a + 1 }, else -> { b + 2 } }}\"; s }"),
-        "function f(n: i32) -> i32 {\n    let s = f\"{when (n) { 1 -> { a + 1 }, else -> { b + 2 } }}\";\n    s\n}\n"
-    );
-    assert_eq!(
-        fmt("function f() -> i32 { let s = f\"{async { a = 1; a }}\"; s }"),
-        "function f() -> i32 {\n    let s = f\"{async { a = 1; a }}\";\n    s\n}\n"
-    );
-    // a hole wider than the line stays on one line — the LET breaks,
-    // the hole does not (103 cols flat, so the rhs breaks; the hole
-    // itself never does)
-    assert_eq!(
-        fmt("function f(a: i32, b: i32) -> i32 { let s = f\"{a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b}\"; s }"),
-        "function f(a: i32, b: i32) -> i32 {\n    let s =\n        f\"{a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b}\";\n    s\n}\n"
+    for level in 1..=2 {
+        let h = "#".repeat(level);
+        let src = format!("function f() {{\n    let s = f{h}\"{{a /* one\n two */}}\"{h};\n}}");
+        let want = format!("function f() {{\n    let s = f{h}\"{{a /* one\n two */}}\"{h};\n}}\n");
+        assert_eq!(fmt(&src), want, "level {level}");
+    }
+    // a wide interpolation never receives a layout newline: the
+    // enclosing let breaks instead, the interpolation stays one line
+    let comment = "c".repeat(90);
+    let src = format!("function f(a: i32) -> i32 {{ let s = f\"{{a /* {comment} */}}\"; s }}");
+    let out = fmt(&src);
+    assert!(
+        out.contains(&format!("f\"{{a /* {comment} */}}\"")),
+        "the interpolation stays one line: {out}"
     );
 }
 

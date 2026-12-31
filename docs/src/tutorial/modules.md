@@ -38,7 +38,7 @@ function main_body() { /* statements live here */ }
 offer function main() {
     let log = Logger::new("app");
     let origin = Point { x: 0, y: 0 }; // record literals live in function bodies
-    log.info(f"{app_name} v{version} origin.x={origin.x}");
+    let x2 = origin.x; log.info(f"{app_name} v{version} origin.x={x2}");
 }
 ```
 
@@ -149,7 +149,7 @@ export struct Greeting {
     }
 
     public function render(self) -> str {
-        let out = f"dear {self.to},";
+        let to2 = self.to; let out = f"dear {to2},";
         for (let line of self.lines) {
             out = f"{out} {line}";
         }

@@ -42,7 +42,7 @@ function sieve(limit: i32) -> [i32] {
 offer function main() {
     let log = Logger::new("sieve");
     let primes = sieve(100);
-    log.info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]}");
+    let v = primes.len(); let v2 = primes[primes.len() - 1]; log.info(f"{v} primes up to 100, last={v2}");
 }
 ```
 

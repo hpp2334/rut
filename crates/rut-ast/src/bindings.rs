@@ -96,6 +96,7 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
     let ast = doc.ast();
     let mut cx = Cx {
         doc,
+        ast,
         out: Vec::new(),
         depth: 0,
     };
@@ -121,6 +122,7 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
 
 struct Cx<'a> {
     doc: &'a crate::Doc,
+    ast: &'a crate::Ast,
     out: Vec<Binding>,
     depth: u32,
 }
@@ -357,7 +359,7 @@ impl Cx<'_> {
             return;
         }
         self.depth += 1;
-        let ast = self.doc.ast();
+        let ast = self.ast;
         match e {
             ExprRef::Block(bh) => self.walk_block(bh),
             ExprRef::Lambda(h) => {
@@ -367,77 +369,107 @@ impl Cx<'_> {
                 self.walk_expr(d.body);
             }
             _ => {
-                for c in expr_children(ast, e) {
-                    self.walk_expr(c);
-                }
+                expr_children(ast, e, &mut |c| self.walk_expr(c));
             }
         }
         self.depth -= 1;
     }
 }
 
-/// direct expression children — the scope walk's recursion edges
-/// (`Block`/`Lambda` are handled by the walker itself). Shared with the
-/// inlay hints' call-site walk (one recursion rule, two consumers).
-pub fn expr_children(ast: &crate::Ast, e: ExprRef) -> Vec<ExprRef> {
-    let mut out: Vec<ExprRef> = Vec::new();
+/// direct expression children — the one expression child-walk
+/// enumeration. Exhaustive over every `ExprRef` variant (no wildcard):
+/// the scope walk, the tree index's expression edges, and name
+/// classification all recurse through this door, visiting each child in
+/// source order. `FStr` yields each interpolation's target
+/// (`Path`/`Self_`/`Error`); `Block` yields its tail and `Lambda` its
+/// body.
+pub fn expr_children(ast: &crate::Ast, e: ExprRef, visit: &mut impl FnMut(ExprRef)) {
     match e {
+        ExprRef::Block(h) => {
+            if let Some(tail) = h.get(ast).tail {
+                visit(tail);
+            }
+        }
+        ExprRef::Lit(_) | ExprRef::Path(_) | ExprRef::Self_(_) | ExprRef::Error(_) => {}
         ExprRef::Call(h) => {
             let d = h.get(ast);
-            out.push(d.callee);
-            out.extend(d.args.iter().copied());
+            visit(d.callee);
+            for &a in &d.args {
+                visit(a);
+            }
         }
         ExprRef::Method(h) => {
             let d = h.get(ast);
-            out.push(d.recv);
-            out.extend(d.args.iter().copied());
+            visit(d.recv);
+            for &a in &d.args {
+                visit(a);
+            }
         }
-        ExprRef::Field(h) => out.push(h.get(ast).recv),
+        ExprRef::Field(h) => visit(h.get(ast).recv),
         ExprRef::Index(h) => {
             let d = h.get(ast);
-            out.push(d.recv);
-            out.push(d.idx);
+            visit(d.recv);
+            visit(d.idx);
         }
-        ExprRef::Unary(h) => out.push(h.get(ast).expr),
-        ExprRef::Await(h) => out.push(h.get(ast).expr),
-        ExprRef::Assert(h) => out.push(h.get(ast).expr),
+        ExprRef::Assert(h) => visit(h.get(ast).expr),
+        ExprRef::Unary(h) => visit(h.get(ast).expr),
         ExprRef::Binary(h) => {
             let d = h.get(ast);
-            out.push(d.lhs);
-            out.push(d.rhs);
+            visit(d.lhs);
+            visit(d.rhs);
         }
         ExprRef::Assign(h) => {
             let d = h.get(ast);
-            out.push(d.target);
-            out.push(d.value);
+            visit(d.target);
+            visit(d.value);
+        }
+        ExprRef::Lambda(h) => visit(h.get(ast).body),
+        ExprRef::FStr(h) => {
+            for part in &h.get(ast).parts {
+                if let crate::FPartAst::Interpolation(interp) = part {
+                    match interp.get(ast).target {
+                        crate::InterpolationRef::Path(p) => visit(ExprRef::Path(p)),
+                        crate::InterpolationRef::Self_(s) => visit(ExprRef::Self_(s)),
+                        crate::InterpolationRef::Error(e) => visit(ExprRef::Error(e)),
+                    }
+                }
+            }
         }
         ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
-                if fi.field.is_none() {
-                    out.push(fi.key);
+                if fi.field.is_none() && fi.key.any() != fi.value.any() {
+                    visit(fi.key);
                 }
-                out.push(fi.value);
+                visit(fi.value);
             }
         }
-        ExprRef::Tuple(h) => out.extend(h.get(ast).elems.iter().copied()),
-        ExprRef::ArrayLit(h) => out.extend(h.get(ast).elems.iter().copied()),
+        ExprRef::Tuple(h) => {
+            for &e in &h.get(ast).elems {
+                visit(e);
+            }
+        }
+        ExprRef::ArrayLit(h) => {
+            for &e in &h.get(ast).elems {
+                visit(e);
+            }
+        }
         ExprRef::ArrayRepeat(h) => {
             let d = h.get(ast);
-            out.push(d.value);
-            out.push(d.count);
+            visit(d.value);
+            visit(d.count);
         }
         ExprRef::WhenExpr(h) => {
             let d = h.get(ast);
-            out.push(d.scrut);
+            visit(d.scrut);
             for a in &d.arms {
-                out.push(a.get(ast).body);
+                visit(a.get(ast).body);
             }
         }
         ExprRef::If(h) => {
             let d = h.get(ast);
-            out.push(d.cond);
-            out.push(ExprRef::Block(d.then));
+            visit(d.cond);
+            visit(ExprRef::Block(d.then));
             // `else if` links hold if STATEMENTS (the shared ElseBranch):
             // flattened — each link's condition and block join the child
             // list so the walk descends uniformly (blocks are expression
@@ -446,25 +478,21 @@ pub fn expr_children(ast: &crate::Ast, e: ExprRef) -> Vec<ExprRef> {
             while let Some(e) = link {
                 match e {
                     ElseBranch::Block(b) => {
-                        out.push(ExprRef::Block(b));
+                        visit(ExprRef::Block(b));
                         break;
                     }
                     ElseBranch::If(ih) => {
                         let nd = ih.get(ast);
-                        out.push(nd.cond);
-                        out.push(ExprRef::Block(nd.then));
+                        visit(nd.cond);
+                        visit(ExprRef::Block(nd.then));
                         link = nd.els;
                     }
                 }
             }
         }
-        ExprRef::Cast(h) => out.push(h.get(ast).expr),
-        // `Block`/`Lambda` never reach here (the walker handles them);
-        // literals and paths have no children. FStr holes are raw token
-        // streams as far as this pass is concerned — not walked (a
-        // lambda inside an f-string hole keeps its bindings unrecorded;
-        // a miss, never wrong text)
-        _ => {}
+        ExprRef::Await(h) => visit(h.get(ast).expr),
+        ExprRef::AsyncBlock(h) => visit(ExprRef::Block(h.get(ast).body)),
+        ExprRef::Typeid(_) => {}
+        ExprRef::Cast(h) => visit(h.get(ast).expr),
     }
-    out
 }

@@ -25,5 +25,5 @@ function sieve(limit: i32) -> [i32] {
 
 offer function main() -> nil {
     let primes = sieve(500000);
-    Logger::new("app").info(f"CHECKSUM {primes.len()}");
+    let v = primes.len(); Logger::new("app").info(f"CHECKSUM {v}");
 }

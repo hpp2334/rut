@@ -40,7 +40,7 @@ offer function hex_enc(data: bytes) -> str {
     for (let b of data) {
         let hi = (b as u32 >> 4) as i32;
         let lo = (b as u32 & 15) as i32;
-        out = f"{out}{d[hi]}{d[lo]}";
+        let v2 = d[hi]; let v3 = d[lo]; out = f"{out}{v2}{v3}";
     }
     return out;
 }
@@ -122,11 +122,11 @@ offer function b64_enc(data: bytes, url: bool) -> str {
             have2 = true;
         }
         let w: u32 = b0 << 16 | b1 << 8 | b2;
-        out = f"{out}{t[(w >> 18 & 63) as i32]}{t[(w >> 12 & 63) as i32]}";
+        let v4 = t[(w >> 18 & 63) as i32]; let v5 = t[(w >> 12 & 63) as i32]; out = f"{out}{v4}{v5}";
         if (have2) {
-            out = f"{out}{t[(w >> 6 & 63) as i32]}{t[(w & 63) as i32]}";
+            let v6 = t[(w >> 6 & 63) as i32]; let v7 = t[(w & 63) as i32]; out = f"{out}{v6}{v7}";
         } else if (have1) {
-            out = f"{out}{t[(w >> 6 & 63) as i32]}=";
+            let v8 = t[(w >> 6 & 63) as i32]; out = f"{out}{v8}=";
         } else {
             out = f"{out}==";
         }
@@ -1109,7 +1109,7 @@ function is_digit(c: str) -> bool {
 function join_chars(cs: [str]) -> str {
     let out = "";
     for (let i = 0; i < cs.len(); i += 1) {
-        out = f"{out}{cs[i]}";
+        let v9 = cs[i]; out = f"{out}{v9}";
     }
     return out;
 }
@@ -1188,7 +1188,7 @@ function jparse_value(cur: ?Cur) -> (opaque, str) {
     if (c == "{") {
         return jparse_object(cur);
     }
-    return (noopaque(), f"json: unexpected `{c}` at index {cur!.pos}");
+    let v10 = cur!.pos; return (noopaque(), f"json: unexpected `{c}` at index {v10}");
 }
 
 function jparse_lit(cur: ?Cur, word: str, v: Json) -> (opaque, str) {
@@ -1220,7 +1220,7 @@ function jparse_string(cur: ?Cur) -> (opaque, str) {
             open = false;
         } else if (c == "\\") {
             if (cur!.pos >= cur!.cs.len()) {
-                return (noopaque(), f"json: unterminated escape at index {cur!.pos}");
+                let v11 = cur!.pos; return (noopaque(), f"json: unterminated escape at index {v11}");
             }
             let e = cur!.cs[cur!.pos];
             cur!.pos = cur!.pos + 1;
@@ -1243,7 +1243,7 @@ function jparse_string(cur: ?Cur) -> (opaque, str) {
             } else if (e == "u") {
                 return (noopaque(), "json: \\u escapes are not supported in this build");
             } else {
-                return (noopaque(), f"json: bad escape at index {cur!.pos - 1}");
+                let v12 = cur!.pos - 1; return (noopaque(), f"json: bad escape at index {v12}");
             }
         } else {
             out.push(c);
@@ -1301,7 +1301,7 @@ function jparse_array(cur: ?Cur) -> (opaque, str) {
             cur!.pos = cur!.pos + 1;
             again = false;
         } else {
-            return (noopaque(), f"json: expected `,` or `]` at index {cur!.pos}");
+            let v13 = cur!.pos; return (noopaque(), f"json: expected `,` or `]` at index {v13}");
         }
     }
     cur!.depth = cur!.depth - 1;
@@ -1324,7 +1324,7 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
     while (again) {
         jskip(cur);
         if (jpeek(cur) != "\"") {
-            return (noopaque(), f"json: expected a key string at index {cur!.pos}");
+            let v14 = cur!.pos; return (noopaque(), f"json: expected a key string at index {v14}");
         }
         let key = jparse_string(cur);
         if (key.1 != "") {
@@ -1334,7 +1334,7 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
         let kstr = kdoc!.str;
         jskip(cur);
         if (jpeek(cur) != ":") {
-            return (noopaque(), f"json: expected `:` at index {cur!.pos}");
+            let v15 = cur!.pos; return (noopaque(), f"json: expected `:` at index {v15}");
         }
         cur!.pos = cur!.pos + 1;
         let val = jparse_value(cur);
@@ -1351,7 +1351,7 @@ function jparse_object(cur: ?Cur) -> (opaque, str) {
             cur!.pos = cur!.pos + 1;
             again = false;
         } else {
-            return (noopaque(), f"json: expected a comma or close-brace at index {cur!.pos}");
+            let v16 = cur!.pos; return (noopaque(), f"json: expected a comma or close-brace at index {v16}");
         }
     }
     cur!.depth = cur!.depth - 1;
@@ -1405,7 +1405,7 @@ function json_parse(s: str) -> (opaque, str) {
     }
     jskip(cur);
     if (cur!.pos != cur!.cs.len()) {
-        return (noopaque(), f"json: trailing data at index {cur!.pos}");
+        let v17 = cur!.pos; return (noopaque(), f"json: trailing data at index {v17}");
     }
     return v;
 }
@@ -1422,7 +1422,7 @@ offer function json_roundtrip(s: str) -> (str, str) {
     let (text, e) = w.finish();
     if (e != nil) {
         let err: EncodeJsonError = e!;
-        return ("", f"json: encode failed at {err.at}");
+        let at2 = err.at; return ("", f"json: encode failed at {at2}");
     }
     return (text!, "");
 }

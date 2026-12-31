@@ -172,14 +172,55 @@ fn the_retired_marker_words_name_the_one_left() {
     // v31: `[constructor]` (and any word but `disposal`) is no longer
     // a designated surface — the checker names the one marker left
     for word in ["constructor", "iterable", "fragile"] {
-        let ds = diags_of(&format!(
+        let src = format!(
             "struct P {{ public x: i32; \n             [{word}] public function m(self) -> i32 {{ return self.x; }}         }}                  offer function main() {{ }}\n"
-        ));
+        );
+        let g = compile(&src);
+        let ds: Vec<String> = g.diags.iter().map(|d| d.msg.clone()).collect();
         let want =
             format!("`[{word}]` is not a designated surface — the only marker is `[disposal]`");
-        assert!(
-            ds.contains(&want),
-            "`[{word}]` must be refused naming the one marker: {ds:?}"
+        let d =
+            g.diags.iter().find(|d| d.msg == want).unwrap_or_else(|| {
+                panic!("`[{word}]` must be refused naming the one marker: {ds:?}")
+            });
+        let needle = format!("[{word}]");
+        let at = src.find(&needle).expect("marker in source") as u32;
+        assert_eq!(
+            (d.start, d.end),
+            (at, at + needle.len() as u32),
+            "`[{word}]` diagnostic must anchor the bracket-inclusive marker span"
+        );
+        if word == "fragile" {
+            assert_eq!(d.end - d.start, 9, "`[fragile]` spans exactly 9 bytes");
+        }
+    }
+}
+
+#[test]
+fn disposal_signature_rows_anchor_the_marker_span() {
+    // every `[disposal]` signature refusal anchors the marker modifier,
+    // never the enclosing method declaration
+    let src = "struct P { public x: i32; \n      [disposal] public function close(self) -> i32 { return self.x; } }\n      offer function main() { }\n";
+    let g = compile(src);
+    let needle = "[disposal]";
+    let at = src.find(needle).expect("marker in source") as u32;
+    let marker = (at, at + needle.len() as u32);
+    let sig: Vec<_> = g
+        .diags
+        .iter()
+        .filter(|d| d.msg.contains("[disposal]"))
+        .collect();
+    assert!(
+        sig.len() >= 2,
+        "the second parameter and return refusals both fire: {:?}",
+        g.diags
+    );
+    for d in sig {
+        assert_eq!(
+            (d.start, d.end),
+            marker,
+            "`[disposal]` signature row must anchor the marker span: {}",
+            d.msg
         );
     }
 }

@@ -4,7 +4,7 @@ import { Logger } from "ink";
 // same prime-weight formula) with keys CARVED from one generated parent
 // string instead of built per op, over the primitive `map<str, i32>`.
 // The parent is 2n fixed-width 6-char decimal slots (slot(i) =
-// f"{100000+i}", injective): the churn keys read slots 0..n-1, the
+// f"{key}", injective): the churn keys read slots 0..n-1, the
 // never-inserted miss keys read slots n..2n-1, and every op cuts the
 // `p.slice(i*6, i*6+6)` window and indexes the map — no key cell is
 // minted outside the slice (the twin built `f"k{i}"` on every op). The
@@ -92,5 +92,5 @@ function churn(p: str, n: i32) -> i32 {
 
 offer function main() -> nil {
     let n = 50000;
-    Logger::new("app").info(f"CHECKSUM {churn(build_parent(n), n)}");
+    let v = churn(build_parent(n), n); Logger::new("app").info(f"CHECKSUM {v}");
 }

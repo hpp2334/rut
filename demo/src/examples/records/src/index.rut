@@ -55,8 +55,8 @@ function records() {
     r.max.x = 5;                   // a write THROUGH r: p.x is now 5
     nudge(p);                      // shared write through `?Point`: p.x = 6
     let fresh = nudged(p);         // builds a new Point; p is untouched
-    log.info(f"len={length(p)} color={s.color} area={r.max.x - r.min.x} pi={math::PI}");
-    log.info(f"same_fields={same_fields} fresh.x={fresh.x}");
+    let v = length(p); let color2 = s.color; let v2 = r.max.x - r.min.x; log.info(f"len={v} color={color2} area={v2} pi={math::PI}");
+    let x2 = fresh.x; log.info(f"same_fields={same_fields} fresh.x={x2}");
 }
 
 offer function main() {

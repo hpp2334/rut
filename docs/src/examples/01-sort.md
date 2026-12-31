@@ -54,14 +54,14 @@ function render_ints(xs: [i32]) -> str {
         if (i > 0) {
             out = f"{out}, ";
         }
-        out = f"{out}{xs[i]}";
+        let v = xs[i]; out = f"{out}{v}";
     }
     return f"{out}]";
 }
 
 offer function main() {
     let log = Logger::new("sort");
-    log.info(f"serialized: {render_ints([5, 2, 9, 2])}");
+    let v2 = render_ints([5, 2, 9, 2]); log.info(f"serialized: {v2}");
 }
 ```
 
@@ -114,8 +114,8 @@ import { Logger } from "ink";
 function encode_ints(xs: [i32]) -> str {
     let out = "";
     for (let i = 0; i < xs.len(); i += 1) {
-        if (i > 0) { out = f"{out},{xs[i]}"; }
-        else { out = f"{xs[i]}"; }
+        if (i > 0) { let v = xs[i]; out = f"{out},{v}"; }
+        else { let v2 = xs[i]; out = f"{v2}"; }
     }
     return out;
 }
@@ -132,7 +132,7 @@ offer function fill(n: u32, seed: u32) -> str {
 
 offer function main() {
     let log = Logger::new("sort");
-    log.info(f"fill(8, seed=42): {fill(8, 42)}");
+    let v3 = fill(8, 42); log.info(f"fill(8, seed=42): {v3}");
 }
 ```
 

@@ -26,5 +26,5 @@ offer function main() {
         b[i] = (i % 7) as f32;
     }
     gemm(n, a, b, out);
-    log.info(f"out[0]={out[0]} out[last]={out[n * n - 1]}");
+    let v = out[0]; let v2 = out[n * n - 1]; log.info(f"out[0]={v} out[last]={v2}");
 }

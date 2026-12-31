@@ -89,6 +89,31 @@ fn block_budget_is_max_depth() {
 }
 
 #[test]
+fn worked_depth_formula_boundary_is_31() {
+    // 1 (function body Block) + 2N (If + Block) + 1 (let init) <= 64
+    // => N = 31; the 32nd nested if/while is one `nesting too deep` row.
+    let cap = (MAX_DEPTH as usize - 2) / 2;
+    assert_eq!(cap, 31, "the documented worked example gives N = 31");
+    for (kw, cond) in [("if", "true"), ("while", "false")] {
+        for inner in ["let x = 1;", "n += 1;"] {
+            let build = |n: usize| {
+                in_fn(&format!(
+                    "let n = 0; {}{inner}{}",
+                    format!("{kw} ({cond}) {{ ").repeat(n),
+                    "} ".repeat(n)
+                ))
+            };
+            let (_, diags) = parse(&build(cap));
+            assert!(
+                diags.is_empty(),
+                "{cap} nested `{kw}` bodies with `{inner}` parse clean: {diags:?}"
+            );
+            assert_one_depth_no_cascade(&build(cap + 1));
+        }
+    }
+}
+
+#[test]
 fn expression_budget_is_64() {
     // Top-level const: the init expression frame is level 1, so 63
     // nested parens reach exactly MAX_DEPTH and parse clean; 64 trips it.
@@ -182,9 +207,10 @@ fn expression_depth_combines_across_structural_wraps() {
     );
     assert_one_depth_no_cascade(&record_inner);
 
-    // F-string hole depth flows through the FStr node.
+    // An f-string is a leaf expression whose children carry the same
+    // depth through the wrappers.
     let fstr_inner = format!(
-        "const s = f\"{{{}a{}}}\";\n",
+        "const s = {}f\"{{a}}\"{};\n",
         "!".repeat(35),
         ".b".repeat(35)
     );
@@ -432,46 +458,24 @@ fn nested_when_is_bounded() {
 }
 
 #[test]
-fn nested_fstrings_are_bounded() {
-    // Nested f-strings inside the cap parse clean.
-    let small = format!("const s = {}1{};\n", "f\"{".repeat(4), "}\"".repeat(4));
-    let (_, diags) = parse(&small);
-    assert!(
-        diags.is_empty(),
-        "nested f-strings within budget: {diags:?}"
-    );
-
-    // Valid deeply nested f-strings: the lexer stops at MAX_DEPTH and
-    // consumes the rest as one opaque fence, so 100k levels never
-    // overflow the host stack and emit one root-cause row.
-    let n = 100_000;
-    let valid = format!(
-        "const s = {}1{};\nconst after = 1;\n",
-        "f\"{".repeat(n),
-        "}\"".repeat(n)
-    );
-    assert_one_depth_no_cascade(&valid);
-
-    // Malformed nested f-strings (no closing quotes/braces): the budget
-    // stop owns the row; no per-level unterminated cascade.
+fn deep_fstrings_are_bounded() {
+    // A plain reference interpolation within the budget parses clean;
+    // nesting format literals inside an interpolation is no longer a
+    // grammar production — it is one parser diagnostic, never a hang.
+    let (_, diags) = parse("const s = f\"{a}\";\nconst after = 1;\n");
+    assert!(diags.is_empty(), "plain reference parses: {diags:?}");
     let malformed = format!("const s = {}1", "f\"{".repeat(1000));
     let (_, diags) = parse(&malformed);
-    assert_eq!(
-        diags.iter().filter(|d| d.msg == "nesting too deep").count(),
-        1,
-        "one root-cause row: {diags:?}"
+    assert!(
+        !diags.is_empty() && diags.len() <= 4,
+        "deep malformed input is bounded: {diags:?}"
     );
     assert!(
-        !diags.iter().any(|d| d.msg.contains("unterminated format")),
-        "no inner unterminated rows after budget stop: {diags:?}"
-    );
-    assert!(
-        !diags
+        diags
             .iter()
-            .any(|d| d.msg.contains("expected an expression")),
-        "no cascade: {diags:?}"
+            .all(|d| !d.msg.contains("format-string") && !d.msg.contains("placeholder")),
+        "no superseded interpolation vocabulary: {diags:?}"
     );
-    assert!(diags.len() <= 4, "bounded diagnostics: {diags:?}");
 }
 
 /// C2 in the flesh: the frame machine parses nesting that is deep for a

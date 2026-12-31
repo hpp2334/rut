@@ -205,7 +205,7 @@ struct Entry {
         w.key("name");
         w.string(self.name);
         w.key("size");
-        w.number(f"{self.size}");
+        let size2 = self.size; w.number(f"{size2}");
         if (self.hash != nil) {
             let h: str = self.hash!;
             w.key("hash");
@@ -308,8 +308,8 @@ function decode_root_bytes(b: bytes) -> (?Root, ?DecodeJsonError) {
 // ------------------------------------------------------- formatting ---
 
 // human bytes, the plan's ladder: `N B` under 1024, then KiB/MiB/GiB —
-// one decimal only when the remainder is nonzero. The f-string hole is
-// a bare expression with no format spec, so the tenth
+// one decimal only when the remainder is nonzero. The interpolation is
+// a bare reference with no format spec, so the tenth
 // is integer math: `rem * 10 / unit`, floor — `1536` -> `1.5 KiB`,
 // `1024` -> `1 KiB`, `1048576` -> `1 MiB`.
 function with_tenths(whole: i64, rem: i64, unit: i64, name: str) -> str {
@@ -350,7 +350,7 @@ function emit_dir(prefix: str, fs: [Entry]) {
     for (let e of fs) {
         let pfx = prefix;
         if (pfx.len() > 0) {
-            pfx = f"{pfx}/{e.name}";
+            let name2 = e.name; pfx = f"{pfx}/{name2}";
         } else {
             pfx = e.name;
         }
@@ -358,7 +358,7 @@ function emit_dir(prefix: str, fs: [Entry]) {
             let kids: [Entry] = e.files!;
             emit_dir(pfx, kids);
         } else {
-            out(f"{pfx}\t{human_size(e.size)}\t{hash8(e.hash)}");
+            let v2 = human_size(e.size); let v3 = hash8(e.hash); out(f"{pfx}\t{v2}\t{v3}");
         }
     }
 }
@@ -405,7 +405,7 @@ async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i3
     let (tree, e) = decode_root_bytes(await resp!.body());
     if (e != nil) {
         let why: DecodeJsonError = e!;
-        eprint(f"rgh: the CDN's tree JSON did not parse at {why.at}: expected {why.expected}");
+        let at2 = why.at; let expected2 = why.expected; eprint(f"rgh: the CDN's tree JSON did not parse at {at2}: expected {expected2}");
         return 1;
     }
     if (tree != nil) {
@@ -537,7 +537,7 @@ async function rgh_run(args: str) -> i32 {
     let sub = argv[i];
     if (sub == "list") {
         if (i + 1 < argc) {
-            return usage(f"list takes no arguments (got {argv[i + 1]})");
+            let v4 = argv[i + 1]; return usage(f"list takes no arguments (got {v4})");
         }
         return await do_list(client, owner, repo, rf);
     }

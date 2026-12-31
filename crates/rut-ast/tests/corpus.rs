@@ -256,33 +256,37 @@ fn const_is_a_reserved_head_not_an_identifier() {
 }
 
 #[test]
-fn fstring_holes_are_one_complete_expression() {
-    const TRAILING: &str =
-        "unexpected token in format-string placeholder — the hole holds one expression";
-    for (src, tail) in [
-        ("function f() -> nil { let s = f\"a={1 2} b\"; }", "2}"),
+fn fstring_interpolations_hold_one_reference() {
+    // The grammar is `Interpolation := '{' Trivia* Reference Trivia* '}'`
+    // with `Reference := 'self' | Path`. An expression is a syntax error,
+    // diagnosed once at the offending token and never accepted.
+    const HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
+    for (src, bad) in [
+        ("function f() -> nil { let s = f\"a={1 2} b\"; }", "1"),
         (
             "function f() -> nil { let s = f\"a={1 + 2 nosuchthing(} b\"; }",
-            "nosuchthing",
+            "1",
         ),
         (
-            "function f() -> nil { let s = f\"a={1; no_such_fn(); 2} b\"; }",
+            "function f() -> nil { let s = f\"a={x; no_such_fn(); 2} b\"; }",
             ";",
         ),
+        ("function f() -> nil { let s = f\"a={x + 1} b\"; }", "+"),
     ] {
-        let want = src.find(tail).expect("the trailing token is in the source") as u32;
+        let want = src.find(bad).expect("the offending token is in the source") as u32;
         let (_, diags) = parse(src);
-        assert!(
-            diags.iter().any(|d| d.msg == TRAILING && d.span.lo == want),
-            "{src}: expected the trailing-token row at byte {want}, got {diags:?}"
+        assert_eq!(diags.len(), 1, "{src}: one diagnostic: {diags:?}");
+        assert_eq!(diags[0].msg, HOLDS_ONE, "{src}: {diags:?}");
+        assert_eq!(
+            diags[0].span.lo, want,
+            "{src}: anchored at the offending token"
         );
     }
-    // the complete postfix expression inside the hole is kept
+    // References parse clean: a bare name, `self`, and `::` paths.
     for src in [
-        "function f() -> nil { let n = f\"{Pt { x: 7, y: 2 }.x}\"; }",
-        "function f() -> nil { let n = f\"{[1, 2][0]}\"; }",
-        "function f() -> nil { let n = f\"{1}{2}\"; }",
-        "function f() -> nil { let n = f\"{f\"{1}\"}\"; }",
+        "function f() -> nil { let n = f\"{x}\"; }",
+        "function f() -> nil { let n = f\"{self}\"; }",
+        "function f() -> nil { let n = f\"{a::B}\"; }",
     ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
@@ -290,18 +294,21 @@ fn fstring_holes_are_one_complete_expression() {
 }
 
 #[test]
-fn fstring_holes_refuse_nested_string_literals() {
-    const NESTED: &str =
-        "nested string literals are not allowed inside an f-string hole — bind it to a name first";
+fn fstring_nested_strings_are_parser_errors_not_lexer_errors() {
+    // A nested string inside interpolation is lexed as an ordinary token;
+    // the parser refuses it as a non-reference with one row at its span.
+    const HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
     for src in [
         "function f() -> nil { let n = f\"{ \"x\" }\"; }",
         "function f() -> nil { let n = f\"{r\"x\"}\"; }",
     ] {
         let quote = src.find("\"x\"").expect("the nested opening quote") as u32;
         let (_, diags) = parse(src);
-        assert!(
-            diags.iter().any(|d| d.msg == NESTED && d.span.lo == quote),
-            "{src}: expected the nested-string row at the opening quote, got {diags:?}"
+        assert_eq!(diags.len(), 1, "{src}: one diagnostic: {diags:?}");
+        assert_eq!(diags[0].msg, HOLDS_ONE, "{src}: {diags:?}");
+        assert_eq!(
+            diags[0].span.lo, quote,
+            "{src}: anchored at the nested token"
         );
     }
 }
@@ -1495,17 +1502,25 @@ fn use_and_mod_are_ordinary_identifiers() {
         panic!("expected a function");
     };
     assert_eq!(doc.text(h.get(ast).name.span), "use");
-    // at an item head the words are no declarations
-    for word in ["use", "mod"] {
-        let src = format!("{word} W {{ }}\n");
-        let (_, diags) = parse(&src);
-        assert!(
-            diags.iter().any(|d| d
-                .msg
-                .contains(&format!("expected a declaration, found `{word}`"))),
-            "`{word}` is no item any more: {diags:?}"
-        );
-    }
+    // at an item head `use` carries the tailored import spelling; it
+    // is no longer a declaration head, while `mod` keeps the ordinary
+    // unknown-declaration row
+    let src = "use W { }\n";
+    let (_, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one tailored `use` row: {diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "`use` is not an import — spell `import { .. } from \"..\"`"
+    );
+    assert_eq!(diags[0].span.lo, 0, "the row sits at the `use` keyword");
+
+    let src = "mod W { }\n";
+    let (_, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one generic `mod` row: {diags:?}");
+    assert_eq!(
+        diags[0].msg, "expected a declaration, found `mod`",
+        "`mod` stays an ordinary identifier at an item head"
+    );
 }
 
 #[test]
@@ -1539,15 +1554,12 @@ fn public_super_is_the_ordinary_scope_error() {
 }
 
 #[test]
-fn mut_is_retired_an_ordinary_identifier_and_a_generic_error() {
-    // the `mut` retirement pin (phase 9): `mut` left the keyword table
-    // for `const`'s seat — the word is a PLAIN identifier now (a param,
-    // a binding, a use all parse clean), and the old `let mut x` shape
-    // degrades to the GENERIC head error (`expected =` — the parser
-    // reads `mut` as the binding name, then trips on `x`), which never
-    // names `mut` as a keyword or suggests removal. The const law pins
-    // live in `loop_const.rs` and `const_is_a_reserved_head_not_an_
-    // identifier` above.
+fn mut_is_retired_an_ordinary_identifier_and_a_tailored_let_error() {
+    // the `mut` retirement law: `mut` left the keyword table — it is a
+    // PLAIN identifier everywhere (a param, a binding, a use all parse
+    // clean), and `let mut x = 1` draws ONE tailored row at `mut`
+    // naming the mutable-by-default binding fix; the next statement
+    // still parses clean.
     for (label, src) in [
         (
             "param named mut",
@@ -1558,18 +1570,26 @@ fn mut_is_retired_an_ordinary_identifier_and_a_generic_error() {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "{label}: `mut` drew a diag: {diags:?}");
     }
-    let (_, diags) = parse("function f() -> nil { let mut x = 1; }");
-    assert!(
-        !diags.is_empty(),
-        "`let mut x` must refuse — `x` is a stray token after the name"
+    let src = "function f() -> nil { let mut x = 1; let y = 2; }";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one tailored `let mut` row: {diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "`mut` is not a keyword — bindings are mutable by default; write `let x = 0;`"
     );
-    for d in &diags {
-        assert!(
-            !d.msg.contains("mut"),
-            "the diag must stay generic, never name `mut`: {}",
-            d.msg
-        );
-    }
+    let mut_at = src.find("mut").unwrap() as u32;
+    assert_eq!(diags[0].span.lo, mut_at, "the row sits at the `mut` token");
+    assert_eq!(diags[0].span.hi, mut_at + 3);
+    // the fenced statement is one ErrorStmt and the following let lives
+    let ast = doc.ast();
+    let ItemRef::Fn(fh) = ast.root().items(ast)[0] else {
+        panic!("expected the fn survivor");
+    };
+    let body = fh.get(ast).body.expect("the fn body survives");
+    let stmts = &body.get(ast).stmts;
+    assert_eq!(stmts.len(), 2, "error stmt + next let: {stmts:?}");
+    assert!(matches!(stmts[0], StmtRef::Error(_)), "{stmts:?}");
+    assert!(matches!(stmts[1], StmtRef::Let(_)), "{stmts:?}");
 }
 
 #[test]

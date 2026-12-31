@@ -69,6 +69,16 @@ impl<'a> PkgFiles<'a> {
         &self.rows[m.0 as usize].name
     }
 
+    /// each module row's diagnostic file label under `package_label`:
+    /// the package label for the root, `label/<module-name>` for a child
+    /// (the one key `diag_file` spells), in module-row order.
+    pub(crate) fn module_diag_files(&self, package_label: &str) -> Vec<String> {
+        self.rows
+            .iter()
+            .map(|r| crate::graph::diag_file(package_label, &r.name))
+            .collect()
+    }
+
     /// THE ONE SPELLING OF "A MODULE'S ITEMS": the parse's own root
     /// item list of module `m` — handed back as a slice, nothing
     /// copied (the tree is the index; every declaration read walks

@@ -364,7 +364,7 @@ offer function main() -> nil {
         .map(function(x: i32) -> i32 { return x * 10; })
         .filter(function(x: i32) -> bool { return x > 15; });
     let arr: [i32] = ArrFlow::<i32>::from_flow(picked).collected();
-    log.info(f"picked={arr.len()}");
+    let v = arr.len(); log.info(f"picked={v}");
 }
 ```
 
@@ -472,7 +472,7 @@ offer function main() {
     if (e != nil) { return; }
     let (n, e2) = decode_json::<i64>(s!);
     if (e2 != nil) { return; }
-    log.info(f"{s!} {n!}");
+    let v = s!; let v2 = n!; log.info(f"{v} {v2}");
 }
 ```
 
@@ -592,7 +592,7 @@ offer function main() {
         out = f"{out} {i}";
     }
     let parts: [str] = ["rut", "runs"];
-    log.info(f"out={out} joined={str::join(parts)}");
+    let v = str::join(parts); log.info(f"out={out} joined={v}");
 }
 ```
 
@@ -704,7 +704,7 @@ out=count: 1 2 3 joined=rutruns
       let ev = await src.next();   // nil = closed, or the server said stop
       if (ev == nil) { break; }
       let e = ev!;
-      log.info(f"[{e.event}] {e.data}");
+      let event2 = e.event; let data2 = e.data; log.info(f"[{event2}] {data2}");
   }
   ```
 

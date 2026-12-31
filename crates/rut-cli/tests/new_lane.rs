@@ -648,7 +648,7 @@ fn scaffolded_project_runs_against_a_local_registry() {
     // (import-gated `import { math } from "builtin"`); the probe prints
     // both
     let probe = "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\n\noffer function main() {\n    let log = \
-                 Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
+                 Logger::new(\"probe\");\n    let sv = 4.0.sqrt();\n    log.info(f\"sqrt={sv} \
                  pi={math::PI}\");\n}\n";
     std::fs::write(dir.join("src/index.rut"), probe).unwrap();
     let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);

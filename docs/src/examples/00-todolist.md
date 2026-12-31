@@ -92,7 +92,7 @@ offer function main() {
     list.add("ship the demo");
     let first = list.remove(1);
     let second = list.remove(1);
-    log.info(f"remove(#1) = {first}, again = {second}, left: {list.items.len()}");
+    let v = list.items.len(); log.info(f"remove(#1) = {first}, again = {second}, left: {v}");
 }
 ```
 

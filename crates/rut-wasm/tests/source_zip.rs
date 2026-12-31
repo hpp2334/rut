@@ -90,7 +90,7 @@ import { four } from "lib";
 import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("zip");
-    log.info(f"four={four()}");
+    let v = four(); log.info(f"four={v}");
 }
 "#;
     let compiled = engine.compile(main_src);

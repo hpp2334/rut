@@ -37,7 +37,7 @@ offer function main() {
         alive, // the cache now keeps the cell alive too
     );
     let got = evict(cache, 1);
-    log.info(f"held: {got != nil} id={got!.id()}");
+    let v = got != nil; let v2 = got!.id(); log.info(f"held: {v} id={v2}");
     // `alive` is still a strong handle, and the cache holds a second:
     // dropping one would NOT free the cell — the other still retains it.
     // The weak-edge spelling is `Weak<T>` (import-gated: `import { Weak
@@ -47,5 +47,5 @@ offer function main() {
 
     // and a lookup that finds nothing is just nil — no trap
     let miss = evict(cache, 99);
-    log.info(f"miss: {miss != nil}");
+    let v3 = miss != nil; log.info(f"miss: {v3}");
 }

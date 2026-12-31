@@ -9,7 +9,9 @@
 use crate::pkg::Compile;
 use std::collections::{HashSet, VecDeque};
 
-use crate::vocab::types::{FieldInfo, FieldVis, TyKind, TypeId, TY_BOOL};
+use crate::vocab::types::{
+    FieldInfo, FieldVis, PrimTy, TyKind, TypeId, TY_BOOL, TY_F32, TY_I32, TY_NIL, TY_STR,
+};
 use crate::vocab::Name;
 use rut_ast::sym;
 use rut_ast::{AnyHandle, FieldDeclNode, FnNode, Handle, MethodDeclNode, NodeKindId};
@@ -789,13 +791,13 @@ impl Compile<'_> {
             type_args: type_args.clone(),
             body: slot,
         });
-        let ir = tpl.ir.substitute(&tpl.params, &type_args);
+        let mut ir = tpl.ir.substitute(&tpl.params, &type_args);
         let mut keys = Vec::new();
         let mut refs = Vec::new();
         scan_ir(&ir, &mut keys, &mut refs);
         let result = (|| -> TcResult<LocalBody> {
             self.place_keys(&keys, at)?;
-            self.recheck_specialized(&tpl, &key, &ir)?;
+            self.recheck_specialized(&tpl, &key, &mut ir)?;
             let shape = self.shape_of(&tpl, &type_args);
             self.lower_body(key, &ir, shape)
         })();
@@ -810,28 +812,44 @@ impl Compile<'_> {
     /// condition is exact `bool`, every cast is numeric-only, and `%` /
     /// `%=` are integer-only. Runs in the template declaration's owner
     /// context so a diagnostic carries that owner's file label.
-    fn recheck_specialized(&mut self, tpl: &Template, key: &BodyKey, ir: &TypedIr) -> TcResult<()> {
+    fn recheck_specialized(
+        &mut self,
+        tpl: &Template,
+        key: &BodyKey,
+        ir: &mut TypedIr,
+    ) -> TcResult<()> {
         let pkg = tpl.decl.pkg.clone();
         let module = tpl.decl.module;
         let body = key.clone();
         self.in_owner(pkg, module, Some(body), |this| this.recheck_ir(ir))
     }
 
-    fn recheck_ir(&mut self, ir: &TypedIr) -> TcResult<()> {
-        for (idx, node) in ir.nodes.iter().enumerate() {
+    fn recheck_ir(&mut self, ir: &mut TypedIr) -> TcResult<()> {
+        for idx in 0..ir.nodes.len() {
             let sp = ir.span(crate::typed::IrNode(idx as u32));
-            match &node.kind {
+            if matches!(
+                &ir.nodes[idx].kind,
+                Kind::Lambda { .. } | Kind::AsyncBlock { .. }
+            ) {
+                if let Kind::Lambda { child } | Kind::AsyncBlock { child } = &mut ir.nodes[idx].kind
+                {
+                    self.recheck_ir(&mut child.ir)?;
+                }
+                continue;
+            }
+            let kind = ir.nodes[idx].kind.clone();
+            match kind {
                 Kind::IfStmt { cond, .. }
                 | Kind::IfExpr { cond, .. }
                 | Kind::While { cond, .. }
                 | Kind::ForC { cond, .. } => {
-                    let Some(ty) = self.specialized_key_type(&ir.node(*cond).ty) else {
+                    let Some(ty) = self.specialized_key_type(&ir.node(cond).ty) else {
                         continue;
                     };
                     if ty != TY_BOOL && !self.deferred_recheck_type(ty) {
                         let name = self.ty_name(ty).text.to_string();
                         self.err(
-                            ir.span(*cond),
+                            ir.span(cond),
                             format!(
                                 "condition must be `bool` — found `{name}`; there is no truthiness coercion"
                             ),
@@ -840,10 +858,10 @@ impl Compile<'_> {
                     }
                 }
                 Kind::Cast { from, to, .. } => {
-                    let Some(from) = self.specialized_key_type(from) else {
+                    let Some(from) = self.specialized_key_type(&from) else {
                         continue;
                     };
-                    let Some(to) = self.specialized_key_type(to) else {
+                    let Some(to) = self.specialized_key_type(&to) else {
                         continue;
                     };
                     if self.deferred_recheck_type(from) || self.deferred_recheck_type(to) {
@@ -881,10 +899,10 @@ impl Compile<'_> {
                     lhs,
                     rhs,
                 } => {
-                    let Some(lt) = self.specialized_key_type(&ir.node(*lhs).ty) else {
+                    let Some(lt) = self.specialized_key_type(&ir.node(lhs).ty) else {
                         continue;
                     };
-                    let Some(rt) = self.specialized_key_type(&ir.node(*rhs).ty) else {
+                    let Some(rt) = self.specialized_key_type(&ir.node(rhs).ty) else {
                         continue;
                     };
                     if self.deferred_recheck_type(lt) || self.deferred_recheck_type(rt) {
@@ -916,7 +934,7 @@ impl Compile<'_> {
                     value,
                     ..
                 } => {
-                    let Some(key) = assign_target_key(target) else {
+                    let Some(key) = assign_target_key(&target) else {
                         continue;
                     };
                     let Some(ty) = self.specialized_key_type(key) else {
@@ -926,7 +944,7 @@ impl Compile<'_> {
                         continue;
                     }
                     if let Some(value) = value {
-                        let Some(vty) = self.specialized_key_type(&ir.node(*value).ty) else {
+                        let Some(vty) = self.specialized_key_type(&ir.node(value).ty) else {
                             continue;
                         };
                         if self.deferred_recheck_type(vty) {
@@ -953,8 +971,15 @@ impl Compile<'_> {
                         return Err(());
                     }
                 }
-                Kind::Lambda { child } | Kind::AsyncBlock { child } => {
-                    self.recheck_ir(&child.ir)?;
+                Kind::WhenExpr { scrut, .. } | Kind::When { scrut, .. } => {
+                    let Some(st) = self.specialized_key_type(&ir.node(scrut).ty) else {
+                        continue;
+                    };
+                    if let Kind::WhenExpr { arms, .. } | Kind::When { arms, .. } =
+                        &mut ir.nodes[idx].kind
+                    {
+                        self.recheck_when_patterns(st, arms, sp)?;
+                    }
                 }
                 _ => {}
             }
@@ -1422,5 +1447,504 @@ impl Compile<'_> {
                 (g.clone(), id)
             })
             .collect()
+    }
+}
+
+/// A literal pattern's canonical, comparable value key.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum LitKey {
+    Int(u64),
+    Float(u64),
+    Str(Box<str>),
+    Bool(bool),
+    Nil,
+}
+
+/// A resolved pattern's canonical key for duplicate/unreachable/coverage.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum PatternKey {
+    Wild,
+    Lit { ty: TypeKey, value: LitKey },
+    Enum { enum_ty: TypeKey, member: u32 },
+}
+
+/// One resolved pattern: its recorded plan, canonical key, source span and
+/// source text (for diagnostics).
+pub(crate) struct ResolvedPat {
+    pub(crate) plan: crate::typed::PatternPlan,
+    pub(crate) key: PatternKey,
+    pub(crate) span: ModuleFileSpan,
+    pub(crate) text: String,
+}
+
+pub(crate) fn lit_key(v: &crate::typed::LitVal) -> LitKey {
+    use crate::typed::LitVal as L;
+    match v {
+        L::Int(bits, _) => LitKey::Int(*bits),
+        L::Float(bits, _) => LitKey::Float(*bits),
+        L::Str(s) | L::RawStr(s) => LitKey::Str(s.clone()),
+        L::Bool(b) => LitKey::Bool(*b),
+        L::Nil => LitKey::Nil,
+    }
+}
+
+/// The inclusive signed range of an integer primitive.
+fn pat_int_range(p: PrimTy) -> (i128, i128) {
+    match p {
+        PrimTy::U8 => (0, u8::MAX as i128),
+        PrimTy::U16 => (0, u16::MAX as i128),
+        PrimTy::U32 => (0, u32::MAX as i128),
+        PrimTy::U64 => (0, u64::MAX as i128),
+        PrimTy::I8 => (i8::MIN as i128, i8::MAX as i128),
+        PrimTy::I16 => (i16::MIN as i128, i16::MAX as i128),
+        PrimTy::I32 => (i32::MIN as i128, i32::MAX as i128),
+        PrimTy::I64 => (i64::MIN as i128, i64::MAX as i128),
+        _ => (i64::MIN as i128, i64::MAX as i128),
+    }
+}
+
+/// The smallest honest integer suffix for an unsuffixed value with no
+/// numeric target: `i64` when it fits, else `u64` for a non-negative
+/// value; a negative value below `i64::MIN` fits no suffix.
+fn pat_honest_int_suffix(v: i128) -> Option<&'static str> {
+    if (i64::MIN as i128..=i64::MAX as i128).contains(&v) {
+        Some("i64")
+    } else if v >= 0 && v <= u64::MAX as i128 {
+        Some("u64")
+    } else {
+        None
+    }
+}
+
+impl Compile<'_> {
+    fn numeric_pattern_hint(&self, expected: Option<TypeId>) -> Option<TypeId> {
+        match expected {
+            Some(e) => match self.types.table().kind(e).clone() {
+                TyKind::Opt { elem }
+                    if matches!(self.types.table().kind(elem), TyKind::Prim(_)) =>
+                {
+                    Some(elem)
+                }
+                _ => Some(e),
+            },
+            None => None,
+        }
+    }
+
+    /// Pattern-literal resolution: the one typed-literal door for a
+    /// `when` pattern literal against the concrete scrutinee type (the
+    /// pattern compile and the template specialization recheck share it).
+    pub(crate) fn resolve_pattern_lit(
+        &mut self,
+        lit: rut_ast::Lit,
+        negated: bool,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<(TypeId, crate::typed::LitVal)> {
+        use crate::typed::LitVal;
+        if negated && !matches!(lit, rut_ast::Lit::Int(..) | rut_ast::Lit::Float(..)) {
+            self.err(sp, "negation needs a number");
+            return Err(());
+        }
+        match lit {
+            rut_ast::Lit::Int(v, sfx) => {
+                let signed = if negated { -(v as i128) } else { v as i128 };
+                let hint_ty = self.numeric_pattern_hint(expected);
+                let expected_prim = match hint_ty.map(|e| self.types.table().kind(e).clone()) {
+                    Some(TyKind::Prim(p)) => Some(p),
+                    _ => None,
+                };
+                let ty = match sfx {
+                    Some(s) => crate::pkg::state::int_suffix_ty(s),
+                    None => {
+                        let outside_i32 = signed < i32::MIN as i128 || signed > i32::MAX as i128;
+                        match expected_prim {
+                            Some(p) if p.is_int() => {
+                                let (min, max) = pat_int_range(p);
+                                if signed < min || signed > max {
+                                    self.err(
+                                        sp,
+                                        format!(
+                                            "integer literal {signed} does not fit `{}`",
+                                            p.name()
+                                        ),
+                                    );
+                                    return Err(());
+                                }
+                                if outside_i32 {
+                                    self.err(sp, format!(
+                                        "integer literal {signed} exceeds the `i32` default — add an explicit suffix like `{}`",
+                                        p.name()
+                                    ));
+                                    return Err(());
+                                }
+                                hint_ty.expect("an int expected hint has a type")
+                            }
+                            Some(p) if p.is_float() => {
+                                if outside_i32 {
+                                    self.err(sp, format!(
+                                        "integer literal {signed} exceeds the `i32` default — in a float position write `{signed}.0`"
+                                    ));
+                                    return Err(());
+                                }
+                                hint_ty.expect("a float expected hint has a type")
+                            }
+                            _ => {
+                                if outside_i32 {
+                                    let hint = match pat_honest_int_suffix(signed) {
+                                        Some(suffix) => {
+                                            format!(" — add an explicit suffix like `{suffix}`")
+                                        }
+                                        None => " — no integer suffix fits it".to_string(),
+                                    };
+                                    self.err(
+                                        sp,
+                                        format!(
+                                            "integer literal {signed} exceeds the `i32` default{hint}"
+                                        ),
+                                    );
+                                    return Err(());
+                                }
+                                TY_I32
+                            }
+                        }
+                    }
+                };
+                let TyKind::Prim(p) = self.types.table().kind(ty).clone() else {
+                    return Ok((ty, LitVal::Int(signed as i64 as u64, sfx)));
+                };
+                if p.is_float() {
+                    return Ok((ty, LitVal::Float((signed as f64).to_bits(), None)));
+                }
+                let (min, max) = pat_int_range(p);
+                if signed < min || signed > max {
+                    self.err(
+                        sp,
+                        format!(
+                            "integer literal {signed} does not fit `{}`",
+                            self.ty_name(ty).text
+                        ),
+                    );
+                    return Err(());
+                }
+                Ok((ty, LitVal::Int(signed as i64 as u64, sfx)))
+            }
+            rut_ast::Lit::Float(raw_bits, sfx) => {
+                let val = f64::from_bits(raw_bits);
+                let val = if negated { -val } else { val };
+                if sfx.is_none() && (!val.is_finite() || val.abs() > f32::MAX as f64) {
+                    self.err(
+                        sp,
+                        format!(
+                            "float literal {:e} exceeds the `f32` default — add an explicit `f64` suffix",
+                            val
+                        ),
+                    );
+                    return Err(());
+                }
+                let ty = match sfx {
+                    Some(s) => crate::pkg::state::float_suffix_ty(s),
+                    None => match self.numeric_pattern_hint(expected) {
+                        Some(e)
+                            if matches!(
+                                self.types.table().kind(e),
+                                TyKind::Prim(p) if p.is_float()
+                            ) =>
+                        {
+                            e
+                        }
+                        _ => TY_F32,
+                    },
+                };
+                Ok((ty, LitVal::Float(val.to_bits(), sfx)))
+            }
+            rut_ast::Lit::Nil => {
+                let ty = match expected {
+                    Some(e) if matches!(self.types.table().kind(e), TyKind::Opt { .. }) => e,
+                    _ => TY_NIL,
+                };
+                Ok((ty, LitVal::Nil))
+            }
+            rut_ast::Lit::Str(s) => Ok((TY_STR, LitVal::Str(s.into()))),
+            rut_ast::Lit::RawStr(s) => Ok((TY_STR, LitVal::RawStr(s.into()))),
+            rut_ast::Lit::Bool(b) => Ok((TY_BOOL, LitVal::Bool(b))),
+        }
+    }
+
+    /// Duplicate and reachability analysis over flattened patterns in
+    /// source order. Exact duplicates win over unreachable diagnostics.
+    pub(crate) fn check_pattern_order(
+        &mut self,
+        resolved: &[ResolvedPat],
+        st: TypeId,
+    ) -> TcResult<()> {
+        let enum_len = match self.types.table().kind(st) {
+            TyKind::Enum { members } => Some(members.len()),
+            _ => None,
+        };
+        let is_bool = st == TY_BOOL;
+        let mut seen: Vec<PatternKey> = Vec::new();
+        let mut prior_complete = false;
+        let mut had_diag = false;
+        for pat in resolved {
+            if seen.contains(&pat.key) {
+                self.err(pat.span, format!("duplicate pattern `{}`", pat.text));
+                had_diag = true;
+                continue;
+            }
+            if prior_complete {
+                self.err(
+                    pat.span,
+                    format!(
+                        "unreachable pattern `{}` — an earlier pattern already matches it",
+                        pat.text
+                    ),
+                );
+                had_diag = true;
+                continue;
+            }
+            seen.push(pat.key.clone());
+            match &pat.key {
+                PatternKey::Wild => prior_complete = true,
+                PatternKey::Enum { enum_ty, .. } if enum_len.is_some() => {
+                    let covered = seen
+                        .iter()
+                        .filter(
+                            |k| matches!(k, PatternKey::Enum { enum_ty: et, .. } if et == enum_ty),
+                        )
+                        .count();
+                    if covered >= enum_len.unwrap_or(usize::MAX) {
+                        prior_complete = true;
+                    }
+                }
+                PatternKey::Lit {
+                    ty,
+                    value: LitKey::Bool(_),
+                } if is_bool => {
+                    let has = |want: bool| {
+                        seen.iter().any(|k| {
+                            matches!(
+                                k,
+                                PatternKey::Lit { ty: t, value: LitKey::Bool(b) }
+                                    if t == ty && *b == want
+                            )
+                        })
+                    };
+                    if has(true) && has(false) {
+                        prior_complete = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if had_diag {
+            Err(())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Exhaustiveness over resolved canonical keys (only when no wildcard
+    /// is present and every pattern resolved cleanly).
+    pub(crate) fn check_pattern_coverage(
+        &mut self,
+        resolved: &[ResolvedPat],
+        st: TypeId,
+        sp: ModuleFileSpan,
+    ) -> TcResult<()> {
+        if let TyKind::Enum { members } = self.types.table().kind(st) {
+            if members.is_empty() {
+                self.err(
+                    sp,
+                    format!(
+                        "`when` over empty enum `{}` has no members to cover",
+                        self.ty_name(st).text
+                    ),
+                );
+                return Err(());
+            }
+        }
+        if resolved.iter().any(|p| p.key == PatternKey::Wild) {
+            return Ok(());
+        }
+        let scrut_key = self.types.key_of(st);
+        match self.types.table().kind(st).clone() {
+            TyKind::Enum { members } => {
+                let missing: Vec<String> = members
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| {
+                        !resolved.iter().any(|p| {
+                            matches!(
+                                &p.key,
+                                PatternKey::Enum { enum_ty, member }
+                                    if *enum_ty == scrut_key && *member == *i as u32
+                            )
+                        })
+                    })
+                    .map(|(_, (m, _))| format!("`{}`", m.text))
+                    .collect();
+                if missing.is_empty() {
+                    return Ok(());
+                }
+                let verb = if missing.len() == 1 { "is" } else { "are" };
+                self.err(
+                    sp,
+                    format!(
+                        "`when` over an enum must be exhaustive — {} {verb} not covered and there is no `else` arm",
+                        missing.join(" and ")
+                    ),
+                );
+                Err(())
+            }
+            _ if st == TY_BOOL => {
+                let has = |want: bool| {
+                    resolved.iter().any(|p| {
+                        matches!(
+                            &p.key,
+                            PatternKey::Lit { ty, value: LitKey::Bool(b) }
+                                if *ty == scrut_key && *b == want
+                        )
+                    })
+                };
+                let missing: Vec<&str> = [("true", true), ("false", false)]
+                    .into_iter()
+                    .filter_map(|(name, bit)| (!has(bit)).then_some(name))
+                    .collect();
+                if missing.is_empty() {
+                    return Ok(());
+                }
+                let names = missing
+                    .iter()
+                    .map(|n| format!("`{n}`"))
+                    .collect::<Vec<_>>()
+                    .join(" and ");
+                let verb = if missing.len() == 1 { "is" } else { "are" };
+                self.err(
+                    sp,
+                    format!(
+                        "`when` over `bool` must cover `true` and `false` — {names} {verb} not covered"
+                    ),
+                );
+                Err(())
+            }
+            _ => {
+                self.err(
+                    sp,
+                    format!(
+                        "`when` over `{}` needs an `else` arm — only enums and `bool` are enumerable",
+                        self.ty_name(st).text
+                    ),
+                );
+                Err(())
+            }
+        }
+    }
+
+    /// Specialization recheck of a template-deferred `when`: resolve every
+    /// deferred pattern against the now-concrete scrutinee type, then run
+    /// the same duplicate/unreachable/coverage verdicts the direct compile
+    /// runs, and rewrite the concrete plans (`Always`/`Lit`/`Enum`).
+    pub(crate) fn recheck_when_patterns(
+        &mut self,
+        st: TypeId,
+        arms: &mut [crate::typed::WhenArmIr],
+        sp: ModuleFileSpan,
+    ) -> TcResult<()> {
+        if !arms.iter().any(|a| !a.deferred.is_empty()) {
+            return Ok(());
+        }
+        let scrut_key = self.types.key_of(st);
+        let mut resolved: Vec<ResolvedPat> = Vec::new();
+        for arm in arms.iter_mut() {
+            for i in 0..arm.pats.len() {
+                let Some(d) = arm.deferred.get(i).cloned() else {
+                    continue;
+                };
+                let (plan, rp) = if let Some(dl) = d.lit {
+                    let (lty, value) =
+                        self.resolve_pattern_lit(dl.lit, dl.negated, Some(st), d.span)?;
+                    if lty != st {
+                        self.err(
+                            d.span,
+                            format!(
+                                "`when` pattern `{}` does not match the scrutinee type `{}`",
+                                d.text,
+                                self.ty_name(st).text
+                            ),
+                        );
+                        return Err(());
+                    }
+                    let ty = self.types.key_of(lty);
+                    let plan = crate::typed::PatternPlan::Lit {
+                        lit: value.clone(),
+                        ty: ty.clone(),
+                        scrut_ty: scrut_key.clone(),
+                    };
+                    let rp = ResolvedPat {
+                        plan: plan.clone(),
+                        key: PatternKey::Lit {
+                            ty,
+                            value: lit_key(&value),
+                        },
+                        span: d.span,
+                        text: d.text.to_string(),
+                    };
+                    (plan, rp)
+                } else {
+                    match arm.pats.get(i).cloned() {
+                        Some(crate::typed::PatternPlan::Always) => {
+                            let plan = crate::typed::PatternPlan::Always;
+                            let rp = ResolvedPat {
+                                plan: plan.clone(),
+                                key: PatternKey::Wild,
+                                span: d.span,
+                                text: d.text.to_string(),
+                            };
+                            (plan, rp)
+                        }
+                        Some(crate::typed::PatternPlan::Enum { enum_ty, member }) => {
+                            if enum_ty != scrut_key {
+                                self.err(
+                                    d.span,
+                                    format!(
+                                        "`when` pattern `{}` does not match the scrutinee type `{}`",
+                                        d.text,
+                                        self.ty_name(st).text
+                                    ),
+                                );
+                                return Err(());
+                            }
+                            let plan = crate::typed::PatternPlan::Enum {
+                                enum_ty: enum_ty.clone(),
+                                member,
+                            };
+                            let rp = ResolvedPat {
+                                plan: plan.clone(),
+                                key: PatternKey::Enum { enum_ty, member },
+                                span: d.span,
+                                text: d.text.to_string(),
+                            };
+                            (plan, rp)
+                        }
+                        _ => {
+                            self.err(
+                                d.span,
+                                format!("deferred `when` pattern `{}` has no plan", d.text),
+                            );
+                            return Err(());
+                        }
+                    }
+                };
+                arm.pats[i] = plan;
+                resolved.push(rp);
+            }
+        }
+        self.check_pattern_order(&resolved, st)?;
+        self.check_pattern_coverage(&resolved, st, sp)?;
+        for arm in arms.iter_mut() {
+            arm.deferred.clear();
+        }
+        Ok(())
     }
 }

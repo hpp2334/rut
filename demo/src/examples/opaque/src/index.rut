@@ -38,13 +38,13 @@ function erase_and_recover() {
 
     let p = opaque::downcast::<Point>(box1); // ?Point — the nullable
     when (p != nil) {
-        true -> { log.info(f"point {p!.x} {p!.y}"); },
+        true -> { let v2 = p!.x; let v3 = p!.y; log.info(f"point {v2} {v3}"); },
         else -> { log.info("point: nil"); },
     }
     let wrong = opaque::downcast::<i32>(box2); // wrong type: nil, no trap
-    log.info(f"sour? {opaque::downcast::<Flavor>(box2) != nil} wrong? {wrong == nil}");
-    log.info(
-        f"str recovers: {opaque::downcast::<str>(box3) != nil}", // the box's payload question is downcast's — the check and the recovery in one spelling
+    let v4 = opaque::downcast::<Flavor>(box2) != nil; let v5 = wrong == nil; log.info(f"sour? {v4} wrong? {v5}");
+    let v6 = opaque::downcast::<str>(box3) != nil; log.info(
+        f"str recovers: {v6}", // the box's payload question is downcast's — the check and the recovery in one spelling
     );
 }
 
@@ -57,7 +57,7 @@ function alias_law() {
     p!.x = 9; // write through a recovery...
     q!.y = 7; // ...through the other...
     pt.y = 5; // ...and back from the source
-    log.info(f"one cell: {pt.x} {pt.y} {p!.y} {q!.x}");
+    let x2 = pt.x; let y2 = pt.y; let v7 = p!.y; let v8 = q!.x; log.info(f"one cell: {x2} {y2} {v7} {v8}");
 }
 
 function share_vs_copy() {
@@ -67,9 +67,9 @@ function share_vs_copy() {
     // mutation through s is visible in o
     let o2 = opaque(s); // a second BOX over the same payload cell
 
-    log.info(f"same session: {opaque::downcast::<Session>(o) != nil}");
-    log.info(
-        f"distinct boxes: {o == o2}", // false — two boxes, one shared payload
+    let v9 = opaque::downcast::<Session>(o) != nil; log.info(f"same session: {v9}");
+    let v10 = o == o2; log.info(
+        f"distinct boxes: {v10}", // false — two boxes, one shared payload
     );
 }
 
@@ -80,11 +80,11 @@ function prim_value() {
     n = 9; // ...so the source moving stays out
     let v = opaque::downcast::<i32>(b);
     when (v != nil) {
-        true -> { log.info(f"value {v!}"); },
+        true -> { let v11 = v!; log.info(f"value {v11}"); },
         else -> { log.info("value: nil"); },
     }
     let sbox = opaque("s");
-    log.info(f"str box misses i32: {opaque::downcast::<i32>(sbox) == nil}");
+    let v12 = opaque::downcast::<i32>(sbox) == nil; log.info(f"str box misses i32: {v12}");
 }
 
 function nested() {
@@ -93,11 +93,11 @@ function nested() {
     //
     let boxes: [opaque] =
         [opaque(Point { x: 3, y: 4 }), opaque("two"), opaque(Point { x: 5, y: 6 })];
-    log.info(
-        f"{boxes.len()} boxes; first recovers: {opaque::downcast::<Point>(boxes[0]) != nil}", // the payload question is downcast's — recover via `opaque::downcast::<T>`
+    let v13 = boxes.len(); let v14 = opaque::downcast::<Point>(boxes[0]) != nil; log.info(
+        f"{v13} boxes; first recovers: {v14}", // the payload question is downcast's — recover via `opaque::downcast::<T>`
     );
     let arr: [opaque] = [opaque(5)];
-    log.info(f"arr {arr.len()}");
+    let v15 = arr.len(); log.info(f"arr {v15}");
 }
 
 offer function main() {

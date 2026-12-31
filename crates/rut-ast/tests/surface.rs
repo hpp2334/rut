@@ -723,22 +723,18 @@ fn host_async_fn_terminates_on_malformed() {
 
 #[test]
 fn removed_forms_are_rejected() {
-    // `host primitive` — the removed member-surface grammar
-    let (_, diags) = parse("public host primitive string { function len(self) -> i32; }");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected `function` after `host`")),
-        "`host primitive` must be diagnosed: {diags:?}"
-    );
-    // `host struct` is not grammar — the host surface frame accepts
-    // `fn` and `async fn` only, so the ordinary miss answers
+    // bare `host` is not a declaration head — no SurfaceFrame
+    let (_, diags) = parse("host primitive string { function len(self) -> i32; }");
+    assert_eq!(diags.len(), 1, "one bare-host row: {diags:?}");
+    assert_eq!(diags[0].msg, "expected a declaration, found `host`");
+    // `export host struct`: the table recognizes `host function` /
+    // `host async function` only, so the ordinary export miss answers
     let (_, diags) = parse("export host struct Canvas { function flush(self) -> nil; }");
     assert!(
         diags.iter().any(|d| d
             .msg
-            .contains("expected `function` after `host`, found `struct`")),
-        "`host struct` must be diagnosed: {diags:?}"
+            .contains("`export` must precede a declaration, found `host`")),
+        "`export host struct` must be diagnosed: {diags:?}"
     );
     // `extern` left the reserved table with its refusal arm: the word
     // is an ordinary identifier, so `export extern function` draws the
@@ -873,4 +869,41 @@ function bare() -> bool { return true; }
         panic!("a namespace clause, got {:?}", row.clause);
     };
     assert_eq!(doc.text(name.span), "net");
+}
+
+#[test]
+fn host_body_is_one_row_at_brace_and_stays_bodiless() {
+    // sync and async host rows share the bodiless law: one row at the
+    // `{`, the balanced body is swallowed, the row stays bodiless, and
+    // the following item parses clean
+    for (decl, async_row) in [
+        (
+            "export host function read(x: i32) -> i32 { return x; }\nfunction after() -> i32 { return 1; }\n",
+            false,
+        ),
+        (
+            "export host async function fetch(x: i32) -> i32 { return x; }\nfunction after() -> i32 { return 1; }\n",
+            true,
+        ),
+    ] {
+        let (doc, diags) = parse(decl);
+        assert_eq!(diags.len(), 1, "{decl:?}: one host-body row: {diags:?}");
+        assert_eq!(
+            diags[0].msg,
+            "a host function is a bodiless declaration — delete its body, or declare an ordinary `function` with a body"
+        );
+        let brace = decl.find('{').unwrap() as u32;
+        assert_eq!(diags[0].span.lo, brace, "the row sits at the body `{{`");
+        let ast = doc.ast();
+        let items = ast.root().items(ast);
+        assert_eq!(items.len(), 2, "{decl:?}: row + following item: {items:?}");
+        let ItemRef::Fn(h) = items[0] else {
+            panic!("expected the host Fn item, got {:?}", items[0]);
+        };
+        let f = h.get(ast);
+        assert!(f.body.is_none(), "the host row stays bodiless");
+        assert_eq!(f.linkage(), Linkage::Host);
+        assert_eq!(f.is_async(), async_row);
+        assert!(matches!(items[1], ItemRef::Fn(_)), "following fn survives");
+    }
 }

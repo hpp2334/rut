@@ -1,0 +1,224 @@
+//! The one item-head derivation table law: one derivation in
+//! `parser/item.rs`, no second keyword table, every head/boundary
+//! consumer asks it, and the balanced recovery never splits a body at
+//! an inner `;` or a bare contextual word.
+
+mod common;
+
+use common::parse;
+
+use rut_ast::ItemRef;
+
+fn parser_source(name: &str) -> String {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/parser")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+#[test]
+fn one_item_head_table_and_no_retired_tables() {
+    let item = parser_source("item.rs");
+    for needle in [
+        "pub(crate) fn item_head(p: &Parser) -> ItemHead",
+        "pub(crate) enum ItemHeadKind",
+        "pub(crate) enum ItemHead",
+        "pub(crate) fn is_block_boundary(self) -> bool",
+        "pub(crate) fn word(self) -> &'static str",
+        "pub(crate) fn decl_message(self) -> &'static str",
+    ] {
+        assert!(item.contains(needle), "item.rs missing `{needle}`");
+    }
+    for variant in [
+        "Import",
+        "Export",
+        "Const",
+        "Type",
+        "Enum",
+        "Struct",
+        "Interface",
+        "Fn",
+        "AsyncFn",
+        "OfferFn",
+        "HostFn",
+        "HostAsyncFn",
+        "IntrinsicFn",
+        "IntrinsicStruct",
+        "IntrinsicPrimitive",
+        "PublicScoped",
+        "ModuleLet",
+        "StatementKeyword",
+        "PrimitiveRefused",
+    ] {
+        assert!(
+            item.contains(&format!("    {variant},")),
+            "ItemHeadKind missing `{variant}`"
+        );
+    }
+    let all = [
+        "item.rs", "frame.rs", "mod.rs", "stmt.rs", "expr.rs", "ty.rs",
+    ]
+    .into_iter()
+    .map(parser_source)
+    .collect::<Vec<_>>()
+    .join("\n");
+    assert!(
+        !all.contains("starts_module_item"),
+        "the retired duplicate head table must be gone"
+    );
+    assert!(
+        !all.contains("item_start_word"),
+        "the retired word table must be gone"
+    );
+    // one item_head definition, asked from the dispatch/boundary consumers
+    assert_eq!(
+        all.matches("fn item_head(p: &Parser)").count(),
+        1,
+        "exactly one item_head derivation"
+    );
+    assert!(item.matches("fn classify_item").count() == 1);
+    assert!(item.matches("fn classify_export").count() == 1);
+    assert!(
+        parser_source("mod.rs").contains("item::item_head(self)"),
+        "at_item_start asks the one table"
+    );
+    assert!(
+        parser_source("frame.rs").contains("item_head(p)"),
+        "the item sync boundary asks the one table"
+    );
+    let stmt = parser_source("stmt.rs");
+    assert!(
+        stmt.contains("item_head(p)"),
+        "BlockFrame::next_stmt / declaration refusal ask the one table"
+    );
+    assert!(
+        !stmt.contains("starts_module_item"),
+        "stmt.rs must not ask a duplicate table"
+    );
+}
+
+#[test]
+fn declaration_heads_dispatch_through_the_one_table() {
+    let clean = [
+        "function f() -> nil { }\n",
+        "async function f() -> nil { }\n",
+        "offer function main() -> nil { }\n",
+        "host function f() -> i32;\n",
+        "host async function f() -> i32;\n",
+        "intrinsic function f() -> nil;\n",
+        "intrinsic struct S { function m(self) -> nil; }\n",
+        "intrinsic primitive p { function f(self) -> nil; }\n",
+        "export host function f() -> i32;\n",
+        "export host async function f() -> i32;\n",
+        "export async function f() -> i32 { return 0; }\n",
+        "export intrinsic function f() -> nil;\n",
+        "export intrinsic struct S { }\n",
+        "struct S { x: i32 }\n",
+        "interface I { function m(self) -> nil; }\n",
+        "enum E { A }\n",
+        "type T = i32;\n",
+        "const C: i32 = 1;\n",
+        "import { A } from \"ink\";\n",
+        "export { A } from \"ink\";\n",
+    ];
+    for src in clean {
+        let (_, diags) = parse(src);
+        assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
+    }
+    // `public(..)` at item head: the scope error, declaration survives
+    let (doc, diags) = parse("public(mod) type T = i32;\n");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].msg, "expected `pkg` in public(..)");
+    assert!(matches!(
+        doc.ast().root().items(doc.ast())[0],
+        ItemRef::Alias(_)
+    ));
+    // bare `public` is the member-dial refusal
+    let (_, diags) = parse("public function f() -> nil { }\n");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "`public` marks a struct member — a top-level declaration is exported with `export`"
+    );
+}
+
+#[test]
+fn bare_contextual_words_are_not_heads_and_bare_host_is_refused() {
+    // bare `host` is not a declaration head — no SurfaceFrame
+    let (doc, diags) = parse("host;\nfunction after() -> i32 { return 1; }\n");
+    assert_eq!(diags.len(), 1, "one bare-host row: {diags:?}");
+    assert_eq!(diags[0].msg, "expected a declaration, found `host`");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "fence + following item: {items:?}");
+    assert!(matches!(items[0], ItemRef::Error(_)));
+    assert!(matches!(items[1], ItemRef::Fn(_)));
+
+    // `offer`/`async` without `function` are unknown heads, not
+    // lookaheads into a declaration
+    for word in ["offer", "async"] {
+        let src = format!("{word};\nfunction after() -> i32 {{ return 1; }}\n");
+        let (doc, diags) = parse(&src);
+        assert_eq!(diags.len(), 1, "one `{word}` row: {diags:?}");
+        assert_eq!(
+            diags[0].msg,
+            format!("expected a declaration, found `{word}`")
+        );
+        let ast = doc.ast();
+        let items = ast.root().items(ast);
+        assert_eq!(items.len(), 2, "{word}: fence + item: {items:?}");
+        assert!(matches!(items[1], ItemRef::Fn(_)));
+    }
+}
+
+#[test]
+fn identifier_use_of_type_like_words_is_not_a_head() {
+    // `implement Foo` in the head clause is a type name, not a head
+    let src = "struct C implement Foo { x: i32 }\n";
+    let (_, diags) = parse(src);
+    assert!(diags.is_empty(), "`implement Foo` is a clause: {diags:?}");
+
+    // `type`/`offer`/`host` name bindings/methods when not at a head
+    let src = "function f() -> nil { let type = 1; let offer = type; let intrinsic = offer; }\n";
+    let (_, diags) = parse(src);
+    assert!(
+        diags.is_empty(),
+        "contextual names remain identifiers: {diags:?}"
+    );
+    let src = "struct S { public type: i32; public offer: i32; }\n";
+    let (_, diags) = parse(src);
+    assert!(diags.is_empty(), "contextual field names: {diags:?}");
+}
+
+#[test]
+fn item_resync_balances_nested_declarations_and_never_stops_at_inner_semis() {
+    let src = "class Foo {\n    function m(self) {\n        let x = 1;\n        let y = 2;\n    }\n}\nfunction after() -> i32 { return 7; }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one class row: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "fence + following item: {items:?}");
+    let ItemRef::Error(h) = items[0] else {
+        panic!("class fences");
+    };
+    let text = h.get(ast).span.text(doc.text(doc.span()));
+    assert!(
+        text.starts_with("class Foo") && text.ends_with('}'),
+        "the fence consumed the whole balanced body, got {text:?}"
+    );
+    assert!(
+        text.contains("let y = 2;"),
+        "inner semicolons stay inside the fence"
+    );
+    assert!(matches!(items[1], ItemRef::Fn(_)));
+
+    // a malformed declaration followed by a balanced nested declaration
+    let src = "class A { public x: i32; }\nstruct B { y: i32 }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one class row: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "fence + struct: {items:?}");
+    assert!(matches!(items[0], ItemRef::Error(_)));
+    assert!(matches!(items[1], ItemRef::Struct(_)));
+}

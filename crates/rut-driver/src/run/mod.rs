@@ -459,17 +459,47 @@ impl RutRun {
             Err(e) => {
                 let msg = e.to_string();
                 if diags.is_empty() {
-                    diags.push(Diag {
-                        file: String::new(),
-                        start: 0,
-                        end: 0,
-                        kind: "emit".into(),
-                        msg: msg.clone(),
-                    });
-                    if !rendered_diags.is_empty() && !rendered_diags.ends_with('\n') {
-                        rendered_diags.push('\n');
+                    if let Some(d) = e.diag {
+                        let file = d.file.unwrap_or_default();
+                        let span = rut_ast::lexer::span::Span::new(d.span.lo, d.span.hi);
+                        let row = rut_compiler::PackageDiag {
+                            pkg: root.clone(),
+                            file: file.clone(),
+                            start: span.lo,
+                            end: span.hi,
+                            kind: "emit".into(),
+                            msg: d.msg.clone(),
+                        };
+                        diags.push(Diag {
+                            file,
+                            start: span.lo,
+                            end: span.hi,
+                            kind: "emit".into(),
+                            msg: d.msg,
+                        });
+                        let rendered = diag::render(std::slice::from_ref(&row), &sources);
+                        if !rendered.is_empty() {
+                            if !rendered_diags.is_empty() && !rendered_diags.ends_with('\n') {
+                                rendered_diags.push('\n');
+                            }
+                            rendered_diags.push_str(&rendered);
+                            if !rendered_diags.ends_with('\n') {
+                                rendered_diags.push('\n');
+                            }
+                        }
+                    } else {
+                        diags.push(Diag {
+                            file: String::new(),
+                            start: 0,
+                            end: 0,
+                            kind: "emit".into(),
+                            msg: msg.clone(),
+                        });
+                        if !rendered_diags.is_empty() && !rendered_diags.ends_with('\n') {
+                            rendered_diags.push('\n');
+                        }
+                        rendered_diags.push_str(&format!("error: {msg}\n"));
                     }
-                    rendered_diags.push_str(&format!("error: emit: {msg}\n"));
                 }
                 Err(RunError::law(msg))
             }

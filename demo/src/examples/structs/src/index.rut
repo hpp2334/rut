@@ -85,7 +85,7 @@ struct Version {
     }
 
     public function label(self) -> str {
-        return f"{self.major}.{self.minor}";
+        let major2 = self.major; let minor2 = self.minor; return f"{major2}.{minor2}";
     }
 }
 
@@ -96,7 +96,7 @@ function structs() {
     c.press();
     let r = Rect::new(3, 4);
     let v = Version::parse("1.2"); // ?Version — nil on failure
-    log.info(f"count={c.count()} area={r.area()}");
+    let v2 = c.count(); let v3 = r.area(); log.info(f"count={v2} area={v3}");
     // let bad = Rect::new(3);       // ERROR: arity — the struct's construction
     // contract is whatever its methods say
     // Rect { w: 1, h: 1 };         // ERROR: sealed — w/h are private; use Rect::new(1, 1)

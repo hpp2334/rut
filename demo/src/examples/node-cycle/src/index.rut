@@ -38,7 +38,7 @@ function make_cycle() -> ?Node {
 offer function main() {
     let log = Logger::new("cycle");
     let head = make_cycle();
-    log.info(f"head.next alive: {head!.next != nil}");
+    let v = head!.next != nil; log.info(f"head.next alive: {v}");
     // the cycle stays live to the end of scope: both cells free only
     // when the retained handles do. `Weak<T>` is the weak-edge answer,
     // not a collector — this example keeps the strong shape and shows

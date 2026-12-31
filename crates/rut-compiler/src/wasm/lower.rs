@@ -8,8 +8,10 @@ use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::sym;
 use rut_ast::IdentId;
 
+use crate::key::Spec;
 use crate::keyed::{BindingId, BodyKey, BuiltinOp, CallTarget, IntrinsicTable, TypeKey};
 use crate::link::{Linked, LinkedBodyCode};
+use crate::session::files::ModuleFileSpan;
 use crate::typed::captures;
 use crate::typed::{
     AssignTarget, BinKind, CallIr, ChildIr, FStrPart, IrNode, Kind, LitVal, LocalRef, PathPlan,
@@ -17,7 +19,7 @@ use crate::typed::{
 };
 use crate::wasm::ctx::Ctx;
 use crate::wasm::plan::*;
-use crate::wasm::EmitError;
+use crate::wasm::EmitFault;
 
 pub(crate) struct ProgramBuilder {
     pub(crate) funcs: Vec<Option<FuncPlan>>,
@@ -66,7 +68,7 @@ impl ProgramBuilder {
         self.funcs.len() - 1
     }
 
-    pub(crate) fn table_slot(&mut self, target: TableTarget) -> Result<u32, EmitError> {
+    pub(crate) fn table_slot(&mut self, target: TableTarget) -> Result<u32, EmitFault> {
         if let Some(&idx) = self.table_map.get(&target) {
             return Ok(idx);
         }
@@ -77,10 +79,36 @@ impl ProgramBuilder {
     }
 }
 
+fn body_key_fault(linked: &Linked, key: &BodyKey, fault: EmitFault) -> EmitFault {
+    let BodyKey::Node { node, .. } = key;
+    let span = linked
+        .bodies
+        .iter()
+        .find(|b| &b.key == key)
+        .map(|b| match &b.code {
+            LinkedBodyCode::Rut { ir, .. } => ir.span(ir.body),
+            LinkedBodyCode::Host { .. } => ModuleFileSpan::NONE,
+        })
+        .unwrap_or(ModuleFileSpan::NONE);
+    fault.or_at(&node.pkg, span)
+}
+
+fn body_fid_fault(linked: &Linked, fid: u32, fault: EmitFault) -> EmitFault {
+    let Some(row) = linked.bodies.get(fid as usize) else {
+        return fault;
+    };
+    let BodyKey::Node { node, .. } = &row.key;
+    let span = match &row.code {
+        LinkedBodyCode::Rut { ir, .. } => ir.span(ir.body),
+        LinkedBodyCode::Host { .. } => ModuleFileSpan::NONE,
+    };
+    fault.or_at(&node.pkg, span)
+}
+
 pub(crate) fn lower_program(
     ctx: &mut Ctx<'_>,
     linked: &Linked,
-) -> Result<LoweredProgram, EmitError> {
+) -> Result<LoweredProgram, EmitFault> {
     let mut builder = ProgramBuilder::new();
     // lower every root body first
     for (row_idx, body) in linked.bodies.iter().enumerate() {
@@ -115,10 +143,11 @@ pub(crate) fn lower_program(
                     Role::Lambda
                 }
                 _ => {
-                    return Err(EmitError::new(format!(
+                    let fault = EmitFault::new(format!(
                         "linked body `{}` was not reachable from a root body",
                         body.key.key_desc()
-                    )))
+                    ));
+                    return Err(body_key_fault(linked, &body.key, fault));
                 }
             };
             // Lambda with no parent capture information: derive from its own use types is
@@ -127,10 +156,11 @@ pub(crate) fn lower_program(
             if caps.is_empty() {
                 lower_body_impl(ctx, &mut builder, body.key.clone(), ir, role, &[])?;
             } else {
-                return Err(EmitError::new(format!(
+                let fault = EmitFault::new(format!(
                     "lambda body `{}` has captures but no lowering parent",
                     body.key.key_desc()
-                )));
+                ));
+                return Err(body_key_fault(linked, &body.key, fault));
             }
         }
     }
@@ -147,21 +177,20 @@ pub(crate) fn lower_program(
     let mut offered: Vec<(String, BodyKey)> = Vec::new();
     for (name, body_fid) in &linked.offers {
         if offer_names.insert(name.clone(), ()).is_some() {
-            return Err(EmitError::new(format!(
-                "duplicate callable offer name `{name}`"
-            )));
+            let fault = EmitFault::new(format!("duplicate callable offer name `{name}`"));
+            return Err(body_fid_fault(linked, *body_fid, fault));
         }
-        let body = linked
-            .bodies
-            .get(*body_fid as usize)
-            .ok_or_else(|| EmitError::new(format!("offer `{name}` names no body")))?;
+        let body = linked.bodies.get(*body_fid as usize).ok_or_else(|| {
+            let fault = EmitFault::new(format!("offer `{name}` names no body"));
+            body_fid_fault(linked, *body_fid, fault)
+        })?;
         offered.push((name.clone(), body.key.clone()));
     }
     for (i, (name, key)) in offered.into_iter().enumerate() {
-        let direct = *builder
-            .direct_funcs
-            .get(&key)
-            .ok_or_else(|| EmitError::new(format!("offer `{name}` has no direct body")))?;
+        let direct = *builder.direct_funcs.get(&key).ok_or_else(|| {
+            let fault = EmitFault::new(format!("offer `{name}` has no direct body"));
+            body_key_fault(linked, &key, fault)
+        })?;
         builder.offers.push(OfferPlan {
             name,
             export_symbol: format!("rut_offer_{i}"),
@@ -177,7 +206,10 @@ pub(crate) fn lower_program(
             .bodies
             .iter()
             .find(|b| b.key == offer.body)
-            .ok_or_else(|| EmitError::new("offer body vanished"))?;
+            .ok_or_else(|| {
+                let fault = EmitFault::new("offer body vanished");
+                body_key_fault(linked, &offer.body, fault)
+            })?;
         if let LinkedBodyCode::Rut { params, ret, .. } = &body.code {
             offer.params = params.clone();
             offer.ret = *ret;
@@ -187,7 +219,7 @@ pub(crate) fn lower_program(
         funcs: builder
             .funcs
             .into_iter()
-            .map(|f| f.ok_or_else(|| EmitError::new("reserved function slot was never filled")))
+            .map(|f| f.ok_or_else(|| EmitFault::new("reserved function slot was never filled")))
             .collect::<Result<Vec<_>, _>>()?,
         tables: builder.tables,
         offers: builder.offers,
@@ -244,54 +276,59 @@ fn lower_body_impl(
     ir: &TypedIr,
     role: Role,
     cap_tys: &[TypeId],
-) -> Result<(), EmitError> {
+) -> Result<(), EmitFault> {
     if builder.lowered.contains_key(&key) {
         return Ok(());
     }
     let BodyKey::Node { ref node, .. } = key;
-    let key_for_map = key.clone();
-    let body_id = *ctx
-        .body_ids
-        .get(&key)
-        .ok_or_else(|| EmitError::new("lowering a body not present in link"))?;
-    let trace_fn = body_id;
-    match role {
-        Role::Direct => {
-            let fn_idx = builder.reserve_func();
-            let plan = lower_sync_body(ctx, builder, &key, ir, None, trace_fn)?;
-            builder.funcs[fn_idx] = Some(plan);
-            builder.direct_funcs.insert(key.clone(), fn_idx);
-            builder.lowered.insert(key_for_map, LoweredInfo::Direct);
+    let pkg = node.pkg.clone();
+    let body_span = ir.span(ir.body);
+    let result: Result<(), EmitFault> = (|| {
+        let key_for_map = key.clone();
+        let body_id = *ctx
+            .body_ids
+            .get(&key)
+            .ok_or_else(|| EmitFault::new("lowering a body not present in link"))?;
+        let trace_fn = body_id;
+        match role {
+            Role::Direct => {
+                let fn_idx = builder.reserve_func();
+                let plan = lower_sync_body(ctx, builder, &key, ir, None, trace_fn)?;
+                builder.funcs[fn_idx] = Some(plan);
+                builder.direct_funcs.insert(key.clone(), fn_idx);
+                builder.lowered.insert(key_for_map, LoweredInfo::Direct);
+            }
+            Role::Lambda => {
+                let fn_idx = builder.reserve_func();
+                let plan = lower_sync_body(ctx, builder, &key, ir, Some(cap_tys), trace_fn)?;
+                builder.funcs[fn_idx] = Some(plan);
+                builder.lambda_funcs.insert(key.clone(), fn_idx);
+                builder.lowered.insert(key_for_map, LoweredInfo::Lambda);
+                let _ = node;
+            }
+            Role::Async => {
+                let poll_idx = builder.reserve_func();
+                let release_idx = builder.reserve_func();
+                let info = lower_async_body(
+                    ctx,
+                    builder,
+                    &key,
+                    ir,
+                    cap_tys,
+                    trace_fn,
+                    poll_idx,
+                    release_idx,
+                )?;
+                builder.release_funcs.insert(key.clone(), release_idx);
+                builder.poll_funcs.push((info.poll_id, poll_idx));
+                builder
+                    .lowered
+                    .insert(key_for_map, LoweredInfo::Async(info));
+            }
         }
-        Role::Lambda => {
-            let fn_idx = builder.reserve_func();
-            let plan = lower_sync_body(ctx, builder, &key, ir, Some(cap_tys), trace_fn)?;
-            builder.funcs[fn_idx] = Some(plan);
-            builder.lambda_funcs.insert(key.clone(), fn_idx);
-            builder.lowered.insert(key_for_map, LoweredInfo::Lambda);
-            let _ = node;
-        }
-        Role::Async => {
-            let poll_idx = builder.reserve_func();
-            let release_idx = builder.reserve_func();
-            let info = lower_async_body(
-                ctx,
-                builder,
-                &key,
-                ir,
-                cap_tys,
-                trace_fn,
-                poll_idx,
-                release_idx,
-            )?;
-            builder.release_funcs.insert(key.clone(), release_idx);
-            builder.poll_funcs.push((info.poll_id, poll_idx));
-            builder
-                .lowered
-                .insert(key_for_map, LoweredInfo::Async(info));
-        }
-    }
-    Ok(())
+        Ok(())
+    })();
+    result.map_err(|f| f.or_at(&pkg, body_span))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -340,13 +377,13 @@ fn lower_sync_body(
     ir: &TypedIr,
     cap_tys: Option<&[TypeId]>,
     trace_fn: u32,
-) -> Result<FuncPlan, EmitError> {
+) -> Result<FuncPlan, EmitFault> {
     lower_sync_body_inner(ctx, builder, key, ir, cap_tys, trace_fn)
 }
 
-fn resolve_key(ctx: &Ctx<'_>, key: &TypeKey) -> Result<TypeId, EmitError> {
+fn resolve_key(ctx: &Ctx<'_>, key: &TypeKey) -> Result<TypeId, EmitFault> {
     ctx.resolve_key(key)
-        .ok_or_else(|| EmitError::new(format!("unresolved type key in lowering: {key:?}")))
+        .ok_or_else(|| EmitFault::new(format!("unresolved type key in lowering: {key:?}")))
 }
 
 fn lower_sync_body_inner(
@@ -356,7 +393,7 @@ fn lower_sync_body_inner(
     ir: &TypedIr,
     cap_tys: Option<&[TypeId]>,
     trace_fn: u32,
-) -> Result<FuncPlan, EmitError> {
+) -> Result<FuncPlan, EmitFault> {
     let ret_ty = resolve_key(ctx, &ir.ret)?;
     let ret_wasm = WasmTy::of_type(ctx, ret_ty);
     let captures::CaptureScan {
@@ -393,7 +430,7 @@ fn lower_sync_body_inner(
         l.params.push(closure_slot);
         kind = FuncKind::Lambda { closure_slot };
         if cap_refs.len() != cap_tys.len() {
-            return Err(EmitError::new(format!(
+            return Err(EmitFault::new(format!(
                 "lambda capture arity drift: {} refs vs {} types",
                 cap_refs.len(),
                 cap_tys.len()
@@ -404,7 +441,7 @@ fn lower_sync_body_inner(
             let inner_ty = l
                 .ctx
                 .cell_inner(cty)
-                .ok_or_else(|| EmitError::new("lambda capture type is not a capture cell"))?;
+                .ok_or_else(|| EmitFault::new("lambda capture type is not a capture cell"))?;
             let slot = l.alloc_slot(cty, false, false);
             l.mark_persistent(slot);
             l.emit(Stmt::Runtime(RuntimeCall {
@@ -469,6 +506,9 @@ fn lower_sync_body_inner(
         key,
         BodyKey::Node { node, .. } if node.node.kind == rut_ast::NodeKindId::FieldDecl
     );
+    if !is_field_init && matches!(ir.node(ir.body).kind, Kind::Block { .. }) {
+        l.enter_depth_at(ir.body)?;
+    }
     if is_field_init {
         let val = l.eval_protected(|l| l.expr(ir.body))?;
         l.emit_return(Some(val));
@@ -522,7 +562,7 @@ fn lower_async_body(
     trace_fn: u32,
     poll_idx: usize,
     release_idx: usize,
-) -> Result<AsyncInfo, EmitError> {
+) -> Result<AsyncInfo, EmitFault> {
     let ret_ty = resolve_key(ctx, &ir.ret)?;
     let ret_wasm = WasmTy::of_type(ctx, ret_ty);
     let captures::CaptureScan {
@@ -549,14 +589,14 @@ fn lower_async_body(
         depth: 0,
     };
     if cap_refs.len() != cap_tys.len() {
-        return Err(EmitError::new(format!(
+        return Err(EmitFault::new(format!(
             "async capture arity drift: {} refs vs {} types",
             cap_refs.len(),
             cap_tys.len()
         )));
     }
     if !ir.params.is_empty() {
-        return Err(EmitError::new(
+        return Err(EmitFault::new(
             "async child body with explicit params is unsupported",
         ));
     }
@@ -566,7 +606,7 @@ fn lower_async_body(
         let inner_ty = l
             .ctx
             .cell_inner(cty)
-            .ok_or_else(|| EmitError::new("async capture type is not a capture cell"))?;
+            .ok_or_else(|| EmitFault::new("async capture type is not a capture cell"))?;
         let slot = l.alloc_slot(cty, true, false);
         l.mark_persistent(slot);
         cap_slot_indices.push(slot);
@@ -578,6 +618,9 @@ fn lower_async_body(
                 cell: true,
             },
         );
+    }
+    if matches!(ir.node(ir.body).kind, Kind::Block { .. }) {
+        l.enter_depth_at(ir.body)?;
     }
     // body
     if let Kind::Block {
@@ -638,7 +681,7 @@ fn lower_async_body(
     let _ = ret_wasm;
     let max_state = blocks.len();
     if max_state > u16::MAX as usize {
-        return Err(EmitError::new("async state machine has too many states"));
+        return Err(EmitFault::new("async state machine has too many states"));
     }
     // Promote only slots live across an await boundary; capture cells are
     // the state's incoming environment and always live in the record.
@@ -677,9 +720,9 @@ fn lower_async_body(
     let mut capture_fields = Vec::with_capacity(cap_slot_indices.len());
     for &s in &cap_slot_indices {
         let offset = offsets[s as usize]
-            .ok_or_else(|| EmitError::new("async capture slot is not a state field"))?;
+            .ok_or_else(|| EmitFault::new("async capture slot is not a state field"))?;
         let bit =
-            bits[s as usize].ok_or_else(|| EmitError::new("async capture slot has no init bit"))?;
+            bits[s as usize].ok_or_else(|| EmitFault::new("async capture slot has no init bit"))?;
         capture_fields.push(ReleaseEntry { offset, bit });
     }
     let async_state = AsyncState {
@@ -1253,7 +1296,7 @@ fn transform_async_body(
     state: &AsyncState,
     ret_ty: TypeId,
     ref_flags: Vec<bool>,
-) -> Result<Vec<Vec<Stmt>>, EmitError> {
+) -> Result<Vec<Vec<Stmt>>, EmitFault> {
     let _ = slots;
     let mut t = AsyncTransform {
         state,
@@ -1341,7 +1384,7 @@ impl AsyncTransform<'_> {
         mut cur: usize,
         seq: &[Stmt],
         next: usize,
-    ) -> Result<bool, EmitError> {
+    ) -> Result<bool, EmitFault> {
         for s in seq {
             match s {
                 Stmt::Ret { val } => {
@@ -1355,7 +1398,7 @@ impl AsyncTransform<'_> {
                 Stmt::Break => {
                     let target =
                         self.loops.last().map(|&(b, _)| b).ok_or_else(|| {
-                            EmitError::new("break outside loop in async lowering")
+                            EmitFault::new("break outside loop in async lowering")
                         })?;
                     self.transition(cur, target);
                     return Ok(false);
@@ -1363,7 +1406,7 @@ impl AsyncTransform<'_> {
                 Stmt::Continue => {
                     let target =
                         self.loops.last().map(|&(_, c)| c).ok_or_else(|| {
-                            EmitError::new("continue outside loop in async lowering")
+                            EmitFault::new("continue outside loop in async lowering")
                         })?;
                     self.transition(cur, target);
                     return Ok(false);
@@ -1474,21 +1517,56 @@ impl AsyncTransform<'_> {
         self.transition(cur, next);
         Ok(true)
     }
-    fn compile_seq(&mut self, seq: &[Stmt], next: usize) -> Result<usize, EmitError> {
+    fn compile_seq(&mut self, seq: &[Stmt], next: usize) -> Result<usize, EmitFault> {
         let entry = self.new_block();
         self.compile_into(entry, seq, next)?;
         Ok(entry)
     }
 }
 
+/// One structural AST parent per expression node; the leaf atoms
+/// (`Lit`/`Path`/`SelfExpr`) add no AST parent. Format-string
+/// interpolation targets are those path/self leaves — the `FStr` node
+/// already owns their one parent.
+fn expr_counts_depth(kind: &Kind) -> bool {
+    !matches!(
+        kind,
+        Kind::Lit { .. } | Kind::Path { .. } | Kind::SelfExpr { .. }
+    )
+}
+
+/// One structural AST parent per statement node; `ExprStmt` is the
+/// IR-only wrapper (its expression node counts) and `RuntimeIntrinsic`
+/// is compiler-inserted (it has no source AST node).
+fn stmt_counts_depth(kind: &Kind) -> bool {
+    !matches!(kind, Kind::ExprStmt { .. } | Kind::RuntimeIntrinsic { .. })
+}
+
 impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
-    /// Enter one AST node's lowering frame; refuse past the shared cap
-    /// before a host-recursive walk can overflow.
-    fn enter_depth(&mut self) -> Result<(), EmitError> {
+    fn body_pkg(&self) -> &Spec {
+        let BodyKey::Node { node, .. } = &self.key;
+        &node.pkg
+    }
+
+    fn locate(&self, node: IrNode, fault: EmitFault) -> EmitFault {
+        fault.or_at(self.body_pkg(), self.ir.span(node))
+    }
+
+    fn current_site_fault(&self, msg: impl Into<String>) -> EmitFault {
+        let mut fault = EmitFault::new(msg);
+        if let Some(&node) = self.site_stack.last() {
+            fault = self.locate(node, fault);
+        }
+        fault
+    }
+
+    /// Enter one AST parent's lowering frame; refuse past the shared cap
+    /// before a host-recursive walk can overflow, anchored at the node.
+    fn enter_depth_at(&mut self, node: IrNode) -> Result<(), EmitFault> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             self.depth -= 1;
-            return Err(EmitError::new("nesting too deep"));
+            return Err(self.locate(node, EmitFault::new("nesting too deep")));
         }
         Ok(())
     }
@@ -1497,21 +1575,33 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         self.depth = self.depth.saturating_sub(1);
     }
 
-    fn check_depth(&self) -> Result<(), EmitError> {
+    fn check_depth_at(&self, node: IrNode) -> Result<(), EmitFault> {
         if self.depth > MAX_DEPTH {
-            return Err(EmitError::new("nesting too deep"));
+            return Err(self.locate(node, EmitFault::new("nesting too deep")));
         }
         Ok(())
     }
 
-    fn ty(&self, key: &TypeKey) -> Result<TypeId, EmitError> {
-        self.ctx
-            .resolve_key(key)
-            .ok_or_else(|| EmitError::new(format!("unresolved type key in lowering: {key:?}")))
+    fn nested_at<T>(
+        &mut self,
+        node: IrNode,
+        f: impl FnOnce(&mut Self) -> Result<T, EmitFault>,
+    ) -> Result<T, EmitFault> {
+        self.enter_depth_at(node)?;
+        let result = f(self);
+        self.leave_depth();
+        result.map_err(|e| self.locate(node, e))
     }
 
-    fn node_ty(&self, node: IrNode) -> Result<TypeId, EmitError> {
+    fn ty(&self, key: &TypeKey) -> Result<TypeId, EmitFault> {
+        self.ctx.resolve_key(key).ok_or_else(|| {
+            self.current_site_fault(format!("unresolved type key in lowering: {key:?}"))
+        })
+    }
+
+    fn node_ty(&self, node: IrNode) -> Result<TypeId, EmitFault> {
         self.ty(&self.ir.node(node).ty)
+            .map_err(|f| self.locate(node, f))
     }
 
     fn alloc_slot(&mut self, ty: TypeId, owned: bool, _transient: bool) -> Slot {
@@ -1573,8 +1663,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     /// alive past the region's end; every other temporary dies here.
     fn eval_protected(
         &mut self,
-        f: impl FnOnce(&mut Self) -> Result<Slot, EmitError>,
-    ) -> Result<Slot, EmitError> {
+        f: impl FnOnce(&mut Self) -> Result<Slot, EmitFault>,
+    ) -> Result<Slot, EmitFault> {
         let mark = self.open_region();
         match f(self) {
             Ok(slot) => {
@@ -1588,7 +1678,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
     }
 
-    fn eval_tail_if(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+    fn eval_tail_if(&mut self, node: IrNode) -> Result<Option<Slot>, EmitFault> {
         let mark = self.open_region();
         match self.child_tail_if(node) {
             Ok(slot) => {
@@ -1605,11 +1695,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
     }
 
-    fn child_tail_if(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
-        self.enter_depth()?;
-        let result = self.if_stmt_value(node);
-        self.leave_depth();
-        result
+    fn child_tail_if(&mut self, node: IrNode) -> Result<Option<Slot>, EmitFault> {
+        self.nested_at(node, |l| l.if_stmt_value(node))
     }
 
     /// Drop every active region's temporaries before an early exit,
@@ -1717,13 +1804,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         dst
     }
 
-    fn capture_cell_type(&self, binding: BindingId, inner_ty: TypeId) -> Result<TypeId, EmitError> {
+    fn capture_cell_type(&self, binding: BindingId, inner_ty: TypeId) -> Result<TypeId, EmitFault> {
         let key = TypeKey::CaptureCell {
             body: self.key.clone(),
             binding,
         };
         let ty = self.ctx.resolve_key(&key).ok_or_else(|| {
-            EmitError::new(format!(
+            EmitFault::new(format!(
                 "capture cell row missing for binding {} in {}",
                 binding.0,
                 self.key.key_desc()
@@ -1732,9 +1819,9 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         let got = self
             .ctx
             .cell_inner(ty)
-            .ok_or_else(|| EmitError::new("capture cell row is not a one-field record"))?;
+            .ok_or_else(|| EmitFault::new("capture cell row is not a one-field record"))?;
         if got != inner_ty {
-            return Err(EmitError::new(format!(
+            return Err(EmitFault::new(format!(
                 "capture cell field type mismatch: `{}` vs `{}`",
                 self.ctx.type_name(got),
                 self.ctx.type_name(inner_ty)
@@ -1743,7 +1830,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(ty)
     }
 
-    fn copy_capture_cell(&mut self, parent: BindingCell) -> Result<Slot, EmitError> {
+    fn copy_capture_cell(&mut self, parent: BindingCell) -> Result<Slot, EmitFault> {
         debug_assert!(parent.cell, "copy_capture_cell expects a capture cell");
         let cty = self.slots[parent.slot as usize].ty;
         let val = self.read_cell(parent);
@@ -1770,7 +1857,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         inner_ty: TypeId,
         val: Slot,
         consume_val: bool,
-    ) -> Result<BindingCell, EmitError> {
+    ) -> Result<BindingCell, EmitFault> {
         if let Some(bc) = self.bindings.get(&lr).copied() {
             if bc.cell {
                 if consume_val {
@@ -1928,9 +2015,9 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         dst
     }
 
-    fn place(&self, lr: LocalRef) -> Result<BindingCell, EmitError> {
+    fn place(&self, lr: LocalRef) -> Result<BindingCell, EmitFault> {
         self.bindings.get(&lr).copied().ok_or_else(|| {
-            EmitError::new(format!(
+            EmitFault::new(format!(
                 "unplaced local {lr:?} in {} (bound: {:?})",
                 self.key.key_desc(),
                 self.bindings.keys().collect::<Vec<_>>()
@@ -2036,17 +2123,22 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
     }
 
-    fn expr(&mut self, node: IrNode) -> Result<Slot, EmitError> {
-        self.enter_depth()?;
+    fn expr(&mut self, node: IrNode) -> Result<Slot, EmitFault> {
+        let counted = expr_counts_depth(&self.ir.node(node).kind);
+        if counted {
+            self.enter_depth_at(node)?;
+        }
         self.site_stack.push(node);
         let result = self.expr_inner(node);
         self.site_stack.pop();
-        self.leave_depth();
-        result
+        if counted {
+            self.leave_depth();
+        }
+        result.map_err(|e| self.locate(node, e))
     }
 
-    fn expr_inner(&mut self, node: IrNode) -> Result<Slot, EmitError> {
-        self.check_depth()?;
+    fn expr_inner(&mut self, node: IrNode) -> Result<Slot, EmitFault> {
+        self.check_depth_at(node)?;
         let data = self.ir.node(node).clone();
         let mut slot = self.form(node, &data.kind)?;
         if let Some(ek) = data.expected {
@@ -2077,8 +2169,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(slot)
     }
 
-    fn form(&mut self, node: IrNode, kind: &Kind) -> Result<Slot, EmitError> {
-        self.check_depth()?;
+    fn form(&mut self, node: IrNode, kind: &Kind) -> Result<Slot, EmitFault> {
+        self.check_depth_at(node)?;
         match kind {
             Kind::Block { value, .. } => {
                 if *value {
@@ -2095,7 +2187,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 let ty = self.node_ty(node)?;
                 self.lit(lit, ty)
             }
-            Kind::Path { plan } | Kind::SelfExpr { plan, .. } => self.path(node, plan),
+            Kind::Path { plan } | Kind::SelfExpr { plan } => self.path(node, plan),
             Kind::Call { call } | Kind::Method { call, .. } => self.call(node, call),
             Kind::Field {
                 recv,
@@ -2118,7 +2210,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                                 _ => None,
                             })
                             .ok_or_else(|| {
-                                EmitError::new(format!(
+                                EmitFault::new(format!(
                                     "open field `{}` on `{}`",
                                     name.text,
                                     self.ctx.type_name(rt)
@@ -2128,7 +2220,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                             .iter()
                             .position(|f| f.name.id == name.id)
                             .ok_or_else(|| {
-                                EmitError::new(format!(
+                                EmitFault::new(format!(
                                     "field `{}` not found on `{}`",
                                     name.text,
                                     self.ctx.type_name(rt)
@@ -2160,7 +2252,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 let inner = self
                     .ctx
                     .opt_elem(opt_ty)
-                    .ok_or_else(|| EmitError::new("assert on non-opt"))?;
+                    .ok_or_else(|| EmitFault::new("assert on non-opt"))?;
                 let dst = self.alloc_owned(inner);
                 self.emit(Stmt::DerefOpt {
                     dst,
@@ -2300,11 +2392,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             | Kind::Break
             | Kind::Continue
             | Kind::ExprStmt { .. }
-            | Kind::ErrorStmt => Err(EmitError::new("statement in expression position")),
+            | Kind::ErrorStmt => Err(EmitFault::new("statement in expression position")),
         }
     }
 
-    fn lit(&mut self, lit: &LitVal, ty: TypeId) -> Result<Slot, EmitError> {
+    fn lit(&mut self, lit: &LitVal, ty: TypeId) -> Result<Slot, EmitFault> {
         let dst = self.alloc_owned(ty);
         match lit {
             LitVal::Int(v, _) => match self.ctx.kind(ty) {
@@ -2352,7 +2444,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn path(&mut self, node: IrNode, plan: &PathPlan) -> Result<Slot, EmitError> {
+    fn path(&mut self, node: IrNode, plan: &PathPlan) -> Result<Slot, EmitFault> {
         match plan {
             PathPlan::Local(lr) => {
                 let bc = self.place(*lr)?;
@@ -2436,7 +2528,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 });
                 Ok(dst)
             }
-            PathPlan::Defer => Err(EmitError::new("deferred path reached wasm lowering")),
+            PathPlan::Defer => Err(EmitFault::new("deferred path reached wasm lowering")),
         }
     }
 
@@ -2448,7 +2540,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         map: bool,
         slice: Option<SliceKindIr>,
         elem: &TypeKey,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let r = self.expr(recv)?;
         let rt = self.slots[r as usize].ty;
         let i = self.expr(idx)?;
@@ -2456,7 +2548,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let (_, val_ty) = self
                 .ctx
                 .map_kv(rt)
-                .ok_or_else(|| EmitError::new("map index on non-map"))?;
+                .ok_or_else(|| EmitFault::new("map index on non-map"))?;
             let opt_ty = self.node_ty(node)?;
             let dst = self.alloc_owned(opt_ty);
             self.emit(Stmt::MapGet {
@@ -2470,7 +2562,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
         let elem_ty = self.ty(elem)?;
         let dst = self.alloc_owned(elem_ty);
-        match slice.ok_or_else(|| EmitError::new("index without slice kind"))? {
+        match slice.ok_or_else(|| EmitFault::new("index without slice kind"))? {
             SliceKindIr::Array => {
                 self.emit(Stmt::ArrayGet {
                     dst,
@@ -2512,8 +2604,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         op: BinKind,
         lhs: IrNode,
         rhs: IrNode,
-    ) -> Result<Slot, EmitError> {
-        self.check_depth()?;
+    ) -> Result<Slot, EmitFault> {
+        self.check_depth_at(node)?;
         use BinKind::*;
         if matches!(op, And | Or) {
             let l = self.expr(lhs)?;
@@ -2602,7 +2694,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             Gt => BinOp::Gt,
             Le => BinOp::Le,
             Ge => BinOp::Ge,
-            _ => return Err(EmitError::new("bad binary op")),
+            _ => return Err(EmitFault::new("bad binary op")),
         };
         self.emit(Stmt::Binary {
             dst,
@@ -2614,18 +2706,18 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn read_local(&mut self, lr: LocalRef) -> Result<Slot, EmitError> {
+    fn read_local(&mut self, lr: LocalRef) -> Result<Slot, EmitFault> {
         let bc = self.place(lr)?;
         Ok(self.read_binding(bc))
     }
 
-    fn write_local(&mut self, lr: LocalRef, val: Slot) -> Result<(), EmitError> {
+    fn write_local(&mut self, lr: LocalRef, val: Slot) -> Result<(), EmitFault> {
         let bc = self.place(lr)?;
         self.write_binding(bc, val);
         Ok(())
     }
 
-    fn compound(&mut self, bin: BinKind, ty: TypeId, a: Slot, b: Slot) -> Result<Slot, EmitError> {
+    fn compound(&mut self, bin: BinKind, ty: TypeId, a: Slot, b: Slot) -> Result<Slot, EmitFault> {
         let dst = self.alloc_owned(ty);
         let bop = match bin {
             BinKind::Add => BinOp::Add,
@@ -2638,7 +2730,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             BinKind::BitXor => BinOp::Xor,
             BinKind::Shl => BinOp::Shl,
             BinKind::Shr => BinOp::Shr,
-            _ => return Err(EmitError::new("bad compound assign op")),
+            _ => return Err(EmitFault::new("bad compound assign op")),
         };
         self.emit(Stmt::Binary {
             dst,
@@ -2673,7 +2765,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         target: &AssignTarget,
         value: Option<IrNode>,
         acc_parts: Option<&[FStrPart]>,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         match target {
             AssignTarget::Local {
                 local,
@@ -2688,7 +2780,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         for p in ps {
                             match p {
                                 FStrPart::Lit(s) => parts.push(self.const_str(s)),
-                                FStrPart::Hole(e) => {
+                                FStrPart::Interpolation(e) => {
                                     let v = self.expr(*e)?;
                                     let vt = self.slots[v as usize].ty;
                                     if vt == TypeId::from_bits(12) {
@@ -2722,13 +2814,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 match op {
                     None => {
                         let v = self
-                            .expr(value.ok_or_else(|| EmitError::new("assign without value"))?)?;
+                            .expr(value.ok_or_else(|| EmitFault::new("assign without value"))?)?;
                         self.write_local(*local, v)?;
                     }
                     Some(bin) => {
                         let cur = self.read_local(*local)?;
                         let v = self.expr(
-                            value.ok_or_else(|| EmitError::new("compound assign without value"))?,
+                            value.ok_or_else(|| EmitFault::new("compound assign without value"))?,
                         )?;
                         let res = self.compound(bin, ty_id, cur, v)?;
                         self.write_local(*local, res)?;
@@ -2768,7 +2860,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 let (key_ty, val_ty) = self
                     .ctx
                     .map_kv(mt)
-                    .ok_or_else(|| EmitError::new("map assignment on non-map"))?;
+                    .ok_or_else(|| EmitFault::new("map assignment on non-map"))?;
                 let k = self.expr(*idx)?;
                 let _ = key;
                 match op {
@@ -2791,7 +2883,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         let opt_ty = self
                             .ctx
                             .resolve_key(&opt_ty_key)
-                            .ok_or_else(|| EmitError::new("missing opt row for map val"))?;
+                            .ok_or_else(|| EmitFault::new("missing opt row for map val"))?;
                         let got = self.alloc_owned(opt_ty);
                         self.emit(Stmt::MapGet {
                             dst: got,
@@ -2807,7 +2899,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                             src: got,
                         });
                         let v = self.expr(
-                            value.ok_or_else(|| EmitError::new("map compound without value"))?,
+                            value.ok_or_else(|| EmitFault::new("map compound without value"))?,
                         )?;
                         let res = self.compound(bin, val_ty, cur, v)?;
                         self.emit(Stmt::MapPut {
@@ -2839,14 +2931,14 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 };
                 let _ = kind;
                 if !matches!(source, SliceKindIr::Array) {
-                    return Err(EmitError::new(
+                    return Err(EmitFault::new(
                         "index assignment to immutable str/bytes is not supported",
                     ));
                 }
                 match op {
                     None => {
                         let v = self.expr(
-                            value.ok_or_else(|| EmitError::new("index assign without value"))?,
+                            value.ok_or_else(|| EmitFault::new("index assign without value"))?,
                         )?;
                         self.emit(Stmt::ArraySet {
                             arr: r,
@@ -2864,7 +2956,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                             elem_ty,
                         });
                         let v = self.expr(
-                            value.ok_or_else(|| EmitError::new("index compound without value"))?,
+                            value.ok_or_else(|| EmitFault::new("index compound without value"))?,
                         )?;
                         let res = self.compound(bin, elem_ty, cur, v)?;
                         self.emit(Stmt::ArraySet {
@@ -2877,11 +2969,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 }
                 Ok(())
             }
-            AssignTarget::Defer => Err(EmitError::new("deferred assign target")),
+            AssignTarget::Defer => Err(EmitFault::new("deferred assign target")),
         }
     }
 
-    fn type_key_of(&self, ty: TypeId) -> Result<TypeKey, EmitError> {
+    fn type_key_of(&self, ty: TypeId) -> Result<TypeKey, EmitFault> {
         if (ty.as_bits() as usize) < self.ctx.linked.types.rows.len() {
             // reverse map via linked.type_ids
             for (k, &id) in &self.ctx.linked.type_ids {
@@ -2891,7 +2983,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             }
             return Ok(TypeKey::Fixed(ty));
         }
-        Err(EmitError::new(format!(
+        Err(EmitFault::new(format!(
             "no key for synthetic type {}",
             self.ctx.type_name(ty)
         )))
@@ -2904,8 +2996,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         field_ty: TypeId,
         op: Option<BinKind>,
         value: Option<IrNode>,
-    ) -> Result<(), EmitError> {
-        let v = self.expr(value.ok_or_else(|| EmitError::new("field assign without value"))?)?;
+    ) -> Result<(), EmitFault> {
+        let v = self.expr(value.ok_or_else(|| EmitFault::new("field assign without value"))?)?;
         match op {
             None => self.store_field_slot(obj, index, field_ty, v),
             Some(bin) => {
@@ -2922,7 +3014,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(())
     }
 
-    fn lambda(&mut self, node: IrNode, child: &ChildIr) -> Result<Slot, EmitError> {
+    fn lambda(&mut self, node: IrNode, child: &ChildIr) -> Result<Slot, EmitFault> {
         let child_key = BodyKey::Node {
             node: child.node.clone(),
             type_args: self.current_type_args(),
@@ -2935,12 +3027,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 up: cap
                     .up
                     .checked_sub(1)
-                    .ok_or_else(|| EmitError::new("capture LocalRef with up==0 in lambda child"))?,
+                    .ok_or_else(|| EmitFault::new("capture LocalRef with up==0 in lambda child"))?,
                 binding: cap.binding,
             };
             let bc = self.place(parent_ref)?;
             if !bc.cell {
-                return Err(EmitError::new(format!(
+                return Err(EmitFault::new(format!(
                     "lambda capture binding {} in {} is not a capture cell",
                     cap.binding.0,
                     self.key.key_desc()
@@ -2979,7 +3071,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn async_start(&mut self, node: IrNode, child: &ChildIr) -> Result<Slot, EmitError> {
+    fn async_start(&mut self, node: IrNode, child: &ChildIr) -> Result<Slot, EmitFault> {
         let child_key = BodyKey::Node {
             node: child.node.clone(),
             type_args: self.current_type_args(),
@@ -2992,12 +3084,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 up: cap
                     .up
                     .checked_sub(1)
-                    .ok_or_else(|| EmitError::new("capture LocalRef with up==0 in async child"))?,
+                    .ok_or_else(|| EmitFault::new("capture LocalRef with up==0 in async child"))?,
                 binding: cap.binding,
             };
             let bc = self.place(parent_ref)?;
             if !bc.cell {
-                return Err(EmitError::new(format!(
+                return Err(EmitFault::new(format!(
                     "async capture binding {} in {} is not a capture cell",
                     cap.binding.0,
                     self.key.key_desc()
@@ -3022,7 +3114,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         )?;
         let info = match self.builder.lowered.get(&child_key) {
             Some(LoweredInfo::Async(info)) => info.clone(),
-            _ => return Err(EmitError::new("async child lowering produced no info")),
+            _ => return Err(EmitFault::new("async child lowering produced no info")),
         };
         let fut_ty = self.node_ty(node)?;
         let dst = self.alloc_owned(fut_ty);
@@ -3037,12 +3129,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn fstr(&mut self, parts: &[FStrPart]) -> Result<Slot, EmitError> {
+    fn fstr(&mut self, parts: &[FStrPart]) -> Result<Slot, EmitFault> {
         let mut slots = Vec::new();
         for p in parts {
             match p {
                 FStrPart::Lit(s) => slots.push(self.const_str(s)),
-                FStrPart::Hole(e) => {
+                FStrPart::Interpolation(e) => {
                     let v = self.expr(*e)?;
                     let vt = self.slots[v as usize].ty;
                     if vt == TypeId::from_bits(12) {
@@ -3082,13 +3174,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         fields: &[crate::typed::RecordFieldIr],
         entries: &[crate::typed::MapEntryIr],
         is_map: bool,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let ty = self.ty(sty)?;
         if is_map {
             let (key_ty, val_ty) = self
                 .ctx
                 .map_kv(ty)
-                .ok_or_else(|| EmitError::new("map literal not map type"))?;
+                .ok_or_else(|| EmitFault::new("map literal not map type"))?;
             let dst = self.alloc_owned(ty);
             self.emit(Stmt::MapNew { dst, ty, cap: None });
             for e in entries {
@@ -3123,7 +3215,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let init = f
                 .init
                 .as_deref()
-                .ok_or_else(|| EmitError::new("record field without value or initializer"))?;
+                .ok_or_else(|| EmitFault::new("record field without value or initializer"))?;
             let key = BodyKey::Node {
                 node: init.field.clone(),
                 type_args: init.type_args.clone(),
@@ -3140,7 +3232,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
         let fields_vals: Vec<Slot> = vals
             .into_iter()
-            .map(|v| v.ok_or_else(|| EmitError::new("record field missing")))
+            .map(|v| v.ok_or_else(|| EmitFault::new("record field missing")))
             .collect::<Result<_, _>>()?;
         let dst = self.alloc_owned(ty);
         self.emit(Stmt::MakeRecord {
@@ -3158,7 +3250,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         count: IrNode,
         elem: &TypeKey,
         zero_fill: bool,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let ty = self.node_ty(node)?;
         let elem_ty = self.ty(elem)?;
         let val = if zero_fill {
@@ -3221,10 +3313,9 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         plan: &PatternPlan,
         scrut: Slot,
         scrut_ty: TypeId,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         match plan {
             PatternPlan::Always => Ok(self.const_bool(true)),
-            PatternPlan::Never => Ok(self.const_bool(false)),
             PatternPlan::Lit { lit, ty, .. } => {
                 let t = self.ty(ty)?;
                 let l = self.lit(lit, t)?;
@@ -3266,7 +3357,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         result_ty: Option<&TypeKey>,
         arms: &[crate::typed::WhenArmIr],
         as_stmt: bool,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let s = self.eval_protected(|l| l.expr(scrut))?;
         let st = self.slots[s as usize].ty;
         let rty = match result_ty {
@@ -3292,7 +3383,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         scrut: Slot,
         scrut_ty: TypeId,
         result_slot: Option<Slot>,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         if idx >= arms.len() {
             return Ok(());
         }
@@ -3318,12 +3409,15 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             cond
         };
         self.push();
-        let body_slot = self.expr(arm.body)?;
         if let Some(r) = result_slot {
-            self.emit(Stmt::Move {
-                dst: r,
-                src: body_slot,
-            });
+            if let Some(body_slot) = self.branch_expr(arm.body)? {
+                self.emit(Stmt::Move {
+                    dst: r,
+                    src: body_slot,
+                });
+            }
+        } else {
+            self.branch_stmt(arm.body)?;
         }
         let then_b = self.pop();
         // avoid unreachable empty else generating weird if; still valid
@@ -3347,7 +3441,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         cond: IrNode,
         rest: &[IrNode],
         has_else: bool,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let c = self.eval_protected(|l| l.expr(cond))?;
         let ty = self.node_ty(node)?;
         let dst = self.alloc_owned(ty);
@@ -3390,25 +3484,15 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn branch_expr(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+    fn branch_expr(&mut self, node: IrNode) -> Result<Option<Slot>, EmitFault> {
         match &self.ir.node(node).kind.clone() {
-            Kind::Block { .. } => {
-                self.enter_depth()?;
-                let result = self.lower_block_value(node);
-                self.leave_depth();
-                result
-            }
-            Kind::IfStmt { .. } => {
-                self.enter_depth()?;
-                let result = self.if_stmt_value(node);
-                self.leave_depth();
-                result
-            }
+            Kind::Block { .. } => self.nested_at(node, |l| l.lower_block_value(node)),
+            Kind::IfStmt { .. } => self.nested_at(node, |l| l.if_stmt_value(node)),
             _ => Ok(Some(self.expr(node)?)),
         }
     }
 
-    fn if_stmt_value(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+    fn if_stmt_value(&mut self, node: IrNode) -> Result<Option<Slot>, EmitFault> {
         let Kind::IfStmt {
             cond,
             rest,
@@ -3416,7 +3500,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             value_mode,
         } = self.ir.node(node).kind.clone()
         else {
-            return Err(EmitError::new("expected if statement"));
+            return Err(EmitFault::new("expected if statement"));
         };
         let c = self.eval_protected(|l| l.expr(cond))?;
         let ty = self.node_ty(node)?;
@@ -3472,7 +3556,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn lower_block_stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
+    fn lower_block_stmt(&mut self, node: IrNode) -> Result<(), EmitFault> {
         let Kind::Block {
             stmts,
             tail,
@@ -3480,7 +3564,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             ..
         } = self.ir.node(node).kind.clone()
         else {
-            return Err(EmitError::new("expected block"));
+            return Err(EmitFault::new("expected block"));
         };
         for s in stmts {
             self.stmt(s)?;
@@ -3510,7 +3594,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(())
     }
 
-    fn lower_block_value(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+    fn lower_block_value(&mut self, node: IrNode) -> Result<Option<Slot>, EmitFault> {
         let Kind::Block {
             stmts,
             tail,
@@ -3557,12 +3641,17 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(None)
     }
 
-    fn stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
-        self.enter_depth()?;
+    fn stmt(&mut self, node: IrNode) -> Result<(), EmitFault> {
+        let counted = stmt_counts_depth(&self.ir.node(node).kind);
+        if counted {
+            self.enter_depth_at(node)?;
+        }
         self.site_stack.push(node);
         let mark = self.open_region();
         let result = self.stmt_inner(node);
-        self.leave_depth();
+        if counted {
+            self.leave_depth();
+        }
         let out = match result {
             Ok(()) => {
                 self.close_region(mark, &[]);
@@ -3574,10 +3663,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             }
         };
         self.site_stack.pop();
-        out
+        out.map_err(|e| self.locate(node, e))
     }
 
-    fn stmt_inner(&mut self, node: IrNode) -> Result<(), EmitError> {
+    fn stmt_inner(&mut self, node: IrNode) -> Result<(), EmitFault> {
         let kind = self.ir.node(node).kind.clone();
         match kind {
             Kind::Block { .. } => self.lower_block_stmt(node),
@@ -3714,12 +3803,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 self.runtime_intrinsic(intrinsic);
                 Ok(())
             }
-            Kind::ErrorStmt => Err(EmitError::new("error statement lowered")),
-            _ => Err(EmitError::new("expression in statement position")),
+            Kind::ErrorStmt => Err(EmitFault::new("error statement lowered")),
+            _ => Err(EmitFault::new("expression in statement position")),
         }
     }
 
-    fn branch_stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
+    fn branch_stmt(&mut self, node: IrNode) -> Result<(), EmitFault> {
         match &self.ir.node(node).kind {
             Kind::Block { .. } => self.block_stmt_guarded(node),
             Kind::IfStmt { .. } => self.stmt(node),
@@ -3730,11 +3819,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
     }
 
-    fn block_stmt_guarded(&mut self, node: IrNode) -> Result<(), EmitError> {
-        self.enter_depth()?;
-        let result = self.lower_block_stmt(node);
-        self.leave_depth();
-        result
+    fn block_stmt_guarded(&mut self, node: IrNode) -> Result<(), EmitFault> {
+        self.nested_at(node, |l| l.lower_block_stmt(node))
     }
 
     fn let_stmt(
@@ -3743,7 +3829,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         _ty: &TypeKey,
         bindings: &[(crate::keyed::BindingId, TypeKey)],
         destructure: bool,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let v = self.expr(init)?;
         if !destructure {
             if let Some((b, bty)) = bindings.first() {
@@ -3756,7 +3842,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let fields = self
                 .ctx
                 .struct_fields(tuple_ty)
-                .ok_or_else(|| EmitError::new("destructure on non-record"))?;
+                .ok_or_else(|| EmitFault::new("destructure on non-record"))?;
             for (i, (b, bty)) in bindings.iter().enumerate() {
                 let fty = fields.get(i).copied().unwrap_or(TY_NIL);
                 let field = self.alloc_owned(fty);
@@ -3779,7 +3865,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         update: &IrNode,
         body: &IrNode,
         binding: &(crate::keyed::BindingId, TypeKey),
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let floor = self.slots.len();
         self.loop_floors.push(floor);
         let v = match self.eval_protected(|l| l.expr(init)) {
@@ -3839,7 +3925,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
     fn predeclare_loop_bindings(
         &mut self,
         loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         for (b, bty) in loop_bindings {
             let t = self.ty(bty)?;
             let zero = self.zero_slot(t);
@@ -3855,7 +3941,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
         destructure: bool,
         map: bool,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         if map {
             return self.for_of_map(iter, body, loop_bindings, destructure);
         }
@@ -3891,7 +3977,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 );
                 (TypeId::from_bits(1), len)
             }
-            _ => return Err(EmitError::new("for-of iterable type unsupported")),
+            _ => return Err(EmitFault::new("for-of iterable type unsupported")),
         };
         let idx = self.const_i32(TY_I32, 0);
         let one = self.const_i32(TY_I32, 1);
@@ -3945,7 +4031,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let fields = self
                 .ctx
                 .struct_fields(elem_ty)
-                .ok_or_else(|| EmitError::new("destructured for binding not tuple"))?;
+                .ok_or_else(|| EmitFault::new("destructured for binding not tuple"))?;
             for (i, (b, bty)) in loop_bindings.iter().enumerate() {
                 let fty = fields.get(i).copied().unwrap_or(TY_NIL);
                 let f = self.alloc_owned(fty);
@@ -3999,13 +4085,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         body: &IrNode,
         loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
         destructure: bool,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let it = self.eval_protected(|l| l.expr(iter))?;
         let iter_ty = self.slots[it as usize].ty;
         let (key_ty, val_ty) = self
             .ctx
             .map_kv(iter_ty)
-            .ok_or_else(|| EmitError::new("map for-of on non-map"))?;
+            .ok_or_else(|| EmitFault::new("map for-of on non-map"))?;
         let (pair_ty, arr_ty) = self.ctx.map_entry_tys();
         let arr_slot = self.alloc_owned(arr_ty);
         self.emit(Stmt::MapEntries {
@@ -4061,11 +4147,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 let src = match i {
                     0 => kslot,
                     1 => vslot,
-                    _ => return Err(EmitError::new("map for-of destructure arity")),
+                    _ => return Err(EmitFault::new("map for-of destructure arity")),
                 };
                 let bc = self.place(LocalRef { up: 0, binding: *b })?;
                 if self.slots[src as usize].ty != t {
-                    return Err(EmitError::new("map destructure binding type mismatch"));
+                    return Err(EmitFault::new("map destructure binding type mismatch"));
                 }
                 self.write_binding(bc, src);
             }
@@ -4119,19 +4205,19 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         }
     }
 
-    fn body_code(&self, key: &BodyKey) -> Result<(&LinkedBodyCode, u32), EmitError> {
+    fn body_code(&self, key: &BodyKey) -> Result<(&LinkedBodyCode, u32), EmitFault> {
         let id = *self.ctx.body_ids.get(key).ok_or_else(|| {
-            EmitError::new(format!("call target body not linked: {}", key.key_desc()))
+            EmitFault::new(format!("call target body not linked: {}", key.key_desc()))
         })?;
         let linked = self.ctx.linked;
         let body = linked
             .bodies
             .get(id as usize)
-            .ok_or_else(|| EmitError::new("body id out of range"))?;
+            .ok_or_else(|| EmitFault::new("body id out of range"))?;
         Ok((&body.code, id))
     }
 
-    fn call(&mut self, node: IrNode, call: &CallIr) -> Result<Slot, EmitError> {
+    fn call(&mut self, node: IrNode, call: &CallIr) -> Result<Slot, EmitFault> {
         let node_ty = self.node_ty(node)?;
         let mut recv_slot: Option<Slot> = None;
         let mut recv_ty: Option<TypeId> = None;
@@ -4241,12 +4327,12 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 } else if let LinkedBodyCode::Host { host_key, .. } = &code {
                     self.lower_builtin_host_call(&host_key.name, node_ty, args)
                 } else {
-                    Err(EmitError::new("Host target is not a host body"))
+                    Err(EmitFault::new("Host target is not a host body"))
                 }
             }
             CallTarget::Method(mk) => {
                 let Some(key) = &mk.body else {
-                    return Err(EmitError::new("method call target has no body"));
+                    return Err(EmitFault::new("method call target has no body"));
                 };
                 let code = self.body_code(key)?.0.clone();
                 let is_host = matches!(code, LinkedBodyCode::Host { .. });
@@ -4296,7 +4382,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             CallTarget::FnValue { fn_ty, .. } => {
                 let fty = self.ty(fn_ty)?;
                 let callee = callee_slot
-                    .ok_or_else(|| EmitError::new("fn value without evaluated callee"))?;
+                    .ok_or_else(|| EmitFault::new("fn value without evaluated callee"))?;
                 let dst = self.alloc_owned(node_ty);
                 self.emit(Stmt::CallClosure {
                     dst: Some(dst),
@@ -4324,14 +4410,14 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                     .linked
                     .iface_ids
                     .get(iface)
-                    .ok_or_else(|| EmitError::new("interface id missing from link"))?;
+                    .ok_or_else(|| EmitFault::new("interface id missing from link"))?;
                 let slot = self
                     .ctx
                     .linked
                     .iface_slots
                     .iter()
                     .position(|&(i, m)| i == global_iface && m == *method as u32)
-                    .ok_or_else(|| EmitError::new("interface slot missing from link"))?
+                    .ok_or_else(|| EmitFault::new("interface slot missing from link"))?
                     as u32;
                 let recv = recv_slot.unwrap_or_else(|| self.zero_slot(TY_NIL));
                 let dst = self.alloc_owned(node_ty);
@@ -4374,7 +4460,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                                 .ifaces
                                 .get(iface_id as usize)
                                 .cloned()
-                                .ok_or_else(|| EmitError::new("open iface descriptor missing"))?;
+                                .ok_or_else(|| EmitFault::new("open iface descriptor missing"))?;
                             if let Some((m, _)) = desc
                                 .methods
                                 .iter()
@@ -4387,7 +4473,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                                     .iface_slots
                                     .iter()
                                     .position(|&(i, mi)| i == iface_id && mi == m as u32)
-                                    .ok_or_else(|| EmitError::new("open iface slot missing"))?
+                                    .ok_or_else(|| EmitFault::new("open iface slot missing"))?
                                     as u32;
                                 let recv = rs;
                                 let dst = self.alloc_owned(node_ty);
@@ -4404,7 +4490,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         _ => {}
                     }
                 }
-                Err(EmitError::new(format!(
+                Err(EmitFault::new(format!(
                     "unresolved open method `{}` in wasm lowering",
                     method.text
                 )))
@@ -4420,11 +4506,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         leaf: &str,
         ret_ty: TypeId,
         args: Vec<Slot>,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let export = rut_abi::runtime::IntrinsicTable::get()
             .export(leaf)
             .ok_or_else(|| {
-                EmitError::new(format!("builtin host row `{leaf}` has no runtime export"))
+                EmitFault::new(format!("builtin host row `{leaf}` has no runtime export"))
             })?;
         let dst = self.alloc_owned(ret_ty);
         let ret_kind = runtime_ret_kind(self.ctx, ret_ty, export)?;
@@ -4439,14 +4525,14 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         node_ty: TypeId,
         recv_slot: Option<Slot>,
         args: &[Slot],
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let entry = IntrinsicTable::get()
             .lookup_runtime_leaf(host)
             .ok_or_else(|| {
-                EmitError::new(format!("unknown intrinsic method `{host}` in lowering"))
+                EmitFault::new(format!("unknown intrinsic method `{host}` in lowering"))
             })?;
         let export = entry.export().ok_or_else(|| {
-            EmitError::new(format!("intrinsic method `{host}` has no runtime export"))
+            EmitFault::new(format!("intrinsic method `{host}` has no runtime export"))
         })?;
         let name = entry.name;
         if name == sym::CAPTURE {
@@ -4472,7 +4558,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             || name == sym::RENDER
         {
             let recv = recv_slot
-                .ok_or_else(|| EmitError::new(format!("`{host}` needs a StackTrace receiver")))?;
+                .ok_or_else(|| EmitFault::new(format!("`{host}` needs a StackTrace receiver")))?;
             let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
             let hidden_slot = self.alloc_owned(hidden);
             self.rt(
@@ -4495,7 +4581,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let val = args
                 .first()
                 .copied()
-                .ok_or_else(|| EmitError::new("`Weak::new` needs one argument"))?;
+                .ok_or_else(|| EmitFault::new("`Weak::new` needs one argument"))?;
             let val_ty = self.slots[val as usize].ty;
             // The runtime validates the descriptor before the handle;
             // a non-reference argument's handle word is ignored.
@@ -4523,7 +4609,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if name == sym::UPGRADE {
-            let recv = recv_slot.ok_or_else(|| EmitError::new("weak_upgrade needs a receiver"))?;
+            let recv = recv_slot.ok_or_else(|| EmitFault::new("weak_upgrade needs a receiver"))?;
             let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
             let hidden_slot = self.alloc_owned(hidden);
             self.rt(
@@ -4542,7 +4628,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let elem = self
                 .ctx
                 .opt_elem(node_ty)
-                .ok_or_else(|| EmitError::new("weak_upgrade result not optional"))?;
+                .ok_or_else(|| EmitFault::new("weak_upgrade result not optional"))?;
             let is_some = self.alloc_bool();
             self.emit(Stmt::IsZero {
                 dst: is_some,
@@ -4571,17 +4657,17 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             });
             return Ok(weak_cell);
         }
-        Err(EmitError::new(format!(
+        Err(EmitFault::new(format!(
             "unknown intrinsic method `{host}` in lowering"
         )))
     }
 
-    fn field0_ty(&self, ty: TypeId) -> Result<TypeId, EmitError> {
+    fn field0_ty(&self, ty: TypeId) -> Result<TypeId, EmitFault> {
         self.ctx
             .struct_fields(ty)
             .and_then(|f| f.first().copied())
             .ok_or_else(|| {
-                EmitError::new(format!(
+                EmitFault::new(format!(
                     "intrinsic struct `{}` has no hidden slot",
                     self.ctx.type_name(ty)
                 ))
@@ -4596,13 +4682,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         args: &[Slot],
         _arg_tys: &[TypeId],
         _facts: &crate::typed::CallFacts,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let e = IntrinsicTable::get()
             .entry(id)
-            .ok_or_else(|| EmitError::new("unknown intrinsic"))?;
+            .ok_or_else(|| EmitFault::new("unknown intrinsic"))?;
         let name = e.name;
         if name == sym::PANIC {
-            let msg = *args.first().ok_or_else(|| EmitError::new("panic arity"))?;
+            let msg = *args.first().ok_or_else(|| EmitFault::new("panic arity"))?;
             let meta = self.current_site_meta();
             self.emit(Stmt::Panic {
                 msg,
@@ -4612,19 +4698,19 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(self.zero_slot(TY_NIL));
         }
         let export = e.export().ok_or_else(|| {
-            EmitError::new(format!(
+            EmitFault::new(format!(
                 "intrinsic `{}` has no runtime export",
                 self.ctx.type_name(node_ty)
             ))
         })?;
         if name == sym::LAUNCH {
-            let fut = *args.first().ok_or_else(|| EmitError::new("launch arity"))?;
+            let fut = *args.first().ok_or_else(|| EmitFault::new("launch arity"))?;
             let dummy = self.alloc_i32();
             self.rt(Some((dummy, RetKind::Raw)), export, vec![RArg::Raw(fut)]);
             return Ok(self.zero_slot(TY_NIL));
         }
         if name == sym::ABORT {
-            let fut = *args.first().ok_or_else(|| EmitError::new("abort arity"))?;
+            let fut = *args.first().ok_or_else(|| EmitFault::new("abort arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::Scalar(node_ty))),
@@ -4634,7 +4720,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if name == sym::SLEEP {
-            let ms = *args.first().ok_or_else(|| EmitError::new("sleep arity"))?;
+            let ms = *args.first().ok_or_else(|| EmitFault::new("sleep arity"))?;
             let mty = self.slots[ms as usize].ty;
             let dst = self.alloc_owned(node_ty);
             self.rt(
@@ -4645,8 +4731,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if name == sym::RACE2 {
-            let a = *args.first().ok_or_else(|| EmitError::new("race2 arity"))?;
-            let b = *args.get(1).ok_or_else(|| EmitError::new("race2 arity"))?;
+            let a = *args.first().ok_or_else(|| EmitFault::new("race2 arity"))?;
+            let b = *args.get(1).ok_or_else(|| EmitFault::new("race2 arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
@@ -4658,7 +4744,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if name == sym::RACE_ALL {
             let a = *args
                 .first()
-                .ok_or_else(|| EmitError::new("race_all arity"))?;
+                .ok_or_else(|| EmitFault::new("race_all arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
@@ -4675,8 +4761,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if name == sym::RESOLVE {
             let fut = *args
                 .first()
-                .ok_or_else(|| EmitError::new("resolve arity"))?;
-            let v = *args.get(1).ok_or_else(|| EmitError::new("resolve arity"))?;
+                .ok_or_else(|| EmitFault::new("resolve arity"))?;
+            let v = *args.get(1).ok_or_else(|| EmitFault::new("resolve arity"))?;
             let vty = self.slots[v as usize].ty;
             let dst = self.alloc_owned(node_ty);
             self.rt(
@@ -4689,7 +4775,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if name == sym::ENCODE_UTF8 {
             let s = *args
                 .first()
-                .ok_or_else(|| EmitError::new("encode_utf8 arity"))?;
+                .ok_or_else(|| EmitFault::new("encode_utf8 arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
@@ -4701,7 +4787,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if name == sym::DECODE_UTF8 {
             let b = *args
                 .first()
-                .ok_or_else(|| EmitError::new("decode_utf8 arity"))?;
+                .ok_or_else(|| EmitFault::new("decode_utf8 arity"))?;
             let raw = self.alloc_owned(TypeId::from_bits(8)); // i64
             self.rt(Some((raw, RetKind::Raw)), export, vec![RArg::Raw(b)]);
             let dst = self.alloc_owned(node_ty);
@@ -4711,7 +4797,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if name == sym::DECODE_UTF8_LOSSY {
             let b = *args
                 .first()
-                .ok_or_else(|| EmitError::new("decode_utf8_lossy arity"))?;
+                .ok_or_else(|| EmitFault::new("decode_utf8_lossy arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
@@ -4720,7 +4806,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             );
             return Ok(dst);
         }
-        Err(EmitError::new(format!(
+        Err(EmitFault::new(format!(
             "intrinsic `{}` has no wasm lowering",
             self.ctx.type_name(node_ty)
         )))
@@ -4737,11 +4823,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         dst: Slot,
         tuple_ty: TypeId,
         raw: Slot,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let fields = self
             .ctx
             .struct_fields(tuple_ty)
-            .ok_or_else(|| EmitError::new("decode tuple is not a record"))?;
+            .ok_or_else(|| EmitFault::new("decode tuple is not a record"))?;
         let ok_ty = fields[0];
         let err_ty = fields[1];
         let ok_elem = self.ctx.opt_elem(ok_ty).unwrap_or(TypeId::from_bits(12));
@@ -4800,7 +4886,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         args: Vec<Slot>,
         arg_tys: Vec<TypeId>,
         facts: &crate::typed::CallFacts,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         if let Some(r) = recv {
             if let Some(rt) = recv_ty {
                 if let Some(p) = self.ctx.prim(rt) {
@@ -4808,7 +4894,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         if let Some(m) = int_method(rt, symbol) {
                             let b = *args
                                 .first()
-                                .ok_or_else(|| EmitError::new("int method arity"))?;
+                                .ok_or_else(|| EmitFault::new("int method arity"))?;
                             let dst = self.alloc_owned(node_ty);
                             let tuple_ty = matches!(
                                 m,
@@ -4860,10 +4946,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         if symbol == sym::SLICE {
                             let from = *args
                                 .first()
-                                .ok_or_else(|| EmitError::new("bytes slice arity"))?;
+                                .ok_or_else(|| EmitFault::new("bytes slice arity"))?;
                             let to = *args
                                 .get(1)
-                                .ok_or_else(|| EmitError::new("bytes slice arity"))?;
+                                .ok_or_else(|| EmitFault::new("bytes slice arity"))?;
                             self.rt(
                                 Some((dst, RetKind::OwnedHandle)),
                                 "rut_runtime_value_bytes_slice",
@@ -4883,7 +4969,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                             return Ok(dst);
                         }
                         if symbol == sym::PUSH {
-                            let v = *args.first().ok_or_else(|| EmitError::new("push arity"))?;
+                            let v = *args.first().ok_or_else(|| EmitFault::new("push arity"))?;
                             self.emit(Stmt::ArrayPush {
                                 arr: r,
                                 val: v,
@@ -4902,8 +4988,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         }
                         if symbol == sym::SLICE {
                             let from =
-                                *args.first().ok_or_else(|| EmitError::new("slice arity"))?;
-                            let to = *args.get(1).ok_or_else(|| EmitError::new("slice arity"))?;
+                                *args.first().ok_or_else(|| EmitFault::new("slice arity"))?;
+                            let to = *args.get(1).ok_or_else(|| EmitFault::new("slice arity"))?;
                             self.emit(Stmt::ArraySlice {
                                 dst,
                                 arr: r,
@@ -4926,7 +5012,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                             );
                             return Ok(dst);
                         }
-                        let key = *args.first().ok_or_else(|| EmitError::new("map arity"))?;
+                        let key = *args.first().ok_or_else(|| EmitFault::new("map arity"))?;
                         if symbol == sym::GET {
                             let dst = self.alloc_owned(node_ty);
                             self.emit(Stmt::MapGet {
@@ -4940,7 +5026,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         }
                         if symbol == sym::PUT {
                             let dst = self.alloc_owned(node_ty);
-                            let v = *args.get(1).ok_or_else(|| EmitError::new("map put arity"))?;
+                            let v = *args.get(1).ok_or_else(|| EmitFault::new("map put arity"))?;
                             self.emit(Stmt::MapPut {
                                 dst: Some(dst),
                                 map: r,
@@ -4971,10 +5057,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if symbol == sym::OPAQUE {
-            let v = *args.first().ok_or_else(|| EmitError::new("opaque arity"))?;
+            let v = *args.first().ok_or_else(|| EmitFault::new("opaque arity"))?;
             let inner_ty = *arg_tys
                 .first()
-                .ok_or_else(|| EmitError::new("opaque arg type"))?;
+                .ok_or_else(|| EmitFault::new("opaque arg type"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::OpaqueBox {
                 dst,
@@ -4986,7 +5072,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::UNOPAQUE {
             let h = *args
                 .first()
-                .ok_or_else(|| EmitError::new("unopaque arity"))?;
+                .ok_or_else(|| EmitFault::new("unopaque arity"))?;
             let want = self.ctx.opt_elem(node_ty).unwrap_or(node_ty);
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::OpaqueUnwrap {
@@ -4997,10 +5083,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if symbol == sym::STR {
-            let v = *args.first().ok_or_else(|| EmitError::new("str() arity"))?;
+            let v = *args.first().ok_or_else(|| EmitFault::new("str() arity"))?;
             let vt = *arg_tys
                 .first()
-                .ok_or_else(|| EmitError::new("str() arg type"))?;
+                .ok_or_else(|| EmitFault::new("str() arg type"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Str {
                 dst,
@@ -5032,7 +5118,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let cap = if symbol == sym::WITH_CAPACITY {
                 let arg = *args
                     .first()
-                    .ok_or_else(|| EmitError::new("with_capacity arity"))?;
+                    .ok_or_else(|| EmitFault::new("with_capacity arity"))?;
                 RArg::Raw(arg)
             } else {
                 RArg::I32(0)
@@ -5048,10 +5134,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::FROM {
             let arr = *args
                 .first()
-                .ok_or_else(|| EmitError::new("bytes::from arity"))?;
+                .ok_or_else(|| EmitFault::new("bytes::from arity"))?;
             let _arr_ty = *arg_tys
                 .first()
-                .ok_or_else(|| EmitError::new("bytes::from arg type"))?;
+                .ok_or_else(|| EmitFault::new("bytes::from arg type"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Bytes {
                 dst,
@@ -5066,7 +5152,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::ZEROED {
             let len = *args
                 .first()
-                .ok_or_else(|| EmitError::new("bytes::zeroed arity"))?;
+                .ok_or_else(|| EmitFault::new("bytes::zeroed arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Bytes {
                 dst,
@@ -5079,8 +5165,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             return Ok(dst);
         }
         if symbol == sym::CONCAT {
-            let a = *args.first().ok_or_else(|| EmitError::new("concat arity"))?;
-            let b = *args.get(1).ok_or_else(|| EmitError::new("concat arity"))?;
+            let a = *args.first().ok_or_else(|| EmitFault::new("concat arity"))?;
+            let b = *args.get(1).ok_or_else(|| EmitFault::new("concat arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Bytes {
                 dst,
@@ -5095,7 +5181,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::JOIN {
             let arr = *args
                 .first()
-                .ok_or_else(|| EmitError::new("str::join arity"))?;
+                .ok_or_else(|| EmitFault::new("str::join arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Str {
                 dst,
@@ -5109,7 +5195,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::FROM_CODE {
             let cp = *args
                 .first()
-                .ok_or_else(|| EmitError::new("str::from_code arity"))?;
+                .ok_or_else(|| EmitFault::new("str::from_code arity"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::Str {
                 dst,
@@ -5123,11 +5209,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::DOWNCAST {
             let h = *args
                 .first()
-                .ok_or_else(|| EmitError::new("downcast arity"))?;
+                .ok_or_else(|| EmitFault::new("downcast arity"))?;
             let want_ty = self
                 .ctx
                 .opt_elem(node_ty)
-                .ok_or_else(|| EmitError::new("downcast result not optional"))?;
+                .ok_or_else(|| EmitFault::new("downcast result not optional"))?;
             let dst = self.alloc_owned(node_ty);
             self.emit(Stmt::OpaqueDowncast {
                 dst,
@@ -5136,7 +5222,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             });
             return Ok(dst);
         }
-        Err(EmitError::new(format!(
+        Err(EmitFault::new(format!(
             "builtin lowering missing for symbol {:?}",
             symbol
         )))
@@ -5148,7 +5234,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         recv: Slot,
         args: &[Slot],
         node_ty: TypeId,
-    ) -> Result<Slot, EmitError> {
+    ) -> Result<Slot, EmitFault> {
         let dst = self.alloc_owned(node_ty);
         if symbol == sym::LEN {
             self.emit(Stmt::Str {
@@ -5163,10 +5249,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::SLICE {
             let from = *args
                 .first()
-                .ok_or_else(|| EmitError::new("str slice arity"))?;
+                .ok_or_else(|| EmitFault::new("str slice arity"))?;
             let to = *args
                 .get(1)
-                .ok_or_else(|| EmitError::new("str slice arity"))?;
+                .ok_or_else(|| EmitFault::new("str slice arity"))?;
             self.emit(Stmt::Str {
                 dst,
                 op: StrOp::Slice,
@@ -5179,7 +5265,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::CODE_AT {
             let idx = *args
                 .first()
-                .ok_or_else(|| EmitError::new("code_at arity"))?;
+                .ok_or_else(|| EmitFault::new("code_at arity"))?;
             self.emit(Stmt::Str {
                 dst,
                 op: StrOp::CodeAt,
@@ -5192,7 +5278,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         if symbol == sym::STARTS_WITH {
             let head = *args
                 .first()
-                .ok_or_else(|| EmitError::new("starts_with arity"))?;
+                .ok_or_else(|| EmitFault::new("starts_with arity"))?;
             self.emit(Stmt::Str {
                 dst,
                 op: StrOp::StartsWith,
@@ -5202,11 +5288,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             });
             return Ok(dst);
         }
-        Err(EmitError::new("unhandled str builtin"))
+        Err(EmitFault::new("unhandled str builtin"))
     }
 }
 
-fn runtime_ret_kind(ctx: &Ctx<'_>, ret_ty: TypeId, _export: &str) -> Result<RetKind, EmitError> {
+fn runtime_ret_kind(ctx: &Ctx<'_>, ret_ty: TypeId, _export: &str) -> Result<RetKind, EmitFault> {
     if ctx.is_ref(ret_ty) {
         Ok(RetKind::OwnedHandle)
     } else {

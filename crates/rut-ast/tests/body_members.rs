@@ -92,5 +92,61 @@ fn the_positional_spelling_refuses() {
 #[test]
 fn an_enum_body_is_variants_only() {
     let (_, diags) = parse("enum E { A, function m() { } }");
+    assert_eq!(diags.len(), 1, "one enum-member row: {diags:?}");
     assert!(!diags.is_empty(), "enum methods are not grammar: {diags:?}");
+}
+
+#[test]
+fn enum_payloads_are_one_focused_row_and_balanced() {
+    for (src, opener) in [
+        ("enum E { A, Move { x: i32, y: i32 }, Quit }\n", '{'),
+        ("enum E { A, Move(i32, i32), Quit }\n", '('),
+    ] {
+        let (doc, diags) = parse(src);
+        assert_eq!(diags.len(), 1, "{src:?}: one payload row: {diags:?}");
+        assert_eq!(
+            diags[0].msg, "enums declare variants only — no data payloads",
+            "the focused payload sentence"
+        );
+        let move_at = src.find("Move").unwrap() as u32;
+        let op_at = src[src.find("Move").unwrap()..].find(opener).unwrap() as u32 + move_at;
+        assert_eq!(
+            diags[0].span.lo, op_at,
+            "the row sits at the payload opener"
+        );
+        let ast = doc.ast();
+        let ItemRef::Enum(h) = ast.root().items(ast)[0] else {
+            panic!("expected the enum survivor");
+        };
+        let live: Vec<&str> = h
+            .get(ast)
+            .members
+            .iter()
+            .filter_map(|m| m.as_member())
+            .map(|m| doc.text(m.get(ast).name.span))
+            .collect();
+        assert_eq!(
+            live,
+            vec!["A", "Move", "Quit"],
+            "balanced payload keeps the variants"
+        );
+    }
+}
+
+#[test]
+fn empty_enum_is_one_row_and_closes() {
+    let src = "enum E { }\nfunction after() -> i32 { return 1; }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one empty-enum row: {diags:?}");
+    assert_eq!(diags[0].msg, "an enum needs at least one member");
+    let close = src.find('}').unwrap() as u32;
+    assert_eq!(diags[0].span.lo, close);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "enum + following fn: {items:?}");
+    let ItemRef::Enum(h) = items[0] else {
+        panic!("expected the enum survivor");
+    };
+    assert!(h.get(ast).closed, "the enum closes at its own `}}`");
+    assert!(matches!(items[1], ItemRef::Fn(_)));
 }

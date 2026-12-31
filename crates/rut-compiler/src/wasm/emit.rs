@@ -20,7 +20,7 @@ use crate::wasm::ctx::{build_static, Ctx, StaticImage};
 use crate::wasm::lower::lower_program;
 use crate::wasm::plan::LoweredProgram;
 use crate::wasm::plan::*;
-use crate::wasm::{EmitError, Emitted, HostDemandRow, OfferSig};
+use crate::wasm::{EmitFault, Emitted, HostDemandRow, OfferSig};
 
 /// Fixed non-slot locals every FuncEmitter reserves before its colored slot
 /// locals and on-demand scratch locals: trap, ret, state_ptr, guard span
@@ -132,7 +132,21 @@ enum Ctrl {
     ContinueBlock,
 }
 
-pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted, EmitError> {
+fn body_key_fault(linked: &Linked, key: &BodyKey, fault: EmitFault) -> EmitFault {
+    let BodyKey::Node { node, .. } = key;
+    let span = linked
+        .bodies
+        .iter()
+        .find(|b| &b.key == key)
+        .map(|b| match &b.code {
+            crate::link::LinkedBodyCode::Rut { ir, .. } => ir.span(ir.body),
+            crate::link::LinkedBodyCode::Host { .. } => crate::session::files::ModuleFileSpan::NONE,
+        })
+        .unwrap_or(crate::session::files::ModuleFileSpan::NONE);
+    fault.or_at(&node.pkg, span)
+}
+
+pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted, EmitFault> {
     // The emitted typed-body copy: the async transform consumes it, then
     // the fuel/cancel placement pass inserts RuntimeIntrinsic nodes before
     // wasm codegen. The linked tables themselves stay read-only.
@@ -187,10 +201,13 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
         match target {
             TableTarget::FnValue(key) => {
                 if !fnvalue_gen.contains_key(key) {
-                    let direct = *prog
-                        .direct_funcs
-                        .get(key)
-                        .ok_or_else(|| EmitError::new("fn-value target has no direct body"))?;
+                    let direct = *prog.direct_funcs.get(key).ok_or_else(|| {
+                        body_key_fault(
+                            linked,
+                            key,
+                            EmitFault::new("fn-value target has no direct body"),
+                        )
+                    })?;
                     let direct_plan = &prog.funcs[direct];
                     let mut params = vec![WasmTy::I32];
                     params.extend(
@@ -321,30 +338,30 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
     }
     let import_funcs = (runtime_names.len() + host_fields.len()) as u32;
 
-    let local_of = |target: &TableTarget, prog: &LoweredProgram| -> Result<usize, EmitError> {
+    let local_of = |target: &TableTarget, prog: &LoweredProgram| -> Result<usize, EmitFault> {
         match target {
             TableTarget::Lambda(key) => prog
                 .lambda_funcs
                 .get(key)
                 .copied()
-                .ok_or_else(|| EmitError::new("lambda table target has no function")),
+                .ok_or_else(|| EmitFault::new("lambda table target has no function")),
             TableTarget::FnValue(key) => fnvalue_gen
                 .get(key)
                 .copied()
-                .ok_or_else(|| EmitError::new("fn-value table target has no wrapper")),
+                .ok_or_else(|| EmitFault::new("fn-value table target has no wrapper")),
             TableTarget::Release(key) => prog
                 .release_funcs
                 .get(key)
                 .copied()
-                .ok_or_else(|| EmitError::new("release table target has no function")),
+                .ok_or_else(|| EmitFault::new("release table target has no function")),
             TableTarget::Disposal(id) => disposal_gen
                 .get(id)
                 .copied()
-                .ok_or_else(|| EmitError::new("disposal table target has no adapter")),
+                .ok_or_else(|| EmitFault::new("disposal table target has no adapter")),
             TableTarget::Interface(id) => interface_gen
                 .get(id)
                 .copied()
-                .ok_or_else(|| EmitError::new("interface table target has no adapter")),
+                .ok_or_else(|| EmitFault::new("interface table target has no adapter")),
         }
     };
     let mut table_funcs: Vec<u32> = Vec::new();
@@ -357,7 +374,7 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
     let mut runtime_type_idx: Vec<u32> = Vec::new();
     for name in &runtime_names {
         let exp = runtime_export(name)
-            .ok_or_else(|| EmitError::new(format!("unknown runtime export imported: {name}")))?;
+            .ok_or_else(|| EmitFault::new(format!("unknown runtime export imported: {name}")))?;
         let params: Vec<WasmTy> = exp
             .sig
             .params
@@ -539,20 +556,24 @@ fn scope_plan(
     prog: &LoweredProgram,
     ctx: &Ctx<'_>,
     body_id: usize,
-) -> Result<usize, EmitError> {
+) -> Result<usize, EmitFault> {
     let key = linked
         .bodies
         .get(body_id)
-        .ok_or_else(|| EmitError::new("table target names an unknown body id"))?
+        .ok_or_else(|| EmitFault::new("table target names an unknown body id"))?
         .key
         .clone();
     prog.direct_funcs.get(&key).copied().ok_or_else(|| {
-        let _ = (prog, ctx);
-        EmitError::new("table target body has no direct compiled function")
+        let _ = (ctx, prog);
+        body_key_fault(
+            linked,
+            &key,
+            EmitFault::new("table target body has no direct compiled function"),
+        )
     })
 }
 
-fn plan_sig(plan: &FuncPlan) -> Result<(Vec<WasmTy>, Option<WasmTy>), EmitError> {
+fn plan_sig(plan: &FuncPlan) -> Result<(Vec<WasmTy>, Option<WasmTy>), EmitFault> {
     let params: Vec<WasmTy> = match plan.kind {
         FuncKind::Direct | FuncKind::Lambda { .. } | FuncKind::Adapter => plan
             .params
@@ -570,12 +591,12 @@ fn plan_sig(plan: &FuncPlan) -> Result<(Vec<WasmTy>, Option<WasmTy>), EmitError>
     Ok((params, result))
 }
 
-fn plan_type(type_reg: &mut TypeReg, plan: &FuncPlan, _idx: usize) -> Result<u32, EmitError> {
+fn plan_type(type_reg: &mut TypeReg, plan: &FuncPlan, _idx: usize) -> Result<u32, EmitFault> {
     let (p, r) = plan_sig(plan)?;
     Ok(type_reg.intern(&p, r))
 }
 
-fn val_to_wasm(v: rut_abi::sig::Val) -> Result<WasmTy, EmitError> {
+fn val_to_wasm(v: rut_abi::sig::Val) -> Result<WasmTy, EmitFault> {
     match v {
         rut_abi::sig::Val::I32 => Ok(WasmTy::I32),
         rut_abi::sig::Val::I64 => Ok(WasmTy::I64),
@@ -822,7 +843,7 @@ fn p_type_id(p: PrimTy) -> TypeId {
     }
 }
 
-fn emit_gen_func(env: &Env<'_>, idx: usize, g: &GenFunc) -> Result<Function, EmitError> {
+fn emit_gen_func(env: &Env<'_>, idx: usize, g: &GenFunc) -> Result<Function, EmitFault> {
     match &g.kind {
         GenKind::Plan => {
             let plan = &env.prog.funcs[idx];
@@ -942,26 +963,21 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.scratch_used = m.used;
     }
 
-    /// Enter one nested statement-list frame; refuse past the shared cap
-    /// before a host-recursive walk can overflow.
-    fn enter_depth(&mut self) -> Result<(), EmitError> {
+    /// Enter one structural statement body (block/if/loop) — the same
+    /// AST-parent metric lowering counts; refuse past the shared cap
+    /// before a host-recursive emit can overflow.
+    fn nested<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, EmitFault>,
+    ) -> Result<T, EmitFault> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             self.depth -= 1;
-            return Err(EmitError::new("nesting too deep"));
+            return Err(EmitFault::new("nesting too deep"));
         }
-        Ok(())
-    }
-
-    fn leave_depth(&mut self) {
-        self.depth = self.depth.saturating_sub(1);
-    }
-
-    fn check_depth(&self) -> Result<(), EmitError> {
-        if self.depth > MAX_DEPTH {
-            return Err(EmitError::new("nesting too deep"));
-        }
-        Ok(())
+        let r = f(self);
+        self.depth -= 1;
+        r
     }
 
     fn scratch_local(&mut self, pool: usize, ty: WasmTy) -> u32 {
@@ -1011,25 +1027,25 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         out
     }
 
-    fn rt(&self, name: &str) -> Result<u32, EmitError> {
+    fn rt(&self, name: &str) -> Result<u32, EmitFault> {
         self.env
             .runtime_func
             .get(name)
             .copied()
-            .ok_or_else(|| EmitError::new(format!("runtime import missing: {name}")))
+            .ok_or_else(|| EmitFault::new(format!("runtime import missing: {name}")))
     }
 
-    fn call_rt(&mut self, name: &str) -> Result<(), EmitError> {
+    fn call_rt(&mut self, name: &str) -> Result<(), EmitFault> {
         let idx = self.rt(name)?;
         self.ins(I::Call(idx));
         Ok(())
     }
 
-    fn slot_local(&self, slot: Slot) -> Result<u32, EmitError> {
+    fn slot_local(&self, slot: Slot) -> Result<u32, EmitFault> {
         self.slot_local
             .get(slot as usize)
             .copied()
-            .ok_or_else(|| EmitError::new("slot has no local"))
+            .ok_or_else(|| EmitFault::new("slot has no local"))
     }
 
     fn is_state_slot(&self, slot: Slot) -> bool {
@@ -1087,7 +1103,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         state_local: u32,
         field_off: u32,
         tmp: u32,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         self.ins(I::LocalGet(state_local));
         self.ins(I::I32Load(MemArg {
             offset: field_off as u64,
@@ -1100,7 +1116,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_slot_get(&mut self, slot: Slot) -> Result<(), EmitError> {
+    fn emit_slot_get(&mut self, slot: Slot) -> Result<(), EmitFault> {
         if self.is_state_slot(slot) {
             let off = self.state_offsets[slot as usize].unwrap();
             self.ins(I::LocalGet(self.state_ptr_local));
@@ -1116,7 +1132,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_slot_get_typed(&mut self, slot: Slot, ty: WasmTy) -> Result<(), EmitError> {
+    fn emit_slot_get_typed(&mut self, slot: Slot, ty: WasmTy) -> Result<(), EmitFault> {
         if self.is_state_slot(slot) {
             let off = self.state_offsets[slot as usize].unwrap();
             self.ins(I::LocalGet(self.state_ptr_local));
@@ -1148,7 +1164,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     }
 
     /// Store value currently on stack into slot without releasing old value.
-    fn emit_slot_set_raw(&mut self, slot: Slot) -> Result<(), EmitError> {
+    fn emit_slot_set_raw(&mut self, slot: Slot) -> Result<(), EmitFault> {
         if self.is_state_slot(slot) {
             let off = self.state_offsets[slot as usize].unwrap();
             let wasm = self.slot_wasm[slot as usize];
@@ -1195,11 +1211,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn release_slot_if_owned(&mut self, slot: Slot) -> Result<(), EmitError> {
+    fn release_slot_if_owned(&mut self, slot: Slot) -> Result<(), EmitFault> {
         if self.slot_owned[slot as usize] {
             let wasm = self.slot_wasm[slot as usize];
             if wasm != WasmTy::I32 {
-                return Err(EmitError::new("owned reference slot is not i32"));
+                return Err(EmitFault::new("owned reference slot is not i32"));
             }
             self.emit_slot_get(slot)?;
             self.call_rt("rut_runtime_value_release")?;
@@ -1211,7 +1227,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn clear_slot_raw(&mut self, slot: Slot) -> Result<(), EmitError> {
+    fn clear_slot_raw(&mut self, slot: Slot) -> Result<(), EmitFault> {
         match self.slot_wasm[slot as usize] {
             WasmTy::I32 => self.ins(I::I32Const(0)),
             WasmTy::I64 => {
@@ -1227,7 +1243,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.emit_slot_set_raw(slot)
     }
 
-    fn check_fault(&mut self) -> Result<(), EmitError> {
+    fn check_fault(&mut self) -> Result<(), EmitFault> {
         let mark = self.mark();
         self.call_rt("rut_runtime_fault_pending")?;
         self.ins(I::If(BlockType::Empty));
@@ -1242,12 +1258,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn depth_to(&self, want: Ctrl) -> Result<u32, EmitError> {
+    fn depth_to(&self, want: Ctrl) -> Result<u32, EmitFault> {
         let idx = self
             .ctrl
             .iter()
             .rposition(|c| std::mem::discriminant(c) == std::mem::discriminant(&want))
-            .ok_or_else(|| EmitError::new("no matching control label"))?;
+            .ok_or_else(|| EmitFault::new("no matching control label"))?;
         Ok((self.ctrl.len() - 1 - idx) as u32)
     }
 
@@ -1256,13 +1272,13 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         kind: u32,
         msg: &str,
         trace_meta: u32,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let addr = *self
             .env
             .ctx
             .strings
             .get(msg)
-            .ok_or_else(|| EmitError::new(format!("fault message string missing: {msg}")))?;
+            .ok_or_else(|| EmitFault::new(format!("fault message string missing: {msg}")))?;
         self.ins(I::I32Const(kind as i32));
         self.ins(I::I32Const((addr + 32) as i32));
         self.ins(I::I32Const(msg.len() as i32));
@@ -1280,15 +1296,15 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_fuel_tick(&mut self, cost: i64) -> Result<(), EmitError> {
+    fn emit_fuel_tick(&mut self, cost: i64) -> Result<(), EmitFault> {
         emit_fuel_tick_ins(self.env, &mut self.insns, cost)
     }
 
-    fn emit_cancel_check(&mut self) -> Result<(), EmitError> {
+    fn emit_cancel_check(&mut self) -> Result<(), EmitFault> {
         let state = self
             .async_state
             .clone()
-            .ok_or_else(|| EmitError::new("cancel check outside poll plan"))?;
+            .ok_or_else(|| EmitFault::new("cancel check outside poll plan"))?;
         self.emit_slot_get(state.fut_slot)?;
         self.call_rt("rut_runtime_future_cancelled")?;
         self.ins(I::I32Const(0));
@@ -1320,14 +1336,14 @@ fn emit_fuel_tick_ins<S: InstrSink + ?Sized>(
     env: &Env<'_>,
     f: &mut S,
     cost: i64,
-) -> Result<(), EmitError> {
+) -> Result<(), EmitFault> {
     // global 0 = __fuel, global 1 = __fuel_used (imported, in this order)
     let fuel = 0u32;
     let used = 1u32;
     let exhausted = *env
         .runtime_func
         .get("rut_runtime_fuel_exhausted")
-        .ok_or_else(|| EmitError::new("runtime import missing: rut_runtime_fuel_exhausted"))?;
+        .ok_or_else(|| EmitFault::new("runtime import missing: rut_runtime_fuel_exhausted"))?;
     f.write_ins(I::GlobalGet(fuel));
     f.write_ins(I::I64Const(0));
     f.write_ins(I::I64LtS);
@@ -1761,7 +1777,7 @@ fn color_slots(
 
 // field placeholders added via patch below
 
-fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
+fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitFault> {
     match plan.kind {
         FuncKind::Poll => return emit_poll_plan(env, plan),
         FuncKind::Release => return emit_release_plan(env, plan),
@@ -1772,7 +1788,7 @@ fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
     let mut slot_local = vec![u32::MAX; plan.slots.len()];
     for (i, s) in plan.params.iter().enumerate() {
         if (*s as usize) >= slot_local.len() {
-            return Err(EmitError::new("plan param slot out of range"));
+            return Err(EmitFault::new("plan param slot out of range"));
         }
         slot_local[*s as usize] = i as u32;
     }
@@ -1789,7 +1805,7 @@ fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
         fe.ins(I::I32Const(fn_id as i32));
         fe.call_rt("rut_runtime_trace_push")?;
     }
-    fe.emit_stmts(&plan.body)?;
+    fe.nested(|fe| fe.emit_stmts(&plan.body))?;
     fe.ins(I::End);
     fe.ctrl.pop();
     // release every owned local left at return/fault (one per colored local)
@@ -1819,23 +1835,17 @@ fn emit_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
-    fn emit_stmts(&mut self, stmts: &[Stmt]) -> Result<(), EmitError> {
-        self.enter_depth()?;
+    fn emit_stmts(&mut self, stmts: &[Stmt]) -> Result<(), EmitFault> {
         for s in stmts {
             let mark = self.mark();
             let result = self.emit_stmt(s);
             self.reset(mark);
-            if let Err(e) = result {
-                self.leave_depth();
-                return Err(e);
-            }
+            result?;
         }
-        self.leave_depth();
         Ok(())
     }
 
-    fn emit_stmt(&mut self, stmt: &Stmt) -> Result<(), EmitError> {
-        self.check_depth()?;
+    fn emit_stmt(&mut self, stmt: &Stmt) -> Result<(), EmitFault> {
         match stmt {
             Stmt::ConstI32 { dst, val } => {
                 self.release_slot_if_owned(*dst)?;
@@ -1863,7 +1873,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     .ctx
                     .strings
                     .get(val.as_str())
-                    .ok_or_else(|| EmitError::new(format!("static string missing: {val}")))?;
+                    .ok_or_else(|| EmitFault::new(format!("static string missing: {val}")))?;
                 self.release_slot_if_owned(*dst)?;
                 self.ins(I::I32Const(addr as i32));
                 self.emit_slot_set_raw(*dst)?;
@@ -1900,7 +1910,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                         self.ins(I::I64Const(0));
                         self.ins(I::I64Eq);
                     }
-                    _ => return Err(EmitError::new("IsZero on non-integer slot")),
+                    _ => return Err(EmitFault::new("IsZero on non-integer slot")),
                 }
                 if self.slot_wasm[*src as usize] == WasmTy::I32 {
                     self.ins(I::I32Eqz);
@@ -2087,7 +2097,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     .ctx
                     .map_kv(self.slot_ty[*map as usize])
                     .map(|(k, _)| k)
-                    .ok_or_else(|| EmitError::new("MapHas on non-map"))?;
+                    .ok_or_else(|| EmitFault::new("MapHas on non-map"))?;
                 self.emit_slot_get_typed(*map, WasmTy::I32)?;
                 self.emit_bits_from_slot(*key, key_ty)?;
                 self.call_rt("rut_runtime_value_map_has")?;
@@ -2100,7 +2110,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     .ctx
                     .map_kv(self.slot_ty[*map as usize])
                     .map(|(k, _)| k)
-                    .ok_or_else(|| EmitError::new("MapRemove on non-map"))?;
+                    .ok_or_else(|| EmitFault::new("MapRemove on non-map"))?;
                 self.emit_slot_get_typed(*map, WasmTy::I32)?;
                 self.emit_bits_from_slot(*key, key_ty)?;
                 self.call_rt("rut_runtime_value_map_remove")?;
@@ -2218,7 +2228,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     .prog
                     .direct_funcs
                     .get(body)
-                    .ok_or_else(|| EmitError::new("direct call target missing"))?;
+                    .ok_or_else(|| EmitFault::new("direct call target missing"))?;
                 let wasm_call = self.env.import_funcs + fidx as u32;
                 // evaluate args on stack in order (owned moves); clear arg slots after call
                 for a in args {
@@ -2358,11 +2368,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.emit_slot_get_typed(*cond, WasmTy::I32)?;
                 self.ins(I::If(BlockType::Empty));
                 self.ctrl.push(Ctrl::If);
-                self.emit_stmts(then_body)?;
+                self.nested(|this| this.emit_stmts(then_body))?;
                 if !else_body.is_empty() {
                     self.ins(I::Else);
+                    self.nested(|this| this.emit_stmts(else_body))?;
                 }
-                self.emit_stmts(else_body)?;
                 self.ins(I::End);
                 self.ctrl.pop();
             }
@@ -2384,7 +2394,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 // body's `continue` must resume at the update, not the head
                 self.ins(I::Block(BlockType::Empty));
                 self.ctrl.push(Ctrl::ContinueBlock);
-                self.emit_stmts(body)?;
+                self.nested(|this| this.emit_stmts(body))?;
                 self.ins(I::End);
                 self.ctrl.pop();
                 self.emit_stmts(update)?;
@@ -2410,7 +2420,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_poll_return(&mut self, status: i32) -> Result<(), EmitError> {
+    fn emit_poll_return(&mut self, status: i32) -> Result<(), EmitFault> {
         if self.poll_traced {
             self.call_rt("rut_runtime_trace_pop")?;
         }
@@ -2435,7 +2445,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         }
     }
 
-    fn emit_ret(&mut self, val: Option<Slot>) -> Result<(), EmitError> {
+    fn emit_ret(&mut self, val: Option<Slot>) -> Result<(), EmitFault> {
         match val {
             Some(v) => {
                 self.emit_slot_get_typed(v, self.slot_wasm[v as usize])?;
@@ -2456,7 +2466,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
-    fn emit_value_to_bits(&mut self, ty: TypeId) -> Result<(), EmitError> {
+    fn emit_value_to_bits(&mut self, ty: TypeId) -> Result<(), EmitFault> {
         if self.env.ctx.is_ref(ty) {
             self.ins(I::I64ExtendI32U);
             return Ok(());
@@ -2485,12 +2495,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_bits_from_slot(&mut self, slot: Slot, ty: TypeId) -> Result<(), EmitError> {
+    fn emit_bits_from_slot(&mut self, slot: Slot, ty: TypeId) -> Result<(), EmitFault> {
         self.emit_slot_get_typed(slot, self.slot_wasm[slot as usize])?;
         self.emit_value_to_bits(ty)
     }
 
-    fn emit_bits_to_local(&mut self, slot: Slot, ty: TypeId, dst: u32) -> Result<(), EmitError> {
+    fn emit_bits_to_local(&mut self, slot: Slot, ty: TypeId, dst: u32) -> Result<(), EmitFault> {
         self.emit_bits_from_slot(slot, ty)?;
         self.ins(I::LocalSet(dst));
         Ok(())
@@ -2502,7 +2512,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         ty: TypeId,
         bits: u32,
         retain_ref: bool,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         self.release_slot_if_owned(dst)?;
         if self.env.ctx.is_ref(ty) {
             self.ins(I::LocalGet(bits));
@@ -2566,7 +2576,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         self.emit_slot_set_raw(dst)
     }
 
-    fn emit_runtime_call(&mut self, call: &RuntimeCall) -> Result<(), EmitError> {
+    fn emit_runtime_call(&mut self, call: &RuntimeCall) -> Result<(), EmitFault> {
         for a in &call.args {
             match a {
                 RArg::Raw(slot) => {
@@ -2606,7 +2616,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         let fidx = self.rt(call.name)?;
         self.ins(I::Call(fidx));
         let exp = runtime_export(call.name)
-            .ok_or_else(|| EmitError::new(format!("runtime call export missing: {}", call.name)))?;
+            .ok_or_else(|| EmitFault::new(format!("runtime call export missing: {}", call.name)))?;
         let ret_wasm = exp.sig.ret.map(val_to_wasm).transpose()?;
         match call.dst {
             Some((dst, kind)) => {
@@ -2631,11 +2641,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                             self.ins(I::LocalGet(tmp));
                             self.emit_slot_set_raw(dst)?;
                         }
-                        _ => return Err(EmitError::new("Bits result type mismatch")),
+                        _ => return Err(EmitFault::new("Bits result type mismatch")),
                     },
                     RetKind::BorrowedBits(ty) => {
                         if rw != WasmTy::I64 {
-                            return Err(EmitError::new("BorrowedBits result type mismatch"));
+                            return Err(EmitFault::new("BorrowedBits result type mismatch"));
                         }
                         self.emit_slot_from_bits(dst, ty, tmp, true)?;
                     }
@@ -2664,7 +2674,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                                 self.emit_slot_set_raw(dst)?;
                             }
                             _ => {
-                                return Err(EmitError::new("Scalar result to non-int slot"));
+                                return Err(EmitFault::new("Scalar result to non-int slot"));
                             }
                         }
                     }
@@ -2679,12 +2689,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_make_opt(&mut self, dst: Slot, opt_ty: TypeId, src: Slot) -> Result<(), EmitError> {
+    fn emit_make_opt(&mut self, dst: Slot, opt_ty: TypeId, src: Slot) -> Result<(), EmitFault> {
         let elem = self
             .env
             .ctx
             .opt_elem(opt_ty)
-            .ok_or_else(|| EmitError::new("MakeOpt on non-opt type"))?;
+            .ok_or_else(|| EmitFault::new("MakeOpt on non-opt type"))?;
         let bits = self.tmp_i64();
         self.emit_bits_to_local(src, elem, bits)?;
         if self.env.ctx.is_ref(elem) {
@@ -2699,12 +2709,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_deref_opt(&mut self, dst: Slot, opt_ty: TypeId, src: Slot) -> Result<(), EmitError> {
+    fn emit_deref_opt(&mut self, dst: Slot, opt_ty: TypeId, src: Slot) -> Result<(), EmitFault> {
         let elem = self
             .env
             .ctx
             .opt_elem(opt_ty)
-            .ok_or_else(|| EmitError::new("DerefOpt on non-opt type"))?;
+            .ok_or_else(|| EmitFault::new("DerefOpt on non-opt type"))?;
         let handle = self.tmp_i32();
         self.emit_slot_get_typed(src, WasmTy::I32)?;
         self.ins(I::LocalSet(handle));
@@ -2758,14 +2768,14 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         dst: Slot,
         ty: TypeId,
         fields: &[Slot],
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let field_tys = self
             .env
             .ctx
             .struct_fields(ty)
-            .ok_or_else(|| EmitError::new("MakeRecord on non-record type"))?;
+            .ok_or_else(|| EmitFault::new("MakeRecord on non-record type"))?;
         if field_tys.len() != fields.len() {
-            return Err(EmitError::new(format!(
+            return Err(EmitFault::new(format!(
                 "record field arity mismatch: descriptor {} vs {} values",
                 field_tys.len(),
                 fields.len()
@@ -2804,7 +2814,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         key: Slot,
         val_ty: TypeId,
         opt_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let key_ty = self
             .env
             .ctx
@@ -2867,7 +2877,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         map: Slot,
         map_ty: TypeId,
         arr_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let map_h = self.tmp_i32();
         self.emit_slot_get_typed(map, WasmTy::I32)?;
         self.call_rt("rut_runtime_value_retain")?;
@@ -2934,7 +2944,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         pair: Slot,
         field: u32,
         ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let pair_h = self.tmp_i32();
         self.emit_slot_get_typed(pair, WasmTy::I32)?;
         self.ins(I::LocalSet(pair_h));
@@ -2992,7 +3002,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         captures: &[Slot],
         capture_tys: &[TypeId],
         closure_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let field_tys = self
             .env
             .ctx
@@ -3029,7 +3039,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_panic(&mut self, msg: Slot, trace_meta: u32) -> Result<(), EmitError> {
+    fn emit_panic(&mut self, msg: Slot, trace_meta: u32) -> Result<(), EmitFault> {
         let ptr = self.tmp_i32();
         let len = self.tmp_i32();
         self.emit_slot_get_typed(msg, WasmTy::I32)?;
@@ -3057,7 +3067,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
-    fn emit_fault_if(&mut self, kind: u32, msg: &str) -> Result<(), EmitError> {
+    fn emit_fault_if(&mut self, kind: u32, msg: &str) -> Result<(), EmitFault> {
         // condition i32 on stack
         self.ins(I::If(BlockType::Empty));
         self.ctrl.push(Ctrl::If);
@@ -3067,7 +3077,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_unary(&mut self, dst: Slot, op: UnOp, src: Slot, ty: TypeId) -> Result<(), EmitError> {
+    fn emit_unary(&mut self, dst: Slot, op: UnOp, src: Slot, ty: TypeId) -> Result<(), EmitFault> {
         match op {
             UnOp::Not => {
                 self.release_slot_if_owned(dst)?;
@@ -3137,7 +3147,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                             self.emit_slot_from_bits(dst, ty, r, false)?;
                         }
                     }
-                    _ => return Err(EmitError::new("unary neg on non-numeric type")),
+                    _ => return Err(EmitFault::new("unary neg on non-numeric type")),
                 }
             }
         }
@@ -3151,12 +3161,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         a: Slot,
         b: Slot,
         ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         match op {
             BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => {
                 let p = match self.env.ctx.prim(ty) {
                     Some(p) => p,
-                    None => return Err(EmitError::new("comparison on non-primitive")),
+                    None => return Err(EmitFault::new("comparison on non-primitive")),
                 };
                 self.release_slot_if_owned(dst)?;
                 self.emit_slot_get_typed(a, self.slot_wasm[a as usize])?;
@@ -3224,7 +3234,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                     (PrimTy::F64, BinOp::Sub) => I::F64Sub,
                     (PrimTy::F64, BinOp::Mul) => I::F64Mul,
                     (PrimTy::F64, BinOp::Div) => I::F64Div,
-                    _ => return Err(EmitError::new("bad float binary op")),
+                    _ => return Err(EmitFault::new("bad float binary op")),
                 };
                 self.ins(ins);
                 self.emit_slot_set_raw(dst)?;
@@ -3235,10 +3245,10 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             }
             _ => {}
         }
-        Err(EmitError::new("binary op on unsupported type"))
+        Err(EmitFault::new("binary op on unsupported type"))
     }
 
-    fn int_fits_i64(&mut self, val_local: u32, p: PrimTy) -> Result<(), EmitError> {
+    fn int_fits_i64(&mut self, val_local: u32, p: PrimTy) -> Result<(), EmitFault> {
         // leaves i32 boolean on stack: val in [min,max] of p
         match p {
             PrimTy::I8 | PrimTy::I16 | PrimTy::I32 => {
@@ -3284,7 +3294,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         b: Slot,
         ty: TypeId,
         p: PrimTy,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let av = self.tmp_i64();
         let bv = self.tmp_i64();
         self.emit_bits_to_local(a, ty, av)?;
@@ -3486,7 +3496,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.emit_slot_from_bits(dst, ty, r, false)?;
             }
             BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => {
-                return Err(EmitError::new("comparison routed to binary arithmetic"));
+                return Err(EmitFault::new("comparison routed to binary arithmetic"));
             }
         }
         Ok(())
@@ -3501,7 +3511,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         a: Slot,
         b: Slot,
         ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         self.release_slot_if_owned(dst)?;
         let kind = self.env.ctx.kind(ty).cloned();
         match kind {
@@ -3584,7 +3594,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         b: Slot,
         elem: TypeId,
         mode: EqMode,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let ha = self.tmp_i32();
         let hb = self.tmp_i32();
         self.emit_slot_get_typed(a, WasmTy::I32)?;
@@ -3683,14 +3693,14 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_opt_inner_bits(&mut self, handle_local: u32, out: u32) -> Result<(), EmitError> {
+    fn emit_opt_inner_bits(&mut self, handle_local: u32, out: u32) -> Result<(), EmitFault> {
         self.ins(I::LocalGet(handle_local));
         self.call_rt("rut_runtime_value_opt_inner")?;
         self.ins(I::LocalSet(out));
         Ok(())
     }
 
-    fn emit_opt_inner_handle(&mut self, handle_local: u32, out: u32) -> Result<(), EmitError> {
+    fn emit_opt_inner_handle(&mut self, handle_local: u32, out: u32) -> Result<(), EmitFault> {
         // out receives i64 bits (low i32 handle)
         let kind = self.tmp_i32();
         self.ins(I::LocalGet(handle_local));
@@ -3720,7 +3730,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         slot: Slot,
         _elem: TypeId,
         out: u32,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         // load opt handle, check kind; if Opt -> opt_inner bits, else raw bits
         let h = self.tmp_i32();
         self.emit_slot_get_typed(slot, WasmTy::I32)?;
@@ -3757,7 +3767,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         fp: PrimTy,
         tp: PrimTy,
         src: Slot,
-    ) -> Result<u32, EmitError> {
+    ) -> Result<u32, EmitFault> {
         let src_w = if fp == PrimTy::F32 {
             WasmTy::F32
         } else {
@@ -3847,7 +3857,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 self.ins(I::LocalSet(out));
             }
             _ => {
-                return Err(EmitError::new("float cast target is not an integer"));
+                return Err(EmitFault::new("float cast target is not an integer"));
             }
         }
         self.ins(I::End);
@@ -3860,17 +3870,17 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         from: TypeId,
         to: TypeId,
         src: Slot,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let fp = self
             .env
             .ctx
             .prim(from)
-            .ok_or_else(|| EmitError::new("cast source not primitive"))?;
+            .ok_or_else(|| EmitFault::new("cast source not primitive"))?;
         let tp = self
             .env
             .ctx
             .prim(to)
-            .ok_or_else(|| EmitError::new("cast target not primitive"))?;
+            .ok_or_else(|| EmitFault::new("cast target not primitive"))?;
         let out = self.tmp_i64();
         match (fp.is_float(), tp.is_float()) {
             (false, false) => {
@@ -3977,7 +3987,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
 }
 
 impl<'e, 'a> FuncEmitter<'e, 'a> {
-    fn emit_norm_bits_to_local(&mut self, p: PrimTy, src: u32, out: u32) -> Result<(), EmitError> {
+    fn emit_norm_bits_to_local(&mut self, p: PrimTy, src: u32, out: u32) -> Result<(), EmitFault> {
         // truncate/canonicalize i64 bits in src to the primitive width, store i64 in out
         self.ins(I::LocalGet(src));
         match p {
@@ -4025,12 +4035,12 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         a: Slot,
         b: Slot,
         tuple_ty: Option<TypeId>,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let p = self
             .env
             .ctx
             .prim(ty)
-            .ok_or_else(|| EmitError::new("int method on non-primitive"))?;
+            .ok_or_else(|| EmitFault::new("int method on non-primitive"))?;
         let av = self.tmp_i64();
         let bv = self.tmp_i64();
         self.emit_bits_to_local(a, ty, av)?;
@@ -4172,7 +4182,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 let norm = self.tmp_i64();
                 self.emit_norm_bits_to_local(p, raw, norm)?;
                 let tty =
-                    tuple_ty.ok_or_else(|| EmitError::new("checked method lacks tuple type"))?;
+                    tuple_ty.ok_or_else(|| EmitFault::new("checked method lacks tuple type"))?;
                 self.release_slot_if_owned(dst)?;
                 let rec = self.tmp_i32();
                 self.ins(I::I32Const(tty.as_bits() as i32));
@@ -4206,7 +4216,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         p: PrimTy,
         av: u32,
         bv: u32,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let r = self.tmp_i64();
         let ov = self.tmp_i32();
         match (method, p) {
@@ -4349,7 +4359,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         bv: u32,
         r: u32,
         ok: u32,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let unsigned = p.is_unsigned();
         match method {
             IntMethod::CheckedAdd => {
@@ -4439,7 +4449,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 }
                 self.ins(I::End);
             }
-            _ => return Err(EmitError::new("bad checked method")),
+            _ => return Err(EmitFault::new("bad checked method")),
         }
         Ok(())
     }
@@ -4451,7 +4461,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         recv: Option<Slot>,
         args: &[Slot],
         arg_ty: Option<TypeId>,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         match op {
             StrOp::Len => {
                 self.emit_slot_get_typed(recv.unwrap(), WasmTy::I32)?;
@@ -4572,7 +4582,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         args: &[Slot],
         arr_ty: Option<TypeId>,
         _tuple_ty: Option<TypeId>,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         match op {
             BytesOp::NewZeroed => {
                 self.emit_slot_get_typed(args[0], WasmTy::I32)?;
@@ -4655,7 +4665,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         bytes: Slot,
         idx: Slot,
         _elem_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let len = self.tmp_i32();
         self.emit_slot_get_typed(bytes, WasmTy::I32)?;
         self.call_rt("rut_runtime_bytes_len")?;
@@ -4690,7 +4700,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_bytes_index_out_of_bounds(&mut self, idx: Slot, len: u32) -> Result<(), EmitError> {
+    fn emit_bytes_index_out_of_bounds(&mut self, idx: Slot, len: u32) -> Result<(), EmitFault> {
         let idx_text = self.tmp_i32();
         self.emit_slot_get_typed(idx, WasmTy::I32)?;
         self.ins(I::I64ExtendI32S);
@@ -4708,19 +4718,19 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .ctx
             .strings
             .get("bytes index ")
-            .ok_or_else(|| EmitError::new("missing static string: bytes index prefix"))?;
+            .ok_or_else(|| EmitFault::new("missing static string: bytes index prefix"))?;
         let middle = *self
             .env
             .ctx
             .strings
             .get(" out of bounds (len ")
-            .ok_or_else(|| EmitError::new("missing static string: bytes index middle"))?;
+            .ok_or_else(|| EmitFault::new("missing static string: bytes index middle"))?;
         let suffix = *self
             .env
             .ctx
             .strings
             .get(")")
-            .ok_or_else(|| EmitError::new("missing static string: bytes index suffix"))?;
+            .ok_or_else(|| EmitFault::new("missing static string: bytes index suffix"))?;
         let parts = self.tmp_i32();
         self.ins(I::I32Const(20));
         self.call_rt("rut_runtime_temp_alloc")?;
@@ -4782,7 +4792,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         dst: Slot,
         src: Slot,
         want_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let bits = self.tmp_i64();
         self.emit_slot_get_typed(src, WasmTy::I32)?;
         self.ins(I::I32Const(want_ty.as_bits() as i32));
@@ -4801,9 +4811,9 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         callee: Slot,
         args: &[Slot],
         fn_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let type_idx = *self.env.closure_call_types.get(&fn_ty).ok_or_else(|| {
-            EmitError::new(format!(
+            EmitFault::new(format!(
                 "closure call type `{}` not interned",
                 self.env.ctx.type_name(fn_ty)
             ))
@@ -4864,7 +4874,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         recv: Slot,
         args: &[Slot],
         ret_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let ret_wasm = WasmTy::of_type(&self.env.ctx, ret_ty);
         let res = self.tmp(ret_wasm);
         if let Some(d) = dst {
@@ -4912,7 +4922,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             let body_key = linked
                 .bodies
                 .get(body_id as usize)
-                .ok_or_else(|| EmitError::new("vtable body id out of range"))?
+                .ok_or_else(|| EmitFault::new("vtable body id out of range"))?
                 .key
                 .clone();
             let direct = match self.env.prog.direct_funcs.get(&body_key).copied() {
@@ -4971,21 +4981,21 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         inner_ret_ty: TypeId,
         is_async: bool,
         ret_ty: TypeId,
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         let import_idx = *self
             .env
             .host_func
             .get(&binding_id)
-            .ok_or_else(|| EmitError::new("host binding import missing"))?;
+            .ok_or_else(|| EmitFault::new("host binding import missing"))?;
         let info = self
             .env
             .ctx
             .host_imports
             .iter()
             .find(|h| h.demand.binding_id == binding_id)
-            .ok_or_else(|| EmitError::new("host demand row missing"))?;
+            .ok_or_else(|| EmitFault::new("host demand row missing"))?;
         if info.params.len() != args.len() {
-            return Err(EmitError::new(format!(
+            return Err(EmitFault::new(format!(
                 "host call arity mismatch: {} args vs {} params",
                 args.len(),
                 info.params.len()
@@ -5088,8 +5098,8 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     }
 }
 
-fn packet_unsupported(ctx: &Ctx<'_>, ty: TypeId) -> EmitError {
-    EmitError::new(format!(
+fn packet_unsupported(ctx: &Ctx<'_>, ty: TypeId) -> EmitFault {
+    EmitFault::new(format!(
         "packet wire unsupported for type `{}`",
         ctx.type_name(ty)
     ))
@@ -5097,7 +5107,7 @@ fn packet_unsupported(ctx: &Ctx<'_>, ty: TypeId) -> EmitError {
 
 /// Strict recursive packet-shape predicate: offers and host rows require every
 /// nested field/element/key/value to be a packet shape.
-fn packet_supported(ctx: &Ctx<'_>, ty: TypeId) -> Result<(), EmitError> {
+fn packet_supported(ctx: &Ctx<'_>, ty: TypeId) -> Result<(), EmitFault> {
     let mut seen = HashSet::new();
     packet_supported_inner(ctx, ty, &mut seen)
 }
@@ -5106,7 +5116,7 @@ fn packet_supported_inner(
     ctx: &Ctx<'_>,
     ty: TypeId,
     seen: &mut HashSet<TypeId>,
-) -> Result<(), EmitError> {
+) -> Result<(), EmitFault> {
     if !seen.insert(ty) {
         return Ok(());
     }
@@ -5146,14 +5156,14 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         WasmTy::of_type(&self.env.ctx, ty)
     }
 
-    fn emit_local_to_bits(&mut self, local: u32, ty: TypeId, out: u32) -> Result<(), EmitError> {
+    fn emit_local_to_bits(&mut self, local: u32, ty: TypeId, out: u32) -> Result<(), EmitFault> {
         self.ins(I::LocalGet(local));
         self.emit_value_to_bits(ty)?;
         self.ins(I::LocalSet(out));
         Ok(())
     }
 
-    fn emit_local_from_bits(&mut self, local: u32, ty: TypeId, bits: u32) -> Result<(), EmitError> {
+    fn emit_local_from_bits(&mut self, local: u32, ty: TypeId, bits: u32) -> Result<(), EmitFault> {
         self.ins(I::LocalGet(bits));
         if self.env.ctx.is_ref(ty) {
             self.ins(I::I32WrapI64);
@@ -5203,7 +5213,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
     }
 }
 
-fn emit_closure_wrap(env: &Env<'_>, direct: usize) -> Result<Function, EmitError> {
+fn emit_closure_wrap(env: &Env<'_>, direct: usize) -> Result<Function, EmitFault> {
     let plan = &env.prog.funcs[direct];
     let (params, _) = plan_sig(plan)?;
     let nparams = params.len();
@@ -5218,7 +5228,7 @@ fn emit_closure_wrap(env: &Env<'_>, direct: usize) -> Result<Function, EmitError
     Ok(f)
 }
 
-fn emit_poll_selector(env: &Env<'_>) -> Result<Function, EmitError> {
+fn emit_poll_selector(env: &Env<'_>) -> Result<Function, EmitFault> {
     let mut f = Function::new_with_locals_types([]);
     emit_fuel_tick_ins(env, &mut f, 1)?;
     if env.prog.poll_funcs.is_empty() {
@@ -5243,7 +5253,7 @@ fn emit_poll_selector(env: &Env<'_>) -> Result<Function, EmitError> {
     Ok(f)
 }
 
-fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, EmitError> {
+fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, EmitFault> {
     let plan = &env.prog.funcs[body];
     let wasm_params: Vec<WasmTy> = plan
         .params
@@ -5259,7 +5269,7 @@ fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, 
     let rt_retain = *env
         .runtime_func
         .get("rut_runtime_value_retain")
-        .ok_or_else(|| EmitError::new("retain import missing"))?;
+        .ok_or_else(|| EmitFault::new("retain import missing"))?;
     f.instruction(&I::Call(rt_retain));
     f.instruction(&I::LocalSet(self_ret));
     // create DisposalContext cell
@@ -5267,7 +5277,7 @@ fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, 
     let rt_new = *env
         .runtime_func
         .get("rut_runtime_value_new")
-        .ok_or_else(|| EmitError::new("value_new import missing"))?;
+        .ok_or_else(|| EmitFault::new("value_new import missing"))?;
     f.instruction(&I::Call(rt_new));
     f.instruction(&I::LocalSet(cx));
     // call body with (self_ret, cx) matching plan params (if body expects 2);
@@ -5286,7 +5296,7 @@ fn emit_disposal(env: &Env<'_>, body: usize, cx_ty: TypeId) -> Result<Function, 
     Ok(f)
 }
 
-fn emit_offer(env: &Env<'_>, offer: usize, direct: usize) -> Result<Function, EmitError> {
+fn emit_offer(env: &Env<'_>, offer: usize, direct: usize) -> Result<Function, EmitFault> {
     let o = &env.prog.offers[offer];
     emit_wire_adapter(env, &o.params, o.ret, direct, true)
 }
@@ -5296,7 +5306,7 @@ fn emit_interface_adapter(
     body: usize,
     params: &[TypeId],
     ret: TypeId,
-) -> Result<Function, EmitError> {
+) -> Result<Function, EmitFault> {
     // Interface adapters are invoked only by runtime reflection dispatch;
     // ordinary interface calls use direct body dispatch. Existing language
     // features carry open/unsupported shapes (async methods return
@@ -5313,7 +5323,7 @@ fn emit_wire_adapter(
     ret: TypeId,
     direct: usize,
     validate_packet: bool,
-) -> Result<Function, EmitError> {
+) -> Result<Function, EmitFault> {
     if validate_packet {
         for p in params {
             packet_supported(&env.ctx, *p)?;
@@ -5425,7 +5435,7 @@ fn emit_wire_adapter(
     Ok(fe.finish())
 }
 
-fn emit_release_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
+fn emit_release_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitFault> {
     let mut fe = FuncEmitter::new(env, vec![WasmTy::I32], None, FuncKind::Release, Vec::new());
     if let Some(fn_id) = plan.trace_fn {
         fe.ins(I::I32Const(fn_id as i32));
@@ -5458,17 +5468,17 @@ fn emit_release_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitErr
     Ok(fe.finish())
 }
 
-fn emit_poll_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError> {
+fn emit_poll_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitFault> {
     let state = plan
         .state
         .clone()
-        .ok_or_else(|| EmitError::new("poll plan missing async state"))?;
+        .ok_or_else(|| EmitFault::new("poll plan missing async state"))?;
     let (params, result) = plan_sig(plan)?;
     let nparams = params.len() as u32;
     let mut slot_local = vec![u32::MAX; plan.slots.len()];
     for (i, s) in plan.params.iter().enumerate() {
         if (*s as usize) >= slot_local.len() {
-            return Err(EmitError::new("poll param slot out of range"));
+            return Err(EmitFault::new("poll param slot out of range"));
         }
         slot_local[*s as usize] = i as u32;
     }
@@ -5502,7 +5512,7 @@ fn emit_poll_plan(env: &Env<'_>, plan: &FuncPlan) -> Result<Function, EmitError>
         fe.poll_traced = true;
     }
     fe.emit_fuel_tick(1)?;
-    fe.emit_stmts(&plan.body)?;
+    fe.nested(|fe| fe.emit_stmts(&plan.body))?;
     fe.emit_poll_return(0)?;
     fe.ins(I::End);
     fe.ctrl.pop();
@@ -5533,9 +5543,9 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         release_table: u32,
         capture_fields: &[ReleaseEntry],
         captures: &[Slot],
-    ) -> Result<(), EmitError> {
+    ) -> Result<(), EmitFault> {
         if capture_fields.len() != captures.len() {
-            return Err(EmitError::new("async capture field/arity mismatch"));
+            return Err(EmitFault::new("async capture field/arity mismatch"));
         }
         let state_ptr = self.tmp_i32();
         self.ins(I::I32Const(state_desc.as_bits() as i32));
@@ -5579,7 +5589,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_poll_dispatch(&mut self, blocks: &[Vec<Stmt>]) -> Result<(), EmitError> {
+    fn emit_poll_dispatch(&mut self, blocks: &[Vec<Stmt>]) -> Result<(), EmitFault> {
         self.ins(I::Loop(BlockType::Empty));
         self.ctrl.push(Ctrl::Loop);
         self.emit_fuel_tick(1)?;
@@ -5607,11 +5617,11 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         Ok(())
     }
 
-    fn emit_await(&mut self, dst: Slot, fut: Slot, elem_ty: TypeId) -> Result<(), EmitError> {
+    fn emit_await(&mut self, dst: Slot, fut: Slot, elem_ty: TypeId) -> Result<(), EmitFault> {
         let state = self
             .async_state
             .clone()
-            .ok_or_else(|| EmitError::new("await outside poll plan"))?;
+            .ok_or_else(|| EmitFault::new("await outside poll plan"))?;
         self.emit_cancel_check()?;
         let status = self.tmp_i32();
         self.emit_slot_get_typed(fut, WasmTy::I32)?;
@@ -5657,7 +5667,7 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
             .ctx
             .strings
             .get(msg)
-            .ok_or_else(|| EmitError::new("missing await fault string"))?;
+            .ok_or_else(|| EmitFault::new("missing await fault string"))?;
         self.ins(I::I32Const(TrapKind::Invalid.as_u32() as i32));
         self.ins(I::I32Const((addr + 32) as i32));
         self.ins(I::I32Const(msg.len() as i32));

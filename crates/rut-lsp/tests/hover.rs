@@ -2222,8 +2222,8 @@ fn a_member_call_tail_hovers_the_method_unchanged() {
 both_uri_shapes! {
 #[test]
 fn the_self_lanes_carry_no_ctor_section() {
-    // `Self` (the value spelling) and `Self` (the type slot) render
-    // the enclosing type, unchanged — no ctor section
+    // the `Self { .. }` record-literal head and the `-> Self` type slot
+    // render the enclosing type, unchanged — no ctor section
     let mut s = S::boot();
     let src = "struct Logger {\n    msg: str;\n\n    public function new(msg: str) -> Self { return Self { msg: msg }; }\n}\noffer function main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "return Self", 1, 7));

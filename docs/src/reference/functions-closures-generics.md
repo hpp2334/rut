@@ -14,7 +14,7 @@ function add(a: i32, b: i32) -> i32 {
 
 offer function main() {
     let log = Logger::new("t");
-    log.info(f"{add(2, 3)}");
+    let v = add(2, 3); log.info(f"{v}");
 }
 ```
 
@@ -82,7 +82,7 @@ offer function main() {
     let log = Logger::new("t");
     let t = Tally::of(1);
     let f = Tally::plus;                       // function(Tally, i32) -> i32
-    log.info(f"{f(t, 2)} {apply(Tally::plus, t, 3)} {t.plus(4)}");
+    let v = f(t, 2); let v2 = apply(Tally::plus, t, 3); let v3 = t.plus(4); log.info(f"{v} {v2} {v3}");
 }
 ```
 
@@ -121,7 +121,7 @@ offer function main() {
         return sq * 3.14159265f32;
     };
     let inc: function(i32) -> i32 = function (x: i32) -> i32 { return x + 1; };
-    log.info(f"add={add(1, 2)} area={area_of(1)} inc={inc(1)}");
+    let v = add(1, 2); let v2 = area_of(1); let v3 = inc(1); log.info(f"add={v} area={v2} inc={v3}");
 }
 ```
 

@@ -9,9 +9,9 @@
 
 use crate::ast::expr::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinaryNode,
-    BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode, IndexNode,
-    LambdaNode, MethodNode, PathNode, RecordLitNode, TupleNode, TypeidNode, UnaryNode, WhenArmNode,
-    WhenExprNode,
+    BlockNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldNode, IfExprNode, IndexNode,
+    InterpolationExpr, LambdaNode, MethodNode, PathNode, RecordLitNode, TupleNode, TypeidNode,
+    UnaryNode, WhenArmNode, WhenExprNode,
 };
 use crate::ast::handle::AnyHandle;
 use crate::ast::item::{
@@ -100,6 +100,11 @@ impl TreeIndex {
         }
         best.map(|(_, h)| h)
     }
+}
+
+/// push the expression children of `e` through the one child-walk door.
+fn push_expr_children(ast: &Ast, out: &mut Vec<AnyHandle>, e: ExprRef) {
+    crate::bindings::expr_children(ast, e, &mut |c| out.push(c.any()));
 }
 
 /// every child address of the node at `h` — the one enumeration of the
@@ -199,13 +204,13 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
         out.push(d.scrut.any());
         out.extend(d.arms.iter().map(|&a| a.any()));
     }
-    // expressions
+    // expressions — the expression child edges come from the one
+    // `expr_children` enumeration; nodes with a structural wrapper
+    // (`FStr` interpolations, `WhenExpr` arms, `IfExpr` else-statement
+    // links) keep that wrapper plus its expression children
     else if let Some(n) = h.downcast::<BlockNode>() {
-        let d = n.get(ast);
-        out.extend(d.stmts.iter().map(|s| s.any()));
-        if let Some(t) = d.tail {
-            out.push(t.any());
-        }
+        out.extend(n.get(ast).stmts.iter().map(|s| s.any()));
+        push_expr_children(ast, &mut out, ExprRef::Block(n));
     } else if let Some(n) = h.downcast::<PathNode>() {
         out.extend(
             n.get(ast)
@@ -214,55 +219,44 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
                 .flat_map(|s| s.generics.iter().copied())
                 .map(|t| t.any()),
         );
+    } else if let Some(n) = h.downcast::<FStrNode>() {
+        out.extend(n.get(ast).parts.iter().filter_map(|p| match p {
+            FPartAst::Lit(_) => None,
+            FPartAst::Interpolation(interp) => Some(interp.any()),
+        }));
+    } else if let Some(n) = h.downcast::<InterpolationExpr>() {
+        out.push(n.get(ast).target.any());
     } else if let Some(n) = h.downcast::<CallNode>() {
-        let d = n.get(ast);
-        out.push(d.callee.any());
-        out.extend(d.args.iter().map(|x| x.any()));
+        push_expr_children(ast, &mut out, ExprRef::Call(n));
     } else if let Some(n) = h.downcast::<MethodNode>() {
-        let d = n.get(ast);
-        out.push(d.recv.any());
-        out.extend(d.generics.iter().map(|t| t.any()));
-        out.extend(d.args.iter().map(|x| x.any()));
+        push_expr_children(ast, &mut out, ExprRef::Method(n));
+        out.extend(n.get(ast).generics.iter().map(|t| t.any()));
     } else if let Some(n) = h.downcast::<FieldNode>() {
-        out.push(n.get(ast).recv.any());
+        push_expr_children(ast, &mut out, ExprRef::Field(n));
     } else if let Some(n) = h.downcast::<IndexNode>() {
-        let d = n.get(ast);
-        out.push(d.recv.any());
-        out.push(d.idx.any());
+        push_expr_children(ast, &mut out, ExprRef::Index(n));
     } else if let Some(n) = h.downcast::<UnaryNode>() {
-        out.push(n.get(ast).expr.any());
+        push_expr_children(ast, &mut out, ExprRef::Unary(n));
     } else if let Some(n) = h.downcast::<BinaryNode>() {
-        let d = n.get(ast);
-        out.push(d.lhs.any());
-        out.push(d.rhs.any());
+        push_expr_children(ast, &mut out, ExprRef::Binary(n));
     } else if let Some(n) = h.downcast::<AssignNode>() {
-        let d = n.get(ast);
-        out.push(d.target.any());
-        out.push(d.value.any());
+        push_expr_children(ast, &mut out, ExprRef::Assign(n));
     } else if let Some(n) = h.downcast::<LambdaNode>() {
         let d = n.get(ast);
         out.extend(d.params.iter().map(|p| p.any()));
         if let Some(r) = d.ret {
             out.push(r.any());
         }
-        out.push(d.body.any());
-    } else if let Some(n) = h.downcast::<FStrNode>() {
-        out.extend(n.get(ast).parts.iter().filter_map(|p| match p {
-            FPartAst::Lit(_) => None,
-            FPartAst::Hole(e) => Some(e.any()),
-        }));
+        push_expr_children(ast, &mut out, ExprRef::Lambda(n));
     } else if let Some(n) = h.downcast::<RecordLitNode>() {
-        let d = n.get(ast);
-        out.push(d.ty.any());
-        out.extend(d.fields.iter().map(|f| f.value.any()));
+        out.push(n.get(ast).ty.any());
+        push_expr_children(ast, &mut out, ExprRef::Record(n));
     } else if let Some(n) = h.downcast::<TupleNode>() {
-        out.extend(n.get(ast).elems.iter().map(|e| e.any()));
+        push_expr_children(ast, &mut out, ExprRef::Tuple(n));
     } else if let Some(n) = h.downcast::<ArrayLitNode>() {
-        out.extend(n.get(ast).elems.iter().map(|e| e.any()));
+        push_expr_children(ast, &mut out, ExprRef::ArrayLit(n));
     } else if let Some(n) = h.downcast::<ArrayRepeatNode>() {
-        let d = n.get(ast);
-        out.push(d.value.any());
-        out.push(d.count.any());
+        push_expr_children(ast, &mut out, ExprRef::ArrayRepeat(n));
     } else if let Some(n) = h.downcast::<WhenExprNode>() {
         let d = n.get(ast);
         out.push(d.scrut.any());
@@ -275,17 +269,16 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
             out.push(e.any());
         }
     } else if let Some(n) = h.downcast::<AwaitNode>() {
-        out.push(n.get(ast).expr.any());
+        push_expr_children(ast, &mut out, ExprRef::Await(n));
     } else if let Some(n) = h.downcast::<AssertNode>() {
-        out.push(n.get(ast).expr.any());
+        push_expr_children(ast, &mut out, ExprRef::Assert(n));
     } else if let Some(n) = h.downcast::<AsyncBlockNode>() {
-        out.push(n.get(ast).body.any());
+        push_expr_children(ast, &mut out, ExprRef::AsyncBlock(n));
     } else if let Some(n) = h.downcast::<TypeidNode>() {
         out.push(n.get(ast).ty.any());
     } else if let Some(n) = h.downcast::<CastNode>() {
-        let d = n.get(ast);
-        out.push(d.expr.any());
-        out.push(d.ty.any());
+        out.push(n.get(ast).ty.any());
+        push_expr_children(ast, &mut out, ExprRef::Cast(n));
     }
     // types
     else if let Some(n) = h.downcast::<TyPathNode>() {

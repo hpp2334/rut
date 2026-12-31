@@ -91,8 +91,8 @@ struct Point2 implement OverriddenJsonCodec {
     public function new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
     public function to_json(self, w: JsonWriter) -> ?EncodeJsonError {
         w.begin_array();
-        w.number(f"{self.x}");
-        w.number(f"{self.y}");
+        let x2 = self.x; w.number(f"{x2}");
+        let y2 = self.y; w.number(f"{y2}");
         w.end_array();
         return w.error();
     }
@@ -114,7 +114,7 @@ offer function main() {
     if (e != nil) { log.info("enc-failed"); return; }
     let (back, e2) = decode_json::<Point2>(p!);
     if (e2 != nil) { log.info("dec-failed"); return; }
-    log.info(f"{p!} back={back!.x},{back!.y}");
+    let v = p!; let v2 = back!.x; let v3 = back!.y; log.info(f"{v} back={v2},{v3}");
 }
 "#,
     );
@@ -149,7 +149,7 @@ offer function main() {
     if (e != nil) { log.info("enc-failed"); return; }
     let (p, e2) = decode_json::<P>(s!);
     if (e2 != nil) { log.info("dec-failed"); return; }
-    log.info(f"got {p!.x}");
+    let v2 = p!.x; log.info(f"got {v2}");
 }
 "#,
     );
@@ -173,7 +173,7 @@ offer function main() {
     let log = Logger::new("f32");
     let (s, e) = encode_json(Shade::Dark);
     if (e != nil) { log.info("enc-failed"); return; }
-    log.info(f"enum={s!}");
+    let v = s!; log.info(f"enum={v}");
 }
 "#,
     );
@@ -199,7 +199,7 @@ offer function main() {
     if (e != nil) { log.info("enc-failed"); return; }
     let (back, e2) = decode_json::<P>(s!);
     if (e2 != nil) { log.info("dec-failed"); return; }
-    log.info(f"{s!} back={back!.x}");
+    let v = s!; let v2 = back!.x; log.info(f"{v} back={v2}");
 }
 "#,
     );

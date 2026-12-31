@@ -76,7 +76,6 @@ fn self_is_its_own_expr_kind_not_a_path() {
         unreachable!()
     };
     let sd = s.get(ast);
-    assert!(!sd.is_ty, "the receiver spelling is not the type");
     assert_eq!(doc.text(sd.span), "self");
 }
 
@@ -394,6 +393,32 @@ fn the_tuple_index_rides_the_same_line_predicate() {
     };
     assert_eq!(doc.text(zero.span(ast)), "0");
     assert!(matches!(&stmts[2], StmtRef::Return(_)), "{:?}", stmts[2]);
+}
+
+#[test]
+fn a_missing_generic_close_is_the_lt_opener_row_and_the_next_let_survives() {
+    let src = "function f() {\n    let m = map::<str, i32;\n    let y = 2;\n    return y;\n}\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one located row: {diags:?}");
+    let lt = src.find("::<").unwrap() as u32 + 2;
+    assert_eq!(diags[0].span, Span::new(lt, lt + 1));
+    assert_eq!(diags[0].msg, "expected '>' to close type arguments");
+    let ast = doc.ast();
+    let body = ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed");
+    let stmts = &body.get(ast).stmts;
+    assert!(matches!(stmts[0], StmtRef::Error(_)));
+    let StmtRef::Let(next) = &stmts[1] else {
+        panic!("the next let must survive: {:?}", stmts[1]);
+    };
+    assert_eq!(doc.text(next.get(ast).name.span), "y");
 }
 
 #[test]

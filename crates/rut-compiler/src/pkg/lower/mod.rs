@@ -342,7 +342,7 @@ impl Scan<'_, '_> {
             }
             Lit { .. } | Typeid { .. } | Break | Continue | ErrorExpr | ErrorStmt => {}
             RuntimeIntrinsic { .. } => {}
-            Path { plan } | SelfExpr { plan, .. } => self.plan(plan, sp)?,
+            Path { plan } | SelfExpr { plan } => self.plan(plan, sp)?,
             Call { call } => self.call(ir, call, sp)?,
             Method { call, .. } => self.call(ir, call, sp)?,
             Field { recv, .. } => self.ir(ir, *recv)?,
@@ -378,7 +378,7 @@ impl Scan<'_, '_> {
             }
             FStr { parts } => {
                 for p in parts {
-                    if let crate::typed::FStrPart::Hole(n) = p {
+                    if let crate::typed::FStrPart::Interpolation(n) = p {
                         self.ir(ir, *n)?;
                     }
                 }

@@ -32,16 +32,16 @@ function word_counts(log: Logger) {
     }
     let rut = "rut";
     let runs = "runs";
-    log.info(f"rut={counts[rut]!} runs={counts[runs]!}");
+    let v2 = counts[rut]!; let v3 = counts[runs]!; log.info(f"rut={v2} runs={v3}");
 
     // compound assignment reads, asserts, and restores the box
     counts[rut] += 1;
-    log.info(f"rut={counts[rut]!}");
+    let v4 = counts[rut]!; log.info(f"rut={v4}");
 
     // `remove` answers whether the key was there
     let gone = counts.remove(runs);
-    log.info(f"removed={gone} len={counts.len()} has={counts.has(runs)}");
-    log.info(f"miss is nil: {counts[runs] == nil}");
+    let v5 = counts.len(); let v6 = counts.has(runs); log.info(f"removed={gone} len={v5} has={v6}");
+    let v7 = counts[runs] == nil; log.info(f"miss is nil: {v7}");
 
     // pair iteration — birth order, K and V destructured
     let order = "";
@@ -62,10 +62,10 @@ function id_lane(log: Logger) {
     let a = "a";
     let b = "b";
     let c = "c";
-    log.info(f"a={scores[a]!} b={scores[b]!}");
-    log.info(f"miss is nil: {scores[c] == nil}");
+    let v8 = scores[a]!; let v9 = scores[b]!; log.info(f"a={v8} b={v9}");
+    let v10 = scores[c] == nil; log.info(f"miss is nil: {v10}");
     scores[a] = 11i64;                       // replace stores over the box
-    log.info(f"a={scores[a]!} len={scores.len()}");
+    let v11 = scores[a]!; let v12 = scores.len(); log.info(f"a={v11} len={v12}");
 }
 
 function badges(log: Logger) {
@@ -76,9 +76,9 @@ function badges(log: Logger) {
     let z = "z";
     let first = seen.put(x, nil);
     let again = seen.put(x, nil);
-    log.info(f"first={first} again={again} len={seen.len()}");
+    let v13 = seen.len(); log.info(f"first={first} again={again} len={v13}");
     seen[y] = nil;
-    log.info(f"has x={seen.has(x)} has z={seen.has(z)}");
+    let v14 = seen.has(x); let v15 = seen.has(z); log.info(f"has x={v14} has z={v15}");
 }
 
 offer function main() {

@@ -72,7 +72,7 @@ offer function main() -> nil {
         .map(function(x: i32) -> i32 { return x * 2; })
         .filter(function(x: i32) -> bool { return x > 3; })
         .take(4)).collected();
-    log.info(f"picked={picked.len()} first={picked[0]} last={picked[picked.len()-1]}");
+    let v = picked.len(); let v2 = picked[0]; let v3 = picked[picked.len()-1]; log.info(f"picked={v} first={v2} last={v3}");
 }
 "#);
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -102,7 +102,7 @@ offer function main() -> nil {
     let i = 0;
     while (i < 10) { nums.push(i); i += 1; }
     let page: [i32] = ArrFlow::<i32>::from_flow(src(nums).skip(2).take(3)).collected();
-    log.info(f"page n={page.len()} first={page[0]} last={page[page.len()-1]}");
+    let v = page.len(); let v2 = page[0]; let v3 = page[page.len()-1]; log.info(f"page n={v} first={v2} last={v3}");
     let total: i32 = src(nums).filter(function(x: i32) -> bool { return x % 2 == 0; }).count();
     log.info(f"evens={total}");
     let grabbed: [i32] = [];
@@ -110,7 +110,7 @@ offer function main() -> nil {
         grabbed.push(x);
         return true;
     });
-    log.info(f"member n={grabbed.len()} first={grabbed[0]} last={grabbed[grabbed.len()-1]}");
+    let v4 = grabbed.len(); let v5 = grabbed[0]; let v6 = grabbed[grabbed.len()-1]; log.info(f"member n={v4} first={v5} last={v6}");
 }
 "#);
     assert_eq!(lines.len(), 3, "{lines:?}");
@@ -165,9 +165,9 @@ offer function main() -> nil {
     let total: i32 = src(nums).fold(0, function(acc: i32, x: i32) -> i32 { return acc + x; });
     let idx: [str] = [];
     src(nums).enumerate().for_each(function(p: (i32, i32)) -> nil {
-        idx.push(f"{p.0}:{p.1}");
+        let v = p.0; let v2 = p.1; idx.push(f"{v}:{v2}");
     });
-    log.info(f"total={total} idx0={idx[0]} idx2={idx[2]}");
+    let v3 = idx[0]; let v4 = idx[2]; log.info(f"total={total} idx0={v3} idx2={v4}");
 }
 "#);
     assert_eq!(lines, vec!["total=60 idx0=0:10 idx2=2:30"], "{lines:?}");
@@ -216,17 +216,17 @@ offer function main() -> nil {
     nums.push(1); nums.push(2);
     // identity: the chain re-enters as a source
     let reentered: [i32] = ArrFlow::<i32>::from_flow(CountUp::new(4).into_flow().map(function(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
-    log.info(f"reentered n={reentered.len()} last={reentered[reentered.len()-1]}");
+    let v = reentered.len(); let v2 = reentered[reentered.len()-1]; log.info(f"reentered n={v} last={v2}");
     // the user source feeds the array sink through its member, spelled at the sink
     let out: [i32] = ArrFlow::<i32>::from_flow(CountUp::new(4).into_flow()).collected();
-    log.info(f"countup n={out.len()} last={out[out.len()-1]}");
+    let v3 = out.len(); let v4 = out[out.len()-1]; log.info(f"countup n={v3} last={v4}");
     // and drives its own iteration through its member
     let driven: [i32] = [];
     CountUp::new(4).iterate(function (x: i32) -> bool {
         driven.push(x);
         return true;
     });
-    log.info(f"driven n={driven.len()} last={driven[driven.len()-1]}");
+    let v5 = driven.len(); let v6 = driven[driven.len()-1]; log.info(f"driven n={v5} last={v6}");
 }
 "#);
     assert_eq!(lines.len(), 3, "{lines:?}");
@@ -295,10 +295,10 @@ function src<T>(xs: [T]) -> Flow<T> {
 offer function main() -> nil {
     let log = Logger::new("flow");
     let empty: [i32] = [];
-    log.info(f"empty n={empty.len()} walked={src(empty).count()}");
+    let v = empty.len(); let v2 = src(empty).count(); log.info(f"empty n={v} walked={v2}");
     let arr: [i32] = [5, 6, 7];
     let folded: i32 = src(arr).fold(0, function(a: i32, x: i32) -> i32 { return a * 10 + x; });
-    log.info(f"arr n={arr.len()} mid={arr[1]} folded={folded}");
+    let v3 = arr.len(); let v4 = arr[1]; log.info(f"arr n={v3} mid={v4} folded={folded}");
 }
 "#);
     assert_eq!(
@@ -348,12 +348,12 @@ offer function main() -> nil {
         stopped.push(x);
         return true;
     });
-    log.info(f"stopped n={stopped.len()} last={stopped[1]} driven={c.n}");
+    let v = stopped.len(); let v2 = stopped[1]; let n2 = c.n; log.info(f"stopped n={v} last={v2} driven={n2}");
     let nums: [i32] = [];
     let i = 0;
     while (i < 100) { nums.push(i + 1); i += 1; }
     let out: [i32] = ArrFlow::<i32>::from_flow(src(nums).take(2)).collected();
-    log.info(f"out n={out.len()} first={out[0]} last={out[1]}");
+    let v3 = out.len(); let v4 = out[0]; let v5 = out[1]; log.info(f"out n={v3} first={v4} last={v5}");
 }
 "#);
     assert_eq!(lines.len(), 2, "{lines:?}");
@@ -391,7 +391,7 @@ offer function main() -> nil {
     let a: [i32] = ArrFlow::<i32>::from_flow(src(nums).map(double)).collected();
     // the explicit spelling
     let b: [i32] = ArrFlow::<i32>::from_flow(src(nums).map::<i32>(function(x: i32) -> i32 { return x * 2; })).collected();
-    log.info(f"a={a.len()} b={b.len()}");
+    let v = a.len(); let v2 = b.len(); log.info(f"a={v} b={v2}");
 }
 "#);
     assert_eq!(lines, vec!["a=2 b=2"], "{lines:?}");

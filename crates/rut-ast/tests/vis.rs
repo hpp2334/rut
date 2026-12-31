@@ -320,17 +320,81 @@ fn body_methods_parse_clean() {
 
 #[test]
 fn implement_is_not_an_item() {
-    // `implement` is the struct head's clause only (head-contextual,
-    // exactly as `impl` was) — the word is an ordinary identifier at
-    // module scope, so the item dispatcher draws its expected-decl
-    // diagnostic
-    let (_, diags) = parse("struct T { public x: i32 } implement I for T;");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `implement`")),
-        "`implement` is no item any more: {diags:?}"
+    // `implement` is the struct head's clause only — at module scope
+    // one tailored row names the struct-head fix, and the line is
+    // fenced without a cascade
+    let src =
+        "struct T { public x: i32 } implement I for T;\nfunction after() -> i32 { return 1; }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "exactly one `implement` row: {diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "`implement` is not a declaration — attach it to the struct head: `struct T implement I`",
+        "the tailored implement sentence"
     );
+    assert_eq!(diags[0].span.lo, src.rfind("implement").unwrap() as u32);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert!(
+        items.iter().any(|i| matches!(i, ItemRef::Fn(_))),
+        "the following fn survives: {items:?}"
+    );
+}
+
+#[test]
+fn interface_default_body_is_one_row_and_does_not_cascade() {
+    // interfaces declare signatures only: a default body is one row at
+    // its `{`, the balanced body is swallowed, the interface survives
+    // bodiless, and the following item parses clean
+    let src = "interface Shape { function area(self) -> i32 { return 1; } function name(self) -> str; }\nfunction after() -> i32 { return 2; }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one default-body row: {diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "interfaces declare method signatures — no body/default implementations"
+    );
+    let body_brace =
+        (src.find("area").unwrap() + src[src.find("area").unwrap()..].find('{').unwrap()) as u32;
+    assert_eq!(diags[0].span.lo, body_brace);
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "interface + following fn: {items:?}");
+    let ItemRef::Interface(ih) = items[0] else {
+        panic!("expected the interface survivor: {items:?}");
+    };
+    let methods = &ih.get(ast).methods;
+    assert_eq!(methods.len(), 2, "both signatures survive: {methods:?}");
+    assert!(
+        methods.iter().all(|m| m
+            .as_method()
+            .map(|m| m.get(ast).body.is_none())
+            .unwrap_or(true)),
+        "no interface method carries a body"
+    );
+    assert!(matches!(items[1], ItemRef::Fn(_)));
+}
+
+#[test]
+fn free_function_marker_is_one_row_and_fences_the_decorated_decl() {
+    let src = "[disposal] function close(self, cx: DisposalContext) { }\nfunction after() -> i32 { return 3; }\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "one free-marker row: {diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        "`[disposal]` marks an inherent member — engine contracts are declared on a struct's own body, never a free function"
+    );
+    let marker_lo = src.find("[disposal]").unwrap() as u32;
+    assert_eq!(diags[0].span.lo, marker_lo);
+    assert_eq!(
+        diags[0].span.hi,
+        marker_lo + "[disposal]".len() as u32,
+        "marker diagnostics span the bracket-inclusive marker"
+    );
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "fence + following fn: {items:?}");
+    assert!(matches!(items[0], ItemRef::Error(_)));
+    assert!(matches!(items[1], ItemRef::Fn(_)));
 }
 
 #[test]

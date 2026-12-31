@@ -74,7 +74,7 @@ fn boundary_after(mut i: usize, s: &str) -> usize {
 }
 
 /// fragments that stress the lexer's and the grammar's hard corners:
-/// literal delimiters, hole braces, comments, newlines (inside and
+/// literal delimiters, interpolation braces, comments, newlines (inside and
 /// outside literals), item keywords (splits/merges at item bounds)
 const FRAGMENTS: &[&str] = &[
     "",
@@ -310,9 +310,9 @@ fn edited_docs_equal_cold_parses_over_the_corpus() {
 
 #[test]
 fn edited_docs_equal_cold_parses_on_the_literal_stress_fixture() {
-    // multi-line raw and format strings, holes with braces and nested
-    // strings, comments, unterminated literals — the shapes a clean
-    // corpus never exercises
+    // multi-line raw and format strings, interpolations with comments
+    // and braces, unterminated literals — the shapes a clean corpus
+    // never exercises
     const STRESS: &str = r###"// comment first line
 let s = "plain \n \"esc\" string";
 let r = r#"raw with "quotes" inside"#;
@@ -320,12 +320,12 @@ let m = r##"
 multi line raw
 with {braces} and " quotes
 "##;
-let f = f"values {x} and {{escaped}} and { a + b }";
+let f = f"values {x} and {{escaped}} and {a /* comment */}";
 let fm = f#"
 multi {line}
-holes {{ with " strings }} inside
+interpolation {{ with " strings }} and comment {x /* multi
+line comment */} inside
 "#;
-let refused = f"nested { "a\"}b" }";
 let lone = f"a}b";
 /* block comment
    spanning lines

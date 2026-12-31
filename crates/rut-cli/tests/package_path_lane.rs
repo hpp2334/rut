@@ -107,8 +107,8 @@ offer function main() {
     let a = x.abs();
     let hf = 2.0.sqrt();
     log.info(f"{d} {a} {hf}");
-    log.info(f"{1.0f64.min(2.0)} {1.0f64.max(2.0)} {2.0f64.pow(10.0)}");
-    log.info(f"{2.7f64.floor()} {2.1f64.ceil()} {2.5f64.round()}");
+    let v = 1.0f64.min(2.0); let v2 = 1.0f64.max(2.0); let v3 = 2.0f64.pow(10.0); log.info(f"{v} {v2} {v3}");
+    let v4 = 2.7f64.floor(); let v5 = 2.1f64.ceil(); let v6 = 2.5f64.round(); log.info(f"{v4} {v5} {v6}");
 }
 "#;
 
@@ -152,7 +152,7 @@ offer function main() {
     let picked: Flow<i32> = src(nums)
         .map(function(x: i32) -> i32 { return x * 10; })
         .filter(function(x: i32) -> bool { return x > 15; });
-    log.info(f"picked={picked.count()}");
+    let v = picked.count(); log.info(f"picked={v}");
     let words: [str] = ["ab", "cde"];
     let lens: Flow<i32> = src(words)
         .map(function(s: str) -> i32 { return s.len(); });
@@ -164,7 +164,7 @@ offer function main() {
             .take(2),
     );
     let got: [i32] = out.collected();
-    log.info(f"got={got[0]} {got[1]} {got.len()}");
+    let v2 = got[0]; let v3 = got[1]; let v4 = got.len(); log.info(f"got={v2} {v3} {v4}");
     let joined = Flow::new(function (emit: function(str) -> bool) -> nil { for (let c of "hey") { if (!emit(c)) { return; } } }).fold("", function(acc: str, c: str) -> str { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
     let names: Flow<str> = src(words).map(function(s: str) -> str { return f"<{s}>"; });
@@ -173,7 +173,7 @@ offer function main() {
     });
     let bag = ArrFlow::<i32>::from_flow(picked);
     let items: [i32] = bag.collected();
-    log.info(f"sinklen={items.len()}");
+    let v5 = items.len(); log.info(f"sinklen={v5}");
 }
 "#;
 
@@ -277,10 +277,10 @@ async function probe(log: Logger, url: str) -> nil {
         log.info(why);
         return;
     }
-    log.info(f"status={resp!.status()}");
+    let v = resp!.status(); log.info(f"status={v}");
     let b = await resp!.body();
-    log.info(f"body={b.len()}");
-    log.info(f"text={decode_utf8_lossy(b)}");
+    let v2 = b.len(); log.info(f"body={v2}");
+    let v3 = decode_utf8_lossy(b); log.info(f"text={v3}");
 }
 
 offer function main() {
@@ -370,11 +370,11 @@ offer function main() {
     let log = Logger::new("t");
     let (num, en) = decode_json::<i64>("64");
     if (en == nil) {
-        log.info(f"i={num!}");
+        let v = num!; log.info(f"i={v}");
     }
     let (word, es) = decode_json::<str>("\"hi\"");
     if (es == nil) {
-        log.info(f"s={word!}");
+        let v2 = word!; log.info(f"s={v2}");
     }
     let (j, ej) = encode_json(7);
     if (ej == nil) {
@@ -448,8 +448,8 @@ struct Point2 implement OverriddenJsonCodec {
 
     public function to_json(self, w: JsonWriter) -> ?EncodeJsonError {
         w.begin_array();
-        w.number(f"{self.x}");
-        w.number(f"{self.y}");
+        let x2 = self.x; w.number(f"{x2}");
+        let y2 = self.y; w.number(f"{y2}");
         w.end_array();
         return w.error();
     }
@@ -489,14 +489,14 @@ offer function main() {
         let (dec, ed) = decode_json::<Point2>(doc);
         if (ed == nil) {
             let p: Point2 = dec!;
-            log.info(f"decoded={p.x},{p.y}");
+            let x3 = p.x; let y3 = p.y; log.info(f"decoded={x3},{y3}");
         }
     }
     let (bp, eb) = decode_json::<Point2>("[1]");
     let _ = bp;
     if (eb != nil) {
         let err: DecodeJsonError = eb!;
-        log.info(f"bad=[1] err={dk_name(err.kind)}");
+        let v = dk_name(err.kind); log.info(f"bad=[1] err={v}");
     }
     let (su, eu) = decode_json::<str>("\"\\u12\"");
     let _ = su;
@@ -543,7 +543,7 @@ offer function main() {
     v.push(2);
     v.push(3);
     let last = v.pop();
-    log.info(f"{v.len()} {last} {v[1]}");
+    let v2 = v.len(); let v3 = v[1]; log.info(f"{v2} {last} {v3}");
     let total: i32 = 0;
     for (let x of v) {
         total += x;
@@ -555,11 +555,11 @@ offer function main() {
     for (let n of names) {
         joined = f"{joined}{n}";
     }
-    log.info(f"{joined} {names.len()}");
+    let v4 = names.len(); log.info(f"{joined} {v4}");
     let bs: [u8] = [65u8; 3];
     bs.push(66u8);
     let b = bytes::from(bs);
-    log.info(f"{b.len()} {decode_utf8_lossy(b)}");
+    let v5 = b.len(); let v6 = decode_utf8_lossy(b); log.info(f"{v5} {v6}");
 }
 "#;
 

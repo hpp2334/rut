@@ -20,7 +20,7 @@ offer function dec_i(s: str) -> str {
     if (e != nil) {
         return "ERR";
     }
-    return f"OK:{v!}";
+    let v2 = v!; return f"OK:{v2}";
 }
 
 offer function dec_o(s: str) -> str {
@@ -28,7 +28,7 @@ offer function dec_o(s: str) -> str {
     if (e != nil) {
         return "ERR";
     }
-    return f"OK:{v!}";
+    let v3 = v!; return f"OK:{v3}";
 }
 
 offer function dec_b(s: str) -> str {
@@ -47,7 +47,7 @@ offer function dec_f(s: str) -> str {
     if (e != nil) {
         return "ERR";
     }
-    return f"OK:{v!}";
+    let v4 = v!; return f"OK:{v4}";
 }
 
 // [T] rides the BASE — the walker renders it directly
@@ -71,7 +71,7 @@ offer function dec_a(s: str) -> str {
     let acc = f"OK:len={n}";
     let i: i32 = 0;
     while (i < n) {
-        acc = f"{acc}:{a[i]}";
+        let v5 = a[i]; acc = f"{acc}:{v5}";
         i += 1;
     }
     return acc;

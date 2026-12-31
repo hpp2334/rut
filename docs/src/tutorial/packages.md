@@ -54,7 +54,7 @@ offer function main() {
     v = v.wrapping_add(10);            // 4 — two's-complement wrap
     let over = 200u8.checked_add(100); // (44, false) — .1 false = escaped
     let sat = 200u8.saturating_add(100); // 255 — clamp at the bounds
-    log.info(f"v={v} over=({over.0}, {over.1}) sat={sat}");
+    let v2 = over.0; let v3 = over.1; log.info(f"v={v} over=({v2}, {v3}) sat={sat}");
 }
 ```
 
@@ -74,11 +74,11 @@ import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("str");
     let s = "héllo rut";
-    log.info(f"len={s.len()} first={s.code_at(0)}");
-    log.info(f"at1={s.code_at(1)} octets={encode_utf8(s).len()}");
-    log.info(f"view={s.slice(6, 9)}");
+    let v = s.len(); let v2 = s.code_at(0); log.info(f"len={v} first={v2}");
+    let v3 = s.code_at(1); let v4 = encode_utf8(s).len(); log.info(f"at1={v3} octets={v4}");
+    let v5 = s.slice(6, 9); log.info(f"view={v5}");
     let head: str = "héllo";
-    log.info(f"starts={s.starts_with(head)}");
+    let v6 = s.starts_with(head); log.info(f"starts={v6}");
     let joined = str::join(["rut", "runs"]);
     log.info(f"joined={joined}");
     let h = str::from_code(72);
@@ -119,13 +119,13 @@ offer function main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let (text, err) = decode_utf8(b);   // STRICT: success is (str, nil)
-    log.info(f"len={b.len()} text={text!} ok={err == nil}");
+    let v = b.len(); let v2 = text!; let v3 = err == nil; log.info(f"len={v} text={v2} ok={v3}");
     let (bad, bad_err) = decode_utf8(bytes::from([104, 255]));
-    log.info(f"bad={bad == nil} err={bad_err!}");
-    log.info(f"lossy={decode_utf8_lossy(bytes::from([104, 255]))}");
+    let v4 = bad == nil; let v5 = bad_err!; log.info(f"bad={v4} err={v5}");
+    let v6 = decode_utf8_lossy(bytes::from([104, 255])); log.info(f"lossy={v6}");
     let z = bytes::zeroed(4);
     let nums = bytes::from([1, 2, 3]);
-    log.info(f"zeroed={z.len()} nums={nums.len()}");
+    let v7 = z.len(); let v8 = nums.len(); log.info(f"zeroed={v7} nums={v8}");
 }
 ```
 
@@ -222,7 +222,7 @@ offer function main() {
     for (let e of w) {                        // iteration — e binds i32
         total += e;
     }
-    log.info(f"x={x} last={last} len-after-pop={n} filled={v.len()} total={total}");
+    let v2 = v.len(); log.info(f"x={x} last={last} len-after-pop={n} filled={v2} total={total}");
 }
 ```
 
@@ -263,8 +263,8 @@ offer function main() {
     let unit_hit = seen["x"];                  // nil on a hit too (unit map)
     let present = seen.has("x");               // true — has discriminates
     log.info(f"fresh={fresh} n={n} has={there} removed={gone} len={size}");
-    log.info(f"first={first} again={again} setlen={seen.len()}");
-    log.info(f"unit_hit_nil={unit_hit == nil} present={present}");
+    let v = seen.len(); log.info(f"first={first} again={again} setlen={v}");
+    let v2 = unit_hit == nil; log.info(f"unit_hit_nil={v2} present={present}");
 }
 ```
 
@@ -325,7 +325,7 @@ offer function main() -> nil {
     src(nums).skip(1).for_each(function(x: i32) -> nil {
         joined.push(f"{x}");                    // a shared cell survives the closure
     });
-    log.info(f"total={total} n={joined.len()} first={joined[0]} last={joined[joined.len()-1]}");
+    let v = joined.len(); let v2 = joined[0]; let v3 = joined[joined.len()-1]; log.info(f"total={total} n={v} first={v2} last={v3}");
 }
 ```
 
@@ -403,7 +403,7 @@ offer function main() {
     let mx = a.max(b);
     let sg = x.signum();
     log.info(f"sqrt={d} sqrt_f={f} pi={math::PI}");
-    log.info(f"abs={x.abs()} min={a.min(b)} max={mx} signum={sg}");
+    let v = x.abs(); let v2 = a.min(b); log.info(f"abs={v} min={v2} max={mx} signum={sg}");
 }
 ```
 
@@ -433,7 +433,7 @@ offer function main() {
     let (n, e) = decode_json::<i64>("42");               // (?i64, ?E) — see errors
     let (s, ee) = encode_json([1, 2, 3]);              // bare types ride the walker
     if (e == nil && ee == nil) {
-        log.info(f"n={n!} s={s!}");
+        let v = n!; let v2 = s!; log.info(f"n={v} s={v2}");
     }
 }
 ```
@@ -528,15 +528,15 @@ offer function main() {
     v.push(20);
     v.push(30);
     let last = v.pop();
-    log.info(f"len={v.len()} last={last} first={v[0]}");
+    let v2 = v.len(); let v3 = v[0]; log.info(f"len={v2} last={last} first={v3}");
 
     // arrays + str::join from builtin
     let parts: [str] = ["rut", "runs"];
-    log.info(f"joined={str::join(parts)}");
+    let v4 = str::join(parts); log.info(f"joined={v4}");
 
     // string accumulation: local in-place appends
     let out = "count:";
-    out = f"{out}{v.len()}";
+    let v5 = v.len(); out = f"{out}{v5}";
     log.info(out);
 
     // the float's own members — the width rides the receiver; the

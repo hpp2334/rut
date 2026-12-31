@@ -501,7 +501,7 @@ async function work(log: opaque, seed: i32) -> nil {
     let touch = function() -> bool { r = Box2 { v: 5 }; return true; };
     await sleep(2);
     touch();
-    logger_log(log, 2, f"r={r.v}");
+    let v2 = r.v; logger_log(log, 2, f"r={v2}");
 }
 
 offer function main() -> nil {
@@ -1161,7 +1161,7 @@ struct Boxed { public n: i32;
 async function drive(log: opaque) -> nil {
     let b = Boxed { n: 7 };
     let r = await b.go();
-    logger_log(log, 2, f"a={r.n}");
+    let n2 = r.n; logger_log(log, 2, f"a={n2}");
 }
 
 offer function main() -> nil {
@@ -1231,7 +1231,7 @@ offer function main() -> nil {
     let log = create_logger("t");
     let b = LamBox { n: 3 };
     let r = b.keep();
-    logger_log(log, 2, f"c={r.n}");
+    let n2 = r.n; logger_log(log, 2, f"c={n2}");
 }
 "#;
     let (mut vm, sink) = setup(src_c);

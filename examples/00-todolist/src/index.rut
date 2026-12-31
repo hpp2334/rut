@@ -64,14 +64,14 @@ export struct TodoList {
 
     /// The boxed listing the embedder prints.
     public function render(self) -> str {
-        let out = f"TodoList[{self.len()}]";
+        let v = self.len(); let out = f"TodoList[{v}]";
         for (let t of self.items) {
             let mark =
                 when (t.done) {
                     true -> "x",
                     else -> " ",
                 };
-            out = f"{out}\n  #{t.id} [{mark}] {t.title}";
+            let id2 = t.id; let title2 = t.title; out = f"{out}\n  #{id2} [{mark}] {title2}";
         }
         return out;
     }

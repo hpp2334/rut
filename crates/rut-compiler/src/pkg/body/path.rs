@@ -24,11 +24,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .recorder
             .take_path()
             .unwrap_or(crate::typed::PathPlan::Defer);
-        let kind = if let ExprRef::Self_(sh) = node {
-            crate::typed::Kind::SelfExpr {
-                is_ty: sh.get(self.ast()).is_ty,
-                plan,
-            }
+        let kind = if let ExprRef::Self_(_) = node {
+            crate::typed::Kind::SelfExpr { plan }
         } else {
             crate::typed::Kind::Path { plan }
         };

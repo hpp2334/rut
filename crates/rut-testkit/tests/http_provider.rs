@@ -94,7 +94,7 @@ async function probe(url: str) -> nil {
         print(f"err={t}");
         return;
     }
-    print(f"status={resp!.status()}");
+    let v = resp!.status(); print(f"status={v}");
     print("err=nil");
     let rerr = resp!.read_error();
     if (rerr == nil) {
@@ -104,7 +104,7 @@ async function probe(url: str) -> nil {
         print(f"read-err={t}");
     }
     let b = await resp!.body();
-    print(f"body={b.len()}");
+    let v2 = b.len(); print(f"body={v2}");
 }
 
 async function streamed(url: str) -> nil {
@@ -235,7 +235,7 @@ async function probe(url: str) -> nil {
         return;
     }
     let b = await resp!.body();
-    print(f"drain={b.len()}");
+    let v = b.len(); print(f"drain={v}");
     let re = resp!.read_error();
     if (re != nil) {
         let t: str = re!;
@@ -269,7 +269,7 @@ async function probe(url: str) -> nil {
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) { return; }
     let b = await resp!.body();
-    print(f"body={b.len()}");
+    let v2 = b.len(); print(f"body={v2}");
     let s = resp!.byte_stream();
     let c = await s.next();
     if (c == nil) { print("late-next-nil=true"); } else { print("late-next-nil=false"); }
@@ -287,7 +287,7 @@ async function probe2(url: str) -> nil {
     if (c != nil) { let v: bytes = c!; n = v.len(); }
     print(f"first-next={n}");
     let b = await resp!.body();
-    print(f"late-body={b.len()}");
+    let v3 = b.len(); print(f"late-body={v3}");
 }
 
 offer function boot(url: str) -> nil {
@@ -465,7 +465,7 @@ async function nil_use(url: str) -> nil {
         print(f"err={t}");
     }
     let b = await resp!.body();
-    print(f"body={b.len()}");
+    let v = b.len(); print(f"body={v}");
 }
 
 offer function boot_nil_use(url: str) -> nil {
@@ -636,9 +636,9 @@ async function job() -> nil {
         return;
     }
     let r = resp!;
-    log.info(f"status={r.status()}");
+    let v = r.status(); log.info(f"status={v}");
     let b = await r.body();
-    log.info(f"body={b.len()}");
+    let v2 = b.len(); log.info(f"body={v2}");
     let s = r.byte_stream();
     let n = await s.next();
     if (n == nil) {

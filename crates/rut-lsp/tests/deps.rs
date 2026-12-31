@@ -625,7 +625,19 @@ fn a_dirty_doc_degrades_without_duplication() {
     s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     let diags = a["diags"].as_array().unwrap();
-    assert_eq!(diags.len(), 2, "the syntax set, exactly once: {a}");
+    assert_eq!(
+        diags.len(),
+        1,
+        "the syntax set is one L1 row, exactly once: {a}"
+    );
+    assert_eq!(
+        diags[0]["message"], "expected an expression, found `;`",
+        "the one located syntax row: {a}"
+    );
+    assert_eq!(diags[0]["range"]["start"]["line"], 2, "{a}");
+    assert_eq!(diags[0]["range"]["start"]["character"], 12, "{a}");
+    assert_eq!(diags[0]["range"]["end"]["line"], 2, "{a}");
+    assert_eq!(diags[0]["range"]["end"]["character"], 13, "{a}");
     assert!(
         diags
             .iter()

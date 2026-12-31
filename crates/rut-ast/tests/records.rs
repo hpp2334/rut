@@ -30,13 +30,31 @@ fn class_is_an_ordinary_identifier() {
     let (_, diags) = parse("function class() -> nil { let class = 1; let x = class; }");
     assert!(diags.is_empty(), "`class` names a fn/binding: {diags:?}");
 
-    // at module scope the dispatcher draws the ordinary error
-    let (_, diags) = parse("class Foo { x: i32 }");
+    // at module scope one tailored row names `struct`; the balanced body
+    // is consumed and the following item parses clean
+    let (doc, diags) = parse("class Foo { x: i32 }\nfunction after() -> i32 { return 1; }\n");
+    assert_eq!(diags.len(), 1, "one class row: {diags:?}");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `class`")),
-        "module-scope `class` is no declaration: {diags:?}"
+        diags[0]
+            .msg
+            .contains("expected a declaration, found `class`")
+            && diags[0].msg.contains("struct"),
+        "module-scope `class` names the record spelling: {diags:?}"
+    );
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "fence + following item: {items:?}");
+    assert!(matches!(items[0], ItemRef::Error(_)));
+    assert!(matches!(items[1], ItemRef::Fn(_)));
+
+    // a companion refused head (`impl`) is one row too
+    let (_, diags) = parse("impl M { fn get(self) -> i64 { return 0; } }\n");
+    assert_eq!(diags.len(), 1, "one impl row: {diags:?}");
+    assert!(
+        diags[0]
+            .msg
+            .contains("expected a declaration, found `impl`"),
+        "generic refused-head row: {diags:?}"
     );
 }
 

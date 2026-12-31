@@ -4,8 +4,7 @@
 //! `Def`s, and the render half ([`super::render`]) renders the
 //! markdown. The `Self` spellings render here: the type slot and the
 //! receiver name the enclosing type (HOME-scoped — the only file
-//! whose spans index the cursor's offsets); the type spelling in a
-//! value slot names no value.
+//! whose spans index the cursor's offsets).
 
 use super::render::render_ty;
 use crate::doc::Span;
@@ -28,17 +27,8 @@ pub fn hover(w: &World, file: FileId, pos: u32) -> Option<HoverOut> {
         Cursor::Nothing => None,
         Cursor::Selfy { span, .. } => {
             // the Self spellings — the type slot and the receiver name
-            // the enclosing type; the type spelling in a value slot
-            // names no value (today's law, keyed on the node kind the
-            // cursor's flag cannot carry)
+            // the enclosing type
             let d = w.file(file);
-            let ast = d.doc.ast();
-            let h = crate::doc::node_at_caret(&d.doc, pos)?;
-            if let Some(s) = h.downcast::<rut_ast::SelfNode>() {
-                if s.get(ast).is_ty {
-                    return None;
-                }
-            }
             let ty = enclosing_type(std::iter::once(d), span.lo)?;
             Some(HoverOut {
                 markdown: render_ty(&ty),

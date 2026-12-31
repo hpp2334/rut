@@ -18,7 +18,7 @@ function lcg_seq(n: i32) -> str {
     for (let i = 0; i < n; i += 1) {
         x = x.wrapping_mul(1103515245).wrapping_add(12345);
         let idx = ((x >> 16) % 4) as i32;
-        seq = f"{seq}{letters[idx]}";
+        let v = letters[idx]; seq = f"{seq}{v}";
     }
     return seq;
 }
@@ -101,5 +101,5 @@ function main_checksum(n: i32) -> i32 {
 }
 
 offer function main() -> nil {
-    Logger::new("app").info(f"CHECKSUM {main_checksum(200000)}");
+    let v2 = main_checksum(200000); Logger::new("app").info(f"CHECKSUM {v2}");
 }

@@ -29,7 +29,7 @@ offer function main() {
     let log = Logger::new("fns");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
-    log.info(f"first={xs[0]} length={length(Point { x: 3, y: 4 })}");
+    let v = xs[0]; let v2 = length(Point { x: 3, y: 4 }); log.info(f"first={v} length={v2}");
 }
 ```
 
@@ -65,7 +65,7 @@ offer function main() {
     };
 
     add(1, 2);          // call it like any function
-    log.info(f"add={add(1, 2)} area={area_of(1)}");
+    let v = add(1, 2); let v2 = area_of(1); log.info(f"add={v} area={v2}");
 }
 ```
 
@@ -86,7 +86,7 @@ function apply(f: function(i32) -> i32, v: i32) -> i32 {
 offer function main() {
     let log = Logger::new("fns");
     let double = function (x: i32) -> i32 { return x * 2; };
-    log.info(f"apply={apply(double, 21)}");
+    let v2 = apply(double, 21); log.info(f"apply={v2}");
 }
 ```
 
@@ -116,7 +116,7 @@ offer function main() -> nil {
     let ys: [i32] = [];
     ys.push(9); ys.push(9);
     xs = ys;                       // a rebind the closure sees
-    log.info(f"len={len()}");      // 2 — the closure shares the slot
+    let v = len(); log.info(f"len={v}");      // 2 — the closure shares the slot
 }
 ```
 
@@ -174,7 +174,7 @@ interface Labeled {
 
 struct Tag implement Labeled { id: i32;
 
-    public function label(self) -> str { return f"tag-{self.id}"; }
+    public function label(self) -> str { let id2 = self.id; return f"tag-{id2}"; }
 }
 
 
@@ -228,7 +228,7 @@ function nudged(pt: Point) -> Point {
 offer function main() {
     let log = Logger::new("free-fns");
     let p = nudged(Point { x: 2, y: 5 });
-    log.info(f"p.x={p.x} p.y={p.y}");
+    let x2 = p.x; let y2 = p.y; log.info(f"p.x={x2} p.y={y2}");
 }
 ```
 
@@ -267,7 +267,7 @@ offer function main() {
         let sq = r * r;
         return sq * 3.14159265f32;
     };
-    log.info(f"add={add(1, 2)} area={area_of(1)} sum={sum([1, 2, 3])}");
+    let v = add(1, 2); let v2 = area_of(1); let v3 = sum([1, 2, 3]); log.info(f"add={v} area={v2} sum={v3}");
 
     let head = first([10, 20], -1);       // first::<i32> — monomorphized
     let name = first(["a", "b"], "?");    // first::<str> — separate instance

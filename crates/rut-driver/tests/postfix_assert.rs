@@ -6,7 +6,7 @@
 //! - the DEMAND half: each killed site errors with the family message
 //!   `` `?Foo` derefs only through `!` — spell the assert (`v!`) `` —
 //!   the receiver (`f.x()`, `f.x = 4`), the field read, the f-string
-//!   hole, the mixed `==`, the value funnel
+//!   interpolation, the mixed `==`, the value funnel
 //!   (`let a: Foo = f`), arithmetic, the `as` cast, the for-of
 //!   iterable, the index read;
 //! - the KEEP half (the not-peels, must not regress): the `!= nil`
@@ -267,11 +267,11 @@ offer function main() -> i32 {{\n\
     assert_eq!(run_main(&src), 1);
 }
 
-/// THE F-STRING PIN: the hole never peels — `f"{{f}}"` on a `?i32` is
-/// the demand error (the payload's assert is the author's: `f"{{f!}}"`
-/// formats and a nil traps at the hole's own `!`).
+/// THE F-STRING PIN: an interpolation never peels a nullable — `f"{f}"`
+/// on a `?i32` is the demand error (the payload's assert is the author's:
+/// `let v = f!; f"{v}"` formats and a nil traps at the user's `!`).
 #[test]
-fn the_fstring_hole_demands_the_assert() {
+fn the_fstring_interpolation_demands_the_assert() {
     let src = "offer function main() -> i32 {\n\
                let f: ?i32 = 7;\n\
                let s = f\"{f}\";\n\

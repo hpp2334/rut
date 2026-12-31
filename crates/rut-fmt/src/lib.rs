@@ -15,9 +15,9 @@
 //! NOT re-derived: they reprint VERBATIM as span×src slices — the
 //! LSP verbatim law's fmt twin. Radix, underscores, exponent shapes,
 //! escape spellings, and raw-string hash levels survive exactly; the
-//! one composite (the f-string) slices its delimiters and chunk text
-//! and reprints only its hole expressions. The formatter re-derives
-//! nothing.
+//! one composite (the f-string) slices its delimiters, literal chunks
+//! and interpolations verbatim from the source by their spans. The
+//! formatter re-derives nothing.
 //!
 //! What it does NOT do: it never changes program meaning — every test
 //! run proves the formatted output parses clean, reparses to the same

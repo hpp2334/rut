@@ -11,7 +11,7 @@ pub enum Tok {
     Float(u64 /*f64 bits*/, Option<FloatSuffix>),
     Str(String),    // decoded UTF-8, escapes resolved
     RawStr(String), // no escape processing
-    FStr(FStrTok),  // parts + lexed holes
+    FStr(FStrTok),  // parts + lexed interpolation token windows
     Bool(bool),
     Ident(String), // every word — keywords included; the parser matches them by text
 
@@ -81,9 +81,7 @@ pub enum FloatSuffix {
     F64,
 }
 
-/// `f"..."` — interleaved chunks and holes; holes are FULLY LEXED token
-/// streams, `}`-terminated, with real spans inside the
-/// literal's span.
+/// `f"..."` — interleaved literal chunks and interpolation references.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FStrTok {
     pub parts: Vec<FPart>,
@@ -91,8 +89,19 @@ pub struct FStrTok {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FPart {
-    Lit(String),      // decoded like a plain string; {{ }} -> { }
-    Hole(Vec<Token>), // balanced-brace token stream, ready for the parser
+    /// decoded like a plain string; `{{`/`}}` -> `{`/`}`
+    Lit(String),
+    /// one `{ ... }` interpolation: ordinary tokens between the braces
+    /// (comments/whitespace are trivia) and no synthetic `Tok::Eof`
+    Interpolation(InterpolationTok),
+}
+
+/// One interpolation's token window. `span` is brace-inclusive for a
+/// closed interpolation and `{`..stop for an unterminated one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InterpolationTok {
+    pub span: Span,
+    pub tokens: Vec<Token>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,16 +110,18 @@ pub struct Token {
     pub span: Span,
 }
 
-/// Move a token — and the hole tokens riding an `FStr` interior — by `by`
-/// bytes (a suffix shift by an edit's length delta; the splice's one
-/// use, recursing the same way).
+/// Move a token — and the interpolation tokens riding an `FStr`
+/// interior — by `by` bytes (a suffix shift by an edit's length delta;
+/// the splice's one use, recursing the same way).
 pub(crate) fn shift_token(t: &mut Token, by: i64) {
     t.span.lo = (t.span.lo as i64 + by) as u32;
     t.span.hi = (t.span.hi as i64 + by) as u32;
     if let Tok::FStr(f) = &mut t.tok {
         for part in &mut f.parts {
-            if let FPart::Hole(hole) = part {
-                for h in hole {
+            if let FPart::Interpolation(interp) = part {
+                interp.span.lo = (interp.span.lo as i64 + by) as u32;
+                interp.span.hi = (interp.span.hi as i64 + by) as u32;
+                for h in &mut interp.tokens {
                     shift_token(h, by);
                 }
             }
@@ -119,19 +130,39 @@ pub(crate) fn shift_token(t: &mut Token, by: i64) {
 }
 
 /// One comment, collected when the caller opts in (`lex_collect`).
-/// A SIDE TABLE over the token stream — the parser never sees comments,
-/// and a comment inside an f-string HOLE interior is not collected (the
-/// `FStr` token owns those bytes; only main-scan comments between
-/// tokens are document trivia). `doc` follows the rustc convention:
-/// `///` and `/** … */` are outer doc comments, `//!` and `/*! … */`
-/// inner ones (`////` and `/**/` are plain). `text` is the interior
-/// with only the MARKER delimiters stripped — leading `*`s and spacing
+/// A SIDE TABLE over the token stream — the parser never sees comments;
+/// every comment the one lexer trivia scanner skips is ordinary trivia
+/// (including those inside an interpolation). `doc` follows the rustc
+/// convention: `///` and `/** … */` are outer doc comments, `//!` and
+/// `/*! … */` inner ones (`////` and `/**/` are plain). The interior is
+/// a pure view into the document's normalized text via [`Comment::text`]:
+/// only the MARKER delimiters are stripped — leading `*`s and spacing
 /// stay for the renderer to trim.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comment {
     pub span: Span,
     pub doc: bool,
-    pub text: String,
+}
+
+impl Comment {
+    /// The comment's interior — a borrowed view into `src` with only the
+    /// marker delimiters stripped (a closed block's closing `*/`
+    /// included). Line comments carry their trailing-space trim in
+    /// `span.hi`; the interior's leading space is preserved.
+    pub fn text<'a>(&self, src: &'a str) -> &'a str {
+        let whole = &src[self.span.lo as usize..self.span.hi as usize];
+        let line = whole.starts_with("//");
+        let start = (if self.doc { 3 } else { 2 }).min(whole.len());
+        let end = if !line && whole.len() >= 4 && whole.ends_with("*/") {
+            whole.len() - 2
+        } else {
+            whole.len()
+        };
+        if end < start {
+            return &whole[whole.len()..];
+        }
+        &whole[start..end]
+    }
 }
 
 impl Token {

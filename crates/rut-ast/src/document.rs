@@ -134,7 +134,7 @@ impl Doc {
     /// the parse interns into the session's table — the store keeps
     /// structure only).
     pub fn parse(src: String, names: &mut Interner) -> Doc {
-        let (normalized, mut toks, lex_diags, comments, line_starts, lex_overflow) =
+        let (normalized, toks, lex_diags, comments, line_starts, lex_overflow) =
             lex_canonical_overflow(src, true);
         let source = Source::new(normalized, line_starts);
         let mut ast = Ast::new();
@@ -152,7 +152,7 @@ impl Doc {
         let grafts = graft_table(source.text(), comments);
         let deep_already = lex_diags.iter().any(|d| d.msg == DEEP_MSG);
         let (items, parse_diags, overflow_at) = parse_item_window(
-            &mut toks,
+            &toks,
             source.line_starts(),
             &mut ast,
             names,
@@ -296,10 +296,10 @@ impl Doc {
         //    would hand the reparse slots BELOW the fences and flip
         //    the same-span ties a cold parse resolves toward the parse
         //    tier — the index ≡ cold law)
-        let mut window: Vec<Token> = self.toks[window_from..].to_vec();
-        let prev_end = window.first().map(|t| t.span.lo).unwrap_or(0);
+        let prev_end = self.toks.get(window_from).map(|t| t.span.lo).unwrap_or(0);
+        let window = &self.toks[window_from..];
         let (fresh, parse_diags, overflow_at) = parse_item_window(
-            &mut window,
+            window,
             self.src.line_starts(),
             &mut self.ast,
             names,
@@ -392,7 +392,7 @@ impl Doc {
 
     /// the tokens intersecting `span` — the classifier's window and
     /// the one public token face (the top-level stream; an f-string's
-    /// hole tokens ride their `FStr`). The `Eof` is the stream's
+    /// interpolation tokens ride their `FStr`). The `Eof` is the stream's
     /// `[len, len]` terminator: it rides any window that reaches the
     /// text's end.
     pub fn tokens_in(&self, span: Span) -> &[Token] {

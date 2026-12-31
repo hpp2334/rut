@@ -113,7 +113,8 @@ pub fn splice_tokens(toks: &mut Vec<Token>, src: &Source, e: &Edit) -> TokenChan
     let prefix = toks.partition_point(|t| t.span.hi <= ws as u32);
     // the old suffix: tokens starting at or past the edit's end — the
     // bytes they cover are byte-identical in the new text, shifted by
-    // the length delta (hole tokens inside an FStr shift with it)
+    // the length delta (interpolation spans/tokens inside an FStr shift
+    // with it)
     let suffix_from = toks.partition_point(|t| t.span.lo < e.old_end);
     let delta = e.text.len() as i64 - (old_end - start) as i64;
 

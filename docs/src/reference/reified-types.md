@@ -25,7 +25,7 @@ struct Point { public x: i32; public y: i32; }
 
 offer function main() {
     let log = Logger::new("t");
-    log.info(f"same={is_same_type::<Point, Point>()} other={is_same_type::<Point, str>()}");
+    let v = is_same_type::<Point, Point>(); let v2 = is_same_type::<Point, str>(); log.info(f"same={v} other={v2}");
 }
 ```
 

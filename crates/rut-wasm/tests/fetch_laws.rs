@@ -55,7 +55,7 @@ async function probe(log: Logger, url: str) -> nil {
     let status = resp!.status();
     let body = await resp!.body();
     log.info(f"status={status}");
-    log.info(f"body={decode_utf8_lossy(body)}");
+    let v = decode_utf8_lossy(body); log.info(f"body={v}");
 }
 
 offer function main() -> nil {

@@ -155,6 +155,8 @@ fn raw_control_characters_in_code_are_rejected_with_escaped_messages() {
 
 #[test]
 fn only_documented_escapes_are_accepted() {
+    // every escape diagnostic anchors at the backslash and spans the
+    // escape itself — never the whole literal opener.
     for (literal, bad) in [("\"\\'\"", "\\'"), ("\"\\0\"", "\\0")] {
         let (_, diags) = lex(literal);
         let d = diags
@@ -166,6 +168,12 @@ fn only_documented_escapes_are_accepted() {
             d.msg.chars().all(|c| !c.is_control()),
             "single-line message: {:?}",
             d.msg
+        );
+        let bs = literal.find('\\').unwrap() as u32;
+        assert_eq!(
+            (d.span.lo, d.span.hi),
+            (bs, bs + bad.len() as u32),
+            "the escape span covers the backslash and escape: {d:?}"
         );
     }
 
@@ -188,45 +196,90 @@ fn unicode_escapes_require_one_to_six_hex_digits_and_a_scalar() {
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(&toks[0].tok, Tok::Str(s) if s == "A"));
 
-    for bad in [
-        "\\u{00000041}",
-        "\\u{110000}",
-        "\\u{D800}",
-        "\\u{}",
-        "\\u{4 1}",
-        "\\u{xyz}",
+    for (bad, cause) in [
+        ("\\u{00000041}", "more than six hex digits"),
+        ("\\u{110000}", "out of range"),
+        ("\\u{D800}", "Unicode scalar value"),
+        ("\\u{}", "no hex digits"),
+        ("\\u{4 1}", "not hexadecimal"),
+        ("\\u{xyz}", "not hexadecimal"),
     ] {
         let src = format!("\"{bad}\"");
         let (_, diags) = lex(&src);
+        let d = diags
+            .iter()
+            .find(|d| d.msg.contains("invalid \\u{...} escape"))
+            .unwrap_or_else(|| panic!("{bad}: {diags:?}"));
         assert!(
-            diags
-                .iter()
-                .any(|d| d.msg.contains("invalid \\u{...} escape")),
-            "{bad}: {diags:?}"
+            d.msg.contains(cause),
+            "{bad}: message {:?} names the cause {cause:?}",
+            d.msg
+        );
+        let bs = src.find('\\').unwrap() as u32;
+        let end = src.find('}').unwrap() as u32 + 1;
+        assert_eq!(
+            (d.span.lo, d.span.hi),
+            (bs, end),
+            "{bad}: the span covers the escape from the backslash"
         );
     }
+
+    // an unterminated \u{...} runs from the backslash to the literal end
+    let src = "\"\\u{41\"";
+    let (_, diags) = lex(src);
+    let d = diags
+        .iter()
+        .find(|d| d.msg.contains("unterminated \\u{...} escape"))
+        .unwrap_or_else(|| panic!("{diags:?}"));
+    assert_eq!(d.span.lo, src.find('\\').unwrap() as u32);
 }
 
 #[test]
-fn a_backslash_newline_message_is_single_line_with_escaped_newline() {
-    let (_, diags) = lex("\"a\\\nb\"");
+fn a_level0_backslash_newline_terminates_the_literal_at_the_opener() {
+    // level 0: `\` + newline does not consume the newline — the literal
+    // ends with the ordinary unterminated row at its opener, and the
+    // next line lexes as ordinary tokens.
+    let src = "\"a\\\nlet b = 2;";
+    let (toks, diags) = lex(src);
     let d = diags
         .iter()
-        .find(|d| d.msg.contains("unknown escape"))
+        .find(|d| d.msg.contains("unterminated string literal"))
         .unwrap_or_else(|| panic!("{diags:?}"));
+    assert_eq!(d.span.lo, 0, "anchored at the string opener");
     assert!(
-        !d.msg.contains('\n'),
-        "no raw newline in the diagnostic: {:?}",
-        d.msg
+        !diags.iter().any(|d| d.msg.contains("unknown escape")),
+        "the backslash-newline is not an unknown escape at level 0: {diags:?}"
     );
     assert!(
-        d.msg.contains("\\n"),
-        "the offending newline is escaped: {:?}",
-        d.msg
+        toks.iter()
+            .any(|t| matches!(&t.tok, Tok::Ident(s) if s == "let")),
+        "the next line lexes normally: {toks:?}"
     );
     assert!(
-        d.msg.chars().all(|c| !c.is_control()),
-        "single-line message: {:?}",
-        d.msg
+        diags.len() == 1,
+        "one row for the unterminated literal: {diags:?}"
+    );
+}
+
+#[test]
+fn a_single_quoted_character_is_one_hint_diagnostic() {
+    let src = "let c = 'x';";
+    let (toks, diags) = lex(src);
+    assert_eq!(
+        diags.len(),
+        1,
+        "one row, never two bare quote rows: {diags:?}"
+    );
+    assert_eq!(
+        diags[0].msg,
+        "character literals do not exist — write a double-quoted string \"x\" or str::from_code(n)"
+    );
+    let q = src.find('\'').unwrap() as u32;
+    assert_eq!((diags[0].span.lo, diags[0].span.hi), (q, q + 3));
+    assert!(
+        !toks
+            .iter()
+            .any(|t| matches!(&t.tok, Tok::Ident(s) if s == "x")),
+        "the quoted span is consumed as one diagnostic: {toks:?}"
     );
 }

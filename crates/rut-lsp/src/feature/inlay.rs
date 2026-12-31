@@ -159,13 +159,14 @@ fn type_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
 /// module-const initializers), a hint per arg where the callee's recorded
 /// params match the arity exactly.
 fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
+    let ast = w.file(file).doc.ast();
     let mut cx = CallCx {
         w,
         file,
+        ast,
         out,
         depth: 0,
     };
-    let ast = w.file(file).doc.ast();
     for item in ast.root().items(ast) {
         match item {
             // a bodiless signature (a `host function` row — the embedder's
@@ -186,6 +187,7 @@ fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
 struct CallCx<'a> {
     w: &'a World,
     file: FileId,
+    ast: &'a rut_ast::Ast,
     out: &'a mut Vec<InlayRow>,
     depth: u32,
 }
@@ -277,7 +279,7 @@ impl<'a> CallCx<'a> {
             return;
         }
         self.depth += 1;
-        let ast = self.w.file(self.file).doc.ast();
+        let ast = self.ast;
         match e {
             ExprRef::Call(h) => {
                 let (callee, args) = {
@@ -306,9 +308,7 @@ impl<'a> CallCx<'a> {
             ExprRef::Block(bh) => self.walk_block(bh),
             ExprRef::Lambda(h) => self.walk_expr(h.get(ast).body),
             _ => {
-                for c in rut_ast::expr_children(ast, e) {
-                    self.walk_expr(c);
-                }
+                rut_ast::expr_children(ast, e, &mut |c| self.walk_expr(c));
             }
         }
         self.depth -= 1;

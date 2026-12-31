@@ -164,13 +164,14 @@ fn the_eof_whitespace_corner_moves_only_the_module_span() {
 
 #[test]
 fn doc_chains_regraft_after_an_edit_above() {
-    let mut d = doc("/// adds one\nfunction inc(x: i64) -> i64 { x + 1 }\n");
+    let mut d = doc("/// adds one\n/// and two\nfunction inc(x: i64) -> i64 { x + 1 }\n");
     let old = d.text(d.span()).to_string();
-    // the head changed: the fresh fn must carry the chain, verbatim
+    // the head changed above the chain: the fresh fn must carry the
+    // chain, verbatim, at its shifted offsets
     assert_edit_cold(
         &mut d,
         &old,
-        "/// adds one\nfunction inc(x: i64) -> i64 { x * 2 }\n",
+        "const above = 1;\n/// adds one\n/// and two\nfunction inc(x: i64) -> i64 { x * 2 }\n",
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -180,9 +181,49 @@ fn doc_chains_regraft_after_an_edit_above() {
     let text = d.text(d.span());
     assert_eq!(
         h.get(ast).doc.lines(text).collect::<Vec<_>>(),
-        vec!["adds one"],
+        vec!["adds one", "and two"],
         "the Go-convention chain re-grafted from the refreshed table"
     );
+}
+
+fn last_const_doc(d: &Doc) -> Vec<String> {
+    let ast = d.ast();
+    let text = d.text(d.span());
+    let Some(ItemRef::ModuleConst(h)) = ast.root().items(ast).last().copied() else {
+        panic!("expected a trailing module const");
+    };
+    h.get(ast).doc.lines(text).map(str::to_string).collect()
+}
+
+#[test]
+fn doc_chains_pin_attachment_edge_cases() {
+    // a multi-line `///` chain attaches whole, in source order
+    let d = doc("/// first\n/// second\nconst a = 1;\n");
+    assert_eq!(last_const_doc(&d), ["first", "second"]);
+
+    // a one-blank-line gap after the closest row still attaches the chain
+    let d = doc("/// first\n/// second\n\nconst a = 1;\n");
+    assert_eq!(last_const_doc(&d), ["first", "second"]);
+
+    // a blank line between chain rows stops at the closer row
+    let d = doc("/// far\n\n/// near\nconst a = 1;\n");
+    assert_eq!(last_const_doc(&d), ["near"]);
+
+    // a block comment between the line comment and the decl breaks attachment
+    let d = doc("/// doc\n/* gap */\nconst a = 1;\n");
+    assert!(last_const_doc(&d).is_empty());
+
+    // block doc comments never attach: only line comments do
+    let d = doc("/** doc */\nconst a = 1;\n");
+    assert!(last_const_doc(&d).is_empty());
+
+    // a line comment that does not start its line never attaches
+    let d = doc("const before = 1; // trailing\nconst a = 1;\n");
+    assert!(last_const_doc(&d).is_empty());
+
+    // a comment at EOF with no code after it attaches to nothing
+    let d = doc("const a = 1;\n/// eof\n");
+    assert!(last_const_doc(&d).is_empty());
 }
 
 #[test]

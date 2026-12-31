@@ -109,11 +109,11 @@ function gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
         let rev = ((x >> 7) % 9000) as i32 + 1000;
         let ka = ((x >> 3) % 24) as i32;
         let kb = ((x >> 9) % 24) as i32;
-        let row =
-            f"{{\"id\":{id},\"name\":\"mm-{alpha[na]}{alpha[nb]}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]}{alpha[tb1]}\",\"{alpha[ta2]}{alpha[tb2]}\",\"{alpha[ta3]}{alpha[tb3]}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]}{alpha[kb]}\"}}}}";
+        let v6 = alpha[na]; let v7 = alpha[nb]; let v8 = b2s(ok); let v9 = alpha[ta1]; let v10 = alpha[tb1]; let v11 = alpha[ta2]; let v12 = alpha[tb2]; let v13 = alpha[ta3]; let v14 = alpha[tb3]; let v15 = alpha[ka]; let v16 = alpha[kb]; let row =
+            f"{{\"id\":{id},\"name\":\"mm-{v6}{v7}\",\"active\":{v8},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{v9}{v10}\",\"{v11}{v12}\",\"{v13}{v14}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{v15}{v16}\"}}}}";
         parts.push(row);
     }
-    return f"[{str::join(parts)}]";
+    let v17 = str::join(parts); return f"[{v17}]";
 }
 
 function b2s(b: bool) -> str {

@@ -68,7 +68,7 @@ import { Logger } from "ink";
 struct Audit { public log: Logger; public n: i32;
 
     [disposal] function release(self, cx: DisposalContext) {
-        self.log.info(f"released {self.n} octets");
+        let n2 = self.n; self.log.info(f"released {n2} octets");
     }
 }
 

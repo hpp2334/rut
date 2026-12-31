@@ -302,9 +302,9 @@ const SNIPPETS = [
         text: 'builtin',
         notScope: 'keyword',
     },
-    // aligned-already guards: f-string holes re-enter source.rut; comments win.
+    // aligned-already guards: f-string interpolations re-enter source.rut; comments win.
     {
-        name: 'f-string hole embedded',
+        name: 'f-string interpolation embedded',
         src: 'let t = f"{x}";',
         text: 'x',
         scope: 'meta.embedded.line.rut',
@@ -343,7 +343,7 @@ const SNIPPETS = [
         scope: 'string.interpolated.rut',
     },
     {
-        name: 'hash f-string hole embedded',
+        name: 'hash f-string interpolation embedded',
         src: 'let t = f#"row {n}\nend"#;',
         text: 'n',
         scope: 'meta.embedded.line.rut',

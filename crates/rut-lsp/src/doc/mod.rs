@@ -1,6 +1,6 @@
 //! Semantic tokens + document symbols — the M1 classifier (rut-semantic). Pure rut-side, no LSP types: token-level structs come from the
 //! lexed stream (keywords by text; literals; f-string
-//! tiling with fully-lexed holes), identifier structs from
+//! tiling with interpolation token streams), identifier structs from
 //! a walk of the slot tree. Names are interner ids whose nodes record
 //! the name token's own span, so the AST walk emits each name at its
 //! recorded position — the one guard left: texts the token layer owns

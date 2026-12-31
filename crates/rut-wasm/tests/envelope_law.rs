@@ -23,7 +23,7 @@ offer function main() -> nil {
     let log = Logger::new("envelope");
     let (n, e) = decode_json::<i64>("42");
     if (e == nil) {
-        log.info(f"n={n!}");
+        let v = n!; log.info(f"n={v}");
     }
 }
 "#;

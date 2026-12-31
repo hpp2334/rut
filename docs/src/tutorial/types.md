@@ -78,7 +78,7 @@ offer function main() {
     let p = Point { x: 1, y: 2 };                    // every field, by name
     let s = Style {};                                // declared initializers fill the rest
     let r = Rect { min: Point { x: 0, y: 0 }, max: p };
-    log.info(f"r.max.x={r.max.x} width={s.width}");
+    let v = r.max.x; let width2 = s.width; log.info(f"r.max.x={v} width={width2}");
 }
 ```
 
@@ -117,7 +117,7 @@ offer function main() {
     let p = Point { x: 1, y: 2 };
     let q = p;              // q and p name ONE cell
     p.x = 4;                // q.x is 4 now
-    log.info(f"q.x={q.x}");
+    let x2 = q.x; log.info(f"q.x={x2}");
 }
 ```
 
@@ -158,7 +158,7 @@ offer function main() {
         left: Node { value: 2, left: nil, right: nil },
         right: nil,
     };
-    log.info(f"count={count(n)}");
+    let v = count(n); log.info(f"count={v}");
 }
 ```
 
@@ -201,7 +201,7 @@ offer function main() {
     let c = Counter::new();
     c.press();
     c.press();
-    log.info(f"count={c.count()}");      // 2
+    let v = c.count(); log.info(f"count={v}");      // 2
 }
 ```
 
@@ -252,7 +252,7 @@ offer function main() {
     let log = Logger::new("rect");
     let r = Rect::new(3, 4);
     let sq = Rect::from_square(2);
-    log.info(f"area={r.area()} square={sq.area()}");
+    let v = r.area(); let v2 = sq.area(); log.info(f"area={v} square={v2}");
 }
 ```
 
@@ -273,7 +273,7 @@ struct Counter {
     n: i32;
     public function new() -> Counter { return Counter { n: 0 }; }
     function bump(self) -> i32 { self.n += 1; return self.n; }
-    public function label(self) -> str { return f"n={self.n}"; }
+    public function label(self) -> str { let n2 = self.n; return f"n={n2}"; }
 }
 
 offer function main() {
@@ -281,7 +281,7 @@ offer function main() {
     let c = Counter::new();
     c.bump();
     c.bump();
-    log.info(f"count={c.bump()} {c.label()}");
+    let v = c.bump(); let v2 = c.label(); log.info(f"count={v} {v2}");
 }
 ```
 
@@ -373,7 +373,7 @@ offer function main() {
     c.press();
     let r = Rect::new(3, 4);
     let sq = Rect::from_square(2.0f32);
-    log.info(f"count={c.count()} area={r.area()} square={sq.area()}");
+    let v = c.count(); let v2 = r.area(); let v3 = sq.area(); log.info(f"count={v} area={v2} square={v3}");
 }
 ```
 

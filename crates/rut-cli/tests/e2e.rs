@@ -125,7 +125,7 @@ offer function main() -> nil {
     p.x = 4;
     let r = p;
     r.x = 9;
-    Logger::new("app").info(f"q.x={q.x} p.x={p.x} r.x={r.x}");
+    let x2 = q.x; let x3 = p.x; let x4 = r.x; Logger::new("app").info(f"q.x={x2} p.x={x3} r.x={x4}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -156,12 +156,12 @@ offer function main() -> nil {
     p!.x = 9;                      // through the recovery...
     q!.y = 7;                      // ...through a second holder...
     pt.y = 5;                      // ...and back the other way
-    log.info(f"alias law: {pt.x} {pt.y} {p!.y} {q!.x}");
+    let x2 = pt.x; let y2 = pt.y; let v = p!.y; let v2 = q!.x; log.info(f"alias law: {x2} {y2} {v} {v2}");
     // nil propagation: the mismatch flows through calls and guards
     let miss = find(opaque("nope"));
-    log.info(f"miss is nil: {miss == nil}");
+    let v3 = miss == nil; log.info(f"miss is nil: {v3}");
     if (p != nil) {
-        log.info(f"guarded read: {p!.x}");
+        let v4 = p!.x; log.info(f"guarded read: {v4}");
     }
 }
 "#;
@@ -218,7 +218,7 @@ function sieve(limit: i32) -> [i32] {
 }
 offer function main() -> nil {
     let primes = sieve(100);
-    Logger::new("app").info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]}");
+    let v = primes.len(); let v2 = primes[primes.len() - 1]; Logger::new("app").info(f"{v} primes up to 100, last={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 10_000_000);
@@ -264,9 +264,9 @@ struct B implement Get { v: i32 ;
  public function get(self) -> i32 { return 20; } }
 offer function main() -> nil {
     let w: Get = A { v: 1 };
-    Logger::new("app").info(f"first={w.get()}");
+    let v2 = w.get(); Logger::new("app").info(f"first={v2}");
     w = B { v: 2 };
-    Logger::new("app").info(f"second={w.get()}");
+    let v3 = w.get(); Logger::new("app").info(f"second={v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -304,10 +304,10 @@ offer function main() -> nil {
         Square { s: 2 },
     ];
     for (let s of shapes) {
-        Logger::new("app").info(f"{s.name()} area={s.area()}");
+        let v = s.name(); let v2 = s.area(); Logger::new("app").info(f"{v} area={v2}");
     }
     let c = Circle { r: 1 };
-    Logger::new("app").info(f"c shape? {is_same_type::<Circle, Shape>()}");
+    let v3 = is_same_type::<Circle, Shape>(); Logger::new("app").info(f"c shape? {v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -330,7 +330,7 @@ offer function main() -> nil {
     let xs = [1, 2, 3, 4];
     let k = 10;
     let ys = map::<i32, i32>(xs, function (x: i32) -> i32 { x * k });
-    Logger::new("app").info(f"{ys[0]} {ys[1]} {ys[2]} {ys[3]}");
+    let v2 = ys[0]; let v3 = ys[1]; let v4 = ys[2]; let v5 = ys[3]; Logger::new("app").info(f"{v2} {v3} {v4} {v5}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -373,7 +373,7 @@ offer function main() -> nil {
     s = s.wrapping_shl(1);   // same law
     Logger::new("app").info(f"s={s}");
     let u: u32 = 3221225472u32; // 0xC000_0000
-    Logger::new("app").info(f"u={u.wrapping_shl(1)}");
+    let v = u.wrapping_shl(1); Logger::new("app").info(f"u={v}");
     let y = 2147483647 + 1;  // trapping: overflow
     Logger::new("app").info(f"y={y}");
 }
@@ -409,11 +409,11 @@ fn shr_follows_signedness() {
     let src = r#"
 offer function main() -> nil {
     let u: u64 = 0xFFFFFFFFFFFFFFFFu64;
-    Logger::new("app").info(f"u={u >> 1}");
+    let v2 = u >> 1; Logger::new("app").info(f"u={v2}");
     let v: u32 = 0x80000000u32;
-    Logger::new("app").info(f"v={v >> 31}");
+    let v3 = v >> 31; Logger::new("app").info(f"v={v3}");
     let s = -8 as i64;
-    Logger::new("app").info(f"s={s >> 1}");
+    let v4 = s >> 1; Logger::new("app").info(f"s={v4}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -428,14 +428,14 @@ fn ne_on_primitives_is_not_eq() {
     // never entered its body.
     let src = r#"
 offer function main() -> nil {
-    Logger::new("app").info(f"a={1 != 56}");
-    Logger::new("app").info(f"b={1 == 56}");
-    Logger::new("app").info(f"c={2 != 2}");
+    let v = 1 != 56; Logger::new("app").info(f"a={v}");
+    let v2 = 1 == 56; Logger::new("app").info(f"b={v2}");
+    let v3 = 2 != 2; Logger::new("app").info(f"c={v3}");
     if (3 != 4) { Logger::new("app").info("differs"); } else { Logger::new("app").info("equal"); }
     let m: [u8] = [];
     m.push(0x80);
     while (m.len() % 64 != 56) { m.push(0); }
-    Logger::new("app").info(f"padded={m.len()}");
+    let v4 = m.len(); Logger::new("app").info(f"padded={v4}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -456,16 +456,16 @@ fn bare_array_repeat_fill_with_a_value_reads_back() {
     let src = r#"
 offer function main() -> nil {
     let k: [u32] = [0; 4];
-    Logger::new("app").info(f"a len={k.len()} k3={k[3]}");
+    let v = k.len(); let v2 = k[3]; Logger::new("app").info(f"a len={v} k3={v2}");
     k[0] = 7;
     k[3] = 9;
-    Logger::new("app").info(f"b k0={k[0]} k3={k[3]} len={k.len()}");
+    let v3 = k[0]; let v4 = k[3]; let v5 = k.len(); Logger::new("app").info(f"b k0={v3} k3={v4} len={v5}");
     let j: [u8] = [0; 3];
     j.push(1);
-    Logger::new("app").info(f"c len={j.len()} j0={j[0]} j3={j[3]}");
+    let v6 = j.len(); let v7 = j[0]; let v8 = j[3]; Logger::new("app").info(f"c len={v6} j0={v7} j3={v8}");
     let e: [u32] = [0; 0];
     let b: [u32] = [];
-    Logger::new("app").info(f"d {e.len()} {b.len()}");
+    let v9 = e.len(); let v10 = b.len(); Logger::new("app").info(f"d {v9} {v10}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -501,7 +501,7 @@ offer function main() -> nil {
     let b = Bag::<u32>::from([4, 5]);
     let c = Bag::<u8>::from([250, 251]);
     let d: Bag<u32> = Bag::from([6, 7]);   // bare form, annotation-driven
-    Logger::new("app").info(f"a={a.at(0) + a.at(1) + a.at(2)} b={b.at(0)} c={c.at(1)} d={d.at(1)} n={d.len()}");
+    let v = a.at(0) + a.at(1) + a.at(2); let v2 = b.at(0); let v3 = c.at(1); let v4 = d.at(1); let v5 = d.len(); Logger::new("app").info(f"a={v} b={v2} c={v3} d={v4} n={v5}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -510,7 +510,7 @@ offer function main() -> nil {
     // everywhere else, explicit generics on a static head stay a clear error
     // (the route engages on the path shape itself — a retired head spells
     // the same clear error)
-    let bad = "offer function main() -> nil { let x = Option::<i32>::some(5); Logger::new(\"app\").info(f\"{x.value}\"); }";
+    let bad = "offer function main() -> nil { let x = Option::<i32>::some(5); let xv = x.value; Logger::new(\"app\").info(f\"{xv}\"); }";
     let out = compile_out(bad, "main");
     // explicit generics on the retired head stay a clear error
     assert!(out.diags().iter().any(|d| d
@@ -586,7 +586,7 @@ fn option_eq_is_a_compile_error() {
     let src = r#"
 offer function main() -> nil {
     let a = Option.some(1);
-    Logger::new("app").info(f"{a == a}");
+    let v = a == a; Logger::new("app").info(f"{v}");
 }
 "#;
     let out = compile(src, "main");
@@ -603,7 +603,7 @@ fn dump_is_labeled_and_spanned() {
     // labeled `field: value` lines, `- item` bullets, spans on every node,
     // and no display strings on the JSON wire
     let src = r#"enum Flavor { Sweet, Sour }
-offer function main() -> nil { Logger::new("app").info(f"{1 + 1}"); }
+offer function main() -> nil { let v = 1 + 1; Logger::new("app").info(f"{v}"); }
 "#;
     // the AST dumps ride CompiledRun (the demo envelope lane)
     let out = compile_out(src, "main");
@@ -611,7 +611,7 @@ offer function main() -> nil { Logger::new("app").info(f"{1 + 1}"); }
     let text = ast_text(src);
     // v2 dump shapes: DFS-numbered ids (root Module @0, first item @1)
     // and EXACT item spans (the enum ends at its own `}`)
-    assert!(text.contains("@0 Module [0,127)"), "root: {text}");
+    assert!(text.contains("@0 Module [0,138)"), "root: {text}");
     assert!(text.contains("@1 Enum Flavor [0,27)"), "header: {text}");
     assert!(text.contains("vis: private"), "vis label: {text}");
     assert!(text.contains("- Sour"), "member bullet: {text}");
@@ -675,8 +675,8 @@ fn shortcircuit_truth_table() {
 offer function main() -> nil {
     let t = true;
     let f = false;
-    Logger::new("app").info(f"and: {t && t} {t && f} {f && t} {f && f}");
-    Logger::new("app").info(f"or:  {t || t} {t || f} {f || t} {f || f}");
+    let v = t && t; let v2 = t && f; let v3 = f && t; let v4 = f && f; Logger::new("app").info(f"and: {v} {v2} {v3} {v4}");
+    let v5 = t || t; let v6 = t || f; let v7 = f || t; let v8 = f || f; Logger::new("app").info(f"or:  {v5} {v6} {v7} {v8}");
     let n = 6;
     if (n > 0 && n % 2 == 0) { Logger::new("app").info("even positive"); }
     if (n < 0 || n % 3 == 0) { Logger::new("app").info("div by 3 or negative"); }
@@ -718,10 +718,10 @@ offer function main() -> nil {
     let c = Counter::new();
     c.bump();
     c.bump();
-    Logger::new("app").info(f"count={c.count()}");
+    let v = c.count(); Logger::new("app").info(f"count={v}");
     let w = Wrapped::new();
     w.bump();
-    Logger::new("app").info(f"wrapped={w.count()}");
+    let v2 = w.count(); Logger::new("app").info(f"wrapped={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1025,18 +1025,18 @@ fn bytes_are_an_immutable_primitive() {
 import { decode_utf8, encode_utf8 } from "builtin";
 offer function main() -> nil {
     let z = bytes(3);
-    Logger::new("app").info(f"z={z.len()}");
+    let v = z.len(); Logger::new("app").info(f"z={v}");
     let a = bytes::from([1, 2, 3]);
     let b = bytes::from([1, 2, 3]);
-    Logger::new("app").info(f"a={a.len()} eq={a == b} ne={a != z}");
+    let v2 = a.len(); let v3 = a == b; let v4 = a != z; Logger::new("app").info(f"a={v2} eq={v3} ne={v4}");
     let buf: [u8] = [];
     buf.push(9);
     buf.push(8);
     let f = bytes::from(buf);
-    Logger::new("app").info(f"f={f.len()} f0={f[0]} f1={f[1]}");
+    let v5 = f.len(); let v6 = f[0]; let v7 = f[1]; Logger::new("app").info(f"f={v5} f0={v6} f1={v7}");
     let enc = encode_utf8("rut");
     let (dec, derr) = decode_utf8(enc);
-    Logger::new("app").info(f"enc={enc.len()} dec={dec!}");
+    let v8 = enc.len(); let v9 = dec!; Logger::new("app").info(f"enc={v8} dec={v9}");
     let sum: u8 = 0u8;
     for (let x of a) { sum = sum + x; }
     Logger::new("app").info(f"sum={sum}");
@@ -1061,7 +1061,7 @@ fn bytes_index_out_of_bounds_traps() {
     let src = r#"
 offer function main() -> nil {
     let a = bytes::from([1]);
-    Logger::new("app").info(f"{a[5]}");
+    let v = a[5]; Logger::new("app").info(f"{v}");
 }
 "#;
     let (_, trap, _) = run_case(src, 1_000_000);
@@ -1079,7 +1079,7 @@ offer function main() -> nil {
     let u = "héllo";
     let k = 0;
     for (let c of u) { k += 1; }
-    Logger::new("app").info(f"{a[0]}{a[3]}{u[1]} {k}");
+    let v = a[0]; let v2 = a[3]; let v3 = u[1]; Logger::new("app").info(f"{v}{v2}{v3} {k}");
     let xs = [10, 20, 30];
     let s = 0;
     for (let x of xs) { s += x; }
@@ -1096,7 +1096,7 @@ fn str_index_out_of_bounds_traps() {
     let src = r#"
 offer function main() -> nil {
     let a = "ACGT";
-    Logger::new("app").info(f"{a[9]}");
+    let v = a[9]; Logger::new("app").info(f"{v}");
 }
 "#;
     let (_, trap, _) = run_case(src, 1_000_000);
@@ -1121,7 +1121,7 @@ export function drain(s: Stack) -> i32 { return s.len(); }
 offer function main() -> nil {
     let st = Stack::new();
     st.push(1);
-    Logger::new("app").info(f"drained {drain(st)}");
+    let v = drain(st); Logger::new("app").info(f"drained {v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1148,7 +1148,7 @@ offer function main() -> nil {
     let g = Gauge::new();
     g.bump();
     g.bump();
-    Logger::new("app").info(f"gauge={g.raw()} secret={g.secret()} w={g.w}");
+    let v = g.raw(); let v2 = g.secret(); let w2 = g.w; Logger::new("app").info(f"gauge={v} secret={v2} w={w2}");
 }
 "#;
     // the dump labels member visibility (annotated members only) —
@@ -1200,7 +1200,7 @@ function count(n: Node) -> i32 {
     return c;
 }
 offer function main() -> nil {
-    Logger::new("app").info(f"CHECKSUM {count(make(10, 1))}");
+    let v2 = count(make(10, 1)); Logger::new("app").info(f"CHECKSUM {v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 5_000_000);
@@ -1226,7 +1226,7 @@ function make_early() -> Early {
 }
 offer function main() -> nil {
     let e = make_early();
-    Logger::new("app").info(f"tag={e.tag} x={e.later.x}");
+    let tag2 = e.tag; let v = e.later.x; Logger::new("app").info(f"tag={tag2} x={v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1249,7 +1249,7 @@ struct Node {
 }
 offer function main() -> nil {
     let a = Node::new();
-    Logger::new("app").info(f"v={a.val()} has_next={a.next != nil}");
+    let v2 = a.val(); let v3 = a.next != nil; Logger::new("app").info(f"v={v2} has_next={v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1282,9 +1282,9 @@ offer function main() -> nil {
     v.add(30);
     v.add(40);
     v.add(50);
-    Logger::new("app").info(f"{v.len()} {v.get(0)} {v.get(4)} {v.get(2)}");
+    let v2 = v.len(); let v3 = v.get(0); let v4 = v.get(4); let v5 = v.get(2); Logger::new("app").info(f"{v2} {v3} {v4} {v5}");
     let p = v.pop();
-    Logger::new("app").info(f"{v.len()} {p}");
+    let v6 = v.len(); Logger::new("app").info(f"{v6} {p}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1305,7 +1305,7 @@ offer function main() -> nil {
     for (let x of v) { sum += x; }
     let w: [i32] = [7, 8];
     let z: [u8] = [0; 3];
-    Logger::new("app").info(f"{v[0]} {v.len()} {sum} {w[1]} {z.len()}");
+    let v2 = v[0]; let v3 = v.len(); let v4 = w[1]; let v5 = z.len(); Logger::new("app").info(f"{v2} {v3} {sum} {v4} {v5}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1326,7 +1326,7 @@ offer function main() -> nil {
     v.push(20);
     v.push(30);
     let top = v.pop();
-    Logger::new("app").info(f"{v.len()} {top}");
+    let v2 = v.len(); Logger::new("app").info(f"{v2} {top}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1347,7 +1347,7 @@ offer function main() -> nil {
     v.push(" ");
     v.push("world");
     let s = str::join(v);
-    Logger::new("app").info(f"{s.len()} {s}");
+    let v2 = s.len(); Logger::new("app").info(f"{v2} {s}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 4_000_000);
@@ -1366,7 +1366,7 @@ offer function main() {
     let t = f"{s}";
     let c = "x";
     let u = f"{c}";
-    Logger::new("app").info(f"{t} {u} {t.len()}");
+    let v = t.len(); Logger::new("app").info(f"{t} {u} {v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1392,7 +1392,7 @@ offer function main() -> nil {
     let n = "";
     let k = 0;
     while (k < 5) { n = f"{n}{k},"; k += 1; }
-    Logger::new("app").info(f"{s.len()} {a} {b} {base} {n}");
+    let v = s.len(); Logger::new("app").info(f"{v} {a} {b} {base} {n}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 16_000_000);
@@ -1419,7 +1419,7 @@ offer function main() -> nil {
         out = f"{out}{t}";
         i += 1;
     }
-    Logger::new("app").info(f"{out.len()}");
+    let v = out.len(); Logger::new("app").info(f"{v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 8_000_000);
@@ -1441,8 +1441,8 @@ offer function main() -> nil {
     let i = 0;
     while (i < 100000) { b[i] = (65 + i % 26) as u8; i += 1; }
     let (out, e) = decode_utf8(bytes::from(b));
-    if (e != nil) { Logger::new("app").info(f"err={e!}"); return; }
-    Logger::new("app").info(f"{out!.len()}");
+    if (e != nil) { let v = e!; Logger::new("app").info(f"err={v}"); return; }
+    let v2 = out!.len(); Logger::new("app").info(f"{v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 24_000_000);
@@ -1466,7 +1466,7 @@ offer function main() -> nil {
         out = f"{out}{t}";
         i += 1;
     }
-    Logger::new("app").info(f"{out.len()} {alias.len()}");
+    let v = out.len(); let v2 = alias.len(); Logger::new("app").info(f"{v} {v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 8_000_000);
@@ -1482,7 +1482,7 @@ offer function main() -> nil {
     let v: [str] = [];
     v.push("x"); v.push("y"); v.push("z");
     let e: [str] = [];
-    Logger::new("app").info(f"{str::join(v)} {str::join(e).len()}");
+    let v2 = str::join(v); let v3 = str::join(e).len(); Logger::new("app").info(f"{v2} {v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1699,36 +1699,36 @@ import { math } from "builtin";
 offer function main() -> nil {
     let log = Logger::new("app");
     // i32 wrapping
-    log.info(f"{2147483647.wrapping_add(1)} {(-2147483647 - 1).wrapping_sub(1)} {65536.wrapping_mul(65536)}");
+    let v = 2147483647.wrapping_add(1); let v2 = (-2147483647 - 1).wrapping_sub(1); let v3 = 65536.wrapping_mul(65536); log.info(f"{v} {v2} {v3}");
     // i32 saturating
-    log.info(f"{2147483647.saturating_add(1)} {(-2147483647 - 1).saturating_sub(1)} {65536.saturating_mul(65536)} {(-65536).saturating_mul(65536)}");
+    let v4 = 2147483647.saturating_add(1); let v5 = (-2147483647 - 1).saturating_sub(1); let v6 = 65536.saturating_mul(65536); let v7 = (-65536).saturating_mul(65536); log.info(f"{v4} {v5} {v6} {v7}");
     // i32 checked -> (value, ok) — the v1.1 tuple convention
     let a = 2147483647.checked_add(1);
     let b = 1.checked_add(2);
     let c = 65536.checked_mul(65536);
     let d = (-65536).checked_mul(65536);
-    log.info(f"{a.1} {b.1} {b.0} {c.1} {d.1}");
-    log.info(f"{a.0} {c.0}");
+    let v8 = a.1; let v9 = b.1; let v10 = b.0; let v11 = c.1; let v12 = d.1; log.info(f"{v8} {v9} {v10} {v11} {v12}");
+    let v13 = a.0; let v14 = c.0; log.info(f"{v13} {v14}");
     // u8 edges
     let u: u8 = 255;
     let z: u8 = 0;
     let cu = u.checked_add(1u8);
     let cs = z.checked_sub(1u8);
-    log.info(f"{u.wrapping_add(1u8)} {u.saturating_add(1u8)} {cu.1}");
-    log.info(f"{z.wrapping_sub(1u8)} {z.saturating_sub(1u8)} {cs.1}");
+    let v15 = u.wrapping_add(1u8); let v16 = u.saturating_add(1u8); let v17 = cu.1; log.info(f"{v15} {v16} {v17}");
+    let v18 = z.wrapping_sub(1u8); let v19 = z.saturating_sub(1u8); let v20 = cs.1; log.info(f"{v18} {v19} {v20}");
     // i8 edges
     let lo: i8 = -127 - 1;
     let hi: i8 = 127;
-    log.info(f"{hi.wrapping_add(1i8)} {hi.saturating_add(1i8)} {lo.wrapping_sub(1i8)} {lo.saturating_sub(1i8)}");
+    let v21 = hi.wrapping_add(1i8); let v22 = hi.saturating_add(1i8); let v23 = lo.wrapping_sub(1i8); let v24 = lo.saturating_sub(1i8); log.info(f"{v21} {v22} {v23} {v24}");
     // u64 edge
     let w: u64 = 18446744073709551615u64;
     let cw = w.checked_add(1u64);
-    log.info(f"{w.wrapping_add(1u64)} {w.saturating_add(1u64)} {cw.1}");
+    let v25 = w.wrapping_add(1u64); let v26 = w.saturating_add(1u64); let v27 = cw.1; log.info(f"{v25} {v26} {v27}");
     // wrapping shift
-    log.info(f"{1073741824.wrapping_shl(1)}");
+    let v28 = 1073741824.wrapping_shl(1); log.info(f"{v28}");
     // float members (the ambient surface, f64 rows) + constants
-    log.info(f"{(-2.5f64).abs()} {1.0f64.min(2.0)} {1.0f64.max(2.0)} {(-3.5f64).signum()} {0.0f64.signum()} {4.5f64.signum()}");
-    log.info(f"{2.0f64.sqrt()} {math::PI}");
+    let v29 = (-2.5f64).abs(); let v30 = 1.0f64.min(2.0); let v31 = 1.0f64.max(2.0); let v32 = (-3.5f64).signum(); let v33 = 0.0f64.signum(); let v34 = 4.5f64.signum(); log.info(f"{v29} {v30} {v31} {v32} {v33} {v34}");
+    let v35 = 2.0f64.sqrt(); log.info(f"{v35} {math::PI}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1763,16 +1763,16 @@ import { NAN } from "builtin";
 offer function main() -> nil {
     let log = Logger::new("f64");
     // the unary libm rows
-    log.info(f"{4.0f64.sqrt()} {2.7f64.floor()} {2.2f64.ceil()} {2.5f64.round()} {(-2.5f64).round()} {(-2.7f64).trunc()}");
-    log.info(f"{0.0f64.exp()} {1.0f64.ln()} {8.0f64.log2()} {1000.0f64.log10()}");
-    log.info(f"{0.0f64.sin()} {0.0f64.cos()}");
+    let v = 4.0f64.sqrt(); let v2 = 2.7f64.floor(); let v3 = 2.2f64.ceil(); let v4 = 2.5f64.round(); let v5 = (-2.5f64).round(); let v6 = (-2.7f64).trunc(); log.info(f"{v} {v2} {v3} {v4} {v5} {v6}");
+    let v7 = 0.0f64.exp(); let v8 = 1.0f64.ln(); let v9 = 8.0f64.log2(); let v10 = 1000.0f64.log10(); log.info(f"{v7} {v8} {v9} {v10}");
+    let v11 = 0.0f64.sin(); let v12 = 0.0f64.cos(); log.info(f"{v11} {v12}");
     // the binary members — the receiver leads, `atan2`'s receiver-y order
-    log.info(f"{3.0f64.pow(2.0)} {(1.0f64).atan2(0.0)} {3.0f64.hypot(4.0)} {3.0f64.copysign(-1.0)}");
+    let v13 = 3.0f64.pow(2.0); let v14 = (1.0f64).atan2(0.0); let v15 = 3.0f64.hypot(4.0); let v16 = 3.0f64.copysign(-1.0); log.info(f"{v13} {v14} {v15} {v16}");
     // the ternary fma + the helpers
-    log.info(f"{2.0f64.fma(3.0, 4.0)} {(-2.5f64).abs()} {1.0f64.min(2.0)} {1.0f64.max(2.0)}");
-    log.info(f"{2.0f64.sqrt()} {4.0f64.sqrt()}");
+    let v17 = 2.0f64.fma(3.0, 4.0); let v18 = (-2.5f64).abs(); let v19 = 1.0f64.min(2.0); let v20 = 1.0f64.max(2.0); log.info(f"{v17} {v18} {v19} {v20}");
+    let v21 = 2.0f64.sqrt(); let v22 = 4.0f64.sqrt(); log.info(f"{v21} {v22}");
     // the JS signum law over ±x / ±0 / NaN
-    log.info(f"{4.5f64.signum()} {(-3.5f64).signum()} {0.0f64.signum()} {(-0.0f64).signum()} {NAN.signum()}");
+    let v23 = 4.5f64.signum(); let v24 = (-3.5f64).signum(); let v25 = 0.0f64.signum(); let v26 = (-0.0f64).signum(); let v27 = NAN.signum(); log.info(f"{v23} {v24} {v25} {v26} {v27}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -1799,9 +1799,9 @@ fn float_member_f32_twins_run() {
     let src = r#"
 offer function main() -> nil {
     let log = Logger::new("f32");
-    log.info(f"{2.0.sqrt()} {(-2.5).abs()} {1.0.min(2.0)} {1.0.max(2.0)}");
-    log.info(f"{3.0.pow(2.0)} {3.0.copysign(-1.0)} {2.0.fma(3.0, 4.0)} {3.0.hypot(4.0)}");
-    log.info(f"{(-3.5).signum()} {0.0.signum()} {2.7.floor()} {2.2.ceil()}");
+    let v = 2.0.sqrt(); let v2 = (-2.5).abs(); let v3 = 1.0.min(2.0); let v4 = 1.0.max(2.0); log.info(f"{v} {v2} {v3} {v4}");
+    let v5 = 3.0.pow(2.0); let v6 = 3.0.copysign(-1.0); let v7 = 2.0.fma(3.0, 4.0); let v8 = 3.0.hypot(4.0); log.info(f"{v5} {v6} {v7} {v8}");
+    let v9 = (-3.5).signum(); let v10 = 0.0.signum(); let v11 = 2.7.floor(); let v12 = 2.2.ceil(); log.info(f"{v9} {v10} {v11} {v12}");
     // the width survives the boundary: 0.1f32 rounds differently from
     // 0.1f64, and sqrt(x*x) comes back f32-rounded
     let x: f32 = 0.1;
@@ -1879,9 +1879,9 @@ fn case_f32_math_surface() {
     // receiver, no suffix to spell
     let src = r#"
 offer function main() -> nil {
-    Logger::new("f32").info(f"{2.0.sqrt()} {(-2.5).abs()} {1.0.min(2.0)} {1.0.max(2.0)}");
-    Logger::new("f32").info(f"{(-3.5).signum()} {0.0.signum()} {4.5.signum()} {3.0.copysign(-1.0)}");
-    Logger::new("f32").info(f"{2.0.fma(3.0, 4.0)} {2.0.pow(10.0)} {2.7.floor()} {3.0.hypot(4.0)}");
+    let v = 2.0.sqrt(); let v2 = (-2.5).abs(); let v3 = 1.0.min(2.0); let v4 = 1.0.max(2.0); Logger::new("f32").info(f"{v} {v2} {v3} {v4}");
+    let v5 = (-3.5).signum(); let v6 = 0.0.signum(); let v7 = 4.5.signum(); let v8 = 3.0.copysign(-1.0); Logger::new("f32").info(f"{v5} {v6} {v7} {v8}");
+    let v9 = 2.0.fma(3.0, 4.0); let v10 = 2.0.pow(10.0); let v11 = 2.7.floor(); let v12 = 3.0.hypot(4.0); Logger::new("f32").info(f"{v9} {v10} {v11} {v12}");
     // the width survives the boundary: 0.1f32 rounds differently from
     // 0.1f64, and sqrt(x*x) comes back f32-rounded
     let x: f32 = 0.1;
@@ -1909,7 +1909,7 @@ offer function main() -> nil {
     let log = Logger::new("w");
     let d: f64 = 2.0;
     let f: f32 = 2.0;
-    log.info(f"{d.sqrt()} {f.sqrt()} {(4.0f64).sqrt()} {(3.0f64).pow(2.0)}");
+    let v = d.sqrt(); let v2 = f.sqrt(); let v3 = (4.0f64).sqrt(); let v4 = (3.0f64).pow(2.0); log.info(f"{v} {v2} {v3} {v4}");
     log.info(f"{math::E} {math::SQRT_2}");
 }
 "#;
@@ -1936,7 +1936,7 @@ fn the_fully_qualified_const_form_reads_core_math() {
     let src = r#"
 import { math } from "builtin";
 offer function main() -> nil {
-    Logger::new("fq").info(f"{(4.0f64).sqrt()} {math::PI} {math::E}");
+    let v = (4.0f64).sqrt(); Logger::new("fq").info(f"{v} {math::PI} {math::E}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1952,7 +1952,7 @@ fn core_nan_const_is_name_explicit() {
     let with = r#"
 import { NAN } from "builtin";
 offer function main() -> nil {
-    Logger::new("app").info(f"{NAN} {NAN == NAN} {NAN < 1.0}");
+    let v = NAN == NAN; let v2 = NAN < 1.0; Logger::new("app").info(f"{NAN} {v} {v2}");
 }
 "#;
     let (lines, trap, _) = run_case(with, 1_000_000);
@@ -1985,7 +1985,7 @@ fn core_math_consts_run() {
 import { math } from "builtin";
 offer function main() -> nil {
     let log = Logger::new("math");
-    log.info(f"{math::PI} {math::E} {math::PI == 3.141592653589793} {math::E == 2.718281828459045}");
+    let v = math::PI == 3.141592653589793; let v2 = math::E == 2.718281828459045; log.info(f"{math::PI} {math::E} {v} {v2}");
     log.info(f"{math::SQRT_2} {math::TAU}");
 }
 "#;
@@ -2036,8 +2036,8 @@ import { math } from "builtin";
 const NEG_HALF: f64 = -0.5;
 offer function main() -> nil {
     let log = Logger::new("neg");
-    log.info(f"{math::NEG_INFINITY} {math::MIN == -1.7976931348623157e308f64}");
-    log.info(f"{NEG_HALF} {math::MIN < -1.0e300f64}");
+    let v = math::MIN == -1.7976931348623157e308f64; log.info(f"{math::NEG_INFINITY} {v}");
+    let v2 = math::MIN < -1.0e300f64; log.info(f"{NEG_HALF} {v2}");
 }
 "#;
     let (lines, trap, _) = run_case(negated, 1_000_000);
@@ -2064,7 +2064,7 @@ struct B implement Wrap<i32> {
 offer function main() -> nil {
     let b = B::new(7);
     let w: Wrap<i32> = b;
-    Logger::new("app").info(f"{w.get()}");
+    let v2 = w.get(); Logger::new("app").info(f"{v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2115,8 +2115,8 @@ offer function main() -> nil {
         acc!.total = acc!.total + v;
         return true;
     });
-    log.info(f"sum={acc!.total}");
-    log.info(f"total={total(CountUp::new(4))}");
+    let v2 = acc!.total; log.info(f"sum={v2}");
+    let v3 = total(CountUp::new(4)); log.info(f"total={v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2227,11 +2227,11 @@ offer function main() -> nil {
     let m: [[i32]] = [];
     let r0: [i32] = []; r0.push(10); m.push(r0);
     for (let row of m) { row.push(20); }
-    log.info(f"rowlen={m[0].len()}");
+    let v2 = m[0].len(); log.info(f"rowlen={v2}");
     let rs: [Row] = [];
     rs.push(Row { v: 5 });
     for (let r of rs) { r.v = 7; }
-    log.info(f"v={rs[0].v}");
+    let v3 = rs[0].v; log.info(f"v={v3}");
     let hits = 0;
     for (let v of xs) { if (v == 2) { hits += 1; } }
     log.info(f"hits={hits}");
@@ -2252,7 +2252,7 @@ offer function main() -> nil {
     let b: f64 = 0.1;       // annotation: f64
     let c = 0.1 + 0.0;      // computed f32
     Logger::new("app").info(f"{a} {b} {c}");
-    Logger::new("app").info(f"{a == c}");
+    let v = a == c; Logger::new("app").info(f"{v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2314,20 +2314,20 @@ struct P { x: i32 = 0 }
 offer function main() -> nil {
     let a: [i32] = [0; 8];
     a[3] = 33;
-    Logger::new("t").info(f"a3={a[3]} len={a.len()}");
+    let v = a[3]; let v2 = a.len(); Logger::new("t").info(f"a3={v} len={v2}");
     let ps: [?P] = [nil; 2];
     let p0 = P { x: 4 };
     ps[0] = p0;
-    Logger::new("t").info(f"p0={ps[0]!.x} p1nil={ps[1] == nil}");
+    let v3 = ps[0]!.x; let v4 = ps[1] == nil; Logger::new("t").info(f"p0={v3} p1nil={v4}");
     let all: [i32] = [9; 3];
-    Logger::new("t").info(f"all={all[0]} {all[1]} {all[2]}");
+    let v5 = all[0]; let v6 = all[1]; let v7 = all[2]; Logger::new("t").info(f"all={v5} {v6} {v7}");
     let shared = P { x: 5 };
     let both: [?P] = [shared; 2];
     both[1]!.x = 6;
-    Logger::new("t").info(f"shared={both[0]!.x}");
+    let v8 = both[0]!.x; Logger::new("t").info(f"shared={v8}");
     let n: i32 = 3;
     let sized: [i32] = [2; n * 2];
-    Logger::new("t").info(f"sized={sized.len()} last={sized[5]}");
+    let v9 = sized.len(); let v10 = sized[5]; Logger::new("t").info(f"sized={v9} last={v10}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2350,9 +2350,9 @@ fn a1_addr_of_deref_and_nil() {
 struct P { x: i32 = 0; }
 offer function main() -> nil {
     let p: ?P = P { x: 5 };
-    Logger::new("t").info(f"x={p!.x} nil={p == nil}");
+    let v = p!.x; let v2 = p == nil; Logger::new("t").info(f"x={v} nil={v2}");
     let n: ?P = nil;
-    Logger::new("t").info(f"n nil={n == nil}");
+    let v3 = n == nil; Logger::new("t").info(f"n nil={v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2402,7 +2402,7 @@ fn disposal_runs_at_refcount_zero() {
     let src = r#"
 import { DisposalContext } from "builtin";
 struct P { x: i32 = 0; 
- [disposal] function dispose(self, cx: DisposalContext) { Logger::new("t").info(f"dropped {self.x}"); } }
+ [disposal] function dispose(self, cx: DisposalContext) { let x2 = self.x; Logger::new("t").info(f"dropped {x2}"); } }
 offer function main() -> nil { let p = P { x: 9 }; Logger::new("t").info("body done"); }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2439,7 +2439,7 @@ fn dispose_runs_when_a_binding_is_rebound_mid_frame() {
     let src = r#"
 import { DisposalContext } from "builtin";
 struct A { n: i32 = 0; 
- [disposal] function release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
+ [disposal] function release(self, cx: DisposalContext) { let n2 = self.n; Logger::new("t").info(f"gone {n2}"); } }
 offer function main() -> nil {
     let a = A { n: 1 };
     a = A { n: 2 };
@@ -2583,7 +2583,7 @@ function divmod(a: i32, b: i32) -> (i32, i32) {
 offer function main() -> nil {
     let (q, r) = divmod(7, 2);
     Logger::new("t").info(f"q={q} r={r}");
-    Logger::new("t").info(f"t1={divmod(9, 4).1}");
+    let v = divmod(9, 4).1; Logger::new("t").info(f"t1={v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2618,7 +2618,7 @@ function apply(f: function(i32) -> i32, v: i32) -> i32 {
     return f(v);
 }
 offer function main() -> nil {
-    Logger::new("t").info(f"r={apply(double, 3)}");
+    let v2 = apply(double, 3); Logger::new("t").info(f"r={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2636,7 +2636,7 @@ function apply(f: function(i32) -> i32, v: i32) -> i32 { return f(v); }
 offer function main() -> nil {
     let g = inc;
     let h = function (x: i32) -> i32 { return g(x) * 10; };
-    Logger::new("t").info(f"r={apply(h, 4)}");
+    let v2 = apply(h, 4); Logger::new("t").info(f"r={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2677,7 +2677,7 @@ fn a1_every_field_covered_replaces_zero_fill() {
 struct P3 { x: i32; s: str; }
 offer function main() -> nil {
     let p = P3 { };
-    Logger::new("t").info(f"x={p.x} s=[{p.s}]");
+    let x2 = p.x; let s2 = p.s; Logger::new("t").info(f"x={x2} s=[{s2}]");
 }
 "#;
     let out = compile(src, "main");
@@ -2696,7 +2696,7 @@ offer function main() -> nil {
 struct P3 { x: i32 = 0; s: str = ""; }
 offer function main() -> nil {
     let p = P3 { x: 7 };
-    Logger::new("t").info(f"x={p.x} s=[{p.s}]");
+    let x2 = p.x; let s2 = p.s; Logger::new("t").info(f"x={x2} s=[{s2}]");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2752,7 +2752,7 @@ function table() -> [str] {
 }
 offer function main() -> nil {
     let t = table();
-    Logger::new("t").info(f"len={t.len()} first={t[0]}");
+    let v = t.len(); let v2 = t[0]; Logger::new("t").info(f"len={v} first={v2}");
 }
 "#;
     let out = compile(src, "main");
@@ -2777,9 +2777,9 @@ offer function main() -> nil {
     o.inner.v = 99;
     o.nums.push(8);
     o.tag = "y";
-    Logger::new("t").info(f"snap inner={snap.inner.v} tag=[{snap.tag}]");
-    Logger::new("t").info(f"o inner={o.inner.v} tag=[{o.tag}] n0={o.nums[0]} n1={o.nums[1]}");
-    Logger::new("t").info(f"snap n={snap.nums.len()}");
+    let v2 = snap.inner.v; let tag2 = snap.tag; Logger::new("t").info(f"snap inner={v2} tag=[{tag2}]");
+    let v3 = o.inner.v; let tag3 = o.tag; let v4 = o.nums[0]; let v5 = o.nums[1]; Logger::new("t").info(f"o inner={v3} tag=[{tag3}] n0={v4} n1={v5}");
+    let v6 = snap.nums.len(); Logger::new("t").info(f"snap n={v6}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 200_000);
@@ -2802,7 +2802,7 @@ offer function main() -> nil {
     let t: [str] = [];
     t.push("a");
     t.push("b");
-    Logger::new("t").info(f"len={t.len()} first={t[0]}");
+    let v = t.len(); let v2 = t[0]; Logger::new("t").info(f"len={v} first={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2851,7 +2851,7 @@ fn dbg_digest_diags() {
 #[test]
 fn str_slices_read_through_and_flatten() {
     // `s.slice(from, to)` shares the parent's block: codepoint bounds,
-    // byte offsets inside; reads go through (len, ==, f-string holes,
+    // byte offsets inside; reads go through (len, ==, interpolations,
     // for-of); slicing a slice adds offsets on the same block; a slice
     // stored in a `[str]` keeps its window alive; appending to a sliced
     // string copies its own text out first (no write reaches the slice).
@@ -2861,19 +2861,19 @@ offer function main() -> nil {
     let log = Logger::new("view");
     let s = "hello world";
     let w = s.slice(6, 11);
-    log.info(f"[{w}] len={w.len()}");
+    let v = w.len(); log.info(f"[{w}] len={v}");
     let orl = w.slice(1, 4);
     log.info(f"[{orl}]");
     if (w == "world") { log.info("eq"); }
     let u = "héllo wörld";
-    log.info(f"[{u.slice(1, 5)}]");
+    let v2 = u.slice(1, 5); log.info(f"[{v2}]");
     let parts: [str] = [];
     parts.push(s.slice(0, 5));
     parts.push(u.slice(6, 11));
-    log.info(f"[{parts[0]}][{parts[1]}]");
+    let v3 = parts[0]; let v4 = parts[1]; log.info(f"[{v3}][{v4}]");
     let joined = parts[0];
     joined = f"{joined}!";
-    log.info(f"[{joined}] base=[{parts[0]}]");
+    let v5 = parts[0]; log.info(f"[{joined}] base=[{v5}]");
     let n = 0;
     for (let c of w) { n += 1; }
     log.info(f"n={n}");
@@ -2923,17 +2923,17 @@ offer function main() -> nil {
     let v: [i32] = [];
     v.push(1); v.push(2); v.push(3); v.push(4);
     let w = v.slice(1, 3);
-    log.info(f"[{w[0]} {w[1]}] len={w.len()}");
+    let v2 = w[0]; let v3 = w[1]; let v4 = w.len(); log.info(f"[{v2} {v3}] len={v4}");
     w[0] = 20;
-    log.info(f"v1={v[1]} w0={w[0]}");
+    let v5 = v[1]; let v6 = w[0]; log.info(f"v1={v5} w0={v6}");
     let w2 = w.slice(0, 1);
     w2[0] = 99;
-    log.info(f"v1={v[1]} w0={w[0]} w2={w2[0]}");
+    let v7 = v[1]; let v8 = w[0]; let v9 = w2[0]; log.info(f"v1={v7} w0={v8} w2={v9}");
     let s = 0;
     for (let x of w) { s += x; }
     log.info(f"s={s}");
     v.push(5);
-    log.info(f"wlen={w.len()} vlen={v.len()} v1={v[1]}");
+    let v10 = w.len(); let v11 = v.len(); let v12 = v[1]; log.info(f"wlen={v10} vlen={v11} v1={v12}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2962,9 +2962,9 @@ offer function main() -> nil {
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
     w.push(3);
-    log.info(f"{w.len()} {v.len()} {w[2]}");
+    let v2 = w.len(); let v3 = v.len(); let v4 = w[2]; log.info(f"{v2} {v3} {v4}");
     let x = w.pop();
-    log.info(f"{x} {w.len()}");
+    let v5 = w.len(); log.info(f"{x} {v5}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2995,7 +2995,7 @@ export function noop() -> nil { return; }
 offer function main() -> nil {
     let u: nil = nil;
     let p: ?Node = nil;
-    Logger::new("app").info(f"nil={p == nil} u={u == nil}");
+    let v2 = p == nil; let v3 = u == nil; Logger::new("app").info(f"nil={v2} u={v3}");
     noop();
 }
 "#;
@@ -3050,7 +3050,7 @@ offer function main() -> nil {
         cur = Box2 { v: b * 100 };
         return true;
     });
-    log.info(f"last={cur.v}");
+    let v2 = cur.v; log.info(f"last={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3072,7 +3072,7 @@ offer function main() -> nil {
     let ys: [i32] = [];
     ys.push(9); ys.push(9);
     xs = ys;
-    log.info(f"see={get()}");
+    let v = get(); log.info(f"see={v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3092,7 +3092,7 @@ offer function main() -> nil {
     zs.push(5);
     let set = function() -> bool { let fresh: [i32] = []; zs = fresh; zs.push(7); return true; };
     set();
-    log.info(f"len={zs.len()} first={zs[0]}");
+    let v = zs.len(); let v2 = zs[0]; log.info(f"len={v} first={v2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3132,7 +3132,7 @@ offer function main() -> nil {
     let ws: [i32] = [];
     let add = function(v: i32) -> bool { ws.push(v); return true; };
     add(1); add(2);
-    log.info(f"len={ws.len()} first={ws[0]}");
+    let v2 = ws.len(); let v3 = ws[0]; log.info(f"len={v2} first={v3}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3175,7 +3175,7 @@ offer function main() -> nil {
         });
         return true;
     });
-    log.info(f"picked={picked.v}");
+    let v2 = picked.v; log.info(f"picked={v2}");
     let shared: [i32] = [];
     shared.push(0);
     Gen::new(2).iterate(function (a: i32) -> bool {
@@ -3187,7 +3187,7 @@ offer function main() -> nil {
         });
         return true;
     });
-    log.info(f"len={shared.len()} last={shared[shared.len()-1]}");
+    let v3 = shared.len(); let v4 = shared[shared.len()-1]; log.info(f"len={v3} last={v4}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -3326,7 +3326,7 @@ struct Task {
 offer function main() -> nil {
     let id = 41 + 1;
     let t = Task { id, title: "Eat an apple", completed: false };
-    Logger::new("app").info(f"{t.id} {t.title} {t.completed}");
+    let id2 = t.id; let title2 = t.title; let completed2 = t.completed; Logger::new("app").info(f"{id2} {title2} {completed2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3401,7 +3401,7 @@ struct TodoList {
         let out = "";
         for (let task of self.tasks) {
             let mark = if (task.completed) { "[x] " } else { "[ ] " };
-            out = f"{out}{mark}{task.title}";
+            let title2 = task.title; out = f"{out}{mark}{title2}";
         }
         return out;
     }
@@ -3533,7 +3533,7 @@ offer function main() -> nil {
         let set = function () -> bool { f.on = true; return f.on; };
         set();
     }
-    log.info(f"on={flags[0].on}");
+    let v = flags[0].on; log.info(f"on={v}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);

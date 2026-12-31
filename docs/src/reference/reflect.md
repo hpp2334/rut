@@ -71,7 +71,7 @@ offer function main() {
     if (e != nil) { return; }
     let (q, e2) = decode_json::<Point>(s!);
     if (e2 != nil) { return; }
-    log.info(f"{s!} back={q!.x},{q!.y}");
+    let v = s!; let v2 = q!.x; let v3 = q!.y; log.info(f"{v} back={v2},{v3}");
 }
 ```
 
@@ -118,7 +118,7 @@ offer function main() {
     let (t, e2) = encode_json(tags);
     let (r, e3) = encode_json(Row { name: "wall", shade: Shade::Dark, note: nil });
     if (e1 != nil || e2 != nil || e3 != nil) { return; }
-    log.info(f"{m!} | {t!} | {r!}");
+    let v = m!; let v2 = t!; let v3 = r!; log.info(f"{v} | {v2} | {v3}");
     let (back, e4) = decode_json::<map<str, nil>>(t!);
     if (e4 != nil) { return; }
     let n = back!.len();
