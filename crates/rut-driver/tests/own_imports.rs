@@ -18,10 +18,10 @@ mod common;
 use common as rut_vm;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 
-fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
-    rut_compiler::ModuleSource {
+fn mod_source(file: &str, text: &str) -> rut_driver::bundle::ModuleText {
+    rut_driver::bundle::ModuleText {
         text: text.to_string(),
         module_path: file.to_string(),
     }
@@ -82,7 +82,7 @@ export struct TodoList {
 struct PkgComp {
     name: Option<String>,
     src: Option<String>,
-    mods: BTreeMap<String, ModuleSource>,
+    mods: BTreeMap<String, ModuleText>,
     manifest: Option<rut_driver::Manifest>,
 }
 

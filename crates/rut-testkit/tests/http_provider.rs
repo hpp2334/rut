@@ -32,7 +32,7 @@ fn fixture_app(src: &str, deps: &[&str]) -> Bundle {
     program.pkg(app).root("app").build()
 }
 
-fn policy_for(compiled: &rut_driver::Compiled) -> ProviderPolicy {
+fn policy_for(compiled: &rut_driver::CompiledRun) -> ProviderPolicy {
     let mut policy = ProviderPolicy::new();
     for t in compiled.provider_targets() {
         if t.kind == ProviderKind::Native {
@@ -520,7 +520,7 @@ fn serve_once(body: &'static [u8], status: u16) -> u16 {
     port
 }
 
-fn compile_app(src: &str, packages: &[&str]) -> rut_driver::Compiled {
+fn compile_app(src: &str, packages: &[&str]) -> rut_driver::CompiledRun {
     let mut program = Bundle::builder().root("app");
     for name in packages {
         let bundle = Bundle::parse(&rut_testkit::package_zip(name))
@@ -543,7 +543,7 @@ fn compile_app(src: &str, packages: &[&str]) -> rut_driver::Compiled {
     compiled
 }
 
-fn compile_http_app(src: &str) -> rut_driver::Compiled {
+fn compile_http_app(src: &str) -> rut_driver::CompiledRun {
     compile_app(src, &["http"])
 }
 

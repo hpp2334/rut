@@ -1,7 +1,17 @@
-//! The package door — a source zip as a library member folded into a run by
-//! `SessionBuilder::package`. Provider artifacts travel inside the zip
-//! (`Bundle::parse` validates and records them by exact package `Spec`); no
-//! static host-body half exists.
+//! The package model — a source package as a library member folded into
+//! a run by `SessionBuilder::package`. The model owns the manifest
+//! grammar, the lock grammar, content identity, and the package's file
+//! names; the `bundle` module is source-zip transport only. Provider
+//! artifacts travel inside the zip (`Bundle::parse` validates and
+//! records them by exact package `Spec`); no static host-body half
+//! exists.
+
+pub(crate) mod files;
+pub(crate) mod identity;
+pub(crate) mod lock;
+pub(crate) mod manifest;
+pub(crate) mod module;
+pub(crate) mod provider_files;
 
 use super::RunError;
 use crate::program::Bundle;

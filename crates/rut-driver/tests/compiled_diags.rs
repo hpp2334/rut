@@ -1,11 +1,11 @@
-//! A composed run renders its OWN diagnostics: `Compiled::render_diags`
+//! A composed run renders its OWN diagnostics: `CompiledRun::render_diags`
 //! reads the session's mounted files — no caller keeps a copy of the
 //! sources to label a diag. What that buys the user: a child file's
 //! error is reported in THAT child, on the child's own line, and an
 //! earlier sibling's CRLF endings no longer move it.
 
 mod common;
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 
 /// A root that declares two children and calls into the first.
@@ -28,7 +28,7 @@ fn world(children: &[(&str, &str)]) -> Bundle {
         .map(|(path, text)| {
             (
                 path.to_string(),
-                ModuleSource {
+                ModuleText {
                     text: text.to_string(),
                     module_path: format!("{path}.rut"),
                 },
@@ -39,7 +39,7 @@ fn world(children: &[(&str, &str)]) -> Bundle {
     Bundle::builder().pkg(root).root("app").build()
 }
 
-fn compile(bundle: Bundle) -> rut_driver::Compiled {
+fn compile(bundle: Bundle) -> rut_driver::CompiledRun {
     Session::builder()
         .bundle(bundle)
         .build()

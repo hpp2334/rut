@@ -4,7 +4,7 @@
 //! trailing commas, and CRLF included); value laws stay path-targeted
 //! naming the offending key; JSONC comments and trailing commas parse.
 
-use rut_driver::bundle::{parse_manifest, parse_manifest_named};
+use rut_driver::{parse_manifest, parse_manifest_named};
 
 const PATH: &str = "app/rut.jsonc";
 
@@ -88,7 +88,7 @@ fn jsonc_comments_and_trailing_commas_parse_under_the_named_door() {
     let text = "// header prose\n{\n  /* block */\n  \"name\": \"app\", // inline\n  \"deps\": {\n    \"core\": { \"path\": \"../core\", },\n  },\n  \"style\": { \"indent\": \"2\", },\n}\n";
     let m = parse_manifest_named(PATH, text).expect("JSONC manifest parses");
     assert_eq!(m.name.as_deref(), Some("app"));
-    assert_eq!(m.deps["core"]["path"], "../core");
+    assert_eq!(m.deps["core"].path(), Some("../core"));
     assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
 }
 

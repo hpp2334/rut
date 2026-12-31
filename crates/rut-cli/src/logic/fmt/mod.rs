@@ -262,11 +262,10 @@ fn style_for(f: &Path) -> Result<rut_fmt::Style, StyleError> {
                 path: manifest.clone(),
                 why: format!("cannot read manifest: {e}"),
             })?;
-            let m =
-                rut_driver::bundle::parse_manifest(&text).map_err(|e| StyleError::Manifest {
-                    path: manifest.clone(),
-                    why: e.to_string(),
-                })?;
+            let m = rut_driver::parse_manifest(&text).map_err(|e| StyleError::Manifest {
+                path: manifest.clone(),
+                why: e.to_string(),
+            })?;
             return rut_fmt::style::from_manifest(&m.style).map_err(|why| StyleError::Value {
                 path: manifest.clone(),
                 why,

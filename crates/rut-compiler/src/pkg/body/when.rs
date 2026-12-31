@@ -438,15 +438,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .err(sp, format!("unknown pattern `{text}`"));
             return Err(());
         };
-        if let Some(key) = dm.gated {
-            self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
+        if let Some(key) = &dm.gated {
+            self.compile
+                .build
+                .err(sp, crate::pkg::scope::gate_msg(&key.0));
             return Err(());
         }
         for seg in &segs[1..segs.len() - 2] {
             match dm.children.get(&seg.name.ident).cloned() {
                 Some(child) => {
-                    if let Some(key) = child.gated {
-                        self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
+                    if let Some(key) = &child.gated {
+                        self.compile
+                            .build
+                            .err(sp, crate::pkg::scope::gate_msg(&key.0));
                         return Err(());
                     }
                     dm = child;

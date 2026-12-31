@@ -15,17 +15,16 @@
 //! `host.rs` the one host-row lowering.
 //!
 //! PROVABLY PURE, and the dependency line IS the proof: this crate's
-//! `[dependencies]` are `rut-ast`, `rut-abi`, `rut-wasmcheck`
-//! and the pinned `wasm-encoder` — no fs, no paths, no net, no env, no
-//! engine, no host, no runtime (the grep gate). The staging half lives
-//! one crate up: `rut-driver` reads the world (the source zip, the
-//! packer, the builtin tree), adds the rows to a [`Compiler`] builder
-//! through its `add_pkg` door, and calls [`Compiler::compile`] once;
-//! [`Compilation::emit_wasm`] answers the guest core-wasm module plus
-//! its metadata; the engines consume that artifact — they never name
-//! this crate's internals. The row vocabulary the driver stages
-//! ([`StagedPkg`], the manifest data in [`Manifest`]) is this crate's
-//! public input face.
+//! `[dependencies]` are `rut-ast`, `rut-abi` and the pinned
+//! `wasm-encoder` — no fs, no paths, no net, no env, no engine, no host,
+//! no runtime (the grep gate). The package model lives one crate up:
+//! `rut-driver` owns the manifest, version/identity parsing, the parsed
+//! module documents and the package name tables, and implements
+//! [`PackageInput`]; the compiler consumes `&[P]` through
+//! [`Compiler::compile`] with static dispatch. [`Compilation::diags`]
+//! answers structured diagnostics and [`Compilation::emit_wasm`] answers
+//! the guest core-wasm module plus its metadata; the engines validate and
+//! consume that artifact — they never name this crate's internals.
 
 // the stage-tree law — the source tree IS the pipeline: `pkg/` compiles
 // ONE package (every stage of that compile under one tree)
@@ -51,7 +50,8 @@ mod typed;
 // topological order, owner-anchored generics)
 mod graph;
 
-// the package table + its resolve laws; the staged row vocabulary
+// the package table + its resolve laws and the minimal package input seam
+mod input;
 mod session;
 
 // the mod-tree law and the host-row lowering (the one row-lowering
@@ -63,26 +63,17 @@ mod mods;
 // laws and the builder that is its only constructor
 mod module_tree;
 
-// the manifest data (the rows the driver stages carry it) and the
-// identity string laws — the pure halves of the bundle format; the
-// JSONC grammar and the hashing stay in rut-driver
-mod identity;
-mod manifest;
+// the minimal package key — name + content fingerprint; the package
+// model owns identity parsing/validation
+mod key;
 
-/// The identity string laws — the `name@fp16` shape, the typed package
-/// key, and the `deps/` directory group name.
-pub use identity::{identity, is_identity, parse_identity, BadSpec, Spec, DEPS_DIR};
-/// The manifest data and its pure validators — the rows the driver's
-/// bundle grammar reads and builds on.
-pub use manifest::{
-    url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
-    version_satisfies, Builtin, HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
-};
-/// The specifier law's staged record (the driver, the lsp, and the
-/// wasm spell it here — one home) and the pure resolver.
-pub use mods::{
-    refusal_msg, MidMiss, ModuleEdges, ModuleSource, SpecEdge, SpecLookup, SpecRefused,
-};
+/// The minimal package key and the package input contract.
+pub use input::PackageInput;
+pub use key::Spec;
+/// The pure specifier law — the module path → name law, the specifier
+/// resolver and the refusal vocabulary. Loader parsing/staging lives in the
+/// package model.
+pub use mods::{refusal_msg, ModuleEdges, SpecRefused};
 /// The module-tree class — the frozen [`ModuleTree`] value (its pure
 /// module-path/visibility laws), the only constructor
 /// [`ModuleTreeBuilder`], the doubled-spelling record, and the re-export
@@ -90,12 +81,9 @@ pub use mods::{
 pub use module_tree::{
     DoubledSpelling, ModuleId, ModuleTree, ModuleTreeBuilder, ReexportEdge, ReexportTarget,
 };
-/// The staged row vocabulary and the compiler's one-shot face — the
-/// public input face the driver's load lane constructs and adds.
-pub use session::{
-    host_rows, Compilation, Compiler, HostBindingId, HostBindings, HostKey, HostRow,
-    LoadedPackages, PackageDiag, StagedPkg,
-};
+/// The compiler's one-shot face (host-row identity stays compiler-internal;
+/// the emitted `HostDemandRow` records are the public data face).
+pub use session::{Compilation, Compiler, PackageDiag};
 /// The guest core-wasm emission face.
 pub use wasm::{EmitError, Emitted, HostDemandRow, OfferSig};
 /// The typed-IR module (compiler-private).

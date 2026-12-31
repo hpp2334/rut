@@ -8,7 +8,7 @@ use crate::vocab::types::TypeId;
 use rut_ast::IdentId;
 
 use super::PkgScope;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{IfaceKey, NodeId, NodeKey};
 use crate::module_tree::ModuleId;
 use crate::pkg::ImportIndex;
@@ -84,7 +84,7 @@ impl<'a> PkgScope<'a> {
     /// declare the capability key? (`Builtin::declares` — the
     /// participation contract.)
     pub(crate) fn pkg_declares(&self, key: &str) -> bool {
-        self.pkg.manifest.builtin.declares(key)
+        self.pkg.declares_capability(key)
     }
 
     /// the import index, read (the gate's walk)
@@ -537,7 +537,7 @@ pub(crate) struct DepMod {
     /// declared, so its member rows are never built — the tree carries
     /// that key and answers the qualified-head walks with the gate
     /// message (rendered from it) instead of a walk miss
-    pub(crate) gated: Option<&'static str>,
+    pub(crate) gated: Option<crate::keyed::CapabilityKey>,
 }
 /// A trait exported by an imported module's surface: the id of
 /// the descriptor registered in THIS module's trait table, and the

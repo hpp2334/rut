@@ -3,12 +3,10 @@
 //! are PATH-TARGETED: the descriptor's path (`deps.gen`) prefixes
 //! every refusal.
 
-use std::collections::BTreeMap;
-
-use super::expect::expect_field_string;
-use super::jsonc::JNode;
+use super::walk::expect_field_string;
 use super::walk::expect_object;
-use super::{valid_pkg_name, ManifestError};
+use super::{valid_pkg_name, DepDescriptor, ManifestError, VersionRequest};
+use crate::jsonc::JNode;
 
 /// A dep-table key is a bare package name — the same charset law as the
 /// manifest `name`.
@@ -34,10 +32,10 @@ pub(super) fn parse_deps_descriptor(
     table: &str,
     spec: &str,
     value: &JNode,
-) -> Result<BTreeMap<String, String>, ManifestError> {
+) -> Result<DepDescriptor, ManifestError> {
     let path = format!("{table}.{spec}");
     let obj = expect_object(&path, value)?;
-    let mut out = BTreeMap::new();
+    let mut out = DepDescriptor::default();
     for member in obj {
         let k = &member.key;
         let v = &member.value;
@@ -46,17 +44,16 @@ pub(super) fn parse_deps_descriptor(
             return Err(super::walk::underscore_refused(&path, k));
         }
         match k.as_str() {
-            "path" | "url" => {
-                out.insert(k.clone(), expect_field_string(&path, k, v)?);
-            }
+            "path" => out.path = Some(expect_field_string(&path, k, v)?),
+            "url" => out.url = Some(expect_field_string(&path, k, v)?),
             "version" => {
                 let request = expect_field_string(&path, k, v)?;
-                if !super::valid_version_request(&request) {
-                    return Err(ManifestError::new(format!(
+                let parsed = VersionRequest::parse(&request).map_err(|_| {
+                    ManifestError::new(format!(
                         "{path}: 'version' must be x.y.z, x.y, x, or latest, found '{request}'"
-                    )));
-                }
-                out.insert(k.clone(), request);
+                    ))
+                })?;
+                out.version = Some(parsed);
             }
             "sha256" => {
                 return Err(ManifestError::new(format!(
@@ -75,7 +72,12 @@ pub(super) fn parse_deps_descriptor(
     }
     let sources: Vec<&str> = ["path", "url", "version"]
         .into_iter()
-        .filter(|k| out.contains_key(*k))
+        .filter(|k| match *k {
+            "path" => out.path.is_some(),
+            "url" => out.url.is_some(),
+            "version" => out.version.is_some(),
+            _ => false,
+        })
         .collect();
     match sources.as_slice() {
         ["path", "url"] => {
@@ -101,7 +103,7 @@ pub(super) fn parse_deps_descriptor(
         [_] => {}
         _ => unreachable!("three source keys are enumerated"),
     }
-    if let Some(url) = out.get("url") {
+    if let Some(url) = &out.url {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
             return Err(ManifestError::new(format!(
                 "{path}: 'url' must be an http(s) url, found '{url}'"
@@ -128,10 +130,10 @@ pub(super) fn parse_dev_descriptor(
     table: &str,
     spec: &str,
     value: &JNode,
-) -> Result<BTreeMap<String, String>, ManifestError> {
+) -> Result<DepDescriptor, ManifestError> {
     let path = format!("{table}.{spec}");
     let obj = expect_object(&path, value)?;
-    let mut out = BTreeMap::new();
+    let mut out = DepDescriptor::default();
     for member in obj {
         let k = &member.key;
         let v = &member.value;
@@ -140,9 +142,7 @@ pub(super) fn parse_dev_descriptor(
             return Err(super::walk::underscore_refused(&path, k));
         }
         match k.as_str() {
-            "path" => {
-                out.insert(k.clone(), expect_field_string(&path, k, v)?);
-            }
+            "path" => out.path = Some(expect_field_string(&path, k, v)?),
             other => {
                 return Err(ManifestError::new(format!("{path}: unknown key '{other}'")));
             }

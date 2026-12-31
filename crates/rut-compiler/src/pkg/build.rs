@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use crate::filed::InFile;
 use crate::graph::OwnedDiag;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{
     BodyCode, BodyEntry, BodyKey, BodySite, DeclEntry, DeclSpec, DispatchRows, LocalBody,
     LocalIface, LocalSlot, LocalTy, NodeId, NodeKey, Specialization, Template, TypeKey,
@@ -25,7 +25,7 @@ use crate::typed::TypedIr;
 
 /// One package compile's owned state.
 pub(crate) struct Build<'a> {
-    files: &'a PkgFiles,
+    files: &'a PkgFiles<'a>,
     pkg_spec: Spec,
     diags: Vec<OwnedDiag>,
     scratch_insts: HashMap<(IdentId, Vec<TypeId>), TypeId>,
@@ -43,7 +43,7 @@ pub(crate) struct Build<'a> {
 }
 
 impl<'a> Build<'a> {
-    pub(crate) fn over(pkg: &'a Pkg) -> Build<'a> {
+    pub(crate) fn over(pkg: &'a Pkg<'a>) -> Build<'a> {
         Build {
             files: &pkg.files,
             pkg_spec: pkg.spec.clone(),

@@ -12,7 +12,7 @@
 mod common;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{BundleBuilder, Pkg, Session, BUILTIN_FILES, BUILTIN_PKG};
 
 /// The refusal the compose door answers for any tree staged under the
@@ -41,7 +41,7 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
         let name = path.trim_start_matches("src/").trim_end_matches(".rut");
         mods.insert(
             name.to_string(),
-            ModuleSource {
+            ModuleText {
                 text: forge(path, text),
                 module_path: format!("{name}.rut"),
             },
@@ -63,7 +63,7 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
 /// pkg is offered, so the compile's auto-offer of the embedded tree
 /// stands down). `Ok` only for the engine's own bytes — every other
 /// tree of the reserved name is refused at the compose door.
-fn compile(builtin: Pkg, app: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
+fn compile(builtin: Pkg, app: &str) -> Result<rut_driver::CompiledRun, rut_driver::RunError> {
     // the consumer's own manifest declares the capability (the gate is
     // the manifest's, never the use line's)
     let manifest = rut_driver::Manifest {

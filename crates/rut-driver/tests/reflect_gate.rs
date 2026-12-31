@@ -642,7 +642,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
         let mut children = std::collections::BTreeMap::new();
         children.insert(
             "gated".to_string(),
-            rut_compiler::ModuleSource {
+            rut_driver::bundle::ModuleText {
                 text: "export { reflect } from \"builtin\";\n".to_string(),
                 module_path: "gated/index.rut".to_string(),
             },
@@ -715,7 +715,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         let fs = rut_native::Disk::new();
         rut_driver::Packer::builder(&fs, &rut_native::MemDepot::new())
             .build()
-            .pack(&dep.to_string_lossy())
+            .pack(&rut_native::resolve_cwd(&dep).expect("resolve dep"))
             .expect("pack")
             .bytes()
             .to_vec()

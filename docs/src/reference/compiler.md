@@ -20,11 +20,13 @@ source ─► lex/parse (rut-ast)                            [The frontend](fron
       ─► Emitted { module, static_end, table_size, offers, host_demands }
 ```
 
-Compilation is one-shot: `Compiler` is a builder of staged packages, and
-`Compiler::compile(self, root)` parses them once and returns the
-`Compilation` (parsed package/Doc view + `LoadedPackages`); `emit_wasm`
-answers the one guest module. There is no long-lived compiler session and
-no executable IR artifact.
+Compilation is one-shot: `Compiler::compile(&packages, &root)` consumes the
+package model's `PackageInput` slice (borrowed parsed docs and package name
+tables — no parsing happens here) and returns the `Compilation`: structured
+diagnostics plus `emit_wasm`, which answers the one guest module. No package
+view, rendering, AST JSON or dump lives on the result — the driver owns
+presentation, and the engines validate the emitted artifact at boot. There
+is no long-lived compiler session and no executable IR artifact.
 
 A package is the unit of compilation, and **a package compiles alone**
 (K1): its compile resolves its own import leaves (`ImportResolver::resolve`)
@@ -108,7 +110,7 @@ diagnostics are one list that stops the schedule.
 | stage | crate | in → out | notes |
 |---|---|---|---|
 | lex + parse | `rut-ast` | source → `Doc` per module file + diags | one flat arena per file, no recursion |
-| collect the graph | `rut-compiler/graph` | manifests → `ProgramGraph` | collect once, gate every package, hand each compile its `CompiledDeps`, compile in topological order |
+| collect the graph | `rut-compiler/graph` | package input facts → `ProgramGraph` | collect once, gate every package, hand each compile its `CompiledDeps`, compile in topological order |
 | `ImportResolver::resolve` (in `Compile::compile`) | `rut-compiler/pkg` | package trees + `CompiledDeps` → `ImportIndex` | package-owned; runs before `Compile::over`; reports I1–I3 |
 | `Compile::over` | `Compile` | `Reached` → the actor's tables | the actor's one constructor: copies the package's name table (N2), re-mints reached owners (N5), makes `Types` |
 | `Compile::lay_hosts` | `Compile` | `Linkage::Host` declarations → `HostRows` | `HostKey` + host-row records; an async row is one row with `is_async: true` |
@@ -249,7 +251,7 @@ There are two source linkages and **one host-row model**:
 
 - **`Linkage::Host`** (`host function` / `host async function`) is owned
   by `Compile::lay_hosts`. Every row gets a `HostRowRecord`; the Linker
-  maps its structured `HostKey` through `HostBindings` to one dense
+  maps its compiler-internal `HostKey` through `HostBindings` to one dense
   `HostBindingId` (sorted, deterministic; a program-wide collision check
   runs in `emit_wasm`) and records one `HostDemandRow` with the exact
   package `Spec`, `module_path`, `leaf`, `row_hash`, `binding_id`,
@@ -267,11 +269,35 @@ There are two source linkages and **one host-row model**:
   prepends one type-id `u32` leaf per type parameter to params and the
   hash; cross-package generic sync and async calls compile, emit one
   demand with `type_params` and leading `TY_U32` shapes, and boot-bind.
-- **`Linkage::Intrinsic`** covers builtin rows. Compiler-lowered
-  inline/launcher/codec/panic rows and runtime-backed rows
-  (`reflect_*`/`StackTrace`/`Weak`) lower to `rut:runtime` calls or
-  inline wasm and mint **no host row and no provider demand**. There is
-  no intrinsic-only host registry or `EngineNative` body key.
+- **`Linkage::Intrinsic`** covers builtin rows. `rut-abi::runtime`'s
+  `IntrinsicTable` is the ONE canonical ABI catalog (owner, module, leaf,
+  runtime export, `FnSig`, category `Builtin|Launcher|Reflect`; `panic`
+  is the inline row with no runtime export). The compiler's
+  `keyed/intrinsic.rs::IntrinsicTable` is only the lowering-shape/class
+  view (`IntrinsicCallShape`, `IntrinsicClass::{RuntimeBacked,
+  InlineLowered, AsyncLauncher}` and the `TypeKey` view derived from the
+  ABI `FnSig`) keyed by ABI row ids — it keeps no duplicate
+  owner/leaf/export/signature list and no `builtin_export` map.
+  `StackTrace`/`Weak`/`reflect_*`/codec/launcher/panic rows lower to
+  `rut:runtime` calls or inline wasm and mint **no host row and no
+  provider demand**. There is no intrinsic-only host registry or
+  `EngineNative` body key.
+
+  `rut-abi::shape` owns the `Shape` node decode and host-shape limits
+  (`Shape::from_nodes`, `Shape::answer_inner`, `Shape::within_node_cap`,
+  `MAX_TUPLE_ELEMS`); `host.rs` keeps only source-AST checking and
+  diagnostic spans, and `wasm/ctx.rs` calls `Shape::from_nodes`.
+
+### Future direction: host-expressible builtin rows (not this plan)
+
+`StackTrace`, `Weak`, the codecs and `panic` remain compiler/runtime
+intrinsics for now: today's concrete host-row `Shape` ABI cannot spell
+generic typed opaque handles, method/static/receiver rows, tuple/option
+answers or a terminal trap marker. A later plan may migrate them onto the
+engine builtin provider once the host row ABI gains those shapes, so
+builtin rows would mint ordinary provider demands like a `kind:"rust"`
+package. Until then they stay in `IntrinsicTable` with honest categories;
+there is no half-host special case and no compatibility lane.
 
 ## Optimization
 

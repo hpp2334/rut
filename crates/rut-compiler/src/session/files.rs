@@ -1,54 +1,49 @@
-//! THE PACKAGE, compiler-side: one [`Doc`] per module file. The
-//! parsed-once law's data home — a file is parsed ONCE, when its
-//! package is loaded (one [`Doc::parse`] per row, into the package's
-//! own name table), and every lane reads this map. rut-ast knows one
-//! file: a [`Doc`] is one file's text, tokens and tree, and nothing in
-//! it names another file — the package is THIS type's concern.
+//! THE PACKAGE, compiler-side: one borrowed [`Doc`] per module file. The
+//! parsed-once law's data home — the package model parses each file ONCE
+//! into the package's own name table and hands the compiler the borrowed
+//! documents; every lane reads this map. rut-ast knows one file: a [`Doc`]
+//! is one file's text, tokens and tree, and nothing in it names another
+//! file — the package is THIS type's concern.
 //!
 //! Row `i` is addressed as [`ModuleId`] — the ONE-module law: node `i`
 //! of the package's module tree is row `i` of this map. Row 0 is the
 //! root module file, `index.rut` (name `""`), the children follow in
 //! load order, named by their module names. Cold — read doors only: no
-//! edit lane.
+//! edit lane, no parse, no owned docs.
 
 use rut_ast::lexer::diag::{Diag, DIAG_SUMMARY};
 use rut_ast::lexer::span::Span;
-use rut_ast::Interner;
 use rut_ast::{Ast, Doc, ItemRef};
 
-use crate::mods::{ModuleEdges, ModuleSource};
+use crate::mods::ModuleEdges;
 use crate::module_tree::ModuleId;
 
 /// One row: the module's name (the stem of its module path; `""` the
-/// root `index.rut`) and the file's OWN document — text, tokens, tree.
-struct ModuleFile {
+/// root `index.rut`) and a BORROW of the package model's own document.
+struct ModuleFile<'a> {
     name: String,
-    doc: Doc,
+    doc: &'a Doc,
 }
 
 /// THE PACKAGE: `<module name → the module file's own Doc>`, row 0 the
-/// root (`index.rut`), the children in name order. The only constructor
-/// is [`PkgFiles::parse`] — ONE `Doc::parse` per row, at the load. Each
-/// row keeps its module's name and its text moves into the doc.
-/// A file's panel is its doc's own `[lex rows…, parse rows…]`; the
-/// package's panel is its files' panels in file order.
-pub(crate) struct PkgFiles {
-    rows: Vec<ModuleFile>,
+/// root (`index.rut`), the children in name order. The compiler's only
+/// view: borrowed docs in module-name order. The package model owns the
+/// docs and the name table; the compiler parses nothing.
+pub(crate) struct PkgFiles<'a> {
+    rows: Vec<ModuleFile<'a>>,
 }
 
-impl PkgFiles {
-    /// The only constructor: ONE `Doc::parse` per row, into the
-    /// package's own name table (the one-way interner law). The rows
-    /// arrive root first (`Pkg::load` ordered and asserted them).
-    pub(crate) fn parse(files: Vec<ModuleSource>, names: &mut Interner) -> PkgFiles {
-        let mut rows: Vec<ModuleFile> = Vec::with_capacity(files.len());
-        for f in files {
-            let doc = Doc::parse(f.text, names);
-            rows.push(ModuleFile {
-                name: ModuleEdges::name_of(&f.module_path),
+impl<'a> PkgFiles<'a> {
+    /// Wrap the package model's parsed documents (already ordered by the
+    /// compiler's module-name sort, root first).
+    pub(crate) fn from_parsed(modules: Vec<(&'a str, &'a Doc)>) -> PkgFiles<'a> {
+        let rows = modules
+            .into_iter()
+            .map(|(module_path, doc)| ModuleFile {
+                name: ModuleEdges::name_of(module_path),
                 doc,
-            });
-        }
+            })
+            .collect();
         PkgFiles { rows }
     }
 
@@ -67,15 +62,6 @@ impl PkgFiles {
     /// the module count — rows and tree nodes, one number
     pub(crate) fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    /// The root file's flattened tagged AST JSON when the package is
-    /// single-module; `None` otherwise.
-    pub(crate) fn root_ast_json(&self) -> Option<String> {
-        if self.rows.len() != 1 {
-            return None;
-        }
-        Some(rut_ast::AstPrinter::json_of(&self.rows[0].doc))
     }
 
     /// the module's name — the stem of its module path (`""` at the root)
@@ -147,10 +133,8 @@ impl PkgFiles {
 
     /// the byte where the line holding `at` begins — in its own file
     pub(crate) fn line_start_of(&self, at: ModuleFileSpan) -> u32 {
-        self.rows[at.file.0 as usize]
-            .doc
-            .line_span(self.line_of(at))
-            .lo
+        let line = self.line_of(at);
+        self.rows[at.file.0 as usize].doc.line_span(line).lo
     }
 }
 

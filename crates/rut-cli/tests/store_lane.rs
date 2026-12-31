@@ -141,7 +141,7 @@ fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&dir.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&dir).expect("resolve dir"))
         .expect("pack the leaf")
         .bytes()
         .to_vec()
@@ -154,7 +154,7 @@ fn pack_srczip(dir: &std::path::Path) -> Result<Vec<u8>, rut_driver::pack::PackE
     let depot = rut_native::MemDepot::new();
     Ok(rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&dir.to_string_lossy())?
+        .pack(&rut_native::resolve_cwd(dir).expect("resolve dir"))?
         .bytes()
         .to_vec())
 }
@@ -211,10 +211,9 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     assert_eq!(meta.format_version(), 2);
     let unpack = dir.join("unpack");
     // the extracted tree rides the source zip's entries verbatim
-    let unpacked = rut_driver::bundle::parse_manifest(
-        &std::fs::read_to_string(unpack.join("rut.jsonc")).unwrap(),
-    )
-    .expect("the extracted manifest parses");
+    let unpacked =
+        rut_driver::parse_manifest(&std::fs::read_to_string(unpack.join("rut.jsonc")).unwrap())
+            .expect("the extracted manifest parses");
     assert_eq!(unpacked.name.as_deref(), Some("util"));
     assert!(unpack.join("src/index.rut").is_file(), "the source rode");
     let deps = home.join("deps");

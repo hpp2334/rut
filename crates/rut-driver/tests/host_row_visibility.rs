@@ -15,7 +15,7 @@ export function hash(x: str) -> u64 {
 }
 ";
 
-fn compile(server: &str, app: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
+fn compile(server: &str, app: &str) -> Result<rut_driver::CompiledRun, rut_driver::RunError> {
     let program = rut_driver::Bundle::builder()
         .pkg(rut_driver::Pkg::builder("server", server).build())
         .pkg(

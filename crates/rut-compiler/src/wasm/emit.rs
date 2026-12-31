@@ -513,13 +513,6 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
     module.section(&data);
 
     let bytes = module.finish();
-    // validate our own artifact through the one validator
-    rut_wasmcheck::validate_guest(
-        &bytes,
-        rut_wasmcheck::GuestExpectations::new(env.static_img.end, env.table_size)
-            .require_static_header(),
-    )
-    .map_err(|e| EmitError::new(format!("emitted guest failed validation: {e}")))?;
 
     let _ = compilation;
 

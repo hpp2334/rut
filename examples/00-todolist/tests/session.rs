@@ -9,9 +9,9 @@ use std::path::Path;
 /// cannot network by construction — no env, no set_var races.
 fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
-    let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
+    let manifest = rut_driver::parse_manifest(&manifest_text).expect("parse rut.jsonc");
     assert!(
-        manifest.deps.values().all(|d| d.get("url").is_none()),
+        manifest.deps.values().all(|d| d.url().is_none()),
         "{} has no url deps to prime (no committed dist mirror)",
         manifest.name.as_deref().unwrap_or("example")
     );
@@ -22,10 +22,10 @@ fn load() -> rut_driver::Bundle {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
     let depot = warm(base);
     let fs = rut_native::Disk::new();
-    let key = base.to_string_lossy().into_owned();
+    let root = rut_native::resolve_cwd(base).expect("resolve the module dir");
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&key)
+        .pack(&root)
         .expect("pack the module dir");
     rut_driver::Bundle::parse(packed.bytes()).expect("load the module dir")
 }

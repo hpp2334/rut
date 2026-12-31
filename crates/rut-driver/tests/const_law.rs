@@ -39,14 +39,14 @@ fn program(src: &str) -> rut_driver::Bundle {
         .build()
 }
 
-fn compile(src: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
+fn compile(src: &str) -> Result<rut_driver::CompiledRun, rut_driver::RunError> {
     rut_driver::Session::builder()
         .bundle(program(src))
         .build()
         .compile()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {

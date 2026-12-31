@@ -4,10 +4,10 @@
 
 mod common;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{Bundle, Pkg, Session};
 
-fn compile(bundle: Bundle) -> rut_driver::Compiled {
+fn compile(bundle: Bundle) -> rut_driver::CompiledRun {
     Session::builder()
         .bundle(bundle)
         .build()
@@ -71,7 +71,7 @@ fn a_broken_compile_has_no_ast_json() {
 fn a_multi_module_compile_has_no_ast_json() {
     let mods = [(
         "a".to_string(),
-        ModuleSource {
+        ModuleText {
             text: "export function ok() -> i64 {\n    return 1;\n}\n".to_string(),
             module_path: "a.rut".to_string(),
         },

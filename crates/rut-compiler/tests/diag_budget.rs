@@ -3,19 +3,14 @@
 //! panel with the summary printed once at the end.
 
 use rut_ast::lexer::diag::{DIAG_MAX, DIAG_SUMMARY};
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, src);
+    common::compile(&[pkg], &spec)
 }
 
 #[test]
@@ -80,7 +75,7 @@ fn a_hundred_parse_errors_through_the_compiler_are_capped_and_render_once() {
     );
     assert_eq!(diags.last().unwrap().msg, DIAG_SUMMARY);
 
-    let text = out.render_diags();
+    let text = common::render_diags(&out, &[]);
     assert!(
         text.len() <= 64 * 1024,
         "bounded render: {} bytes",

@@ -162,12 +162,13 @@ pipeline lives in the `Doc`.
   span×src joins over the doc's own text; nothing else stores text).
   The leaf layer lives IN the doc: one deterministic linear pass
   (`rut_ast::lexer::lexer::lex_normalized`) per file derives it cold,
-  the splice maintains it edited. A PACKAGE is the compiler's:
-  `rut_compiler`'s `PkgFiles` — one `Doc` per module file, row `i`
-  addressed as `ModuleId(i)`, row 0 the root module file
-  (`index.rut`, module path `index.rut`, name `""`), built only at load
-  (`Doc::parse` once per row, in `session/files.rs`); cold — read doors
-  only, no edit lane.
+  the splice maintains it edited. A PACKAGE is the package model's
+  (`rut-driver/src/package/module.rs`): `ParsedModule { module_path,
+  doc }` rows parsed once with `Doc::parse` into the package's own
+  `Interner`. The compiler's `PkgFiles<'a>` borrows those `&'a Doc`s —
+  row `i` addressed as `ModuleId(i)`, row 0 the root module file
+  (`index.rut`, module path `index.rut`, name `""`); cold — read doors
+  only, no parse, no owned doc, no edit lane.
 - **The filed-node law**: `rut-ast` knows one file — a `Span` is a bare
   range in one file's text and no type under `rut-ast` names a second
   file; the lexer, the grammar and `Doc` never lay files out — no base,
@@ -283,7 +284,7 @@ pipeline lives in the `Doc`.
   module path and records the doubled spelling (`ModuleTree::doubled()`:
   `x.rut` beside `x/index.rut`); the graph gate reports each doubled
   spelling as I4, naming both module paths (the load is infallible and
-  never panics on staged input). The only stem door is
+  never panics on package input). The only stem door is
   `ModuleTree::row_of_stem`, which calls `ModuleEdges::probes` (never
   re-spells the probe order). Ancestry is pointer-following, and the
   module path is the module's whole identity — nothing declares a module
@@ -384,10 +385,16 @@ pipeline lives in the `Doc`.
   re-spell a law beside it.
 - **The compiler class face**: `rut-compiler`'s modules are all
   private; its one public face at crate root is the capability classes
-  (`Compiler`, `Compilation`, `LoadedPackages`, `ModuleTree`,
-  `ModuleTreeBuilder`, `ModuleEdges`) and the structured host records
-  and `host_rows` demand query (`HostKey`, `HostBindings`, `HostRow`)
-  plus the data and result records they speak. Inside private modules
+  (`Compiler`, `Compilation`, `ModuleTree`, `ModuleTreeBuilder`,
+  `ModuleEdges`) plus the data and result records they speak
+  (`PackageDiag`, `Emitted`, `OfferSig`, `HostDemandRow`, `EmitError`,
+  `Spec`, `ModuleId`, `SpecRefused`, `refusal_msg`, `PackageInput`).
+  Host-row identity (`HostKey`, `HostBindings`, `HostRow`,
+  `HostBindingId`) is compiler-internal; the emitted `HostDemandRow`
+  records are the public data face. `Compilation` carries structured `PackageDiag`
+  rows and `emit_wasm`; no package view, rendering, AST JSON, dump or
+  host-row query lives there — the driver `CompiledRun` owns
+  presentation. Inside private modules
   every item is `pub(crate)`/private unless it is on that root face —
   least visibility, and no test-only public doors; the source gate
   `crates/rut-compiler/tests/public_face.rs` pins the exact root
@@ -467,41 +474,44 @@ pipeline lives in the `Doc`.
   whose items are `files.items(ModuleId(i))`; `ModuleFileId` and the doc
   bridge do not exist; `InFile<T>` files its value under a `ModuleId`.
   The package's module tree is `ModuleTree`, spelled `Pkg.modules`; its
-  files are `PkgFiles`, spelled `Pkg.files`. The compiler's loads are
-  file-complete: `Pkg::load` is the one constructor and asserts it (a
-  staged package whose child rows skip a parent is not a package). A
-  package is its module files — one list: `StagedPkg.files:
-  Vec<ModuleSource>`, `ModuleSource { text, module_path }` with
-  `module_path` the file's path root-relative under `src/`; root
-  `files[0]` (module path `index.rut`, spelled once by
-  `ModuleSource::root`); the load orders the list (stable sort by
-  `name_of(module_path)`) and asserts the first row is the root.
-  Provenance says what happened: `declared_by: Option<Spec>` lives on
-  `StagedPkg` and on the table's row `LoadedPkg { pkg, declared_by }`,
-  never a field of `Pkg`; the dep door answers heads
-  (`PackageTable::resolve_dep`). The loader resolves module edges —
-  `ModuleEdges::resolve_graph` is the pure reachability walk (the
-  editor's dep walk rides it), `ModuleEdges::stage_children` the
-  compile's recording door, `ModuleEdges::name_of` the one module path →
-  name law. The editor lays its own trees from the world's stamps
-  (`ModuleTreeBuilder::add_row`/`set_reexports`; `PkgTree::file_of`).
-  `ModuleTreeBuilder::add_row` records a doubled spelling beside the
-  specifier's refusal (the specifier refuses both-present at the edge;
-  staged input carrying both is recorded as `doubled()` and reported by
-  the graph gate's I4 diagnostic naming both module paths).
+  files are `PkgFiles<'a>`, spelled `Pkg.files` and borrowing the package
+  model's `&'a Doc`s. The compiler's `Pkg::load` is the transient
+  projection of one `P: PackageInput` row: it sorts the package model's
+  parsed module rows by `name_of(module_path)` (asserting the first row
+  is `index.rut`), builds the borrowed map and lays the `ModuleTree`.
+  The package model owns the parsed modules — one `Doc` per file in
+  `ParsedModule { module_path, doc }` plus one package `Interner` — and
+  the compiler holds only borrowed docs/names plus transient dep/dev-dep/
+  capability snapshots and the owned `ModuleTree`/`Spec`. Provenance
+  `declared_by: Option<Spec>` rides the model and the table's row
+  `LoadedPkg { pkg, declared_by }`; the dep door answers heads
+  (`PackageTable::resolve_dep`). Loader helpers live in
+  `rut-driver/src/package/module.rs` — `stage_children` (parses each
+  module once into the package table), `own_edges`/`own_edge_sites`
+  (parsed-doc edges), `resolve_graph` (the pure reachability walk the
+  loader and the editor's dep walk ride), `SpecLookup`/`SpecEdge`/
+  `MidMiss`; the compiler keeps only the pure language law
+  `ModuleEdges::{name_of, resolve, probe_rows}` and
+  `SpecRefused`/`refusal_msg`. The editor lays its own trees from the
+  world's stamps (`ModuleTreeBuilder::add_row`/`set_reexports`;
+  `PkgTree::file_of`). `ModuleTreeBuilder::add_row` records a doubled
+  spelling beside the specifier's refusal (the specifier refuses
+  both-present at the edge; parsed input carrying both is recorded as
+  `doubled()` and reported by the graph gate's I4 diagnostic naming both
+  module paths).
 - **The file-is-the-module law**: a module IS a file — a package's
   module set is exactly what its own-package import edges reach from
-  `src/index.rut`, staged by `ModuleEdges::stage_children`; nothing in
-  source declares a module (there is no `mod` item), and a file no edge
-  reaches is not in the package. An import cycle between files is
-  refused (G7); a re-export cycle stays G5.
+  `src/index.rut`, staged by the package model's `stage_children`;
+  nothing in source declares a module (there is no `mod` item), and a
+  file no edge reaches is not in the package. An import cycle between
+  files is refused (G7); a re-export cycle stays G5.
 - **The specifier law**: `spec_kind` in rut-ast is the one spelling
   check — `@`/`@/a` names from `src/` (own-package), `./`/`../` from
   the importing file's directory (own-package), a bare name a
   dependency's barrel (`PackageTable::resolve_dep` answers it). An own
   stem probes `{stem}.rut` then `{stem}/index.rut`
   (`ModuleEdges::probes`); both present is the loud ambiguity, and a
-  staged package carrying both records the doubled spelling in
+  package carrying both records the doubled spelling in
   `ModuleTreeBuilder::add_row`.
 - **The namespace law**: `import * as x` binds `x` to the target
   module's export surface, reached only as `x::name`; a surface nests
@@ -517,7 +527,7 @@ pipeline lives in the `Doc`.
   is `export` alone.
 - **The keyed-package law**: keys name program-wide (`NodeKey { pkg,
   module, node }`, `TypeKey`, `IfaceKey`, `BodyKey`, `ConstValue`,
-  `GenericParamKey`, `MemberKey`, `NativeId`, `CapabilityKey`); local ids
+  `GenericParamKey`, `MemberKey`, `IntrinsicId`, `CapabilityKey`); local ids
   reference a package's own tables (`LocalTy`, `LocalBody`, `LocalIface`,
   `LocalConst`, `LocalSlot`) and no two packages' local ids are compared
   (`Compile::place` is the compile's own placement; `place_iface` lays a
@@ -553,17 +563,18 @@ pipeline lives in the `Doc`.
   is the one stem door through `ModuleEdges::probes`; `add_row` records
   doubled spellings).
 - **The package-name-table law**: an `IdentId` is a local id of ONE
-  table. Each package owns its name table — `Pkg.names`, minted at
-  `Pkg::load` (`Interner::new()`) and the table its files parse into;
-  nothing writes it after the load; the compile builds its package
-  table locally, `Compiler` is a builder of staged packages alone, and
-  `Pkg::load`/`PackageTable::load` take no table (N1). A
-  compile owns its table — `Compile::over` copies the package's
-  (`pkg.names.clone()`, the one constructor site); the ACTOR owns the
-  table and every stage borrows it as `&mut self.names`; it dies with
-  the compile (N2). No two tables' ids
+  table. Each package owns its name table — the package model's
+  `PackageData.names`, minted when the package's modules are parsed
+  once (`Interner::new()` in `package/module.rs`) and handed to the
+  compiler as a borrowed `&Interner` via `PackageInput::names`; nothing
+  writes it after the load; `Compiler` is a stateless entry over
+  `&[P]` (`P: PackageInput`), and `Pkg::load`/`PackageTable::load` mint
+  no table (N1). A compile owns its table — `Compile::over` copies the
+  package's (`pkg.names.clone()`, the one constructor site); the ACTOR
+  owns the table and every stage borrows it as `&mut self.names`; it
+  dies with the compile (N2). No two tables' ids
   are compared, in any crate; the only universal ids are the well-known
-  prefix (`sym::*`, `NativeTable`, the boot rows — N3). A name crosses
+  prefix (`sym::*`, `IntrinsicTable`, the boot rows — N3). A name crosses
   a package boundary as a `Name` (its spelling beside the owner's local
   id): everything `PkgCompiledData` and the typed IR carry is a `Name`,
   the one bare `IdentId` under `keyed/`/`typed/` being `BuiltinOp.symbol`
@@ -579,9 +590,9 @@ pipeline lives in the `Doc`.
   a dep's name id (N6). The Linker owns one link-local
   table and re-mints every laid `Name` into it; well-known ids keep
   their ids, so the program's other names are program-unique per
-  spelling (N7). Discovery parses intern nowhere:
-  `ModuleEdges::stage_children` takes no table and the loader keeps a
-  scratch `Interner` for its throwaway parses (N8). The one-way law
+  spelling (N7). Discovery parses once into the package's own table:
+  `package::module::stage_children` takes and fills the package
+  `Interner`, never a scratch table (N8). The one-way law
   stands — no door reads a spelling back from an id, and `in_names` is a
   forward intern of the spelling the `Name` already carries (N9). The
   gate is `crates/rut-compiler/tests/local_names_gate.rs`.
@@ -678,8 +689,8 @@ pipeline lives in the `Doc`.
   with a program-wide collision check in `Compilation::emit_wasm`; the
   guest import field is `h{:08x}(args_ptr:i32,args_len:i32)->i32`. The
   `rut-compiler` public face carries `Emitted`/`OfferSig`/`HostDemandRow`/
-  `EmitError`/`Spec`/`HostBindings`/`HostKey`; no `Func::Host`/`FuncCode`
-  executable IR row exists. `rut-abi::provider` is the ONE hash/descriptor/
+  `EmitError`/`Spec` (host-row identity `HostKey`/`HostBindings` is
+  compiler-internal); no `Func::Host`/`FuncCode` executable IR row exists. `rut-abi::provider` is the ONE hash/descriptor/
   packet/ABI home used by both compiler demand generation and the SDK.
 - **The host-provider law (the wasi-first provider law)**: the portable
   default provider is a **WASI 0.3 component** (`kind: "wasi"`, exact
@@ -698,7 +709,7 @@ pipeline lives in the `Doc`.
   optional `imports` catalog v2 names; `wasi` rows declare WASI package
   groups only, `web-wasm` rows browser groups only, `native` declares
   none; no `entry`/priority/glue; strict grammar on the one
-  `rut_compiler::Manifest` carrier), or the in-process `kind: "rust"`
+  `rut_driver::Manifest` carrier (owned by the package model's `package::manifest`), or the in-process `kind: "rust"`
   declaration — exact closed shape `{ "kind": "rust", "abi": 1 }` with no
   `target`/`artifact`/`imports`/`entry`/`url`/`path` or other field,
   `abi: 1`, duplicate rust rows refused, and rust may coexist only with
@@ -832,7 +843,7 @@ pipeline lives in the `Doc`.
   `rut_wasmtime::Engine::builder(input).rust_provider(provider)` or
   `.rust_provider_for(package_hash, provider)` (trusted-code
   authorization; no `ProviderPolicy` allowlist/sha applies to rust);
-  `Compiled::rust_provider_targets() -> &[RustProviderTarget { package_name,
+  `CompiledRun::rust_provider_targets() -> &[RustProviderTarget { package_name,
   package_hash, row_count }]` and `EngineInput.rust_declarations:
   Vec<RustProviderDecl>` (no bytes) feed the exact-`Spec` boot join —
   missing/duplicate/ambiguous/injection/wrong-name/missing-extra-
@@ -1016,10 +1027,23 @@ pipeline lives in the `Doc`.
 - **The builtin-intrinsic law**: `StackTrace`/`Weak`/`reflect_*`/codec/
   launcher/panic rows in `builtin` lower to `rut:runtime` exports or
   inline wasm; they mint no host row/provider demand and no
-  `HostKey`/`HostBindingId`. `rut-abi::runtime` is the authoritative
+  `HostKey`/`HostBindingId`. `rut-abi::runtime::IntrinsicTable` is the ONE
+  canonical ABI intrinsic catalog (owner/module/leaf/runtime export/`FnSig`
+  plus category `Builtin|Launcher|Reflect`, including the inline `panic`
+  row with no runtime export); compiler `keyed/intrinsic.rs::IntrinsicTable`
+  is only the lowering-shape/class view keyed by ABI row ids — no duplicate
+  owner/leaf/export/signature list, and `wasm/mod.rs::builtin_export` is
+  gone. StackTrace/Weak/reflect/codecs/panic/Future-launchers remain
+  compiler/runtime intrinsics for now; the host-provider migration for
+  StackTrace/Weak/codecs/panic is a documented future direction only (no
+  half-host path). `rut-abi::shape` owns `Shape` node decode/limits
+  (`Shape::from_nodes`, `Shape::answer_inner`, `Shape::within_node_cap`);
+  `host.rs` keeps only source-AST checking/diagnostic spans and
+  `wasm/ctx.rs` calls the ABI decode. `rut-abi::runtime` is the authoritative
   symbol/signature/static-data/thunk table; builtin's source declares the
-  surface, the runtime implements it. The gate
-  `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` names a drift.
+  surface, the runtime implements it. The gates
+  `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` and
+  `input_boundary_gate.rs` name a drift.
 - **The reserved-NAME law** — `builtin` is a reserved BARE SPECIFIER,
   the prelude, a VIRTUAL dep (every package references it, no manifest
   row declares it). The spelling is compared in ONE home, `rut-compiler`'s
@@ -1049,39 +1073,45 @@ pipeline lives in the `Doc`.
   The gate `crates/rut-compiler/tests/one_spelling_gate.rs` names a
   drift.
 - **The parsed-once law**: a file is parsed ONCE, when its package is
-  compiled. `Compiler` is a builder of added `StagedPkg`s — no parse and
-  no `load`; `Compiler::compile(self, root)` is the one terminal that
-  builds the package table (each package's own name table minted at its
-  package load), parses each file once, and compiles, returning
-  `Compilation` (the parsed package/Doc view + `LoadedPackages`; its
-  doors `diags`/`render_diags`/`root_ast_json`/`emit_wasm`/`wasm_dump`).
-  The compile consumes each staged `StagedPkg` into a
-  crate-private `Pkg` whose `files` IS the package — every file moved in
-  as its own `Doc` (`Doc::parse` at compile, in `session/files.rs`, named
-  by its `ModuleId`, row 0 the root `src/index.rut`; `Pkg::load` sorts
-  rows by `name_of(module_path)` and asserts row 0 is the root), the
-  module tree laid from the same rows
-  — and every lane (the program check, the walk, the script, the host
-  rows) READS that map. Each file's own item list is the declaration
-  index: nothing copies it and nothing is built from it (`PkgFiles::items`
-  is the one door; the tree-is-the-index law). The package's error panel
-  is its files' panels in file order. Each package owns its name table
-  (`Pkg.names`, minted at `Pkg::load`); a compile copies it and lends
-  it to its stages as `&mut`, so the doors that intern take it as a
-  parameter. File geometry lives in each module
-  file's own `Doc` — `ModuleTree` keeps only the module-path/name and
-  visibility laws. A package key is `rut_compiler::Spec` — a
-  package's name and the fingerprint of its files (`rut.jsonc` +
-  `src/**`), computed by the driver at every load lane, carried typed
-  through the session, the graph and the checker; a name resolves to a
-  package when exactly one content claims it; the IR's owner fields stay
-  text (the key's spelling). No lane joins, copies, or re-parses a
-  file's text: in `rut-compiler/src` the only parse entries are the
-  compile's one-shot parse
-  (`Doc::parse` is the compile's parse entry, one per module file, in
-  `session/files.rs`) and the loader's pre-session edge discovery
-  (`mods/edges.rs`); the gate
-  `crates/rut-compiler/tests/parse_once_gate.rs` names a drift. A
+  constructed in the package model. The package model owns the parsed
+  source — `ParsedModule { module_path, doc }` rows plus the package
+  `Interner`, parsed with `Doc::parse` in
+  `rut-driver/src/package/module.rs`; the compiler never parses. The
+  compile entry is `Compiler::compile<'a, P: PackageInput>(&'a [P],
+  &Spec) -> Compilation` (static dispatch, `input.rs` defines the one
+  `PackageInput` trait: `spec`, `modules`, `names`, `deps`, `dev_deps`,
+  `capabilities`, `declared_by`, `engine_builtin`); there is no
+  `StagedPkg`, no `ModuleSource`, no builder storage. `Pkg<'a>` is a
+  transient projection borrowing `&'a Doc`/`&'a Interner` plus the
+  owned module tree and `Spec`; `PkgFiles<'a>` borrows the docs, row 0
+  the root `src/index.rut` (`Pkg::load` sorts by
+  `name_of(module_path)` and asserts the root first), the module tree
+  laid from the same rows — and every lane (the program check, the walk,
+  the script, the host rows) READS that borrowed map. Each file's own
+  item list is the declaration index: nothing copies it and nothing is
+  built from it (`PkgFiles::items` is the one door; the
+  tree-is-the-index law). The package's error panel is its files' panels
+  in file order. Each package owns its name table (the model's
+  `PackageData.names`); a compile copies it and lends it to its stages
+  as `&mut`, so the doors that intern take it as a parameter. File
+  geometry lives in each module file's own `Doc` — `ModuleTree` keeps
+  only the module-path/name and visibility laws. A package key is
+  `rut_compiler::Spec` — a package's validated name and the fingerprint of
+  its files (`rut.jsonc` + `src/**`), computed and validated by the package
+  model at every load lane and constructed through `Spec::new`; the
+  package model also owns the parsed `Manifest`, parsed `Version`/
+  `VersionRequest` values, identity strings (`parse_spec`/`parse_identity`/
+  `DEPS_DIR`/`BadSpec`) and provider declarations; the compiler has no
+  manifest/identity/version parser or validator. The key is carried typed
+  through the session, the graph and the checker; a
+  name resolves to a package when exactly one content claims it; the
+  IR's owner fields stay text (the key's spelling). No lane joins,
+  copies, or re-parses a file's text: `rut-compiler/src` contains no
+  `Doc::parse`/`parse_with_recover`/staging call; the gate
+  `crates/rut-compiler/tests/parse_once_gate.rs` names a drift (and
+  `input_boundary_gate.rs` pins the trait/parse home), while the package
+  model's source is the only driver parse home
+  (`crates/rut-compiler/tests/input_boundary_gate.rs`). A
   package with an unclean parse panel never enters a compile — the graph
   gates every package in the program's package set before any lane reads
   a tree for meaning. Diagnostics render off the parsed view the same way —
@@ -1089,14 +1119,15 @@ pipeline lives in the `Doc`.
   and `diag_file` spells its file string with the package's LABEL — its
   name while unique in the session, its package key otherwise
   (`PackageTable::label`) — as `label` for a root file, `label/<name>`
-  for a child (the module path's stem) — no rebase; `LoadedPackages`
-  owns `render_diags`, `host_rows`, and `package_count`, and
-  `Compiled::render_diags` borrows the loaded texts through the
-  `LoadedPackages` the driver `Compiled` carries, so no caller keeps a
-  source map to label a diag. The compose door moves what it loads
-  (`Session::builder().bundle(bundle)` takes the program by value —
-  `Bundle::into_walk`), and `Compiled` carries the `LoadedPackages`: a
-  run is composed, never assembled.
+  for a child (the module path's stem) — no rebase; the compiler returns
+  structured `PackageDiag` rows (file label, span, kind, message), and
+  the driver `CompiledRun` owns `render_diags` against its own loaded
+  source map (`sources`, built from the package model's labels and docs),
+  `ast_json` from the root `Doc`, and `dump` from `Emitted` metadata, so
+  no caller keeps a source map to label a diag. The compose door moves
+  what it loads (`Session::builder().bundle(bundle)` takes the program by
+  value — `Bundle::into_walk`), and `CompiledRun` keeps the source map
+  beside the compiled artifact: a run is composed, never assembled.
 - **The package-pipeline law**: a package's compile is ONE ordered list
   of named stages — `Compile::compile`/`Compile::run`/`Compile::schedule`
   (`pkg/pipeline.rs`) is the only place the order lives; no stage calls
@@ -1186,8 +1217,9 @@ pipeline lives in the `Doc`.
   and `pkg/inputs.rs`; `session/` loads the packages; `keyed/` holds the
   key algebra, compiled data and label law; `link/` holds the Linker;
   `wasm/` is the private structured core-wasm backend (`emit.rs`,
-  `lower.rs`, `ctx.rs`, `plan.rs`, `captures.rs`; `Emitted`/`wasm_dump`
-  live at `wasm/mod.rs`). Nothing under `state/` imports
+  `lower.rs`, `ctx.rs`, `plan.rs`, `captures.rs`; `Emitted` lives at
+  `wasm/mod.rs`, and the driver's `run/dump.rs` formats the dump
+  summary). Nothing under `state/` imports
   a stage module or names a stage function — the body compiler lives in
   `body/`, the dispatch-table driver in `mono.rs`, and `templates.rs`
   lowers specializations where they are asked; a move changes no field's
@@ -1240,9 +1272,9 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
   `validate_component_provider(bytes, &WasiP3ProviderExpectations)` for
   WASI 0.3 providers: component-model + async enabled, GC/SIMD/threads/
   memory64 refused, exact exported `rut:provider/api` record/functions,
-  only declared+granted WASI interface imports). Compiler, engines,
-  pack/load, and the runtime artifact lane call it; no crate re-implements
-  parsing.
+  only declared+granted WASI interface imports). Engines, pack/load, the
+  runtime artifact lane, and compiler test lanes call it; no crate
+  re-implements parsing.
 - `rut-runtime` depends on `rut-abi`: `#![no_std]` runtime core +
   `glue.wat` + committed `artifacts/rut_runtime.wasm`
   (`scripts/build-runtime-wasm.sh`; feature `embed` gates only the
@@ -1295,17 +1327,24 @@ The engine stack is a one-way crate matrix (the structured core-wasm law):
 - `rut-ast` depends on nothing/shared primitives: the frontend grammar and
   tree plus the name table (`sym`/`Interner`/`IdentId`); no executables,
   no `Shape` duplicate (Shape lives in `rut-abi`).
-- `rut-compiler` depends on `rut-ast`, `rut-abi`, `rut-wasmcheck` and
-  `wasm-encoder`: front end over rut-ast, its private compiled-language
-  vocabulary (`vocab/`: `Name`, types, ops, primitives, linkage,
-  disposal markers), typed IR, templates, private Linker, private
-  `wasm/` backend, `Emitted`/`OfferSig`/`HostDemandRow`/`EmitError`,
-  `Spec`/`Spec::hash()`, `Manifest` provider data. PURE library: no
+- `rut-compiler` depends on `rut-ast`, `rut-abi` and `wasm-encoder`:
+  front end over rut-ast, its private compiled-language vocabulary
+  (`vocab/`: `Name`, types, ops, primitives, linkage, disposal markers)
+  and minimal package key `Spec` (`Spec::new`/`pkg`/`hash`/`Display`),
+  typed IR, templates, private Linker, private `wasm/` backend,
+  `Emitted`/`OfferSig`/`HostDemandRow`/`EmitError`, fed only
+  `PackageInput` facts from the package model (`PackageDiag` rows,
+  structured diagnostics). No `Manifest`, version/identity parser or
+  validator, provider declarations or identity strings live here — the
+  package model (`rut-driver`'s `package::manifest`/`package::identity`)
+  owns them. `rut-wasmcheck` is a test-only dev-dependency for
+  emitted-guest validation; engines validate emitted artifacts at boot
+  and compiler production emission never does. PURE library: no
   fs/paths/net/env/engine/host deps, no wasm-bindgen; typed IR is the only
   semantic IR (no executable op-stream artifact).
 - `rut-driver` depends on `rut-compiler`/`rut-ast`/`rut-abi`/`rut-host`:
-  manifest grammar/pack/Bundle/`Session`/`Compiled` (source-only;
-  `Compiled::{diags,render_diags,ast_json,dump,provider_targets,
+  manifest grammar/pack/Bundle/`Session`/`CompiledRun` (source-only;
+  `CompiledRun::{diags,render_diags,ast_json,dump,provider_targets,
   into_engine_input}`; provider records keyed exact `Spec`); no host
   injection rails.
 - `rut-wasm` depends on `rut-compiler`/`rut-driver`/`rut-host`/
@@ -1470,8 +1509,8 @@ companion Rust provider crate layout.
 - **Mounting is source** (no package-crate `ZIP`/`pkg()` doors and no
   builder injection lanes for hosts): a program's manifest names
   packages; an embedder walks/packs/parses them with `Bundle::parse`;
-  `Compiled::provider_targets()` + `ProviderPolicy` bind external
-  artifacts; `Compiled::rust_provider_targets()` (exact `package_hash`/
+  `CompiledRun::provider_targets()` + `ProviderPolicy` bind external
+  artifacts; `CompiledRun::rust_provider_targets()` (exact `package_hash`/
   `row_count`) + native
   `rut_wasmtime::Engine::builder(input).rust_provider/.rust_provider_for`
   bind `kind:"rust"` declarations

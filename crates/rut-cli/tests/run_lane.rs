@@ -548,14 +548,13 @@ fn run_of_a_rust_declared_package_fails_boot_naming_the_rust_provider_registrati
     let source = "export host function ping(x: i32) -> i32;\n\noffer function main() -> i32 {\n    return ping(1);\n}\n";
     write(&dir, "rut.jsonc", manifest);
     write(&dir, "src/index.rut", source);
-    let expected = rut_driver::bundle::Spec::of(
+    let expected = rut_driver::Spec::new(
         "rust_host",
-        rut_driver::bundle::pkg_fp(
+        rut_driver::pkg_fp(
             manifest.as_bytes(),
             &[("src/index.rut".to_string(), source.as_bytes().to_vec())],
         ),
-    )
-    .expect("rust host spec");
+    );
 
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])

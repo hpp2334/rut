@@ -28,10 +28,12 @@ use rut_driver::{Depot, EntryMeta, FileDepot};
 use super::walk::UrlDepClosure;
 
 /// The dep store's ONE handle: the depot over the native disk at
-/// rut-native's [`rut_native::rut_home`]. The only production spelling
-/// of `FileDepot::at` for the dep store.
-pub fn depot(fs: &mut rut_native::Disk) -> FileDepot<'_> {
-    FileDepot::at(fs, &rut_native::rut_home())
+/// rut-native's resolved home key ([`rut_native::rut_home_key`]). The
+/// only production spelling of `FileDepot::at` for the dep store.
+pub fn depot(fs: &mut rut_native::Disk) -> Result<FileDepot<'_>, String> {
+    let home =
+        rut_native::rut_home_key().map_err(|e| format!("cannot resolve the rut home: {e}"))?;
+    Ok(FileDepot::at(fs, &home))
 }
 
 /// The GET door for the two lanes whose JOB is downloading: the wire
@@ -110,7 +112,7 @@ pub fn evict_poisoned(project: &Path, err: &str) -> Result<Option<String>, Strin
     };
     let url = row.url.clone();
     let mut fs = rut_native::Disk::new();
-    let mut depot = depot(&mut fs);
+    let mut depot = depot(&mut fs)?;
     Ok(
         if matches!(depot.remove(&row.pkg, &row.sha256, &url), Ok(true)) {
             Some(url)
@@ -148,7 +150,7 @@ pub(crate) fn ensure_cached(closure: &UrlDepClosure) -> Result<(), EnsureError> 
         }
     }
     let mut fs = rut_native::Disk::new();
-    let depot = depot(&mut fs);
+    let depot = depot(&mut fs).map_err(EnsureError::Refusal)?;
     let missing: Vec<(String, String)> = closure
         .rows
         .iter()

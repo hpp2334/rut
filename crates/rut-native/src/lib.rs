@@ -6,16 +6,18 @@
 //! the [`Fs`](rut_driver::Fs) seam, the deps through the
 //! [`Depot`](rut_driver::Depot) seam, and a directory becomes a
 //! program through the packer's one door
-//! (`rut_driver::Packer::builder(&fs, &depot)..build()..pack(dir)`,
+//! (`rut_driver::Packer::builder(&fs, &depot)..build()..pack(&root)`,
 //! parsed back with `rut_driver::Bundle::parse`). This crate is its
 //! counterpart — the host facts and the media:
 //!
 //! - [`rut_home`] — the env law's one home: `$RUT_HOME`, else
-//!   `~/.rut`, else the degenerate `.rut`. The conventional embedder
-//!   depot's constructor argument
-//!   (`rut_driver::FileDepot::at(&mut fs, &rut_home())`).
+//!   `~/.rut`, else the degenerate `.rut`; [`rut_home_key`] resolves it
+//!   once to a rooted [`rut_driver::Key`] for
+//!   `rut_driver::FileDepot::at(&mut fs, &home)`.
+//! - [`resolve_cwd`] — the OS path → rooted [`rut_driver::Key`]
+//!   boundary (`Packer::pack` takes a `&Key`).
 //! - [`Disk`] — the real filesystem, the whole [`Fs`](rut_driver::Fs)
-//!   seam's medium (string keys; the UNFOLLOWED listing).
+//!   seam's medium (rooted keys; the UNFOLLOWED listing).
 //! - [`MemDepot`] — the closed-world [`Depot`](rut_driver::Depot):
 //!   data only, keyed by the lock's own `(name, sha, url)`. There is
 //!   no bytes seam — the closed world is a primed depot.
@@ -56,9 +58,9 @@ mod source;
 mod walk;
 
 pub use error::RemoteError;
-pub use home::rut_home;
+pub use home::{rut_home, rut_home_key};
 pub use mem_depot::MemDepot;
 pub use pack::default_out_path;
 pub use remote::{HttpRemote, HttpReply};
-pub use source::Disk;
+pub use source::{resolve_cwd, Disk};
 pub use walk::{dir_pkgs, embed_zip, pack_dir};

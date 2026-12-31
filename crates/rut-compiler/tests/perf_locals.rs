@@ -3,20 +3,15 @@
 //! with many uncaptured locals emits no runtime cell allocations or field
 //! accesses and grows linearly with a small per-local byte budget.
 
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 use wasmparser::{Operator, Parser, Payload, TypeRef};
 
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, src);
+    common::compile(&[pkg], &spec)
 }
 
 fn emitted_module(out: &Compilation, what: &str) -> Vec<u8> {

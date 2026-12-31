@@ -21,8 +21,8 @@ use common::{
     dep_dir, empty, load, load_packed, pack_zip, pack_zip_primed, packer, write_lock, Table,
 };
 
-use rut_driver::bundle::Spec;
 use rut_driver::Depot;
+use rut_driver::Spec;
 
 // ------------------------------------------------------------------
 // the fixture world: real dirs, real packed bundles
@@ -58,7 +58,8 @@ impl Home {
     /// the depot holds the fs exclusively; the medium is stateless, a
     /// fresh `Disk` IS it).
     fn depot<'a>(&self, fs: &'a mut rut_native::Disk) -> rut_driver::FileDepot<'a> {
-        rut_driver::FileDepot::at(fs, &self.0.to_string_lossy())
+        let home = rut_native::resolve_cwd(self.path()).expect("resolve the home");
+        rut_driver::FileDepot::at(fs, &home)
     }
 }
 
@@ -1042,7 +1043,7 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
     let fs = rut_native::Disk::new();
     let packed = packer(&fs, &depot)
         .build()
-        .pack(&app.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&app).expect("resolve app"))
         .expect("pack over the store");
     assert!(packed.missing().is_empty(), "{:?}", packed.missing());
     assert_eq!(
@@ -1063,7 +1064,7 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
     let fs = rut_native::Disk::new();
     let packed = packer(&fs, &empty())
         .build()
-        .pack(&app.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&app).expect("resolve app"))
         .expect("pack over a cold store");
     assert_eq!(packed.origin_of("util"), None, "a miss has no origin");
     assert_eq!(packed.missing().len(), 1, "the ledger rides unchanged");

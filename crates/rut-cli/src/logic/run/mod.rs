@@ -165,7 +165,7 @@ fn probe(path: &str) -> Result<InputKind, RunError> {
         }
     };
     if meta.is_dir() {
-        let manifest = p.join(rut_driver::bundle::MANIFEST_NAME);
+        let manifest = p.join(rut_driver::MANIFEST_NAME);
         let manifest_shown = manifest.display().to_string();
         return match std::fs::read(&manifest) {
             Ok(_) => Ok(InputKind::Directory),

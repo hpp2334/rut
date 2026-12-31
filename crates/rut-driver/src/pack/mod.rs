@@ -32,6 +32,7 @@ mod check;
 mod dir;
 mod error;
 mod graph;
+mod tree;
 mod walk;
 
 pub(crate) use error::LoadError;
@@ -39,9 +40,9 @@ pub use error::PackError;
 
 use std::collections::BTreeMap;
 
-use crate::bundle::{parse_manifest_named, SrcZipError};
 use crate::depot::Depot;
 use crate::fs::Fs;
+use crate::key::Key;
 use crate::program::MissingDep;
 
 /// What the packer emits: the artifact bytes and the walk's url-dep
@@ -114,15 +115,16 @@ impl<'a> Packer<'a> {
         PackerBuilder { fs, depot }
     }
 
-    /// Pack the directory at `dir` into a deterministic SOURCE ZIP:
-    /// `rut.jsonc` (rewritten: every dep row points inside at
-    /// `deps/<name>@<fp16>`) + `src/**` + every dep embedded under
-    /// `deps/`. Url deps ride the depot lane — a miss is RECORDED and
-    /// the walk continues (a partial but coherent program); the rows
-    /// ride [`Packed::missing`]. The root's `rut.lock` pins are law at
-    /// the mount door, read through the seam.
-    pub fn pack(self, dir: &str) -> Result<Packed, PackError> {
-        dir::pack_source(self.fs, self.depot, dir)
+    /// Pack the directory at `root` (a rooted [`Key`]) into a
+    /// deterministic SOURCE ZIP: `rut.jsonc` (rewritten: every dep row
+    /// points inside at `deps/<name>@<fp16>`) + `src/**` + every dep
+    /// embedded under `deps/`. Url deps ride the depot lane — a miss
+    /// is RECORDED and the walk continues (a partial but coherent
+    /// program); the rows ride [`Packed::missing`]. The root's
+    /// `rut.lock` pins are law at the mount door, read through the
+    /// seam.
+    pub fn pack(self, root: &Key) -> Result<Packed, PackError> {
+        dir::pack_source(self.fs, self.depot, root)
     }
 }
 
@@ -140,57 +142,4 @@ impl<'a> PackerBuilder<'a> {
             depot: self.depot,
         }
     }
-}
-
-// ---- the source-zip manifest surgery -----------------------------------
-// (moved home from `bundle::srczip`: ONE home per wire format — the
-// publication rewrites live beside the packer that emits them)
-
-/// Rewrite a manifest for publication inside a source zip: each
-/// `dev-deps` row's descriptor becomes the one canonical path spelling
-/// (`deps/<ident>/` — the group the archive carries). A manifest
-/// whose dev-deps object is missing refuses when rows exist (the
-/// root's dev closure IS the archive's), and rides as-is when none
-/// do. The dev-deps twin of
-/// [`crate::bundle::srczip::rewrite_for_zip`] — the same textual,
-/// comment-aware surgery, the same re-parse gate (everything the
-/// rewrite does not touch must survive).
-pub(crate) fn rewrite_dev_deps_for_zip(
-    text: &str,
-    dev_paths: &BTreeMap<String, String>,
-) -> Result<String, SrcZipError> {
-    // the input parses (the ONE located grammar) — the re-parse gate
-    // below covers the output
-    let (_original, tree) = crate::bundle::manifest::parse_manifest_tree_named("rut.jsonc", text)
-        .map_err(|e| SrcZipError(e.to_string()))?;
-    let mut out = text.to_string();
-    if dev_paths.is_empty() {
-        return Ok(out);
-    }
-    let dev_member = tree.member("dev-deps").ok_or_else(|| {
-        SrcZipError(format!(
-            "rut.jsonc has no `dev-deps` object but the dev closure carries {} dep(s)",
-            dev_paths.len()
-        ))
-    })?;
-    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-    for (spec, rel) in dev_paths {
-        let member = dev_member.value.member(spec).ok_or_else(|| {
-            SrcZipError(format!(
-                "rut.jsonc lost its `{spec}` dev-dep row — the manifest and the closure disagree"
-            ))
-        })?;
-        edits.push((
-            member.value.span.clone(),
-            format!("{{ \"path\": \"{rel}\" }}"),
-        ));
-    }
-    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
-    for (span, replacement) in edits {
-        out.replace_range(span, &replacement);
-    }
-    // the re-parse gate: everything the rewrite does not touch must
-    // survive
-    parse_manifest_named("rut.jsonc", &out).map_err(|e| SrcZipError(e.to_string()))?;
-    Ok(out)
 }

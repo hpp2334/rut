@@ -17,7 +17,7 @@ mod common;
 
 use common::memfs::MemFs;
 
-use rut_driver::{Depot, EntryMeta, FileDepot};
+use rut_driver::{Depot, EntryMeta, FileDepot, Key};
 
 /// a full 64-hex pin — the lock's shape (the tests never hash: the
 /// depot derives its own sha, and the pins here answer `entry`'s
@@ -46,7 +46,7 @@ fn store_dir(name: &str, pin: &str) -> String {
 fn put_entry_roundtrips_and_vouches() {
     let mut fs = MemFs::new();
     let home = "/store-home";
-    let mut depot = FileDepot::at(&mut fs, home);
+    let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
     let artifact = b"the-pinned-zip-bytes";
     let entries = tree(&[
         ("rut.jsonc", br#"{"name": "ink"}"#),
@@ -94,7 +94,7 @@ fn the_entry_answers_its_origin_key() {
     // arrives already cut — the same key `rut install` publishes to,
     // asserted literally).
     let mut fs = MemFs::new();
-    let mut depot = FileDepot::at(&mut fs, "/store-home");
+    let mut depot = FileDepot::at(&mut fs, &Key::root().resolve("/store-home"));
     let meta = depot
         .put(
             "ink",
@@ -130,7 +130,7 @@ fn the_entry_answers_its_origin_key() {
 #[test]
 fn a_wrong_sha_misses() {
     let mut fs = MemFs::new();
-    let mut depot = FileDepot::at(&mut fs, "/store-home");
+    let mut depot = FileDepot::at(&mut fs, &Key::root().resolve("/store-home"));
     let meta = depot
         .put(
             "ink",
@@ -158,7 +158,7 @@ fn a_wrong_sha_misses() {
 fn remove_evicts_exactly_one_entry() {
     let mut fs = MemFs::new();
     let (first_sha, second_sha) = {
-        let mut depot = FileDepot::at(&mut fs, "/store-home");
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve("/store-home"));
         let first = depot
             .put(
                 "ink",
@@ -219,7 +219,7 @@ fn the_layout_lands_where_the_law_spells() {
     let ink_dir;
     let gen_addr;
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         let meta = depot
             .put(
                 "ink",
@@ -277,7 +277,7 @@ fn the_meta_renders_today_bytes_exactly() {
     // carries no artifact-kind field)
     let mut fs = MemFs::new();
     let home = "/store-home";
-    let mut depot = FileDepot::at(&mut fs, home);
+    let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
     let meta = depot
         .put(
             "ink",
@@ -350,7 +350,7 @@ fn a_garbage_tree_refuses_before_anything_lands() {
     let mut fs = MemFs::new();
     let home = "/store-home";
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         let bad = depot.put(
             "ink",
             ZIP_URL,
@@ -368,7 +368,7 @@ fn a_garbage_tree_refuses_before_anything_lands() {
     );
     // the next put clears the stale tmp and lands cleanly
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         depot
             .put(
                 "ink",
@@ -417,7 +417,7 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
     let meta;
     let dir;
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         meta = depot.put("ink", ZIP_URL, artifact, &entries).expect("put");
         dir = format!("{home}/deps/{}", store_dir("ink", meta.sha256()));
     }
@@ -427,7 +427,7 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
     // corrupt the ARTIFACT bytes under the still-vouching meta
     fs.files.insert(artifact_key.clone(), b"garbage".to_vec());
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         // the same bytes hash to the same address, and the meta
         // vouches ⇒ the skip: the same record rides back, nothing
         // rewrites
@@ -450,7 +450,7 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
     );
     // the eviction — the mount door's hand after its refusal
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         assert!(
             depot.remove("ink", meta.sha256(), ZIP_URL).expect("remove"),
             "the poisoned dir evicts"
@@ -464,7 +464,7 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
 
     // the next put re-lays the dir at the same content address
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         depot
             .put("ink", ZIP_URL, artifact, &entries)
             .expect("the healing put");
@@ -486,7 +486,7 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
     fs.files
         .insert(meta_key.clone(), b"not json at all".to_vec());
     {
-        let mut depot = FileDepot::at(&mut fs, home);
+        let mut depot = FileDepot::at(&mut fs, &Key::root().resolve(home));
         depot
             .put("ink", ZIP_URL, artifact, &entries)
             .expect("the in-place repair");

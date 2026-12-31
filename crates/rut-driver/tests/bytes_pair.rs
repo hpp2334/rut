@@ -23,7 +23,7 @@ fn compiled(spec: &str, src: &str) -> common::GraphOutput {
 }
 
 #[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
@@ -34,7 +34,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::Gr
 }
 
 /// Compile-only harness: keeps the IR dump for the lowering assertions.
-fn compile_program(src: &str) -> rut_driver::Compiled {
+fn compile_program(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()

@@ -148,7 +148,7 @@ The runtime exports:
   `terminal_trap_take`, `terminal_trap_len`, `terminal_fault(kind)`,
   `fault_new`;
 - heap: `rut_runtime_heap_used`, `rut_runtime_heap_peak`;
-- builtin intrinsics: `rut_runtime_reflect_*`,
+- builtin intrinsics (the canonical `rut-abi::runtime::IntrinsicTable` catalog): `rut_runtime_reflect_*`,
   `rut_runtime_stack_trace_capture/render`, `rut_runtime_weak_*`,
   `rut_runtime_codec_*`, and the launcher exports.
 

@@ -4,7 +4,7 @@
 
 use crate::graph::{CompiledDeps, OwnedDiag};
 use crate::host::HostRows;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::PkgCompiledData;
 use crate::module_tree::ModuleId;
 use crate::pkg::bind::Bound;
@@ -21,10 +21,10 @@ impl Compile<'_> {
     /// is the package's own first act, before `over`; then the schedule.
     /// (Its own block spelling, not `impl<'a> Compile<'a>`: the `pkg` it
     /// is handed is not tied to an actor's `'a` — `over` names it.)
-    pub(crate) fn compile(
-        pkg: &Pkg,
-        table: &PackageTable,
-        entry_root: &Spec,
+    pub(crate) fn compile<'a>(
+        pkg: &'a Pkg<'a>,
+        table: &'a PackageTable<'a>,
+        entry_root: &'a Spec,
         compiled: CompiledDeps<'_>,
     ) -> Result<PkgCompiledData, Vec<OwnedDiag>> {
         let imports = crate::pkg::ImportResolver::resolve(pkg, table, entry_root, &compiled)
@@ -45,7 +45,7 @@ impl Compile<'_> {
     /// table (a copy of the package's — N2), the crossing (N5), and the
     /// tables the stages fill. (One `impl Compile<'_>` block holds the
     /// whole file; `over` carries `'a` itself.)
-    pub(crate) fn over<'a>(pkg: &'a Pkg, reached: Reached<'_>) -> Compile<'a> {
+    pub(crate) fn over<'a>(pkg: &'a Pkg<'a>, reached: Reached<'_>) -> Compile<'a> {
         let mut names = pkg.names.clone();
         let inputs = reached.in_names(&mut names);
         let scope = PkgScope::new(pkg, inputs.imports.clone()); // the index is cloned before `inputs` moves

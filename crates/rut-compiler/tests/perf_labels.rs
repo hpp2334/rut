@@ -10,19 +10,14 @@
 use std::time::{Duration, Instant};
 
 use rut_ast::lexer::MAX_DEPTH;
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, src);
+    common::compile(&[pkg], &spec)
 }
 
 fn timed<T>(f: impl FnOnce() -> T) -> (T, Duration) {
@@ -197,13 +192,9 @@ offer function main() -> i32 { return 0; }
             "small fixture label `{label}` is unchanged in the emitted module"
         );
     }
-    let dump = out.wasm_dump();
-    assert!(
-        dump.starts_with("wasm: "),
-        "dump keeps its wasm summary header: {dump:?}"
-    );
-    assert!(
-        dump.contains("offer main -> rut_offer_0 (0 params)"),
-        "dump keeps the offer row: {dump:?}"
-    );
+    assert_eq!(emitted.offers.len(), 1);
+    let offer = &emitted.offers[0];
+    assert_eq!(offer.name, "main");
+    assert_eq!(offer.export_symbol, "rut_offer_0");
+    assert!(offer.params.is_empty(), "the offer has no params");
 }

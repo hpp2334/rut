@@ -7,20 +7,15 @@ use rut_abi::layout::STATIC_BASE;
 use rut_abi::static_data::{
     header_offset, trace_site_offset, STATIC_DATA_MAGIC, STATIC_DATA_VERSION, TRACE_SITE_DESC_BYTES,
 };
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 use wasmparser::{DataKind, Operator, Parser, Payload, TypeRef};
 
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, src);
+    common::compile(&[pkg], &spec)
 }
 
 fn emitted_module(src: &str, what: &str) -> Vec<u8> {
@@ -36,24 +31,10 @@ fn emitted_module(src: &str, what: &str) -> Vec<u8> {
 }
 
 fn compile_with_builtin(builtin_src: &str, app_src: &str) -> Compilation {
-    let builtin = Spec::of("builtin", 1).expect("builtin spec");
-    let app = Spec::of("test", 0).expect("app spec");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: builtin,
-        files: vec![ModuleSource::root(builtin_src.to_string())],
-        manifest: Manifest::lib("builtin", &[]),
-        declared_by: None,
-        engine_builtin: true,
-    });
-    compiler.add_pkg(StagedPkg {
-        spec: app.clone(),
-        files: vec![ModuleSource::root(app_src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&app)
+    let app = Spec::new("test", 0);
+    let builtin = TestPkg::new("builtin", 1, builtin_src).with_engine(true);
+    let pkg = TestPkg::new("test", 0, app_src);
+    common::compile(&[builtin, pkg], &app)
 }
 
 fn emitted_module_with_builtin(builtin_src: &str, app_src: &str, what: &str) -> Vec<u8> {

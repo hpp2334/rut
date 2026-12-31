@@ -214,7 +214,7 @@ fn leaf_zip(name: &str, body: &str) -> Vec<u8> {
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&dir.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&dir).expect("resolve dir"))
         .expect("pack leaf")
         .bytes()
         .to_vec()
@@ -823,16 +823,13 @@ fn run_and_pack_make_no_registry_requests_and_packed_zip_strips_registry_rows() 
     let manifest = rut_driver::parse_manifest(&manifest_text).expect("rewritten manifest parses");
     assert_eq!(manifest.registry, None, "registry origin is stripped");
     assert_eq!(
-        manifest.version.as_deref(),
+        manifest.version.map(|v| v.to_string()).as_deref(),
         Some("1.0.0"),
         "release package version metadata stays"
     );
     let dep = manifest.deps.get("util").expect("util row");
-    assert!(
-        dep.contains_key("path"),
-        "dep row rewritten to path: {dep:?}"
-    );
-    assert!(!dep.contains_key("version"), "version descriptor is gone");
+    assert!(dep.path().is_some(), "dep row rewritten to path: {dep:?}");
+    assert!(dep.version().is_none(), "version descriptor is gone");
     assert!(!manifest_text.contains("\"registry\""), "{manifest_text}");
     assert!(!manifest_text.contains(&origin), "{manifest_text}");
     for (name, body) in &entries {

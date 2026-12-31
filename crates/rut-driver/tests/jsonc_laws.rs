@@ -6,7 +6,8 @@
 
 use std::collections::BTreeMap;
 
-use rut_driver::bundle::{check_pkg_name, parse_manifest_named, rewrite_for_zip};
+use rut_driver::bundle::rewrite_for_zip;
+use rut_driver::{check_pkg_name, parse_manifest_named};
 use rut_driver::{parse_lock, parse_lock_named, parse_manifest};
 
 const SHA: &str = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
@@ -32,7 +33,7 @@ fn leading_commas_in_empty_containers_refuse() {
 #[test]
 fn trailing_commas_only_after_a_member_or_value() {
     let m = parse_manifest(r#"{"name": "x", "deps": {"p": {"path": "a",},},}"#).unwrap();
-    assert_eq!(m.deps["p"]["path"], "a");
+    assert_eq!(m.deps["p"].path(), Some("a"));
     let err = parse_manifest(r#"{"name": "x", "deps": {,},}"#).unwrap_err();
     assert!(err.to_string().contains("expected object key"), "{err}");
     let err = parse_manifest(r#"{"name": "x", "deps": {"p": {"path": "a",,}}}"#).unwrap_err();

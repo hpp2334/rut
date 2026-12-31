@@ -10,8 +10,6 @@
 /// manifest — the `[deps]` table (or the host) decides what exists.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ResolveError {
-    /// not `[a-zA-Z0-9_]+`
-    BadSpec { spec: String },
     /// no package with that exact name is loaded
     NoModule { spec: String },
     /// the reserved head found no engine tree: none is loaded, or the
@@ -45,10 +43,6 @@ pub(crate) enum ResolveError {
 impl std::fmt::Display for ResolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ResolveError::BadSpec { spec } => write!(
-                f,
-                "malformed package name `{spec}` — package names are bare `[a-zA-Z0-9_]+` identifiers"
-            ),
             ResolveError::NoModule { spec } => write!(
                 f,
                 "cannot resolve `{spec}` — no package of that name is loaded; declare it in your `rut.jsonc` `deps`"

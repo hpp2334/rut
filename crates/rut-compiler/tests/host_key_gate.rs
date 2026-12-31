@@ -200,7 +200,7 @@ fn the_host_key_law_holds_in_source() {
             }
         }
         if (code.contains("pub host:") || code.contains("pub host :"))
-            && rel != "crates/rut-compiler/src/manifest.rs"
+            && rel != "crates/rut-driver/src/package/manifest/data.rs"
         {
             hits.push(format!("{rel}: `FuncCode.host` field"));
         }

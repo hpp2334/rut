@@ -9,7 +9,7 @@ mod place;
 
 use crate::vocab::types::{FieldInfo, FieldVis, TyKind, TypeId};
 
-use crate::keyed::{BodyCode, BodyKey, CallTarget, HostBodyCode, NativeTable, NodeKey, TypeKey};
+use crate::keyed::{BodyCode, BodyKey, CallTarget, HostBodyCode, IntrinsicTable, NodeKey, TypeKey};
 use crate::pkg::state::TcResult;
 use crate::pkg::Compile;
 use crate::session::files::ModuleFileSpan;
@@ -227,7 +227,10 @@ impl Compile<'_> {
         }
     }
 
-    fn native_id_of_member(&self, mk: &crate::keyed::MemberKey) -> Option<crate::keyed::NativeId> {
+    fn intrinsic_id_of_member(
+        &self,
+        mk: &crate::keyed::MemberKey,
+    ) -> Option<crate::keyed::IntrinsicId> {
         let entry = self.build.decl(&mk.member).or_else(|| {
             self.inputs
                 .data(&mk.member.pkg)
@@ -241,13 +244,13 @@ impl Compile<'_> {
         }
     }
 
-    fn synth_engine_native(
+    fn synth_engine_intrinsic(
         &mut self,
-        id: crate::keyed::NativeId,
+        id: crate::keyed::IntrinsicId,
         member: &NodeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<u32> {
-        let e = NativeTable::get().entry(id).ok_or(())?;
+        let e = IntrinsicTable::get().entry(id).ok_or(())?;
         let key = BodyKey::Node {
             node: member.clone(),
             type_args: Vec::new(),
@@ -261,7 +264,7 @@ impl Compile<'_> {
             .map(|k| self.resolve_wire_key(k, sp))
             .collect::<TcResult<Vec<TypeId>>>()?;
         let ret_id = self.resolve_wire_key(&e.ret, sp)?;
-        let host_key = crate::session::HostKey::builtin(&member.pkg, e.host);
+        let host_key = crate::session::HostKey::builtin(&member.pkg, e.runtime_leaf);
         let slot = self.build.body_slot(key.clone()).0;
         self.build.define_body(
             key,
@@ -493,8 +496,8 @@ impl Scan<'_, '_> {
                 self.compile.body_fid(&key, sp)?;
             }
             CallTarget::Method(mk) => {
-                if let Some(id) = self.compile.native_id_of_member(mk) {
-                    self.compile.synth_engine_native(id, &mk.member, sp)?;
+                if let Some(id) = self.compile.intrinsic_id_of_member(mk) {
+                    self.compile.synth_engine_intrinsic(id, &mk.member, sp)?;
                 } else if let Some(key) = &mk.body {
                     self.compile.body_fid(key, sp)?;
                 }
@@ -507,8 +510,8 @@ impl Scan<'_, '_> {
             } => {
                 let rt = self.compile.ty_of_key(receiver, sp)?;
                 if let Some(mk) = self.compile.member(rt, method, method_type_args) {
-                    if let Some(id) = self.compile.native_id_of_member(&mk) {
-                        self.compile.synth_engine_native(id, &mk.member, sp)?;
+                    if let Some(id) = self.compile.intrinsic_id_of_member(&mk) {
+                        self.compile.synth_engine_intrinsic(id, &mk.member, sp)?;
                     } else if let Some(key) = &mk.body {
                         self.compile.body_fid(key, sp)?;
                     }

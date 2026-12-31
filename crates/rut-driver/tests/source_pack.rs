@@ -8,7 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use rut_driver::bundle::{entry_key, Spec};
+use rut_driver::bundle::entry_key;
+use rut_driver::Spec;
 use rut_native::default_out_path;
 
 mod common;
@@ -519,7 +520,7 @@ fn a_missing_own_module_refuses_as_a_source_diagnostic() {
     let fs = rut_native::Disk::new();
     let err = rut_driver::Packer::builder(&fs, &empty())
         .build()
-        .pack(&pkg.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&pkg).expect("resolve pkg"))
         .map(|_| ())
         .expect_err("the missing own module refuses at the pack source check");
     assert!(
@@ -798,7 +799,7 @@ fn rust_provider_declaration_changes_the_spec_and_source_zip_but_pure_rut_keeps_
         "src/index.rut".to_string(),
         b"export host function f() -> i32;\n".to_vec(),
     )];
-    let expected = Spec::of("pkg", rut_driver::bundle::pkg_fp(manifest, &src)).expect("pkg spec");
+    let expected = Spec::new("pkg", rut_driver::pkg_fp(manifest, &src));
     assert_eq!(plain_loaded.root_spec(), Some(&expected));
 }
 

@@ -4,11 +4,8 @@
 //! embedding Rust binds under the package-name scope, path-qualified
 //! (`pkg::path::name`). The rows are NOT lowered at load time — the
 //! pkg's own compile collects them (`collect`) beside its ordinary
-//! source, and the demand side (the embedder's expected-fns table)
-//! re-reads them off the same module-file map through
-//! [`LoadedPackages::host_rows`](crate::LoadedPackages::host_rows) — the
-//! compile (or the `host_rows` demand query) paid the parse once (the
-//! parsed-once law). The
+//! source, reading the parsed module-file map the package model owns
+//! (the parsed-once law). The
 //! compiler-limitation rule holds at the row: every signature must be
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
@@ -26,11 +23,11 @@ use crate::pkg::state::TcResult;
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 use crate::vocab::primitives::primitive_ty;
 use crate::vocab::types::TypeId;
-use rut_abi::shape::{self, Node, Shape};
+use rut_abi::shape::{self, Shape};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{BodyKey, HostRowRecord, NodeId, NodeKey, TypeKey};
 use crate::module_tree::ModuleId;
 use crate::session::{HostBindingId, HostBindings, HostKey, HostRow, PackageTable};
@@ -123,7 +120,7 @@ fn annotation_shape(
     // checked below; `Shape::opt`/`tuple`'s const panics are the
     // binding-side mirror). Nested tuples are spellable, so the cap is
     // reachable from source.
-    if shape_nodes(ast, t) > shape::SHAPE_CAP {
+    if !Shape::within_node_cap(shape_nodes(ast, t)) {
         return Err(format!(
             "host function `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
         ));
@@ -191,7 +188,11 @@ fn annotation_shape(
                 }
             }
             let s = annotation_shape(files, file, fname, tyname, ast, inner)?;
-            Ok(Shape::opt(s))
+            Shape::opt_checked(s).ok_or_else(|| {
+                format!(
+                    "host function `{fname}`: `{tyname}` — the `?` in a host signature is one level deep"
+                )
+            })
         }
         TyRef::Array(h) => {
             let s = annotation_shape(files, file, fname, tyname, ast, h.get(ast).elem)?;
@@ -199,7 +200,7 @@ fn annotation_shape(
         }
         TyRef::Tuple(h) => {
             let elems = h.get(ast).elems.clone();
-            if elems.len() > 8 {
+            if elems.len() > shape::MAX_TUPLE_ELEMS {
                 return Err(format!(
                     "host function `{fname}`: `{tyname}` — a tuple in a host signature has at most 8 elements"
                 ));
@@ -213,7 +214,11 @@ fn annotation_shape(
                 // host signature never says it
                 return Err(flat());
             }
-            Ok(Shape::tuple(&parts))
+            Shape::tuple_checked(&parts).ok_or_else(|| {
+                format!(
+                    "host function `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
+                )
+            })
         }
         _ => Err(flat()),
     }
@@ -235,7 +240,7 @@ fn crossing_refusal(fname: &str, tyname: &str) -> String {
 /// `[T]`, and `map<K, V>` as its source spelling (the answer optionals
 /// are the one legal nesting). Every name is a node of `ast` — the file
 /// `file` names — and spells through its own span.
-fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
+fn ty_text(files: &PkgFiles<'_>, file: ModuleId, ast: &Ast, t: TyRef) -> String {
     let spell = |n: rut_ast::Name| files.text(InFile::new(file, n.span)).to_string();
     match t {
         TyRef::Path(h) => {
@@ -282,7 +287,7 @@ fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
 /// signature is the spanned `(span, message)` refusal; the row is the
 /// compile's diagnostic, never a silent guess.
 pub(crate) fn row_of(
-    files: &PkgFiles,
+    files: &PkgFiles<'_>,
     file: ModuleId,
     ast: &Ast,
     spec: &Spec,
@@ -326,7 +331,7 @@ pub(crate) fn row_of(
                 // a host future answers one crossing shape, never a
                 // tuple — refuse at the row's span before Shape::future
                 // would panic in const evaluation
-                if shape.nodes().iter().any(|n| matches!(n, Node::Tuple(_))) {
+                if shape.has_tuple_node() {
                     return Err((
                         sp,
                         format!(
@@ -334,7 +339,7 @@ pub(crate) fn row_of(
                         ),
                     ));
                 }
-                if shape.nodes().len() >= shape::SHAPE_CAP {
+                if !Shape::within_node_cap(shape.len() + 1) {
                     return Err((
                         sp,
                         format!(
@@ -350,7 +355,14 @@ pub(crate) fn row_of(
     // `async` is sugar over `Future<T>`: the row's ret shape carries the
     // future wrapper, exactly as its declared `DeclSpec` ret key does
     let rty = if sf.is_async() {
-        Shape::future(rty)
+        Shape::future_checked(rty).ok_or_else(|| {
+            (
+                sp,
+                format!(
+                    "host function `{fname}`: an async host function's answer is one crossing shape"
+                ),
+            )
+        })?
     } else {
         rty
     };
@@ -372,52 +384,6 @@ pub(crate) fn row_of(
     })
 }
 
-/// Rebuild a shape from prefix nodes starting at `at`.
-fn shape_from_nodes(nodes: &[Node], at: &mut usize) -> Shape {
-    let node = nodes[*at];
-    *at += 1;
-    match node {
-        Node::Elem(id) => Shape::elem(id),
-        Node::Opt => {
-            let inner = shape_from_nodes(nodes, at);
-            Shape::opt(inner)
-        }
-        Node::Future => {
-            let inner = shape_from_nodes(nodes, at);
-            Shape::future(inner)
-        }
-        Node::Array => {
-            let inner = shape_from_nodes(nodes, at);
-            Shape::array(inner)
-        }
-        Node::Map => {
-            let key = shape_from_nodes(nodes, at);
-            let val = shape_from_nodes(nodes, at);
-            Shape::map(key, val)
-        }
-        Node::Tuple(n) => {
-            let mut parts = Vec::with_capacity(n as usize);
-            for _ in 0..n {
-                parts.push(shape_from_nodes(nodes, at));
-            }
-            Shape::tuple(&parts)
-        }
-    }
-}
-
-/// The answer-only inner shape of a host row return (strips one leading
-/// `Future` wrapper).
-pub(crate) fn answer_shape(ret: Shape) -> (Shape, bool) {
-    let nodes = ret.nodes();
-    if matches!(nodes.first(), Some(Node::Future)) {
-        let mut at = 1usize;
-        let inner = shape_from_nodes(nodes, &mut at);
-        (inner, true)
-    } else {
-        (ret, false)
-    }
-}
-
 /// One declared host row before `lay` resolves its shapes: its demand
 /// row beside the declaration's node key, leaf name and module row.
 pub(crate) struct CollectedHostRow {
@@ -434,7 +400,7 @@ pub(crate) struct CollectedHostRow {
 /// signature is the row's own refusal, never a guess-around). The
 /// compile lane's read.
 pub(crate) fn collect(
-    files: &PkgFiles,
+    files: &PkgFiles<'_>,
     spec: &Spec,
     engine_builtin: bool,
 ) -> (Vec<CollectedHostRow>, Vec<Diag>) {
@@ -483,21 +449,6 @@ pub(crate) fn collect(
     (rows, diags)
 }
 
-/// The demand side's read: the host rows of a parsed pkg, off its
-/// module-file map and through the one row-lowering (`row_of`) —
-/// [`crate::LoadedPackages::host_rows`]'s body. A file that did not parse
-/// contributes no rows (the compile's diagnostics are the loud half),
-/// and a non-crossing row is skipped for the same reason.
-pub(crate) fn rows_of(files: &PkgFiles, spec: &Spec, engine_builtin: bool) -> Vec<HostRow> {
-    let broken: std::collections::HashSet<ModuleId> =
-        files.modules().filter(|&m| files.is_broken(m)).collect();
-    collect(files, spec, engine_builtin)
-        .0
-        .into_iter()
-        .filter_map(|r| (!broken.contains(&r.module)).then_some(r.row))
-        .collect()
-}
-
 /// The one shared demand identity law: a declared host row's `RowHash`
 /// and program-wide `HostBindingId = u32(hash(Spec, RowHash))`, computed
 /// through `rut-abi::provider::{RowSpec, row_hash, host_binding_id}`.
@@ -531,13 +482,16 @@ pub(crate) fn demand_ids(
 /// packages mapped by `HostKey` to its computed `HostBindingId` (the
 /// shared `demand_ids` law). Intrinsic/builtin rows are lowered to
 /// `rut:runtime` calls and carry no provider demand binding.
-pub(crate) fn bindings_of(table: &PackageTable) -> HostBindings {
+pub(crate) fn bindings_of(table: &PackageTable<'_>) -> HostBindings {
     let mut entries: Vec<(HostKey, HostBindingId)> = Vec::new();
     for (spec, pkg) in table.packages() {
         for r in collect(&pkg.files, spec, pkg.engine_builtin).0 {
             let module_path = pkg.modules.module_path(r.module);
             let row = r.row;
-            let (ret_shape, is_async) = answer_shape(row.ret);
+            let (ret_shape, is_async) = row
+                .ret
+                .answer_inner()
+                .expect("a host row return shape carries a valid answer");
             let (_row_hash, binding_id) = demand_ids(
                 spec,
                 spec.pkg(),
@@ -631,7 +585,10 @@ impl Compile<'_> {
             let params_keys: Vec<TypeKey> =
                 params_ids.iter().map(|t| self.types.key_of(*t)).collect();
             let ret_key = self.types.key_of(ret_id);
-            let (ret_shape, is_async) = answer_shape(row.ret);
+            let (ret_shape, is_async) = row
+                .ret
+                .answer_inner()
+                .expect("a host row return shape carries a valid answer");
             let module_path: Box<str> = pkg.modules.module_path(module).into();
             let leaf_text: Box<str> = leaf.text.clone();
             let record = HostRowRecord {

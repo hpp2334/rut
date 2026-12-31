@@ -132,12 +132,12 @@ fn compile_source(src: &str) -> String {
 /// A multi-file package compile: children keyed by their own records,
 /// returning the graph's checked output (or one span-0 error diag).
 fn compile_pkg(root: &str, files: &[(&str, &str)], deps: &[&str]) -> common::GraphOutput {
-    let children: std::collections::BTreeMap<String, rut_compiler::ModuleSource> = files
+    let children: std::collections::BTreeMap<String, rut_driver::bundle::ModuleText> = files
         .iter()
         .map(|(file, text)| {
             (
                 file.to_string(),
-                rut_compiler::ModuleSource {
+                rut_driver::bundle::ModuleText {
                     text: text.to_string(),
                     module_path: file.to_string(),
                 },

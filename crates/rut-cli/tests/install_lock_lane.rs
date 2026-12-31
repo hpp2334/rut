@@ -136,7 +136,7 @@ fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&dir.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&dir).expect("resolve dir"))
         .expect("pack the leaf")
         .bytes()
         .to_vec()

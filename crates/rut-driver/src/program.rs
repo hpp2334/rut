@@ -5,18 +5,20 @@
 //! [`Bundle::expected_host_fns`]. The run consumes it through
 //! `Session::builder()` (the run module's compose door).
 //!
-//! (The zip reader behind `parse` lives in `bundle/`; the staged yield
-//! — `Walk`, `StagedPkg` — is the crate-internal machinery the compose
-//! door folds.)
+//! (The zip reader and the entries-to-parsed-rows load behind `parse`
+//! live in `bundle/` (`srczip` / `load`); the package yield — `Walk`,
+//! `PackageData` — is the crate-internal machinery the compose door folds.)
 
 use super::RunError;
-use crate::bundle::{
-    manifest::validate_provider_files, pkg_fp_with_providers, render_manifest, valid_pkg_name,
-    BadSpec, Manifest,
-};
-use crate::provider::ProviderFileRecord;
+use crate::package::identity::pkg_fp_with_providers;
+use crate::package::identity::{valid_pkg_name, BadSpec};
+use crate::package::manifest::{render_manifest, Manifest};
+use crate::package::module::{source_text, ModuleText, PackageData};
+use crate::package::provider_files::{validate_provider_files, ProviderFileRecord};
 use crate::run::Walk;
-use rut_compiler::{Spec, StagedPkg};
+use rut_ast::Doc;
+use rut_ast::Interner;
+use rut_compiler::{PackageInput, Spec};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -123,14 +125,15 @@ impl Bundle {
     /// Parse a packed SOURCE ZIP once: the entry manifest, the
     /// declaration-driven `mod` tree, and every embedded
     /// `deps/<identity>/` group — identity-verified against the
-    /// archive's own spelling — stage as SOURCE pkgs, nothing compiled.
-    /// The one wire door.
+    /// archive's own spelling — load as staged package rows through
+    /// `bundle::load`; nothing compiles. The one wire door.
     pub fn parse(bytes: &[u8]) -> Result<Bundle, RunError> {
         let entries =
             crate::bundle::read_srczip(bytes).map_err(|e| RunError::law(format!("srczip: {e}")))?;
         let mut staged = Vec::new();
-        let (root, providers) = crate::run::stage_srczip(&entries, "", None, None, &mut staged)
-            .map_err(RunError::law)?;
+        let (root, providers) =
+            crate::bundle::load::load_srczip(&entries, "", None, None, &mut staged)
+                .map_err(RunError::law)?;
         let manifest = staged
             .first()
             .map(|p| p.manifest.clone())
@@ -139,7 +142,7 @@ impl Bundle {
             .into_iter()
             .map(|p| {
                 let files = providers.get(&p.spec).cloned().unwrap_or_default();
-                Pkg::from_staged(p, files)
+                Pkg::from_data(p, files)
             })
             .collect();
         Ok(Bundle {
@@ -233,7 +236,7 @@ impl BundleBuilder {
     /// root it by NAME.
     pub fn root(mut self, spec: impl fmt::Display) -> BundleBuilder {
         let text = spec.to_string();
-        if !valid_pkg_name(&text) && Spec::parse(&text).is_err() {
+        if !valid_pkg_name(&text) && crate::parse_spec(&text).is_err() {
             panic!(
                 "BundleBuilder::root(`{text}`): `{text}` is neither a package name nor a mount key — \
                  expected `[a-zA-Z0-9_]+` or `name@<16 hex>`"
@@ -247,7 +250,7 @@ impl BundleBuilder {
     /// (`deps`/`dev-deps`; empty tables by default). No root module
     /// yet is the loud builder misuse (`expect` message names the
     /// door).
-    pub fn manifest(self, m: crate::bundle::Manifest) -> BundleBuilder {
+    pub fn manifest(self, m: crate::package::manifest::Manifest) -> BundleBuilder {
         let mut pkgs = self.pkgs;
         if let Some(root) = self.root.as_deref() {
             if let Some(idx) = root_match_index(&pkgs, root) {
@@ -363,11 +366,10 @@ fn root_match_index(pkgs: &[Pkg], text: &str) -> Option<usize> {
 /// One package — a FROZEN capsule record: private fields, GETTER
 /// reads, composed ONLY through [`Pkg::builder()`]. The read face of
 /// a loaded pkg and the row a hand lane hands to
-/// [`BundleBuilder::pkg`] — the same record. (The open record both
-/// faces share: [`StagedPkg`] rides inside.)
+/// [`BundleBuilder::pkg`] — the same record.
 #[derive(Clone, Debug)]
 pub struct Pkg {
-    inner: StagedPkg,
+    inner: PackageData,
     providers: Vec<ProviderFileRecord>,
 }
 
@@ -380,7 +382,7 @@ impl Pkg {
 
     /// The walk-facing constructor — every loaded pkg (the staging
     /// assembly's yield) crosses as this capsule.
-    pub(crate) fn from_staged(inner: StagedPkg, providers: Vec<ProviderFileRecord>) -> Pkg {
+    pub(crate) fn from_data(inner: PackageData, providers: Vec<ProviderFileRecord>) -> Pkg {
         Pkg { inner, providers }
     }
 
@@ -400,34 +402,38 @@ impl Pkg {
         self.inner.spec.pkg()
     }
 
-    /// the root module's source text (its declared `host function`
-    /// rows ride beside ordinary source) — the one list's first row
+    /// the root module's source text (read through its parsed `Doc`) —
+    /// its declared `host function` rows ride beside ordinary source
     pub fn src(&self) -> &str {
-        &self.inner.files[0].text
+        self.inner.root_source()
     }
 
-    /// the staged tree's files after the root, keyed by module path —
-    /// the one list's rows after the root, each carrying its own module
-    /// path
-    pub fn children(&self) -> BTreeMap<String, rut_compiler::ModuleSource> {
-        let mut it = self.inner.files.iter();
-        it.next(); // the root row
-        it.map(|m| (m.module_path.clone(), m.clone())).collect()
+    /// the tree's non-root module texts keyed by module path
+    /// (materialized from the parsed docs through their `Doc::text` doors)
+    pub fn children(&self) -> BTreeMap<String, ModuleText> {
+        self.inner.child_texts()
     }
 
     /// the pkg's own parsed manifest
-    pub fn manifest(&self) -> &crate::bundle::Manifest {
+    pub fn manifest(&self) -> &Manifest {
         &self.inner.manifest
+    }
+
+    /// Does the package declare any `host function` / `host async
+    /// function` row? Scans the parsed module root items — no compiler
+    /// host-row query.
+    pub fn declares_host_rows(&self) -> bool {
+        self.inner.declares_host_rows()
     }
 
     /// Recompute the package key after a structural manifest restamp —
     /// the manifest is content and rides the fingerprint.
-    fn restamp(&mut self, m: crate::bundle::Manifest) {
+    fn restamp(&mut self, m: Manifest) {
         let name = self.inner.spec.pkg().to_string();
         validate_provider_files(&name, &m.host.providers, &provider_rows(&self.providers))
             .unwrap_or_else(|e| panic!("Pkg::with_manifest: {e}"));
-        let fp = hand_fp(&m, &self.inner.files, &self.providers);
-        self.inner.spec = Spec::of(&name, fp).expect("a staged package names a valid package");
+        let fp = hand_fp(&m, &self.inner, &self.providers);
+        self.inner.spec = Spec::new(&name, fp);
         self.inner.manifest = m;
     }
 
@@ -437,16 +443,47 @@ impl Pkg {
         validate_provider_files(&name, &manifest.host.providers, &provider_rows(&files))
             .unwrap_or_else(|e| panic!("provider_files(`{name}`): {e}"));
         self.providers = files;
-        let fp = hand_fp(&manifest, &self.inner.files, &self.providers);
-        self.inner.spec = Spec::of(&name, fp).expect("a staged package names a valid package");
+        let fp = hand_fp(&manifest, &self.inner, &self.providers);
+        self.inner.spec = Spec::new(&name, fp);
     }
 }
 
-/// A hand-built package's fingerprint: its rendered manifest plus its
-/// root body (`src/index.rut`) and every reached file
-/// (`src/<module_path>`). The files arrive root first, then the children
-/// in module-path order — the same sequence the staged list always
-/// carried.
+impl PackageInput for Pkg {
+    fn spec(&self) -> &Spec {
+        Pkg::spec(self)
+    }
+
+    fn modules(&self) -> impl Iterator<Item = (&str, &Doc)> + '_ {
+        PackageInput::modules(&self.inner)
+    }
+
+    fn names(&self) -> &Interner {
+        PackageInput::names(&self.inner)
+    }
+
+    fn deps(&self) -> impl Iterator<Item = &str> + '_ {
+        PackageInput::deps(&self.inner)
+    }
+
+    fn dev_deps(&self) -> impl Iterator<Item = &str> + '_ {
+        PackageInput::dev_deps(&self.inner)
+    }
+
+    fn capabilities(&self) -> impl Iterator<Item = &str> + '_ {
+        PackageInput::capabilities(&self.inner)
+    }
+
+    fn declared_by(&self) -> Option<&Spec> {
+        PackageInput::declared_by(&self.inner)
+    }
+
+    fn engine_builtin(&self) -> bool {
+        PackageInput::engine_builtin(&self.inner)
+    }
+}
+
+/// A hand-built package's fingerprint: its rendered manifest plus its root
+/// body (`src/index.rut`) and every reached file (`src/<module_path>`).
 fn provider_rows(files: &[ProviderFileRecord]) -> Vec<(String, Vec<u8>)> {
     files
         .iter()
@@ -454,9 +491,35 @@ fn provider_rows(files: &[ProviderFileRecord]) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-fn hand_fp(
+fn hand_fp(manifest: &Manifest, pkg: &PackageData, providers: &[ProviderFileRecord]) -> u64 {
+    let rows: Vec<(String, Vec<u8>)> = pkg
+        .modules
+        .iter()
+        .map(|m| {
+            (
+                format!("src/{}", m.module_path),
+                source_text(&m.doc).as_bytes().to_vec(),
+            )
+        })
+        .collect();
+    fingerprint(manifest, rows, providers)
+}
+
+fn hand_fp_files(
     manifest: &Manifest,
-    files: &[rut_compiler::ModuleSource],
+    files: &[ModuleText],
+    providers: &[ProviderFileRecord],
+) -> u64 {
+    let rows: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .map(|m| (format!("src/{}", m.module_path), m.text.as_bytes().to_vec()))
+        .collect();
+    fingerprint(manifest, rows, providers)
+}
+
+fn fingerprint(
+    manifest: &Manifest,
+    rows: Vec<(String, Vec<u8>)>,
     providers: &[ProviderFileRecord],
 ) -> u64 {
     // The canonical riding set (amendment A1): a path descriptor's
@@ -472,20 +535,12 @@ fn hand_fp(
     let mut normalized = manifest.clone();
     for table in [&mut normalized.deps, &mut normalized.dev_deps] {
         for (key, desc) in table.iter_mut() {
-            if desc.contains_key("path") {
-                desc.insert("path".to_string(), key.clone());
+            if desc.path.is_some() {
+                desc.path = Some(key.clone());
             }
         }
     }
     let rendered = render_manifest(&normalized);
-    let mut rows: Vec<(String, Vec<u8>)> = Vec::new();
-    for m in files {
-        // the row's module path IS its `src/`-relative file — the root
-        // module path `index.rut` hashes as `src/index.rut`, every
-        // child as `src/<module_path>` (the same module paths the
-        // archive and directory lanes carry)
-        rows.push((format!("src/{}", m.module_path), m.text.as_bytes().to_vec()));
-    }
     let provider_rows: Vec<(String, Vec<u8>)> = providers
         .iter()
         .map(|f| (f.path.clone(), f.bytes.clone()))
@@ -499,7 +554,7 @@ fn hand_fp(
 pub struct PkgBuilder {
     name: Box<str>,
     body: String,
-    mods: BTreeMap<String, rut_compiler::ModuleSource>,
+    mods: BTreeMap<String, ModuleText>,
     manifest: Manifest,
     providers: Vec<ProviderFileRecord>,
 }
@@ -518,17 +573,14 @@ impl PkgBuilder {
         }
     }
 
-    /// The staged tree's child files, keyed by module path.
-    pub fn children(
-        mut self,
-        children: BTreeMap<String, rut_compiler::ModuleSource>,
-    ) -> PkgBuilder {
+    /// The tree's child files, keyed by module path.
+    pub fn children(mut self, children: BTreeMap<String, ModuleText>) -> PkgBuilder {
         self.mods = children;
         self
     }
 
     /// The pkg's manifest (from `parse_manifest`).
-    pub fn manifest(mut self, m: crate::bundle::Manifest) -> PkgBuilder {
+    pub fn manifest(mut self, m: Manifest) -> PkgBuilder {
         self.manifest = m;
         self
     }
@@ -542,8 +594,7 @@ impl PkgBuilder {
     }
 
     /// Freeze — the fixed pkg, ready for [`BundleBuilder::pkg`]. The
-    /// staged list is laid here: the root row first
-    /// ([`rut_compiler::ModuleSource::root`]), then the children in key order.
+    /// module texts are parsed once here into the package's own name table.
     pub fn build(self) -> Pkg {
         let PkgBuilder {
             name,
@@ -555,20 +606,16 @@ impl PkgBuilder {
         validate_provider_files(&name, &manifest.host.providers, &provider_rows(&providers))
             .unwrap_or_else(|e| panic!("PkgBuilder::build(`{name}`): {e}"));
         let mut files = Vec::with_capacity(1 + mods.len());
-        files.push(rut_compiler::ModuleSource::root(body));
+        files.push(ModuleText::root(body));
         files.extend(mods.into_values());
-        let fp = hand_fp(&manifest, &files, &providers);
-        let spec = Spec::of(&name, fp).expect("the builder door validated the package name");
-        Pkg {
-            inner: StagedPkg {
-                spec,
-                files,
-                manifest,
-                declared_by: None,
-                engine_builtin: false,
-            },
-            providers,
-        }
+        let fp = hand_fp_files(&manifest, &files, &providers);
+        let spec = Spec::new(&name, fp);
+        let mut files = files.into_iter();
+        let root_text = files.next().expect("the root row always exists").text;
+        let children: BTreeMap<String, ModuleText> =
+            files.map(|m| (m.module_path.clone(), m)).collect();
+        let inner = PackageData::from_sources(spec, manifest, root_text, children, None, false);
+        Pkg { inner, providers }
     }
 }
 
@@ -578,7 +625,7 @@ impl Pkg {
     /// hand-registered host surface's presence row: the declaration is
     /// structural data the grammar's text cannot carry). Consumes the
     /// pkg; the restamped manifest replaces it and re-derives the key.
-    pub fn with_manifest(mut self, m: crate::bundle::Manifest) -> Pkg {
+    pub fn with_manifest(mut self, m: Manifest) -> Pkg {
         self.restamp(m);
         self
     }

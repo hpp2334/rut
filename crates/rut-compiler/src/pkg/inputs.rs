@@ -7,7 +7,7 @@
 use rut_ast::Interner;
 
 use crate::graph::{CompiledDeps, ReachedDep};
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{
     AliasTarget, BodyKey, BoundTarget, CallTarget, ExportTarget, IfaceKey, NodeKey,
     PkgCompiledData, TypeKey,

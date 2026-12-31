@@ -310,9 +310,8 @@ fn retired_prose_hits(text: &str) -> Vec<(usize, String)> {
 
 /// The one `root().items(` spelling: the parse's own item list is
 /// handed back as a slice through `PkgFiles::items` (the tree is the
-/// index — Law 1), and the loader's edge discovery reads its own doc's
-/// list before any package exists. No third file spells it.
-const ROOT_ITEMS_FILES: [&str; 2] = ["session/files.rs", "mods/edges.rs"];
+/// index — Law 1). No other file spells it.
+const ROOT_ITEMS_FILES: [&str; 1] = ["session/files.rs"];
 
 #[test]
 fn the_retired_directories_name_nothing() {
@@ -446,8 +445,7 @@ fn the_tree_is_the_pipeline() {
 }
 
 /// The item list has one door: `root().items(` is spelled only in
-/// `session/files.rs` (the `PkgFiles::items` door itself) and
-/// `mods/edges.rs` (the loader's edge discovery, pre-package). Every
+/// `session/files.rs` (the `PkgFiles::items` door itself). Every
 /// declaration read answers through the door.
 #[test]
 fn the_item_list_has_one_door() {

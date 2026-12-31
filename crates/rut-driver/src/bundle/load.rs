@@ -1,14 +1,13 @@
-//! The source-zip staging — the Bundle-reading half of the staging act.
-//! Archive entries go in, the engine's staged rows
-//! ([`rut_compiler::StagedPkg`]) come out: the row vocabulary is the
-//! compiler's public input face, and this module is the load lane that
-//! stages it. Nothing compiles here.
+//! The source-zip load — archive entries in, parsed package rows out.
+//! Entries go in, parsed package models ([`PackageData`]) come out: each
+//! module file is parsed ONCE here into its package's own `Interner`, and
+//! nothing compiles in this lane.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::provider::ProviderFileRecord;
-use rut_compiler::StagedPkg;
-use rut_compiler::{ModuleEdges, ModuleSource, Spec, SpecLookup};
+use crate::package::module::{stage_children, MidMiss, PackageData, SpecLookup, StagedModules};
+use crate::package::provider_files::{provider_files_from_entries, ProviderFileRecord};
+use rut_compiler::{refusal_msg, ModuleEdges, Spec};
 
 /// one zip entry's text, decoded — `None` when the name is absent
 /// (a missing module is the caller's loud error to name)
@@ -22,25 +21,25 @@ fn zip_text(entries: &[(String, Vec<u8>)], rel: &str) -> Option<String> {
 /// The specifier-driven file set over the archive: every own-package
 /// specifier in `root_text` resolves against the zip's two module paths
 /// — `{stem}.rut` and `{stem}/index.rut`, FILE FIRST — both present is
-/// the loader's loud ambiguity, either alone mounts, neither the loud
+/// the loader's loud ambiguity, either alone loads, neither the loud
 /// miss. The stem resolves from the importing file's module path
 /// ([`rut_compiler::ModuleEdges::resolve`], the module path's own
 /// directory), so a file at `src/m/a.rut` probes `src/m/b.rut`, never
 /// `src/b.rut`. The walk rides
-/// [`rut_compiler::ModuleEdges::stage_children`]; each file is visited
-/// once (a diamond); a file import cycle is the loader's G7 error. The
-/// rows key by module path, root first.
+/// [`stage_children`]; each file is visited once (a diamond); a file
+/// import cycle is the loader's G7 error. Every module is parsed once into
+/// the package's own name table.
 fn srczip_mods(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     root_rel: &str,
     root_text: &str,
-) -> Result<BTreeMap<String, ModuleSource>, String> {
+) -> Result<StagedModules, String> {
     let base = format!("{prefix}src/");
     let mut read = |from_module_path: &str, spec: &str| -> Result<SpecLookup, String> {
         let rows = ModuleEdges::probe_rows(from_module_path, spec).map_err(|why| {
             let stem = ModuleEdges::resolve(from_module_path, spec).unwrap_or_default();
-            rut_compiler::refusal_msg(spec, &stem, why)
+            refusal_msg(spec, &stem, why)
         })?;
         let physical = |module_path: &str| -> String { format!("{base}{module_path}") };
         match rows.as_slice() {
@@ -79,8 +78,8 @@ fn srczip_mods(
     // stages childless, the compile's unresolved head is the loud half.
     // The AMBIGUITY is the exception: both spellings present is
     // undecidable at the bytes, so the parse refuses loudly (R2)
-    let mut misses: Vec<rut_compiler::MidMiss> = Vec::new();
-    let staged = ModuleEdges::stage_children(
+    let mut misses: Vec<MidMiss> = Vec::new();
+    let staged = stage_children(
         root_text,
         &format!("{prefix}{root_rel}"),
         &mut read,
@@ -103,7 +102,7 @@ struct GroupExpect {
     fp: String,
 }
 
-/// One queued package to stage under `prefix`.
+/// One queued package to load under `prefix`.
 #[derive(Clone)]
 struct Queued {
     prefix: String,
@@ -120,24 +119,25 @@ struct PendingGroup {
     expect: GroupExpect,
 }
 
-/// Mount one package under `prefix` — the source-zip root (`""`), or an
+/// Load one package under `prefix` — the source-zip root (`""`), or an
 /// embedded `deps/<name>@<fp16>/` group (`row_key` then carries the
-/// group's row key, `declared_by` the declaring pkg). The tree stages by
-/// DECLARATION over the entries
+/// group's row key, `declared_by` the declaring pkg). The tree is loaded
+/// by DECLARATION over the entries
 /// ([`rut_compiler::ModuleEdges::children`]
 /// with a lookup resolving the two child spellings against the
 /// archive), and the embedded groups' identities are VERIFIED —
 /// `pkg_fp` over the group's riding set must equal the directory's
 /// spelling (the packer's half of the law), and is the package's key.
-/// The archive's groups stage LEVEL BY LEVEL: a package's own dep rows
-/// mount before any grandchild's, so first-mount-wins resolves a
-/// duplicate key at the shallowest declaring package.
-pub(crate) fn stage_srczip(
+/// The archive's groups load LEVEL BY LEVEL: a package's own dep rows
+/// load before any grandchild's, so first-mount-wins resolves a
+/// duplicate key at the shallowest declaring package. Entries are
+/// relative archive names throughout; no filesystem key enters here.
+pub(crate) fn load_srczip(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     key: Option<String>,
     declared_by: Option<Spec>,
-    pkgs: &mut Vec<StagedPkg>,
+    pkgs: &mut Vec<PackageData>,
 ) -> Result<(Spec, BTreeMap<Spec, Vec<ProviderFileRecord>>), String> {
     let mut providers: BTreeMap<Spec, Vec<ProviderFileRecord>> = BTreeMap::new();
     let mut queue = vec![Queued {
@@ -167,8 +167,7 @@ pub(crate) fn stage_srczip(
                 continue;
             }
         }
-        let (spec, groups, provider_files) =
-            stage_package(entries, &at, declared_by, expect, pkgs)?;
+        let (spec, groups, provider_files) = load_package(entries, &at, declared_by, expect, pkgs)?;
         if !provider_files.is_empty() {
             providers.insert(spec.clone(), provider_files);
         }
@@ -191,15 +190,15 @@ pub(crate) fn stage_srczip(
     Ok((root, providers))
 }
 
-/// Mount one package's own pkg at `prefix` and answer its key plus its
+/// Load one package's own pkg at `prefix` and answer its key plus its
 /// declared groups — identity-verified when the package rides under a
-/// group directory; [`stage_srczip`] queues the groups.
-fn stage_package(
+/// group directory; [`load_srczip`] queues the groups.
+fn load_package(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     declared_by: Option<Spec>,
     expect: Option<GroupExpect>,
-    pkgs: &mut Vec<StagedPkg>,
+    pkgs: &mut Vec<PackageData>,
 ) -> Result<(Spec, Vec<PendingGroup>, Vec<ProviderFileRecord>), String> {
     let manifest_key = format!("{prefix}rut.jsonc");
     let manifest_bytes = entries
@@ -211,13 +210,13 @@ fn stage_package(
     // the zip boundary parses on the ONE grammar (the manifest grammar
     // has no wire pair), named by the archive entry path so its
     // syntax/duplicate diagnostics carry path:line:col
-    let manifest = crate::bundle::parse_manifest_named(&manifest_key, &manifest_text)
+    let manifest = crate::package::manifest::parse_manifest_named(&manifest_key, &manifest_text)
         .map_err(|e| e.to_string())?;
     let name = manifest
         .name
         .clone()
         .ok_or_else(|| format!("{manifest_key}: no `name`"))?;
-    // the entry mount — ONE shape: `src/index.rut` is the root module
+    // the entry load — ONE shape: `src/index.rut` is the root module
     // (its declared `host function` rows ride beside ordinary source,
     // the compile lowers them); its own-package import edges stage the
     // child files (`{stem}.rut` beside the importing file, or the
@@ -225,7 +224,7 @@ fn stage_package(
     let root_rel = "src/index.rut";
     let root_text = zip_text(entries, &format!("{prefix}{root_rel}"))
         .ok_or_else(|| format!("{prefix}: no {root_rel} — the root module the manifest names"))?;
-    let mods = srczip_mods(entries, prefix, root_rel, &root_text)?;
+    let staged = srczip_mods(entries, prefix, root_rel, &root_text)?;
     // the riding set: this package's manifest bytes + its `src/` entries
     // (relative to the package's prefix) — the one fingerprint every
     // lane hashes
@@ -237,15 +236,14 @@ fn stage_package(
                 .map(|rel| (rel.to_string(), b.clone()))
         })
         .collect();
-    let provider_files =
-        crate::bundle::manifest::provider_files_from_entries(entries, prefix, &name, &manifest)
-            .map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
+    let provider_files = provider_files_from_entries(entries, prefix, &name, &manifest)
+        .map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
     let provider_rows: Vec<(String, Vec<u8>)> = provider_files
         .iter()
         .map(|p| (p.path.clone(), p.bytes.clone()))
         .collect();
     let fp =
-        crate::bundle::identity::pkg_fp_with_providers(manifest_bytes, &src_rows, &provider_rows);
+        crate::package::identity::pkg_fp_with_providers(manifest_bytes, &src_rows, &provider_rows);
     if let Some(ex) = &expect {
         let computed = format!("{fp:016x}");
         if computed != ex.fp {
@@ -255,12 +253,12 @@ fn stage_package(
             ));
         }
     }
-    let spec = Spec::of(&name, fp).map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
+    let spec = Spec::new(&name, fp);
     // the embedded groups the manifest's rewritten rows name — the
     // `deps` closure, PLUS the root's own `dev-deps` (a dev-dep's rows
     // only ever ride the archive's ROOT manifest — a packed dep's
-    // dev-deps refuse at the pack — so mounting them here is the
-    // self-build law: the dev table mounts for the root only)
+    // dev-deps refuse at the pack — so loading them here is the
+    // self-build law: the dev table loads for the root only)
     let groups: Vec<(String, String)> = manifest
         .deps
         .iter()
@@ -271,16 +269,13 @@ fn stage_package(
                 .map(|p| (key.clone(), p.clone()))
         })
         .collect();
-    let mut files = Vec::with_capacity(1 + mods.len());
-    files.push(ModuleSource::root(root_text));
-    files.extend(mods.into_values());
-    pkgs.push(StagedPkg {
-        spec: spec.clone(),
-        files,
+    pkgs.push(PackageData::from_staged(
+        spec.clone(),
         manifest,
+        staged,
         declared_by,
-        engine_builtin: false,
-    });
+        false,
+    ));
     let mut staged = Vec::new();
     for (key, path) in groups {
         // identity is the directory's own spelling — read, never
@@ -288,7 +283,7 @@ fn stage_package(
         // child's own stage verifies the same riding set against this
         // expectation)
         let id = path.rsplit('/').next().unwrap_or_default();
-        let Some((dname, fp16)) = crate::bundle::identity::parse_identity(id) else {
+        let Some((dname, fp16)) = crate::parse_identity(id) else {
             return Err(format!(
                 "{prefix}: dep `{key}` names {path} — not an identity spelling"
             ));

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use rut_driver::LockFile;
+use rut_driver::{LockFile, Version, VersionRequest};
 
 /// One lock row's pin: the store address's two halves (the `pkg` column
 /// and the sha256 the bytes must hash to), plus the exact registry
@@ -93,17 +93,25 @@ pub(crate) fn find_registry(
     law: &BTreeMap<String, Pin>,
     spec: &str,
     registry: &str,
-    request: &str,
+    request: &VersionRequest,
 ) -> Option<(String, Pin)> {
     law.iter()
         .filter(|(url, pin)| {
             pin.pkg == spec
-                && pin.version.as_deref().is_some_and(|version| {
-                    rut_driver::bundle::version_satisfies(request, version)
-                        && rut_driver::bundle::url_origin(url) == Some(registry)
-                })
+                && pin
+                    .version
+                    .as_deref()
+                    .and_then(|version| Version::parse(version).ok())
+                    .is_some_and(|version| {
+                        rut_driver::version_satisfies(request, &version)
+                            && rut_driver::url_origin(url) == Some(registry)
+                    })
         })
-        .max_by_key(|(_, pin)| pin.version.as_deref().map(version_key).unwrap_or((0, 0, 0)))
+        .max_by_key(|(_, pin)| {
+            pin.version
+                .as_deref()
+                .and_then(|version| Version::parse(version).ok())
+        })
         .map(|(url, pin)| (url.clone(), pin.clone()))
 }
 
@@ -114,25 +122,24 @@ pub(crate) fn find_registry_pkg_mismatch(
     law: &BTreeMap<String, Pin>,
     spec: &str,
     registry: &str,
-    request: &str,
+    request: &VersionRequest,
 ) -> Option<(String, Pin)> {
     law.iter()
         .filter(|(url, pin)| {
             pin.pkg != spec
-                && pin.version.as_deref().is_some_and(|version| {
-                    rut_driver::bundle::version_satisfies(request, version)
-                        && rut_driver::bundle::url_origin(url) == Some(registry)
-                })
+                && pin
+                    .version
+                    .as_deref()
+                    .and_then(|version| Version::parse(version).ok())
+                    .is_some_and(|version| {
+                        rut_driver::version_satisfies(request, &version)
+                            && rut_driver::url_origin(url) == Some(registry)
+                    })
         })
-        .max_by_key(|(_, pin)| pin.version.as_deref().map(version_key).unwrap_or((0, 0, 0)))
+        .max_by_key(|(_, pin)| {
+            pin.version
+                .as_deref()
+                .and_then(|version| Version::parse(version).ok())
+        })
         .map(|(url, pin)| (url.clone(), pin.clone()))
-}
-
-fn version_key(version: &str) -> (u64, u64, u64) {
-    let mut parts = version.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
-    (
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-    )
 }

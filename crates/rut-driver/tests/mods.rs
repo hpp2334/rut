@@ -29,13 +29,13 @@
 
 use std::path::Path;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::Pkg;
 
 mod common;
 use common as rut_vm;
 use common::{dep_dir, empty, load_packed, pack_zip, pkg_named};
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("mods-{tag}"))
@@ -710,10 +710,9 @@ fn an_unknown_dep_table_refuses_at_the_manifest_door() {
     // `[peer-deps]` (the old bundle grammar's side table) refuses as
     // the unknown key it is, exactly like any key the grammar never
     // spelled. Old artifacts riding the keys must be re-packed.
-    let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "j", "peer-deps": {"gen": {"path": "../gen"}}}"#,
-    )
-    .unwrap_err();
+    let err =
+        rut_driver::parse_manifest(r#"{"name": "j", "peer-deps": {"gen": {"path": "../gen"}}}"#)
+            .unwrap_err();
     assert_eq!(err.to_string(), "manifest: unknown key 'peer-deps'");
 }
 
@@ -784,7 +783,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> rut_driver::Pkg {
                     };
                     (
                         file.clone(),
-                        ModuleSource {
+                        ModuleText {
                             text: t.to_string(),
                             module_path: file,
                         },

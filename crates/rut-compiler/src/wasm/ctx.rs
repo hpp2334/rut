@@ -494,7 +494,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn shape_of(&self, ty: TypeId) -> Result<Shape, crate::wasm::EmitError> {
         let mut nodes = Vec::new();
         self.shape_nodes(ty, &mut nodes, 0)?;
-        shape_from_nodes(&nodes).ok_or_else(|| {
+        Shape::from_nodes(&nodes).ok_or_else(|| {
             crate::wasm::EmitError::new(format!(
                 "type `{}` is not a crossing shape",
                 self.type_name(ty)
@@ -706,35 +706,6 @@ fn desc_of_type(name: &str, kind: TyKind) -> Desc {
         }
     }
     d
-}
-
-fn shape_from_nodes(nodes: &[shape::Node]) -> Option<Shape> {
-    let mut at = 0usize;
-    let s = parse_shape(nodes, &mut at)?;
-    (at == nodes.len()).then_some(s)
-}
-
-fn parse_shape(nodes: &[shape::Node], at: &mut usize) -> Option<Shape> {
-    let node = *nodes.get(*at)?;
-    *at += 1;
-    match node {
-        shape::Node::Elem(id) => Some(Shape::elem(id)),
-        shape::Node::Opt => Some(Shape::opt(parse_shape(nodes, at)?)),
-        shape::Node::Future => Some(Shape::future(parse_shape(nodes, at)?)),
-        shape::Node::Array => Some(Shape::array(parse_shape(nodes, at)?)),
-        shape::Node::Map => {
-            let key = parse_shape(nodes, at)?;
-            let val = parse_shape(nodes, at)?;
-            Some(Shape::map(key, val))
-        }
-        shape::Node::Tuple(n) => {
-            let mut parts = Vec::with_capacity(n as usize);
-            for _ in 0..n {
-                parts.push(parse_shape(nodes, at)?);
-            }
-            Some(Shape::tuple(&parts))
-        }
-    }
 }
 
 /// Static data image builder.

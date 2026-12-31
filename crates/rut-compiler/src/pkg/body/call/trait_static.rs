@@ -2,7 +2,7 @@
 //! body's `T.decode(r)` — the member lives on the concrete type's own
 //! inherent surface) and the itable-slot call finisher.
 
-use crate::keyed::{NativeTable, TypeKey};
+use crate::keyed::{IntrinsicTable, TypeKey};
 use crate::pkg::body::*;
 use crate::pkg::resolve::MemberSrc;
 use crate::pkg::state::TcResult;
@@ -366,7 +366,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         data: crate::vocab::Name,
         name: IdentId,
         subst: Vec<(crate::vocab::Name, TypeId)>,
-        owner: crate::identity::Spec,
+        owner: crate::key::Spec,
     ) -> TcResult<u32> {
         let _ = (data, name, subst, owner);
         Ok(0)
@@ -605,7 +605,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let native = {
                 let m = &self.compile.scope.foreign_inherents()[ih].methods[midx];
                 let owner = self.compile.types.table().type_at(concrete).name.id;
-                NativeTable::get()
+                IntrinsicTable::get()
                     .lookup(Some(owner), m.name.id)
                     .map(|e| e.id)
             };

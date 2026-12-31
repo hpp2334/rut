@@ -30,9 +30,9 @@
 
 use std::collections::BTreeMap;
 
-use super::identity::{is_identity, DEPS_DIR};
 use super::zip::{self, ZipLayerError};
-use super::MANIFEST_NAME;
+use crate::package::files::MANIFEST_NAME;
+use crate::{is_identity, DEPS_DIR};
 
 /// The source shell every package carries — the only place `.rut`
 /// code may live.
@@ -215,15 +215,13 @@ fn check_entry(name: &str) -> Result<(), SrcZipError> {
 /// original (fields the rewrite does not touch must survive
 /// byte-for-byte in meaning) — any drift refuses loudly: normalize the
 /// manifest's dep rows and re-pack.
-/// (The dev-deps twin lives in the pack module —
-/// `crate::pack::rewrite_dev_deps_for_zip`, the publication
-/// rewrites' one home beside the packer that emits them.)
+/// The dev-deps twin is [`rewrite_dev_deps_for_zip`] below.
 pub fn rewrite_for_zip(
     text: &str,
     dep_paths: &BTreeMap<String, String>,
     missed: &[String],
 ) -> Result<String, SrcZipError> {
-    let (original, tree) = super::manifest::parse_manifest_tree_named("rut.jsonc", text)
+    let (original, tree) = crate::package::manifest::parse_manifest_tree_named("rut.jsonc", text)
         .map_err(|e| SrcZipError(e.to_string()))?;
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
     // the deps block: each row's located value span becomes the one
@@ -281,7 +279,7 @@ pub fn rewrite_for_zip(
     // the re-parse gate: everything the rewrite does not touch must
     // survive (the deps rows are checked separately below — they are
     // the rewrite's own product)
-    let result = super::manifest::parse_manifest(&out).map_err(|e| {
+    let result = crate::package::manifest::parse_manifest(&out).map_err(|e| {
         SrcZipError(format!(
             "the rewritten rut.jsonc does not parse: {e} — \
              normalize the manifest's dep rows and re-pack"
@@ -326,6 +324,55 @@ pub fn rewrite_for_zip(
             )));
         }
     }
+    Ok(out)
+}
+
+/// Rewrite a manifest for publication inside a source zip: each
+/// `dev-deps` row's descriptor becomes the one canonical path spelling
+/// (`deps/<ident>/` — the group the archive carries). A manifest
+/// whose dev-deps object is missing refuses when rows exist (the
+/// root's dev closure IS the archive's), and rides as-is when none
+/// do. The dev-deps twin of [`rewrite_for_zip`] — the same textual,
+/// comment-aware surgery, the same re-parse gate (everything the
+/// rewrite does not touch must survive).
+pub fn rewrite_dev_deps_for_zip(
+    text: &str,
+    dev_paths: &BTreeMap<String, String>,
+) -> Result<String, SrcZipError> {
+    // the input parses (the ONE located grammar) — the re-parse gate
+    // below covers the output
+    let (_original, tree) = crate::package::manifest::parse_manifest_tree_named("rut.jsonc", text)
+        .map_err(|e| SrcZipError(e.to_string()))?;
+    let mut out = text.to_string();
+    if dev_paths.is_empty() {
+        return Ok(out);
+    }
+    let dev_member = tree.member("dev-deps").ok_or_else(|| {
+        SrcZipError(format!(
+            "rut.jsonc has no `dev-deps` object but the dev closure carries {} dep(s)",
+            dev_paths.len()
+        ))
+    })?;
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    for (spec, rel) in dev_paths {
+        let member = dev_member.value.member(spec).ok_or_else(|| {
+            SrcZipError(format!(
+                "rut.jsonc lost its `{spec}` dev-dep row — the manifest and the closure disagree"
+            ))
+        })?;
+        edits.push((
+            member.value.span.clone(),
+            format!("{{ \"path\": \"{rel}\" }}"),
+        ));
+    }
+    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    for (span, replacement) in edits {
+        out.replace_range(span, &replacement);
+    }
+    // the re-parse gate: everything the rewrite does not touch must
+    // survive
+    crate::package::manifest::parse_manifest_named("rut.jsonc", &out)
+        .map_err(|e| SrcZipError(e.to_string()))?;
     Ok(out)
 }
 

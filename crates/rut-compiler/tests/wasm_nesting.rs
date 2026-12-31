@@ -3,10 +3,12 @@
 //! host stack overflow, while expressions within the shared cap emit.
 
 use rut_ast::lexer::MAX_DEPTH;
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn spec(name: &str) -> Spec {
-    Spec::of(name, 0).expect("a package name")
+    Spec::new(name, 0)
 }
 
 fn program(body: &str) -> String {
@@ -15,15 +17,8 @@ fn program(body: &str) -> String {
 
 fn compile(src: &str) -> Compilation {
     let app = spec("nest");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: app.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("nest", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&app)
+    let pkg = TestPkg::new("nest", 0, src);
+    common::compile(&[pkg], &app)
 }
 
 fn assert_refused(name: &str, src: &str) {

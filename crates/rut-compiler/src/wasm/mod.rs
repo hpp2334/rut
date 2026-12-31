@@ -8,7 +8,7 @@
 
 use rut_abi::shape::Shape;
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::session::Compilation;
 
 /// One callable offer exported by the guest.
@@ -79,56 +79,7 @@ pub(crate) fn emit_wasm(compilation: &Compilation) -> Result<Emitted, EmitError>
     crate::wasm::emit::emit(compilation, linked)
 }
 
-pub(crate) fn dump_of(emitted: &Emitted) -> String {
-    let mut out = String::new();
-    out.push_str(&format!(
-        "wasm: {} bytes, static_end={:#x}, table_size={}\n",
-        emitted.module.len(),
-        emitted.static_end,
-        emitted.table_size
-    ));
-    for offer in &emitted.offers {
-        out.push_str(&format!(
-            "offer {} -> {} ({} params)\n",
-            offer.name,
-            offer.export_symbol,
-            offer.params.len()
-        ));
-    }
-    for d in &emitted.host_demands {
-        out.push_str(&format!(
-            "demand {}::{} h{:08x}\n",
-            d.package_name, d.leaf, d.binding_id
-        ));
-    }
-    out
-}
-
 mod ctx;
 mod emit;
 mod lower;
 mod plan;
-
-/// Map a builtin host-key leaf to its runtime export name.
-pub(crate) fn builtin_export(leaf: &str) -> Option<&'static str> {
-    let explicit = match leaf {
-        "capture_stacktrace" => Some("rut_runtime_stack_trace_capture"),
-        "trace_len" => Some("rut_runtime_stack_trace_len"),
-        "trace_name" => Some("rut_runtime_stack_trace_name"),
-        "trace_line" => Some("rut_runtime_stack_trace_line"),
-        "trace_col" => Some("rut_runtime_stack_trace_col"),
-        "trace_render" => Some("rut_runtime_stack_trace_render"),
-        "weak_new" => Some("rut_runtime_weak_new"),
-        "weak_upgrade" => Some("rut_runtime_weak_upgrade"),
-        _ => None,
-    };
-    if let Some(name) = explicit {
-        return Some(name);
-    }
-    for row in rut_abi::runtime::builtins::BUILTINS {
-        if row.owner == "builtin" && row.leaf == leaf {
-            return Some(row.entry.name);
-        }
-    }
-    None
-}

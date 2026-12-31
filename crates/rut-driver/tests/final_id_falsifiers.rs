@@ -12,7 +12,7 @@ mod common;
 use common as rut_vm;
 /// Compile a world of `(name, src, deps)` rooted at the last module
 /// and hand the linked program back — a diagnostic fails HERE.
-fn linked(modules: &[(&str, &str, &[&str])]) -> rut_driver::Compiled {
+fn linked(modules: &[(&str, &str, &[&str])]) -> rut_driver::CompiledRun {
     let mut program = rut_driver::Bundle::builder();
     for (spec, src, deps) in modules {
         program = program.pkg(

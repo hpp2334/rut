@@ -6,14 +6,11 @@
 //! provider-build discovery).
 
 use rut_abi::capabilities::Capability;
-use rut_abi::provider::{
-    ProviderKind, RUST_PROVIDER_ABI, RUST_PROVIDER_ROW_KEYS, WASI_TARGET, WEB_WASM_TARGET,
-};
+use rut_abi::provider::{ProviderKind, RUST_PROVIDER_ROW_KEYS, WASI_TARGET, WEB_WASM_TARGET};
 
-use super::expect::expect_field_string;
-use super::jsonc::JNode;
-use super::walk::{expect_object, raw, underscore_refused};
+use super::walk::{expect_field_string, expect_object, raw, underscore_refused};
 use super::{HostProviders, ManifestError, ProviderDecl};
+use crate::jsonc::JNode;
 
 /// Walk the top-level `host` table: only `providers` is defined.
 pub(super) fn walk_host(value: &JNode, out: &mut HostProviders) -> Result<(), ManifestError> {
@@ -209,7 +206,11 @@ fn parse_imports(path: &str, value: &JNode) -> Result<Vec<String>, ManifestError
 /// Refuse a capability name outside its provider kind's catalog family:
 /// `wasi` rows declare catalog-v2 WASI package groups only, `web-wasm`
 /// rows browser groups only, and `native`/`rust` rows no imports.
-fn validate_decl_imports(kind: ProviderKind, imports: &[String], path: &str) -> Result<(), String> {
+pub(crate) fn validate_decl_imports(
+    kind: ProviderKind,
+    imports: &[String],
+    path: &str,
+) -> Result<(), String> {
     for name in imports {
         let cap = Capability::from_name(name)
             .ok_or_else(|| format!("{path}: unknown capability '{name}' (catalog v2)"))?;
@@ -299,185 +300,4 @@ pub(crate) fn validate_provider_artifact_path(
         ));
     }
     Ok(())
-}
-
-/// Validate a manifest's declared provider rows against the exact provider
-/// file records supplied for its package tree. Used by hand-built packages
-/// (PkgBuilder/BundleBuilder) and by the source-zip packer.
-pub(crate) fn validate_provider_files(
-    package: &str,
-    declared: &[ProviderDecl],
-    files: &[(String, Vec<u8>)],
-) -> Result<(), String> {
-    let mut seen = vec![false; files.len()];
-    for (i, decl) in declared.iter().enumerate() {
-        if decl.kind == ProviderKind::Rust {
-            if decl.abi != RUST_PROVIDER_ABI {
-                return Err(format!(
-                    "package `{package}`: rust provider row abi {} (want {RUST_PROVIDER_ABI})",
-                    decl.abi
-                ));
-            }
-            if !decl.target.is_empty() || !decl.artifact.is_empty() || !decl.imports.is_empty() {
-                return Err(format!(
-                    "package `{package}`: rust provider row host.providers[{i}] has the exact shape {{\"kind\":\"rust\",\"abi\":1}} — no target, artifact, or imports"
-                ));
-            }
-            if declared[..i]
-                .iter()
-                .any(|prev| prev.kind == ProviderKind::Rust)
-            {
-                return Err(format!(
-                    "package `{package}`: duplicate row for kind 'rust'"
-                ));
-            }
-            if let Some(j) = declared
-                .iter()
-                .position(|p| matches!(p.kind, ProviderKind::Wasi | ProviderKind::Native))
-            {
-                return Err(format!(
-                    "package `{package}`: provider row host.providers[{i}] kind 'rust' cannot coexist with host.providers[{j}] kind '{}' — a rust in-process host row may coexist with web-wasm rows only",
-                    declared[j].kind.name()
-                ));
-            }
-            // rust is a declaration, not an artifact: no provider file record
-            continue;
-        }
-        if !decl.kind.accepts_target(&decl.target) {
-            return Err(format!(
-                "package `{package}`: provider artifact '{}' target '{}' is not accepted for kind '{}'",
-                decl.artifact,
-                decl.target,
-                decl.kind.name()
-            ));
-        }
-        validate_provider_artifact_path(decl.kind, &decl.target, &decl.artifact).map_err(|why| {
-            format!(
-                "package `{package}`: manifest provider artifact '{}' is not a canonical channel path — {why}",
-                decl.artifact
-            )
-        })?;
-        validate_decl_imports(
-            decl.kind,
-            &decl.imports,
-            &format!("package `{package}`: host.providers[{i}]"),
-        )?;
-        if decl.abi != 1 {
-            return Err(format!(
-                "package `{package}`: provider artifact '{}' abi {} (want 1)",
-                decl.artifact, decl.abi
-            ));
-        }
-        if declared[..i]
-            .iter()
-            .any(|prev| prev.kind == decl.kind && prev.target == decl.target)
-        {
-            return Err(format!(
-                "package `{package}`: duplicate provider row for kind '{}' target '{}'",
-                decl.kind.name(),
-                decl.target
-            ));
-        }
-        let mut found = None;
-        for (i, (path, _)) in files.iter().enumerate() {
-            if path == &decl.artifact {
-                if found.is_some() {
-                    return Err(format!(
-                        "package `{package}`: duplicate provider file record for '{}'",
-                        decl.artifact
-                    ));
-                }
-                found = Some(i);
-            }
-        }
-        let Some(idx) = found else {
-            return Err(format!(
-                "package `{package}`: manifest declares provider artifact '{}' (kind '{}' target '{}') but no provider file record supplies it",
-                decl.artifact,
-                decl.kind.name(),
-                decl.target
-            ));
-        };
-        seen[idx] = true;
-    }
-    for (i, (path, _)) in files.iter().enumerate() {
-        if !seen[i] {
-            if declared
-                .iter()
-                .any(|d| d.kind != ProviderKind::Rust && d.artifact == *path)
-            {
-                continue;
-            }
-            return Err(format!(
-                "package `{package}`: provider file '{path}' is not declared in manifest host.providers"
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The channel directories a package's provider artifacts may live under;
-/// any undeclared file beneath one is a source-tree violation.
-pub(crate) fn is_provider_channel_path(rel: &str) -> bool {
-    rel.starts_with(&format!("{}/", ProviderKind::Wasi.artifact_channel()))
-        // The retired preview1 channel is still recognized as a channel so
-        // any file left there is refused as undeclared, never packed inert.
-        || rel.starts_with("host/wasi/wasm32-wasip1/")
-        || rel.starts_with("host/web-wasm/")
-        || rel.starts_with("host/native/")
-        || rel.starts_with("host/rust/")
-}
-
-/// Collect and validate the provider files for one package tree staged as
-/// archive entries under `prefix` (`""` at the source-zip root, or a
-/// `deps/<identity>/` group). `entries` names are archive-relative; the
-/// returned records are package-relative and in declared order.
-pub(crate) fn provider_files_from_entries(
-    entries: &[(String, Vec<u8>)],
-    prefix: &str,
-    package: &str,
-    manifest: &super::Manifest,
-) -> Result<Vec<crate::provider::ProviderFileRecord>, String> {
-    let declared_paths: Vec<&str> = manifest
-        .host
-        .providers
-        .iter()
-        .filter(|d| d.kind != ProviderKind::Rust)
-        .map(|d| d.artifact.as_str())
-        .collect();
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    for decl in &manifest.host.providers {
-        if decl.kind == ProviderKind::Rust {
-            continue;
-        }
-        let key = format!("{prefix}{}", decl.artifact);
-        let bytes = entries
-            .iter()
-            .find(|(n, _)| n == &key)
-            .map(|(_, b)| b.clone())
-            .ok_or_else(|| {
-                format!(
-                    "package `{package}`: manifest declares provider artifact '{}' but the tree carries no such file",
-                    decl.artifact
-                )
-            })?;
-        files.push((decl.artifact.clone(), bytes));
-    }
-    // reject undeclared files under provider channel dirs only (inert root
-    // files / README stay legal)
-    for (name, _) in entries {
-        let Some(rel) = name.strip_prefix(prefix) else {
-            continue;
-        };
-        if is_provider_channel_path(rel) && !declared_paths.contains(&rel) {
-            return Err(format!(
-                "package `{package}`: undeclared provider file '{rel}' under a provider channel directory (declare it in manifest host.providers or delete it)"
-            ));
-        }
-    }
-    validate_provider_files(package, &manifest.host.providers, &files)?;
-    Ok(files
-        .into_iter()
-        .map(|(path, bytes)| crate::provider::ProviderFileRecord { path, bytes })
-        .collect())
 }

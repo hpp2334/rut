@@ -78,14 +78,6 @@ struct DepModBind<'a> {
     gated: Option<crate::keyed::CapabilityKey>,
 }
 
-fn cap_static(key: &crate::keyed::CapabilityKey) -> &'static str {
-    crate::manifest::Builtin::ALL_KEYS
-        .iter()
-        .copied()
-        .find(|k| *k == &*key.0)
-        .expect("a capability key is one of the manifest's keys")
-}
-
 fn path_segments(data: &crate::keyed::PkgCompiledData, module: ModuleId) -> Vec<Box<str>> {
     let name = crate::mods::ModuleEdges::name_of(data.module_path(module));
     name.split('/')
@@ -481,8 +473,9 @@ impl Compile<'_> {
             module,
             depth: 0,
         })?;
-        if let Some(key) = tree.gated {
-            self.build.err(leaf.span, crate::pkg::scope::gate_msg(key));
+        if let Some(key) = &tree.gated {
+            self.build
+                .err(leaf.span, crate::pkg::scope::gate_msg(&key.0));
             return Err(());
         }
         self.scope
@@ -537,7 +530,7 @@ impl Compile<'_> {
                         tree.children.insert(
                             row.name.id,
                             DepMod {
-                                gated: Some(cap_static(g)),
+                                gated: Some(g.clone()),
                                 ..DepMod::default()
                             },
                         );
@@ -632,7 +625,7 @@ impl Compile<'_> {
         }
         if let Some(g) = surface_gate {
             return Ok(DepMod {
-                gated: Some(cap_static(&g)),
+                gated: Some(g),
                 ..DepMod::default()
             });
         }

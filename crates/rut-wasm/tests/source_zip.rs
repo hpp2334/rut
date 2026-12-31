@@ -194,6 +194,28 @@ fn source_only_host_rows_without_web_provider_fail_mount_loudly() {
 }
 
 #[test]
+fn source_only_host_row_in_a_child_module_fails_mount_loudly() {
+    let engine = RutEngine::new();
+    let zip = write_zip(&[
+        ("rut.jsonc", br#"{"name": "solo"}"#),
+        (
+            "src/index.rut",
+            b"import * as c from \"@/child\";\nexport function main() -> i32 { return c::ok(); }\n",
+        ),
+        (
+            "src/child.rut",
+            b"export host function ping() -> i32;\nexport function ok() -> i32 { return 0; }\n",
+        ),
+    ]);
+    let out = engine.mount_package(&zip);
+    assert!(out.contains("\"ok\":false"), "{out}");
+    assert!(
+        out.contains("no matching web-wasm provider artifact"),
+        "{out}"
+    );
+}
+
+#[test]
 fn rust_only_package_fails_mount_naming_missing_web_wasm_provider() {
     let dir = rut_testkit::fixture_package_dir("rust-host");
     let zip = rut_native::pack_dir(&dir).expect("pack rust-host fixture");

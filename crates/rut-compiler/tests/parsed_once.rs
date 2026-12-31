@@ -10,28 +10,22 @@
 //! panels in file order, and the program check's miss still names the
 //! file the `use` was written in.
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::Spec;
 
 /// A staged package: the root file, then `(mod path, edge vis, text)`
 /// children — each recorded as `<path>.rut`.
 fn key(name: &str) -> Spec {
-    Spec::of(name, 0).expect("a package name")
+    Spec::new(name, 0)
 }
 
-fn pkg(name: &str, root: &str, children: &[(&str, &str)]) -> StagedPkg {
-    let mut files = Vec::with_capacity(1 + children.len());
-    files.push(ModuleSource::root(root.to_string()));
-    files.extend(children.iter().map(|(file, text)| ModuleSource {
-        text: text.to_string(),
-        module_path: file.to_string(),
-    }));
-    StagedPkg {
-        spec: key(name),
-        files,
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin: false,
+fn pkg(name: &str, root: &str, children: &[(&str, &str)]) -> TestPkg {
+    let mut pkg = TestPkg::new(name, 0, root);
+    for (file, text) in children {
+        pkg = pkg.with_file(file, text);
     }
+    pkg
 }
 
 const ROOT: &str =
@@ -50,16 +44,15 @@ fn line_of(text: &str, lo: u32) -> usize {
 /// parsed alone and intact, and the root's call into it resolves.
 #[test]
 fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         ROOT,
         &[
             ("a.rut", "export function broken() {\n    let x = 1;\n"),
             ("b.rut", B),
         ],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(
         out.diags().is_empty(),
         "no file's diagnostic lands in another: {:?}",
@@ -73,16 +66,15 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
 /// names `app/a` and none names `app/b`.
 #[test]
 fn a_real_error_in_a_child_names_only_that_child() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         ROOT,
         &[
             ("a.rut", "export function broken() { let = ;"),
             ("b.rut", B),
         ],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(out.emit_wasm().is_err(), "the error refuses the unit");
     assert!(!out.diags().is_empty());
     for d in out.diags() {
@@ -100,13 +92,12 @@ fn a_real_error_in_a_child_names_only_that_child() {
 /// was content, and the file failed to parse).
 #[test]
 fn a_bom_child_file_compiles() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "\n\nimport * as a from \"@/a\";\nexport function root_fn() {\n    a::ok();\n}\n",
         &[("a.rut", "\u{FEFF}export function ok() {}\n")],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     assert!(out.emit_wasm().is_ok());
 }
@@ -118,8 +109,7 @@ fn a_bom_child_file_compiles() {
 #[test]
 fn a_crlf_child_file_does_not_move_the_next_file() {
     let b = "export function ok() {\n    let q = undefined_name;\n}\n";
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         ROOT,
         &[
@@ -129,8 +119,8 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
             ),
             ("b.rut", b),
         ],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(
         out.emit_wasm().is_err(),
         "the unknown name refuses the unit"
@@ -140,32 +130,6 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
         assert_eq!(d.file.as_str(), "app/b", "the diag names `b`: {}", d.msg);
         assert_eq!(line_of(b, d.start), 2, "on `b`'s own line 2");
     }
-}
-
-/// A file that did not parse contributes no host rows; its clean
-/// siblings' rows stand (the compile reports the syntax).
-#[test]
-fn host_rows_skip_only_the_broken_file() {
-    let rows = rut_compiler::host_rows(vec![pkg(
-        "app",
-        "export host function top(x: i64) -> i64;\n",
-        &[
-            ("a.rut", "export host function inner(x: i64) -> i64;\n"),
-            (
-                "b.rut",
-                "export host function gone(x: i64) -> i64;\nlet = ;\n",
-            ),
-        ],
-    )]);
-    let mut names: Vec<String> = rows
-        .iter()
-        .filter(|(spec, _)| spec.pkg() == "app")
-        .flat_map(|(_, rows)| rows)
-        .map(|r| r.name().to_string())
-        .collect();
-    names.sort();
-    assert_eq!(names, vec!["inner".to_string(), "top".to_string()]);
-    assert_eq!(rows.len(), 1, "only the loaded spec answers rows");
 }
 
 /// Each package owns its name table (minted at its load): two
@@ -178,12 +142,10 @@ fn two_compilers_over_the_same_packages_compile_equal() {
         ROOT,
         &[("a.rut", "export function a_fn() {}\n"), ("b.rut", B)],
     );
-    let mut first = Compiler::new();
-    first.add_pkg(staged.clone());
-    let first = first.compile(&key("app"));
-    let mut second = Compiler::new();
-    second.add_pkg(staged);
-    let second = second.compile(&key("app"));
+    let pkgs = vec![staged.clone()];
+    let first = common::compile(&pkgs, &key("app"));
+    let pkgs = vec![staged];
+    let second = common::compile(&pkgs, &key("app"));
     assert!(first.diags().is_empty(), "{:?}", first.diags());
     assert!(second.diags().is_empty(), "{:?}", second.diags());
     let e1 = first.emit_wasm().expect("the first compiler emits");
@@ -199,13 +161,12 @@ fn two_compilers_over_the_same_packages_compile_equal() {
 /// (`app/imp`), and a root-level miss carries the bare package label.
 #[test]
 fn program_check_names_the_importing_file() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "\nexport function root_fn() {}\n",
         &[("imp.rut", "import { Thing } from \"missing\";\n")],
-    ));
-    let compiled = compiler.compile(&key("app"));
+    )];
+    let compiled = common::compile(&pkgs, &key("app"));
     let out = &compiled;
     assert!(out.emit_wasm().is_err(), "the head is not offered");
     assert_eq!(out.diags().len(), 1, "{:?}", out.diags());
@@ -215,12 +176,11 @@ fn program_check_names_the_importing_file() {
         "{}",
         out.diags()[0].msg
     );
-    let rendered = compiled.render_diags();
+    let rendered = common::render_diags(&compiled, &pkgs);
     assert!(rendered.contains("--> app/imp:"), "{rendered}");
     // and a root-level use keeps the bare label shape
-    let mut flat = Compiler::new();
-    flat.add_pkg(pkg("app", "import { Thing } from \"missing\";\n", &[]));
-    let compiled = flat.compile(&key("app"));
+    let pkgs = vec![pkg("app", "import { Thing } from \"missing\";\n", &[])];
+    let compiled = common::compile(&pkgs, &key("app"));
     let out = &compiled;
     assert!(out.emit_wasm().is_err(), "not offered");
     assert_eq!(out.diags().len(), 1, "{:?}", out.diags());
@@ -230,7 +190,7 @@ fn program_check_names_the_importing_file() {
         "{}",
         out.diags()[0].msg
     );
-    let rendered = compiled.render_diags();
+    let rendered = common::render_diags(&compiled, &pkgs);
     assert!(rendered.contains("--> app:"), "{rendered}");
 }
 
@@ -243,16 +203,15 @@ fn program_check_names_the_importing_file() {
 /// `[lex…, parse…]` kept whole.
 #[test]
 fn a_packages_panel_is_its_files_panels_in_file_order() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "\n\nimport * as x from \"@/x\";\nimport * as y from \"@/y\";\nexport function root_fn() {\n    x::ok();\n    y::ok();\n}\n",
         &[
             ("x.rut", "export function ok() { let = ;\n"),
             ("y.rut", "export function ok() {}\nlet s = \"unterminated;\n"),
         ],
-    ));
-    let compiled = compiler.compile(&key("app"));
+    )];
+    let compiled = common::compile(&pkgs, &key("app"));
     let out = &compiled;
     assert!(
         out.emit_wasm().is_err(),
@@ -269,7 +228,7 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
     }
     assert!(seen_y, "`y`'s lex row is on the panel: {:?}", out.diags());
     // the user-facing panel: `x`'s display names before `y`'s
-    let rendered = compiled.render_diags();
+    let rendered = common::render_diags(&compiled, &pkgs);
     let x_at = rendered.find("app/x").expect("x's row renders");
     let y_at = rendered.find("app/y").expect("y's row renders");
     assert!(
@@ -285,13 +244,12 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
 /// child's.
 #[test]
 fn a_call_site_argument_diag_names_the_callers_file() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() {\n    b::take(1);\n}\n",
         &[("b.rut", "export function take(s: str) {}\n")],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(
         out.emit_wasm().is_err(),
         "the argument mismatch refuses the unit"
@@ -322,8 +280,7 @@ fn a_call_site_argument_diag_names_the_callers_file() {
 #[test]
 fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     // the cross-file shape: the alias lives in `num`, the bound in `b`
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() {\n    let r = b::f(1);\n}\n",
         &[
@@ -331,8 +288,8 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
             ("b.rut", "import { Numeric } from \"@/num\";\n\nexport function f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n",
             ),
         ],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(
         out.emit_wasm().is_ok(),
         "the cross-file bound compiles: {:?}",
@@ -340,13 +297,12 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     );
 
     // the control: alias, bound, and call in ONE file
-    let mut same = Compiler::new();
-    same.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "type Numeric = i32 | f64;\n\nfunction f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer function main() -> i32 {\n    return f(1);\n}\n",
         &[],
-    ));
-    let out = same.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(
         out.emit_wasm().is_ok(),
         "the same-file control compiles: {:?}",
@@ -370,17 +326,16 @@ fn an_ops_row_carries_its_fn_module_file() {
         "export function ok() -> i64 {{\n{}    return p24;\n}}\n",
         pad(25)
     );
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg(
+    let pkgs = vec![pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() -> i64 {\n    return b::ok();\n}\n",
         &[("b.rut", &ok)],
-    ));
-    let out = compiler.compile(&key("app"));
+    )];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("the multi-module package emits");
     assert_eq!(emitted.offers.len(), 1);
-    assert!(out.wasm_dump().contains("offer main"));
+    assert_eq!(emitted.offers[0].name, "main");
 }
 
 /// A child function's source position is its own module file's line,
@@ -395,9 +350,8 @@ fn a_child_fn_positions_are_its_own_files_lines() {
             .collect::<String>()
     );
     let b = "export function zz_child_probe() -> i64 {\n    return missing_name;\n}\n";
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg("app", &root, &[("b.rut", b)]));
-    let out = compiler.compile(&key("app"));
+    let pkgs = vec![pkg("app", &root, &[("b.rut", b)])];
+    let out = common::compile(&pkgs, &key("app"));
     assert!(!out.diags().is_empty(), "the unknown name refuses the unit");
     let diag = out
         .diags()

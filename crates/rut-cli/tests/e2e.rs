@@ -47,8 +47,8 @@ fn run_case(src: &str, fuel: u64) -> (Vec<String>, Option<String>, u64) {
 }
 
 /// The demo-envelope lane over the case world: the same compile plus
-/// the AST JSON + structured dump a `Compiled` carries.
-fn compile_out(src: &str, module: &str) -> rut_driver::Compiled {
+/// the AST JSON + structured dump a `CompiledRun` carries.
+fn compile_out(src: &str, module: &str) -> rut_driver::CompiledRun {
     compile(src, module)
 }
 
@@ -63,7 +63,7 @@ fn ast_text(src: &str) -> String {
 /// `src` are preserved). The root DECLARES its uses structurally: the
 /// case world's heads (`ink` — the libs the world mounts, `Logger`'s
 /// use appended above included).
-fn compile(src: &str, module: &str) -> rut_driver::Compiled {
+fn compile(src: &str, module: &str) -> rut_driver::CompiledRun {
     let combined = with_logger_use(src);
     let mut program = rut_driver::Bundle::builder().pkg(
         rut_driver::Pkg::builder(module, &combined)
@@ -81,7 +81,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
 
 /// The bare world: one source pkg over the auto core — the
 /// single-module diags the old `compile_module` lane answered.
-fn compile_bare(src: &str, module: &str) -> rut_driver::Compiled {
+fn compile_bare(src: &str, module: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module(module, src).build())
         .build()
@@ -605,7 +605,7 @@ fn dump_is_labeled_and_spanned() {
     let src = r#"enum Flavor { Sweet, Sour }
 offer function main() -> nil { Logger::new("app").info(f"{1 + 1}"); }
 "#;
-    // the AST dumps ride Compiled (the demo envelope lane)
+    // the AST dumps ride CompiledRun (the demo envelope lane)
     let out = compile_out(src, "main");
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let text = ast_text(src);
@@ -1152,7 +1152,7 @@ offer function main() -> nil {
 }
 "#;
     // the dump labels member visibility (annotated members only) —
-    // the AST dumps ride Compiled (the demo envelope lane)
+    // the AST dumps ride CompiledRun (the demo envelope lane)
     let out = compile_out(src, "main");
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let text = ast_text(src);

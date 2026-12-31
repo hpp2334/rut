@@ -13,51 +13,24 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The exact root `pub use` identifier set of the compiler class face.
-const EXPECTED_ROOT_PUB_USE: [&str; 45] = [
+const EXPECTED_ROOT_PUB_USE: [&str; 18] = [
     "Compilation",
     "DoubledSpelling",
-    "BadSpec",
     "EmitError",
     "Emitted",
-    "HostBindingId",
     "HostDemandRow",
-    "HostProviders",
     "OfferSig",
     "PackageDiag",
-    "ProviderDecl",
-    "ProviderKind",
+    "PackageInput",
     "Spec",
-    "identity",
-    "is_identity",
-    "parse_identity",
-    "DEPS_DIR",
-    "url_origin",
-    "valid_pkg_name",
-    "valid_registry_origin",
-    "valid_version",
-    "valid_version_request",
-    "version_satisfies",
-    "Builtin",
-    "Manifest",
-    "ManifestError",
-    "MidMiss",
-    "ModuleSource",
     "ModuleEdges",
     "ModuleId",
     "ModuleTree",
     "ModuleTreeBuilder",
     "ReexportEdge",
     "ReexportTarget",
-    "SpecEdge",
-    "SpecLookup",
     "SpecRefused",
     "Compiler",
-    "HostBindings",
-    "HostKey",
-    "HostRow",
-    "LoadedPackages",
-    "StagedPkg",
-    "host_rows",
     "refusal_msg",
 ];
 
@@ -113,7 +86,7 @@ fn internal_files() -> Vec<PathBuf> {
         "keyed/data.rs",
         "keyed/key.rs",
         "keyed/label.rs",
-        "keyed/native.rs",
+        "keyed/intrinsic.rs",
         "link/mod.rs",
         "link/label.rs",
         "pkg/data.rs",
@@ -131,6 +104,7 @@ fn internal_files() -> Vec<PathBuf> {
         "pkg/mono.rs",
         "host.rs",
         "session/error.rs",
+        "session/load.rs",
         "wasm/ctx.rs",
         "wasm/emit.rs",
         "wasm/lower.rs",
@@ -485,9 +459,8 @@ fn root_public_face_is_exact() {
 }
 
 /// The provider-kind vocabulary has ONE typed home (`rut-abi::provider`):
-/// the compiler re-exports the one `ProviderKind` enum and declares no
-/// second kind/parser of its own; the retired static Rust-host injection
-/// doors never return to the compiler face.
+/// the compiler defines no second kind/parser of its own, and the retired
+/// static Rust-host injection doors never return to the compiler face.
 #[test]
 fn provider_kind_has_one_home_and_no_static_host_rails() {
     let mut hits = Vec::new();
@@ -516,17 +489,16 @@ fn provider_kind_has_one_home_and_no_static_host_rails() {
          host injection rail:\n{}",
         hits.join("\n")
     );
-    let manifest = code_only(
-        &std::fs::read_to_string(src_root().join("manifest.rs")).expect("read manifest.rs"),
-    );
+    let driver_manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root")
+        .join("crates/rut-driver/src/package/manifest/mod.rs");
+    let manifest =
+        code_only(&std::fs::read_to_string(&driver_manifest).expect("read driver manifest module"));
     assert!(
-        manifest.contains("pub use rut_abi::provider::ProviderKind;"),
-        "the compiler manifest module re-exports the one `rut-abi` ProviderKind"
-    );
-    let lib = code_only(&std::fs::read_to_string(src_root().join("lib.rs")).expect("read lib.rs"));
-    assert!(
-        root_pub_use_identifiers(&lib).contains("ProviderKind"),
-        "the compiler root face re-exports the one ProviderKind"
+        manifest.contains("ProviderKind"),
+        "the package model's manifest module owns the re-exported ProviderKind"
     );
 }
 

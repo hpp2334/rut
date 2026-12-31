@@ -7,12 +7,13 @@ use rut_ast::sym;
 use rut_ast::IdentId;
 
 use crate::keyed::{
-    BodyCode, BodyKey, HostBodyCode, IntrinsicClass, NativeEntry, NativeShape, NativeTable,
+    BodyCode, BodyKey, HostBodyCode, IntrinsicCallShape, IntrinsicClass, IntrinsicEntry,
+    IntrinsicTable,
 };
 use crate::session::HostKey;
 
-fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static NativeEntry> {
-    NativeTable::get().lookup(owner, name)
+fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static IntrinsicEntry> {
+    IntrinsicTable::get().lookup(owner, name)
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
@@ -28,7 +29,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let e = entry(Some(owner), name)?;
-        if e.class != IntrinsicClass::HostBacked {
+        if e.class != IntrinsicClass::RuntimeBacked {
             return None;
         }
         Some(self.run_intrinsic_entry(e, recv, ptys, ret_ty, sp))
@@ -36,21 +37,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn run_intrinsic_entry(
         &mut self,
-        e: &'static NativeEntry,
+        e: &'static IntrinsicEntry,
         recv: Option<u16>,
         _ptys: &[TypeId],
         ret_ty: TypeId,
         _sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         match e.shape {
-            NativeShape::SlotHost => {
+            IntrinsicCallShape::SlotRuntime => {
                 let _ = recv.ok_or(())?;
             }
-            NativeShape::Mint | NativeShape::MintFromArg => {}
-            NativeShape::SlotDowncast => {
+            IntrinsicCallShape::Mint | IntrinsicCallShape::MintFromArg => {}
+            IntrinsicCallShape::SlotDowncast => {
                 let _ = recv.ok_or(())?;
             }
-            NativeShape::Free => unreachable!("a method lookup never answers a free row"),
+            IntrinsicCallShape::Free => unreachable!("a method lookup never answers a free row"),
         }
         Ok(ret_ty)
     }
@@ -64,7 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> Option<TcResult<TypeId>> {
         let name_text = self.compile.scope.fn_text(&self.compile.build, name);
         if let Some(e) = entry(None, name) {
-            if !super::launcher::is_launcher(e.name) {
+            if e.class != IntrinsicClass::AsyncLauncher {
                 self.recorder
                     .note_target(crate::keyed::CallTarget::Intrinsic(e.id));
             }
@@ -158,12 +159,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     fn run_intrinsic_free(
         &mut self,
-        e: &'static NativeEntry,
+        e: &'static IntrinsicEntry,
         generics: &[TyRef],
         args: &[ExprRef],
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        if super::launcher::is_launcher(e.name) {
+        if e.class == IntrinsicClass::AsyncLauncher {
             return self.run_launcher_entry(e, generics, args, sp);
         }
         match e.name {

@@ -10,10 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::bundle::{parse_manifest_engine, pkg_fp, Builtin};
-use rut_compiler::ModuleSource;
+use crate::package::identity::pkg_fp;
+use crate::package::manifest::{parse_manifest_engine, Builtin};
+use crate::package::module::{source_text, ModuleText, PackageData};
 use rut_compiler::Spec;
-use rut_compiler::StagedPkg;
 
 /// The package name of the language's own lib — the one home is
 /// [`rut_ast::sym::ENGINE_PKG`].
@@ -61,7 +61,7 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
 /// the engine-only exemptions. Computed over the src files (the root
 /// body + every declared child), sorted.
 pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
-    crate::bundle::identity::tree_fp(files.iter().copied())
+    crate::package::identity::tree_fp(files.iter().copied())
 }
 
 /// A staged pkg's source-tree fingerprint — the load law's identity
@@ -74,28 +74,27 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
 /// copied. (Was a method on the staged row; it hashes bytes, so it
 /// lives beside the embedded tree — the pure compiler cannot spell
 /// sha256.)
-fn source_fingerprint(pkg: &StagedPkg, root: &str) -> u64 {
+fn source_fingerprint(pkg: &PackageData, root: &str) -> u64 {
     // the store-relative spelling: the root is `src/index.rut`, every
     // child `src/<module_path>` — exactly the embedded list's paths.
-    // The one list's root row carries the module path `index.rut`,
-    // every child its own.
+    // The texts are read through each parsed doc's `Doc::text` door.
     let mut files: Vec<(String, &[u8])> = Vec::new();
-    for m in &pkg.files {
+    for m in &pkg.modules {
         let path = if m.module_path == "index.rut" {
             root.to_string()
         } else {
             format!("src/{}", m.module_path)
         };
-        files.push((path, m.text.as_bytes()));
+        files.push((path, source_text(&m.doc).as_bytes()));
     }
-    crate::bundle::identity::tree_fp(files)
+    crate::package::identity::tree_fp(files)
 }
 
 /// Is this pkg byte-identical to the engine's embedded tree of its
 /// own name? (the load law's adoption key — a walk/pack/store
 /// door carrying the REAL bytes gains the marker; a forged
 /// variant's fingerprint diverges)
-fn is_engine_tree(pkg: &StagedPkg) -> bool {
+fn is_engine_tree(pkg: &PackageData) -> bool {
     if pkg.spec.pkg() != BUILTIN_PKG {
         return false;
     }
@@ -109,7 +108,7 @@ fn is_engine_tree(pkg: &StagedPkg) -> bool {
 /// is not the engine is never a prelude. Every other pkg passes
 /// through untouched. (The byte-identity check lives here: the pure
 /// compiler cannot see the embedded bytes.)
-pub(crate) fn admit(pkg: &mut StagedPkg) -> Result<(), String> {
+pub(crate) fn admit(pkg: &mut PackageData) -> Result<(), String> {
     if pkg.engine_builtin || pkg.spec.pkg() != BUILTIN_PKG {
         return Ok(());
     }
@@ -124,7 +123,7 @@ pub(crate) fn admit(pkg: &mut StagedPkg) -> Result<(), String> {
 
 /// The staged `builtin` lib: its root body, its declared child modules,
 /// and its manifest.
-pub(crate) fn builtin_pkg() -> StagedPkg {
+pub(crate) fn builtin_pkg() -> PackageData {
     // The provider's truth is the FILE, once: the engine parses its own
     // `crates/rut-driver/builtin/rut.jsonc` bytes — the capability surface is
     // reviewable as a manifest diff on BOTH ends (a code-built record
@@ -151,7 +150,7 @@ pub(crate) fn builtin_pkg() -> StagedPkg {
     ] {
         mods.insert(
             stem.to_string(),
-            ModuleSource {
+            ModuleText {
                 text: text.to_string(),
                 module_path: format!("{stem}.rut"),
             },
@@ -178,16 +177,6 @@ pub(crate) fn builtin_pkg() -> StagedPkg {
         .iter()
         .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
         .collect();
-    let spec = Spec::of(BUILTIN_PKG, pkg_fp(BUILTIN_MANIFEST.as_bytes(), &rows))
-        .expect("the embedded builtin package name is a package name");
-    let mut files = Vec::with_capacity(1 + mods.len());
-    files.push(ModuleSource::root(BUILTIN_MOD.to_string()));
-    files.extend(mods.into_values());
-    StagedPkg {
-        spec,
-        files,
-        manifest,
-        declared_by: None,
-        engine_builtin: true,
-    }
+    let spec = Spec::new(BUILTIN_PKG, pkg_fp(BUILTIN_MANIFEST.as_bytes(), &rows));
+    PackageData::from_sources(spec, manifest, BUILTIN_MOD.to_string(), mods, None, true)
 }

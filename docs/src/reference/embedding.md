@@ -5,7 +5,7 @@ packages, compiles them to **one guest core-wasm module plus metadata**,
 converts that into the engine-neutral **`EngineInput`**, builds an engine
 (wasmtime natively) under a provider policy and limits, and drives rut
 offer functions. One value flows end to end: **`Bundle` → `Session` →
-`Compiled` → `EngineInput` → `Engine`**. Compiling and type-checking rut
+`CompiledRun` → `EngineInput` → `Engine`**. Compiling and type-checking rut
 code never requires any Rust: host rows are declared in rut source
 ([host functions](host-fns.md)), implemented either by package-local
 provider artifacts ([providers](providers.md)) or in-process by a
@@ -60,18 +60,21 @@ providers](host-fns.md#in-process-rust-host-providers)).
 //    the two seams, then parsed back; or a hand-built Bundle. Url/registry
 //    deps mount from the depot: a miss names `rut install`.
 let fs = rut_native::Disk::new();
+// hosts resolve an OS path once at the boundary; the driver takes rooted Keys
+let root = rut_native::resolve_cwd(std::path::Path::new("app"))?;
 // the depot holds its fs EXCLUSIVELY (&mut), so a reader + depot pass
 // two instances (stateless media: a second Disk is the same medium)
 let mut depot_fs = rut_native::Disk::new();
-let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+let home = rut_native::rut_home_key()?;
+let depot = rut_driver::FileDepot::at(&mut depot_fs, &home);
 let program = rut_driver::Bundle::parse(
     rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack("app")?
+        .pack(&root)?
         .bytes(),
 )?;
 
-// 2. Compile once. Diagnostics ride Compiled::diags(); provider targets
+// 2. Compile once. Diagnostics ride CompiledRun::diags(); provider targets
 //    are visible for policy authoring. External artifacts ride
 //    provider_targets(); kind:"rust" declarations ride rust_provider_targets().
 let compiled = rut_driver::Session::builder()
@@ -168,7 +171,7 @@ let engine = rut_wasmtime::Engine::builder(input)
 let answer: i32 = engine.call_offer("ping_offer", (41,))?;
 ```
 
-- `Compiled::rust_provider_targets()` returns `&[RustProviderTarget]`
+- `CompiledRun::rust_provider_targets()` returns `&[RustProviderTarget]`
   with `package_name`, the exact package `Spec` `package_hash`, and
   compiled `row_count`. These declarations have no `ProviderTarget`
   artifact row and no `ProviderRecord`; `EngineInput.rust_declarations`
@@ -239,19 +242,20 @@ program value:
 | lane | what it does |
 |---|---|
 | `rut_native::dir_pkgs(dir)` | the closure: one package graph (`[deps]` recursion; path cycles refuse with `path dependency cycle: ...`, plain-path name conflicts refuse with `package name conflict: ...`, content-addressed identity dirs and url/registry rows coexist by identity, name-mismatch is an error), lock pins vouched at the depot door (absent is empty; unreadable/malformed refuses; lock `pkg` equals the manifest dep key), url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle`. |
-| `rut_driver::Packer::builder(&fs, &depot).build().pack(dir)` | the packer: walks the closure and answers `Packed` (source-zip bytes). `Bundle::parse(packed.bytes())` is the same program. |
+| `rut_driver::Packer::builder(&fs, &depot).build().pack(&root)` | the packer (a rooted `Key` root): walks the closure and answers `Packed` (source-zip bytes). `Bundle::parse(packed.bytes())` is the same program. |
 
 **The program value** — `rut_driver::Bundle` — has two origins: the
 PACKED ZIP and HANDS:
 
 | door | what it is |
 |---|---|
-| `Bundle::parse(&bytes)` | a packed **source zip** staged as source pkgs — the one load door: unpacks, validates, identity-checks every embedded dep and provider file, compiles nothing; the handle CLONES |
+| `Bundle::parse(&bytes)` | a packed **source zip** staged as parsed package models — the one load door: unpacks, validates, identity-checks every embedded dep and provider file, parses each module once into its package `Interner` (`PackageData`), compiles nothing; the handle CLONES |
 | `Bundle::builder()` / `BundleBuilder::module(name, src)` / `.root(name or key)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles |
 | `.pkg(Pkg::builder(name, src).children(rows).manifest(m).build())` | one package — source body (host rows included), mounted mod tree, declaration |
 
 `Pkg` is a frozen capsule: reads only — `spec()` (mount key: name +
-fingerprint), `name()`, `src()`, `children()`, `manifest()`,
+fingerprint), `name()`, `src()`/`children()` (read through each parsed
+`Doc::text`), `manifest()`,
 `with_manifest(m)` (restamps the declaration; the key recomputes),
 `providers()` (provider file records). `Bundle` exposes `pkgs()`,
 `root_spec()`, `manifest()`. The builder doors parse names at the door
@@ -285,7 +289,7 @@ never a file ([dependency kinds](dependency-kinds.md)).
 
 ## Url deps — the depot (`Depot` + `HttpRemote`)
 
-The store is the DEPOT: `rut_driver::FileDepot::at(&mut fs, &rut_home())`
+The store is the DEPOT: `rut_driver::FileDepot::at(&mut fs, &rut_home_key()?)`
 — the global dep store the CLI lanes ride, shared across projects, warm
 without per-project state. A primed row vouches its pin: `put(name, url,
 artifact, tree)` derives the sha256 inside and rides the meta back;
@@ -306,7 +310,8 @@ for (spec, url, bytes, tree) in vendored_rows {
     use rut_driver::Depot as _;
     depot.put(spec, &url, &bytes, &tree)?;
 }
-let packed = rut_driver::Packer::builder(&fs, &depot).build().pack(project_dir)?;
+let root = rut_native::resolve_cwd(project_dir)?;
+let packed = rut_driver::Packer::builder(&fs, &depot).build().pack(&root)?;
 let program = rut_driver::Bundle::parse(packed.bytes())?;
 ```
 
@@ -331,29 +336,41 @@ zip](source-zip.md).
 
 | API | Meaning |
 |---|---|
-| `Disk` (implements `rut_driver::Fs`) | the real filesystem — read/list/write over std, string keys (`/`-joined), unfollowed entry types on `list` |
+| `Disk` (implements `rut_driver::Fs`) | the real filesystem — read/list/write over std over rooted `Key`s, unfollowed entry types on `list` |
 | `MemDepot` | the closed-world depot — a primed map keyed `(name, sha, url)`; data only |
 | `HttpRemote` | the wire: `get_bytes` under hard timeouts, caching nothing; `online()` |
 | `dir_pkgs(dir)` | one package directory — and recursively its deps — as a `Bundle` |
 | `pack_dir(dir)` | one package directory's source-zip bytes, provider artifacts included — the one packer; a url row refuses (this lane never fetches) |
 | `embed_zip(dir, name)` | a build-script door — `pack_dir(dir)` written to `$OUT_DIR/<name>.zip` with `rerun-if-changed` armed; read with `include_bytes!(concat!(env!("OUT_DIR"), "/<name>.zip"))` |
-| `rut_home()` | `$RUT_HOME` → `$HOME/.rut` → `.rut`, read per call |
+| `rut_home()` | `$RUT_HOME` → `$HOME/.rut` → `.rut`, read per call (string env contract) |
+| `rut_home_key()` | the same home resolved once to a rooted `Key` for `FileDepot::at` |
+| `resolve_cwd(path)` | an OS path resolved once to a rooted `Key` (`Path` → `Key` boundary) |
 
 ## The run chain API (`rut-driver`)
 
 | API | Meaning |
 |---|---|
 | `Session::builder()` | the compose lane: `.bundle(program)` consumes the frozen program into the run (mounts in order, duplicate row keys dedup; the last rooted bundle claims the entrypoint), `.build()`, `.compile()` |
-| `Compiled` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `rust_provider_targets() -> &[RustProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
+| `CompiledRun` | the compiled yield: `diags() -> &[Diag]`, `render_diags() -> String`, `ast_json() -> Option<&str>` (root single-module AST JSON), `dump() -> &str` (structured wasm/text summary), `provider_targets() -> &[ProviderTarget]`, `rust_provider_targets() -> &[RustProviderTarget]`, `emitted() -> Option<&Emitted>`, `into_engine_input() -> Result<EngineInput, RunError>` |
 | `Diag { file, start, end, kind, msg }` | the public package-keyed diagnostic record |
 | `ProviderTarget { package_name, package_hash, kind, target, artifact_path, artifact_sha256 }` | external provider policy authoring data for one declared artifact target (`wasi`/`native`/`web-wasm`); no rust row |
 | `RustProviderTarget { package_name, package_hash, row_count }` | exact-`Spec` in-process Rust provider registration target from a `kind: "rust"` declaration (no artifact path/sha) |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip once (placement grammar, dep/provider identity); clones across runs |
 | `Bundle::builder()` / `BundleBuilder::module/root/manifest/pkg/build` | the compose lane over hands |
 | `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record: source body (host rows included), mounted mod tree, declaration, provider files |
-| `RunError` | why a run refused to compose — shape/compose failures only; compile diagnostics ride `Compiled::diags()` |
-| `bundle::{parse_manifest, read_srczip, write_srczip, rewrite_for_zip, …}` | the source-zip codec, manifest grammar, identity law, entry helpers — pure, in-memory |
-| `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door |
+| `RunError` | why a run refused to compose — shape/compose failures only; compile diagnostics ride `CompiledRun::diags()` |
+| `package` root re-exports (`parse_manifest*`, `render_manifest`, `parse_lock*`, `render_lock`, `Manifest`, parsed `Version`/`VersionRequest`, `DepDescriptor`, `Spec`, `BadSpec`, `identity`, `parse_spec`, `pkg_fp`, `MANIFEST_NAME`, …) | the package contract — manifest grammar/data, parsed versions, lock grammar, content identity/key strings, package file names, provider-file validation — pure, in-memory |
+| `bundle::{read_srczip, write_srczip, rewrite_for_zip, rewrite_dev_deps_for_zip, entry_key, srczip}` | the source-zip transport and entry-key helpers; the crate-internal `bundle::load` turns archive entries into parsed package models for `Bundle::parse` — pure, in-memory; `bundle` also re-exports the moved module loader helpers (`ParsedModule`, `ModuleText`, `stage_children`, `own_edges`, `resolve_graph`, `SpecLookup`/`SpecEdge`/`MidMiss`) |
+| `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `pack::{tree, walk, dir, check}` owns tree reads, dependency discovery, directory staging and pre-pack checks |
+
+Inside `rut-driver`, the stage owners are `package` (`manifest/`, `lock.rs`,
+`identity.rs`, `files.rs`, `module.rs` — parsed `Doc`s, package
+`Interner`, module discovery/staging — and `provider_files.rs`), `bundle` (`entry.rs`,
+`zip.rs`, `srczip.rs`, `load.rs`), `pack` (`tree.rs`, `walk.rs`, `dir.rs`,
+`check.rs`), `program` (`Bundle`/`Pkg`/`Builder` and its one wire entry
+`Bundle::parse`), and `run` (`Session`, `SessionBuilder`, `CompiledRun`,
+`Diag`, `RunError`, the compile door). `Bundle::parse` calls
+`bundle::load::load_srczip`; the run module has no mount module.
 
 The driver is provably pure: no fs, no net, no walk, no `std::path`
 anywhere in `rut-driver` — everything with a filesystem or a wire lives
@@ -377,7 +394,7 @@ EngineInput {
 }
 ```
 
-`Compiled::into_engine_input()` computes the package hash, attaches
+`CompiledRun::into_engine_input()` computes the package hash, attaches
 external provider bytes with their sha256, carries `kind: "rust"`
 declarations as `rust_declarations` (no artifact bytes; a mixed rust +
 web-wasm package has both lanes), and never exposes compiler/driver types

@@ -43,7 +43,7 @@ fn one_diag(src: &str) -> String {
     one_diag_full(src).msg
 }
 
-fn compile_ok(src: &str) -> rut_driver::Compiled {
+fn compile_ok(src: &str) -> rut_driver::CompiledRun {
     let compiled = rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()

@@ -174,7 +174,7 @@ path.
 
 ### Driver diagnostics
 
-The driver's public diagnostic record (`Compiled::diags()`) is:
+The driver's public diagnostic record (`CompiledRun::diags()`) is:
 
 ```rust
 struct Diag { file: String, start: u32, end: u32, kind: String, msg: String }
@@ -183,9 +183,10 @@ struct Diag { file: String, start: u32, end: u32, kind: String, msg: String }
 `file` is the label above (`""` for a file-less/graph-level or emit
 refusal), `start`/`end` are byte offsets into that file's canonical text,
 `kind` is `"error"` (or `"emit"` for an emission-failure record), and
-`msg` is the rendered sentence. `Compiled::render_diags()` runs the one
-caret renderer against the compile's own parsed mounted files.
-`Compiled::render_trap(&Trap)` renders a runtime trap block against the
+`msg` is the rendered sentence. `CompiledRun::render_diags()` runs the one
+caret renderer against the driver's own loaded source map (the compile
+itself returns structured diagnostics only).
+`CompiledRun::render_trap(&Trap)` renders a runtime trap block against the
 same loaded sources.
 
 ## Runtime traces
@@ -313,7 +314,7 @@ trap: NilDeref — nil dereference
 ```
 
 `rut run` prints this block to stderr on a trap and exits `1` (the exit
-table is in [the CLI](cli.md)); `Compiled::render_trap(&Trap)` is the
+table is in [the CLI](cli.md)); `CompiledRun::render_trap(&Trap)` is the
 driver door that renders it against the compile's loaded sources.
 
 Every trap — compiler `panic`/fault, runtime helper fault, catchable or
@@ -358,6 +359,6 @@ no message, site, or frames ([the browser wasm engine](browser.md)).
 - `StackTrace::capture()` and the `StackTrace` struct — import-gated
   builtin names: `import { StackTrace } from "builtin"`
   ([builtin and the packages](packages.md)).
-- The driver/CLI trap surface is `Compiled::render_trap(&Trap)`; the
+- The driver/CLI trap surface is `CompiledRun::render_trap(&Trap)`; the
   browser runner surfaces the trap kind name in its envelope's `"trap"`
   field beside `"err"` ([the browser wasm engine](browser.md)).

@@ -362,11 +362,10 @@ mod tool {
         {
             set.insert(e.name.to_string());
         }
-        for b in rut_abi::runtime::builtins::BUILTINS.iter() {
-            set.insert(b.entry.name.to_string());
-        }
-        for l in rut_abi::runtime::launchers::LAUNCHERS.iter() {
-            set.insert(l.entry.name.to_string());
+        for row in rut_abi::runtime::IntrinsicTable::get().rows() {
+            if let Some(name) = row.runtime_export() {
+                set.insert(name.to_string());
+            }
         }
         set.insert(rut_abi::runtime::FUEL_GLOBAL.to_string());
         set.insert(rut_abi::runtime::FUEL_USED_GLOBAL.to_string());

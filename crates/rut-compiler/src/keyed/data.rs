@@ -8,10 +8,10 @@ use rut_ast::lexer::span::Span;
 use rut_ast::Interner;
 use rut_ast::Vis;
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::module_tree::ModuleId;
 
-use super::key::{BodyKey, BoundRow, ConstValue, IfaceKey, NativeId, NodeKey, TypeKey};
+use super::key::{BodyKey, BoundRow, ConstValue, IfaceKey, IntrinsicId, NodeKey, TypeKey};
 use crate::session::HostKey;
 use crate::vocab::types::TypeId;
 use crate::vocab::Linkage;
@@ -133,7 +133,7 @@ pub(crate) enum DeclSpec {
         params: Vec<TypeKey>,
         ret: TypeKey,
         requires: Vec<BoundRow>,
-        native: Option<NativeId>,
+        native: Option<IntrinsicId>,
     },
     Function {
         generics: Vec<Name>,

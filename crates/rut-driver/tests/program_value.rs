@@ -7,7 +7,7 @@
 mod common;
 use common::{empty, pack_zip};
 
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 use rut_driver::{Bundle, BundleBuilder, Session};
 use std::collections::BTreeMap;
 
@@ -103,7 +103,10 @@ fn hand_built_path_descriptor_spellings_share_one_key() {
         let mut m = rut_driver::Manifest::lib("app", &[]);
         m.deps.insert(
             "util".to_string(),
-            BTreeMap::from([("path".to_string(), path.to_string())]),
+            rut_driver::DepDescriptor {
+                path: Some(path.to_string()),
+                ..Default::default()
+            },
         );
         m
     };
@@ -124,7 +127,7 @@ fn hand_built_child_records_name_the_same_child_file() {
     let child = |key: &str, file: &str| {
         BTreeMap::from([(
             key.to_string(),
-            rut_compiler::ModuleSource {
+            rut_driver::bundle::ModuleText {
                 text: "export function x() -> i64 { return 1; }\n".to_string(),
                 module_path: file.to_string(),
             },
@@ -265,7 +268,7 @@ fn provider_record(bytes: &[u8]) -> rut_driver::ProviderFileRecord {
 
 #[test]
 fn pkg_builder_accepts_declared_provider_files_and_hashes_them() {
-    let manifest = || rut_driver::bundle::parse_manifest(PROVIDER_MANIFEST).unwrap();
+    let manifest = || rut_driver::parse_manifest(PROVIDER_MANIFEST).unwrap();
     let a = rut_driver::Pkg::builder("pkg", "export host function f();\n")
         .manifest(manifest())
         .provider_files(vec![provider_record(b"one")])
@@ -282,7 +285,7 @@ fn pkg_builder_accepts_declared_provider_files_and_hashes_them() {
 #[test]
 #[should_panic(expected = "no provider file record supplies it")]
 fn pkg_builder_refuses_a_missing_provider_file() {
-    let manifest = rut_driver::bundle::parse_manifest(PROVIDER_MANIFEST).unwrap();
+    let manifest = rut_driver::parse_manifest(PROVIDER_MANIFEST).unwrap();
     let _ = rut_driver::Pkg::builder("pkg", "export host function f();\n")
         .manifest(manifest)
         .build();
@@ -291,7 +294,7 @@ fn pkg_builder_refuses_a_missing_provider_file() {
 #[test]
 #[should_panic(expected = "is not declared in manifest host.providers")]
 fn pkg_builder_refuses_an_undeclared_provider_file() {
-    let manifest = rut_driver::bundle::parse_manifest(r#"{"name": "pkg"}"#).unwrap();
+    let manifest = rut_driver::parse_manifest(r#"{"name": "pkg"}"#).unwrap();
     let _ = rut_driver::Pkg::builder("pkg", "export host function f();\n")
         .manifest(manifest)
         .provider_files(vec![provider_record(b"one")])
@@ -301,7 +304,7 @@ fn pkg_builder_refuses_an_undeclared_provider_file() {
 #[test]
 #[should_panic(expected = "duplicate provider file record")]
 fn pkg_builder_refuses_duplicate_provider_records() {
-    let manifest = rut_driver::bundle::parse_manifest(PROVIDER_MANIFEST).unwrap();
+    let manifest = rut_driver::parse_manifest(PROVIDER_MANIFEST).unwrap();
     let _ = rut_driver::Pkg::builder("pkg", "export host function f();\n")
         .manifest(manifest)
         .provider_files(vec![provider_record(b"one"), provider_record(b"two")])

@@ -16,7 +16,7 @@
 mod common;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 
 #[test]
@@ -28,7 +28,7 @@ fn an_unreached_hand_built_child_is_inert() {
     let host = Pkg::builder("myhost", "export host function ping() -> bool;\n")
         .children(BTreeMap::from([(
             "net/index.rut".to_string(),
-            ModuleSource {
+            ModuleText {
                 text: "export host function connect(url: str) -> opaque;\n".to_string(),
                 module_path: "net/index.rut".to_string(),
             },

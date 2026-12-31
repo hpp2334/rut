@@ -1,7 +1,8 @@
 // builtin/codec.rut — the compiler-lowered intrinsic surface. A bodyless
 // `intrinsic function` is legal only in the engine package: the compiler
-// lowers it by name (the host declaration lane cannot spell
-// `decode_utf8`'s tuple answer). `NAN` is an ordinary declared const
+// lowers it by name (the current concrete host-row ABI cannot spell
+// `decode_utf8`'s tuple answer; a future host-expressible intrinsic
+// interface may migrate these rows). `NAN` is an ordinary declared const
 // over the `nan` float literal.
 export intrinsic function panic(msg: str) -> nil;
 export intrinsic function encode_utf8(s: str) -> bytes;

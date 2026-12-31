@@ -40,8 +40,9 @@ use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::parser::SpecKind;
 use rut_ast::{ImportNode, ItemRef};
-use rut_compiler::{valid_pkg_name, ModuleEdges, ModuleSource};
-use rut_driver::{Manifest, Pkg};
+use rut_compiler::ModuleEdges;
+use rut_driver::bundle::ModuleText;
+use rut_driver::{valid_pkg_name, Manifest, Pkg};
 
 /// One assembled package's module files, keyed by module name (`""` =
 /// the pkg root's `index.rut`).
@@ -418,14 +419,14 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
             }
         }
         let deps: Vec<&str> = wanted.into_iter().collect();
-        let mut children: BTreeMap<String, ModuleSource> = BTreeMap::new();
+        let mut children: BTreeMap<String, ModuleText> = BTreeMap::new();
         for (key, f) in &g.files {
             if key.is_empty() {
                 continue;
             }
             children.insert(
                 f.module_path.clone(),
-                ModuleSource {
+                ModuleText {
                     text: f.text.clone(),
                     module_path: f.module_path.clone(),
                 },

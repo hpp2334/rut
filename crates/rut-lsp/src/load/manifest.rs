@@ -21,8 +21,7 @@
 //! test-only unpack surface that used to live here was removed with
 //! the test suite that pinned it.)
 
-use rut_driver::bundle::manifest::parse_manifest;
-use rut_driver::bundle::Manifest;
+use rut_driver::{parse_manifest, DepDescriptor, Manifest, Version, VersionRequest};
 
 /// Where a dep row's bytes live: a directory beside the manifest, or a
 /// remote source zip pinned by its sha256 (the pin lock-sourced —
@@ -75,30 +74,22 @@ impl LockLedger {
         &self,
         spec: &str,
         registry: &str,
-        request: &str,
+        request: &VersionRequest,
     ) -> Option<&rut_driver::LockRow> {
         self.rows
             .iter()
             .filter(|row| {
                 row.pkg == spec
-                    && row.version.as_deref().is_some_and(|version| {
-                        rut_driver::bundle::version_satisfies(request, version)
-                            && rut_driver::bundle::url_origin(&row.url) == Some(registry)
-                    })
+                    && row
+                        .version
+                        .as_deref()
+                        .and_then(|version| Version::parse(version).ok())
+                        .is_some_and(|version| {
+                            rut_driver::version_satisfies(request, &version)
+                                && rut_driver::url_origin(&row.url) == Some(registry)
+                        })
             })
-            .max_by_key(|row| {
-                row.version
-                    .as_deref()
-                    .map(|v| {
-                        let mut parts = v.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
-                        (
-                            parts.next().unwrap_or(0),
-                            parts.next().unwrap_or(0),
-                            parts.next().unwrap_or(0),
-                        )
-                    })
-                    .unwrap_or((0, 0, 0))
-            })
+            .max_by_key(|row| row.version.as_deref().and_then(|v| Version::parse(v).ok()))
     }
 }
 
@@ -110,11 +101,11 @@ impl LockLedger {
 /// endpoint unpinned (the walk's honest `rut install` hint).
 fn dep_row(
     name: &str,
-    desc: &std::collections::BTreeMap<String, String>,
+    desc: &DepDescriptor,
     registry: Option<&str>,
     ledger: Option<&LockLedger>,
 ) -> DepRow {
-    let source = if let Some(request) = desc.get("version") {
+    let source = if let Some(request) = desc.version() {
         let origin = registry.unwrap_or("");
         let row = ledger.and_then(|l| l.find_registry(name, origin, request));
         match row {
@@ -128,12 +119,14 @@ fn dep_row(
             },
         }
     } else {
-        match (desc.get("path"), desc.get("url")) {
+        match (desc.path(), desc.url()) {
             (_, Some(url)) => DepSource::Url {
-                url: url.clone(),
+                url: url.to_string(),
                 sha256: None,
             },
-            (Some(dir), _) => DepSource::Path { dir: dir.clone() },
+            (Some(dir), _) => DepSource::Path {
+                dir: dir.to_string(),
+            },
             _ => DepSource::Path { dir: String::new() },
         }
     };
@@ -197,13 +190,12 @@ fn stamp_pins(
 }
 
 fn dep_table_of(m: Manifest, ledger: Option<&LockLedger>) -> Result<DepTable, String> {
-    let rows =
-        |table: &std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>| {
-            table
-                .iter()
-                .map(|(name, desc)| dep_row(name, desc, m.registry.as_deref(), ledger))
-                .collect()
-        };
+    let rows = |table: &std::collections::BTreeMap<String, DepDescriptor>| {
+        table
+            .iter()
+            .map(|(name, desc)| dep_row(name, desc, m.registry.as_deref(), ledger))
+            .collect()
+    };
     Ok(DepTable {
         name: m.name,
         deps: rows(&m.deps),

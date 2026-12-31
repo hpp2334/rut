@@ -140,7 +140,7 @@ pub(crate) enum BytesOp {
 
 /// Exhaustive set of pure (non-allocating, non-raising) runtime exports
 /// reachable through `Stmt::Runtime`: lowering's direct runtime names,
-/// the `builtin_export` leaves, and the async completion transforms. Any
+/// the intrinsic ABI catalog exports, and the async completion transforms. Any
 /// export not listed defaults to fallible/allocating, so it gets a guard
 /// site before its call and a `check_fault` branch after it.
 pub(crate) fn runtime_call_may_fault(name: &str) -> bool {

@@ -22,9 +22,9 @@ const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 mod common;
 use common as rut_vm;
 use common::{empty, pack_zip, pack_zip_primed};
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {

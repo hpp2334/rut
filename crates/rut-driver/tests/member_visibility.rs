@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::Pkg;
 
 mod common;
@@ -37,7 +37,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
                     };
                     (
                         file.clone(),
-                        ModuleSource {
+                        ModuleText {
                             text: t.to_string(),
                             module_path: file,
                         },

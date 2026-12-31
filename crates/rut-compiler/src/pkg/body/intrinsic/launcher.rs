@@ -2,22 +2,12 @@
 //! lowers them to the runtime launcher exports).
 
 use super::*;
-use crate::keyed::NativeEntry;
-
-pub(super) fn is_launcher(name: IdentId) -> bool {
-    name == sym::LAUNCH
-        || name == sym::ABORT
-        || name == sym::SLEEP
-        || name == sym::RACE2
-        || name == sym::RACE_ALL
-        || name == sym::COMPLETER
-        || name == sym::RESOLVE
-}
+use crate::keyed::IntrinsicEntry;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn run_launcher_entry(
         &mut self,
-        e: &'static NativeEntry,
+        e: &'static IntrinsicEntry,
         generics: &[TyRef],
         args: &[ExprRef],
         sp: ModuleFileSpan,

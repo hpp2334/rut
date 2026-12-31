@@ -325,6 +325,8 @@ pub const SHAPE_CAP: usize = 16;
 pub const SHAPE_WIRE_CAP: usize = SHAPE_CAP * 5;
 /// Maximum encoded bytes of one shape payload in a descriptor row.
 pub const SHAPE_BYTES_CAP: usize = 80;
+/// Maximum tuple elements in a host-signature shape.
+pub const MAX_TUPLE_ELEMS: usize = 8;
 
 const FILL: Node = Node::Opt;
 
@@ -503,6 +505,43 @@ impl Shape {
         }
     }
 
+    /// Fallible `?inner`: `None` instead of the const constructor's panic
+    /// when `inner` carries an `Opt`, a `Future` or a `nil` leaf, or when
+    /// the node cap would be exceeded.
+    pub fn opt_checked(inner: Shape) -> Option<Shape> {
+        if inner.len() + 1 > SHAPE_CAP {
+            return None;
+        }
+        let valid = inner.nodes().iter().all(|node| match node {
+            Node::Opt | Node::Future => false,
+            Node::Elem(ty) => ty.as_bits() != TY_NIL.as_bits(),
+            Node::Tuple(_) | Node::Array | Node::Map => true,
+        });
+        valid.then(|| Shape::opt(inner))
+    }
+
+    /// Fallible `Future<inner>`: `None` instead of the const constructor's
+    /// panic on a nested `Future`, a tuple, or an over-cap node list.
+    pub fn future_checked(inner: Shape) -> Option<Shape> {
+        if inner.len() + 1 > SHAPE_CAP {
+            return None;
+        }
+        let valid = !inner
+            .nodes()
+            .iter()
+            .any(|node| matches!(node, Node::Future | Node::Tuple(_)));
+        valid.then(|| Shape::future(inner))
+    }
+
+    /// Fallible tuple constructor: 1..=8 parts within the node cap.
+    pub fn tuple_checked(parts: &[Shape]) -> Option<Shape> {
+        if !Shape::tuple_len_ok(parts.len()) {
+            return None;
+        }
+        let total = 1usize + parts.iter().map(Shape::len).sum::<usize>();
+        (total <= SHAPE_CAP).then(|| Shape::tuple(parts))
+    }
+
     /// The shape's nodes, in prefix order — `len` of them.
     pub fn nodes(&self) -> &[Node] {
         &self.nodes[..self.len as usize]
@@ -577,6 +616,90 @@ impl Shape {
     /// wrapper (the row-ret rule forbids a top-level `Future` node).
     pub fn is_future(&self) -> bool {
         matches!(self.nodes().first(), Some(Node::Future))
+    }
+
+    /// Does a `node_count`-node shape fit the 16-node host-shape cap?
+    pub const fn within_node_cap(node_count: usize) -> bool {
+        node_count <= SHAPE_CAP
+    }
+
+    /// Is `elems` a legal tuple arity (1..=8)?
+    pub const fn tuple_len_ok(elems: usize) -> bool {
+        elems >= 1 && elems <= MAX_TUPLE_ELEMS
+    }
+
+    /// Does the shape carry a tuple node anywhere in its prefix tree?
+    pub fn has_tuple_node(&self) -> bool {
+        self.nodes()
+            .iter()
+            .any(|node| matches!(node, Node::Tuple(_)))
+    }
+
+    /// Decode one prefix node list into a shape. Fallible: enforces the
+    /// node cap, leaf ids, one `?`/`Future` level and tuple arity without
+    /// the const constructors' panics. The whole slice must be exactly
+    /// one root shape.
+    pub fn from_nodes(nodes: &[Node]) -> Option<Shape> {
+        if nodes.is_empty() || nodes.len() > SHAPE_CAP {
+            return None;
+        }
+        let mut at = 0usize;
+        let shape = parse_nodes(nodes, &mut at)?;
+        (at == nodes.len()).then_some(shape)
+    }
+
+    /// The answer-only inner shape of a host-row return: strips one
+    /// leading `Future` wrapper (the `bool` says whether one was present).
+    /// `None` when a `Future` wrapper has no valid inner shape.
+    pub fn answer_inner(self) -> Option<(Shape, bool)> {
+        let nodes = self.nodes();
+        if matches!(nodes.first(), Some(Node::Future)) {
+            let inner = Shape::from_nodes(&nodes[1..])?;
+            Some((inner, true))
+        } else {
+            Some((self, false))
+        }
+    }
+}
+
+fn parse_nodes(nodes: &[Node], at: &mut usize) -> Option<Shape> {
+    let node = *nodes.get(*at)?;
+    *at += 1;
+    match node {
+        Node::Elem(id) => {
+            LeafId::from_id(id)?;
+            Some(Shape::elem(id))
+        }
+        Node::Opt => {
+            let inner = parse_nodes(nodes, at)?;
+            Shape::opt_checked(inner)
+        }
+        Node::Future => {
+            let inner = parse_nodes(nodes, at)?;
+            Shape::future_checked(inner)
+        }
+        Node::Array => {
+            let inner = parse_nodes(nodes, at)?;
+            Shape::within_node_cap(inner.len() + 1).then(|| Shape::array(inner))
+        }
+        Node::Map => {
+            let key = parse_nodes(nodes, at)?;
+            let val = parse_nodes(nodes, at)?;
+            let key_ok =
+                key.len() == 1 && matches!(key.nodes()[0], Node::Elem(ty) if is_map_key(ty));
+            (key_ok && Shape::within_node_cap(1 + key.len() + val.len()))
+                .then(|| Shape::map(key, val))
+        }
+        Node::Tuple(count) => {
+            if !Shape::tuple_len_ok(count as usize) {
+                return None;
+            }
+            let mut parts = [Shape::nil(); MAX_TUPLE_ELEMS];
+            for slot in parts.iter_mut().take(count as usize) {
+                *slot = parse_nodes(nodes, at)?;
+            }
+            Shape::tuple_checked(&parts[..count as usize])
+        }
     }
 }
 

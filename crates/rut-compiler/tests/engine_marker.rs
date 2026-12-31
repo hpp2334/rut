@@ -8,20 +8,16 @@
 //! door is where a staged `builtin`'s BYTES are verified; that refusal is
 //! the driver's half of the law.)
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::Spec;
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn staged(name: &str, hash: u64, body: &str, engine: bool) -> StagedPkg {
-    StagedPkg {
-        spec: spec(name, hash),
-        files: vec![ModuleSource::root(body.to_string())],
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin: engine,
-    }
+fn staged(name: &str, hash: u64, body: &str, engine: bool) -> TestPkg {
+    TestPkg::new(name, hash, body).with_engine(engine)
 }
 
 /// The engine-scope gate's message — the constant's text, spelled here
@@ -32,14 +28,13 @@ const ENGINE_SCOPE_MSG: &str =
 #[test]
 fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
     let spec = spec("builtin", 7);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
+    let pkgs = vec![staged(
         "builtin",
         7,
         "export intrinsic function probe() -> i64;\n",
         false,
-    ));
-    let out = compiler.compile(&spec);
+    )];
+    let out = common::compile(&pkgs, &spec);
     assert!(out.emit_wasm().is_err(), "the unit fails");
     let diag = out
         .diags()
@@ -56,14 +51,13 @@ fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
 #[test]
 fn the_marked_tree_spells_intrinsic() {
     let spec = spec("builtin", 7);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
+    let pkgs = vec![staged(
         "builtin",
         7,
         "export intrinsic function probe() -> i64;\n",
         true,
-    ));
-    let out = compiler.compile(&spec);
+    )];
+    let out = common::compile(&pkgs, &spec);
     assert!(
         !out.diags().iter().any(|d| d.msg.contains("may spell it")),
         "the marker grants the linkage: {:?}",
@@ -74,14 +68,13 @@ fn the_marked_tree_spells_intrinsic() {
 #[test]
 fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
     let spec = spec("builtin", 7);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
+    let pkgs = vec![staged(
         "builtin",
         7,
         "export host function probe() -> i64;\n",
         false,
-    ));
-    let out = compiler.compile(&spec);
+    )];
+    let out = common::compile(&pkgs, &spec);
     assert!(
         out.diags().iter().any(|d| d.msg == ENGINE_SCOPE_MSG),
         "the engine-scope gate fires: {:?}",
@@ -92,14 +85,13 @@ fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
 #[test]
 fn an_ordinary_package_registers_its_rows() {
     let spec = spec("pkg", 7);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
+    let pkgs = vec![staged(
         "pkg",
         7,
         "export host function probe() -> i64;\n",
         false,
-    ));
-    let out = compiler.compile(&spec);
+    )];
+    let out = common::compile(&pkgs, &spec);
     assert!(
         out.diags().iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
         "an ordinary name registers under its own: {:?}",
@@ -110,14 +102,13 @@ fn an_ordinary_package_registers_its_rows() {
 #[test]
 fn the_marked_tree_may_register_under_the_engine_scope() {
     let spec = spec("builtin", 7);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
+    let pkgs = vec![staged(
         "builtin",
         7,
         "export host function probe() -> i64;\n",
         true,
-    ));
-    let out = compiler.compile(&spec);
+    )];
+    let out = common::compile(&pkgs, &spec);
     assert!(
         out.diags().iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
         "the marker grants the scope: {:?}",

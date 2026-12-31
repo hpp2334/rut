@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rut_abi::provider::RUST_PROVIDER_ABI;
 
-use super::{Manifest, ProviderKind};
+use super::{DepDescriptor, Manifest, ProviderKind};
 
 /// The canonical text of a structural manifest — the bytes a hand-built
 /// package rides its manifest as. Strict JSON, keys in the order `name`,
@@ -18,7 +18,7 @@ pub fn render_manifest(m: &Manifest) -> String {
         fields.push(("name", json_string(name)));
     }
     if let Some(version) = &m.version {
-        fields.push(("version", json_string(version)));
+        fields.push(("version", json_string(&version.to_string())));
     }
     if let Some(registry) = &m.registry {
         fields.push(("registry", json_string(registry)));
@@ -115,9 +115,10 @@ fn render_string_map(map: &BTreeMap<String, String>) -> String {
     out
 }
 
-/// A dep table: `name → descriptor map`, both in sorted order. An empty
-/// descriptor renders as `{}`.
-fn render_dep_table(table: &BTreeMap<String, BTreeMap<String, String>>) -> String {
+/// A dep table: `name → descriptor`, in sorted order. An empty
+/// descriptor renders as `{}`; a version request renders its canonical
+/// text.
+fn render_dep_table(table: &BTreeMap<String, DepDescriptor>) -> String {
     let mut out = String::from("{");
     for (i, (key, desc)) in table.iter().enumerate() {
         if i > 0 {
@@ -125,7 +126,32 @@ fn render_dep_table(table: &BTreeMap<String, BTreeMap<String, String>>) -> Strin
         }
         out.push_str(&json_string(key));
         out.push(':');
-        out.push_str(&render_string_map(desc));
+        out.push_str(&render_descriptor(desc));
+    }
+    out.push('}');
+    out
+}
+
+/// One descriptor in canonical field order (`path`, `url`, `version`).
+fn render_descriptor(desc: &DepDescriptor) -> String {
+    let mut fields: Vec<(&str, String)> = Vec::new();
+    if let Some(path) = &desc.path {
+        fields.push(("path", json_string(path)));
+    }
+    if let Some(url) = &desc.url {
+        fields.push(("url", json_string(url)));
+    }
+    if let Some(version) = &desc.version {
+        fields.push(("version", json_string(&version.to_string())));
+    }
+    let mut out = String::from("{");
+    for (i, (key, value)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_string(key));
+        out.push(':');
+        out.push_str(value);
     }
     out.push('}');
     out

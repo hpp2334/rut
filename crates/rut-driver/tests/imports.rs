@@ -29,7 +29,7 @@ fn dep_pkg() -> rut_driver::Pkg {
     )
     .children(BTreeMap::from([(
         "sub/index.rut".to_string(),
-        rut_compiler::ModuleSource {
+        rut_driver::bundle::ModuleText {
             text: "export function one() -> i32 { return 1; }\n".to_string(),
             module_path: "sub/index.rut".to_string(),
         },
@@ -279,7 +279,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .manifest(rut_driver::Manifest::lib("mid", &["util"]))
         .children(BTreeMap::from([(
             "sub/index.rut".to_string(),
-            rut_compiler::ModuleSource {
+            rut_driver::bundle::ModuleText {
                 text: "export { helper } from \"util\";\n".to_string(),
                 module_path: "sub/index.rut".to_string(),
             },
@@ -330,7 +330,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> common::GraphOutp
                 .map(|(path, text)| {
                     (
                         format!("{path}.rut"),
-                        rut_compiler::ModuleSource {
+                        rut_driver::bundle::ModuleText {
                             text: text.clone(),
                             module_path: format!("{path}.rut"),
                         },
@@ -558,7 +558,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
         .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
         .children(BTreeMap::from([(
             "b.rut".to_string(),
-            rut_compiler::ModuleSource {
+            rut_driver::bundle::ModuleText {
                 text: "export { f } from \"somepkg\";\n".to_string(),
                 module_path: "b.rut".to_string(),
             },
@@ -675,7 +675,7 @@ fn cross_chain_graph(
                     let file = format!("{sub}/index.rut");
                     (
                         file.clone(),
-                        rut_compiler::ModuleSource {
+                        rut_driver::bundle::ModuleText {
                             text: text.clone(),
                             module_path: file,
                         },

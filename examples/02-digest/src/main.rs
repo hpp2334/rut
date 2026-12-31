@@ -108,17 +108,21 @@ fn rut_sdbm(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
 /// The embedder's ENTIRE load half — the packer's one door: pack the
 /// directory over the two seams and parse the bytes back. The project
 /// is this directory; the deps ride the DEPOT — the conventional
-/// embedder depot, `FileDepot::at(&mut fs, &rut_home())` (install-first:
+/// embedder depot, `FileDepot::at(&mut fs, &rut_home_key()?)` (install-first:
 /// `rut install` fills it; a miss is the loud install recipe, never a
 /// network call).
 fn load(base: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     let fs = rut_native::Disk::new();
-    let key = base.to_string_lossy().into_owned();
+    let root = rut_native::resolve_cwd(base).map_err(|e| {
+        rut_driver::RunError::law(format!("cannot resolve {}: {e}", base.display()))
+    })?;
+    let home = rut_native::rut_home_key()
+        .map_err(|e| rut_driver::RunError::law(format!("cannot resolve the rut home: {e}")))?;
     let mut depot_fs = rut_native::Disk::new();
-    let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let depot = rut_driver::FileDepot::at(&mut depot_fs, &home);
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&key)
+        .pack(&root)
         .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
     rut_driver::Bundle::parse(packed.bytes())
 }

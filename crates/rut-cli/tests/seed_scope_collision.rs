@@ -20,7 +20,7 @@ mod common;
 
 use rut_host::HostEngine as _;
 
-fn compile_graph(modules: &[(&str, &str)]) -> rut_driver::Compiled {
+fn compile_graph(modules: &[(&str, &str)]) -> rut_driver::CompiledRun {
     let mut program = rut_driver::Bundle::builder();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
@@ -45,7 +45,7 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_driver::Compiled {
     g
 }
 
-fn run_offer(compiled: rut_driver::Compiled, offer: &str) -> i32 {
+fn run_offer(compiled: rut_driver::CompiledRun, offer: &str) -> i32 {
     let cache = common::test_module_cache();
     let mut engine = common::build_engine(
         &cache,

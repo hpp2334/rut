@@ -1,17 +1,19 @@
-//! The source-only package format — one artifact: the source tree. This
-//! module owns the manifest grammar ([`manifest`]), the entry-key
-//! helpers ([`files`]), the content identity ([`mod@identity`]), and the
-//! source-zip transport ([`srczip`]). There is no compiled container:
-//! deps ride as source trees, never as an IR artifact.
+//! The source-only package transport — one artifact: the source tree.
+//! This module owns the entry-key helpers ([`entry_key`]), the
+//! source-zip transport ([`srczip`]), and the crate-internal load of
+//! archive entries into staged package rows (`load`). There is no
+//! compiled container: deps ride as source trees, never as an IR
+//! artifact. The package contract itself (manifest, lock, identity,
+//! file names, provider files) lives in the `package` module and
+//! re-exports at the crate root.
 //!
 //! **The module never touches the filesystem.** Everything is pure:
 //! bytes in, values out. Packing itself (the directory's reads, the dep
 //! closure) lives in the pack module ([`mod@crate::pack`], the Packer's
 //! own half); this module stays compiler-free and FS-free.
 
-pub mod files;
-pub mod identity;
-pub mod manifest;
+pub(crate) mod entry;
+pub(crate) mod load;
 pub mod srczip;
 
 /// The zip mechanics layer — pure zip plumbing over the `zip`
@@ -19,17 +21,15 @@ pub mod srczip;
 /// ([`srczip`]) are this module's only consumers.
 mod zip;
 
-pub use files::{entry_key, MANIFEST_NAME, ROOT_MODULE};
-/// the pin law's arithmetic — the crate's one hasher; its public face
-/// is [`EntryMeta`](crate::EntryMeta)'s door and reads
-pub(crate) use identity::sha256_hex;
-pub use identity::{
-    fp16_of_tree, identity, is_identity, parse_identity, pkg_fp, pkg_fp_with_providers, BadSpec,
-    Spec, DEPS_DIR,
+pub use entry::entry_key;
+pub use srczip::{
+    read_srczip, rewrite_dev_deps_for_zip, rewrite_for_zip, write_srczip, SrcZipError,
 };
-pub use manifest::{
-    check_pkg_name, parse_manifest, parse_manifest_engine, parse_manifest_named, render_manifest,
-    url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
-    version_satisfies, Builtin, HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
+
+// The package model's parsed module model and module-discovery helpers
+// are public through this module for the LSP/loader consumers (module path
+// arithmetic itself stays in `rut-compiler::ModuleEdges`).
+pub use crate::package::module::{
+    own_edge_sites, own_edges, resolve_graph, stage_children, MidMiss, ModuleText, ParsedModule,
+    SpecEdge, SpecLookup, StagedModules,
 };
-pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

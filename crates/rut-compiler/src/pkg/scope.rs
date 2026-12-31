@@ -22,7 +22,7 @@ use rut_ast::*;
 use std::collections::HashMap;
 
 use crate::filed::{InFile, PkgFiled};
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::pkg::{CompileInputs, ImportIndex};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
@@ -80,7 +80,7 @@ pub(crate) enum Binding {
 pub(crate) struct PkgScope<'a> {
     /// the package this scope names — its files (the declaration
     /// nodes' reads), its module tree, its spec and manifest facts
-    pkg: &'a Pkg,
+    pkg: &'a Pkg<'a>,
     /// level 1's source: what each file's imports bound — the ONE
     /// classification, moved in from the compile's inputs
     imported: ImportIndex,
@@ -195,7 +195,7 @@ impl<'a> PkgScope<'a> {
     /// The scope, built whole over the package the load parsed: the
     /// graph's classification (`imports`, `deps`) rides as borrows — a
     /// record the compile reads is a borrow, never a copy.
-    pub(crate) fn new(pkg: &'a Pkg, imported: ImportIndex) -> PkgScope<'a> {
+    pub(crate) fn new(pkg: &'a Pkg<'a>, imported: ImportIndex) -> PkgScope<'a> {
         PkgScope {
             pkg,
             imported,
@@ -249,14 +249,14 @@ impl<'a> PkgScope<'a> {
 
     /// the package's module-file map — every position joins its module
     /// file, every decl's module is the file its position names
-    pub(crate) fn files(&self) -> &'a PkgFiles {
+    pub(crate) fn files(&self) -> &'a PkgFiles<'a> {
         &self.pkg.files
     }
 
     /// this package — the whole-package handle a door needs when one
     /// of its parts is not enough (`Build::over` takes it for the
     /// diagnostics' files)
-    pub(crate) fn pkg(&self) -> &'a Pkg {
+    pub(crate) fn pkg(&self) -> &'a Pkg<'a> {
         self.pkg
     }
 
@@ -284,13 +284,6 @@ impl<'a> PkgScope<'a> {
         }
     }
 
-    /// The capability keys THIS package's own manifest declares
-    /// (`Builtin::declared_keys()`) — the declaring side's half of the
-    /// capability contract.
-    pub(crate) fn declared_keys(&self) -> Vec<&'static str> {
-        self.pkg.manifest.builtin.declared_keys()
-    }
-
     /// THIS package is the engine's own tree (the marker, set by the
     /// embedded constructor and adopted for byte-identical trees) — the
     /// one key of every engine privilege.
@@ -308,8 +301,8 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn pkg_head_refusal(&self, in_: ModuleId, head: rut_ast::Name) -> Option<String> {
         let spelling = self.spelling(in_, head);
         let is_pkg = spelling == sym::ENGINE_PKG
-            || self.pkg.manifest.deps.contains_key(spelling)
-            || self.pkg.manifest.dev_deps.contains_key(spelling);
+            || self.pkg.declares_dep(spelling)
+            || self.pkg.declares_dev_dep(spelling);
         is_pkg.then(|| {
             format!(
                 "`{spelling}` is a package — import it first: `import * as {spelling} from \"{spelling}\"`"
@@ -514,14 +507,15 @@ impl<'a> PkgScope<'a> {
 
     /// The capability a row of module `id` belongs to: `Some(key)` iff THIS package is the engine's own
     /// tree AND the module's path names a key its own manifest declares.
-    pub(crate) fn capability(&self, id: ModuleId) -> Option<&'static str> {
+    pub(crate) fn capability(&self, id: ModuleId) -> Option<&str> {
         if !self.engine_builtin() {
             return None;
         }
         let key = self.modules().name(id);
-        self.declared_keys()
+        self.pkg
+            .capabilities
             .iter()
-            .copied()
+            .map(String::as_str)
             .find(|k| *k == key.as_str())
     }
 

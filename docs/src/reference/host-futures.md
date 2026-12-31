@@ -389,7 +389,7 @@ wakeable sources; the browser drives `Wait::NonBlock` exclusively with
 External artifact providers are bound entirely by manifest/policy — the
 embedder writes no handler closures; `kind: "rust"` rows require one
 explicit native-only `rust_provider`/`rust_provider_for` registration per
-exact package `Spec` (enumerable through `Compiled::rust_provider_targets`):
+exact package `Spec` (enumerable through `CompiledRun::rust_provider_targets`):
 
 ```rust
 let compiled = rut_driver::Session::builder()

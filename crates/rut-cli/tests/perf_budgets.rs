@@ -12,9 +12,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use rut_compiler::{
-    Compilation, Compiler, EmitError, Emitted, Manifest, ModuleSource, Spec, StagedPkg,
-};
+use rut_compiler::{Compilation, Compiler, EmitError, Emitted};
 use rut_host::{HostEngine as _, ProviderPolicy};
 
 /// Fuel/heap limits are only a safety rail for the deterministic fixtures.
@@ -43,22 +41,35 @@ fn run_budget() -> Duration {
     }
 }
 
-fn compile_spec() -> Spec {
-    Spec::of("perf", 0).expect("a package name")
-}
-
 /// Compile and emit one in-memory package through the public compiler door.
 fn compile_only(src: &str) -> Compilation {
-    let spec = compile_spec();
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("perf", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let pkg = rut_driver::Pkg::builder("perf", src).build();
+    let spec = pkg.spec().clone();
+    Compiler::compile(&[pkg], &spec)
+}
+
+/// Render the compiler's structured diagnostics against the fixture source
+/// (the compiler returns data only; the driver owns presentation).
+fn render_compilation(out: &Compilation, src: &str) -> String {
+    let normalized = rut_ast::lexer::lexer::canonical(src);
+    let mut sources = std::collections::BTreeMap::new();
+    sources.insert("perf".to_string(), normalized.as_ref());
+    let diags: Vec<rut_ast::lexer::diag::Diag> = out
+        .diags()
+        .iter()
+        .map(|d| {
+            let diag = rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(d.start, d.end),
+                d.msg.clone(),
+            );
+            if d.file.is_empty() {
+                diag
+            } else {
+                diag.in_file(d.file.clone())
+            }
+        })
+        .collect();
+    rut_ast::lexer::diag::render_diags_grouped(&diags, &sources, None)
 }
 
 fn timed_compile_emit(src: &str) -> (Compilation, Result<Emitted, EmitError>, Duration) {
@@ -69,7 +80,7 @@ fn timed_compile_emit(src: &str) -> (Compilation, Result<Emitted, EmitError>, Du
 }
 
 /// Compile one in-memory source through the driver's public session door.
-fn compile_driver(src: &str) -> rut_driver::Compiled {
+fn compile_driver(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("perf", src).build())
         .build()
@@ -87,7 +98,7 @@ fn assert_no_internal_error_text(text: &str, what: &str) {
     }
 }
 
-fn assert_compiled_clean(compiled: &rut_driver::Compiled, what: &str) {
+fn assert_compiled_clean(compiled: &rut_driver::CompiledRun, what: &str) {
     assert!(
         compiled.diags().is_empty(),
         "{what}: unexpected diagnostics:\n{}",
@@ -228,7 +239,7 @@ fn many_funcs_10000_compiles_within_profile_budget() {
         "many_funcs_10000 diagnostics: {:?}",
         out.diags()
     );
-    assert_no_internal_error_text(&out.render_diags(), "many_funcs_10000");
+    assert_no_internal_error_text(&render_compilation(&out, &src), "many_funcs_10000");
     let emitted = emitted.unwrap_or_else(|e| panic!("many_funcs_10000 emits: {e}"));
     assert!(!emitted.module.is_empty(), "emitted module is empty");
     assert_within("many_funcs_10000 compile+emit", elapsed, compile_budget());
@@ -238,7 +249,7 @@ fn many_funcs_10000_compiles_within_profile_budget() {
 fn maps_type_400_compiles_within_profile_budget_or_refuses_cleanly() {
     let src = maps_type_400_source();
     let (out, emitted, elapsed) = timed_compile_emit(&src);
-    let rendered = out.render_diags();
+    let rendered = render_compilation(&out, &src);
     assert_no_internal_error_text(&rendered, "maps_type_400");
 
     if let Some(depth) = out.diags().iter().find(|d| d.msg == "nesting too deep") {

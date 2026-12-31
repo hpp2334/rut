@@ -7,7 +7,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 
 struct Outcome {
     diags: Vec<rut_driver::Diag>,
@@ -20,7 +20,7 @@ impl Outcome {
     }
 }
 
-fn finish(result: Result<rut_driver::Compiled, rut_driver::RunError>) -> Outcome {
+fn finish(result: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> Outcome {
     match result {
         Ok(c) => Outcome {
             diags: c.diags().to_vec(),
@@ -49,7 +49,7 @@ fn compile_app(src: &str, mods: &[(&str, &str)]) -> Outcome {
         .map(|(path, text)| {
             (
                 path.to_string(),
-                ModuleSource {
+                ModuleText {
                     text: text.to_string(),
                     module_path: path.to_string(),
                 },

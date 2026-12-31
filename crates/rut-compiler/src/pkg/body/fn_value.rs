@@ -288,8 +288,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .scope
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
         // the gated tombstone on the head surface itself
-        if let Some(key) = m.gated {
-            self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
+        if let Some(key) = &m.gated {
+            self.compile
+                .build
+                .err(sp, crate::pkg::scope::gate_msg(&key.0));
             return Some(Err(()));
         }
         let walked = |up_to: usize| -> String {
@@ -315,8 +317,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the gated tombstone (the call lane's twin): the
                     // row names its capability, the gate message
                     // renders from the key
-                    if let Some(key) = child.gated {
-                        self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
+                    if let Some(key) = &child.gated {
+                        self.compile
+                            .build
+                            .err(sp, crate::pkg::scope::gate_msg(&key.0));
                         return Some(Err(()));
                     }
                     m = child;

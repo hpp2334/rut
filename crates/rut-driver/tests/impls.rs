@@ -20,7 +20,7 @@ fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
@@ -66,10 +66,10 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> common::GraphOutput {
     )
 }
 
-/// [`compile`] through the run chain's own door — the Compiled, whose
+/// [`compile`] through the run chain's own door — the CompiledRun, whose
 /// `ir_dump` is the IR sites' read (the record's own door, not a reach
 /// into `graph.program`).
-fn compiled_module(src: &str) -> rut_driver::Compiled {
+fn compiled_module(src: &str) -> rut_driver::CompiledRun {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()

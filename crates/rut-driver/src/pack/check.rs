@@ -11,10 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use rut_ast::lexer::diag::{render_diags_grouped, Diag};
 use rut_ast::lexer::span::Span;
 use rut_ast::Interner;
-use rut_compiler::{refusal_msg, ModuleEdges, SpecEdge, SpecRefused};
+use rut_compiler::{refusal_msg, ModuleEdges, SpecRefused};
 
-use crate::fs::{join, normalize, Fs};
+use crate::fs::Fs;
+use crate::key::Key;
 use crate::pack::PackError;
+use crate::package::module::{own_edge_sites, own_edges, parse_doc, SpecEdge};
 
 /// One parsed source file's specifier records.
 struct ParsedFile {
@@ -31,7 +33,7 @@ struct ParsedFile {
 /// exists.
 pub(crate) fn check_sources(
     fs: &dyn Fs,
-    dir: &str,
+    dir: &Key,
     src_files: &[(String, Vec<u8>)],
 ) -> Result<(), PackError> {
     // module_path -> (label, text) for every `.rut` under `src/`
@@ -48,8 +50,8 @@ pub(crate) fn check_sources(
         if !module_path.ends_with(".rut") {
             continue;
         }
-        let key = join(dir, rel);
-        let label = normalize(&key);
+        let key = dir.resolve(rel);
+        let label = key.to_string();
         rut_files.push((module_path.to_string(), label, bytes.clone()));
     }
 
@@ -65,7 +67,7 @@ pub(crate) fn check_sources(
         // lines keep their true line/column
         let canonical_text = rut_ast::lexer::lexer::canonical(&text).into_owned();
         texts.insert(label.clone(), canonical_text);
-        let doc = rut_ast::Doc::parse(text, &mut names);
+        let doc = parse_doc(text, &mut names);
         let mut clean = doc.ast().is_clean();
         if !clean {
             for d in doc.ast().errors() {
@@ -74,9 +76,9 @@ pub(crate) fn check_sources(
                 diags.push(d);
             }
         }
-        let sites = ModuleEdges::own_edge_sites(doc.ast());
+        let sites = own_edge_sites(doc.ast());
         let seeds = if clean {
-            ModuleEdges::own_edges(doc.ast())
+            own_edges(doc.ast())
         } else {
             Vec::new()
         };
@@ -183,7 +185,7 @@ pub(crate) fn check_sources(
 /// carries the refusal sentence's stem and kind.
 fn resolve_site(
     fs: &dyn Fs,
-    dir: &str,
+    dir: &Key,
     module_path: &str,
     spec: &str,
     present: &BTreeSet<String>,
@@ -216,13 +218,11 @@ fn resolve_site(
             let barrel_dir = barrel_rec
                 .strip_suffix("/index.rut")
                 .unwrap_or(barrel_rec.as_str());
-            let key = join(&join(dir, "src"), barrel_dir);
-            let (parent, name) = match key.rsplit_once('/') {
-                Some((parent, name)) => (parent, name),
-                None => ("", key.as_str()),
-            };
+            let key = dir.resolve("src").resolve(barrel_dir);
+            let parent = key.parent();
+            let name = key.as_str().rsplit('/').next().unwrap_or("");
             let dir_present = fs
-                .list(parent)
+                .list(&parent)
                 .map(|stats| stats.iter().any(|st| st.name() == name && st.is_dir()))
                 .unwrap_or(false);
             if dir_present {

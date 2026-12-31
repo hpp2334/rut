@@ -1,25 +1,25 @@
 //! The package graph laws shared by the walk and the packer: one
-//! normalized path identity, one active-stack cycle message, and one
+//! rooted key identity, one active-stack cycle message, and one
 //! plain-path name-conflict message. The names in a cycle chain are the
 //! manifest/package names (the root package name first).
 
 use std::collections::BTreeSet;
 
-use crate::fs::normalize;
+use crate::key::Key;
 
-/// One active path edge: its lexically normalized identity and the
-/// package name the diagnostic chain spells.
+/// One active path edge: its rooted key identity and the package name
+/// the diagnostic chain spells.
 #[derive(Clone, Debug)]
 pub(crate) struct PathFrame {
-    pub key: String,
+    pub key: Key,
     pub name: String,
 }
 
-/// The active path-dependency stack, keyed by the normalized directory
-/// identity (`normalize(dir_key)`).
+/// The active path-dependency stack, keyed by the rooted directory
+/// identity.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct VisitGuard {
-    active: BTreeSet<String>,
+    active: BTreeSet<Key>,
     stack: Vec<PathFrame>,
 }
 
@@ -30,23 +30,21 @@ impl VisitGuard {
 
     /// The exact cycle message when `dir_key` is already active,
     /// starting at the matched frame and closing with `closing_name`.
-    pub(crate) fn cycle_if_active(&self, dir_key: &str, closing_name: &str) -> Option<String> {
-        let key = normalize(dir_key);
-        let pos = self.stack.iter().position(|frame| frame.key == key)?;
+    pub(crate) fn cycle_if_active(&self, dir_key: &Key, closing_name: &str) -> Option<String> {
+        let pos = self.stack.iter().position(|frame| &frame.key == dir_key)?;
         Some(cycle_message(&self.stack[pos..], closing_name))
     }
 
     /// Push one active frame. Returns the cycle message instead when the
     /// identity is already active — callers check with
     /// [`VisitGuard::cycle_if_active`] first for the exact message.
-    pub(crate) fn enter(&mut self, dir_key: &str, name: &str) -> Result<(), String> {
-        let key = normalize(dir_key);
-        if let Some(msg) = self.cycle_if_active(&key, name) {
+    pub(crate) fn enter(&mut self, dir_key: &Key, name: &str) -> Result<(), String> {
+        if let Some(msg) = self.cycle_if_active(dir_key, name) {
             return Err(msg);
         }
-        self.active.insert(key.clone());
+        self.active.insert(dir_key.clone());
         self.stack.push(PathFrame {
-            key,
+            key: dir_key.clone(),
             name: name.to_string(),
         });
         Ok(())

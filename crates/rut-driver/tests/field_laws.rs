@@ -11,7 +11,7 @@
 
 mod common;
 use common as rut_vm;
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::Pkg;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
@@ -191,7 +191,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
                     };
                     (
                         file.clone(),
-                        ModuleSource {
+                        ModuleText {
                             text: t.to_string(),
                             module_path: file,
                         },

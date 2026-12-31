@@ -14,7 +14,7 @@ The brain is `src/index.rut`: argv carving, URL building, tree JSON
 decode, human-size formatting, messages and exit codes. `src/main.rs` is
 the embedder: it packs the project directory (local `path` rows to
 `pkgs/json/rut`, `pkgs/http/rut`, `pkgs/ink/rut`, and the local
-`rgh_host` package), compiles through `Session`, converts `Compiled` to
+`rgh_host` package), compiles through `Session`, converts `CompiledRun` to
 `EngineInput`, applies `ProviderPolicy` (allowing the declared native
 providers by exact `Spec` hash + artifact sha256), calls `boot`, and
 drives the stackless turn loop to idle. The brain exits through the

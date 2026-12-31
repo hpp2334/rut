@@ -23,7 +23,7 @@ fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
@@ -33,9 +33,9 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::Gr
     }
 }
 
-/// One source pkg over the auto core — the chain's Compiled (the
+/// One source pkg over the auto core — the chain's CompiledRun (the
 /// record's `ir_dump` is the IR sites' read).
-fn compile(src: &str) -> rut_driver::Compiled {
+fn compile(src: &str) -> rut_driver::CompiledRun {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
@@ -52,7 +52,7 @@ fn compile(src: &str) -> rut_driver::Compiled {
 /// the root's manifest names the heads it uses (the nameability law)
 /// and the graph builds each dep's exports from its source, linking
 /// internally.
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::Compiled {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::CompiledRun {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));

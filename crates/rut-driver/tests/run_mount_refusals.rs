@@ -1,5 +1,5 @@
 //! The run chain's compose doors — a `use` head nothing offered
-//! resolves is a compile diagnostic on `Compiled::graph.diags` (the
+//! resolves is a compile diagnostic on `CompiledRun::graph.diags` (the
 //! resolver's NoModule text, pointing at the consumer manifest's `deps`
 //! table, filed and spanned), and the two builder doors that refuse a
 //! malformed text loudly at the door (the compose lane's name door

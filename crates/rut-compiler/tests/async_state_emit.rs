@@ -2,31 +2,28 @@
 //! state record, state ref fields carry an `init_bits` header bit, and the
 //! release thunk uses O(1) scratch locals (no per-entry temp allocation).
 
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 const BUILTIN_SRC: &str = "export intrinsic struct Future<T> {}\n\
 export intrinsic function sleep(ms: u32) -> Future<nil>;\n";
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn staged(name: &str, hash: u64, src: &str, engine_builtin: bool) -> StagedPkg {
-    StagedPkg {
-        spec: spec(name, hash),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin,
-    }
+fn staged(name: &str, hash: u64, src: &str, engine_builtin: bool) -> TestPkg {
+    TestPkg::new(name, hash, src).with_engine(engine_builtin)
 }
 
 fn compile(src: &str) -> Compilation {
     let app_spec = spec("test", 0);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("builtin", 1, BUILTIN_SRC, true));
-    compiler.add_pkg(staged("test", 0, src, false));
-    let out = compiler.compile(&app_spec);
+    let pkgs = vec![
+        staged("builtin", 1, BUILTIN_SRC, true),
+        staged("test", 0, src, false),
+    ];
+    let out = common::compile(&pkgs, &app_spec);
     assert!(
         out.diags().is_empty(),
         "{:?}",

@@ -123,12 +123,14 @@ pub(crate) fn pack_bytes(p: &Path, _cmd: &str) -> Result<Vec<u8>, PackError> {
     // walk, the dev tables, and the source-zip emission are the
     // driver's (the STATELESS-MEDIA law: a reader and a depot pass
     // TWO `Disk` instances — a second `Disk` IS the same medium)
+    let root = rut_native::resolve_cwd(p)
+        .map_err(|e| PackError::Packer(format!("cannot resolve {}: {e}", p.display())))?;
     let fs = rut_native::Disk::new();
     let mut depot_fs = rut_native::Disk::new();
-    let depot = deps::store::depot(&mut depot_fs);
+    let depot = deps::store::depot(&mut depot_fs).map_err(PackError::Packer)?;
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&p.to_string_lossy())
+        .pack(&root)
         .map_err(from_driver)?;
     Ok(packed.bytes().to_vec())
 }

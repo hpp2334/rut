@@ -1127,8 +1127,8 @@ impl Compile<'_> {
         if let Some(mut dm) = self.scope.find_foreign_mod(m, head_sp.ident) {
             // the gated tombstone on the HEAD surface: the namespace is
             // a capability this unit never declared
-            if let Some(key) = dm.gated {
-                self.build.err(sp, crate::pkg::scope::gate_msg(key));
+            if let Some(key) = &dm.gated {
+                self.build.err(sp, crate::pkg::scope::gate_msg(&key.0));
                 return TY_ERR;
             }
             let walked = |up_to: usize| -> String {
@@ -1153,8 +1153,8 @@ impl Compile<'_> {
                         // the gated tombstone: the child is a capability
                         // surface this unit never declared — the gate
                         // message renders from the row's key
-                        if let Some(key) = child.gated {
-                            self.build.err(sp, crate::pkg::scope::gate_msg(key));
+                        if let Some(key) = &child.gated {
+                            self.build.err(sp, crate::pkg::scope::gate_msg(&key.0));
                             return TY_ERR;
                         }
                         dm = child;

@@ -15,7 +15,7 @@ use rut_ast::{Handle, ImportClause, ImportNode, ItemRef, Name, Vis};
 
 use crate::filed::InFile;
 use crate::graph::CompiledDeps;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::NodeId;
 use crate::mods::{refusal_msg, ModuleEdges, SpecRefused};
 use crate::module_tree::{ModuleId, ReexportEdge};
@@ -62,18 +62,18 @@ pub(crate) enum ImportTarget {
 }
 
 impl ImportLeaf {
-    pub(crate) fn name(&self, files: &PkgFiles) -> Name {
+    pub(crate) fn name(&self, files: &PkgFiles<'_>) -> Name {
         let d = self.node.get(files);
         d.local_names()
             .nth(self.index as usize)
             .expect("the leaf's index is in range")
     }
 
-    pub(crate) fn text<'a>(&self, files: &'a PkgFiles) -> &'a str {
+    pub(crate) fn text<'a>(&self, files: &'a PkgFiles<'_>) -> &'a str {
         files.text(InFile::new(self.file, self.name(files).span))
     }
 
-    pub(crate) fn is_reexport(&self, files: &PkgFiles) -> bool {
+    pub(crate) fn is_reexport(&self, files: &PkgFiles<'_>) -> bool {
         self.node.get(files).vis() != rut_ast::Vis::Self_
     }
 }
@@ -100,7 +100,7 @@ impl ImportIndex {
 
     pub(crate) fn own_namespace_target(
         &self,
-        files: &PkgFiles,
+        files: &PkgFiles<'_>,
         file: ModuleId,
         name: IdentId,
     ) -> Option<ModuleId> {
@@ -127,8 +127,8 @@ enum ImportHead {
 /// own-package module row or a dependency key, scanning one package's
 /// files/items for its diagnostics.
 pub(crate) struct ImportHeads<'a> {
-    pkg: &'a Pkg,
-    table: &'a PackageTable,
+    pkg: &'a Pkg<'a>,
+    table: &'a PackageTable<'a>,
     entry_root: &'a Spec,
 }
 
@@ -137,14 +137,14 @@ impl<'a> ImportHeads<'a> {
     /// resolves nowhere, in file/item order; labelled by the caller with
     /// the consumer's label and importing module name.
     pub(crate) fn diagnose(
-        pkg: &'a Pkg,
-        table: &'a PackageTable,
+        pkg: &'a Pkg<'a>,
+        table: &'a PackageTable<'a>,
         entry_root: &'a Spec,
     ) -> Vec<Diag> {
         ImportHeads::new(pkg, table, entry_root).run()
     }
 
-    fn new(pkg: &'a Pkg, table: &'a PackageTable, entry_root: &'a Spec) -> ImportHeads<'a> {
+    fn new(pkg: &'a Pkg<'a>, table: &'a PackageTable<'a>, entry_root: &'a Spec) -> ImportHeads<'a> {
         ImportHeads {
             pkg,
             table,
@@ -230,7 +230,7 @@ impl<'a> ImportHeads<'a> {
 /// already-compiled dependency data.
 pub(crate) struct ImportResolver<'a, 'g> {
     heads: ImportHeads<'a>,
-    pkg: &'a Pkg,
+    pkg: &'a Pkg<'a>,
     compiled: &'a CompiledDeps<'g>,
     rows: Vec<ImportLeaf>,
     diags: Vec<Diag>,
@@ -243,8 +243,8 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
     /// dependencies have compiled and before the package compiles. Raw
     /// diagnostics are returned unlabelled; `Compile::compile` keys them.
     pub(crate) fn resolve(
-        pkg: &'a Pkg,
-        table: &'a PackageTable,
+        pkg: &'a Pkg<'a>,
+        table: &'a PackageTable<'a>,
         entry_root: &'a Spec,
         compiled: &'a CompiledDeps<'g>,
     ) -> Result<ImportIndex, Vec<Diag>> {
@@ -252,8 +252,8 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
     }
 
     fn new(
-        pkg: &'a Pkg,
-        table: &'a PackageTable,
+        pkg: &'a Pkg<'a>,
+        table: &'a PackageTable<'a>,
         entry_root: &'a Spec,
         compiled: &'a CompiledDeps<'g>,
     ) -> ImportResolver<'a, 'g> {

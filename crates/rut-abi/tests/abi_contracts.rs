@@ -4,8 +4,6 @@ use rut_abi::hash::*;
 use rut_abi::layout::*;
 use rut_abi::packet::*;
 use rut_abi::provider::*;
-use rut_abi::runtime::builtins::{builtin_row, is_builtin_row, BUILTINS};
-use rut_abi::runtime::launchers::{launcher, LAUNCHERS};
 use rut_abi::runtime::values::{nat_lowering, FLOAT_EXPORTS, NAT_LOWERING, VALUES};
 use rut_abi::runtime::*;
 use rut_abi::shape::*;
@@ -667,20 +665,15 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
     for e in RUNTIME_EXPORTS.iter().chain(VALUES).chain(FLOAT_EXPORTS) {
         assert!(names.insert(e.name), "duplicate export {}", e.name);
     }
-    let mut builtin_names = std::collections::BTreeSet::new();
-    for b in BUILTINS {
-        assert!(
-            builtin_names.insert(b.entry.name),
-            "duplicate builtin {}",
-            b.entry.name
-        );
-    }
-    for l in LAUNCHERS {
-        assert!(
-            builtin_names.contains(l.entry.name),
-            "launcher {} missing from builtins table",
-            l.entry.name
-        );
+    let mut intrinsic_exports = std::collections::BTreeSet::new();
+    for row in IntrinsicTable::get().rows() {
+        if let Some(export) = row.runtime_export() {
+            assert!(
+                intrinsic_exports.insert(export),
+                "duplicate intrinsic export {export}"
+            );
+            assert!(names.insert(export), "duplicate export {export}");
+        }
     }
     assert_eq!(
         runtime_export("rut_runtime_init").unwrap().sig,
@@ -720,18 +713,54 @@ fn runtime_statuses_imports_exports_and_lowering_tables() {
     }
     assert_eq!(NAT_LOWERING.len(), 78);
     assert_eq!(nat_lowering("Concat").unwrap().nat, "Concat");
-    // builtins + launchers table pins every row and owner/signature
-    assert_eq!(BUILTINS.len(), 54);
-    assert_eq!(LAUNCHERS.len(), 7);
-    assert!(builtin_row("rut_runtime_reflect_value_ty").is_some());
-    assert!(launcher("rut_runtime_launch").is_some());
-    assert!(is_builtin_row("reflect.rut", "reflect_value_ty"));
-    assert!(is_builtin_row("launcher.rut", "launch"));
-    assert!(!is_builtin_row("index.rut", "not_a_builtin"));
-    for b in BUILTINS {
-        assert_eq!(b.owner, "builtin");
-        assert!(runtime_export(b.entry.name).is_some());
+    // the one canonical ABI intrinsic catalog pins every row, owner,
+    // category and runtime export
+    let table = IntrinsicTable::get();
+    assert_eq!(table.rows().len(), 55);
+    let mut leaves = std::collections::BTreeSet::new();
+    let mut categories = [0usize; 3];
+    for (id, row) in table.rows().iter().enumerate() {
+        assert_eq!(row.owner, "builtin");
+        assert!(
+            leaves.insert(row.leaf),
+            "duplicate intrinsic leaf {}",
+            row.leaf
+        );
+        categories[match row.category {
+            IntrinsicCategory::Reflect => 0,
+            IntrinsicCategory::Builtin => 1,
+            IntrinsicCategory::Launcher => 2,
+        }] += 1;
+        assert!(table.by_id(id as u32).is_some());
+        if let Some(export) = row.runtime_export() {
+            assert!(runtime_export(export).is_some());
+            assert_eq!(table.by_export(export).map(|r| r.leaf), Some(row.leaf));
+        } else {
+            assert_eq!(row.leaf, "panic");
+        }
     }
+    assert_eq!(categories, [30, 18, 7]);
+    assert_eq!(
+        table
+            .row("builtin", "reflect_value_ty")
+            .map(|r| r.entry.name),
+        Some("rut_runtime_reflect_value_ty")
+    );
+    assert_eq!(
+        table.row("builtin", "launch").map(|r| r.category),
+        Some(IntrinsicCategory::Launcher)
+    );
+    assert!(table.row("other", "reflect_value_ty").is_none());
+    assert_eq!(
+        table.export("capture"),
+        Some("rut_runtime_stack_trace_capture")
+    );
+    assert_eq!(table.export("launch"), Some("rut_runtime_launch"));
+    assert_eq!(table.export("panic"), None);
+    assert_eq!(table.export("not_a_builtin"), None);
+    assert!(table.is_builtin_row("reflect.rut", "reflect_value_ty"));
+    assert!(table.is_builtin_row("launcher.rut", "launch"));
+    assert!(!table.is_builtin_row("index.rut", "not_a_builtin"));
     // feature allowlist exact
     assert_eq!(
         ALLOWED_FEATURES,

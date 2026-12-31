@@ -1,7 +1,7 @@
 //! Record and map literals: the every-field-covered law, the visibility seal, the initializers, and the keyed-table construction.
 
 use super::*;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{DeclSpec, TypeKey};
 use crate::pkg::Compile;
 

@@ -164,13 +164,15 @@ fn fields_of(body: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_compiler_is_a_builder_of_staged_packages() {
+fn the_compiler_carries_no_package_builder_state() {
     let code = code_of("session/mod.rs");
-    let body = struct_body(&code, "Compiler");
-    assert_eq!(
-        fields_of(body),
-        vec!["staged"],
-        "the compiler is the builder of staged packages alone — no parsed table"
+    assert!(
+        code.contains("pub struct Compiler;"),
+        "the compiler is a stateless entry over the package model slice"
+    );
+    assert!(
+        !code.contains("staged: Vec"),
+        "the compiler keeps no staged-package builder storage"
     );
     assert!(
         !code.contains("names: Interner"),
@@ -181,21 +183,23 @@ fn the_compiler_is_a_builder_of_staged_packages() {
 #[test]
 fn the_package_owns_its_name_table() {
     let code = code_of("session/load.rs");
-    let body = struct_body(&code, "Pkg");
+    let body = struct_body(&code, "Pkg<'a>");
     assert_eq!(
         fields_of(body),
         vec![
             "spec",
             "files",
             "modules",
-            "manifest",
+            "deps",
+            "dev_deps",
+            "capabilities",
             "engine_builtin",
             "names"
         ]
     );
     assert!(
-        code.contains("fn load(pkg: StagedPkg) -> Pkg"),
-        "Pkg::load mints the package's own table"
+        code.contains("fn load<P: PackageInput>(pkg: &'a P) -> Pkg<'a>"),
+        "Pkg::load borrows the package model's parsed docs and name table"
     );
 }
 
@@ -230,10 +234,9 @@ fn the_table_has_two_constructors_and_one_crossing() {
         }
     }
     new_sites.sort();
-    assert_eq!(
-        new_sites,
-        vec!["mods/edges.rs".to_string(), "session/load.rs".to_string()],
-        "`Interner::new(` lives only in Pkg::load and the discovery scratch"
+    assert!(
+        new_sites.is_empty(),
+        "the compiler mints no `Interner::new(` — the package model owns the table: {new_sites:?}"
     );
     assert_eq!(
         clones,
@@ -262,9 +265,11 @@ fn the_uncrossed_signatures_spell_no_table() {
     for (file, needle) in [
         ("graph/walk.rs", "pub(crate) fn compile("),
         ("graph/walk.rs", "fn run(mut self"),
-        ("pkg/pipeline.rs", "pub(crate) fn compile("),
-        ("mods/mod.rs", "pub fn stage_children("),
-        ("session/mod.rs", "fn load(&mut self, pkg"),
+        ("pkg/pipeline.rs", "pub(crate) fn compile<'a>("),
+        (
+            "session/mod.rs",
+            "fn load<P: PackageInput>(&mut self, source",
+        ),
     ] {
         let code = code_of(file);
         let start = code

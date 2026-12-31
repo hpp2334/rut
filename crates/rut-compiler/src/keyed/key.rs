@@ -8,7 +8,7 @@ use rut_ast::IdentId;
 use rut_ast::Interner;
 use rut_ast::NodeKindId;
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::module_tree::ModuleId;
 
 /// The grammar-blind source-node address — one arena per kind, so the
@@ -48,9 +48,9 @@ pub(crate) struct GenericParamKey {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct BindingId(pub(crate) u32);
 
-/// An engine-intrinsic table entry's id (`keyed/native.rs`).
+/// An intrinsic entry's id (`keyed/intrinsic.rs`) — the ABI catalog row id.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct NativeId(pub(crate) u32);
+pub(crate) struct IntrinsicId(pub(crate) u32);
 
 /// A type's identity — keyed from birth, canonical by construction.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -150,7 +150,7 @@ pub(crate) enum CallTarget {
         method: u16,
         method_name: Name,
     },
-    Intrinsic(NativeId),
+    Intrinsic(IntrinsicId),
     Host {
         decl: NodeKey,
         type_args: Vec<TypeKey>,

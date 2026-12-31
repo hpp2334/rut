@@ -74,7 +74,7 @@ fn count(lines: &[String], wanted: &str) -> usize {
     lines.iter().filter(|l| l.as_str() == wanted).count()
 }
 
-fn compile_app(src: &str) -> rut_driver::Compiled {
+fn compile_app(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()

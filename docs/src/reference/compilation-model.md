@@ -18,7 +18,7 @@ declares for its host rows ([providers](providers.md)).
 ## The pipeline
 
 ```text
-compile:   sources + manifests → one package graph (lex/parse, collect)
+compile:   parsed packages + manifests → one package graph (collect; source parsed once in the package model)
 check:     resolve + typecheck; every import resolves against the offered world
 package:   each package resolves its own imports from its trees and its
            dependencies' compiled data, then compiles alone to one
@@ -31,7 +31,7 @@ link:      the Linker mints program ids and lays the compiler-private
 emit:      the wasm backend places FuelTick/CancelCheck on emitted copies,
            transforms async bodies, and encodes one structured core-wasm
            guest module + Emitted metadata
-input:     Compiled::into_engine_input maps Emitted + driver provider
+input:     CompiledRun::into_engine_input maps Emitted + driver provider
            records (with sha256) into the neutral EngineInput
 run:       an engine (wasmtime/wasmi) validates, instantiates runtime →
            guest, binds providers, and drives offers
@@ -43,7 +43,7 @@ run:       an engine (wasmtime/wasmi) validates, instantiates runtime →
 | check | resolve + typecheck every package; an import leaf, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
 | package | one package compile owns its import resolution (`ImportResolver::resolve`), inputs, names, local type table, typed IR and emit handle; it reads its own trees and dependency compiled data only and answers `PkgCompiledData` | [The compiler pipeline](compiler.md) |
 | templates | exported generics, public generic methods, field initializers and reachable generics are checked once as templates; a specialization is retained on demand with the owner's data | [The compiler pipeline](compiler.md) |
-| link | `Linker::link` assigns final ids, mints the program's name ids, maps local ids and slots, deduplicates body keys, maps dispatch rows, maps `HostKey → HostBindingId`, and answers `Linked` | [The compiler pipeline](compiler.md) |
+| link | `Linker::link` assigns final ids, mints the program's name ids, maps local ids and slots, deduplicates body keys, maps dispatch rows, maps compiler-internal `HostKey → HostBindingId`, and answers `Linked` | [The compiler pipeline](compiler.md) |
 | emit | `Compilation::emit_wasm` produces `Emitted { module, static_end, table_size, offers, host_demands }` (with a program-wide `HostBindingId` collision check) | [The compiler pipeline](compiler.md) |
 | input | the driver maps `Emitted` + provider records keyed by exact `Spec` into `EngineInput` | [Embedding](embedding.md) |
 | run | engine builder validates + boots, binds providers, drives | [Loading and the embed loop](loading.md) |
@@ -52,7 +52,7 @@ The stages are the model's wiring, not the API's surface: a consumer
 composes intent-level verbs — a directory is packed to bytes in memory,
 a source zip is read as bytes, and both end at `Bundle::parse`; then
 `Session::builder().bundle(..).compile()` runs the compile chain and
-`Compiled::into_engine_input()` feeds an engine
+`CompiledRun::into_engine_input()` feeds an engine
 ([Embedding and native modules](embedding.md)).
 
 **Compilation is manifest-driven.** The graph compiles the root and the
@@ -121,13 +121,20 @@ at engine boot.
 The compiler's public output doors are read-only and structured:
 
 - `Compilation::emit_wasm(&self) -> Result<Emitted, EmitError>`;
-- `Compilation` retains its parsed package/Doc view and exposes
-  `diags() -> &[PackageDiag]`, `render_diags()`, `root_ast_json()`,
-  `wasm_dump()` (derived from `Emitted` metadata, never re-parsing wasm
-  bytes);
-- driver `Compiled` delegates `diags()`, `render_diags()`, `ast_json()`,
-  `dump()`, exposes `provider_targets() -> &[ProviderTarget]`, and
-  converts via `into_engine_input() -> Result<EngineInput, RunError>`.
+- `Compilation::diags(&self) -> &[PackageDiag]` — structured diagnostics
+  carrying file label, span, kind and message; the compiler retains no
+  package view, source map, AST JSON, dump or rendering door;
+- `Compiler::compile(&packages, &root)` consumes the package model's
+  `PackageInput` rows (borrowed parsed `Doc`s + package `Interner`, no
+  parse in the compiler);
+- driver `CompiledRun` owns presentation: `diags()`, `render_diags()`
+  (against its own loaded source map), `ast_json()` (computed from the
+  package model's root `Doc`), `dump()` (formatted from `Emitted`
+  metadata), `provider_targets()`, and
+  `into_engine_input() -> Result<EngineInput, RunError>`;
+- engines validate the emitted guest module at boot through
+  `rut-wasmcheck`; compiler test lanes validate emitted bytes as a
+  dev-dependency — the compiler never calls `rut_wasmcheck`.
 
 There is no public linked program, no typed-body API, and no
 interpreter image: guest wasm bytes never cross the browser JS boundary

@@ -13,7 +13,7 @@
 //! `Linkage::Host`, its fields carry no dial, and `Linkage::forces_pub`
 //! is the public-field answer.
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::Pkg;
 
 fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
@@ -28,7 +28,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
                     };
                     (
                         file.clone(),
-                        ModuleSource {
+                        ModuleText {
                             text: t.to_string(),
                             module_path: file,
                         },

@@ -1,11 +1,12 @@
-//! WALL 1 · the filesystem seam — the RAW capabilities, STRING keys,
-//! std-faithful names. rut-driver holds no filesystem of its own: the
-//! walk and the packer read the PROJECT tree through this seam's read
-//! half, the dep depot rides both halves, and every key is a
-//! `/`-separated string the DRIVER composes. No key math lives on the
-//! seam — [`join`]/[`normalize`] (this module's private string math)
-//! are the only key algebra in the crate, and no `std::path` ever
-//! enters.
+//! WALL 1 · the filesystem seam — the RAW capabilities over rooted
+//! [`Key`]s. rut-driver holds no filesystem of its own: the walk and
+//! the packer read the PROJECT tree through this seam's read half, the
+//! dep depot rides both halves, and every key is a canonical rooted
+//! [`Key`] the DRIVER composes through [`Key::resolve`]. NO key math
+//! lives on the seam — there is no string join/normalize — and no
+//! `std::path` ever enters.
+
+use crate::key::Key;
 
 /// One directory listing entry: the name plus whether the entry itself
 /// is a directory (impls report the UNFOLLOWED type — a symlink to a
@@ -56,42 +57,40 @@ impl Stat {
     }
 }
 
-/// The filesystem seam — the RAW capabilities, STRING keys, std-faithful
-/// names. THE RECEIVER LAW: reads take `&self`, mutators take `&mut
-/// self` — and that split IS the capability split, at the type level:
-/// a `&dyn Fs` can only read/list (exactly what the walk and packer
-/// hold), a `&mut dyn Fs` adds the write half (only the dep depot ever
-/// holds one). NO interior mutability anywhere — the stateful fake
-/// (`MemFs`) is a plain map. `write` is atomic (tmp+rename) by
-/// contract; `remove_dir` is EMPTY-only, std semantics — recursive
-/// eviction is the DEPOT's composition, not a seam door. Read-only
-/// hosts refuse the write half in their impls. NO key math lives
-/// here: keys are `/`-separated
-/// strings the DRIVER composes (this module's `pub(crate)`
-/// `join`/`normalize` — joins are concatenation, the cycle guard's
-/// identity is the lexically normalized key).
+/// The filesystem seam — the RAW capabilities over rooted [`Key`]s,
+/// std-faithful names. THE RECEIVER LAW: reads take `&self`, mutators
+/// take `&mut self` — and that split IS the capability split, at the
+/// type level: a `&dyn Fs` can only read/list (exactly what the walk
+/// and packer hold), a `&mut dyn Fs` adds the write half (only the dep
+/// depot ever holds one). NO interior mutability anywhere — the
+/// stateful fake (`MemFs`) is a plain map. `write` is atomic
+/// (tmp+rename) by contract; `remove_dir` is EMPTY-only, std semantics
+/// — recursive eviction is the DEPOT's composition, not a seam door.
+/// Read-only hosts refuse the write half in their impls. NO key math
+/// lives here: every key is a canonical rooted [`Key`], and every
+/// relative step is [`Key::resolve`].
 pub trait Fs {
     /// The bytes at `key`.
-    fn read(&self, key: &str) -> Result<Vec<u8>, FsError>;
+    fn read(&self, key: &Key) -> Result<Vec<u8>, FsError>;
 
     /// The entries of the directory at `key`, dot entries skipped.
-    fn list(&self, dir: &str) -> Result<Vec<Stat>, FsError>;
+    fn list(&self, dir: &Key) -> Result<Vec<Stat>, FsError>;
 
     /// Write `bytes` at `key` — atomic (tmp+rename) by contract. The
     /// impl grows the key's parent dirs as the write needs them (the
     /// seam has no separate mkdir door — the write half creates what
     /// it writes through).
-    fn write(&mut self, key: &str, bytes: &[u8]) -> Result<(), FsError>;
+    fn write(&mut self, key: &Key, bytes: &[u8]) -> Result<(), FsError>;
 
     /// Move the entry at `from` onto `to` (a file or a whole
     /// directory — std `rename` semantics).
-    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+    fn rename(&mut self, from: &Key, to: &Key) -> Result<(), FsError>;
 
     /// Remove the file at `key`.
-    fn remove_file(&mut self, key: &str) -> Result<(), FsError>;
+    fn remove_file(&mut self, key: &Key) -> Result<(), FsError>;
 
     /// Remove the EMPTY directory at `key` (std `remove_dir` semantics).
-    fn remove_dir(&mut self, key: &str) -> Result<(), FsError>;
+    fn remove_dir(&mut self, key: &Key) -> Result<(), FsError>;
 }
 
 /// The seam's error — THE ERROR LAW's seam arm: no String-typed
@@ -103,37 +102,4 @@ pub enum FsError {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Other(String),
-}
-
-/// `<dir>/<rel>` — the key join: concatenation, `/`-separated. The
-/// DRIVER's key algebra (`pub(crate)`: the seam's keys are strings,
-/// and this is the one place they are composed).
-pub(crate) fn join(dir: &str, rel: &str) -> String {
-    if rel.starts_with('/') {
-        return rel.to_string();
-    }
-    if dir.ends_with('/') {
-        return format!("{dir}{rel}");
-    }
-    format!("{dir}/{rel}")
-}
-
-/// The lexically normalized key — `.`/`..` segments collapsed (the
-/// cycle guard's identity: joins are concatenation, so the guard
-/// compares this shape, never a host-resolved alias).
-// dead until the walk moves in (Phase 3) — the contract pins the key
-// math here from birth
-#[allow(dead_code)] // the walk's cycle-guard identity — consumed in Phase 3
-pub(crate) fn normalize(key: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for seg in key.split('/') {
-        match seg {
-            "." => {}
-            ".." => {
-                out.pop();
-            }
-            s => out.push(s),
-        }
-    }
-    out.join("/")
 }

@@ -7,7 +7,7 @@ use rut_host::{DriveOutcome, HostEngine, Limits, ProviderPolicy, Wait};
 
 use super::RunError;
 
-fn trap_err(reporter: &rut_driver::Compiled, t: rut_host::Trap) -> RunError {
+fn trap_err(reporter: &rut_driver::CompiledRun, t: rut_host::Trap) -> RunError {
     let report = reporter.render_trap(&t);
     RunError::Trap { trap: t, report }
 }
@@ -15,7 +15,7 @@ fn trap_err(reporter: &rut_driver::Compiled, t: rut_host::Trap) -> RunError {
 /// Boot the native engine, call the offer, drive to idle, and forward the
 /// captured provider output lines to `log`.
 pub fn run_offer(
-    compiled: rut_driver::Compiled,
+    compiled: rut_driver::CompiledRun,
     offer: &str,
     fuel: Option<u64>,
     allow_native: &[String],

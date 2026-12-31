@@ -23,7 +23,7 @@ use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
 use rut_abi::shape::{Shape, TY_BOOL, TY_OPAQUE, TY_STR};
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 
 /// A temp module dir from a manifest + file map (the host_pkgs
 /// fixture shape, nested paths included).

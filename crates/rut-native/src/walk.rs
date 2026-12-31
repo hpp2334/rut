@@ -21,11 +21,12 @@ use crate::source::Disk;
 /// ([`embed_zip`]).
 pub fn pack_dir(dir: &std::path::Path) -> Result<Vec<u8>, RunError> {
     let fs = Disk::new();
-    let key = dir.to_string_lossy().into_owned();
+    let root = crate::resolve_cwd(dir)
+        .map_err(|e| RunError::law(format!("cannot resolve {}: {e}", dir.display())))?;
     let depot = MemDepot::new();
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&key)
+        .pack(&root)
         .map_err(|e| RunError::law(e.to_string()))?;
     Ok(packed.bytes().to_vec())
 }

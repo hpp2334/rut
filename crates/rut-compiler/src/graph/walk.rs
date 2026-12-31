@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::program::ProgramGraph;
 use crate::filed::InFile;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::mods::ModuleEdges;
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
@@ -19,7 +19,7 @@ use crate::session::{PackageTable, Pkg};
 /// stage-capsule law). It owns the collected graph and drives each
 /// package compile it is handed.
 pub(crate) struct Walk<'a> {
-    table: &'a PackageTable,
+    table: &'a PackageTable<'a>,
     graph: ProgramGraph<'a>,
     diags: Vec<Diag>,
 }
@@ -30,7 +30,7 @@ impl<'a> Walk<'a> {
     /// package in topological order — each package over its own tables,
     /// resolving its own imports — and link.
     pub(crate) fn compile(
-        table: &'a PackageTable,
+        table: &'a PackageTable<'a>,
         root: &Spec,
         bindings: &crate::session::HostBindings,
     ) -> super::CompileOutcome {
@@ -49,7 +49,7 @@ impl<'a> Walk<'a> {
         Walk::collect(table, root).run(bindings)
     }
 
-    fn collect(table: &'a PackageTable, root: &Spec) -> Walk<'a> {
+    fn collect(table: &'a PackageTable<'a>, root: &Spec) -> Walk<'a> {
         let roots = [root.clone()];
         let (graph, diags) = ProgramGraph::of_manifests(table, root, &roots);
         Walk {
@@ -174,7 +174,7 @@ impl<'a> Walk<'a> {
     /// source order. The first import back edge wins — G7 at the closing
     /// edge's specifier span; a diamond visits each file once and reports
     /// nothing.
-    fn file_import_cycle(&self, pkg: &Pkg) -> Option<Diag> {
+    fn file_import_cycle(&self, pkg: &Pkg<'_>) -> Option<Diag> {
         let files = &pkg.files;
         let modules = &pkg.modules;
         let mut edges: BTreeMap<ModuleId, Vec<(ModuleId, ModuleFileSpan)>> = BTreeMap::new();
@@ -221,7 +221,7 @@ impl<'a> Walk<'a> {
 }
 
 fn import_cycle_dfs(
-    files: &PkgFiles,
+    files: &PkgFiles<'_>,
     modules: &ModuleTree,
     edges: &BTreeMap<ModuleId, Vec<(ModuleId, ModuleFileSpan)>>,
     m: ModuleId,

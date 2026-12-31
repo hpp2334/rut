@@ -8,9 +8,8 @@ use std::sync::{Arc, Mutex};
 use rut_abi::layout::{initial_pages, max_pages, MAX_POINTER, TRAP_SCRATCH_BYTES};
 use rut_abi::packet::{TrapKind, TrapPacket};
 use rut_abi::provider::write_binding_field;
-use rut_abi::runtime::builtins::BUILTINS;
-use rut_abi::runtime::launchers::LAUNCHERS;
 use rut_abi::runtime::values::{FLOAT_EXPORTS, VALUES};
+use rut_abi::runtime::IntrinsicTable;
 use rut_abi::runtime::RUNTIME_EXPORTS;
 use rut_host::{
     CapabilityHost, ClockMode, DenyAllCapabilityHost, DriveOutcome, EngineInput, FuelError,
@@ -239,14 +238,12 @@ fn add_runtime_host_imports(
             let _ = linker.define("rut:runtime", name, f);
         }
     }
-    for b in BUILTINS {
-        if let Some(f) = runtime.get_func(store, b.entry.name) {
-            let _ = linker.define("rut:runtime", b.entry.name, f);
-        }
-    }
-    for l in LAUNCHERS {
-        if let Some(f) = runtime.get_func(store, l.entry.name) {
-            let _ = linker.define("rut:runtime", l.entry.name, f);
+    for row in IntrinsicTable::get().rows() {
+        let Some(name) = row.runtime_export() else {
+            continue;
+        };
+        if let Some(f) = runtime.get_func(store, name) {
+            let _ = linker.define("rut:runtime", name, f);
         }
     }
     for g in [

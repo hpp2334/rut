@@ -239,7 +239,7 @@ impl Compile<'_> {
                         };
                         let mreq = self.bound_rows(&mkey, mm, &env, &md.bounds);
                         let native = if linkage == crate::vocab::Linkage::Intrinsic {
-                            crate::keyed::NativeTable::get()
+                            crate::keyed::IntrinsicTable::get()
                                 .lookup(Some(entry.name.id), md.name.ident)
                                 .map(|e| e.id)
                         } else {

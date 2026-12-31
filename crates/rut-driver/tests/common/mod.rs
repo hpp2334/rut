@@ -118,9 +118,10 @@ pub(crate) fn packer<'a>(
 /// `depot` (the one artifact kind).
 pub fn pack_zip(dir: &Path, depot: &dyn Depot) -> Result<Vec<u8>, PackError> {
     let fs = rut_native::Disk::new();
+    let root = rut_native::resolve_cwd(dir).expect("resolve the package root");
     packer(&fs, depot)
         .build()
-        .pack(&dir.to_string_lossy())
+        .pack(&root)
         .map(|p| p.bytes().to_vec())
 }
 
@@ -155,10 +156,10 @@ pub fn load_packed(
     depot: &dyn rut_driver::Depot,
 ) -> Result<(rut_driver::Bundle, Vec<rut_driver::MissingDep>), rut_driver::RunError> {
     let fs = rut_native::Disk::new();
-    let key = dir.to_string_lossy().into_owned();
+    let root = rut_native::resolve_cwd(dir).expect("resolve the package root");
     let packed = rut_driver::Packer::builder(&fs, depot)
         .build()
-        .pack(&key)
+        .pack(&root)
         .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
     let missing = packed.missing().to_vec();
     let program = rut_driver::Bundle::parse(packed.bytes())?;
@@ -200,7 +201,7 @@ pub fn dep_dir(names: &[String], pkg: &str) -> String {
             if i == 0 || comps[i - 1] != "deps" {
                 continue;
             }
-            if rut_driver::bundle::parse_identity(comp).is_some_and(|(n, _)| n == pkg) {
+            if rut_driver::parse_identity(comp).is_some_and(|(n, _)| n == pkg) {
                 return comps[..=i].join("/");
             }
         }
@@ -502,15 +503,15 @@ pub use test_diag as TestDiagFromMessage;
 
 #[derive(Clone, Debug)]
 pub struct TestProgram {
-    compiled: rut_driver::Compiled,
+    compiled: rut_driver::CompiledRun,
 }
 
 impl TestProgram {
-    pub fn from_compiled(compiled: rut_driver::Compiled) -> Option<TestProgram> {
+    pub fn from_compiled(compiled: rut_driver::CompiledRun) -> Option<TestProgram> {
         compiled.emitted()?;
         Some(TestProgram { compiled })
     }
-    pub fn compiled(&self) -> &rut_driver::Compiled {
+    pub fn compiled(&self) -> &rut_driver::CompiledRun {
         &self.compiled
     }
 }
@@ -529,7 +530,7 @@ pub struct GraphOutput {
 }
 
 impl GraphOutput {
-    pub fn from_compiled(compiled: rut_driver::Compiled) -> GraphOutput {
+    pub fn from_compiled(compiled: rut_driver::CompiledRun) -> GraphOutput {
         let mut diags = compiled.diags().to_vec();
         let mut program = if diags.is_empty() {
             TestProgram::from_compiled(compiled.clone())
@@ -587,7 +588,7 @@ impl ProgramArg for std::rc::Rc<TestProgram> {
 }
 
 pub struct VmBuilder {
-    compiled: Option<rut_driver::Compiled>,
+    compiled: Option<rut_driver::CompiledRun>,
     program: Option<TestProgram>,
     limits: Limits,
     policy: Option<ProviderPolicy>,
@@ -614,7 +615,7 @@ impl TestVm {
         }
     }
 
-    pub fn new_from_compiled(compiled: rut_driver::Compiled) -> Result<VmBuilder, TestTrap> {
+    pub fn new_from_compiled(compiled: rut_driver::CompiledRun) -> Result<VmBuilder, TestTrap> {
         Ok(VmBuilder {
             compiled: Some(compiled),
             program: None,
@@ -803,7 +804,7 @@ impl VmBuilder {
 }
 
 impl TestVm {
-    pub fn from_compiled_build(compiled: rut_driver::Compiled) -> Result<TestVm, TestTrap> {
+    pub fn from_compiled_build(compiled: rut_driver::CompiledRun) -> Result<TestVm, TestTrap> {
         TestVm::new_from_compiled(compiled)?.build()
     }
 }

@@ -5,7 +5,7 @@
 //! task, no awaits (the actor seam's law — the walk is a sync body
 //! over `&mut Session` exactly like every other handler). The module
 //! files mount through rut-compiler's ONE reachability core
-//! ([`ModuleEdges::resolve_graph`]) — the compile's own law, no second
+//! ([`resolve_graph`]) — the compile's own law, no second
 //! walker.
 //!
 //! What the port keeps, law for law:
@@ -23,7 +23,7 @@
 //!   host-indexed one (one store, replace-by-origin, no drift) while
 //!   its declarations stay READ-ONLY (the rename lane's gate). The
 //!   module-file recursion follows rut-compiler's ONE reachability
-//!   walk ([`ModuleEdges::resolve_graph`]), the read closure probing
+//!   walk ([`resolve_graph`]), the read closure probing
 //!   `{stem}/index.rut` then `{stem}.rut` spellings through the env.
 //!   A file import cycle is ONE hint (G7) and the walk keeps
 //!   discovering the package's other branches — the loader refuses;
@@ -58,7 +58,8 @@
 use std::collections::HashSet;
 
 use rut_ast::Interner;
-use rut_compiler::{ModuleEdges, SpecEdge, SpecLookup, SpecRefused};
+use rut_compiler::{ModuleEdges, SpecRefused};
+use rut_driver::bundle::{own_edges, resolve_graph, SpecEdge, SpecLookup};
 
 use crate::doc::Document;
 use crate::env::Io;
@@ -269,7 +270,7 @@ fn add_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, dept
 }
 
 /// one package's module files through rut-compiler's ONE resolver
-/// ([`ModuleEdges::resolve_graph`]): the root module (`src/index.rut`)
+/// ([`resolve_graph`]): the root module (`src/index.rut`)
 /// stamps under its module path, then every file its own-package import
 /// edges reach resolves through `read` — the directory form
 /// `NAME/index.rut` beside the declaring file first, then the
@@ -298,8 +299,7 @@ fn mount_mod_tree(
     let text = String::from_utf8_lossy(&bytes).into_owned();
     // the root stamps under its module path — the fresh read moves
     // into the parse; its own specifiers open the walk
-    let root_specs =
-        ModuleEdges::own_edges(Document::parse(text.clone(), &mut Interner::new()).ast());
+    let root_specs = own_edges(Document::parse(text.clone(), &mut Interner::new()).ast());
     state.index_dep_at(&root_path, module, ROOT_MODULE_PATH, text);
     let src_dir = format!("{pkg_dir}/src");
     let io = ctx.io; // the env — a shared handle, copied out of the ctx
@@ -362,7 +362,7 @@ fn mount_mod_tree(
                 // parse the mount below runs)
                 let parsed = Document::parse(text.clone(), &mut Interner::new());
                 let clean = parsed.ast().is_clean();
-                let specs = ModuleEdges::own_edges(parsed.ast());
+                let specs = own_edges(parsed.ast());
                 state.index_dep_at(&canon, module, &module_path, text);
                 if !clean {
                     return (Vec::new(), true);
@@ -407,7 +407,7 @@ fn mount_mod_tree(
     };
     // a failing read (the env refused) ends this package's walk with
     // ONE hint naming the reason
-    if let Err(e) = ModuleEdges::resolve_graph(root_specs, &mut read, &mut visit) {
+    if let Err(e) = resolve_graph(root_specs, &mut read, &mut visit) {
         state.hint_once(
             io,
             &format!("mods:{root_path}"),

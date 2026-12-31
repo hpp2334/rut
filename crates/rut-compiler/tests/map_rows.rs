@@ -1,19 +1,14 @@
 //! The map type's public compile laws: shapes compile cleanly and emit,
 //! and key admission refuses non-keyed types at a spanned diagnostic.
 
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn compile(body: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(body.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, body);
+    common::compile(&[pkg], &spec)
 }
 
 fn diag_msgs(out: &Compilation) -> Vec<&str> {

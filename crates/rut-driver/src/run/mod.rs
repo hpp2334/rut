@@ -1,34 +1,35 @@
-//! The run chain — `Session::builder()` → `Compiled` → neutral `EngineInput`.
+//! The run chain — `Session::builder()` → `CompiledRun` → neutral `EngineInput`.
 //!
 //! `Session` stages a frozen program (`Bundle`: source zips / hand-built pkg
 //! rows, provider artifacts keyed by exact package `Spec`) and calls the pure
-//! compiler once. `Compiled` carries the compiler's `Emitted` artifact plus
-//! the diagnostics and parsed-doc doors, and converts into the engine-neutral
-//! `rut_host::EngineInput` through `Compiled::into_engine_input()`. No host
-//! bodies are statically injected: host rows call manifest-declared provider
-//! artifacts loaded by the engines under policy.
+//! compiler once. The source-zip entry-to-row load lives in `bundle::load`;
+//! this module owns `Session`, `SessionBuilder`, `RutRun`, `Walk`,
+//! `CompiledRun`, `Diag`, `RunError`, the compile act and
+//! `CompiledRun::into_engine_input()`. `CompiledRun` carries the compiler's
+//! `Emitted` artifact plus the diagnostics and parsed-doc doors, and converts
+//! into the engine-neutral `rut_host::EngineInput`. No host bodies are
+//! statically injected: host rows call manifest-declared provider artifacts
+//! loaded by the engines under policy.
 
 use std::collections::BTreeMap;
 
-use crate::bundle::ProviderKind;
+use crate::package::manifest::{Manifest, ProviderDecl, ProviderKind};
+use crate::package::module::{source_text, PackageData};
+use crate::package::provider_files::{validate_provider_files, ProviderFileRecord};
 use crate::package::Package;
 use crate::program::Bundle;
-use crate::provider::{ProviderFileRecord, ProviderTarget, RustProviderTarget};
-use rut_compiler::{
-    Compilation, Compiler, Emitted, Manifest, ModuleEdges, ProviderDecl, Spec, StagedPkg,
-};
+use crate::provider::{ProviderTarget, RustProviderTarget};
+use rut_compiler::{Compilation, Compiler, Emitted, ModuleEdges, Spec};
 use rut_host::{EngineDemand, EngineInput, EngineOffer, ProviderRecord, RustProviderDecl};
 
-// the mount act's staging half — source-zip bytes in, the engine's staged
-// rows out
-pub(crate) mod mount;
-pub(crate) use mount::stage_srczip;
+mod diag;
+mod dump;
 
 /// A walk's yield: the pkgs in the closure (root included), the root package
 /// key, and the driver-side provider files keyed by exact `Spec`.
 #[derive(Debug)]
 pub(crate) struct Walk {
-    pub pkgs: Vec<StagedPkg>,
+    pub pkgs: Vec<PackageData>,
     pub root: Option<Spec>,
     pub providers: BTreeMap<Spec, Vec<ProviderFileRecord>>,
 }
@@ -36,7 +37,7 @@ pub(crate) struct Walk {
 /// Why a run refused to compose: a shape failure (a package or source zip
 /// that does not parse, a missing entrypoint, the `builtin` reserved-name
 /// refusal, or a provider manifest/file mismatch). Graph compile diagnostics
-/// are NOT here: they live on [`Compiled::diags`].
+/// are NOT here: they live on [`CompiledRun::diags`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunError {
     pub msg: String,
@@ -77,9 +78,9 @@ struct CompiledProvider {
 /// A composed, compiled run: the emitted core-wasm artifact + metadata, the
 /// diagnostics and parsed-doc doors delegated from the compiler, and the
 /// driver-side provider records. Feeds an engine through
-/// [`Compiled::into_engine_input`].
+/// [`CompiledRun::into_engine_input`].
 #[derive(Clone)]
-pub struct Compiled {
+pub struct CompiledRun {
     emitted: Result<Emitted, RunError>,
     diags: Vec<Diag>,
     rendered_diags: String,
@@ -93,9 +94,9 @@ pub struct Compiled {
     sources: BTreeMap<String, String>,
 }
 
-impl std::fmt::Debug for Compiled {
+impl std::fmt::Debug for CompiledRun {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Compiled")
+        f.debug_struct("CompiledRun")
             .field("diags", &self.diags.len())
             .field("has_emitted", &self.emitted.is_ok())
             .field("providers", &self.providers.len())
@@ -104,7 +105,7 @@ impl std::fmt::Debug for Compiled {
     }
 }
 
-impl Compiled {
+impl CompiledRun {
     /// Package-keyed diagnostics in the public driver shape.
     pub fn diags(&self) -> &[Diag] {
         &self.diags
@@ -173,7 +174,7 @@ impl Compiled {
     /// target, artifact_path, artifact_sha256}` for host policy authoring.
     /// Artifact kinds only (`wasi`/`native`/`web-wasm`); a `rust`
     /// declaration has no artifact target row and rides
-    /// [`Compiled::rust_provider_targets`].
+    /// [`CompiledRun::rust_provider_targets`].
     pub fn provider_targets(&self) -> &[ProviderTarget] {
         &self.targets
     }
@@ -261,7 +262,7 @@ impl Compiled {
 /// The fluent run builder — private to `Session::builder()`.
 #[derive(Default)]
 pub(crate) struct RutRun {
-    pkgs: BTreeMap<String, StagedPkg>,
+    pkgs: BTreeMap<String, PackageData>,
     packages: Vec<Package>,
     providers: BTreeMap<Spec, Vec<ProviderFileRecord>>,
     entrypoint: Option<Spec>,
@@ -269,7 +270,7 @@ pub(crate) struct RutRun {
 
 /// The one first-mount-wins mount: a pkg whose name is already in the table
 /// is ignored. Spelled here and nowhere else.
-fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) -> bool {
+fn offer_pkg(table: &mut BTreeMap<String, PackageData>, pkg: PackageData) -> bool {
     let name = pkg.spec.pkg().to_string();
     match table.entry(name) {
         std::collections::btree_map::Entry::Vacant(slot) => {
@@ -296,7 +297,7 @@ impl RutRun {
         RutRun::default()
     }
 
-    pub(crate) fn mount(mut self, pkg: StagedPkg) -> Self {
+    pub(crate) fn mount(mut self, pkg: PackageData) -> Self {
         offer_pkg(&mut self.pkgs, pkg);
         self
     }
@@ -306,7 +307,7 @@ impl RutRun {
         self
     }
 
-    pub(crate) fn compile(self) -> Result<Compiled, RunError> {
+    pub(crate) fn compile(self) -> Result<CompiledRun, RunError> {
         let RutRun {
             mut pkgs,
             packages,
@@ -343,24 +344,24 @@ impl RutRun {
             } else {
                 pkg.spec.to_string()
             };
-            for file in &pkg.files {
+            for file in &pkg.modules {
                 let module_name = ModuleEdges::name_of(&file.module_path);
                 let key = if module_name.is_empty() {
                     label.clone()
                 } else {
                     format!("{label}/{module_name}")
                 };
-                sources.insert(key, file.text.clone());
+                sources.insert(key, source_text(&file.doc).to_string());
             }
         }
-        let mut compiler = Compiler::new();
         let mut loaded: Vec<(Spec, Manifest)> = Vec::with_capacity(pkgs.len());
+        let mut packages: Vec<PackageData> = Vec::with_capacity(pkgs.len());
         for (_name, mut pkg) in pkgs {
             crate::builtin::admit(&mut pkg).map_err(RunError::law)?;
             let spec = pkg.spec.clone();
             let manifest = pkg.manifest.clone();
             loaded.push((spec, manifest));
-            compiler.add_pkg(pkg);
+            packages.push(pkg);
         }
         let root = entrypoint.ok_or_else(|| {
             RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
@@ -379,12 +380,8 @@ impl RutRun {
                 .iter()
                 .map(|f| (f.path.clone(), f.bytes.clone()))
                 .collect();
-            crate::bundle::manifest::validate_provider_files(
-                spec.pkg(),
-                &manifest.host.providers,
-                &rows,
-            )
-            .map_err(RunError::law)?;
+            validate_provider_files(spec.pkg(), &manifest.host.providers, &rows)
+                .map_err(RunError::law)?;
             for decl in &manifest.host.providers {
                 // a rust row is a declaration, not an artifact file: no
                 // provider file record and no external target row
@@ -419,7 +416,7 @@ impl RutRun {
                 });
             }
         }
-        let compilation: Compilation = compiler.compile(&root);
+        let compilation: Compilation = Compiler::compile(&packages, &root);
         let mut diags: Vec<Diag> = compilation
             .diags()
             .iter()
@@ -431,9 +428,12 @@ impl RutRun {
                 msg: d.msg.clone(),
             })
             .collect();
-        let mut rendered_diags = compilation.render_diags();
-        let dump = compilation.wasm_dump();
+        let mut rendered_diags = diag::render(compilation.diags(), &sources);
         let emit_result = compilation.emit_wasm();
+        let dump = match &emit_result {
+            Ok(emitted) => dump::dump_of(emitted),
+            Err(_) => String::new(),
+        };
         let rust_targets: Vec<RustProviderTarget> = rust_specs
             .iter()
             .map(|spec| {
@@ -476,11 +476,11 @@ impl RutRun {
         };
         // a broken compile emits no AST JSON: computed only when clean
         let ast_json = if diags.is_empty() && emitted.is_ok() {
-            compilation.root_ast_json()
+            root_ast_json(&packages, &root)
         } else {
             None
         };
-        Ok(Compiled {
+        Ok(CompiledRun {
             emitted,
             diags,
             rendered_diags,
@@ -492,6 +492,19 @@ impl RutRun {
             sources,
         })
     }
+}
+
+/// The root package's flattened tagged AST JSON when that package is a
+/// clean single-module root; `None` for a multi-module or broken root.
+fn root_ast_json(packages: &[PackageData], root: &Spec) -> Option<String> {
+    let pkg = packages.iter().find(|pkg| &pkg.spec == root)?;
+    if pkg.modules.len() != 1 {
+        return None;
+    }
+    let doc = &pkg.modules[0].doc;
+    doc.ast()
+        .is_clean()
+        .then(|| rut_ast::AstPrinter::json_of(doc))
 }
 
 /// The run — the FIXED, compiled-from world. Composed ONLY through
@@ -506,7 +519,7 @@ impl Session {
     }
 
     /// Compile the fixed world — the one terminal.
-    pub fn compile(self) -> Result<Compiled, RunError> {
+    pub fn compile(self) -> Result<CompiledRun, RunError> {
         self.run.compile()
     }
 }

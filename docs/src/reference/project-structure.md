@@ -123,7 +123,7 @@ are the prose now.
   Nothing is derived from directory listings: the module set is what the
   source's own import edges reach.
 - **One package graph.** The walk is recursive with a normalized
-  lexical path identity and one cycle test before any claim skip: a
+  rooted key (`Key`) identity and one cycle test before any claim skip: a
   cyclic path dependency (self `path: "."`, absolute mutual, or relative
   mutual) refuses with `path dependency cycle: \`a\` -> \`b\` -> \`a\``;
   a plain path dep whose key/name is already claimed by a different
@@ -262,14 +262,17 @@ repo/
 │   │                     #   p3 + wasmtime-wasi-http p3, WASI 0.3 component
 │   │                     #   provider adapter + host worker, native provider
 │   │                     #   loader, memfd/native extraction, wake vtable
-│   ├── rut-compiler/     # pure library: front end over rut-ast, private
+│   ├── rut-compiler/     # pure library: parsed `PackageInput` in, private
 │   │                     #   vocab/ (Name, types, ops, primitives, linkage),
 │   │                     #   typed IR, templates, Linker, private wasm/
 │   │                     #   backend, Emitted/OfferSig/HostDemandRow,
-│   │                     #   Spec, Manifest
-│   ├── rut-driver/       # pure run chain: Bundle/Session/Compiled/Diag,
-│   │                     #   source-zip codec, manifest grammar, packer,
-│   │                     #   identity + provider records, builtin/ source
+│   │                     #   minimal Spec key
+│   ├── rut-driver/       # pure staged pipeline: package contract (manifest
+│   │                     #   data/version/validators, lock, identity strings/files/
+│   │                     #   module/provider_files),
+│   │                     #   bundle source-zip transport (entry/zip/srczip/load),
+│   │                     #   pack (tree/walk/dir/check), program (Bundle/Pkg),
+│   │                     #   run (Session/CompiledRun/Diag), builtin/ source
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs,
 │   │                     #   pack_dir, embed_zip, rut_home
 │   ├── rut-cli/          # the `rut` binary ([the rut CLI](cli.md))
@@ -294,8 +297,10 @@ Dependency arrows point one way: `rut-abi` has none (no_std, alloc-free);
 `rut-abi` + `wasmparser`; `rut-host` → `rut-abi` (+ validation helpers);
 `rut-wasmi` → `wasmi` + `rut-abi`/`rut-host`/`rut-runtime(embed)`/
 `rut-wasmcheck`; `rut-wasmtime` → wasmtime/wasmtime-wasi/wasmtime-wasi-http + the same;
-`rut-compiler` → `rut-ast`/`rut-abi`/`rut-wasmcheck` (pure
-library — no wasm-bindgen/engine/host/runtime deps); `rut-driver` →
+`rut-compiler` → `rut-ast`/`rut-abi` (pure library — no
+wasm-bindgen/engine/host/runtime deps; `rut-wasmcheck` is a test-only
+dev-dependency for emitted-guest validation, never a production dep);
+`rut-driver` →
 `rut-compiler`/`rut-ast`/`rut-abi`/`rut-host` (pure, no fs/net);
 `rut-native` → `rut-driver` (+ the filesystem/wire); `rut-wasm` is the
 ONLY runtime/engine wasm-bindgen outer module (imports `rut-lsp` nowhere;
@@ -307,6 +312,19 @@ ONLY runtime/engine wasm-bindgen outer module (imports `rut-lsp` nowhere;
 driver/engine boundary (no interpreter or static-host rails remain); the old
 re-entrant example, its web sibling and the reentrancy CLI test are
 deleted, and host→guest reentry no longer exists as a surface.
+
+Inside `rut-driver` one stage owns each concern: `key`/`fs`/`depot`/`jsonc`
+are the rooted-key wall, the filesystem and depot seams, and the located
+JSONC syntax; `package` owns the package contract and parsed source
+model (`manifest/`, `lock.rs`, `identity.rs`, `files.rs`, `module.rs`
+— `ParsedModule`, package `Interner`, `Doc::parse` once, module
+discovery/staging, `PackageInput` — and `provider_files.rs`); `bundle`
+owns the source-zip transport (`entry.rs`, `zip.rs`, `srczip.rs`) and the
+entries-to-parsed-package-rows load (`load.rs`); `pack` owns the directory
+lane (`tree.rs`, `walk.rs`, `dir.rs`, `check.rs`); `program` owns the
+frozen `Bundle`/`Pkg`/`Builder` value and its `Bundle::parse` wire entry;
+`run` owns `Session`, `SessionBuilder`, `RutRun`, `Walk`, `CompiledRun`,
+`Diag`, `RunError` and the compile door.
 
 ## The packages
 

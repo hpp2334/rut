@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::Spec;
 
 fn workspace_root() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -304,16 +306,9 @@ offer function main() -> i64 {
     return 0;
 }
 "#;
-    let spec = Spec::of("keyed", 1).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("keyed", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    let out = compiler.compile(&spec);
+    let spec = Spec::new("keyed", 1);
+    let pkg = TestPkg::new("keyed", 1, src);
+    let out = common::compile(&[pkg], &spec);
     assert!(
         out.diags().is_empty(),
         "the fixture compiles: {:?}",

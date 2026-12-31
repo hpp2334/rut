@@ -589,7 +589,7 @@ pub struct NatLowering {
 }
 
 /// The complete non-future `Nat` lowering table. Future launcher variants
-/// are in [`super::launchers`]; trace and float members are covered here.
+/// are in [`super::IntrinsicTable`]; trace and float members are covered here.
 pub const NAT_LOWERING: &[NatLowering] = &[
     NatLowering {
         nat: "Str",

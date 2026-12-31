@@ -6,9 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use rut_driver::bundle::manifest::parse_manifest;
 use rut_driver::bundle::srczip::validate_grammar;
 use rut_driver::bundle::{read_srczip, rewrite_for_zip, write_srczip};
+use rut_driver::parse_manifest;
 
 fn stage(entries: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
     entries

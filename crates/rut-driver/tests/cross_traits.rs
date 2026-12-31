@@ -31,7 +31,7 @@ export function describe(s: Shape) -> f64 {
 }
 ";
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
@@ -74,7 +74,7 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
     )
 }
 
-fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
+fn linked(modules: &[(&str, &str)]) -> rut_driver::CompiledRun {
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate

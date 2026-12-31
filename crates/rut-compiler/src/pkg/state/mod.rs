@@ -15,7 +15,7 @@ use rut_ast::Interner;
 use rut_ast::*;
 
 use crate::filed::{InFile, PkgFiled};
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{GenericParamKey, IfaceDesc, IfaceKey, TypeKey};
 use crate::module_tree::ModuleId;
 use crate::session::files::ModuleFileSpan;

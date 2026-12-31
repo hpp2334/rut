@@ -13,7 +13,7 @@ use std::path::Path;
 mod common;
 use common as rut_vm;
 use common::{dep_dir, empty, pack_zip};
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 
 fn spec_of<'a>(world: &'a rut_driver::Bundle, name: &str) -> Option<&'a Spec> {
     world
@@ -23,7 +23,7 @@ fn spec_of<'a>(world: &'a rut_driver::Bundle, name: &str) -> Option<&'a Spec> {
         .map(|p| p.spec())
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {
@@ -72,7 +72,7 @@ fn with_extra(world: &rut_driver::Bundle, extra: rut_driver::Pkg) -> rut_driver:
 fn compiled_world(
     world: &rut_driver::Bundle,
     root: Option<&Spec>,
-) -> Result<rut_driver::Compiled, rut_driver::RunError> {
+) -> Result<rut_driver::CompiledRun, rut_driver::RunError> {
     let builder = match root {
         Some(root) => rut_driver::Bundle::builder().root(root),
         None => rut_driver::Bundle::builder(),

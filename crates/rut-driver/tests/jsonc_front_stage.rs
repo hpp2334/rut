@@ -36,12 +36,12 @@ fn comments_in_every_table_position() {
     let m = parse_manifest(text).expect("comments in every position parse");
     assert_eq!(m.name.as_deref(), Some("x"));
     assert_eq!(
-        m.deps["core"].get("path").map(String::as_str),
+        m.deps["core"].path(),
         Some("rut/core"),
         "the descriptor's row rides"
     );
     assert_eq!(
-        m.dev_deps["gen"].get("path").map(String::as_str),
+        m.dev_deps["gen"].path(),
         Some("../gen"),
         "the dev table's row rides"
     );
@@ -71,7 +71,7 @@ fn comments_inside_strings_are_not_stripped() {
 }"#;
     let m = parse_manifest(text).expect("comment marks inside strings are text");
     assert_eq!(
-        m.deps["p"].get("url").map(String::as_str),
+        m.deps["p"].url(),
         Some("https://example.com/p.zip?q=// not a comment /* neither */"),
         "the url row rides whole — `//` inside the string is not a comment"
     );
@@ -105,11 +105,8 @@ fn trailing_commas_at_every_nesting_level() {
   "style": {"indent": "2",},
 }"#;
     let m = parse_manifest(text).expect("trailing commas at every object level parse");
-    assert_eq!(
-        m.deps["core"].get("path").map(String::as_str),
-        Some("rut/core")
-    );
-    assert_eq!(m.dev_deps["p"].get("path").map(String::as_str), Some(".."));
+    assert_eq!(m.deps["core"].path(), Some("rut/core"));
+    assert_eq!(m.dev_deps["p"].path(), Some(".."));
     assert!(m.builtin.reflect, "the builtin table rides");
     assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
     // the ARRAY level through the lock (the same front stage): the
@@ -151,7 +148,7 @@ fn real_commas_ride() {
     let text = r#"{"name": "x", "deps": {"a": {"path": "rut/a"}, "b": {"path": "rut/b"}}}"#;
     let m = parse_manifest(text).expect("real commas ride");
     assert_eq!(m.deps.len(), 2, "both rows rode — no comma was elided");
-    assert_eq!(m.deps["b"].get("path").map(String::as_str), Some("rut/b"));
+    assert_eq!(m.deps["b"].path(), Some("rut/b"));
 }
 
 // ---- CRLF ----

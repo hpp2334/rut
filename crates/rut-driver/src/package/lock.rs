@@ -13,8 +13,8 @@
 //! the archive name must agree (the walk and install lanes own the
 //! identity cross-check; this grammar parses and carries the field).
 //!
-//! Parsing goes through the manifest's one located JSONC parser
-//! (`bundle::manifest::jsonc`) — comments and trailing commas are
+//! Parsing goes through the one located JSONC front stage
+//! (`crate::jsonc`) — comments and trailing commas are
 //! legal, so hand-edits still load; duplicate object keys in any
 //! object are refused at the second key span alongside the value law's
 //! duplicate-url refusal. Syntax/duplicate diagnostics carry the file
@@ -29,7 +29,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::bundle::manifest::jsonc::{self, JMember, JNode};
+use crate::jsonc::{self, JMember, JNode};
 
 /// The only format spell the grammar knows.
 pub const FORMAT: &str = "rutlock";
@@ -46,7 +46,7 @@ pub const FORMAT_VERSION: u64 = 2;
 /// `path:line:col: msg` / `line:col: msg` / `path: msg` / `msg` by the
 /// same rule as [`ManifestError`].
 ///
-/// [`ManifestError`]: crate::bundle::manifest::ManifestError
+/// [`ManifestError`]: crate::ManifestError
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockError {
     pub path: Option<String>,
@@ -224,10 +224,8 @@ fn parse_lock_tree(root: &JNode) -> Result<LockFile, LockError> {
                         "{path}: expected a string for 'version'"
                     )));
                 };
-                if !crate::bundle::manifest::valid_version(text) {
-                    return Err(LockError::new(format!(
-                        "{path}: version '{text}' is not a canonical x.y.z release version — three non-negative integers in 0..=4294967295, no leading zeros"
-                    )));
+                if let Err(e) = super::manifest::Version::parse(text) {
+                    return Err(LockError::new(format!("{path}: version {e}")));
                 }
                 Some(text.to_string())
             }

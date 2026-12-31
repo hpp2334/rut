@@ -10,7 +10,7 @@ imports, and no artifact file under `host/`). The Rust binary in
 
 The embedding path is the normal one: pack and parse this directory into
 a `Bundle`, compile it through `Session`, enumerate
-`Compiled::rust_provider_targets()` for the exact package `Spec` hash,
+`CompiledRun::rust_provider_targets()` for the exact package `Spec` hash,
 turn the compiled program into `EngineInput`, and register the provider on
 the native engine builder:
 

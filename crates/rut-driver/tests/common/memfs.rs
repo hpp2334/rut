@@ -11,13 +11,13 @@
 
 use std::collections::BTreeMap;
 
-use rut_driver::{Fs, FsError, Stat};
+use rut_driver::{Fs, FsError, Key, Stat};
 
-/// The fake: files in a map keyed by the fs's own strings. Dirs are
-/// IMPLIED by the keys' prefixes (a map never holds a dir row);
-/// `list` derives one level of children, `remove_dir` refuses while
-/// any key rides the prefix — std's EMPTY-only law, so the depot's
-/// composed eviction is the only way a whole entry clears.
+/// The fake: files in a map keyed by the fs's own canonical rooted key
+/// strings. Dirs are IMPLIED by the keys' prefixes (a map never holds a
+/// dir row); `list` derives one level of children, `remove_dir` refuses
+/// while any key rides the prefix — std's EMPTY-only law, so the
+/// depot's composed eviction is the only way a whole entry clears.
 pub struct MemFs {
     pub files: BTreeMap<String, Vec<u8>>,
 }
@@ -36,7 +36,11 @@ impl MemFs {
 
     /// every key under `dir/` (the layout assertions' window)
     pub fn keys_under(&self, dir: &str) -> Vec<String> {
-        let prefix = format!("{dir}/");
+        let prefix = if dir == "/" {
+            "/".to_string()
+        } else {
+            format!("{dir}/")
+        };
         self.files
             .keys()
             .filter(|k| k.starts_with(&prefix))
@@ -45,9 +49,17 @@ impl MemFs {
     }
 }
 
+fn prefix_of(dir: &Key) -> String {
+    if dir.as_str() == "/" {
+        "/".to_string()
+    } else {
+        format!("{}/", dir.as_str())
+    }
+}
+
 impl Fs for MemFs {
-    fn read(&self, key: &str) -> Result<Vec<u8>, FsError> {
-        self.files.get(key).cloned().ok_or_else(|| {
+    fn read(&self, key: &Key) -> Result<Vec<u8>, FsError> {
+        self.files.get(key.as_str()).cloned().ok_or_else(|| {
             FsError::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 format!("{key}: no such file"),
@@ -55,13 +67,16 @@ impl Fs for MemFs {
         })
     }
 
-    fn list(&self, dir: &str) -> Result<Vec<Stat>, FsError> {
-        let prefix = format!("{dir}/");
+    fn list(&self, dir: &Key) -> Result<Vec<Stat>, FsError> {
+        let prefix = prefix_of(dir);
         let mut names: BTreeMap<String, bool> = BTreeMap::new();
         for key in self.files.keys() {
             let Some(rest) = key.strip_prefix(&prefix) else {
                 continue;
             };
+            if rest.is_empty() {
+                continue;
+            }
             match rest.split_once('/') {
                 // a deeper key implies the dir entry
                 Some((name, _)) => {
@@ -80,44 +95,49 @@ impl Fs for MemFs {
             .collect())
     }
 
-    fn write(&mut self, key: &str, bytes: &[u8]) -> Result<(), FsError> {
-        self.files.insert(key.to_string(), bytes.to_vec());
+    fn write(&mut self, key: &Key, bytes: &[u8]) -> Result<(), FsError> {
+        self.files.insert(key.as_str().to_string(), bytes.to_vec());
         Ok(())
     }
 
-    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        let prefix = format!("{from}/");
+    fn rename(&mut self, from: &Key, to: &Key) -> Result<(), FsError> {
+        let prefix = prefix_of(from);
         let moving: Vec<String> = self
             .files
             .keys()
             .filter(|k| k.starts_with(&prefix))
             .cloned()
             .collect();
-        let file = self.files.remove(from);
+        let file = self.files.remove(from.as_str());
         if moving.is_empty() && file.is_none() {
             return Err(FsError::Other(format!("{from}: no such file")));
         }
+        let to_prefix = if to.as_str() == "/" {
+            String::new()
+        } else {
+            to.as_str().to_string()
+        };
         if let Some(bytes) = file {
-            self.files.insert(to.to_string(), bytes);
+            self.files.insert(to_prefix.clone(), bytes);
         }
         for key in moving {
             let bytes = self.files.remove(&key).expect("the key just listed");
             let rest = key[prefix.len()..].to_string();
-            self.files.insert(format!("{to}/{rest}"), bytes);
+            self.files.insert(format!("{to_prefix}/{rest}"), bytes);
         }
         Ok(())
     }
 
-    fn remove_file(&mut self, key: &str) -> Result<(), FsError> {
+    fn remove_file(&mut self, key: &Key) -> Result<(), FsError> {
         self.files
-            .remove(key)
+            .remove(key.as_str())
             .map(|_| ())
             .ok_or_else(|| FsError::Other(format!("{key}: no such file")))
     }
 
-    fn remove_dir(&mut self, key: &str) -> Result<(), FsError> {
+    fn remove_dir(&mut self, key: &Key) -> Result<(), FsError> {
         // std semantics: EMPTY-only — any key under the prefix refuses
-        if !self.keys_under(key).is_empty() {
+        if !self.keys_under(key.as_str()).is_empty() {
             return Err(FsError::Other(format!("{key}: directory not empty")));
         }
         Ok(())

@@ -13,19 +13,19 @@ use common as rut_vm;
 use common::GraphOutput;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{Builtin, Bundle, Manifest, Pkg};
 use rut_vm::interp::Vm;
 
 /// One package: root source, children rows keyed by their records, the
 /// declared deps, and whether its manifest grants `builtin: reflect`.
 fn pkg(name: &str, root: &str, children: &[(&str, &str)], deps: &[&str], reflect: bool) -> Pkg {
-    let rows: BTreeMap<String, ModuleSource> = children
+    let rows: BTreeMap<String, ModuleText> = children
         .iter()
         .map(|(file, text)| {
             (
                 file.to_string(),
-                ModuleSource {
+                ModuleText {
                     text: text.to_string(),
                     module_path: file.to_string(),
                 },
@@ -41,7 +41,7 @@ fn pkg(name: &str, root: &str, children: &[(&str, &str)], deps: &[&str], reflect
         .build()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => GraphOutput {

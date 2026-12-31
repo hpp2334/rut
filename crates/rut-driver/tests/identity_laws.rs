@@ -6,7 +6,7 @@
 //! doors. The wire flavor (`fp16_of`) died with the compiled lane; the
 //! tree flavor is the one fingerprint.
 
-use rut_driver::bundle::{fp16_of_tree, parse_identity, valid_pkg_name, Spec};
+use rut_driver::{fp16_of_tree, parse_identity, parse_spec, valid_pkg_name, Spec};
 
 #[test]
 fn empty_set_is_the_empty_hash() {
@@ -65,25 +65,52 @@ fn identity_shape_law() {
     assert!(parse_identity("util").is_none());
     // the separator cannot collide with a real name
     assert!(!valid_pkg_name("util@0123456789abcdef"));
-    // the typed key doors: parse round-trips the identity text, a bare
-    // name is not a key, and `of` validates the name
-    let key = Spec::parse("util@0123456789abcdef").expect("a mount key");
+    // the typed key doors: parse round-trips the identity text and a bare
+    // name is not a key; name validation lives in `valid_pkg_name`
+    let key = parse_spec("util@0123456789abcdef").expect("a mount key");
     assert_eq!(key.pkg(), "util");
     assert_eq!(key.to_string(), "util@0123456789abcdef");
+    assert_eq!(Spec::new("util", 0x0123456789abcdef), key);
+    assert!(parse_spec("util").is_err());
+    assert!(parse_spec("ut-il@0123456789abcdef").is_err());
+    assert!(parse_spec("util@0123456789ABCDEF").is_err());
+    let err = parse_spec("util").expect_err("not a package key");
     assert_eq!(
-        Spec::of("util", 0x0123456789abcdef).expect("a package name"),
-        key
+        err.to_string(),
+        "`util` is not a package key — expected `name@<16 hex>`"
     );
-    assert!(Spec::parse("util").is_err());
-    assert!(Spec::parse("ut-il@0123456789abcdef").is_err());
-    assert!(Spec::parse("util@0123456789ABCDEF").is_err());
-    assert!(Spec::of("ut-il", 1).is_err());
-    assert!(Spec::of("util", 0).is_ok());
+    for bad in [
+        "",
+        "ut-il",
+        "flow@0f1e2d3c4b5a697",
+        "flow@0f1e2d3c4b5a69781",
+        "flow@0F1E2D3C4B5A6978",
+        "ink:host",
+    ] {
+        let err = parse_spec(bad).expect_err("not a package key");
+        assert_eq!(
+            err.to_string(),
+            format!("`{bad}` is not a package key — expected `name@<16 hex>`")
+        );
+    }
+    for s in [
+        "flow@0f1e2d3c4b5a6978",
+        "x@0000000000000000",
+        "x@ffffffffffffffff",
+    ] {
+        let parsed = parse_spec(s).expect("a valid package key");
+        assert_eq!(parsed.to_string(), s);
+    }
+    assert!(!valid_pkg_name("ut-il"));
+    assert_eq!(
+        rut_driver::BadSpec::name("ut-il").to_string(),
+        "`ut-il` is not a package name — expected `[a-zA-Z0-9_]+`"
+    );
 }
 
 #[test]
 fn provider_artifact_path_and_bytes_enter_the_package_fingerprint() {
-    use rut_driver::bundle::pkg_fp_with_providers;
+    use rut_driver::pkg_fp_with_providers;
     let manifest = br#"{"name":"pkg"}"#;
     let src = [(
         "src/index.rut".to_string(),
@@ -138,7 +165,7 @@ fn provider_artifact_path_and_bytes_enter_the_package_fingerprint() {
 
 #[test]
 fn rust_provider_declaration_enters_the_spec_by_manifest_bytes_only() {
-    use rut_driver::bundle::{pkg_fp, pkg_fp_with_providers};
+    use rut_driver::{pkg_fp, pkg_fp_with_providers};
     let src = [(
         "src/index.rut".to_string(),
         b"export host function f() -> i32;\n".to_vec(),
@@ -175,7 +202,7 @@ fn rust_provider_declaration_enters_the_spec_by_manifest_bytes_only() {
 
 #[test]
 fn wasi_p3_provider_artifact_path_and_manifest_enter_the_spec() {
-    use rut_driver::bundle::{parse_manifest, pkg_fp_with_providers, render_manifest};
+    use rut_driver::{parse_manifest, pkg_fp_with_providers, render_manifest};
     let manifest = r#"{"name":"pkg","host":{"providers":[{"kind":"wasi","target":"wasm32-wasip3","artifact":"host/wasi/wasm32-wasip3/p.wasi.wasm","abi":1,"imports":["wasi:cli"]}]}}"#;
     let parsed = parse_manifest(manifest).expect("wasi p3 manifest parses");
     assert_eq!(render_manifest(&parsed), manifest);

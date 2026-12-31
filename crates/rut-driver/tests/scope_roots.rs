@@ -38,7 +38,7 @@ fn run_main(src: &str) -> i32 {
 
 /// compile one module, returning the compiled parts for program-table
 /// assertions.
-fn compile_main(src: &str) -> rut_driver::Compiled {
+fn compile_main(src: &str) -> rut_driver::CompiledRun {
     let compiled = rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()

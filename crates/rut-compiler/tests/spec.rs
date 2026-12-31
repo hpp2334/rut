@@ -1,12 +1,13 @@
-//! The `Spec` / `BadSpec` vocabulary law — a package key is a package's
-//! name and the fingerprint of its files, valid by construction.
+//! The minimal package-key law — a package key is a validated package
+//! name and the fingerprint of its files; parsing/validation lives in the
+//! package model (`rut-driver`).
 
-use rut_compiler::{BadSpec, Spec};
+use rut_compiler::Spec;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
 #[test]
@@ -15,50 +16,6 @@ fn display_spells_name_at_sixteen_hex() {
         spec("flow", 0x0f1e2d3c4b5a6978).to_string(),
         "flow@0f1e2d3c4b5a6978"
     );
-}
-
-#[test]
-fn parse_round_trips_display() {
-    for s in [
-        "flow@0f1e2d3c4b5a6978",
-        "x@0000000000000000",
-        "x@ffffffffffffffff",
-    ] {
-        let parsed = Spec::parse(s).expect("a valid package key");
-        assert_eq!(parsed.to_string(), s);
-    }
-    let flow = Spec::parse("flow@0f1e2d3c4b5a6978").expect("a valid package key");
-    assert_eq!(flow.pkg(), "flow");
-    assert_eq!(flow, spec("flow", 0x0f1e2d3c4b5a6978));
-}
-
-#[test]
-fn parse_refuses_non_keys_with_the_key_sentence() {
-    for bad in [
-        "flow",
-        "",
-        "ut-il",
-        "flow@0f1e2d3c4b5a697",
-        "flow@0f1e2d3c4b5a69781",
-        "flow@0F1E2D3C4B5A6978",
-        "ink:host",
-    ] {
-        let err = Spec::parse(bad).expect_err("not a package key");
-        assert_eq!(
-            err.to_string(),
-            format!("`{bad}` is not a package key — expected `name@<16 hex>`")
-        );
-    }
-}
-
-#[test]
-fn of_refuses_a_bad_name_with_the_name_sentence() {
-    let err = Spec::of("ut-il", 1).expect_err("not a package name");
-    assert_eq!(
-        err.to_string(),
-        "`ut-il` is not a package name — expected `[a-zA-Z0-9_]+`"
-    );
-    assert_eq!(err, BadSpec::name("ut-il"));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::PkgCompiledData;
 use crate::session::{PackageTable, Pkg};
 
@@ -27,7 +27,7 @@ pub(crate) struct ProgramGraph<'a> {
 /// manifest-declared dependency edges (by key) and, once compiled, its
 /// compiled data — written once, never replaced.
 struct Node<'a> {
-    pkg: &'a Pkg,
+    pkg: &'a Pkg<'a>,
     deps: Vec<Spec>,
     compiled: Option<Box<PkgCompiledData>>,
 }
@@ -62,7 +62,7 @@ impl<'a> ProgramGraph<'a> {
     /// C2 (an unresolvable manifest row) and C3 (a package cycle) ride
     /// beside the graph for the one gate — never a pre-gate `Err`.
     pub(crate) fn of_manifests(
-        table: &'a PackageTable,
+        table: &'a PackageTable<'a>,
         entry_root: &Spec,
         roots: &[Spec],
     ) -> (ProgramGraph<'a>, Vec<Diag>) {
@@ -101,7 +101,7 @@ impl<'a> ProgramGraph<'a> {
     }
 
     /// The packages of the graph, in topological order.
-    pub(crate) fn packages(&self) -> impl Iterator<Item = &'a Pkg> + '_ {
+    pub(crate) fn packages(&self) -> impl Iterator<Item = &'a Pkg<'a>> + '_ {
         self.nodes.iter().map(|n| n.pkg)
     }
 
@@ -113,7 +113,7 @@ impl<'a> ProgramGraph<'a> {
         })
     }
 
-    pub(crate) fn pkg_at(&self, pkg: &Spec) -> Option<&'a Pkg> {
+    pub(crate) fn pkg_at(&self, pkg: &Spec) -> Option<&'a Pkg<'a>> {
         self.nodes
             .iter()
             .find(|n| n.pkg.spec == *pkg)
@@ -172,13 +172,13 @@ impl<'a> ProgramGraph<'a> {
         CompiledDeps { deps, all }
     }
 
-    fn is_prelude(&self, pkg: &Pkg) -> bool {
+    fn is_prelude(&self, pkg: &Pkg<'_>) -> bool {
         pkg.engine_builtin
     }
 }
 
 struct Collector<'a> {
-    table: &'a PackageTable,
+    table: &'a PackageTable<'a>,
     entry_root: Spec,
     nodes: Vec<Node<'a>>,
     collected: HashSet<Spec>,
@@ -202,12 +202,12 @@ impl<'a> Collector<'a> {
         self.visiting.insert(spec.clone());
 
         let mut deps: Vec<Spec> = Vec::new();
-        let dep_names: Vec<String> = pkg.manifest.deps.keys().cloned().collect();
+        let dep_names: Vec<String> = pkg.deps.clone();
         for name in &dep_names {
             self.add_manifest_edge(&label, name, &mut deps);
         }
         if spec == self.entry_root {
-            let dev_names: Vec<String> = pkg.manifest.dev_deps.keys().cloned().collect();
+            let dev_names: Vec<String> = pkg.dev_deps.clone();
             for name in &dev_names {
                 self.add_manifest_edge(&label, name, &mut deps);
             }

@@ -8,20 +8,16 @@
 //! marker is the host's assertion here, the compose door verifies the
 //! bytes one crate up.)
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::Spec;
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn staged(name: &str, hash: u64, body: &str, engine: bool) -> StagedPkg {
-    StagedPkg {
-        spec: spec(name, hash),
-        files: vec![ModuleSource::root(body.to_string())],
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin: engine,
-    }
+fn staged(name: &str, hash: u64, body: &str, engine: bool) -> TestPkg {
+    TestPkg::new(name, hash, body).with_engine(engine)
 }
 
 /// The two `NoPrelude` renderings — the resolver's law, spelled here so
@@ -32,23 +28,24 @@ const NO_ENGINE_TREE: &str = "cannot resolve `builtin` — no engine tree is loa
 #[test]
 fn the_reserved_head_names_the_marked_tree_whatever_else_is_loaded_under_the_name() {
     let app = spec("app", 0);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
-        "builtin",
-        1,
-        "export function p() -> i64 { return 1; }\n",
-        true,
-    ));
     // an unparsable tree of the same name — never compiled: the head
     // answers the marked tree, not the name
-    compiler.add_pkg(staged("builtin", 2, "export function p( {\n", false));
-    compiler.add_pkg(staged(
-        "app",
-        0,
-        "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
-        false,
-    ));
-    let out = compiler.compile(&app);
+    let pkgs = vec![
+        staged(
+            "builtin",
+            1,
+            "export function p() -> i64 { return 1; }\n",
+            true,
+        ),
+        staged("builtin", 2, "export function p( {\n", false),
+        staged(
+            "app",
+            0,
+            "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
+            false,
+        ),
+    ];
+    let out = common::compile(&pkgs, &app);
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     assert!(
         out.emit_wasm().is_ok(),
@@ -61,15 +58,16 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
     let app = spec("app", 0);
     // (a) the head refuses: the name IS loaded, but it is not the
     // engine's own tree
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("builtin", 2, "export function p( {\n", false));
-    compiler.add_pkg(staged(
-        "app",
-        0,
-        "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
-        false,
-    ));
-    let out = compiler.compile(&app);
+    let pkgs = vec![
+        staged("builtin", 2, "export function p( {\n", false),
+        staged(
+            "app",
+            0,
+            "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
+            false,
+        ),
+    ];
+    let out = common::compile(&pkgs, &app);
     assert!(out.emit_wasm().is_err());
     assert!(
         out.diags().iter().any(|d| d.msg == NOT_THE_ENGINE),
@@ -79,15 +77,16 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
 
     // (b) a use-free app never rides it: no virtual dep is pushed, the
     // unparsable tree never compiles
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("builtin", 2, "export function p( {\n", false));
-    compiler.add_pkg(staged(
-        "app",
-        0,
-        "offer function main() -> i64 { return 1; }\n",
-        false,
-    ));
-    let out = compiler.compile(&app);
+    let pkgs = vec![
+        staged("builtin", 2, "export function p( {\n", false),
+        staged(
+            "app",
+            0,
+            "offer function main() -> i64 { return 1; }\n",
+            false,
+        ),
+    ];
+    let out = common::compile(&pkgs, &app);
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     assert!(out.emit_wasm().is_ok(), "the app compiles alone");
 }
@@ -95,14 +94,13 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
 #[test]
 fn no_engine_tree_loaded_names_the_prelude_not_a_deps_row() {
     let app = spec("app", 0);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged(
+    let pkgs = vec![staged(
         "app",
         0,
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
-    ));
-    let out = compiler.compile(&app);
+    )];
+    let out = common::compile(&pkgs, &app);
     assert!(out.emit_wasm().is_err());
     assert!(
         out.diags().iter().any(|d| d.msg == NO_ENGINE_TREE),

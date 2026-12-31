@@ -6,19 +6,14 @@
 use std::time::{Duration, Instant};
 
 use rut_ast::lexer::MAX_DEPTH;
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, src);
+    common::compile(&[pkg], &spec)
 }
 
 fn timed<T>(f: impl FnOnce() -> T) -> (T, Duration) {
@@ -133,7 +128,6 @@ fn deep_expression_and_statement_compile_emit_cleanly_fail() {
         let out = compile(src);
         assert_only_depth_diag(&out);
         assert!(out.emit_wasm().is_err(), "over-depth refuses emission");
-        assert!(out.wasm_dump().is_empty(), "no dump for a refused compile");
     }
 }
 

@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 /// Compile-only harness: keeps the diagnostics (the identity
 /// kinds' run-time proof lives with the runtime's `same_ref`).
-fn compile_program(src: &str) -> rut_driver::Compiled {
+fn compile_program(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
@@ -62,7 +62,7 @@ fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {

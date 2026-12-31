@@ -4,8 +4,10 @@
 //! package is reported in one pass, and every bad `use` head is
 //! reported beside the panels — dependencies first.
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
-use rut_driver::Diag;
+use rut_compiler::{Compiler, Spec};
+use rut_driver::bundle::ModuleText;
+use rut_driver::Manifest;
+use rut_driver::{Diag, Pkg};
 
 struct GraphOutput {
     diags: Vec<Diag>,
@@ -29,36 +31,31 @@ fn graph_of(comp: rut_compiler::Compilation) -> GraphOutput {
 }
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    rut_driver::Spec::new(name, hash)
 }
 
-fn staged(
-    name: &str,
-    hash: u64,
-    root: &str,
-    children: &[(&str, &str)],
-    deps: &[&str],
-) -> StagedPkg {
-    let mut files = vec![ModuleSource::root(root.to_string())];
-    files.extend(children.iter().map(|(path, text)| ModuleSource {
-        text: text.to_string(),
-        module_path: format!("{path}.rut"),
-    }));
-    StagedPkg {
-        spec: spec(name, hash),
-        files,
-        manifest: Manifest::lib(name, deps),
-        declared_by: None,
-        engine_builtin: false,
-    }
+fn staged(name: &str, hash: u64, root: &str, children: &[(&str, &str)], deps: &[&str]) -> Pkg {
+    let _ = (hash, spec(name, hash));
+    let children: std::collections::BTreeMap<String, ModuleText> = children
+        .iter()
+        .map(|(path, text)| {
+            (
+                format!("{path}.rut"),
+                ModuleText {
+                    text: text.to_string(),
+                    module_path: format!("{path}.rut"),
+                },
+            )
+        })
+        .collect();
+    Pkg::builder(name, root)
+        .children(children)
+        .manifest(Manifest::lib(name, deps))
+        .build()
 }
 
-fn compile(pkgs: Vec<StagedPkg>, root: &Spec) -> GraphOutput {
-    let mut compiler = Compiler::new();
-    for pkg in pkgs {
-        compiler.add_pkg(pkg);
-    }
-    graph_of(compiler.compile(root))
+fn compile(pkgs: Vec<Pkg>, root: &Spec) -> GraphOutput {
+    graph_of(Compiler::compile(&pkgs, root))
 }
 
 fn msgs(g: &GraphOutput) -> Vec<String> {
@@ -68,7 +65,7 @@ fn msgs(g: &GraphOutput) -> Vec<String> {
 #[test]
 fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
     let widget = staged("widget", 1, "}\n", &[], &[]);
-    let expected = compile(vec![widget.clone()], &widget.spec);
+    let expected = compile(vec![widget.clone()], widget.spec());
 
     let app = staged(
         "app",
@@ -77,7 +74,8 @@ fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
         &[],
         &["widget"],
     );
-    let out = compile(vec![widget, app], &spec("app", 2));
+    let root = app.spec().clone();
+    let out = compile(vec![widget, app], &root);
     assert!(out.program.is_none(), "a broken dependency refuses the run");
     assert!(
         !expected.diags.is_empty(),
@@ -111,7 +109,8 @@ fn every_broken_package_is_reported_at_once() {
         &[("broken", "}\n")],
         &["widget"],
     );
-    let out = compile(vec![widget, app], &spec("app", 2));
+    let root = app.spec().clone();
+    let out = compile(vec![widget, app], &root);
     assert!(out.program.is_none(), "broken packages refuse the run");
     let dep_at = out
         .diags
@@ -147,7 +146,8 @@ fn a_bad_use_head_is_reported_with_the_broken_packages() {
         &[],
         &["widget"],
     );
-    let out = compile(vec![widget, app], &spec("app", 2));
+    let root = app.spec().clone();
+    let out = compile(vec![widget, app], &root);
     assert!(out.program.is_none(), "the broken program refuses");
     let panel_at = out
         .diags
@@ -182,7 +182,8 @@ fn every_bad_use_head_is_reported_at_once() {
         &[],
         &["widget"],
     );
-    let out = compile(vec![widget, app], &spec("app", 2));
+    let root = app.spec().clone();
+    let out = compile(vec![widget, app], &root);
     assert!(out.program.is_none(), "the bad heads refuse");
     assert_eq!(out.diags.len(), 2, "both bad heads: {:?}", msgs(&out));
     let dep_at = out

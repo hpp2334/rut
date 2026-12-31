@@ -8,7 +8,7 @@
 
 use rut_ast::{Handle, NodeStore, TyRef};
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::module_tree::ModuleId;
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 
@@ -61,12 +61,12 @@ impl<T: NodeStore> PkgFiled<Handle<T>> {}
 
 impl<T: NodeStore> InFile<Handle<T>> {
     /// the node, read through its own module's tree
-    pub(crate) fn get(self, files: &PkgFiles) -> &T {
+    pub(crate) fn get<'a>(self, files: &'a PkgFiles<'_>) -> &'a T {
         self.value.get(files.ast(self.file))
     }
 
     /// the node's own range, filed
-    pub(crate) fn span(self, files: &PkgFiles) -> ModuleFileSpan {
+    pub(crate) fn span(self, files: &PkgFiles<'_>) -> ModuleFileSpan {
         let sp = self.value.span(files.ast(self.file));
         InFile::new(self.file, sp)
     }
@@ -74,7 +74,7 @@ impl<T: NodeStore> InFile<Handle<T>> {
 
 impl InFile<TyRef> {
     /// the slot value's own range, filed
-    pub(crate) fn span(self, files: &PkgFiles) -> ModuleFileSpan {
+    pub(crate) fn span(self, files: &PkgFiles<'_>) -> ModuleFileSpan {
         let sp = self.value.span(files.ast(self.file));
         InFile::new(self.file, sp)
     }

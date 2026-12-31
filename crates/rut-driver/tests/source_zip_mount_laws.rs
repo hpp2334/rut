@@ -138,10 +138,7 @@ fn every_package_zip_mounts_clean() {
     for (key, zip) in pkg_zips() {
         let program =
             rut_driver::Bundle::parse(&zip).unwrap_or_else(|e| panic!("the {key} zip mounts: {e}"));
-        assert_eq!(
-            program.root_spec().map(rut_driver::bundle::Spec::pkg),
-            Some(key)
-        );
+        assert_eq!(program.root_spec().map(rut_driver::Spec::pkg), Some(key));
     }
 }
 
@@ -153,24 +150,21 @@ fn retired_manifest_keys_refuse_at_the_parse() {
     // parse, naming the fix (old bytes carrying the keys die at the
     // parse, never silently); the manifest carries no wire-version
     // pair — `format` and `format_version` are unknown keys too
-    let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "sample", "consts": {"PI": 3.141592653589793}}"#,
-    )
-    .unwrap_err();
+    let err =
+        rut_driver::parse_manifest(r#"{"name": "sample", "consts": {"PI": 3.141592653589793}}"#)
+            .unwrap_err();
     assert!(
         err.to_string().starts_with("consts: retired"),
         "the refusal names the key: {err}"
     );
-    let err = rut_driver::bundle::parse_manifest(r#"{"name": "sample", "namespace": "Math"}"#)
-        .unwrap_err();
+    let err = rut_driver::parse_manifest(r#"{"name": "sample", "namespace": "Math"}"#).unwrap_err();
     assert!(
         err.to_string().contains("namespace: retired"),
         "the refusal names the key: {err}"
     );
     // the wire pair is an ordinary unknown key now: the source zip has
     // no compiler-versioned payload
-    let err =
-        rut_driver::bundle::parse_manifest(r#"{"name": "x", "format_version": 13}"#).unwrap_err();
+    let err = rut_driver::parse_manifest(r#"{"name": "x", "format_version": 13}"#).unwrap_err();
     assert_eq!(err.to_string(), "manifest: unknown key 'format_version'");
 }
 

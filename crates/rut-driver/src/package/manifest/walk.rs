@@ -2,9 +2,39 @@
 //! the located-tree spellings and the `_`-key retirement.
 
 use super::descriptor::{check_dep_key, parse_deps_descriptor, parse_dev_descriptor};
-use super::expect::{expect_field_string, expect_string};
-use super::jsonc::{JMember, JNode};
-use super::{valid_registry_origin, valid_version, Manifest, ManifestError};
+use super::{valid_registry_origin, Manifest, ManifestError, Version};
+use crate::jsonc::{JMember, JNode};
+
+// ---- the typed values: the laws the manifest itself owns. A type
+// mismatch names the key's path (the plan's `entry: expected a string
+// for 'lib'` shape); the JSON spellings are the parser's business,
+// not the laws'. ----
+
+/// A top-level `key = "string"` value — the key IS the path.
+pub(super) fn expect_string(path: &str, value: &JNode) -> Result<String, ManifestError> {
+    match value.as_str() {
+        Some(s) => Ok(s.to_string()),
+        None => Err(ManifestError::new(format!(
+            "{path}: expected a string, found {}",
+            value.raw()
+        ))),
+    }
+}
+
+/// A string field inside a table — the diagnostic names the TABLE's
+/// path and the key (`style: expected a string for 'indent'`).
+pub(super) fn expect_field_string(
+    table: &str,
+    key: &str,
+    value: &JNode,
+) -> Result<String, ManifestError> {
+    match value.as_str() {
+        Some(s) => Ok(s.to_string()),
+        None => Err(ManifestError::new(format!(
+            "{table}: expected a string for '{key}'"
+        ))),
+    }
+}
 
 /// The value as spelled — the "found X" text of the type refusals,
 /// compact JSON like serde_json's own `Value::to_string`.
@@ -54,12 +84,9 @@ pub(super) fn walk_top_lane(
         }
         "version" => {
             let version = expect_string(key, value)?;
-            if !valid_version(&version) {
-                return Err(ManifestError::new(format!(
-                    "version: '{version}' is not a canonical x.y.z release version — three non-negative integers in 0..=4294967295, no leading zeros"
-                )));
-            }
-            m.version = Some(version);
+            let parsed = Version::parse(&version)
+                .map_err(|e| ManifestError::new(format!("version: {e}")))?;
+            m.version = Some(parsed);
         }
         "registry" => {
             let origin = expect_string(key, value)?;

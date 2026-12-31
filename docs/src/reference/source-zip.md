@@ -150,7 +150,7 @@ source zip and roundtrip keep both external artifact declarations and a
 `kind: "rust"` declaration (which needs no artifact file or bytes). The
 result is the program value (`rut_driver::Bundle`) the run chain mounts.
 A directory answers the same bytes through the packer:
-`Packer::builder(&fs, &depot).build().pack(dir)` yields `Packed`, and
+`Packer::builder(&fs, &depot).build().pack(&root)` (a rooted `Key`) yields `Packed`, and
 `Bundle::parse(packed.bytes())` answers the program — the one-call
 helper is `rut_native::dir_pkgs(dir)`
 ([loading and the embed loop](loading.md)).

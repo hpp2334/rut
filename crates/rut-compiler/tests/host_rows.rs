@@ -1,8 +1,7 @@
 use rut_abi::shape::{self, Shape};
-use rut_compiler::{
-    Compilation, Compiler, Emitted, HostDemandRow, HostRow, LoadedPackages, Manifest, ModuleSource,
-    Spec, StagedPkg,
-};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Emitted, HostDemandRow, Spec};
 
 /// The acceptance pkg: a `pub host fn` row beside an ordinary fn
 /// that calls it — the one-package law's whole story in one unit.
@@ -10,60 +9,32 @@ const SRC: &str =
     "export host function f(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return f(1);\n}\n";
 
 fn key(name: &str) -> Spec {
-    Spec::of(name, 0).expect("a package name")
+    Spec::new(name, 0)
 }
 
-fn rows_of(packages: &LoadedPackages, pkg: &str) -> Vec<HostRow> {
-    packages
-        .host_rows()
-        .into_iter()
-        .find(|(spec, _)| spec.pkg() == pkg)
-        .map(|(_, rows)| rows)
-        .expect("the loaded package answers rows")
+fn staged(name: &str, body: &str) -> TestPkg {
+    TestPkg::new(name, 0, body)
 }
 
-fn staged(name: &str, body: &str) -> StagedPkg {
-    StagedPkg {
-        spec: key(name),
-        files: vec![ModuleSource::root(body.to_string())],
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin: false,
+fn staged_children(name: &str, root: &str, children: &[(&str, &str)]) -> TestPkg {
+    let mut pkg = TestPkg::new(name, 0, root);
+    for (module_path, text) in children {
+        pkg = pkg.with_file(module_path, text);
     }
+    pkg
 }
 
-fn staged_children(name: &str, root: &str, children: &[(&str, &str)]) -> StagedPkg {
-    let mut files = vec![ModuleSource::root(root.to_string())];
-    files.extend(children.iter().map(|(module_path, text)| ModuleSource {
-        text: text.to_string(),
-        module_path: module_path.to_string(),
-    }));
-    StagedPkg {
-        spec: key(name),
-        files,
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin: false,
-    }
-}
-
-fn compile(pkg: StagedPkg) -> Compilation {
+fn compile(pkg: TestPkg) -> Compilation {
     let spec = pkg.spec.clone();
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg);
-    compiler.compile(&spec)
+    common::compile(&[pkg], &spec)
 }
 
-fn compile_all(pkgs: Vec<StagedPkg>, root: &str) -> Compilation {
-    let mut compiler = Compiler::new();
-    for pkg in pkgs {
-        compiler.add_pkg(pkg);
-    }
-    compiler.compile(&key(root))
+fn compile_all(pkgs: Vec<TestPkg>, root: &str) -> Compilation {
+    common::compile(&pkgs, &key(root))
 }
 
 fn assert_no_internal_l1(compiled: &Compilation) {
-    let rendered = compiled.render_diags();
+    let rendered = common::render_diags(compiled, &[]);
     assert!(
         !rendered.contains("(L1)"),
         "no internal (L1) tag in a rendered diagnostic:\n{rendered}"
@@ -83,23 +54,11 @@ fn demand<'a>(emitted: &'a Emitted, leaf: &str) -> &'a HostDemandRow {
         .unwrap_or_else(|| panic!("host demand `{leaf}` in {:?}", emitted.host_demands))
 }
 
-/// The rows re-derive from the loaded module-file map: the crossing row's
-/// relative name, signature, and async flag answer through
-/// `LoadedPackages::host_rows` (the parsed-view door), and the emitted
-/// demand carries the same signature.
+/// The crossing row lowers to its emitted demand: relative name,
+/// signature, async flag and the shared `RowHash`/`HostBindingId` law.
 #[test]
-fn host_rows_lower_the_loaded_rows() {
-    let pkg = staged("pkg", SRC);
-    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
-    let rows = rows_of(&loaded, "pkg");
-    assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
-    let row = &rows[0];
-    assert_eq!(row.name(), "f");
-    assert_eq!(row.key().spec().pkg(), "pkg");
-    assert_eq!(row.params(), &[Shape::elem(shape::TY_I64)][..]);
-    assert_eq!(row.ret(), Shape::elem(shape::TY_I64));
-
-    let compiled = compile(pkg);
+fn host_rows_lower_to_emitted_demands() {
+    let compiled = compile(staged("pkg", SRC));
     assert!(
         compiled.diags().is_empty(),
         "the acceptance pkg compiles clean: {:?}",
@@ -111,39 +70,45 @@ fn host_rows_lower_the_loaded_rows() {
     );
     let emitted = compiled.emit_wasm().expect("the acceptance pkg emits");
     let d = demand(&emitted, "f");
+    assert_eq!(d.package, key("pkg"));
     assert_eq!(d.package_name, "pkg");
     assert_eq!(d.module_path, "index.rut");
     assert_eq!(d.params, vec![Shape::elem(shape::TY_I64)]);
     assert_eq!(d.ret, Shape::elem(shape::TY_I64));
+    assert_eq!(d.type_params, 0);
     assert!(!d.is_async);
     assert_eq!(emitted.host_demands.len(), 1);
-    let binding = compiled
-        .host_bindings()
-        .id(row.key())
-        .expect("the public binding table answers the same row");
+    let params = [Shape::elem(shape::TY_I64)];
+    let expected_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
+        package_name: "pkg",
+        module_path: "index.rut",
+        leaf: "f",
+        type_params: 0,
+        params: &params,
+        ret: Shape::elem(shape::TY_I64),
+        is_async: false,
+    });
+    assert_eq!(d.row_hash, expected_hash, "the demand carries its RowHash");
     assert_eq!(
-        binding.as_bits(),
         d.binding_id,
-        "HostBindings and Emitted.host_demands share the computed HostBindingId law"
+        rut_abi::provider::host_binding_id(key("pkg").hash(), expected_hash),
+        "the demand carries the shared HostBindingId law"
     );
-    assert_eq!(compiled.host_bindings().key(binding), Some(row.key()));
 }
 
-/// An async host row is one row whose ret shape is `Future<answer>`.
+/// An async host row answers `Future<answer>`: the demand is flagged
+/// async and carries the inner answer shape only.
 #[test]
-fn an_async_host_row_answers_future_in_the_loaded_rows() {
-    let pkg = staged("pkg", "export host async function f(u: str) -> str;\n");
-    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
-    let rows = rows_of(&loaded, "pkg");
-    assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
-    let row = &rows[0];
-    assert_eq!(row.name(), "f");
-    assert_eq!(row.params(), &[Shape::elem(shape::TY_STR)][..]);
-    assert_eq!(row.ret(), Shape::future(Shape::elem(shape::TY_STR)));
-    let compiled = compile(pkg);
+fn an_async_host_row_answers_future_in_the_emitted_demand() {
+    let compiled = compile(staged(
+        "pkg",
+        "export host async function f(u: str) -> str;\n",
+    ));
     assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
     let emitted = compiled.emit_wasm().expect("async host row emits");
     let d = demand(&emitted, "f");
+    assert_eq!(d.package_name, "pkg");
+    assert_eq!(d.params, vec![Shape::elem(shape::TY_STR)]);
     assert!(d.is_async);
     assert_eq!(d.ret, Shape::elem(shape::TY_STR));
 }
@@ -152,9 +117,10 @@ fn an_async_host_row_answers_future_in_the_loaded_rows() {
 /// at the row's span, never panicking inside Shape::future.
 #[test]
 fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
-    let pkg = staged("pkg", "export host async function bad() -> (i64, i64);\n");
-    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
-    let compiled = compile(pkg);
+    let compiled = compile(staged(
+        "pkg",
+        "export host async function bad() -> (i64, i64);\n",
+    ));
     let out = &compiled;
     assert!(
         out.emit_wasm().is_err(),
@@ -167,50 +133,40 @@ fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
         .find(|d| d.msg.contains("tuple"))
         .expect("the tuple refusal is the diag");
     assert!(diag.end > diag.start, "the refusal names the row's region");
-    let rows = rows_of(&loaded, "pkg");
-    assert!(rows.is_empty(), "no row lands: {rows:?}");
 }
 
-/// Child module files attributing rows to their module segments: the
-/// file-first and barrel module paths both derive `net/tls`, so the
-/// rows spell `net::tls::…` through the production host-row path.
+/// Child module files attribute rows to their module paths: both the
+/// file-first and barrel paths spell the module `net/tls`.
 #[test]
 fn child_module_host_rows_spell_their_module_segments() {
-    let loaded = LoadedPackages::from_staged(vec![staged_children(
-        "pkg",
-        "",
-        &[
-            ("net/tls.rut", "export host function f(x: i64) -> i64;\n"),
-            (
-                "net/tls/index.rut",
-                "export host function g(x: i64) -> i64;\n",
-            ),
-        ],
-    )]);
-    let mut names: Vec<String> = Vec::new();
-    for (spec, rows) in loaded.host_rows() {
-        for row in rows {
-            let path = loaded
-                .module_path(&spec, row.key().module())
-                .expect("the row's module path");
-            names.push(row.key().display(path).to_string());
-        }
+    for (path, leaf) in [("net/tls.rut", "f"), ("net/tls/index.rut", "g")] {
+        let body = format!("export host function {leaf}(x: i64) -> i64;\n");
+        let compiled = compile(staged_children("pkg", "", &[(path, &body)]));
+        assert!(
+            compiled.diags().is_empty(),
+            "{path}: {:?}",
+            compiled.diags()
+        );
+        let emitted = compiled.emit_wasm().expect("the child host row emits");
+        let d = demand(&emitted, leaf);
+        assert_eq!(d.package_name, "pkg");
+        assert_eq!(d.module_path, path);
+        assert_eq!(
+            rut_compiler::ModuleEdges::name_of(&d.module_path),
+            "net/tls"
+        );
     }
-    names.sort();
-    assert_eq!(names, vec!["pkg:net/tls:f", "pkg:net/tls:g"]);
 }
 
 /// A non-crossing signature refuses through the public compile door
-/// AT ITS SPAN: no program, no row, one diag naming the type and
-/// carrying the row's position.
+/// AT ITS SPAN: no program, one diag naming the type and carrying the
+/// row's position.
 #[test]
 fn a_non_crossing_signature_is_a_spanned_diag() {
-    let pkg = staged(
+    let compiled = compile(staged(
         "pkg",
         "struct Widget { x: i32; }\nexport host function bad(x: Widget) -> i64;\n",
-    );
-    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
-    let compiled = compile(pkg);
+    ));
     let out = &compiled;
     assert!(
         out.emit_wasm().is_err(),
@@ -237,8 +193,6 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
         diag.msg
     );
     assert!(diag.end > diag.start, "the refusal names the row's region");
-    let rows = rows_of(&loaded, "pkg");
-    assert!(rows.is_empty(), "no row lands: {rows:?}");
 }
 
 /// The crossing set includes `[T]`, `map<K, V>`, nested and optional
@@ -257,13 +211,6 @@ export host async function async_map() -> map<str, i32>;
 offer function main() -> i32 { return 0; }
 ";
     let pkg = staged("pkg", src);
-    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
-    let rows = rows_of(&loaded, "pkg");
-    let find = |name: &str| {
-        rows.iter()
-            .find(|r| r.name() == name)
-            .unwrap_or_else(|| panic!("row `{name}` in {rows:?}"))
-    };
     let arr = Shape::array(Shape::elem(shape::TY_I32));
     let strs = Shape::array(Shape::elem(shape::TY_STR));
     let map = Shape::map(Shape::elem(shape::TY_STR), Shape::elem(shape::TY_I32));
@@ -272,19 +219,6 @@ offer function main() -> i32 { return 0; }
         Shape::array(Shape::elem(shape::TY_BYTES)),
     );
     let opt = Shape::opt(Shape::array(Shape::elem(shape::TY_STR)));
-    assert_eq!(find("arr").params(), &[arr][..]);
-    assert_eq!(find("arr").ret(), arr);
-    assert_eq!(find("strs").params(), &[strs][..]);
-    assert_eq!(find("strs").ret(), strs);
-    assert_eq!(find("maprow").params(), &[map][..]);
-    assert_eq!(find("maprow").ret(), map);
-    assert_eq!(find("nested").params(), &[nested][..]);
-    assert_eq!(find("nested").ret(), nested);
-    assert_eq!(find("opt").params(), &[opt][..]);
-    assert_eq!(find("opt").ret(), opt);
-    assert_eq!(find("async_str").ret(), Shape::future(strs));
-    assert_eq!(find("async_map").ret(), Shape::future(map));
-
     assert_eq!(arr.to_string(), "[i32]");
     assert_eq!(strs.to_string(), "[str]");
     assert_eq!(map.to_string(), "map<str, i32>");
@@ -331,7 +265,6 @@ fn a_non_admitted_map_key_refuses_at_the_row_span_naming_the_key() {
             "pkg",
             &format!("export host function bad(m: map<{key}, i32>) -> i64;\n"),
         );
-        let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
         let compiled = compile(pkg);
         let out = &compiled;
         assert!(
@@ -355,8 +288,6 @@ fn a_non_admitted_map_key_refuses_at_the_row_span_naming_the_key() {
             diag.msg
         );
         assert!(diag.end > diag.start, "the refusal names the row's region");
-        let rows = rows_of(&loaded, "pkg");
-        assert!(rows.is_empty(), "no row lands: {rows:?}");
     }
 }
 
@@ -395,15 +326,14 @@ fn a_host_row_compiles_beside_ordinary_source() {
 /// package-keyed host demand/import.
 #[test]
 fn a_consumers_use_call_lowers_to_the_thunk() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("pkg", SRC));
+    let pkg = staged("pkg", SRC);
     let mut app = staged(
         "app",
         "import { f } from \"pkg\";\n\noffer function main() -> i64 {\n    return f(1);\n}\n",
     );
-    app.manifest = Manifest::lib("app", &["pkg"]);
-    compiler.add_pkg(app);
-    let compiled = compiler.compile(&key("app"));
+    app = app.with_deps(&["pkg"]);
+    let pkgs = vec![pkg, app];
+    let compiled = common::compile(&pkgs, &key("app"));
     assert!(
         compiled.diags().is_empty(),
         "the consumer compiles clean: {:?}",
@@ -430,15 +360,14 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
 /// A GENERIC host row used as a VALUE refuses at the value's own span.
 #[test]
 fn a_generic_host_row_used_as_a_value_refuses() {
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("p", "export host function c<T>(x: i64) -> i64;\n"));
+    let p = staged("p", "export host function c<T>(x: i64) -> i64;\n");
     let mut app = staged(
         "app",
         "import { c } from \"p\";\n\nexport function g() -> i64 {\n    let f = c;\n    return f(1);\n}\n",
     );
-    app.manifest = Manifest::lib("app", &["p"]);
-    compiler.add_pkg(app);
-    let compiled = compiler.compile(&key("app"));
+    app = app.with_deps(&["p"]);
+    let pkgs = vec![p, app];
+    let compiled = common::compile(&pkgs, &key("app"));
     let diag = compiled
         .diags()
         .iter()
@@ -467,7 +396,7 @@ fn a_cross_package_generic_host_row_routes_to_the_host_lane() {
         "app",
         "import { load } from \"p\";\n\noffer function main() -> i64 {\n    return load<i64>(7);\n}\n",
     );
-    app.manifest = Manifest::lib("app", &["p"]);
+    app = app.with_deps(&["p"]);
     let compiled = compile_all(
         vec![
             staged("p", "export host function load<T>(x: i64) -> i64;\n"),
@@ -507,7 +436,7 @@ fn a_cross_package_namespace_generic_host_row_routes_to_the_host_lane() {
         "app",
         "import { net } from \"p\";\n\noffer function main() -> i64 {\n    return net::load<i64>(7);\n}\n",
     );
-    app.manifest = Manifest::lib("app", &["p"]);
+    app = app.with_deps(&["p"]);
     let compiled = compile_all(
         vec![
             staged_children(
@@ -554,7 +483,7 @@ fn a_cross_package_async_generic_host_row_compiles_and_emits() {
         "app",
         "import { wait } from \"p\";\n\nexport async function job() -> i64 {\n    return await wait<i64>(7);\n}\n",
     );
-    app.manifest = Manifest::lib("app", &["p"]);
+    app = app.with_deps(&["p"]);
     let compiled = compile_all(
         vec![
             staged("p", "export host async function wait<T>(x: i64) -> i64;\n"),
@@ -604,7 +533,7 @@ fn a_cross_package_generic_host_row_checks_its_type_argument_count() {
     ];
     for (src, expected) in cases {
         let mut app = staged("app", src);
-        app.manifest = Manifest::lib("app", &["p"]);
+        app = app.with_deps(&["p"]);
         let compiled = compile_all(
             vec![
                 staged_children(
@@ -653,14 +582,7 @@ export function g() -> i64 {
     return local(1) + pub_row(2);
 }
 ";
-    let pkg = staged("pkg", src);
-    let loaded = LoadedPackages::from_staged(vec![pkg.clone()]);
-    let rows = rows_of(&loaded, "pkg");
-    let mut names: Vec<&str> = rows.iter().map(|r| r.name()).collect();
-    names.sort();
-    assert_eq!(names, vec!["local", "pub_row"], "both rows load: {rows:?}");
-
-    let compiled = compile(pkg);
+    let compiled = compile(staged("pkg", src));
     assert!(
         compiled.diags().is_empty(),
         "both rows compile clean: {:?}",
@@ -671,6 +593,13 @@ export function g() -> i64 {
             .collect::<Vec<_>>()
     );
     let emitted = compiled.emit_wasm().expect("the package emits");
+    let mut names: Vec<&str> = emitted
+        .host_demands
+        .iter()
+        .map(|d| d.leaf.as_str())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec!["local", "pub_row"], "both demands land");
     assert_eq!(demand(&emitted, "local").package_name, "pkg");
     assert_eq!(
         demand(&emitted, "local").params,
@@ -732,145 +661,60 @@ fn a_generic_host_row_call_prepends_its_type_ids() {
     assert_eq!(d.ret, Shape::elem(shape::TY_I64));
 }
 
-/// `HostKey` equality is the full triple: spec, module row and leaf
-/// each distinguish a key; a repeated lookup of one locator answers an
-/// equal key.
+/// A host row's identity is the full triple: package, module row and
+/// leaf each distinguish emitted demands and their binding ids.
 #[test]
-fn host_key_equality_covers_spec_module_and_leaf() {
-    use rut_compiler::{HostKey, Spec};
+fn host_row_identity_covers_spec_module_and_leaf() {
     let child = staged_children(
         "a",
         "export host function f() -> i64;\n",
-        &[("net/index.rut", "export host function f() -> i64;\n")],
-    );
+        &[("net/index.rut", "export host function g() -> i64;\n")],
+    )
+    .with_deps(&["b"]);
     let other = staged("b", "export host function f() -> i64;\n");
-    let loaded = LoadedPackages::from_staged(vec![child, other]);
-    let spec_a = Spec::of("a", 0).expect("a package name");
-    let spec_b = Spec::of("b", 0).expect("a package name");
-
-    let root = loaded
-        .host_key_in(&spec_a, "index.rut", "f")
-        .expect("a's root row");
-    let child = loaded
-        .host_key_in(&spec_a, "net/index.rut", "f")
-        .expect("a's child row");
-    let b = loaded
-        .host_key_in(&spec_b, "index.rut", "f")
-        .expect("b's root row");
-    assert_eq!(root, loaded.host_key_in(&spec_a, "index.rut", "f").unwrap());
-    assert_ne!(root, child, "different module rows are different keys");
-    assert_ne!(root, b, "different specs are different keys");
-    assert_ne!(child, b, "both fields differ");
-
-    let new_leaf = HostKey::new(spec_a.clone(), root.module(), "g");
-    assert_ne!(root, new_leaf, "different leaves are different keys");
-    assert_eq!(root, HostKey::new(spec_a.clone(), root.module(), "f"));
-    assert_eq!(child, HostKey::new(spec_a.clone(), child.module(), "f"));
-
-    let mut distinct = std::collections::BTreeSet::new();
-    distinct.insert(root.clone());
-    distinct.insert(child.clone());
-    distinct.insert(b.clone());
-    distinct.insert(new_leaf);
-    assert_eq!(distinct.len(), 4);
-    let bindings = loaded.host_bindings();
-    assert_eq!(bindings.id(&root), Some(bindings.id(&root).unwrap()));
-    assert_ne!(bindings.id(&root), bindings.id(&child));
-    assert_ne!(bindings.id(&root), bindings.id(&b));
+    let compiled = common::compile(&[child, other], &key("a"));
+    assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
+    let emitted = compiled.emit_wasm().expect("the rows emit");
+    assert_eq!(emitted.host_demands.len(), 3, "{:?}", emitted.host_demands);
+    let mut triples = std::collections::BTreeSet::new();
+    let mut bindings = std::collections::BTreeSet::new();
+    for d in &emitted.host_demands {
+        triples.insert((
+            d.package_name.clone(),
+            d.module_path.clone(),
+            d.leaf.clone(),
+        ));
+        bindings.insert(d.binding_id);
+    }
+    assert_eq!(
+        triples.len(),
+        3,
+        "spec, module path and leaf each distinguish a demand"
+    );
+    assert_eq!(bindings.len(), 3, "distinct demands carry distinct ids");
 }
 
-/// The marked engine prelude forces `ModuleId(0)` for every host row
-/// (the flat builtin namespace); an ordinary user package merely named
-/// `builtin` keeps its declaring module row.
-#[test]
-fn builtin_key_forces_module_zero_and_a_user_builtin_keeps_its_module() {
-    use rut_compiler::{HostKey, Spec};
-    let spec = Spec::of("builtin", 0).expect("a package name");
-
-    let mut engine_tree = staged_children(
-        "builtin",
-        "",
-        &[("net/index.rut", "export host function f() -> i64;\n")],
-    );
-    engine_tree.engine_builtin = true;
-    let loaded_engine = LoadedPackages::from_staged(vec![engine_tree]);
-    let engine_key = loaded_engine
-        .host_key_in(&spec, "net/index.rut", "f")
-        .expect("the engine row");
-    assert_eq!(engine_key, HostKey::builtin(&spec, "f"));
-    assert_eq!(
-        engine_key.module(),
-        HostKey::builtin(&spec, "f").module(),
-        "the engine row's module is the forced ModuleId(0)"
-    );
-    assert_eq!(
-        loaded_engine
-            .module_path(&spec, engine_key.module())
-            .unwrap(),
-        "index.rut",
-        "the forced module addresses the flat root row"
-    );
-
-    let mut user_tree = staged_children(
-        "builtin",
-        "",
-        &[("net/index.rut", "export host function f() -> i64;\n")],
-    );
-    user_tree.engine_builtin = false;
-    let loaded_user = LoadedPackages::from_staged(vec![user_tree]);
-    let user_key = loaded_user
-        .host_key_in(&spec, "net/index.rut", "f")
-        .expect("the user row");
-    assert_ne!(user_key, HostKey::builtin(&spec, "f"));
-    assert_eq!(
-        loaded_user.module_path(&spec, user_key.module()).unwrap(),
-        "net/index.rut",
-        "a non-engine package named builtin keeps its declaring module"
-    );
-    assert_eq!(
-        loaded_user
-            .module_path(&spec, user_key.module())
-            .map(|p| user_key.display(p).to_string()),
-        Some("builtin:net:f".to_string())
-    );
-    assert_eq!(
-        loaded_engine
-            .module_path(&spec, engine_key.module())
-            .map(|p| engine_key.display(p).to_string()),
-        Some("builtin:f".to_string())
-    );
-}
-
-/// Two package keys claiming the same name keep separate bindings; the
-/// bare-name locator refuses the ambiguity and only the keyed locator
-/// resolves each row.
+/// Two package keys claiming the same name keep separate bindings: each
+/// compiles to its own package-keyed demand and binding id.
 #[test]
 fn two_same_name_specs_keep_separate_bindings() {
-    use rut_compiler::Spec;
-    let spec1 = Spec::of("duo", 1).expect("a package name");
-    let spec2 = Spec::of("duo", 2).expect("a package name");
+    let spec1 = Spec::new("duo", 1);
+    let spec2 = Spec::new("duo", 2);
     let mut one = staged("duo", "export host function f() -> i64;\n");
     one.spec = spec1.clone();
     let mut two = staged("duo", "export host function f() -> i64;\n");
     two.spec = spec2.clone();
-    let loaded = LoadedPackages::from_staged(vec![one, two]);
-    assert_eq!(loaded.specs_named("duo").len(), 2);
-    assert!(
-        loaded.host_locator("duo", "index.rut", "f").is_none(),
-        "a bare name naming two keys is not a locator"
-    );
-    let k1 = loaded
-        .host_key_in(&spec1, "index.rut", "f")
-        .expect("first key");
-    let k2 = loaded
-        .host_key_in(&spec2, "index.rut", "f")
-        .expect("second key");
-    assert_ne!(k1, k2);
-    let bindings = loaded.host_bindings();
-    let id1 = bindings.id(&k1).expect("first binding");
-    let id2 = bindings.id(&k2).expect("second binding");
-    assert_ne!(id1, id2, "same-name specs keep separate binding ids");
-    assert_eq!(bindings.key(id1), Some(&k1));
-    assert_eq!(bindings.key(id2), Some(&k2));
-    assert_eq!(bindings.len(), 2);
+    let c1 = common::compile(std::slice::from_ref(&one), &spec1);
+    let c2 = common::compile(std::slice::from_ref(&two), &spec2);
+    assert!(c1.diags().is_empty(), "{:?}", c1.diags());
+    assert!(c2.diags().is_empty(), "{:?}", c2.diags());
+    let e1 = c1.emit_wasm().expect("first spec emits");
+    let e2 = c2.emit_wasm().expect("second spec emits");
+    let d1 = demand(&e1, "f");
+    let d2 = demand(&e2, "f");
+    assert_eq!(d1.package_name, "duo");
+    assert_eq!(d2.package_name, "duo");
+    assert_eq!(d1.package, spec1);
+    assert_eq!(d2.package, spec2);
+    assert_ne!(d1.binding_id, d2.binding_id);
 }

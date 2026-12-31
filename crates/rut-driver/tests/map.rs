@@ -10,7 +10,7 @@ mod common;
 use common as rut_vm;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::Pkg;
 
 fn compile(src: &str) -> common::GraphOutput {
@@ -39,7 +39,7 @@ fn assert_clean(src: &str) {
 /// A root source plus one child `kinds` module — the imported-alias
 /// fixture (`use kinds::{ Ages }`).
 fn compile_child(src: &str, kinds: &str) -> common::GraphOutput {
-    let child = ModuleSource {
+    let child = ModuleText {
         text: kinds.to_string(),
         module_path: "kinds/index.rut".to_string(),
     };

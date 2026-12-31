@@ -18,7 +18,7 @@
 use rut_ast::Interner;
 
 use crate::host::HostRows;
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{BodyKey, ModuleSurface};
 use crate::module_tree::ModuleId;
 use crate::pkg::bind::Bound;

@@ -23,9 +23,8 @@ use rut_abi::provider::{
     provider_export, MEMORY_EXPORT, PROVIDER_API_MODULE, PROVIDER_EXPORTS, WAKE_IMPORT,
     WAKE_WASM_SIG,
 };
-use rut_abi::runtime::builtins::BUILTINS;
-use rut_abi::runtime::launchers::LAUNCHERS;
 use rut_abi::runtime::values::{FLOAT_EXPORTS, VALUES};
+use rut_abi::runtime::IntrinsicTable;
 use rut_abi::runtime::{
     engine_import, is_runtime_export, runtime_export, ENGINE_IMPORTS, FUEL_GLOBAL,
     FUEL_USED_GLOBAL, RUNTIME_EXPORTS, RUNTIME_GLOBALS,
@@ -741,8 +740,12 @@ fn runtime_export_names() -> Vec<&'static str> {
     v.extend(RUNTIME_EXPORTS.iter().map(|e| e.name));
     v.extend(VALUES.iter().map(|e| e.name));
     v.extend(FLOAT_EXPORTS.iter().map(|e| e.name));
-    v.extend(BUILTINS.iter().map(|b| b.entry.name));
-    v.extend(LAUNCHERS.iter().map(|l| l.entry.name));
+    v.extend(
+        IntrinsicTable::get()
+            .rows()
+            .iter()
+            .filter_map(|row| row.runtime_export()),
+    );
     v
 }
 

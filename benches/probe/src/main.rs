@@ -110,7 +110,7 @@ fn mount_zip(
     program
 }
 
-fn compile_program(program: rut_driver::Bundle) -> rut_driver::Compiled {
+fn compile_program(program: rut_driver::Bundle) -> rut_driver::CompiledRun {
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()

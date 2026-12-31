@@ -36,8 +36,9 @@ requires no `public`. An unannotated row is callable only in its
 declaring file; `export(pkg)` shares it across the package; `export`
 also adds it to the package's rut-facing cross-package export surface. A
 row under a sub-module sits in that module's file; the
-compiler's identity for the row is the structured **`HostKey { spec:
-Spec, module: ModuleId, name: Box<str> }`**, and the compiled demand
+compiler's internal identity for the row is the structured **`HostKey {
+spec: Spec, module: ModuleId, name: Box<str> }`** (not part of the public
+compiler face; `HostDemandRow` is the public data), and the compiled demand
 row carries the exact `Spec` + `module_path` (the file's path under
 `src/`: `index.rut`, `net/index.rut`, `net/tls/index.rut`) + `leaf`. The
 row's `RowHash` is spec-independent; its `HostBindingId` hashes
@@ -231,6 +232,16 @@ Rules:
   declaration is a compile error, and an ordinary bodyless function is a
   compile error too: *a bodyless function is the engine's — declare it
   `intrinsic`, or spell a body*.
+- **The canonical intrinsic catalog** is `rut-abi::runtime::IntrinsicTable`
+  (owner/module/leaf/runtime export/`FnSig` plus category
+  `Builtin|Launcher|Reflect`; the inline `panic` row carries no runtime
+  export). The compiler's `keyed/intrinsic.rs::IntrinsicTable` is only the
+  lowering-shape/class view keyed by ABI row ids (no duplicate row data);
+  `rut-abi::shape` owns `Shape` node decode and limits. `StackTrace`,
+  `Weak`, codecs and `panic` stay compiler/runtime intrinsics for now; a
+  future host-expressible intrinsic interface may migrate them once the
+  concrete host-row ABI can spell generic typed opaque handles and tuple
+  answers (documented future direction, no half-host path).
 - **`opaque` wraps native state; wrapper structs are the one
   native-record shape.** Native state crosses as an `opaque` handle,
   and rut wraps the handle in a struct of its own — the wrapper-struct
@@ -429,10 +440,10 @@ let engine = rut_wasmtime::Engine::builder(input)
     .build()?;
 ```
 
-- `Compiled::rust_provider_targets() -> &[RustProviderTarget]` where
+- `CompiledRun::rust_provider_targets() -> &[RustProviderTarget]` where
   `RustProviderTarget { package_name: String, package_hash: u64,
   row_count: u32 }` (exact `Spec` hash, no artifact path/sha). A `rust`
-  declaration has no `ProviderTarget` row; `Compiled::provider_targets()`
+  declaration has no `ProviderTarget` row; `CompiledRun::provider_targets()`
   stays the external artifact lane. `EngineInput` carries
   `rust_declarations: Vec<RustProviderDecl { package_name, package_hash,
   abi }>` — no artifact bytes — and `ProviderRecord` refuses `kind: rust`.
@@ -486,13 +497,13 @@ artifacts and the host policy **bind**. The loader checks each exact
    `params`, `ret` (the answer-only inner `T`), `is_async`.
    `Compilation::emit_wasm` refuses a program-wide `HostBindingId`
    collision loudly.
-2. Driver `Bundle`/`Compiled` maps carry provider records keyed by exact
+2. Driver `Bundle`/`CompiledRun` maps carry provider records keyed by exact
    `Spec`: manifest `ProviderDecl` + committed artifact bytes + computed
    sha256 for external kinds, and manifest `kind: "rust"` declarations
    with no artifact bytes/sha for the in-process lane.
-   `Compiled::provider_targets()` exposes `{package_name, package_hash,
+   `CompiledRun::provider_targets()` exposes `{package_name, package_hash,
    kind, target, artifact_path, artifact_sha256}` for external policy
-   authoring; `Compiled::rust_provider_targets()` exposes
+   authoring; `CompiledRun::rust_provider_targets()` exposes
    `{package_name, package_hash, row_count}` for rust registration.
    `EngineInput.providers` carries external artifact records;
    `EngineInput.rust_declarations` carries `RustProviderDecl {
@@ -534,8 +545,9 @@ compiled demands do not ask for (an extra descriptor row fails).
 
 There are two identities, each owned by one layer:
 
-- **Compiler/demand identity** — `HostKey { spec: Spec, module:
-  ModuleId, name: Box<str> }` in `rut-compiler`; `Spec` is the package
+- **Compiler/demand identity** — compiler-internal `HostKey { spec: Spec,
+  module: ModuleId, name: Box<str> }` in `rut-compiler` (the public data
+  is `HostDemandRow`); `Spec` is the package
   name + fingerprint over manifest + `src/**` + declared provider
   path+bytes. `HostKey::for_decl` keeps the declaring module row and
   forces `ModuleId(0)` only for the marked engine prelude

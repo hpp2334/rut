@@ -20,7 +20,7 @@ fn with_logger_use(src: &str) -> String {
     }
 }
 
-fn compile(src: &str, module: &str) -> rut_driver::Compiled {
+fn compile(src: &str, module: &str) -> rut_driver::CompiledRun {
     let combined = with_logger_use(src);
     let mut program = rut_driver::Bundle::builder().pkg(
         rut_driver::Pkg::builder(module, &combined)

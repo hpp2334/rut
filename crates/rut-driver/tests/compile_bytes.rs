@@ -30,7 +30,7 @@
 mod common;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{Bundle, BundleBuilder, Manifest, Pkg};
 
 // ---- the hash -----------------------------------------------------------
@@ -48,7 +48,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 }
 
 /// The compiled run's digest — the FNV-1a 64 of the linked `ir_dump`.
-fn digest_of(compiled: &rut_driver::Compiled) -> String {
+fn digest_of(compiled: &rut_driver::CompiledRun) -> String {
     format!("{:016x}", fnv1a64(compiled.dump().as_bytes()))
 }
 
@@ -93,10 +93,10 @@ fn pkg(name: &str, src: &str, deps: &[&str]) -> Pkg {
 
 /// One child module record, directory form (`<path>/index.rut`), edge
 /// spelled by the caller (`mod` — package-private — or `pub mod`).
-fn child(file: &str, text: &str) -> (String, ModuleSource) {
+fn child(file: &str, text: &str) -> (String, ModuleText) {
     (
         file.to_string(),
-        ModuleSource {
+        ModuleText {
             text: text.to_string(),
             module_path: file.to_string(),
         },

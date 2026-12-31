@@ -111,7 +111,7 @@ fn lexical_absolute(target: &str) -> std::io::Result<PathBuf> {
 fn manifest_ancestor(file: &Path) -> Option<PathBuf> {
     let mut dir = file.parent()?.to_path_buf();
     loop {
-        if std::fs::metadata(dir.join(rut_driver::bundle::MANIFEST_NAME))
+        if std::fs::metadata(dir.join(rut_driver::MANIFEST_NAME))
             .map(|m| m.is_file())
             .unwrap_or(false)
         {
@@ -244,12 +244,15 @@ fn execute_package(
         let refusal = deps::store::ensure_refusal(&e);
         return Err(DumpError::Gate(format!("dump: {refusal}")));
     }
+    let root_key = rut_native::resolve_cwd(root)
+        .map_err(|e| DumpError::Input(format!("dump: cannot resolve {}: {e}", root.display())))?;
     let fs = rut_native::Disk::new();
     let mut depot_fs = rut_native::Disk::new();
-    let depot = deps::store::depot(&mut depot_fs);
+    let depot =
+        deps::store::depot(&mut depot_fs).map_err(|e| DumpError::Input(format!("dump: {e}")))?;
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&root.to_string_lossy())
+        .pack(&root_key)
         .map_err(|e| match e {
             rut_driver::PackError::Source(text) => DumpError::Diags(text),
             rut_driver::PackError::Io { path, source } => DumpError::Read { path, source },

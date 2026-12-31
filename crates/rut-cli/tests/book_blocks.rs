@@ -87,7 +87,7 @@ fn collect_markdown(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-fn provider_policy(compiled: &rut_driver::Compiled) -> Result<ProviderPolicy, String> {
+fn provider_policy(compiled: &rut_driver::CompiledRun) -> Result<ProviderPolicy, String> {
     let mut policy = ProviderPolicy::new();
     for t in compiled.provider_targets() {
         if t.kind == rut_driver::ProviderKind::Native {

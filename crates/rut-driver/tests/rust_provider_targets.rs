@@ -1,4 +1,4 @@
-//! Rust host provider targets on `Compiled` and the neutral
+//! Rust host provider targets on `CompiledRun` and the neutral
 //! `EngineInput` rust declaration lane: exact package `Spec`, compiled
 //! demand row count, no artifact bytes, and rust + web-wasm coexistence.
 
@@ -16,7 +16,7 @@ fn compile_host_program(
     host_manifest: Manifest,
     host_files: Vec<ProviderFileRecord>,
     app_src: &str,
-) -> (rut_driver::Compiled, rut_driver::bundle::Spec) {
+) -> (rut_driver::CompiledRun, rut_driver::Spec) {
     let host = Pkg::builder(host_name, host_src)
         .manifest(host_manifest)
         .provider_files(host_files)

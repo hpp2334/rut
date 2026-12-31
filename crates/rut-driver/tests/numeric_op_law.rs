@@ -6,7 +6,7 @@
 mod common;
 use common as rut_vm;
 
-fn compile_program(src: &str) -> rut_driver::Compiled {
+fn compile_program(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()

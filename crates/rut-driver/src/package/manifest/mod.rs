@@ -64,37 +64,36 @@
 //! (`"_comment"`) RETIRED with the JSONC cutover — an `_`-key refuses
 //! loudly naming the fix.
 //!
-//! The DATA lives in the pure compiler ([`rut_compiler::Manifest`] and
-//! [`rut_compiler::Builtin`] — the staged rows carry it and the mount
-//! table reads the dep tables off it); this module is the TEXT half —
-//! the one grammar that
-//! parses jsonc into those types.
-//! ONE grammar, every lane: the directory door, the source-zip
-//! boundary — the same value laws everywhere, no compat parameter,
-//! nothing grandfathered.
+//! The DATA ([`Manifest`], [`Builtin`], [`HostProviders`],
+//! [`ProviderDecl`], [`DepDescriptor`], [`Version`], [`VersionRequest`])
+//! and its governance live here in the package model; this module is the
+//! grammar that parses jsonc into those types. ONE grammar, every lane:
+//! the directory door, the source-zip boundary — the same value laws
+//! everywhere, no compat parameter, nothing grandfathered.
 
+mod data;
 mod descriptor;
-mod expect;
 mod providers;
-// crate-visible: the lock file and the publication rewrites consume the
-// same located grammar and syntax-error shape
-pub(crate) mod jsonc;
 mod render;
+mod validators;
+mod version;
 pub(crate) mod walk;
 
-use jsonc::JNode;
+use crate::jsonc::{self, JNode};
 use walk::{underscore_refused, walk_top_lane};
 
-// the manifest DATA — one home in the pure compiler; the grammar's
-// siblings (walk, descriptor, expect) import these through `super::`,
-// and the crate's `bundle::…` spellings re-export through here
+// the manifest DATA — one home in the package model; the grammar's
+// siblings (walk, descriptor) import these through `super::`, and the
+// crate root re-exports the data and the parse doors
+pub use crate::package::identity::valid_pkg_name;
+pub use data::{Builtin, DepDescriptor, HostProviders, Manifest, ProviderDecl, ProviderKind};
 pub use render::render_manifest;
-pub use rut_compiler::{
-    url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
-    version_satisfies, Builtin, HostProviders, Manifest, ProviderDecl, ProviderKind,
+pub use validators::{url_origin, valid_registry_origin};
+pub use version::{
+    valid_version, valid_version_request, version_satisfies, Version, VersionRequest,
 };
 
-pub(crate) use providers::{provider_files_from_entries, validate_provider_files};
+pub(crate) use providers::{validate_decl_imports, validate_provider_artifact_path};
 
 /// A malformed manifest — a load error, never a runtime trap. It carries
 /// one diagnostic: an optional file `path`, optional 1-based `line` and
@@ -242,7 +241,7 @@ fn parse_manifest_tree(
     }
     // a registry descriptor requires the manifest's top-level origin
     for (spec, desc) in &m.deps {
-        if desc.contains_key("version") && m.registry.is_none() {
+        if desc.version.is_some() && m.registry.is_none() {
             return Err(ManifestError::new(format!(
                 "deps.{spec}: a `version` descriptor requires a top-level `registry` origin"
             ))

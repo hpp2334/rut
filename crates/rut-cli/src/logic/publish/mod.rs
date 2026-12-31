@@ -78,6 +78,7 @@ pub fn execute(req: &Request<'_>) -> Result<Report, PublishError> {
             req.dir
         )));
     };
+    let version = version.to_string();
     if let Some(tag) = req.tag {
         let expected = format!("{name}@v{version}");
         if tag != expected {

@@ -1,50 +1,22 @@
-//! The parsed-once law's mechanical gate: a file is parsed ONCE, when
-//! its package is compiled (`Compiler::compile` or the `host_rows`
-//! demand query). In `rut-compiler/src` the only parse entries are the
-//! compile's one-shot parse (`Doc::parse` in `session/files.rs` — ONE
-//! parse per module file of a staged package per compile/query, into
-//! the package's own table) and the loader's edge discovery
-//! (`parse_with_recover` in `mods/edges.rs` — the `mod NAME;` walk that
-//! runs before any compile exists, a different lane). Every other lane
-//! reads the parsed map.
-//! The gate walks `src/` at test time,
-//! strips comments and blanks string literals (the same scanner stance
-//! as `purity_gate.rs`), and asserts each parse token appears only
-//! where it is allowed, and that the staged row vocabulary stays in
-//! its own homes — a lane that never holds a staged package cannot
-//! copy its texts.
+//! The parsed-once law's mechanical gate: the package model parses each
+//! module file once, and `rut-compiler/src` never parses source at all.
+//! The gate walks `src/` at test time, strips comments and blanks string
+//! literals (the same scanner stance as `purity_gate.rs`), and asserts the
+//! compiler source spells no parse entry and no retired input/loader row.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Each parse token and the files allowed to spell it (crate-relative,
-/// `/`-separated). A new lane that needs a tree READS the loaded
-/// module-file map; adding a row here is a law change, not a fix.
-const ALLOWED: [(&str, &[&str]); 2] = [
-    ("Doc::parse(", &["session/files.rs"]),
-    ("parse_with_recover(", &["mods/edges.rs"]),
-];
-
-/// The staged row vocabulary's homes (crate-relative): [`StagedPkg`]
-/// (the compile's input) and [`ModuleSource`] (its rows) are spelled
-/// only where they are defined, consumed, or re-exported — no lane
-/// outside the compile's package load holds a staged package, so no
-/// lane can copy its texts.
-const ONLY_IN: [(&str, &[&str]); 2] = [
-    (
-        "StagedPkg",
-        &["session/load.rs", "session/mod.rs", "lib.rs"],
-    ),
-    (
-        "ModuleSource",
-        &[
-            "mods/mod.rs",
-            "mods/edges.rs",
-            "session/files.rs",
-            "session/load.rs",
-            "lib.rs",
-        ],
-    ),
+/// Tokens that must not appear in `rut-compiler/src`: the compiler borrows
+/// parsed docs through `PackageInput`, it never parses or stages.
+const FORBIDDEN: [&str; 8] = [
+    "Doc::parse(",
+    "parse_with_recover(",
+    "StagedPkg",
+    "ModuleSource",
+    "stage_children(",
+    "SpecLookup",
+    "MidMiss",
+    "parse_doc(",
 ];
 
 /// Every `.rs` file under the crate's `src/`.
@@ -124,13 +96,9 @@ fn strip(text: &str) -> String {
 }
 
 #[test]
-fn a_file_is_parsed_once_when_its_package_compiles() {
+fn a_file_is_parsed_once_in_the_package_model_never_in_the_compiler() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut hits: BTreeMap<&str, Vec<String>> = ALLOWED
-        .iter()
-        .chain(ONLY_IN.iter())
-        .map(|(t, _)| (*t, Vec::new()))
-        .collect();
+    let mut hits = Vec::new();
     for path in src_files() {
         let rel = path
             .strip_prefix(&root)
@@ -138,22 +106,15 @@ fn a_file_is_parsed_once_when_its_package_compiles() {
             .to_string_lossy()
             .replace('\\', "/");
         let text = strip(&std::fs::read_to_string(&path).expect("read source"));
-        for (token, _) in ALLOWED.iter().chain(ONLY_IN.iter()) {
+        for token in FORBIDDEN {
             if text.contains(token) {
-                hits.get_mut(token)
-                    .expect("a listed token")
-                    .push(rel.clone());
+                hits.push(format!("{rel}: `{token}`"));
             }
         }
     }
-    for (token, allowed) in ALLOWED.iter().chain(ONLY_IN.iter()) {
-        let mut found = hits[token].clone();
-        found.sort();
-        let mut want: Vec<&str> = allowed.to_vec();
-        want.sort();
-        assert_eq!(
-            found, want,
-            "`{token}` is spelled outside its home — a lane that needs a tree reads the loaded map"
-        );
-    }
+    assert!(
+        hits.is_empty(),
+        "the compiler parses/stages nothing — the package model owns every parse:\n{}",
+        hits.join("\n")
+    );
 }

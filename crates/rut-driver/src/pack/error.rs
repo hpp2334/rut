@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use crate::bundle::ManifestError;
+use crate::package::manifest::ManifestError;
 use crate::run::RunError;
 
 /// Why a directory did not pack.

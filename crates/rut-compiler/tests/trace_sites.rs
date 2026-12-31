@@ -8,20 +8,15 @@ use rut_abi::layout::STATIC_BASE;
 use rut_abi::static_data::{
     header_offset, trace_site_offset, STATIC_DATA_MAGIC, STATIC_DATA_VERSION, TRACE_SITE_DESC_BYTES,
 };
-use rut_compiler::{Compilation, Compiler, Emitted, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Emitted, Spec};
 use wasmparser::{DataKind, Operator, Parser, Payload};
 
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    let spec = Spec::new("test", 0);
+    let pkg = TestPkg::new("test", 0, src);
+    common::compile(&[pkg], &spec)
 }
 
 fn emit(out: &Compilation, what: &str) -> Emitted {

@@ -52,7 +52,7 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
 
 /// The flat linked root program — the lane-equality probe
 /// (dir vs source-zip must spell the same program).
-fn linked_program(compiled: &rut_driver::Compiled) -> common::TestProgram {
+fn linked_program(compiled: &rut_driver::CompiledRun) -> common::TestProgram {
     common::GraphOutput::from_compiled(compiled.clone())
         .program
         .clone()

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 mod common;
 use common::{empty, load, pack_zip, pkg_named, write_lock};
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 
 use rut_abi::shape::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
 

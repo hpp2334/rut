@@ -148,7 +148,7 @@ with `sync_row`/`sync_generic`/`async_row`/`async_generic` rows deriving
 the same `RowSpec`/`row_hash` contract). Registration is explicit and
 native-only: `Engine::builder(input).rust_provider(provider)` or
 `.rust_provider_for(package_hash, provider)`;
-`Compiled::rust_provider_targets()` enumerates `{ package_name,
+`CompiledRun::rust_provider_targets()` enumerates `{ package_name,
 package_hash, row_count }` for packages needing registration. Missing,
 duplicate, ambiguous, or wrong-Spec registration fails boot loudly naming
 the package/Spec; browser engines expose no Rust registration API,

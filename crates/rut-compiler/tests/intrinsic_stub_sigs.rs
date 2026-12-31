@@ -2,49 +2,39 @@
 //! resolves under its instantiation's substitution, lowers to the runtime's
 //! builtin exports, and mints no host demand row.
 
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn minimal_builtin() -> StagedPkg {
-    StagedPkg {
-        spec: spec("builtin", 1),
-        files: vec![ModuleSource::root(
-            "export intrinsic struct Future<T> {}\n\
-             export intrinsic struct Weak<T> {\n\
-             \x20   public function new(v: T) -> Weak<T>;\n\
-             \x20   public function upgrade(self) -> ?T;\n\
-             }\n\
-             export intrinsic struct StackTrace {\n\
-             \x20   public function capture() -> StackTrace;\n\
-             \x20   public function len(self) -> i32;\n\
-             \x20   public function name(self, i: i32) -> str;\n\
-             \x20   public function line(self, i: i32) -> i32;\n\
-             \x20   public function col(self, i: i32) -> i32;\n\
-             \x20   public function render(self) -> str;\n\
-             }\n"
-            .to_string(),
-        )],
-        manifest: Manifest::lib("builtin", &[]),
-        declared_by: None,
-        engine_builtin: true,
-    }
+fn minimal_builtin() -> TestPkg {
+    TestPkg::new(
+        "builtin",
+        1,
+        "export intrinsic struct Future<T> {}\n\
+         export intrinsic struct Weak<T> {\n\
+         \x20   public function new(v: T) -> Weak<T>;\n\
+         \x20   public function upgrade(self) -> ?T;\n\
+         }\n\
+         export intrinsic struct StackTrace {\n\
+         \x20   public function capture() -> StackTrace;\n\
+         \x20   public function len(self) -> i32;\n\
+         \x20   public function name(self, i: i32) -> str;\n\
+         \x20   public function line(self, i: i32) -> i32;\n\
+         \x20   public function col(self, i: i32) -> i32;\n\
+         \x20   public function render(self) -> str;\n\
+         }\n",
+    )
+    .with_engine(true)
 }
 
 fn compile(src: &str) -> Compilation {
     let app = spec("test", 0);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(minimal_builtin());
-    compiler.add_pkg(StagedPkg {
-        spec: app.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&app)
+    let pkgs = vec![minimal_builtin(), TestPkg::new("test", 0, src)];
+    common::compile(&pkgs, &app)
 }
 
 fn wasm_contains(module: &[u8], needle: &str) -> bool {
@@ -58,7 +48,7 @@ fn a_generic_intrinsic_members_stub_resolves_under_its_substitution() {
     let out = compile("offer function main() -> i32 {\n    return 0;\n}\n");
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("the linked program emits");
-    assert!(out.wasm_dump().contains("offer main"));
+    assert!(emitted.offers.iter().any(|o| o.name == "main"));
     assert!(emitted.host_demands.is_empty());
 }
 

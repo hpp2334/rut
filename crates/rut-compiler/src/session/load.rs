@@ -1,44 +1,28 @@
-//! The package value: one shape. A [`StagedPkg`] is pure data — a named
-//! package. The driver's load lane (the pack flow's discovery engine
-//! and the source-zip staging) yields them; the run chain adds them to
-//! [`crate::Compiler`] and [`crate::Compiler::compile`] CONSUMES each
-//! one into a [`Pkg`] — the parsed form the compile-time package table
-//! holds. Walker-found
-//! metadata (the pkg's own manifest — dep tables included) is pub data
-//! on the staged value; the walk's own bookkeeping (where the pkg's
-//! files live) never rides — it died with the walk's move to
-//! rut-native.
+//! The package value: one shape. The package model (rut-driver) owns the
+//! parsed module documents, the package name table, the manifest data and
+//! provenance; [`crate::PackageInput`] is the one contract this crate
+//! consumes — statically dispatched (`P: PackageInput`). [`Pkg`] is the
+//! compile-time transient projection: borrowed docs/name table plus the
+//! owned module tree and package key.
 //!
-//! The files are ONE shape: a [`ModuleSource`] row per module file —
-//! the root (`src/index.rut`, every package's root) first, then the
-//! files its import edges reach. A `host function` row is an ordinary decl of that
-//! source: the pkg's own compile collects the rows and lays the
-//! bodyless thunks; the demand side re-reads them through
-//! [`crate::LoadedPackages::host_rows`] (or the `host_rows` demand
-//! query). No kind, no second body shape.
-//!
-//! THE PARSED-ONCE LAW lives here: a file is parsed once, when its
-//! package is compiled. `Pkg::load` moves every staged text into the
-//! package's module-file map and parses it into the package's own name
-//! table (`Pkg.names`); every lane reads that map — no lane joins,
-//! copies, or re-parses a file's text (the gate:
+//! THE PARSED-ONCE LAW lives in the package model: a file is parsed once,
+//! when its package is constructed. `Pkg::load` borrows the parsed docs and
+//! lays the module-file map and module tree; every lane reads that map — no
+//! lane joins, copies, or re-parses a file's text (the gate:
 //! `tests/parse_once_gate.rs`).
 //!
-//! This module is the row vocabulary ONLY — the compiler's public
-//! input face. The Bundle-reading staging (the srczip halves that turn
-//! archive bytes into these rows) lives in rut-driver's run lane: this
-//! crate is pure, it never reads bytes.
+//! This module holds the host-row vocabulary; the package input trait is
+//! `input.rs`, and the Bundle-reading staging lives in rut-driver's package
+//! model: this crate is pure, it never reads bytes or parses source.
 
 use crate::filed::InFile;
+use crate::input::PackageInput;
 use crate::session::files::PkgFiles;
-use rut_ast::IdentId;
-use rut_ast::Interner;
-use rut_ast::{ItemRef, Vis};
+use rut_ast::{Doc, IdentId, Interner, ItemRef, Vis};
 use std::collections::BTreeMap;
 
-use crate::identity::Spec;
-use crate::manifest::Manifest;
-use crate::mods::{ModuleEdges, ModuleSource};
+use crate::key::Spec;
+use crate::mods::ModuleEdges;
 use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget};
 
 /// The computed runtime id of one host binding (`u32(hash(Spec, RowHash))`).
@@ -46,20 +30,20 @@ use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget
 /// compiler's `HostKey`.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
-pub struct HostBindingId(pub(crate) u32);
+pub(crate) struct HostBindingId(pub(crate) u32);
 
 impl HostBindingId {
     /// The id for raw bits (the decode direction — fixtures, the driver's
     /// mapping pass). No validation: the shared binding-id law assigns
     /// every id.
     #[inline]
-    pub const fn from_bits(bits: u32) -> HostBindingId {
+    pub(crate) const fn from_bits(bits: u32) -> HostBindingId {
         HostBindingId(bits)
     }
 
     /// The raw bits (the encode direction — indexing doors).
     #[inline]
-    pub const fn as_bits(self) -> u32 {
+    pub(crate) const fn as_bits(self) -> u32 {
         self.0
     }
 }
@@ -75,30 +59,26 @@ impl std::fmt::Display for HostBindingId {
 /// resolves it to the computed `HostBindingId` and emits only that plus a
 /// display label.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct HostKey {
+pub(crate) struct HostKey {
     /// the owning package's identity
-    pub spec: Spec,
+    pub(crate) spec: Spec,
     /// the declaring module row (`ModuleId(0)` is forced for the marked
     /// engine prelude's flat host pkg)
-    pub module: ModuleId,
+    pub(crate) module: ModuleId,
     /// the row's leaf name (`connect`, `reflect_type_name`, `trace_len`)
-    pub name: Box<str>,
+    pub(crate) name: Box<str>,
 }
 
 impl HostKey {
-    /// Construct a host key from its three exact parts.
-    pub fn new(spec: Spec, module: ModuleId, name: impl Into<Box<str>>) -> HostKey {
-        HostKey {
-            spec,
-            module,
-            name: name.into(),
-        }
-    }
-
     /// The declaration-derived constructor: the engine prelude's flat
     /// host namespace forces `ModuleId(0)`; every other package keeps
     /// the declaring module row.
-    pub fn for_decl(spec: &Spec, module: ModuleId, name: &str, engine_builtin: bool) -> HostKey {
+    pub(crate) fn for_decl(
+        spec: &Spec,
+        module: ModuleId,
+        name: &str,
+        engine_builtin: bool,
+    ) -> HostKey {
         HostKey {
             spec: spec.clone(),
             module: if engine_builtin { ModuleId(0) } else { module },
@@ -108,7 +88,7 @@ impl HostKey {
 
     /// The explicit constructor for the engine's flat `builtin` host pkg:
     /// the builtin package spec with `ModuleId(0)`.
-    pub fn builtin(spec: &Spec, leaf: &str) -> HostKey {
+    pub(crate) fn builtin(spec: &Spec, leaf: &str) -> HostKey {
         HostKey {
             spec: spec.clone(),
             module: ModuleId(0),
@@ -116,25 +96,10 @@ impl HostKey {
         }
     }
 
-    /// The owning package key.
-    pub fn spec(&self) -> &Spec {
-        &self.spec
-    }
-
-    /// The module row.
-    pub fn module(&self) -> ModuleId {
-        self.module
-    }
-
-    /// The leaf name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
     /// The display-only label (`pkg:module:leaf`, `pkg:leaf` at the
     /// root, e.g. `builtin:reflect_type_name`). Derived once from the
     /// compiler's module-path metadata; no lookup ever parses it.
-    pub fn display(&self, module_path: &str) -> Box<str> {
+    pub(crate) fn display(&self, module_path: &str) -> Box<str> {
         let mut out = String::new();
         out.push_str(self.spec.pkg());
         let module = crate::mods::ModuleEdges::name_of(module_path);
@@ -154,7 +119,7 @@ impl HostKey {
 /// `host async fn`'s ret shape is `Shape::future(answer)` — the
 /// asyncness is the type.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HostRow {
+pub(crate) struct HostRow {
     /// the compiler-side host identity
     pub(crate) key: HostKey,
     /// The signature as SHAPES (the shaped host contract, L5) — the
@@ -179,34 +144,24 @@ pub struct HostRow {
 
 impl HostRow {
     /// The row's compiler-side host identity.
-    pub fn key(&self) -> &HostKey {
+    pub(crate) fn key(&self) -> &HostKey {
         &self.key
     }
 
     /// The row's value-signature parameter shapes (the type-parameter
     /// prefixes included).
-    pub fn params(&self) -> &[rut_abi::shape::Shape] {
+    pub(crate) fn params(&self) -> &[rut_abi::shape::Shape] {
         &self.params
     }
 
-    /// The row's return shape.
-    pub fn ret(&self) -> rut_abi::shape::Shape {
-        self.ret
-    }
-
     /// The row's declared type-parameter count.
-    pub fn type_params(&self) -> usize {
+    pub(crate) fn type_params(&self) -> usize {
         self.type_params
     }
 
     /// The row's leaf name.
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         &self.key.name
-    }
-
-    /// Is the row exported?
-    pub fn is_pub(&self) -> bool {
-        self.is_pub
     }
 }
 
@@ -216,9 +171,8 @@ impl HostRow {
 /// descriptor — so the public mapping, the emitted demand and the guest
 /// import field all spell the same id. No dense counter exists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HostBindings {
+pub(crate) struct HostBindings {
     ids: BTreeMap<HostKey, HostBindingId>,
-    by_id: BTreeMap<HostBindingId, HostKey>,
 }
 
 impl HostBindings {
@@ -226,113 +180,40 @@ impl HostBindings {
         entries: impl IntoIterator<Item = (HostKey, HostBindingId)>,
     ) -> HostBindings {
         let mut ids = BTreeMap::new();
-        let mut by_id = BTreeMap::new();
         for (key, id) in entries {
-            ids.insert(key.clone(), id);
-            by_id.insert(id, key);
+            ids.insert(key, id);
         }
-        HostBindings { ids, by_id }
+        HostBindings { ids }
     }
 
     /// The computed binding id of one host key, if the loaded packages
     /// declare that row.
-    pub fn id(&self, key: &HostKey) -> Option<HostBindingId> {
+    pub(crate) fn id(&self, key: &HostKey) -> Option<HostBindingId> {
         self.ids.get(key).copied()
     }
-
-    /// The host key a computed binding id names.
-    pub fn key(&self, id: HostBindingId) -> Option<&HostKey> {
-        self.by_id.get(&id)
-    }
-
-    /// Every `(key, id)` pair in binding-id order.
-    pub fn iter(&self) -> impl Iterator<Item = (&HostKey, HostBindingId)> + '_ {
-        self.by_id.iter().map(|(id, key)| (key, *id))
-    }
-
-    /// Every host key in binding-id order.
-    pub fn keys(&self) -> impl Iterator<Item = &HostKey> + '_ {
-        self.by_id.values()
-    }
-
-    /// The number of distinct host bindings.
-    pub fn len(&self) -> usize {
-        self.by_id.len()
-    }
-
-    /// Are there no host bindings?
-    pub fn is_empty(&self) -> bool {
-        self.by_id.is_empty()
-    }
 }
 
-/// A package as the loader hands it to the compiler: its identity, its
-/// module files, its manifest, its provenance. Nothing in it is parsed.
-/// Pure data — the driver's load lane stages it, it is added to
-/// [`crate::Compiler`] and consumed by `compile` (or the `host_rows`
-/// query):
-/// the texts move into the package's module-file map (the parsed-once
-/// law — a file is parsed once, when its package is compiled; no lane
-/// joins, copies, or re-parses a file's text).
-#[derive(Clone, Debug)]
-pub struct StagedPkg {
-    /// the package key — the package's name and the fingerprint of its files
-    pub spec: Spec,
-    /// every module file — the root first, then the files its import
-    /// edges reach, in name order. A `host function` row rides beside
-    /// the ordinary source as an ordinary decl of its file.
-    pub files: Vec<ModuleSource>,
-    /// The pkg's own parsed manifest — the STRUCTURAL form every
-    /// producer stamps: the walk's `rut.jsonc` read, a bundle group's
-    /// in-archive manifest, a hand pkg's builder stamp (the driver's
-    /// `PkgBuilder::manifest`). Json
-    /// text is only a loader input; this is
-    /// the one mechanism — the dep tables (`deps`, `dev-deps`) are read
-    /// off it, never off pkg fields (the old flat `deps` field folded
-    /// in here). For a walked pkg the WHOLE
-    /// manifest rides, dev rows included, so a program root's
-    /// self-build allowlist reads its own `dev-deps` back later.
-    pub manifest: Manifest,
-    /// the package whose `deps` row first brought this one in — the
-    /// parent package's package key whose dep row declared it (a dir
-    /// walk), the source-zip root whose group it rides, or `None` (a
-    /// hand offer, or the walk's own root). Pure diagnostic data: the
-    /// uses diagnostic's later "declared by `a`" clause reads it.
-    pub declared_by: Option<Spec>,
-    /// This pkg IS the engine's `builtin` tree — set by the driver's
-    /// embedded constructor and its load-lane adoption (the
-    /// byte-identity check lives beside the embedded tree in
-    /// rut-driver). The engine-only exemptions' identity key: a pkg
-    /// merely NAMED `builtin` carries no marker, the load law refuses
-    /// the claim, and the gates read the marker — never the
-    /// user-controlled spec string. THE MARKED TREE IS THE PRELUDE:
-    /// `PackageTable::prelude` answers it, so the reserved `use` head
-    /// names it and it rides every other unit as the virtual dep.
-    pub engine_builtin: bool,
-}
-
-/// A package as the compile's table holds it — PARSED ONCE, at
-/// compile (or in the `host_rows` demand query). The one home of a
-/// package's text: the package's module-file map —
-/// every file moved out of the staged [`StagedPkg`] into `files` (the
-/// root file first, named `""`, then the children in module-name order,
-/// named by their module names) — and the module tree laid from the
-/// same rows. Every lane — the program check, the walk, the
-/// decl rows, the host rows — READS this map; none parses or copies.
-pub(crate) struct Pkg {
+/// A package as the compile's table holds it — a BORROWED view of the
+/// package model's parsed docs and name table plus the transient facts
+/// the compile needs: the dep/dev-dep head snapshots, the capability keys,
+/// the owned module tree and the package key. Never a second package model.
+pub(crate) struct Pkg<'a> {
     pub(crate) spec: Spec,
-    pub(crate) files: PkgFiles,
+    pub(crate) files: PkgFiles<'a>,
     pub(crate) modules: ModuleTree,
-    pub(crate) manifest: Manifest,
+    /// transient snapshot of the manifest `deps` heads
+    pub(crate) deps: Vec<String>,
+    /// transient snapshot of the manifest `dev-deps` heads
+    pub(crate) dev_deps: Vec<String>,
+    /// transient snapshot of the declared capability keys (`builtin`)
+    pub(crate) capabilities: Vec<String>,
     pub(crate) engine_builtin: bool,
-    /// the package's own name table (N1): minted at the load, the table
-    /// `PkgFiles::parse` parsed its files into; nothing writes it after
-    /// the load, and each compile copies it
-    pub(crate) names: Interner,
+    /// the package model's own name table the docs were parsed into
+    pub(crate) names: &'a Interner,
 }
 
 /// The shape, never the bytes: a package's identity and its files.
-impl std::fmt::Debug for Pkg {
+impl std::fmt::Debug for Pkg<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Pkg")
             .field("spec", &self.spec)
@@ -342,53 +223,41 @@ impl std::fmt::Debug for Pkg {
     }
 }
 
-impl Pkg {
-    /// Load a staged package: its texts move into the package's
-    /// module-file map (nothing is cloned — a file's buffer is its own
-    /// `Source`), parsed into the package's OWN name table (minted
-    /// here, N1), and the module tree is laid once from the same rows.
-    /// The list is ordered here — a stable sort by the rows' names
-    /// ([`ModuleEdges::name_of`] of the module path), so the root row
-    /// (`index.rut`) is first — and the first row must be the root.
-    pub(crate) fn load(pkg: StagedPkg) -> Pkg {
-        let mut names = Interner::new();
-        let StagedPkg {
-            spec,
-            files,
-            manifest,
-            declared_by: _,
-            engine_builtin,
-        } = pkg;
+impl<'a> Pkg<'a> {
+    /// Load the transient compile view of one package-model row: borrow
+    /// its parsed docs and name table, sort the module rows by module name
+    /// (root first), and lay the module tree once. The package model owns
+    /// the docs and parses nothing here.
+    pub(crate) fn load<P: PackageInput>(pkg: &'a P) -> Pkg<'a> {
+        let spec = pkg.spec().clone();
+        let deps: Vec<String> = pkg.deps().map(str::to_string).collect();
+        let dev_deps: Vec<String> = pkg.dev_deps().map(str::to_string).collect();
+        let capabilities: Vec<String> = pkg.capabilities().map(str::to_string).collect();
+        let engine_builtin = pkg.engine_builtin();
+        let names = PackageInput::names(pkg);
+        let mut modules: Vec<(&'a str, &'a Doc)> = pkg.modules().collect();
         // the load orders the list: a stable sort by the rows' names,
         // so `index.rut` (name `""`) is first
-        let mut files = files;
-        files.sort_by(|a, b| {
-            ModuleEdges::name_of(&a.module_path).cmp(&ModuleEdges::name_of(&b.module_path))
-        });
+        modules.sort_by(|a, b| ModuleEdges::name_of(a.0).cmp(&ModuleEdges::name_of(b.0)));
         assert!(
-            files.first().is_some_and(|f| f.module_path == "index.rut"),
-            "a staged package carries its root module file"
+            modules.first().is_some_and(|m| m.0 == "index.rut"),
+            "a package carries its root module file"
         );
-        // each row's module path, read off the row before the text moves
-        let rows: Vec<String> = files.iter().map(|m| m.module_path.clone()).collect();
-        let files = PkgFiles::parse(files, &mut names);
+        let rows: Vec<String> = modules.iter().map(|m| m.0.to_string()).collect();
+        let files = PkgFiles::from_parsed(modules);
         // the module tree, laid ONCE from the same rows: each row's
         // node is keyed by its module path, its module path is the
         // row's own, and the re-export rows are read off the same
-        // file's `export … from` edges. Row `i` IS row `i` — the
-        // construction is asserted after every `add_row` (the loader
-        // stages by reachability, so this holds for every loader-built
-        // package; a hand-built `StagedPkg` that breaks it is a caller
-        // bug, and the package load stays infallible).
+        // file's `export … from` edges.
         let mut builder = ModuleTreeBuilder::new();
         let (root, children) = rows
             .split_first()
-            .expect("a staged package carries its root module file");
+            .expect("a package carries its root module file");
         let root_id = builder.add_row(root);
         assert_eq!(
             root_id,
             ModuleId(0),
-            "a staged package's root row is the tree's root"
+            "a package's root row is the tree's root"
         );
         set_reexport_rows(&mut builder, &files, root_id, root);
         for (i, module_path) in children.iter().enumerate() {
@@ -396,7 +265,7 @@ impl Pkg {
             assert_eq!(
                 id,
                 ModuleId(i as u32 + 1),
-                "a staged package's rows are name-ordered: `{module_path}` lands past its own name"
+                "a package's rows are name-ordered: `{module_path}` lands past its own name"
             );
             set_reexport_rows(&mut builder, &files, id, module_path);
         }
@@ -405,10 +274,27 @@ impl Pkg {
             spec,
             files,
             modules,
-            manifest,
+            deps,
+            dev_deps,
+            capabilities,
             engine_builtin,
             names,
         }
+    }
+
+    /// Does this package's manifest declare dependency head `head`?
+    pub(crate) fn declares_dep(&self, head: &str) -> bool {
+        self.deps.iter().any(|d| d == head)
+    }
+
+    /// Does this package's manifest declare dev-dependency head `head`?
+    pub(crate) fn declares_dev_dep(&self, head: &str) -> bool {
+        self.dev_deps.iter().any(|d| d == head)
+    }
+
+    /// Does this package's manifest declare the capability `key`?
+    pub(crate) fn declares_capability(&self, key: &str) -> bool {
+        self.capabilities.iter().any(|c| c == key)
     }
 
     /// the first root item of `module` whose name's ident is `id` —
@@ -459,7 +345,7 @@ impl Pkg {
 /// `export`/`export(pkg)` edge is — its vis rides the row.
 fn set_reexport_rows(
     builder: &mut ModuleTreeBuilder,
-    files: &PkgFiles,
+    files: &PkgFiles<'_>,
     id: ModuleId,
     module_path: &str,
 ) {

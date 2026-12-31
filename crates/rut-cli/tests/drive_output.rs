@@ -6,7 +6,7 @@ mod common;
 
 use rut_cli::logic::run::{run_offer, RunError};
 
-fn compile(src: &str) -> rut_driver::Compiled {
+fn compile(src: &str) -> rut_driver::CompiledRun {
     let mut program = rut_driver::Bundle::builder().pkg(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["ink"]))

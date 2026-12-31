@@ -17,10 +17,11 @@
 //!
 //! PROVABLY PURE like the rest of the crate: the depot composes the
 //! [`Fs`] seam's doors — no `std::fs`, no `std::path`, no env. Keys
-//! are strings; the layout is private.
+//! are rooted [`Key`](crate::Key)s; the layout is private.
 
-use crate::bundle::sha256_hex;
-use crate::fs::{join, Fs, FsError};
+use crate::fs::{Fs, FsError};
+use crate::key::Key;
+use crate::package::identity::sha256_hex;
 
 // ── the seam's layout vocabulary (PRIVATE — the one home) ────────────
 
@@ -332,25 +333,25 @@ pub enum DepotError {
 /// test-side.
 pub struct FileDepot<'a> {
     fs: &'a mut dyn Fs,
-    home: String,
+    home: Key,
 }
 
 impl<'a> FileDepot<'a> {
     /// The depot at `home` over `fs` — there is no default home (a
     /// wrong depot cannot be spelled; a forgotten one does not
-    /// compile). The native host half derives the home from env
-    /// (`rut_native::rut_home()`).
-    pub fn at(fs: &'a mut dyn Fs, home: &str) -> FileDepot<'a> {
+    /// compile). The native host half resolves the home from env
+    /// (`rut_native::rut_home_key()` / `resolve_cwd`).
+    pub fn at(fs: &'a mut dyn Fs, home: &Key) -> FileDepot<'a> {
         FileDepot {
             fs,
-            home: home.to_string(),
+            home: home.clone(),
         }
     }
 
     /// The entry's address — `<home>/deps/<name>@<pin16>`.
     /// PRIVATE: the pin16 cut lives here and nowhere else.
-    fn entry_dir(&self, name: &str, sha: &str) -> String {
-        join(&join(&self.home, DEPS_DIR), &store_dir(name, sha))
+    fn entry_dir(&self, name: &str, sha: &str) -> Key {
+        self.home.resolve(DEPS_DIR).resolve(&store_dir(name, sha))
     }
 
     /// The vouching read — the dir's `meta.json` parsed AND vouching
@@ -361,7 +362,7 @@ impl<'a> FileDepot<'a> {
     fn vouching_meta(&self, name: &str, sha: &str) -> Option<EntryMeta> {
         let text = self
             .fs
-            .read(&join(&self.entry_dir(name, sha), META_NAME))
+            .read(&self.entry_dir(name, sha).resolve(META_NAME))
             .ok()?;
         let text = String::from_utf8(text).ok()?;
         let meta = EntryMeta::parse(&text).ok()?;
@@ -378,22 +379,17 @@ impl Depot for FileDepot<'_> {
         // same key `rut install` publishes to). The cut stays INSIDE
         // this impl: the key rides the entry already cut, consumers
         // never re-derive the layout.
-        let origin = join(DEPS_DIR, &store_dir(name, sha));
+        let origin = format!("{DEPS_DIR}/{}", store_dir(name, sha));
         // the artifact rides EVERY entry (`put` lays it beside the
         // meta) — read ONCE here to answer the ARTIFACT count (the
         // unit every byte reporter speaks). An entry without its
         // artifact is gutted — a miss, never a half answer.
-        let artifact = self.fs.read(&join(&dir, ARTIFACT_NAME)).ok()?;
+        let artifact = self.fs.read(&dir.resolve(ARTIFACT_NAME)).ok()?;
         let artifact_bytes = artifact.len();
         // the extracted source tree, laid flat under unpack/
         let mut tree = Vec::new();
-        collect_tree(
-            self.fs,
-            &join(&dir, UNPACK_DIR),
-            &join(&dir, UNPACK_DIR),
-            &mut tree,
-        )
-        .ok()?;
+        let unpack = dir.resolve(UNPACK_DIR);
+        collect_tree(self.fs, &unpack, &unpack, &mut tree).ok()?;
         Some(DepEntry::new(meta, tree, artifact_bytes, origin))
     }
 
@@ -419,21 +415,21 @@ impl Depot for FileDepot<'_> {
         let _ = evict_dir(self.fs, &dir);
         // the tmp sibling fills first — the whole dir lands by ONE rename
         let addr = store_dir(name, &meta.sha256);
-        let tmp = join(
-            &join(&self.home, DEPS_DIR),
-            &format!(".{addr}.tmp-{}", std::process::id()),
-        );
+        let tmp = self
+            .home
+            .resolve(DEPS_DIR)
+            .resolve(&format!(".{addr}.tmp-{}", std::process::id()));
         let _ = evict_dir(self.fs, &tmp);
-        self.fs.write(&join(&tmp, ARTIFACT_NAME), artifact)?;
+        self.fs.write(&tmp.resolve(ARTIFACT_NAME), artifact)?;
         self.fs
-            .write(&join(&tmp, META_NAME), meta.to_json().as_bytes())?;
+            .write(&tmp.resolve(META_NAME), meta.to_json().as_bytes())?;
+        let unpack = tmp.resolve(UNPACK_DIR);
         for (entry_name, entry_bytes) in tree {
             // archive-relative keys only (no `..`, no absolute) — the
-            // driver's entry-key law; every path a safe join
+            // driver's entry-key law; every path resolves under unpack
             let key = crate::bundle::entry_key(entry_name)
                 .map_err(|e| DepotError::Tree(format!("{url}: {e}")))?;
-            self.fs
-                .write(&join(&join(&tmp, UNPACK_DIR), &key), entry_bytes)?;
+            self.fs.write(&unpack.resolve(&key), entry_bytes)?;
         }
         match self.fs.rename(&tmp, &dir) {
             Ok(()) => {}
@@ -467,9 +463,9 @@ impl Depot for FileDepot<'_> {
 /// bottom-up (the seam's `remove_dir` is EMPTY-only; whole-entry
 /// deletion is this composition, not a seam door). Best-effort
 /// callers ignore the result.
-fn evict_dir(fs: &mut dyn Fs, dir: &str) -> Result<(), FsError> {
+fn evict_dir(fs: &mut dyn Fs, dir: &Key) -> Result<(), FsError> {
     for stat in fs.list(dir)? {
-        let key = join(dir, stat.name());
+        let key = dir.resolve(stat.name());
         if stat.is_dir() {
             evict_dir(fs, &key)?;
         } else {
@@ -483,18 +479,19 @@ fn evict_dir(fs: &mut dyn Fs, dir: &str) -> Result<(), FsError> {
 /// laid flat with archive-relative keys.
 fn collect_tree(
     fs: &dyn Fs,
-    root: &str,
-    dir: &str,
+    root: &Key,
+    dir: &Key,
     out: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<(), FsError> {
     for stat in fs.list(dir)? {
-        let key = join(dir, stat.name());
+        let key = dir.resolve(stat.name());
         if stat.is_dir() {
             collect_tree(fs, root, &key, out)?;
         } else {
             let rel = key
-                .strip_prefix(root)
-                .unwrap_or(&key)
+                .as_str()
+                .strip_prefix(root.as_str())
+                .unwrap_or(key.as_str())
                 .trim_start_matches('/')
                 .to_string();
             out.push((rel, fs.read(&key)?));

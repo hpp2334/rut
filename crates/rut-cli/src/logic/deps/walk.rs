@@ -30,6 +30,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
+use rut_driver::VersionRequest;
+
 use super::pins;
 
 /// One project's url-dep closure for the run/pack pre-gate: the rows
@@ -55,8 +57,13 @@ pub(crate) struct UrlDepClosure {
 pub trait UrlRows {
     fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String>;
     /// One registry row: the manifest's top-level origin, the package
-    /// key, and the requested alias (`x.y.z`/`x.y`/`x`/`latest`).
-    fn registry_row(&mut self, _spec: &str, registry: &str, request: &str) -> Result<(), String> {
+    /// key, and the parsed requested alias (`x.y.z`/`x.y`/`x`/`latest`).
+    fn registry_row(
+        &mut self,
+        _spec: &str,
+        registry: &str,
+        request: &VersionRequest,
+    ) -> Result<(), String> {
         Err(format!(
             "registry dep `{_spec}` ({registry} version `{request}`) needs the install resolver"
         ))
@@ -69,7 +76,7 @@ impl UrlDepClosure {
     pub(crate) fn of(project: &Path) -> UrlDepClosure {
         struct Collect {
             urls: Vec<(String, String)>,
-            registries: Vec<(String, String, String)>,
+            registries: Vec<(String, String, VersionRequest)>,
         }
         impl UrlRows for Collect {
             fn url_row(&mut self, spec: &str, url: &str) -> Result<(), String> {
@@ -80,10 +87,10 @@ impl UrlDepClosure {
                 &mut self,
                 spec: &str,
                 registry: &str,
-                request: &str,
+                request: &VersionRequest,
             ) -> Result<(), String> {
                 self.registries
-                    .push((spec.to_string(), registry.to_string(), request.to_string()));
+                    .push((spec.to_string(), registry.to_string(), *request));
                 Ok(())
             }
         }
@@ -160,7 +167,7 @@ enum Action {
     Registry {
         spec: String,
         registry: String,
-        request: String,
+        request: VersionRequest,
     },
 }
 
@@ -187,7 +194,7 @@ struct Walker {
     seen_urls: BTreeMap<String, String>,
     /// every (spec, registry, request) registry row already collected —
     /// first sight wins
-    seen_registry: BTreeSet<(String, String, String)>,
+    seen_registry: BTreeSet<(String, String, VersionRequest)>,
 }
 
 impl Walker {
@@ -232,7 +239,7 @@ impl Walker {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let identity_dir = rut_driver::bundle::is_identity(&base);
+        let identity_dir = rut_driver::is_identity(&base);
         if !identity_dir {
             if let Some(claim) = self.claims.get(spec) {
                 if claim.dir != dep_key {
@@ -273,7 +280,7 @@ impl Walker {
     fn visit_manifest(
         &mut self,
         dir: &Path,
-        manifest: &rut_driver::bundle::Manifest,
+        manifest: &rut_driver::Manifest,
         actions: &mut Vec<Action>,
     ) -> Result<(), String> {
         let parent_name = self
@@ -283,7 +290,7 @@ impl Walker {
             .unwrap_or_default();
         for table in [&manifest.deps, &manifest.dev_deps] {
             for (spec, desc) in table {
-                if let Some(url) = desc.get("url") {
+                if let Some(url) = desc.url() {
                     if let Some(existing) = self.seen_urls.get(url) {
                         if existing != spec {
                             return Err(format!(
@@ -291,23 +298,23 @@ impl Walker {
                             ));
                         }
                     } else {
-                        self.seen_urls.insert(url.clone(), spec.clone());
+                        self.seen_urls.insert(url.to_string(), spec.clone());
                         actions.push(Action::Url {
                             spec: spec.clone(),
-                            url: url.clone(),
+                            url: url.to_string(),
                         });
                     }
-                } else if let Some(request) = desc.get("version") {
+                } else if let Some(request) = desc.version() {
                     let registry = manifest.registry.as_deref().unwrap_or("");
-                    let key = (spec.clone(), registry.to_string(), request.clone());
+                    let key = (spec.clone(), registry.to_string(), *request);
                     if self.seen_registry.insert(key) {
                         actions.push(Action::Registry {
                             spec: spec.clone(),
                             registry: registry.to_string(),
-                            request: request.clone(),
+                            request: *request,
                         });
                     }
-                } else if let Some(rel) = desc.get("path") {
+                } else if let Some(rel) = desc.path() {
                     self.visit_dep(dir, &parent_name, spec, rel, actions)?;
                 }
             }
@@ -363,11 +370,11 @@ fn conflict_message(
 /// Read a directory's `rut.jsonc` — the one grammar (the walk's own
 /// texts, spelled host-side: the CLI's keys are real paths), with the
 /// located parser so syntax/duplicate failures carry `<path>:line:col`.
-pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::bundle::Manifest, String> {
-    let key = dir.join(rut_driver::bundle::MANIFEST_NAME);
+pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::Manifest, String> {
+    let key = dir.join(rut_driver::MANIFEST_NAME);
     let shown = key.display().to_string();
     let bytes = std::fs::read(&key).map_err(|missing| format!("cannot read {shown}: {missing}"))?;
     let text = String::from_utf8(bytes)
         .map_err(|_| format!("cannot read {shown}: stream did not contain valid UTF-8"))?;
-    rut_driver::bundle::parse_manifest_named(&shown, &text).map_err(|e| e.to_string())
+    rut_driver::parse_manifest_named(&shown, &text).map_err(|e| e.to_string())
 }

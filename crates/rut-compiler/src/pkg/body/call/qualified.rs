@@ -280,8 +280,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
         // the gated tombstone on the head surface itself (the namespace
         // is a capability this unit never declared)
-        if let Some(key) = m.gated {
-            self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
+        if let Some(key) = &m.gated {
+            self.compile
+                .build
+                .err(sp, crate::pkg::scope::gate_msg(&key.0));
             return Some(Err(()));
         }
         // the qualified spelling folds exactly like the bare one
@@ -301,8 +303,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the gated tombstone: the child is a capability
                 // surface this unit never declared — the row names
                 // its key here, and the gate message renders from it
-                if let Some(key) = child.gated {
-                    self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
+                if let Some(key) = &child.gated {
+                    self.compile
+                        .build
+                        .err(sp, crate::pkg::scope::gate_msg(&key.0));
                     return Some(Err(()));
                 }
                 m = child;

@@ -18,9 +18,80 @@
 //! (`deps/<identity>/`) and the typed mount key (`Spec` — a name and
 //! its fingerprint). The packer computes the fingerprint from the
 //! staged tree it is about to emit.
+//!
+//! The identity STRINGS (`identity`, `parse_identity`, `is_identity`,
+//! `DEPS_DIR`, `valid_pkg_name`, `BadSpec`, `parse_spec`) are the pure
+//! string half owned here by the package model; the compiler keeps only
+//! the minimal `Spec` key value.
+
+use rut_compiler::Spec;
 
 /// The `deps/` directory groups ride under — ONE level, every group.
-pub use rut_compiler::DEPS_DIR;
+pub const DEPS_DIR: &str = "deps";
+
+/// A bare package name: `[a-zA-Z0-9_]+`, non-empty. The same charset
+/// governs manifest `name` values and dep-table keys.
+pub fn valid_pkg_name(spec: &str) -> bool {
+    !spec.is_empty() && spec.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The identity string: `name@fp16`.
+pub fn identity(name: &str, fp16: &str) -> String {
+    format!("{name}@{fp16}")
+}
+
+/// The identity-shape law: `<name>@<16 lowercase hex>` with `name` a
+/// bare package name — answers the two halves. `valid_pkg_name` alone no
+/// longer suffices for anything that may carry an identity.
+pub fn parse_identity(s: &str) -> Option<(&str, &str)> {
+    let (name, fp) = s.split_once('@')?;
+    if !valid_pkg_name(name) || fp.len() != 16 || !fp.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    if fp.bytes().any(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    Some((name, fp))
+}
+
+/// Is `s` identity-shaped?
+pub fn is_identity(s: &str) -> bool {
+    parse_identity(s).is_some()
+}
+
+/// The identity-text door (`name@<16 hex>`) into the minimal package key:
+/// a carried export row's owner, a directory's name.
+pub fn parse_spec(text: &str) -> Result<Spec, BadSpec> {
+    let bad = || {
+        BadSpec(format!(
+            "`{text}` is not a package key — expected `name@<16 hex>`"
+        ))
+    };
+    let (name, fp) = parse_identity(text).ok_or_else(bad)?;
+    let hash = u64::from_str_radix(fp, 16).map_err(|_| bad())?;
+    Ok(Spec::new(name, hash))
+}
+
+/// A text that names no package and no key. ONE home for its sentences.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BadSpec(String);
+
+impl BadSpec {
+    /// "`{text}` is not a package name — expected `[a-zA-Z0-9_]+`" (a name door: builders, row keys).
+    pub fn name(text: &str) -> BadSpec {
+        BadSpec(format!(
+            "`{text}` is not a package name — expected `[a-zA-Z0-9_]+`"
+        ))
+    }
+}
+
+impl std::fmt::Display for BadSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BadSpec {}
 
 /// The hex sha256 of `bytes` — the pin law's arithmetic, the crate's
 /// one hasher (`pub(crate)`: only the crate composes it). The public
@@ -77,13 +148,8 @@ pub fn pkg_fp_with_providers(
 /// the REWRITTEN one when the caller stages a publication (the fp
 /// fingerprints what rides).
 ///
-/// The identity STRINGS (`identity`, `parse_identity`, `is_identity`,
-/// `Spec`, `BadSpec`) are one home lower — the pure compiler's root
-/// identity vocabulary (`rut_compiler::{identity, parse_identity,
-/// is_identity, BadSpec, Spec}`, the mount table's resolve laws
-/// enforce them there); this module keeps only the hashing half, and
-/// re-exports the strings so the crate's `bundle::identity::…`
-/// spellings hold.
+/// The identity STRINGS live in this module beside the hashing half;
+/// the crate root re-exports them.
 pub fn fp16_of_tree(files: &[(String, Vec<u8>)]) -> String {
     format!(
         "{:016x}",
@@ -118,5 +184,3 @@ pub(crate) fn tree_fp<P: AsRef<str>, B: AsRef<[u8]>>(
     first.copy_from_slice(&out[..8]);
     u64::from_be_bytes(first)
 }
-
-pub use rut_compiler::{identity, is_identity, parse_identity, BadSpec, Spec};

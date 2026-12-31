@@ -1,7 +1,7 @@
 //! The manifest renderer's law: canonical strict JSON in the fixed key
 //! order, absent keys omitted, every map in sorted order, JSON escaping.
 
-use rut_driver::bundle::{parse_manifest, render_manifest, Manifest};
+use rut_driver::{parse_manifest, render_manifest, Manifest};
 
 #[test]
 fn lib_manifest_renders_with_an_empty_descriptor() {

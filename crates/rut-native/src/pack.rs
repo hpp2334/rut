@@ -1,6 +1,6 @@
 //! The pack lane's CLI-facing residue: the conventional output path.
 //! The pack lanes themselves moved home — the packer is the driver's
-//! ([`rut_driver::Packer`]: `builder(&fs, &depot)..build()..pack(dir)`,
+//! ([`rut_driver::Packer`]: `builder(&fs, &depot)..build()..pack(&root)`,
 //! the manifest gates, the closure walk, the dev tables, compile, and
 //! emission all live there over the two seams). Writing the output
 //! file stays with the caller (the CLI).

@@ -43,7 +43,7 @@ fn diags_of(src: &str) -> Vec<String> {
 
 /// The chain's graph: closure and shape refusals come back as one
 /// span-0 diagnostic.
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {

@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rut_driver::{Depot, EntryMeta};
+use rut_driver::{Depot, EntryMeta, Version, VersionRequest};
 
 use crate::logic::deps::{
     pins, store,
@@ -81,7 +81,7 @@ pub(crate) fn progress_loop(
         drift: Vec::new(),
     };
     let mut fs = rut_native::Disk::new();
-    let mut depot = store::depot(&mut fs);
+    let mut depot = store::depot(&mut fs)?;
     let mut resolve = Resolve {
         remote,
         locked,
@@ -111,7 +111,12 @@ impl UrlRows for Resolve<'_, '_> {
         self.resolve_row(spec, url, None, None)
     }
 
-    fn registry_row(&mut self, spec: &str, registry: &str, request: &str) -> Result<(), String> {
+    fn registry_row(
+        &mut self,
+        spec: &str,
+        registry: &str,
+        request: &VersionRequest,
+    ) -> Result<(), String> {
         if self.locked {
             let Some((url, pin)) = pins::find_registry(self.law, spec, registry, request) else {
                 if let Some((url, pin)) =
@@ -149,7 +154,7 @@ fn fetch_metadata(
     remote: &rut_native::HttpRemote,
     spec: &str,
     registry: &str,
-    request: &str,
+    request: &VersionRequest,
 ) -> Result<RegistryMeta, String> {
     let url = format!("{registry}/api/v1/packages/{spec}/versions/{request}");
     let reply = remote
@@ -178,9 +183,10 @@ fn fetch_metadata(
             "registry metadata {url}: answered package `{package}` for requested `{spec}`"
         ));
     }
-    if !rut_driver::bundle::valid_version(&version)
-        || !rut_driver::bundle::version_satisfies(request, &version)
-    {
+    let satisfies = Version::parse(&version)
+        .ok()
+        .is_some_and(|parsed| rut_driver::version_satisfies(request, &parsed));
+    if !satisfies {
         return Err(format!(
             "registry metadata {url}: version `{version}` does not satisfy request `{request}`"
         ));
@@ -366,7 +372,7 @@ pub(crate) enum ClosureRow {
     Registry {
         spec: String,
         registry: String,
-        request: String,
+        request: VersionRequest,
     },
 }
 
@@ -386,12 +392,12 @@ pub(crate) fn collect_rows(dir: &Path) -> Result<Vec<ClosureRow>, String> {
             &mut self,
             spec: &str,
             registry: &str,
-            request: &str,
+            request: &VersionRequest,
         ) -> Result<(), String> {
             self.0.push(ClosureRow::Registry {
                 spec: spec.to_string(),
                 registry: registry.to_string(),
-                request: request.to_string(),
+                request: *request,
             });
             Ok(())
         }

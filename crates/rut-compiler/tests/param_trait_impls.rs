@@ -13,35 +13,23 @@
 //! deterministic generic-instance emission (four compiles, identical
 //! programs).
 
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
-fn minimal_builtin() -> StagedPkg {
-    StagedPkg {
-        spec: Spec::of("builtin", 1).expect("a package name"),
-        files: vec![ModuleSource::root(
-            "export intrinsic struct Future<T> {}\n".to_string(),
-        )],
-        manifest: Manifest::lib("builtin", &[]),
-        declared_by: None,
-        engine_builtin: true,
-    }
+fn minimal_builtin() -> TestPkg {
+    TestPkg::new("builtin", 1, "export intrinsic struct Future<T> {}\n").with_engine(true)
 }
 
 /// Compile one fixture through the public compiler door.
 fn compile(src: &str) -> Compilation {
-    let spec = Spec::of("test", 0).expect("a package name");
-    let mut compiler = Compiler::new();
+    let spec = Spec::new("test", 0);
+    let mut pkgs = Vec::new();
     if src.contains("\"builtin\"") {
-        compiler.add_pkg(minimal_builtin());
+        pkgs.push(minimal_builtin());
     }
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    compiler.compile(&spec)
+    pkgs.push(TestPkg::new("test", 0, src));
+    common::compile(&pkgs, &spec)
 }
 
 fn diags_of(src: &str) -> Vec<String> {

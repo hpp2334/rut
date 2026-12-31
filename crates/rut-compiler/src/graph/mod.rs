@@ -17,7 +17,7 @@ pub(crate) use walk::Walk;
 
 use rut_ast::lexer::diag::Diag;
 
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::link::Linked;
 use crate::session::PackageTable;
 
@@ -40,7 +40,7 @@ pub(crate) struct DiagLabels {
 }
 
 impl DiagLabels {
-    pub(crate) fn of(table: &PackageTable) -> Self {
+    pub(crate) fn of(table: &PackageTable<'_>) -> Self {
         let labels = table
             .specs()
             .into_iter()

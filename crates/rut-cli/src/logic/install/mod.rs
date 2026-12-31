@@ -120,46 +120,50 @@ pub fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), InstallEr
 /// write half delegates too and is never called (the packer reads).
 struct ResolvedLockFs<'a> {
     inner: &'a rut_native::Disk,
-    /// the project root's dir key — the lock's read key is exactly
+    /// the project root's rooted key — the lock's read key is exactly
     /// `<root>/rut.lock` (the packer reads the lock beside the root
-    /// manifest, through the same string keys)
-    root: String,
+    /// manifest, through the same rooted keys)
+    root: rut_driver::Key,
     lock: String,
 }
 
 impl rut_driver::Fs for ResolvedLockFs<'_> {
-    fn read(&self, key: &str) -> Result<Vec<u8>, rut_driver::FsError> {
-        if key == format!("{}/rut.lock", self.root) {
+    fn read(&self, key: &rut_driver::Key) -> Result<Vec<u8>, rut_driver::FsError> {
+        if key == &self.root.resolve("rut.lock") {
             return Ok(self.lock.clone().into_bytes());
         }
         self.inner.read(key)
     }
 
-    fn list(&self, dir: &str) -> Result<Vec<rut_driver::Stat>, rut_driver::FsError> {
+    fn list(&self, dir: &rut_driver::Key) -> Result<Vec<rut_driver::Stat>, rut_driver::FsError> {
         self.inner.list(dir)
     }
 
     /// The write half is refused — the validate lane is read-only (the
     /// read-only host's refusal, the seam's law).
-    fn write(&mut self, key: &str, _bytes: &[u8]) -> Result<(), rut_driver::FsError> {
+    fn write(&mut self, key: &rut_driver::Key, _bytes: &[u8]) -> Result<(), rut_driver::FsError> {
         Err(rut_driver::FsError::Other(format!(
             "{key}: the install validate lane never writes"
         )))
     }
 
-    fn rename(&mut self, from: &str, _to: &str) -> Result<(), rut_driver::FsError> {
+    fn rename(
+        &mut self,
+        from: &rut_driver::Key,
+        _to: &rut_driver::Key,
+    ) -> Result<(), rut_driver::FsError> {
         Err(rut_driver::FsError::Other(format!(
             "{from}: the install validate lane never writes"
         )))
     }
 
-    fn remove_file(&mut self, key: &str) -> Result<(), rut_driver::FsError> {
+    fn remove_file(&mut self, key: &rut_driver::Key) -> Result<(), rut_driver::FsError> {
         Err(rut_driver::FsError::Other(format!(
             "{key}: the install validate lane never writes"
         )))
     }
 
-    fn remove_dir(&mut self, key: &str) -> Result<(), rut_driver::FsError> {
+    fn remove_dir(&mut self, key: &rut_driver::Key) -> Result<(), rut_driver::FsError> {
         Err(rut_driver::FsError::Other(format!(
             "{key}: the install validate lane never writes"
         )))
@@ -219,16 +223,19 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
                 })
                 .collect(),
         );
+        let root = rut_native::resolve_cwd(p)
+            .map_err(|e| InstallError::Inner(format!("cannot resolve {}: {e}", p.display())))?;
         let fs = rut_native::Disk::new();
-        let key = p.to_string_lossy().into_owned();
         let mut depot_fs = rut_native::Disk::new();
-        let depot = store::depot(&mut depot_fs);
+        let depot = store::depot(&mut depot_fs)?;
         let vfs = ResolvedLockFs {
             inner: &fs,
-            root: key.clone(),
+            root: root.clone(),
             lock: rut_driver::render_lock(&lock),
         };
-        let packed = rut_driver::Packer::builder(&vfs, &depot).build().pack(&key);
+        let packed = rut_driver::Packer::builder(&vfs, &depot)
+            .build()
+            .pack(&root);
         if let Err(e) = packed {
             // the validate pack is the one install failure the poisoned
             // entry is named for — it evicts, exactly like run/pack's

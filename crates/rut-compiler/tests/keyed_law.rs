@@ -1,5 +1,6 @@
 //! Phase 5 contract/source gates and public label behavior.
 
+mod common;
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -260,7 +261,7 @@ fn contract_names_are_present() {
         "NodeKey",
         "GenericParamKey",
         "ModuleRef",
-        "NativeId",
+        "IntrinsicId",
         "TypeKey",
         "MemberAccess",
         "BindingId",
@@ -485,7 +486,8 @@ fn graph_nodes_have_no_positional_index() {
 
 #[test]
 fn public_labels_spell_the_key() {
-    use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+    use common::TestPkg;
+    use rut_compiler::Spec;
     let src = r#"
 struct Pair<A, B> { public a: A; public b: B; }
 function cap(x: i32) -> i32 { let f = function() -> i32 { return x; }; return f(); }
@@ -496,16 +498,9 @@ offer function main() -> i32 {
     return cap(3);
 }
 "#;
-    let spec = Spec::of("app", 1).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("app", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    let out = compiler.compile(&spec);
+    let spec = Spec::new("app", 1);
+    let pkg = TestPkg::new("app", 1, src);
+    let out = common::compile(&[pkg], &spec);
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("the program emits");
     let has = |label: &str| {
@@ -763,7 +758,8 @@ fn structural_opt_and_entry_label_cases() {
 
 #[test]
 fn public_labels_cover_nested_opt_and_capture_cell() {
-    use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+    use common::TestPkg;
+    use rut_compiler::Spec;
     let src = r#"
 offer function main() -> i32 {
     let x: ??i32 = nil;
@@ -772,16 +768,9 @@ offer function main() -> i32 {
     return 0;
 }
 "#;
-    let spec = Spec::of("app", 1).expect("a package name");
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(StagedPkg {
-        spec: spec.clone(),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("app", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    });
-    let out = compiler.compile(&spec);
+    let spec = Spec::new("app", 1);
+    let pkg = TestPkg::new("app", 1, src);
+    let out = common::compile(&[pkg], &spec);
     assert!(out.diags().is_empty(), "{:?}", out.diags());
     let emitted = out.emit_wasm().expect("the program emits");
     assert!(

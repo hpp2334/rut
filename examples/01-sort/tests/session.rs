@@ -7,10 +7,10 @@ fn load() -> rut_driver::Bundle {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
-    let key = base.to_string_lossy().into_owned();
+    let root = rut_native::resolve_cwd(base).expect("resolve the module dir");
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&key)
+        .pack(&root)
         .expect("pack the module dir");
     rut_driver::Bundle::parse(packed.bytes()).expect("parse the packed program")
 }

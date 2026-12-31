@@ -13,7 +13,7 @@
 
 use rut_driver::Diag;
 
-fn compile(src: &str) -> rut_driver::Compiled {
+fn compile(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()

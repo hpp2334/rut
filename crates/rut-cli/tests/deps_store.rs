@@ -7,6 +7,10 @@ use common::{leaf_zip, locked_project, store_dep_dir, store_hit, store_meta_of, 
 use rut_cli::logic::deps::store::{depot, evict_poisoned, publish};
 use rut_driver::{Depot, EntryMeta};
 
+fn depot_at(fs: &mut rut_native::Disk) -> rut_driver::FileDepot<'_> {
+    depot(fs).expect("resolve the depot home")
+}
+
 // ---- the store publish / hit laws ----
 
 #[test]
@@ -20,7 +24,7 @@ fn store_publish_lays_out_the_dir_and_hit_answers() {
     let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         let meta = publish(&mut depot, "util", url, &bytes).expect("publish");
         // the sha derives in the put — and the caller's verify is
         // the returned meta against the resolved pin
@@ -71,7 +75,7 @@ fn store_publish_lays_out_the_dir_and_hit_answers() {
     // rename either
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         let bad = publish(&mut depot, "bad", url, b"definitely not a source zip");
         assert!(bad.is_err(), "{bad:?}");
     }
@@ -91,7 +95,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     let project = locked_project("idempotent-lock", &[("util", url, &pin)]);
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "util", url, &bytes).expect("first publish");
     }
     let artifact = store_dep_dir("util", &pin).join("artifact.zip");
@@ -102,7 +106,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     // the artifact untouched
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "util", url, &bytes).expect("idempotent");
     }
     assert_eq!(
@@ -118,7 +122,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     std::fs::write(&artifact, b"garbage").unwrap();
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "util", url, &bytes).expect("the vouch still skips");
     }
     assert_eq!(std::fs::read(&artifact).unwrap(), b"garbage");
@@ -129,7 +133,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     assert!(!store_dep_dir("util", &pin).exists(), "evicted");
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "util", url, &bytes).expect("re-publish after eviction");
     }
     assert_eq!(std::fs::read(&artifact).unwrap(), bytes, "healed");
@@ -140,7 +144,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     std::fs::write(&meta_path, b"not json at all").unwrap();
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "util", url, &bytes).expect("republish over the corrupt meta");
     }
     assert_eq!(std::fs::read(&artifact).unwrap(), bytes);
@@ -169,7 +173,7 @@ fn zip_publish_unpacks_the_tree_verbatim() {
     let pin = EntryMeta::of("ink", url, &zip).sha256().to_string();
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "ink", url, &zip).expect("publish");
     }
 
@@ -199,7 +203,7 @@ fn zip_publish_unpacks_the_tree_verbatim() {
     );
     // and the depot answers the entry — the staged tree
     let mut fs = rut_native::Disk::new();
-    let depot = depot(&mut fs);
+    let depot = depot_at(&mut fs);
     let entry = depot.entry("ink", &pin, url).expect("the depot vouches");
     assert!(
         entry.tree().iter().any(|(path, _)| path == "src/index.rut"),
@@ -228,7 +232,7 @@ fn eviction_removes_only_the_poisoned_url() {
     let other = EntryMeta::of("gen", other_url, &gen).sha256().to_string();
     {
         let mut fs = rut_native::Disk::new();
-        let mut depot = depot(&mut fs);
+        let mut depot = depot_at(&mut fs);
         publish(&mut depot, "util", url, &util).unwrap();
         publish(&mut depot, "gen", other_url, &gen).unwrap();
     }

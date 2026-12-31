@@ -2,59 +2,44 @@
 //! emission (moved home from rut-native's `pack.rs`, rewritten over the
 //! [`Fs`](crate::Fs) and [`Depot`](crate::Depot) seams). The manifest
 //! bytes read, the group-source collection, the source-lane tree
-//! collection, and the tree gates. Every key is a string; the joins are
-//! [`crate::fs::join`]. Same input directory ⇒ byte-identical artifact.
+//! collection, and the tree gates. Every key is a rooted [`Key`]; every
+//! relative step is [`Key::resolve`]. Same input directory ⇒
+//! byte-identical artifact.
 
 use std::collections::BTreeMap;
 
-use crate::bundle::{
-    identity, is_identity, parse_manifest_named, pkg_fp_with_providers, rewrite_for_zip,
-    write_srczip, Manifest, MANIFEST_NAME,
-};
+use crate::bundle::{rewrite_dev_deps_for_zip, rewrite_for_zip, write_srczip};
 use crate::depot::Depot;
-use crate::fs::{join, normalize, Fs, FsError};
+use crate::fs::Fs;
+use crate::key::Key;
 use crate::pack::graph::VisitGuard;
-use crate::pack::walk::{
-    collect_src_files, provider_files_of, read_lock, walk_dir, EdgeTarget, Loc, World,
-};
-use crate::pack::{rewrite_dev_deps_for_zip, PackError};
-use rut_compiler::{Spec, StagedPkg};
+use crate::pack::tree::{collect_src_files, fs_err, provider_files_of, read_lock, validate_tree};
+use crate::pack::walk::{walk_dir, EdgeTarget, Loc, World};
+use crate::pack::PackError;
+use crate::package::files::MANIFEST_NAME;
+use crate::package::identity::pkg_fp_with_providers;
+use crate::package::manifest::{parse_manifest_named, Manifest};
+use crate::package::provider_files::provider_files_from_entries;
+use crate::{identity, is_identity};
+use rut_compiler::Spec;
 
 // ---------------------------------------------------------------------
 // the seam reads
 // ---------------------------------------------------------------------
 
-/// Read one file's bytes through the seam — the pack lane's own error
-/// mapping (the `pack: cannot read` shape; the Io arm's one home).
-fn fs_read(fs: &dyn Fs, key: &str) -> Result<Vec<u8>, PackError> {
-    fs.read(key).map_err(|e| match e {
-        FsError::Io(io) => PackError::io(key, io),
-        FsError::Other(t) => PackError::law(format!("pack: cannot read {key}: {t}")),
-    })
-}
-
-/// Map a seam failure to the pack error at `key` (the same shape as
-/// [`fs_read`], for the reads that branch on absence first).
-fn fs_err(key: &str, e: FsError) -> PackError {
-    match e {
-        FsError::Io(io) => PackError::io(key, io),
-        FsError::Other(t) => PackError::law(format!("pack: cannot read {key}: {t}")),
-    }
-}
-
 /// The root manifest's bytes.
-fn manifest_bytes_of(fs: &dyn Fs, dir: &str) -> Result<Vec<u8>, PackError> {
-    let key = join(dir, MANIFEST_NAME);
+fn manifest_bytes_of(fs: &dyn Fs, dir: &Key) -> Result<Vec<u8>, PackError> {
+    let key = dir.resolve(MANIFEST_NAME);
     fs.read(&key).map_err(|e| fs_err(&key, e))
 }
 
 /// The root manifest, parsed + name-gated — the lane's head.
-fn root_manifest_of(fs: &dyn Fs, dir: &str) -> Result<(Manifest, String), PackError> {
+fn root_manifest_of(fs: &dyn Fs, dir: &Key) -> Result<(Manifest, String), PackError> {
     let manifest_bytes = manifest_bytes_of(fs, dir)?;
-    let manifest_key = join(dir, MANIFEST_NAME);
+    let manifest_key = dir.resolve(MANIFEST_NAME);
     let manifest_text = String::from_utf8(manifest_bytes)
         .map_err(|_| PackError::law(format!("pack: {manifest_key}: not UTF-8")))?;
-    let manifest = parse_manifest_named(&manifest_key, &manifest_text)?;
+    let manifest = parse_manifest_named(manifest_key.as_str(), &manifest_text)?;
     if manifest.name.is_none() {
         return Err(PackError::law(format!(
             "pack: {manifest_key} has no `name`"
@@ -72,14 +57,14 @@ type WalkedRoot<'a> = (World<'a>, Spec);
 fn walked_root<'a>(
     fs: &'a dyn Fs,
     depot: &'a dyn Depot,
-    dir: &str,
+    dir: &Key,
 ) -> Result<WalkedRoot<'a>, PackError> {
     let (manifest, _text) = root_manifest_of(fs, dir)?;
     let lock = read_lock(fs, dir).map_err(|e| PackError::law(format!("pack: {e}")))?;
     let mut world = World::new(depot);
     let root =
         walk_dir(&mut world, fs, dir, &lock).map_err(|e| PackError::law(format!("pack: {e}")))?;
-    let manifest_key = join(dir, MANIFEST_NAME);
+    let manifest_key = dir.resolve(MANIFEST_NAME);
     if root.pkg() != manifest.name.as_deref().unwrap_or_default() {
         return Err(PackError::law(format!(
             "pack: {manifest_key} names itself `{}` — expected `{}`",
@@ -103,12 +88,12 @@ fn walked_root<'a>(
 pub(super) fn pack_source(
     fs: &dyn Fs,
     depot: &dyn Depot,
-    dir: &str,
+    dir: &Key,
 ) -> Result<super::Packed, PackError> {
     let (manifest, manifest_text) = root_manifest_of(fs, dir)?;
     let name = manifest.name.clone().unwrap_or_default();
     let (mut world, root) = walked_root(fs, depot, dir)?;
-    let manifest_key = join(dir, MANIFEST_NAME);
+    let manifest_key = dir.resolve(MANIFEST_NAME);
     if root.pkg() != name {
         return Err(PackError::law(format!(
             "pack: {manifest_key} names itself `{}` — expected `{name}`",
@@ -118,7 +103,7 @@ pub(super) fn pack_source(
     // the post-order collector — a node's fingerprint covers its
     // REWRITTEN manifest, which embeds its deps' identities, so deps
     // fingerprint first
-    let mut memo: BTreeMap<String, StagedNode> = BTreeMap::new();
+    let mut memo: BTreeMap<Key, StagedNode> = BTreeMap::new();
     let mut visiting = VisitGuard::new();
     let mut node = collect_tree(
         fs,
@@ -210,16 +195,16 @@ struct StagedNode {
 fn collect_tree(
     fs: &dyn Fs,
     world: &World<'_>,
-    dir_key: &str,
+    dir_key: &Key,
     manifest_text: &str,
     mount_key: &Spec,
     manifest: &Manifest,
     visiting: &mut VisitGuard,
-    memo: &mut BTreeMap<String, StagedNode>,
+    memo: &mut BTreeMap<Key, StagedNode>,
 ) -> Result<StagedNode, PackError> {
-    // the cycle guard's identity: the lexically normalized key (the
-    // walk never descends links, so the lexical identity is sound)
-    let canon = normalize(dir_key);
+    // the cycle guard's identity: the rooted key (the walk never
+    // descends links, so the rooted key is sound)
+    let canon = dir_key.clone();
     let name = mount_key.pkg();
     if let Some(msg) = visiting.cycle_if_active(&canon, name) {
         return Err(PackError::law(format!("pack: {msg}")));
@@ -253,13 +238,13 @@ fn collect_tree(
 fn collect_tree_body(
     fs: &dyn Fs,
     world: &World<'_>,
-    dir_key: &str,
-    canon: &str,
+    dir_key: &Key,
+    canon: &Key,
     manifest_text: &str,
     mount_key: &Spec,
     manifest: &Manifest,
     visiting: &mut VisitGuard,
-    memo: &mut BTreeMap<String, StagedNode>,
+    memo: &mut BTreeMap<Key, StagedNode>,
 ) -> Result<StagedNode, PackError> {
     // the deps, post-order — each row stages the target the walk
     // mounted (never a fresh manifest/path read)
@@ -311,7 +296,7 @@ fn collect_tree_body(
     // — UNLESS the row already spells an identity (a committed tree's
     // rewritten rows): the identity IS the content-derived pointer, so
     // it rides as-is
-    let base = canon.rsplit('/').next().unwrap_or_default();
+    let base = canon.as_str().rsplit('/').next().unwrap_or_default();
     let ident = if is_identity(base) {
         base.to_string()
     } else {
@@ -322,7 +307,7 @@ fn collect_tree_body(
     entries.extend(provider_files);
     entries.extend(embedded);
     let node = StagedNode { entries, ident };
-    memo.insert(canon.to_string(), node.clone());
+    memo.insert(canon.clone(), node.clone());
     Ok(node)
 }
 
@@ -334,7 +319,7 @@ fn collect_world_node(
     world: &World<'_>,
     spec: &Spec,
     visiting: &mut VisitGuard,
-    memo: &mut BTreeMap<String, StagedNode>,
+    memo: &mut BTreeMap<Key, StagedNode>,
 ) -> Result<StagedNode, PackError> {
     match world.locs.get(spec) {
         Some(Loc::Staged) => collect_staged_node(spec, world),
@@ -386,9 +371,8 @@ fn collect_staged_node(spec: &Spec, world: &World<'_>) -> Result<StagedNode, Pac
         .filter(|(n, _)| n.starts_with("src/"))
         .cloned()
         .collect();
-    let provider_files =
-        crate::bundle::manifest::provider_files_from_entries(entries, "", pkg_name, &pkg.manifest)
-            .map_err(|e| PackError::law(format!("pack: `{spec}`: {e}")))?;
+    let provider_files = provider_files_from_entries(entries, "", pkg_name, &pkg.manifest)
+        .map_err(|e| PackError::law(format!("pack: `{spec}`: {e}")))?;
     let provider_rows: Vec<(String, Vec<u8>)> = provider_files
         .into_iter()
         .map(|p| (p.path, p.bytes))
@@ -398,104 +382,4 @@ fn collect_staged_node(spec: &Spec, world: &World<'_>) -> Result<StagedNode, Pac
         entries: entries.to_vec(),
         ident: identity(pkg_name, &format!("{fp:016x}")),
     })
-}
-
-fn collect_files_under(
-    fs: &dyn Fs,
-    at: &str,
-    root: &str,
-    out: &mut Vec<(String, Vec<u8>)>,
-) -> Result<(), PackError> {
-    let entries = fs.list(at).map_err(|e| fs_err(at, e))?;
-    for stat in entries {
-        let child = join(at, stat.name());
-        // a link to a DIRECTORY never enters the source tree: the
-        // unfollowed read fails with the opaque `Is a directory`, so
-        // refuse it by name. A link to a FILE is read like the file it
-        // names (the mount's cycle guard relies on the aliasing).
-        if stat.is_symlink() {
-            if let Err(FsError::Io(e)) = fs.read(&child) {
-                if e.kind() == std::io::ErrorKind::IsADirectory {
-                    return Err(PackError::law(format!(
-                        "pack: {child}: a symbolic link to a directory never enters the source tree \
-                         — replace it with a real directory or delete it"
-                    )));
-                }
-            }
-        }
-        if stat.is_dir() {
-            collect_files_under(fs, &child, root, out)?;
-        } else {
-            let prefix = if root.is_empty() || root.ends_with('/') {
-                root.to_string()
-            } else {
-                format!("{root}/")
-            };
-            let rel = child.strip_prefix(&prefix).unwrap_or(&child).to_string();
-            let bytes = fs_read(fs, &child)?;
-            out.push((rel, bytes));
-        }
-    }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------
-// the tree gates
-// ---------------------------------------------------------------------
-
-/// The pack-time tree laws (one gate): no `.rut` file outside the `src/`
-/// shell (a nested package root — a dir with its own `rut.jsonc` — is
-/// not this pkg's code and skips), and nothing under `src/` the mount
-/// never reads — an undeclared `.rut` is either dead (delete it) or a
-/// mistake (declare it), never a silent ride-along.
-fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &StagedPkg) -> Result<(), PackError> {
-    // every file under the dir, dot entries skipped
-    let mut all = Vec::new();
-    collect_files_under(fs, dir, dir, &mut all)?;
-    // nested package roots (a dir with its own `rut.jsonc`) are their
-    // own business — their trees drop from this pkg's gates entirely
-    let nested: Vec<String> = all
-        .iter()
-        .filter_map(|(rel, _)| {
-            rel.strip_suffix(MANIFEST_NAME)
-                .filter(|prefix| !prefix.is_empty())
-                .map(str::to_string)
-        })
-        .collect();
-    let own: Vec<&(String, Vec<u8>)> = all
-        .iter()
-        .filter(|(rel, _)| {
-            rel == MANIFEST_NAME || !nested.iter().any(|prefix| rel.starts_with(prefix))
-        })
-        .collect();
-    // gate A — no `.rut` outside the `src/` shell
-    for (rel, _) in &own {
-        if rel.ends_with(".rut") && !rel.starts_with("src/") {
-            return Err(PackError::law(format!(
-                "pack: {}: rut code rides only under a `src/` shell — move it under `src/` or delete it",
-                join(dir, rel)
-            )));
-        }
-    }
-    // gate B — every `src/**.rut` is mounted: the root file, or a
-    // file an import edge staged. The mount's rows carry the module
-    // path (root-relative under `src/`) — the gate compares module
-    // paths, never a name re-derived from the file's shape.
-    for (rel, _) in &own {
-        if !rel.starts_with("src/") || !rel.ends_with(".rut") {
-            continue;
-        }
-        let src_rel = &rel["src/".len()..];
-        let declared = mounted
-            .files
-            .iter()
-            .any(|m| m.module_path.as_str() == src_rel);
-        if !declared {
-            return Err(PackError::law(format!(
-                "pack: {}: nothing imports this module — import it (`import {{ .. }} from \"...\"`) or delete it",
-                join(dir, rel)
-            )));
-        }
-    }
-    Ok(())
 }

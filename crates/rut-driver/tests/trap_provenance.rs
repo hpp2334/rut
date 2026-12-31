@@ -8,7 +8,7 @@ use common as rut_vm;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 
 fn vm_with_limits(src: &str, fuel: u64) -> rut_vm::interp::Vm {
     let out = rut_driver::Session::builder()
@@ -130,7 +130,7 @@ fn runtime_helper_bounds_fault_reads_the_site_register() {
 
 #[test]
 fn cross_module_frames_report_each_bodies_module_path() {
-    let child = ModuleSource {
+    let child = ModuleText {
         text: "export function boom() -> i32 {\n    let x: ?i32 = nil;\n    return x!;\n}\n".into(),
         module_path: "util.rut".into(),
     };

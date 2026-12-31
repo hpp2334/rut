@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::{empty, load, load_packed, pack_zip, Table};
-use rut_driver::bundle::Spec;
+use rut_driver::Spec;
 use rut_host::RutStrHandle;
 
 // ------------------------------------------------------------------

@@ -93,21 +93,17 @@ fn scaffold_creates_the_manifest_and_root_module() {
             .get(pkg)
             .unwrap_or_else(|| panic!("the manifest declares `{pkg}`"));
         assert_eq!(
-            dep.get("version").map(String::as_str),
+            dep.version().map(|v| v.to_string()).as_deref(),
             Some("0.2.0"),
             "`{pkg}` requests the per-package immutable version 0.2.0"
         );
         assert!(
-            dep.get("url").is_none(),
+            dep.url().is_none(),
             "manifest rows are registry requests: {dep:?}"
         );
         assert!(
-            dep.get("path").is_none(),
+            dep.path().is_none(),
             "manifest rows are registry requests: {dep:?}"
-        );
-        assert!(
-            dep.get("sha256").is_none(),
-            "manifest rows are UNPINNED — the pin lives in rut.lock: {dep:?}"
         );
     }
 
@@ -161,7 +157,8 @@ fn the_template_files_are_the_carrier() {
         "one lock row per manifest version row"
     );
     for (pkg, dep) in &m.deps {
-        let version = dep["version"].as_str();
+        let version = dep.version().expect("version request").to_string();
+        let version = version.as_str();
         let want_url =
             format!("https://registry.example/api/v1/packages/{pkg}/versions/{version}/pkg.zip");
         let row = lock

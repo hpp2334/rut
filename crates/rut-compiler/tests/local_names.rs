@@ -2,28 +2,24 @@
 //! public compiler door: each package owns its table, the crossing
 //! re-mints every `Name`, and the linked program emits cleanly.
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::Spec;
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn staged(name: &str, hash: u64, src: &str, deps: &[&str]) -> StagedPkg {
-    StagedPkg {
-        spec: spec(name, hash),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib(name, deps),
-        declared_by: None,
-        engine_builtin: false,
-    }
+fn staged(name: &str, hash: u64, src: &str, deps: &[&str]) -> TestPkg {
+    TestPkg::new(name, hash, src).with_deps(deps)
 }
 
 fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> rut_compiler::Compilation {
-    let mut compiler = Compiler::new();
-    for (name, src, deps) in pkgs {
-        compiler.add_pkg(staged(name, 0, src, deps));
-    }
-    compiler.compile(&spec(root, 0))
+    let packages: Vec<TestPkg> = pkgs
+        .iter()
+        .map(|(name, src, deps)| staged(name, 0, src, deps))
+        .collect();
+    common::compile(&packages, &spec(root, 0))
 }
 
 const LIB: &str = "export struct P { public a: i32; public b: i32 }\nexport function mk() -> P { return P { a: 1, b: 2 }; }\n";
@@ -42,5 +38,4 @@ fn program_names_are_stable_across_packages() {
     let emitted = out.emit_wasm().expect("the cross-package program emits");
     assert_eq!(emitted.offers.len(), 1);
     assert_eq!(emitted.offers[0].name, "main");
-    assert!(out.root_ast_json().is_some());
 }

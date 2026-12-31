@@ -2,7 +2,7 @@
 //! module, moved (the JSONC front stage, the strict-keys law, the
 //! retired-key refusals, the dep tables, the `.zip` url law).
 
-use rut_driver::bundle::{parse_manifest, parse_manifest_named, Manifest};
+use rut_driver::{parse_manifest, parse_manifest_named, Manifest};
 
 const GEN: &str = r#"
 // gen — a hermetic fixture package (parser laws only)
@@ -62,7 +62,7 @@ fn manifest_names_must_be_bare_package_names() {
 fn deps_parse() {
     let text = r#"{"name": "app", "deps": {"core": {"path": "rut/core"}}}"#;
     let m = parse_manifest(text).unwrap();
-    assert_eq!(m.deps.get("core").unwrap().get("path").unwrap(), "rut/core");
+    assert_eq!(m.deps.get("core").unwrap().path().unwrap(), "rut/core");
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn version_is_optional_and_strict_canonical_x_y_z() {
     for version in ["0.0.0", "1.2.3", "4294967295.4294967295.4294967295"] {
         let text = format!(r#"{{"name": "flow", "version": "{version}"}}"#);
         let m = parse_manifest(&text).unwrap();
-        assert_eq!(m.version.as_deref(), Some(version));
+        assert_eq!(m.version.map(|v| v.to_string()).as_deref(), Some(version));
     }
     for bad in [
         "v1.2.3",
@@ -96,6 +96,46 @@ fn version_is_optional_and_strict_canonical_x_y_z() {
     }
     let err = parse_manifest(r#"{"name": "flow", "version": 123}"#).unwrap_err();
     assert_eq!(err.to_string(), "version: expected a string, found 123");
+}
+
+#[test]
+fn parsed_version_and_request_vocabulary() {
+    use rut_driver::{version_satisfies, Version, VersionRequest};
+
+    let v = Version::parse("1.2.3").expect("a canonical version");
+    assert_eq!(
+        v,
+        Version {
+            major: 1,
+            minor: 2,
+            patch: 3
+        }
+    );
+    assert_eq!(v.to_string(), "1.2.3");
+    for bad in ["v1.2.3", "1.2", "01.2.3", "4294967296.0.0", ""] {
+        assert!(Version::parse(bad).is_err(), "{bad}");
+    }
+
+    let exact = VersionRequest::parse("1.2.3").expect("exact request");
+    let minor = VersionRequest::parse("1.2").expect("minor request");
+    let major = VersionRequest::parse("1").expect("major request");
+    let latest = VersionRequest::parse("latest").expect("latest request");
+    assert_eq!(exact.to_string(), "1.2.3");
+    assert_eq!(minor.to_string(), "1.2");
+    assert_eq!(major.to_string(), "1");
+    assert_eq!(latest.to_string(), "latest");
+    assert!(version_satisfies(&exact, &v));
+    assert!(version_satisfies(&minor, &v));
+    assert!(version_satisfies(&major, &v));
+    assert!(version_satisfies(&latest, &v));
+    assert!(!version_satisfies(
+        &VersionRequest::parse("1.3").unwrap(),
+        &v
+    ));
+    assert!(!version_satisfies(&VersionRequest::parse("2").unwrap(), &v));
+    for bad in ["1.2.3.4", "v1", "01", "1.02", "1.2-rc", ""] {
+        assert!(VersionRequest::parse(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]
@@ -156,7 +196,7 @@ fn jsonc_comments_and_trailing_commas_parse() {
     )
     .unwrap();
     assert_eq!(m.name.as_deref(), Some("gen"));
-    assert_eq!(m.deps.get("core").unwrap().get("path").unwrap(), "rut/core");
+    assert_eq!(m.deps.get("core").unwrap().path().unwrap(), "rut/core");
     assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
 }
 
@@ -164,7 +204,7 @@ fn jsonc_comments_and_trailing_commas_parse() {
 fn trailing_commas_are_legal_everywhere_json_was_not() {
     // the old syntax law refused these; the JSONC law parses them
     let m = parse_manifest(r#"{"name": "x", "deps": {"core": {"path": "p",},},}"#).unwrap();
-    assert_eq!(m.deps.get("core").unwrap().get("path").unwrap(), "p");
+    assert_eq!(m.deps.get("core").unwrap().path().unwrap(), "p");
 }
 
 #[test]
@@ -337,13 +377,11 @@ const JSON: &str = r#"
 fn dev_tables_parse() {
     let m = parse_manifest(JSON).unwrap();
     assert!(m.dev_deps.contains_key("gen"));
-    assert_eq!(
-        m.dev_deps.get("gen").unwrap().get("path").unwrap(),
-        "../gen"
-    );
+    assert_eq!(m.dev_deps.get("gen").unwrap().path().unwrap(), "../gen");
     // the dev descriptor is `path`-only: no `optional` bool, no
     // `lib` group key — dev presence is name-based at the root
-    assert_eq!(m.dev_deps.get("gen").unwrap().len(), 1);
+    let dev = m.dev_deps.get("gen").unwrap();
+    assert!(dev.path().is_some() && dev.url().is_none() && dev.version().is_none());
 }
 
 #[test]
@@ -425,9 +463,9 @@ fn url_dep_parses_and_the_pin_is_retired_in_directories() {
     )
     .unwrap();
     let d = m.deps.get("gen").unwrap();
-    assert_eq!(d.get("url").unwrap(), "https://example.com/gen.zip");
+    assert_eq!(d.url().unwrap(), "https://example.com/gen.zip");
     assert!(
-        d.get("sha256").is_none(),
+        d.path().is_none() && d.version().is_none(),
         "the pin is retired from the grammar"
     );
     // the retirement is LOUD (the host_scope treatment): the key's
@@ -489,15 +527,12 @@ fn url_descriptor_refusal_matrix() {
     // stripped first (an `.zip` path with a query parses)
     let m = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.zip?v=1"}}}"#).unwrap();
     assert_eq!(
-        m.deps.get("gen").unwrap().get("url").unwrap(),
+        m.deps.get("gen").unwrap().url().unwrap(),
         "https://x/p.zip?v=1"
     );
     // and it is ASCII-case-insensitive on the extension
     let m = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.ZIP"}}}"#).unwrap();
-    assert_eq!(
-        m.deps.get("gen").unwrap().get("url").unwrap(),
-        "https://x/p.ZIP"
-    );
+    assert_eq!(m.deps.get("gen").unwrap().url().unwrap(), "https://x/p.ZIP");
     // unknown keys keep the entry strictness
     let err = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.zip", "feats": "x"}}}"#)
         .unwrap_err();
@@ -562,16 +597,18 @@ fn registry_and_version_descriptors_parse_with_the_manifest_origin() {
         m.deps
             .get("flow")
             .unwrap()
-            .get("version")
-            .map(String::as_str),
+            .version()
+            .map(|v| v.to_string())
+            .as_deref(),
         Some("1.2")
     );
     assert_eq!(
         m.deps
             .get("json")
             .unwrap()
-            .get("version")
-            .map(String::as_str),
+            .version()
+            .map(|v| v.to_string())
+            .as_deref(),
         Some("latest")
     );
     // canonical origin forms incl port
@@ -1226,7 +1263,7 @@ fn provider_kind_refuses_alias_spellings_at_the_one_parser() {
 
 #[test]
 fn rust_host_fixture_compiles_no_artifact_and_reports_the_exact_target() {
-    use rut_driver::bundle::pkg_fp;
+    use rut_driver::pkg_fp;
 
     let fixture = rut_testkit::fixture_package("rust-host");
     let host = fixture

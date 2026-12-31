@@ -10,7 +10,7 @@
 /// Compile-only harness: keeps the diagnostics (the old clone
 /// behavior tests died with the member; the sharing law's run-time
 /// proof lives in `bytes_pair.rs`).
-fn compile_program(src: &str) -> rut_driver::Compiled {
+fn compile_program(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()

@@ -20,7 +20,7 @@ browser page JS
    ├─ rut-compiler → Emitted (module bytes, static_end, table_size,
    │                           offers, host_demands)
    ├─ rut-driver: Bundle/source zips/mounts/provider records →
-   │             Compiled::into_engine_input() (neutral EngineInput)
+   │             CompiledRun::into_engine_input() (neutral EngineInput)
    ├─ rut-host: ProviderDriver/policy/descriptor binding, opaque/host-
    │            future/result/output tables, HostEngine/CapabilityHost
    ├─ rut-wasmi: wasmi engine
@@ -159,14 +159,14 @@ class RutEngine {
     module or the compile refused.
   - `Diag { file: string, start: number, end: number, kind: string,
     msg: string }` — package-keyed diagnostics delegated from driver
-    `Compiled::diags()`: `file` is the module/package label (`""` for a
+    `CompiledRun::diags()`: `file` is the module/package label (`""` for a
     browser/graph-level refusal), `start`/`end` are byte offsets in that
     canonical source, `kind` is `"error"` (or `"emit"` for an emission
     failure record). Browser-side refusals (manifest parse failure,
     root `host.providers`, missing `main`, boot validation) add a span-0
     diagnostic with `file: ""`, `start: 0`, `end: 0`, `kind: "error"`.
   - `dump` is the structured wasm/text summary from driver
-    `Compiled::dump()` (functions/imports/exports/offers/demands/table/
+    `CompiledRun::dump()` (functions/imports/exports/offers/demands/table/
     static sizes). There is no instruction-listing dump and no AST
     producer inside `rut-wasm`.
   - `runnable` is true only when validation succeeds and a `"main"`
@@ -214,7 +214,7 @@ class RutEngine {
     `"OutOfMemory"`, `"ShadowStackOverflow"`, `"UnwakeablePending"`,
     `"NotRunnable"`, …) or `null`. The browser envelope does not carry
     the trap message, source site, or frames; the native driver/CLI
-    renders those from `rut_host::Trap` (`Compiled::render_trap`).
+    renders those from `rut_host::Trap` (`CompiledRun::render_trap`).
   - `err` is a returned `(?T, err)` non-empty error string, distinct from
     `trap` (which stays for panics/traps/abnormal exits).
   - `fuelUsed`/`heapBytes` are u64 decimal strings. `fuelUsed` is

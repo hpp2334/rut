@@ -13,7 +13,7 @@ use rut_ast::lexer::span::Span;
 use rut_ast::Interner;
 
 use crate::graph::{DiagLabels, ProgramGraph};
-use crate::identity::Spec;
+use crate::key::Spec;
 use crate::keyed::{
     kind_in_names, label_with_memo as type_label_memo, BodyCode, BodyKey, DispatchRows, IfaceDesc,
     IfaceKey, IfaceMethod, LabelMemo, LabelNames, LocalBody, LocalIface, LocalSlot, LocalTy,

@@ -105,7 +105,7 @@ pub fn execute(req: &Request<'_>) -> Result<Report, NewError> {
         })?;
     // the one shared manifest name law: [a-zA-Z0-9_]+ and reserved names
     // such as `builtin` refuse up front — create nothing.
-    if let Err(e) = rut_driver::bundle::check_pkg_name(&name) {
+    if let Err(e) = rut_driver::check_pkg_name(&name) {
         return Err(NewError::Name {
             message: e.to_string(),
         });

@@ -1,12 +1,13 @@
 //! Runtime ABI tables: status enums, engine import hooks, runtime export
 //! signatures and globals, guest import/export allowlists, values/Nat
-//! lowering, launchers and builtin intrinsic rows.
+//! lowering and the canonical intrinsic ABI catalog.
 
 use crate::sig::{Sig, Val};
 
-pub mod builtins;
-pub mod launchers;
+mod intrinsic;
 pub mod values;
+
+pub use intrinsic::{IntrinsicCategory, IntrinsicRow, IntrinsicTable, INTRINSICS};
 
 pub use crate::packet::{TrapKind, TrapPacket};
 
@@ -547,7 +548,11 @@ pub fn runtime_export(name: &str) -> Option<&'static FnSig> {
         .iter()
         .chain(values::VALUES.iter())
         .chain(values::FLOAT_EXPORTS.iter())
-        .chain(builtins::BUILTINS.iter().map(|b| &b.entry))
+        .chain(
+            INTRINSICS
+                .iter()
+                .filter_map(|row| row.runtime_export().map(|_| &row.entry)),
+        )
         .find(|e| e.name == name)
 }
 

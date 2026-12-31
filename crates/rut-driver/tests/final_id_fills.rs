@@ -11,7 +11,7 @@
 mod common;
 use std::collections::BTreeMap;
 
-use rut_compiler::ModuleSource;
+use rut_driver::bundle::ModuleText;
 use rut_driver::{Manifest, Pkg};
 
 const UI_ROOT: &str = r#"
@@ -58,8 +58,8 @@ offer function main() -> nil {
 }
 "#;
 
-fn mod_source(file: &str, text: &str) -> ModuleSource {
-    ModuleSource {
+fn mod_source(file: &str, text: &str) -> ModuleText {
+    ModuleText {
         text: text.to_string(),
         module_path: file.to_string(),
     }

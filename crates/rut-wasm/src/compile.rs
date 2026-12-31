@@ -1,7 +1,7 @@
 //! The browser compile world and the compile -> EngineInput pipeline:
 //! mounted driver `Pkg` rows (fixed embedded zips + `mount_package`
 //! zips), the frozen `Bundle` composed through the driver's ONE compile
-//! door `Session::builder().bundle(..).build().compile()`, the `Compiled`
+//! door `Session::builder().bundle(..).build().compile()`, the `CompiledRun`
 //! read doors, provider boot validation through `rut-wasmi`, and the
 //! pinned `CompileResult` outcome.
 
@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rut_abi::shape::{Node, Shape, TY_STR};
-use rut_compiler::{ModuleSource, StagedPkg};
-use rut_driver::bundle::{parse_manifest, Spec};
+use rut_driver::{parse_manifest, Spec};
 use rut_driver::{Bundle, BundleBuilder, Diag, Manifest, Pkg, ProviderKind, Session, BUILTIN_PKG};
 use rut_host::{CapabilityHost, EngineInput, HostValue, Limits, ProviderPolicy};
 
@@ -20,22 +19,6 @@ fn same_content(a: &Pkg, b: &Pkg) -> bool {
         && a.src() == b.src()
         && a.children() == b.children()
         && a.providers() == b.providers()
-}
-
-/// Project a driver `Pkg` onto the compiler's public input face for the
-/// mount-time `host_rows` declaration probe only (never the compile
-/// path — compiles go through the driver's `Session`).
-fn probe_staged(pkg: &Pkg) -> StagedPkg {
-    let mut files = Vec::new();
-    files.push(ModuleSource::root(pkg.src().to_string()));
-    files.extend(pkg.children().into_values());
-    StagedPkg {
-        spec: pkg.spec().clone(),
-        files,
-        manifest: pkg.manifest().clone(),
-        declared_by: None,
-        engine_builtin: false,
-    }
 }
 
 /// Parse one source zip into its root key + driver package rows.
@@ -52,9 +35,7 @@ pub fn packages_from_zip(bytes: &[u8]) -> Result<(Spec, Vec<Pkg>), String> {
 /// provider row so browser mount cannot silently produce an unbootable
 /// provider-bearing package.
 fn validate_browser_provider_rows(pkg: &Pkg) -> Result<(), String> {
-    let declared = rut_compiler::host_rows(vec![probe_staged(pkg)]);
-    let has_host_rows = declared.iter().any(|(_, rows)| !rows.is_empty());
-    if !has_host_rows {
+    if !pkg.declares_host_rows() {
         return Ok(());
     }
     let has_web = pkg.manifest().host.providers.iter().any(|decl| {

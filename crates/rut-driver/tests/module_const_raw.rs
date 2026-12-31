@@ -4,7 +4,7 @@
 
 mod common;
 
-fn compile(src: &str) -> rut_driver::Compiled {
+fn compile(src: &str) -> rut_driver::CompiledRun {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
@@ -12,7 +12,7 @@ fn compile(src: &str) -> rut_driver::Compiled {
         .expect("the module composes")
 }
 
-fn msgs(c: &rut_driver::Compiled) -> Vec<String> {
+fn msgs(c: &rut_driver::CompiledRun) -> Vec<String> {
     c.diags().iter().map(|d| d.msg.clone()).collect()
 }
 

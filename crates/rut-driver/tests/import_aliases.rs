@@ -6,10 +6,10 @@ mod common;
 use common as rut_vm;
 use std::collections::BTreeMap;
 
-fn child(path: &str, text: &str) -> BTreeMap<String, rut_compiler::ModuleSource> {
+fn child(path: &str, text: &str) -> BTreeMap<String, rut_driver::bundle::ModuleText> {
     BTreeMap::from([(
         path.to_string(),
-        rut_compiler::ModuleSource {
+        rut_driver::bundle::ModuleText {
             text: text.to_string(),
             module_path: path.to_string(),
         },

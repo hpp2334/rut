@@ -89,7 +89,7 @@ pub fn store_meta_of(dir: &Path) -> Option<EntryMeta> {
 /// reader never re-hashes).
 pub fn store_hit(spec: &str, url: &str, pin: &str) -> Option<Vec<(String, Vec<u8>)>> {
     let mut fs = rut_native::Disk::new();
-    let depot = store::depot(&mut fs);
+    let depot = store::depot(&mut fs).ok()?;
     depot.entry(spec, pin, url).map(|e| e.tree().to_vec())
 }
 
@@ -103,7 +103,7 @@ pub fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&dir.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(&dir).expect("resolve dir"))
         .expect("pack the leaf")
         .bytes()
         .to_vec()
@@ -214,7 +214,7 @@ pub fn imported_heads(src: &str) -> Vec<String> {
 
 /// Compile a composed bundle and require a clean diagnostic panel —
 /// panicking with the rendered diagnostics on refusal.
-pub fn compile_clean(program: rut_driver::Bundle) -> rut_driver::Compiled {
+pub fn compile_clean(program: rut_driver::Bundle) -> rut_driver::CompiledRun {
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -243,7 +243,7 @@ pub fn test_module_cache() -> Arc<dyn rut_wasmtime::ModuleCache> {
 /// provider policy and limits, using the injected module cache.
 pub fn build_engine(
     cache: &Arc<dyn rut_wasmtime::ModuleCache>,
-    compiled: rut_driver::Compiled,
+    compiled: rut_driver::CompiledRun,
     policy: rut_host::ProviderPolicy,
     fuel: u64,
     heap_limit_bytes: Option<u64>,

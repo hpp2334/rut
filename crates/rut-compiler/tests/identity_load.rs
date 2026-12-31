@@ -3,26 +3,20 @@
 //! name with two contents is the loud ambiguity, a unique package is
 //! labelled by its name, and the root-module hint spells the bare name.
 
-use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::Spec;
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn staged(name: &str, hash: u64, root: &str, children: &[(&str, &str)]) -> StagedPkg {
-    let mut files = Vec::with_capacity(1 + children.len());
-    files.push(ModuleSource::root(root.to_string()));
-    files.extend(children.iter().map(|(file, text)| ModuleSource {
-        text: text.to_string(),
-        module_path: file.to_string(),
-    }));
-    StagedPkg {
-        spec: spec(name, hash),
-        files,
-        manifest: Manifest::lib(name, &[]),
-        declared_by: None,
-        engine_builtin: false,
+fn staged(name: &str, hash: u64, root: &str, children: &[(&str, &str)]) -> TestPkg {
+    let mut pkg = TestPkg::new(name, hash, root);
+    for (file, text) in children {
+        pkg = pkg.with_file(file, text);
     }
+    pkg
 }
 
 const ROOT: &str = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> i64 { return 4; }\n\noffer function main() -> i64 { return sub::use_helper(); }\n";
@@ -35,9 +29,8 @@ fn a_child_back_edge_onto_the_root_refuses_g7() {
     // fixture is now the root cycle's pin. The G7 sentence is the
     // compile's one diagnostic, at the child's own file.
     let app = spec("app", 7);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("app", 7, ROOT, &[("sub.rut", CHILD)]));
-    let out = compiler.compile(&app);
+    let pkgs = vec![staged("app", 7, ROOT, &[("sub.rut", CHILD)])];
+    let out = common::compile(&pkgs, &app);
     assert_eq!(
         out.diags().len(),
         1,
@@ -67,18 +60,15 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
         &[],
     );
     let app = spec("app", 0);
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(util_a);
-    compiler.add_pkg(util_b);
     let mut consumer = staged(
         "app",
         0,
         "import { half } from \"util\";\n\noffer function main() -> i64 { return half(); }\n",
         &[],
     );
-    consumer.manifest = Manifest::lib("app", &["util"]);
-    compiler.add_pkg(consumer);
-    let out = compiler.compile(&app);
+    consumer = consumer.with_deps(&["util"]);
+    let pkgs = vec![util_a, util_b, consumer];
+    let out = common::compile(&pkgs, &app);
     assert!(out.emit_wasm().is_err());
     let joined = out
         .diags()
@@ -103,17 +93,15 @@ fn a_unique_package_is_labelled_by_its_name() {
         "export function half() -> i64 { return 1; }\n",
         &[],
     );
-    let mut compiler = Compiler::new();
     let mut consumer = staged(
         "app",
         7,
         "import { nope } from \"util\";\n\noffer function main() -> i64 { return 0; }\n",
         &[],
     );
-    consumer.manifest = Manifest::lib("app", &["util"]);
-    compiler.add_pkg(util);
-    compiler.add_pkg(consumer);
-    let out = compiler.compile(&app);
+    consumer = consumer.with_deps(&["util"]);
+    let pkgs = vec![util, consumer];
+    let out = common::compile(&pkgs, &app);
     assert!(out.emit_wasm().is_err());
     let diag = out
         .diags()
@@ -135,9 +123,8 @@ fn the_root_module_hint_spells_the_bare_name() {
     let app = spec("app", 7);
     let root = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> i64 { return 4; }\n\noffer function main() -> i64 { return sub::go(); }\n";
     let child = "export function go() -> i64 { return helper(); }\n";
-    let mut compiler = Compiler::new();
-    compiler.add_pkg(staged("app", 7, root, &[("sub.rut", child)]));
-    let out = compiler.compile(&app);
+    let pkgs = vec![staged("app", 7, root, &[("sub.rut", child)])];
+    let out = common::compile(&pkgs, &app);
     assert!(
         out.emit_wasm().is_err(),
         "the bare name misses: {:?}",

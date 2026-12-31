@@ -4,7 +4,8 @@
 //! verification on embedded groups, the `.rutbundle`-entry refusal, and
 //! the loud child-spelling ambiguity.
 
-use rut_driver::bundle::{write_srczip, Spec};
+use rut_driver::bundle::write_srczip;
+use rut_driver::Spec;
 
 mod common;
 use common::{dep_dir, empty, pack_zip};

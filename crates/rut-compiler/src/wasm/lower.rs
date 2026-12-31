@@ -8,7 +8,7 @@ use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::sym;
 use rut_ast::IdentId;
 
-use crate::keyed::{BindingId, BodyKey, BuiltinOp, CallTarget, NativeTable, TypeKey};
+use crate::keyed::{BindingId, BodyKey, BuiltinOp, CallTarget, IntrinsicTable, TypeKey};
 use crate::link::{Linked, LinkedBodyCode};
 use crate::typed::captures;
 use crate::typed::{
@@ -17,7 +17,7 @@ use crate::typed::{
 };
 use crate::wasm::ctx::Ctx;
 use crate::wasm::plan::*;
-use crate::wasm::{builtin_export, EmitError};
+use crate::wasm::EmitError;
 
 pub(crate) struct ProgramBuilder {
     pub(crate) funcs: Vec<Option<FuncPlan>>,
@@ -4274,7 +4274,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         LinkedBodyCode::Host { host_key, .. } => host_key.name.to_string(),
                         _ => unreachable!(),
                     };
-                    return self.lower_native_method(&host_name, node_ty, recv_slot, &args);
+                    return self
+                        .lower_intrinsic_runtime_method(&host_name, node_ty, recv_slot, &args);
                 }
                 // normal method body — receiver inserted when it takes self
                 let mut all = args;
@@ -4420,9 +4421,11 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         ret_ty: TypeId,
         args: Vec<Slot>,
     ) -> Result<Slot, EmitError> {
-        let export = builtin_export(leaf).ok_or_else(|| {
-            EmitError::new(format!("builtin host row `{leaf}` has no runtime export"))
-        })?;
+        let export = rut_abi::runtime::IntrinsicTable::get()
+            .export(leaf)
+            .ok_or_else(|| {
+                EmitError::new(format!("builtin host row `{leaf}` has no runtime export"))
+            })?;
         let dst = self.alloc_owned(ret_ty);
         let ret_kind = runtime_ret_kind(self.ctx, ret_ty, export)?;
         let rargs: Vec<RArg> = args.iter().map(|&s| RArg::Raw(s)).collect();
@@ -4430,139 +4433,147 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         Ok(dst)
     }
 
-    fn lower_native_method(
+    fn lower_intrinsic_runtime_method(
         &mut self,
         host: &str,
         node_ty: TypeId,
         recv_slot: Option<Slot>,
         args: &[Slot],
     ) -> Result<Slot, EmitError> {
-        match host {
-            "capture_stacktrace" => {
-                let hidden = self.field0_ty(node_ty)?;
-                let hidden_slot = self.alloc_owned(hidden);
-                self.rt(
-                    Some((hidden_slot, RetKind::OwnedHandle)),
-                    "rut_runtime_stack_trace_capture",
-                    Vec::new(),
-                );
-                let dst = self.alloc_owned(node_ty);
-                self.emit(Stmt::MakeRecord {
-                    dst,
-                    ty: node_ty,
-                    fields: vec![hidden_slot],
-                });
-                Ok(dst)
-            }
-            "trace_len" | "trace_name" | "trace_line" | "trace_col" | "trace_render" => {
-                let recv = recv_slot.ok_or_else(|| {
-                    EmitError::new(format!("`{host}` needs a StackTrace receiver"))
-                })?;
-                let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
-                let hidden_slot = self.alloc_owned(hidden);
-                self.rt(
-                    Some((hidden_slot, RetKind::BorrowedBits(hidden))),
-                    "rut_runtime_value_field_get",
-                    vec![RArg::Raw(recv), RArg::I32(0)],
-                );
-                let export =
-                    builtin_export(host).ok_or_else(|| EmitError::new("missing trace export"))?;
-                let dst = self.alloc_owned(node_ty);
-                let rk = runtime_ret_kind(self.ctx, node_ty, export)?;
-                let mut rargs = vec![RArg::Raw(hidden_slot)];
-                for &a in args {
-                    rargs.push(RArg::Raw(a));
-                }
-                self.rt(Some((dst, rk)), export, rargs);
-                Ok(dst)
-            }
-            "weak_new" => {
-                let recv_ty = node_ty;
-                let hidden = self.field0_ty(recv_ty)?;
-                let val = args
-                    .first()
-                    .copied()
-                    .ok_or_else(|| EmitError::new("`Weak::new` needs one argument"))?;
-                let val_ty = self.slots[val as usize].ty;
-                // The runtime validates the descriptor before the handle;
-                // a non-reference argument's handle word is ignored.
-                let first = if matches!(WasmTy::of_type(self.ctx, val_ty), WasmTy::I32) {
-                    RArg::Raw(val)
-                } else {
-                    RArg::I32(0)
-                };
-                let hidden_slot = self.alloc_owned(hidden);
-                self.rt(
-                    Some((hidden_slot, RetKind::OwnedHandle)),
-                    "rut_runtime_weak_new",
-                    vec![first, RArg::Desc(val_ty)],
-                );
-                if self.slots[val as usize].owned {
-                    self.rt(None, "rut_runtime_value_release", vec![RArg::Raw(val)]);
-                    self.emit(Stmt::Clear { dst: val });
-                }
-                let dst = self.alloc_owned(recv_ty);
-                self.emit(Stmt::MakeRecord {
-                    dst,
-                    ty: recv_ty,
-                    fields: vec![hidden_slot],
-                });
-                Ok(dst)
-            }
-            "weak_upgrade" => {
-                let recv =
-                    recv_slot.ok_or_else(|| EmitError::new("weak_upgrade needs a receiver"))?;
-                let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
-                let hidden_slot = self.alloc_owned(hidden);
-                self.rt(
-                    Some((hidden_slot, RetKind::BorrowedBits(hidden))),
-                    "rut_runtime_value_field_get",
-                    vec![RArg::Raw(recv), RArg::I32(0)],
-                );
-                let weak_cell = self.alloc_owned(node_ty);
-                // weak_upgrade returns the referent handle or 0
-                let referent = self.alloc_i32();
-                self.rt(
-                    Some((referent, RetKind::Raw)),
-                    "rut_runtime_weak_upgrade",
-                    vec![RArg::Raw(hidden_slot)],
-                );
-                let elem = self
-                    .ctx
-                    .opt_elem(node_ty)
-                    .ok_or_else(|| EmitError::new("weak_upgrade result not optional"))?;
-                let is_some = self.alloc_bool();
-                self.emit(Stmt::IsZero {
-                    dst: is_some,
-                    src: referent,
-                    invert: true,
-                });
-                self.push();
-                let opt = self.alloc_owned(node_ty);
-                self.rt(
-                    Some((opt, RetKind::OwnedHandle)),
-                    "rut_runtime_value_new_opt",
-                    vec![RArg::Desc(node_ty), RArg::BitsFromI32(referent, elem)],
-                );
-                self.emit(Stmt::Move {
-                    dst: weak_cell,
-                    src: opt,
-                });
-                let then_b = self.pop();
-                self.push();
-                self.emit(Stmt::Zero { dst: weak_cell });
-                let else_b = self.pop();
-                self.emit(Stmt::If {
-                    cond: is_some,
-                    then_body: then_b,
-                    else_body: else_b,
-                });
-                Ok(weak_cell)
-            }
-            other => Err(EmitError::new(format!(
-                "unknown native method `{other}` in lowering"
-            ))),
+        let entry = IntrinsicTable::get()
+            .lookup_runtime_leaf(host)
+            .ok_or_else(|| {
+                EmitError::new(format!("unknown intrinsic method `{host}` in lowering"))
+            })?;
+        let export = entry.export().ok_or_else(|| {
+            EmitError::new(format!("intrinsic method `{host}` has no runtime export"))
+        })?;
+        let name = entry.name;
+        if name == sym::CAPTURE {
+            let hidden = self.field0_ty(node_ty)?;
+            let hidden_slot = self.alloc_owned(hidden);
+            self.rt(
+                Some((hidden_slot, RetKind::OwnedHandle)),
+                export,
+                Vec::new(),
+            );
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::MakeRecord {
+                dst,
+                ty: node_ty,
+                fields: vec![hidden_slot],
+            });
+            return Ok(dst);
         }
+        if name == sym::LEN
+            || name == sym::NAME
+            || name == sym::LINE
+            || name == sym::COL
+            || name == sym::RENDER
+        {
+            let recv = recv_slot
+                .ok_or_else(|| EmitError::new(format!("`{host}` needs a StackTrace receiver")))?;
+            let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
+            let hidden_slot = self.alloc_owned(hidden);
+            self.rt(
+                Some((hidden_slot, RetKind::BorrowedBits(hidden))),
+                "rut_runtime_value_field_get",
+                vec![RArg::Raw(recv), RArg::I32(0)],
+            );
+            let dst = self.alloc_owned(node_ty);
+            let rk = runtime_ret_kind(self.ctx, node_ty, export)?;
+            let mut rargs = vec![RArg::Raw(hidden_slot)];
+            for &a in args {
+                rargs.push(RArg::Raw(a));
+            }
+            self.rt(Some((dst, rk)), export, rargs);
+            return Ok(dst);
+        }
+        if name == sym::NEW {
+            let recv_ty = node_ty;
+            let hidden = self.field0_ty(recv_ty)?;
+            let val = args
+                .first()
+                .copied()
+                .ok_or_else(|| EmitError::new("`Weak::new` needs one argument"))?;
+            let val_ty = self.slots[val as usize].ty;
+            // The runtime validates the descriptor before the handle;
+            // a non-reference argument's handle word is ignored.
+            let first = if matches!(WasmTy::of_type(self.ctx, val_ty), WasmTy::I32) {
+                RArg::Raw(val)
+            } else {
+                RArg::I32(0)
+            };
+            let hidden_slot = self.alloc_owned(hidden);
+            self.rt(
+                Some((hidden_slot, RetKind::OwnedHandle)),
+                export,
+                vec![first, RArg::Desc(val_ty)],
+            );
+            if self.slots[val as usize].owned {
+                self.rt(None, "rut_runtime_value_release", vec![RArg::Raw(val)]);
+                self.emit(Stmt::Clear { dst: val });
+            }
+            let dst = self.alloc_owned(recv_ty);
+            self.emit(Stmt::MakeRecord {
+                dst,
+                ty: recv_ty,
+                fields: vec![hidden_slot],
+            });
+            return Ok(dst);
+        }
+        if name == sym::UPGRADE {
+            let recv = recv_slot.ok_or_else(|| EmitError::new("weak_upgrade needs a receiver"))?;
+            let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
+            let hidden_slot = self.alloc_owned(hidden);
+            self.rt(
+                Some((hidden_slot, RetKind::BorrowedBits(hidden))),
+                "rut_runtime_value_field_get",
+                vec![RArg::Raw(recv), RArg::I32(0)],
+            );
+            let weak_cell = self.alloc_owned(node_ty);
+            // weak_upgrade returns the referent handle or 0
+            let referent = self.alloc_i32();
+            self.rt(
+                Some((referent, RetKind::Raw)),
+                export,
+                vec![RArg::Raw(hidden_slot)],
+            );
+            let elem = self
+                .ctx
+                .opt_elem(node_ty)
+                .ok_or_else(|| EmitError::new("weak_upgrade result not optional"))?;
+            let is_some = self.alloc_bool();
+            self.emit(Stmt::IsZero {
+                dst: is_some,
+                src: referent,
+                invert: true,
+            });
+            self.push();
+            let opt = self.alloc_owned(node_ty);
+            self.rt(
+                Some((opt, RetKind::OwnedHandle)),
+                "rut_runtime_value_new_opt",
+                vec![RArg::Desc(node_ty), RArg::BitsFromI32(referent, elem)],
+            );
+            self.emit(Stmt::Move {
+                dst: weak_cell,
+                src: opt,
+            });
+            let then_b = self.pop();
+            self.push();
+            self.emit(Stmt::Zero { dst: weak_cell });
+            let else_b = self.pop();
+            self.emit(Stmt::If {
+                cond: is_some,
+                then_body: then_b,
+                else_body: else_b,
+            });
+            return Ok(weak_cell);
+        }
+        Err(EmitError::new(format!(
+            "unknown intrinsic method `{host}` in lowering"
+        )))
     }
 
     fn field0_ty(&self, ty: TypeId) -> Result<TypeId, EmitError> {
@@ -4579,25 +4590,37 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
 
     fn lower_intrinsic(
         &mut self,
-        id: crate::keyed::NativeId,
+        id: crate::keyed::IntrinsicId,
         node_ty: TypeId,
         _recv: Option<Slot>,
         args: &[Slot],
         _arg_tys: &[TypeId],
         _facts: &crate::typed::CallFacts,
     ) -> Result<Slot, EmitError> {
-        let e = NativeTable::get()
+        let e = IntrinsicTable::get()
             .entry(id)
-            .ok_or_else(|| EmitError::new("unknown native intrinsic"))?;
+            .ok_or_else(|| EmitError::new("unknown intrinsic"))?;
         let name = e.name;
+        if name == sym::PANIC {
+            let msg = *args.first().ok_or_else(|| EmitError::new("panic arity"))?;
+            let meta = self.current_site_meta();
+            self.emit(Stmt::Panic {
+                msg,
+                trace_meta: meta,
+            });
+            self.emit(Stmt::CheckFault);
+            return Ok(self.zero_slot(TY_NIL));
+        }
+        let export = e.export().ok_or_else(|| {
+            EmitError::new(format!(
+                "intrinsic `{}` has no runtime export",
+                self.ctx.type_name(node_ty)
+            ))
+        })?;
         if name == sym::LAUNCH {
             let fut = *args.first().ok_or_else(|| EmitError::new("launch arity"))?;
             let dummy = self.alloc_i32();
-            self.rt(
-                Some((dummy, RetKind::Raw)),
-                "rut_runtime_launch",
-                vec![RArg::Raw(fut)],
-            );
+            self.rt(Some((dummy, RetKind::Raw)), export, vec![RArg::Raw(fut)]);
             return Ok(self.zero_slot(TY_NIL));
         }
         if name == sym::ABORT {
@@ -4605,7 +4628,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::Scalar(node_ty))),
-                "rut_runtime_abort",
+                export,
                 vec![RArg::Raw(fut)],
             );
             return Ok(dst);
@@ -4616,7 +4639,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
-                "rut_runtime_sleep",
+                export,
                 vec![RArg::Bits(ms, mty)],
             );
             return Ok(dst);
@@ -4627,7 +4650,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
-                "rut_runtime_race2",
+                export,
                 vec![RArg::Raw(a), RArg::Raw(b)],
             );
             return Ok(dst);
@@ -4639,18 +4662,14 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
-                "rut_runtime_race_all",
+                export,
                 vec![RArg::Raw(a)],
             );
             return Ok(dst);
         }
         if name == sym::COMPLETER {
             let dst = self.alloc_owned(node_ty);
-            self.rt(
-                Some((dst, RetKind::OwnedHandle)),
-                "rut_runtime_completer",
-                Vec::new(),
-            );
+            self.rt(Some((dst, RetKind::OwnedHandle)), export, Vec::new());
             return Ok(dst);
         }
         if name == sym::RESOLVE {
@@ -4662,20 +4681,10 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::Scalar(node_ty))),
-                "rut_runtime_resolve",
+                export,
                 vec![RArg::Raw(fut), RArg::Bits(v, vty), RArg::Desc(vty)],
             );
             return Ok(dst);
-        }
-        if name == sym::PANIC {
-            let msg = *args.first().ok_or_else(|| EmitError::new("panic arity"))?;
-            let meta = self.current_site_meta();
-            self.emit(Stmt::Panic {
-                msg,
-                trace_meta: meta,
-            });
-            self.emit(Stmt::CheckFault);
-            return Ok(self.zero_slot(TY_NIL));
         }
         if name == sym::ENCODE_UTF8 {
             let s = *args
@@ -4684,7 +4693,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
-                "rut_runtime_codec_encode_utf8",
+                export,
                 vec![RArg::Raw(s)],
             );
             return Ok(dst);
@@ -4694,11 +4703,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 .first()
                 .ok_or_else(|| EmitError::new("decode_utf8 arity"))?;
             let raw = self.alloc_owned(TypeId::from_bits(8)); // i64
-            self.rt(
-                Some((raw, RetKind::Raw)),
-                "rut_runtime_codec_decode_utf8",
-                vec![RArg::Raw(b)],
-            );
+            self.rt(Some((raw, RetKind::Raw)), export, vec![RArg::Raw(b)]);
             let dst = self.alloc_owned(node_ty);
             self.lower_decode_tuple(dst, node_ty, raw)?;
             return Ok(dst);
@@ -4710,13 +4715,13 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             let dst = self.alloc_owned(node_ty);
             self.rt(
                 Some((dst, RetKind::OwnedHandle)),
-                "rut_runtime_codec_decode_utf8_lossy",
+                export,
                 vec![RArg::Raw(b)],
             );
             return Ok(dst);
         }
         Err(EmitError::new(format!(
-            "native intrinsic `{}` has no wasm lowering",
+            "intrinsic `{}` has no wasm lowering",
             self.ctx.type_name(node_ty)
         )))
     }

@@ -780,7 +780,7 @@ impl Compile<'_> {
     /// and place its concrete row here — the graph asks its owner once.
     pub(crate) fn request_type(
         &mut self,
-        owner: &crate::identity::Spec,
+        owner: &crate::key::Spec,
         decl: IdentId,
         args: Vec<TypeId>,
     ) -> TcResult<TypeId> {

@@ -20,14 +20,14 @@ mod common;
 use common as rut_vm;
 use rut_vm::interp::Vm;
 
-fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
-    rut_compiler::ModuleSource {
+fn mod_source(file: &str, text: &str) -> rut_driver::bundle::ModuleText {
+    rut_driver::bundle::ModuleText {
         text: text.to_string(),
         module_path: file.to_string(),
     }
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
+fn graph_of(c: Result<rut_driver::CompiledRun, rut_driver::RunError>) -> common::GraphOutput {
     match c {
         Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => common::GraphOutput {

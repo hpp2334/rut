@@ -81,7 +81,7 @@ end `.zip` — there is no second transport and no wire pair:
   read fresh on every load.
 - **The layer split.** The *call site* owns HOW bytes arrive — through
   the **depot seam** (`rut_driver::Depot`): `FileDepot::at(&mut fs,
-  &rut_home())` is the global dep store, `MemDepot` the closed world a
+  &rut_home_key()?)` is the global dep store, `MemDepot` the closed world a
   test or an offline host primes; the walk never downloads (the
   install-first law — a store miss is the loud `rut install` recipe),
   and the WIRE itself is install's own machinery
@@ -196,7 +196,7 @@ The tables decide mounting; what a mounted head lets its consumer
 All loader-owned; the run stays I/O-free.
 
 1. **The `deps` walk.** One package graph: recursive, name order,
-   normalized lexical path identity, one cycle test before any claim
+   rooted key identity (`Key`), one cycle test before any claim
    skip, name-mismatch error. A cyclic path dependency (self `path: "."`,
    absolute mutual, or relative mutual) refuses with `path dependency
    cycle: \`a\` -> \`b\` -> \`a\``; a plain-path dep whose key/name is
@@ -321,7 +321,8 @@ A dep mounted from a source zip carries its **content identity** —
 own source set: the rewritten `rut.jsonc` and every file under its
 `src/` shell (path-framed, path-sorted). Every mounted package carries
 the fingerprint of its files — its mount key (`rut_compiler::Spec`: the
-package's name and that fingerprint) — whichever mount lane it rode.
+minimal name + fingerprint key the package model constructs and validates
+from the identity string) — whichever mount lane it rode.
 Same source ⇒ same identity, and
 the same identity mounts once (exact dedup); two identities of one
 name mount side by side — two builds of `util` in one program without

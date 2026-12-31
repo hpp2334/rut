@@ -102,8 +102,8 @@ fn identity_pkg(root: &Path, name: &str, tag: &str, version: i64) -> PathBuf {
     let src = format!("export function tag() -> i64 {{ return {version}; }}\n");
     let manifest_text = format!("{{\"name\": \"{name}\"}} // {tag}");
     let src_rows = vec![("src/index.rut".to_string(), src.as_bytes().to_vec())];
-    let fp = rut_driver::bundle::pkg_fp(manifest_text.as_bytes(), &src_rows);
-    let ident = rut_driver::bundle::identity(name, &format!("{fp:016x}"));
+    let fp = rut_driver::pkg_fp(manifest_text.as_bytes(), &src_rows);
+    let ident = rut_driver::identity(name, &format!("{fp:016x}"));
     let dir = root.join(&ident);
     write(&dir, "rut.jsonc", &manifest_text);
     write(&dir, "src/index.rut", &src);

@@ -5,40 +5,30 @@
 
 use std::path::Path;
 
-use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+mod common;
+use common::TestPkg;
+use rut_compiler::{Compilation, Spec};
 
 fn spec(name: &str, hash: u64) -> Spec {
-    Spec::of(name, hash).expect("a package name")
+    Spec::new(name, hash)
 }
 
-fn builtin(src: &str) -> StagedPkg {
-    StagedPkg {
-        spec: spec("builtin", 1),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("builtin", &[]),
-        declared_by: None,
-        engine_builtin: true,
-    }
+fn builtin(src: &str) -> TestPkg {
+    TestPkg::new("builtin", 1, src).with_engine(true)
 }
 
-fn app(src: &str) -> StagedPkg {
-    StagedPkg {
-        spec: spec("test", 0),
-        files: vec![ModuleSource::root(src.to_string())],
-        manifest: Manifest::lib("test", &[]),
-        declared_by: None,
-        engine_builtin: false,
-    }
+fn app(src: &str) -> TestPkg {
+    TestPkg::new("test", 0, src)
 }
 
 fn compile(builtin_src: Option<&str>, app_src: &str) -> Compilation {
     let app_spec = spec("test", 0);
-    let mut compiler = Compiler::new();
+    let mut pkgs = Vec::new();
     if let Some(b) = builtin_src {
-        compiler.add_pkg(builtin(b));
+        pkgs.push(builtin(b));
     }
-    compiler.add_pkg(app(app_src));
-    compiler.compile(&app_spec)
+    pkgs.push(app(app_src));
+    common::compile(&pkgs, &app_spec)
 }
 
 fn read_u32(bytes: &[u8], at: &mut usize) -> u32 {

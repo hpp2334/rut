@@ -2,7 +2,8 @@
 //! `rut-driver` never reads env (its purity law: no fs, no net, no
 //! walk, no `std::path`, no env — this crate is its counterpart), so
 //! the conventional embedder depot's home
-//! (`FileDepot::at(&mut fs, &rut_home())`) derives here and nowhere else.
+//! (`FileDepot::at(&mut fs, &rut_home_key()?)`) derives here and nowhere
+//! else.
 
 /// `$RUT_HOME` — the global rut home directory: the env override,
 /// else `~/.rut` (`$HOME`; no `HOME` at all, the degenerate `.rut`
@@ -18,4 +19,10 @@ pub fn rut_home() -> String {
         Some(home) => format!("{}/.rut", home.to_string_lossy()),
         None => ".rut".into(),
     }
+}
+
+/// The rut home as a rooted [`rut_driver::Key`] — the host boundary
+/// resolves the env string once against the current directory.
+pub fn rut_home_key() -> std::io::Result<rut_driver::Key> {
+    crate::source::resolve_cwd(std::path::Path::new(&rut_home()))
 }

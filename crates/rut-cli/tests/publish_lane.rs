@@ -192,7 +192,7 @@ fn packed_bytes(dir: &Path) -> Vec<u8> {
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
         .build()
-        .pack(&dir.to_string_lossy())
+        .pack(&rut_native::resolve_cwd(dir).expect("resolve dir"))
         .expect("pack the fixture with the one packer")
         .bytes()
         .to_vec()

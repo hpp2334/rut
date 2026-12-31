@@ -1,10 +1,10 @@
 //! Used-struct calls: a consumer's `Logger.new(..)` / `b.append(..)` against a struct that compiled in another package — the plain-struct direct binding and the generic struct's mirror instantiation.
 
-use crate::keyed::NativeTable;
+use crate::keyed::IntrinsicTable;
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-use crate::keyed::{BodyKey, CallTarget, MemberKey, MemberSig, NativeId, TypeKey};
+use crate::keyed::{BodyKey, CallTarget, IntrinsicId, MemberKey, MemberSig, TypeKey};
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The signature of an foreign inherent method under the receiver's
     /// instantiation: the row's carried types spell the exporter's
@@ -469,7 +469,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             } else {
                 proj.ptys.as_slice()
             };
-            let native = NativeTable::get().lookup(Some(owner), mname).map(|e| e.id);
+            let native = IntrinsicTable::get()
+                .lookup(Some(owner), mname)
+                .map(|e| e.id);
             self.record_foreign_method_target(
                 ih,
                 midx,
@@ -521,7 +523,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ptys: &[TypeId],
         ret: TypeId,
         takes_self: bool,
-        native: Option<NativeId>,
+        native: Option<IntrinsicId>,
     ) -> Option<MemberKey> {
         let row = self.compile.scope.foreign_inherents().get(ih)?;
         let m = row.methods.get(midx)?;
@@ -574,7 +576,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ptys: &[TypeId],
         ret: TypeId,
         takes_self: bool,
-        native: Option<NativeId>,
+        native: Option<IntrinsicId>,
     ) {
         if let Some(mk) =
             self.foreign_member_key(ih, midx, receiver, subst, ptys, ret, takes_self, native)
@@ -603,7 +605,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(None);
         }
         let owner = dname.unwrap_or_else(|| self.compile.types.table().type_at(rt).name.id);
-        let native = NativeTable::get()
+        let native = IntrinsicTable::get()
             .lookup(Some(owner), name.id)
             .map(|e| e.id);
         self.record_foreign_method_target(

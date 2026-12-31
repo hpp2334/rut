@@ -22,8 +22,9 @@ on the lane.
 
 ## Manifest grammar (`host.providers`)
 
-The manifest data carrier is `rut_compiler::Manifest`; grammar
-validation/rendering lives in `rut-driver`'s manifest module. `host` is
+The manifest data carrier is the package model's `rut_driver::Manifest`
+(`package::manifest`); its grammar, version/identity parsers, validators
+and renderer all live there. The compiler consumes no manifest at all. `host` is
 optional and allows exactly one key: `providers`.
 
 ```jsonc
@@ -600,7 +601,7 @@ policy.set_browser_grants(&[rut_abi::Capability::BrowserConsole])?;
   - `rust` rows are declaration-only, in-process, and native-only:
     `rut_wasmtime::Engine::builder(input).rust_provider(provider)` or
     `.rust_provider_for(package_hash, provider)` joins the exact-`Spec`
-    boot check (`Compiled::rust_provider_targets()` /
+    boot check (`CompiledRun::rust_provider_targets()` /
     `EngineInput.rust_declarations`, no bytes). Missing, duplicate,
     ambiguous, wrong-name, wrong-Spec, or missing-extra/mismatched rows
     fail boot loudly naming the `Spec` and exact rows, with no fallback
