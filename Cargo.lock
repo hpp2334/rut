@@ -1814,7 +1814,6 @@ name = "rut-host"
 version = "0.2.0"
 dependencies = [
  "rut-abi",
- "rut-wasmcheck",
 ]
 
 [[package]]

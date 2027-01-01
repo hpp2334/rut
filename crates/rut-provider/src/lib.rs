@@ -1636,7 +1636,7 @@ macro_rules! provider {
     (package = $pkg:literal, rows = [ $($row:expr),* $(,)? ]) => {
         /// Package name embedded in the provider descriptor.
         pub const RUT_PROVIDER_PACKAGE: &str = $pkg;
-        static RUT_PROVIDER_ROWS: &[$crate::RowEntry] = &[ $( ($row).into_row() ),* ];
+        pub static RUT_PROVIDER_ROWS: &[$crate::RowEntry] = &[ $( ($row).into_row() ),* ];
 
         #[cfg(all(target_arch = "wasm32", not(all(target_os = "wasi", target_env = "p3"))))]
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
