@@ -7,12 +7,12 @@
 //!   crate root globs), never an `ast::` module path
 //! - every node kind is its own struct; span + name + doc live
 //!   IN the node (D1); per-kind private arenas (D2)
-//! - `Ast` is a CAPSULE: plain mut doors for the parse lane
-//!   (`new`/`intern`/`set_root`/`alloc`/`set_errors` — `pub(crate)`:
-//!   they are methods on a publicly re-exported type, so the marker
-//!   itself is the enforcement), reads
-//!   (`root`/`name`/`errors`/`is_clean`) — behavior binds to
-//!   nodes/handles with the store as ctx (D4/D5)
+//! - `Ast` is a CAPSULE: plain construction doors for the parse lane
+//!   (`new`/`set_root`/`alloc`/`set_errors` — `pub(crate)`: they are
+//!   methods on a publicly re-exported type, so the marker itself is
+//!   the enforcement); the store is immutable after parse; reads
+//!   (`root`/`errors`/`is_clean`) — behavior binds to nodes/handles
+//!   with the store as ctx (D4/D5)
 //! - `Ast` holds NO src — the [`Doc`](crate::Doc) is the artifact (the
 //!   pipeline owns text + tokens + tree); text queries are
 //!   `Doc::text(span)` joins (law v4)
@@ -50,14 +50,10 @@ pub use store::{Ast, NodeKindId};
 // items are module-private at definition (no vis syntax), so a `pub
 // use` binding of one caps at pub(crate) and E0364 refuses the `pub`
 // spelling — the seal alone cannot publicize this chain.
-pub(crate) use handle::{plain_alloc, slot_alloc, slot_any, slot_span};
-// the edit lane's dispatch — the Doc pipeline (crate::document) walks
-// and punches subtrees through these
 pub use crate::lexer::span::Span;
-pub(crate) use index::children_of;
+pub(crate) use handle::{plain_alloc, slot_alloc, slot_any, slot_span};
 // the name table (`sym`/`Interner`/`IdentId`) is owned by this frontend
 // crate at `crate::sym` and re-exported at the crate root
-pub(crate) use store::remove_any;
 
 // items
 pub use item::{

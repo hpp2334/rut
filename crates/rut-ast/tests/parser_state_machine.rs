@@ -8,7 +8,7 @@ mod common;
 
 use common::parse;
 
-use rut_ast::ItemRef;
+use rut_ast::{ItemRef, StmtRef};
 
 fn parser_source(name: &str) -> String {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -234,7 +234,7 @@ fn consumed_boundary_prevents_parent_re_expect() {
     let body = fh.get(ast).body.expect("body");
     let stmts = &body.get(ast).stmts;
     assert_eq!(stmts.len(), 2, "error stmt + next let: {stmts:?}");
-    assert!(stmts[1].as_let().is_some());
+    assert!(matches!(stmts[1], StmtRef::Let(_)));
 }
 
 #[test]

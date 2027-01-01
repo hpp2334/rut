@@ -48,19 +48,10 @@ impl TyRef {
             TyRef::Error,
         )
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, TyRef::Error(_))
-    }
     /// the `Self` type spelling — the enclosing type's own name (the
     /// tree-driven kind; no text comparison downstream)
     pub fn is_self(self) -> bool {
         matches!(self, TyRef::Self_(_))
-    }
-    pub fn as_path(self) -> Option<Handle<TyPathNode>> {
-        match self {
-            TyRef::Path(h) => Some(h),
-            _ => None,
-        }
     }
 }
 

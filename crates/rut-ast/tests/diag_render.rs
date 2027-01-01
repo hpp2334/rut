@@ -1,7 +1,8 @@
 //! The bounded renderer law: snippets clamp to 160 display columns,
 //! messages truncate to 200 characters, tabs expand to 4-column stops,
-//! controls and BOMs never leak, exact duplicates render once, rows cap
-//! at 32 plus one summary row, and total output never passes 64 KiB.
+//! controls never leak and BOMs render escaped at their raw positions,
+//! exact duplicates render once, rows cap at 32 plus one summary row, and
+//! total output never passes 64 KiB.
 
 use std::collections::BTreeMap;
 
@@ -111,14 +112,53 @@ fn control_characters_are_escaped_in_source_and_message() {
 }
 
 #[test]
-fn a_leading_bom_never_appears_and_columns_are_bom_free() {
-    let canonical = "let x = bad;\n";
-    let src = format!("\u{FEFF}{canonical}");
-    let lo = canonical.find("bad").unwrap() as u32;
-    let out = render_diags(&src, &[Diag::new(Span::new(lo, lo + 3), "unknown")]);
-    assert!(!out.contains('\u{FEFF}'), "no BOM is echoed: {out:?}");
-    assert!(out.contains("--> line 1, column 9\n"), "{out:?}");
-    assert!(out.contains("1 | let x = bad;\n"), "{out:?}");
+fn a_leading_bom_renders_escaped_at_its_raw_position() {
+    // raw source keeps its BOM: the span offsets and column count the
+    // raw bytes, and the snippet displays the BOM escaped rather than
+    // stripping it and shifting the span
+    let src = "\u{FEFF}let x = bad;\n";
+    let lo = src.find("bad").unwrap() as u32;
+    let out = render_diags(src, &[Diag::new(Span::new(lo, lo + 3), "unknown")]);
+    assert!(
+        !out.contains('\u{FEFF}'),
+        "the raw BOM never leaks: {out:?}"
+    );
+    let escaped_indent = " ".repeat("\\u{feff}let x = ".len());
+    let expected = format!(
+        "error: unknown\n  --> line 1, column 10\n   1 | \\u{{feff}}let x = bad;\n     | {escaped_indent}^^^\n"
+    );
+    assert_eq!(out, expected, "exact raw BOM snapshot");
+}
+
+#[test]
+fn raw_crlf_and_lone_cr_lines_render_exactly() {
+    // CRLF is one raw line break: line 2 starts at its raw offset, the
+    // snippet excludes both CR and LF, and the caret is raw-column based
+    let crlf = "let a = 1;\r\nlet = 2;\r\n";
+    let lo = crlf.find("let =").unwrap() as u32;
+    let out = render_diags(crlf, &[Diag::new(Span::new(lo, lo + 3), "bad")]);
+    assert_eq!(
+        out, "error: bad\n  --> line 2, column 1\n   2 | let = 2;\n     | ^^^\n",
+        "exact raw CRLF snapshot: {out:?}"
+    );
+
+    // lone CR is one raw line break too
+    let lone = "let a = 1;\rlet = 2;\r";
+    let lo = lone.find("let =").unwrap() as u32;
+    let out = render_diags(lone, &[Diag::new(Span::new(lo, lo + 3), "bad")]);
+    assert_eq!(
+        out, "error: bad\n  --> line 2, column 1\n   2 | let = 2;\n     | ^^^\n",
+        "exact raw lone-CR snapshot: {out:?}"
+    );
+
+    // a span after CRLF starts at its raw byte offset
+    let tail = "let a = 1;\r\nlet bad = 2;\r\n";
+    let lo = tail.find("bad").unwrap() as u32;
+    let out = render_diags(tail, &[Diag::new(Span::new(lo, lo + 3), "bad")]);
+    assert_eq!(
+        out, "error: bad\n  --> line 2, column 5\n   2 | let bad = 2;\n     |     ^^^\n",
+        "exact raw CRLF caret snapshot: {out:?}"
+    );
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! `Document` — the document layer's ONE artifact: the editor's whole
 //! per-document derivation, computed once. The shell rides rut-ast's
-//! [`Doc`] (the pipeline owner — one lex, the tree, the token stream,
-//! and the one `Doc::edit` mutator inside); the expensive extras —
+//! [`Doc`] (the pipeline owner — one lex, the tree, the token stream);
+//! every sync is a cold `Document::parse`; the expensive extras —
 //! the semantic-token spans and the symbol tree — ride LAZY
 //! (`OnceCell`): lanes that never read them (the dep-walk index pass
 //! parses many dep files and reads only ast/toks/src) never pay for
@@ -12,15 +12,15 @@
 //!
 //! The editor law is baked here, exactly once: recovery always on (the
 //! tree survives broken code — the queries answer on best effort),
-//! docs always (rut-ast grafts them at allocation — always on there
-//! too). ONE grammar for every document — the language has one parse,
+//! docs always (rut-ast attaches them at allocation from the lexer's
+//! comment table — always on there too). ONE grammar for every document
+//! — the language has one parse,
 //! and `host function` rows are ordinary declarations beside ordinary
-//! source. `src` is the Doc's own normalized text (the artifact law:
-//! the tree carries no text) — every span indexes it.
+//! source. `src` is the Doc's own raw text (the artifact law: the tree
+//! carries no text) — every span indexes it.
 use std::cell::OnceCell;
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::span::Span;
 use rut_ast::{AnyHandle, Ast, Doc, Interner};
 
@@ -30,8 +30,9 @@ use super::{classify, symbols, Symbol, TokenType};
 /// the editor's per-document bundle — see the module doc. A capsule:
 /// ONE construction lane (`parse`), every part read through named
 /// doors; consumers hold the doc and borrow (`&Document` parts).
-/// The pipeline itself (text, tokens, tree, the edit door) lives in
-/// the rut-ast `Doc` this shell holds.
+/// The pipeline itself (text, tokens, tree) lives in the rut-ast
+/// `Doc` this shell holds; a sync replaces the document with a cold
+/// parse.
 pub struct Document {
     /// the pipeline — text + tokens + tree + the one mutator
     doc: Doc,
@@ -66,12 +67,12 @@ pub(crate) fn on_name(sp: Span, pos: u32) -> bool {
 impl Document {
     /// the editor entry — ONE grammar for every document, editor opts
     /// baked: recovering always (rut-ast's only entry is the
-    /// recovering one), docs always (they graft onto the decl nodes at
-    /// allocation). Takes the source BY VALUE — it moves into the
+    /// recovering one), docs always (they attach to the decl nodes at
+    /// allocation from the lexer comment table). Takes the source BY VALUE — it moves into the
     /// artifact; a caller holding an owned String clones to move, a
     /// fresh read moves for free. Takes the session's name table by
     /// `&mut` — an editor session interns into ONE table (the world's),
-    /// parse and edit alike.
+    /// every parse alike.
     pub fn parse(src: String, names: &mut Interner) -> Document {
         let doc = Doc::parse(src, names);
         let lines = LineIndex::of(&doc);
@@ -90,19 +91,19 @@ impl Document {
     }
 
     /// THE SYNC LANE — one edit in, a coherent view out: the host's
-    /// new text diffs against the Doc's own (`Edit::between`), the one
-    /// `Doc::edit` mutator repairs the pipeline (text + tokens + tree
-    /// inside), the UTF-16 view rebuilds over the fresh text, and the
-    /// lazy views drop (the first read after the change re-derives
-    /// them — never yesterday's spans). The shell sequences NOTHING
-    /// else: every query above reads the same coherent document.
+    /// new text replaces the document through a cold `Document::parse`
+    /// (the whole pipeline — text + tokens + tree + lines — rebuilt
+    /// fresh, lazy views included; never yesterday's spans). The
+    /// version stays monotonic across the replacement. The shell
+    /// sequences NOTHING else: every query above reads the same
+    /// coherent document.
     pub fn sync(&mut self, text: &str, names: &mut Interner) {
-        let e = Edit::between(self.src(), text);
-        self.doc.edit(e, names);
-        self.lines = LineIndex::of(&self.doc);
-        self.spans = OnceCell::new();
-        self.symbols = OnceCell::new();
-        self.version += 1;
+        let next = self
+            .version
+            .checked_add(1)
+            .expect("document version overflow");
+        *self = Document::parse(text.to_string(), names);
+        self.version = next;
     }
 
     /// byte offset ⇄ (line, UTF-16 column) over the Doc's text
@@ -131,7 +132,7 @@ impl Document {
         self.version
     }
 
-    /// the artifact's own normalized text — every span indexes this
+    /// the artifact's own raw text — every span indexes this
     pub fn src(&self) -> &str {
         self.doc.text(self.doc.span())
     }

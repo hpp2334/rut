@@ -22,7 +22,7 @@ use rut_compiler::Spec;
 pub struct ParsedModule {
     /// the module path — root-relative under `src/`
     pub module_path: String,
-    /// the normalized document (text, tokens, tree)
+    /// the raw-source document (text, tokens, tree)
     pub doc: Doc,
 }
 

@@ -1,15 +1,14 @@
 //! The interpolation reference grammar — `Interpolation := '{' Trivia*
 //! Reference Trivia* '}'`, `Reference := 'self' | Path`, comments as
-//! trivia, one parser diagnostic per invalid interpolation, and the
-//! level-0 vs level-1 line law. `InterpolationExpr` is not an
-//! expression slot: its target is a `Path`/`Self_`/`Error`, never an
-//! arbitrary expression node.
+//! trivia, one parser diagnostic for non-quote invalid interpolations,
+//! quote-recovery cascades under plan B, and the level-0 vs level-1 line
+//! law. `InterpolationExpr` is not an expression slot: its target is a
+//! `Path`/`Self_`/`Error`, never an arbitrary expression node.
 
 mod common;
 
 use common::{first_fn_body, parse};
 
-use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::token::{FPart, Tok};
 use rut_ast::parser::parse_with_recover;
 use rut_ast::{AstPrinter, Doc, ExprRef, FPartAst, Interner, InterpolationRef, StmtRef};
@@ -17,7 +16,6 @@ use rut_ast::{AstPrinter, Doc, ExprRef, FPartAst, Interner, InterpolationRef, St
 const HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
 const NEEDS_REF: &str = "an interpolation needs a reference";
 const MISSING_CLOSE: &str = "expected '}' to close interpolation";
-const SELF_TYPE_ONLY: &str = "`Self` is a type name, not a value — spell the struct's own name (`C::new(..)`, not `Self::new(..)`) or use `self`";
 
 fn body_and_let(src: &str) -> (Doc, rut_ast::ExprRef) {
     let (doc, diags) = parse(src);
@@ -173,14 +171,16 @@ fn invalid_interpolations_emit_exactly_one_located_row() {
         ("f\"{a.b}\"", HOLDS_ONE, "."),
         ("f\"{a[0]}\"", HOLDS_ONE, "["),
         ("f\"{1}\"", HOLDS_ONE, "1"),
-        ("f\"{\"a\"}\"", HOLDS_ONE, "\"a\""),
-        ("f\"{f\"{x}\"}\"", HOLDS_ONE, "\"{x}\""),
         ("f\"{}\"", NEEDS_REF, "{}"),
         ("f\"{ }\"", NEEDS_REF, "{ }"),
         ("f\"{x\"", MISSING_CLOSE, "{"),
+        ("f\"{\"", MISSING_CLOSE, "{"),
+        ("f\"{ \"", MISSING_CLOSE, "{"),
+        ("f\"{ /* c */ \"", MISSING_CLOSE, "{"),
+        ("f#\"{\"#", MISSING_CLOSE, "{"),
         ("f\"{x y}\"", HOLDS_ONE, "y"),
-        ("f\"{Self}\"", SELF_TYPE_ONLY, "Self"),
-        ("f\"{x Self}\"", HOLDS_ONE, "Self"),
+        ("f\"{Self}\"", HOLDS_ONE, "Self"),
+        ("f\"{x::Self}\"", HOLDS_ONE, "Self"),
     ];
     for (lit, want_msg, needle) in cases {
         let src = format!("function f() -> nil {{\n    let s = {lit};\n    let after = 1;\n}}");
@@ -221,6 +221,35 @@ fn invalid_interpolations_emit_exactly_one_located_row() {
 }
 
 #[test]
+fn nested_quote_inputs_close_interpolation_and_cascade() {
+    // Plan B: a quote inside an interpolation ends the interpolation
+    // window without consuming the quote; the level-0 format closes at
+    // that quote and the remainder lexes at root, so the parser reports
+    // the missing `}` at `{` followed by root-level recovery rows rather
+    // than one holds-one row for a nested string.
+    for lit in ["f\"{\"a\"}\"", "f\"{f\"{x}\"}\""] {
+        let src = format!("function f() -> nil {{ let s = {lit}; let after = 1; }}");
+        let (doc, diags) = parse(&src);
+        assert!(diags.len() > 1, "{lit}: quote recovery cascades: {diags:?}");
+        assert_eq!(diags[0].message, MISSING_CLOSE, "{lit}: {diags:?}");
+        let lit_pos = src.find(lit).unwrap() as u32;
+        let brace = lit.find('{').unwrap() as u32;
+        assert_eq!(
+            (diags[0].span.lo, diags[0].span.hi),
+            (lit_pos + brace, lit_pos + brace + 1),
+            "{lit}: anchored at the opening `{{`: {diags:?}"
+        );
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.message == HOLDS_ONE && d.span.lo == lit_pos + brace + 1),
+            "{lit}: no nested-string token row: {diags:?}"
+        );
+        let _ = doc;
+    }
+}
+
+#[test]
 fn invalid_interpolation_never_parses_an_expression_node() {
     for (lit, src_body) in [
         (
@@ -240,33 +269,50 @@ fn invalid_interpolation_never_parses_an_expression_node() {
 }
 
 #[test]
-fn level0_newline_in_interpolation_or_comment_is_one_lexer_row() {
-    for src in [
-        "function f() {\n    let s = f\"a {x\n; let after = 1;\n}\n",
-        "function f() {\n    let s = f\"a {x /* c\n; let after = 1;\n}\n",
-    ] {
-        let (doc, diags) = parse(src);
-        assert_eq!(diags.len(), 1, "one row: {diags:?}");
-        assert_eq!(diags[0].message, "unterminated format string", "{diags:?}");
-        let opener = src.find("f\"").unwrap() as u32;
-        assert_eq!(diags[0].span.lo, opener, "anchored at the literal opener");
-        assert_after_parses(&doc);
-    }
+fn level0_newline_in_interpolation_or_comment_is_lexer_rows() {
+    let plain = "function f() {\n    let s = f\"a {x\n; let after = 1;\n}\n";
+    let (doc, diags) = parse(plain);
+    assert_eq!(diags.len(), 1, "one row: {diags:?}");
+    assert_eq!(diags[0].message, "unterminated format string", "{diags:?}");
+    let opener = plain.find("f\"").unwrap() as u32;
+    assert_eq!(diags[0].span.lo, opener, "anchored at the literal opener");
+    assert_after_parses(&doc);
+
+    // a level-0 block comment cut by a newline records its partial row
+    // AND the outer format's unterminated row (block comment emitted first)
+    let commented = "function f() {\n    let s = f\"a {x /* c\n; let after = 1;\n}\n";
+    let (doc, diags) = parse(commented);
+    assert_eq!(diags.len(), 2, "comment + outer row: {diags:?}");
+    let comment_lo = commented.find("/* c").unwrap() as u32;
+    assert_eq!(diags[0].message, "unterminated block comment", "{diags:?}");
+    assert_eq!(
+        (diags[0].span.lo, diags[0].span.hi),
+        (comment_lo, comment_lo + 4),
+        "the partial comment row stops before the newline"
+    );
+    assert_eq!(diags[1].message, "unterminated format string", "{diags:?}");
+    assert_eq!(
+        diags[1].span.lo,
+        commented.find("f\"").unwrap() as u32,
+        "anchored at the literal opener"
+    );
+    assert_after_parses(&doc);
 }
 
 #[test]
-fn doc_edit_keeps_interpolation_spans_and_tokens() {
-    let old = "function f() -> nil { let s = f\"{x}\"; }\n";
-    let new = "function f() -> nil {\n    let s = f\"{x}\";\n}\n";
-    let mut doc = Doc::parse(old.to_string(), &mut Interner::new());
-    doc.edit(Edit::between(old, new), &mut Interner::new());
-    let cold = parse_with_recover(new.to_string(), &mut Interner::new());
-    assert_eq!(AstPrinter::json_of(&doc), AstPrinter::json_of(&cold));
+fn multiline_interpolation_keeps_spans_and_tokens() {
+    let src = "function f() -> nil {\n    let s = f\"{x}\";\n}\n";
+    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    assert!(
+        doc.ast().is_clean(),
+        "the multiline interpolation parses clean: {:?}",
+        doc.ast().errors()
+    );
 
     let toks = doc.tokens_in(doc.span());
     let mut found = None;
     for t in toks {
-        if let Tok::FStr(f) = &t.tok {
+        if let Tok::FormattedString(f) = &t.tok {
             for p in &f.parts {
                 if let FPart::Interpolation(it) = p {
                     found = Some((it.span, it.tokens.clone()));
@@ -274,7 +320,7 @@ fn doc_edit_keeps_interpolation_spans_and_tokens() {
             }
         }
     }
-    let (span, itoks) = found.expect("the interpolation survives the edit");
+    let (span, itoks) = found.expect("the interpolation token is present");
     assert_eq!(doc.text(span), "{x}");
     assert_eq!(itoks.len(), 1, "ordinary token stream, no synthetic EOF");
     let ast = doc.ast();

@@ -39,10 +39,9 @@ pub struct FnNode {
     /// rows and builtin's intrinsic surface) — the `;` closed them
     pub body: Option<Handle<BlockNode>>,
     /// did the body's block eat its own `}`? `false` when the parse
-    /// closed the body at EOF — the fn is still open (the edit lane's
-    /// survivor rule asks exactly this); `true` for the bodiless
-    /// signature (the `;` closed it) and the synthesized bodiless
-    /// fn of an EOF-truncated body
+    /// closed the body at EOF — the fn is still open; `true` for the
+    /// bodiless signature (the `;` closed it) and the synthesized
+    /// bodiless fn of an EOF-truncated body
     pub closed: bool,
     pub doc: DocData,
 }
@@ -102,21 +101,6 @@ impl ParamRef {
             ParamRef::Param(h) => h.span(ctx),
             ParamRef::SelfParam(h) => h.span(ctx),
             ParamRef::Error(h) => h.span(ctx),
-        }
-    }
-    pub fn is_error(self) -> bool {
-        matches!(self, ParamRef::Error(_))
-    }
-    pub fn as_param(self) -> Option<Handle<ParamNode>> {
-        match self {
-            ParamRef::Param(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_self_param(self) -> Option<Handle<SelfParamNode>> {
-        match self {
-            ParamRef::SelfParam(h) => Some(h),
-            _ => None,
         }
     }
 }

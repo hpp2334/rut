@@ -89,10 +89,10 @@ offer function multibyte() -> string {
 // mid-stream BOM is data.
 offer function bom() -> string {
     let p = SseParser::new();
-    p.feed(encode_utf8("\u{FEFF}data: a\n\n"));
+    p.feed(encode_utf8("\u00FEFFdata: a\n\n"));
     let a = ev_text(p.next());
     let q = SseParser::new();
-    q.feed(encode_utf8("data: \u{FEFF}x\n\n"));
+    q.feed(encode_utf8("data: \u00FEFFx\n\n"));
     let b = ev_text(q.next());
     let r = SseParser::new();
     r.feed(bytes::from([0xEF, 0xBB]));
@@ -151,7 +151,7 @@ offer function fact_only() -> string {
 
 offer function nul_id() -> string {
     let p = SseParser::new();
-    p.feed(encode_utf8("id: a\u{0}b\n\ndata: x\n\n"));
+    p.feed(encode_utf8("id: a\u000000b\n\ndata: x\n\n"));
     let a = ev_text(p.next());
     let v7 = id_text(p.last_event_id()); return f"{a};{v7}";
 }

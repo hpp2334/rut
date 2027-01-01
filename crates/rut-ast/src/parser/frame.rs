@@ -72,10 +72,20 @@ impl Depth {
         }
     }
 
-    /// The fenced/poison depth: past the budget so enclosing checks stay
-    /// silent (the one `nesting too deep` row is already reported).
+    /// The fenced/poison depth: strictly past the budget so enclosing
+    /// checks stay silent (the one `nesting too deep` row is already
+    /// reported) and a consumer can tell a poisoned hand-off apart from
+    /// a child sitting exactly on the budget.
     pub(crate) fn poison(at: Span) -> Depth {
-        Depth { n: MAX_DEPTH, at }
+        Depth {
+            n: MAX_DEPTH + 1,
+            at,
+        }
+    }
+
+    /// Is this hand-off past the budget (a depth refusal already fired)?
+    pub(crate) fn is_poisoned(self) -> bool {
+        self.n > MAX_DEPTH
     }
 }
 
@@ -100,8 +110,7 @@ pub(crate) enum Done {
     /// a struct/interface/host-struct body: (fields, methods, the brace
     /// pair's span — braces included; the decl node's `body_span`, the
     /// LSP head slice's right cut — and whether the body's own `}`
-    /// landed; EOF did not close it, and the edit lane's survivor rule
-    /// asks exactly this)
+    /// landed; EOF did not close it)
     Body(Vec<crate::FieldRef>, Vec<crate::MethodRef>, Span, bool),
     WhenParts {
         scrut: ExprRef,
@@ -123,6 +132,9 @@ pub(crate) struct Fenced {
     pub(crate) error: Handle<ErrorNode>,
     pub(crate) kind: FenceKind,
     pub(crate) consumed_boundary: bool,
+    /// true when the driver refused the child on the depth budget (the
+    /// fence is a poisoned depth leaf), false for grammar recovery.
+    pub(crate) depth_fenced: bool,
 }
 
 /// One driver stack slot: the frame plus its `FrameEntry` record.
@@ -475,6 +487,7 @@ impl RecoverFrame {
             error,
             kind: self.req.kind,
             consumed_boundary: consumed,
+            depth_fenced: false,
         }))
     }
 

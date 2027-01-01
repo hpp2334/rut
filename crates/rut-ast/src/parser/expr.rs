@@ -10,7 +10,7 @@
 //! recovery fence (the recovery ladder's part tier).
 
 use crate::lexer::span::{Span, MAX_DEPTH};
-use crate::lexer::token::{FPart, FStrTok, FloatSuffix, InterpolationTok, Tok, Token};
+use crate::lexer::token::{FPart, FloatSuffix, FormattedStringTok, InterpolationTok, Tok, Token};
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
@@ -19,15 +19,12 @@ use crate::{
     WhenExprNode,
 };
 
-use crate::parser::frame::{Boundary, Depth, Done, FenceKind, Frame, RecoverReq, Step};
+use crate::parser::frame::{Boundary, Depth, Done, FenceKind, Fenced, Frame, RecoverReq, Step};
 use crate::parser::item::ParamsFrame;
 use crate::parser::stmt::{BlockFrame, IfFrame, WhenFrame, STANDALONE_BLOCK_MSG};
 use crate::parser::ty::TypeFrame;
 use crate::parser::{is_name_reserved, is_reserved_kw, Name, Parser};
 
-/// The value-position `Self` refusal — one row at the `Self` token; the
-/// `Self { .. }` record head stays legal via `SelfTyNode`.
-pub(crate) const SELF_VALUE_MSG: &str = "`Self` is a type name, not a value — spell the struct's own name (`C::new(..)`, not `Self::new(..)`) or use `self`";
 /// The interpolation-reference grammar's rows.
 const INTERP_NEEDS_REF: &str = "an interpolation needs a reference";
 const INTERP_HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
@@ -36,10 +33,22 @@ const INTERP_MISSING_CLOSE: &str = "expected '}' to close interpolation";
 /// Can this token begin a type? The `__builtin_typeof` operand's gate —
 /// the anchored malformed-operand error fires when it cannot.
 fn tok_starts_type(t: &Tok) -> bool {
-    matches!(
-        t,
-        Tok::Ident(_) | Tok::Question | Tok::LBracket | Tok::LParen
-    )
+    matches!(t, Tok::Ident | Tok::Question | Tok::LBracket | Tok::LParen)
+}
+
+/// Format a tuple-field digit index into the stack buffer without a
+/// per-occurrence heap allocation; the slice is ASCII digits.
+fn decimal_u64(mut v: u64, buf: &mut [u8; 20]) -> &str {
+    let mut at = buf.len();
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&buf[at..]).expect("decimal digits are ASCII")
 }
 
 /// how the frame was entered — `parse_expr` vs `parse_unary` in v1
@@ -660,7 +669,7 @@ impl AtomFrame {
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         debug_assert!(matches!(self.stage, AtomStage::Primary));
         let sp = p.span();
-        if matches!(p.tok(), Tok::Ident(_)) {
+        if matches!(p.tok(), Tok::Ident) {
             return self.ident_atom(p, sp);
         }
         match p.tok() {
@@ -715,7 +724,7 @@ impl AtomFrame {
                 .allocate(&mut p.ast);
                 self.finish(p, e)
             }
-            Tok::FStr(f) => {
+            Tok::FormattedString(f) => {
                 let f = f.clone();
                 p.bump();
                 Step::Push(Frame::FStr(FStrFrame::new(f, sp)))
@@ -745,7 +754,7 @@ impl AtomFrame {
                 })
             }
             _ => {
-                let found = p.peek(0).describe();
+                let found = p.describe_here();
                 p.err_here(format!("expected an expression, found {found}"));
                 Step::Pop(Done::Failed)
             }
@@ -753,8 +762,8 @@ impl AtomFrame {
     }
 
     /// Identifier-headed atoms and the keyword folds. Every keyword test
-    /// is a borrowed match; only an adopted identifier spelling is cloned
-    /// once for interning.
+    /// is a borrowed match; adopted identifier spellings are interned
+    /// straight from their source slice.
     fn ident_atom(&mut self, p: &mut Parser, sp: Span) -> Step {
         if p.at_kw("when") && matches!(p.peek(1).tok, Tok::LParen) {
             return Step::Push(Frame::When(WhenFrame::new(p)));
@@ -809,32 +818,20 @@ impl AtomFrame {
             let e = SelfNode { span: sp }.allocate(&mut p.ast);
             return self.finish(p, e);
         }
-        if p.at_kw("Self") {
+        // `Self { .. }` — the struct-private literal; value-position
+        // `Self` falls through to the one name gate as a reserved word
+        if p.at_kw("Self") && matches!(p.peek(1).tok, Tok::LBrace) {
             p.bump();
-            // `Self { .. }` — the struct-private literal
-            if matches!(p.tok(), Tok::LBrace) {
-                return self.record_enter_self(p, sp);
-            }
-            // value-position `Self` is one located refusal; fence the
-            // `::` path tail/generics/postfix/call chain through the
-            // statement terminator and hand back an Error slot
-            let mark = p.mark();
-            p.err(sp, SELF_VALUE_MSG);
-            skim_self_value_chain(p);
-            let full = Span::new(sp.lo, p.prev_end.max(sp.lo));
-            let h = p.fence_span(full, mark);
-            p.child_depth = Depth::new(1, sp);
-            return Step::Pop(Done::Expr(ExprRef::Error(h)));
+            return self.record_enter_self(p, sp);
         }
         // struct literal: `Ident {` (struct only)
-        if matches!(p.peek(1).tok, Tok::LBrace)
-            && !matches!(p.tok(), Tok::Ident(name) if is_reserved_kw(name))
-        {
-            let name = match p.tok() {
-                Tok::Ident(name) => name.clone(),
-                _ => unreachable!("checked an identifier above"),
-            };
-            let ident = p.names.intern(&name);
+        if matches!(p.peek(1).tok, Tok::LBrace) && !is_reserved_kw(p.tok_text()) {
+            debug_assert!(
+                matches!(p.tok(), Tok::Ident),
+                "an ident atom enters with an identifier token"
+            );
+            let name = p.tok_text();
+            let ident = p.names.intern(name);
             p.bump(); // the type ident
             return self.record_enter(p, crate::Name { ident, span: sp });
         }
@@ -852,7 +849,7 @@ impl AtomFrame {
         if p.at_kw("__builtin_typeof") {
             p.bump();
             if !tok_starts_type(p.tok()) {
-                let found = p.peek(0).describe();
+                let found = p.describe_here();
                 p.err(
                     sp,
                     format!("`__builtin_typeof` needs a type operand — found {found}"),
@@ -971,10 +968,9 @@ impl AtomFrame {
                         if let Tok::Int(v, None) = p.tok() {
                             let v = *v;
                             let sp = p.bump();
-                            Some(crate::Name {
-                                ident: p.names.intern(&v.to_string()),
-                                span: sp,
-                            })
+                            let mut digits = [0u8; 20];
+                            let ident = p.names.intern(decimal_u64(v, &mut digits));
+                            Some(crate::Name { ident, span: sp })
                         } else {
                             p.expect_ident("a member name")
                         }
@@ -1712,16 +1708,238 @@ impl AtomFrame {
         }
     }
 
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        // the atom's own expression-level recovery: the transaction
-        // already consumed the region; hand the shallow Error operand
-        // up without re-entering the indentation/primary depth path
-        if let Done::Fenced(f) = &d {
-            if matches!(self.stage, AtomStage::Primary) && f.kind == FenceKind::Expr {
-                p.child_depth = Depth::ZERO;
-                return Step::Pop(Done::Expr(ExprRef::Error(f.error)));
+    /// A depth-fenced child is terminal for its container: close with a
+    /// partial/error node (or hand the error up) instead of re-pushing
+    /// another child at the same token.
+    fn absorb_fenced(&mut self, p: &mut Parser, f: Fenced) -> Step {
+        if !f.depth_fenced {
+            // an ordinary grammar-recovery fence is a leaf error, not a
+            // depth refusal: never poison the depth account
+            p.child_depth = Depth::ZERO;
+            return match self.stage {
+                AtomStage::AsyncBody { .. } => {
+                    let b = p.shallow_block(f.error);
+                    self.absorb(p, Done::Block(b))
+                }
+                AtomStage::TypeidTy { .. }
+                | AtomStage::PathGen { .. }
+                | AtomStage::PathSegGen { .. }
+                | AtomStage::PostDotGen { .. } => self.absorb(p, Done::Ty(TyRef::Error(f.error))),
+                _ => self.absorb(p, Done::Expr(ExprRef::Error(f.error))),
+            };
+        }
+        match self.stage {
+            AtomStage::AsyncBody { .. } => {
+                let b = p.shallow_block(f.error);
+                self.absorb(p, Done::Block(b))
+            }
+            AtomStage::TypeidTy { .. }
+            | AtomStage::PathGen { .. }
+            | AtomStage::PathSegGen { .. }
+            | AtomStage::PostDotGen { .. } => self.absorb_terminal_ty(p, TyRef::Error(f.error)),
+            _ => self.absorb_terminal_expr(p, ExprRef::Error(f.error)),
+        }
+    }
+
+    /// Leave a container with a poison depth and no further child push.
+    fn leave_terminal(&mut self, p: &mut Parser, node: ExprRef, poison: Depth) -> Step {
+        self.depth = poison;
+        p.child_depth = poison;
+        Step::Pop(Done::Expr(node))
+    }
+
+    /// Consume the remainder of a terminal container up to its own
+    /// closer (or the enclosing statement boundary) without parsing or
+    /// pushing another child. Never consumes an enclosing closer.
+    fn consume_terminal_tail(p: &mut Parser, close: Tok) {
+        loop {
+            if *p.tok() == close {
+                p.bump();
+                return;
+            }
+            match p.tok() {
+                Tok::Comma => {
+                    p.bump();
+                }
+                Tok::Eof | Tok::Semi | Tok::RParen | Tok::RBracket | Tok::RBrace => return,
+                _ => p.skim_expr_rest(),
             }
         }
+    }
+
+    fn absorb_terminal_ty(&mut self, p: &mut Parser, t: TyRef) -> Step {
+        let poison = Depth::poison(p.span());
+        p.child_depth = poison;
+        let span = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
+        let node = match &mut self.stage {
+            AtomStage::TypeidTy { lo } => TypeidNode {
+                span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
+                ty: t,
+            }
+            .allocate(&mut p.ast),
+            AtomStage::PathGen { segs, args } => {
+                let mut segs = std::mem::take(segs);
+                let mut generics = std::mem::take(args);
+                generics.push(t);
+                segs[0].generics = generics;
+                PathNode { span, segs }.allocate(&mut p.ast)
+            }
+            AtomStage::PathSegGen { segs, name, args } => {
+                let mut segs = std::mem::take(segs);
+                let mut generics = std::mem::take(args);
+                generics.push(t);
+                segs.push(PathSeg {
+                    name: *name,
+                    generics,
+                });
+                PathNode { span, segs }.allocate(&mut p.ast)
+            }
+            AtomStage::PostDotGen { recv, name, args } => {
+                let mut generics = std::mem::take(args);
+                generics.push(t);
+                MethodNode {
+                    span,
+                    recv: *recv,
+                    member: Some(*name),
+                    generics,
+                    args: Vec::new(),
+                    rparen: None,
+                }
+                .allocate(&mut p.ast)
+            }
+            _ => unreachable!("terminal type at a non-type atom stage"),
+        };
+        self.leave_terminal(p, node, poison)
+    }
+
+    fn absorb_terminal_expr(&mut self, p: &mut Parser, e: ExprRef) -> Step {
+        let poison = Depth::poison(p.span());
+        p.child_depth = poison;
+        let span = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
+        match &mut self.stage {
+            AtomStage::Primary | AtomStage::Postfix { .. } | AtomStage::PathColons { .. } => {
+                self.leave_terminal(p, e, poison)
+            }
+            AtomStage::AsyncBody { .. } | AtomStage::TypeidTy { .. } => {
+                unreachable!("terminal expression at a non-expression atom stage")
+            }
+            AtomStage::Paren {
+                first,
+                e: slot,
+                elems,
+                ..
+            } => {
+                let first = *first;
+                let slot = slot.take();
+                let mut all = std::mem::take(elems);
+                let result = if first && slot.is_none() && all.is_empty() {
+                    e
+                } else {
+                    if let Some(v) = slot {
+                        all.push(v);
+                    }
+                    all.push(e);
+                    TupleNode { span, elems: all }.allocate(&mut p.ast)
+                };
+                Self::consume_terminal_tail(p, Tok::RParen);
+                self.leave_terminal(p, result, poison)
+            }
+            AtomStage::Array { elems } => {
+                let mut elems = std::mem::take(elems);
+                elems.push(e);
+                Self::consume_terminal_tail(p, Tok::RBracket);
+                let node = ArrayLitNode { span, elems }.allocate(&mut p.ast);
+                self.leave_terminal(p, node, poison)
+            }
+            AtomStage::Repeat { value } => {
+                let value = *value;
+                Self::consume_terminal_tail(p, Tok::RBracket);
+                let node = ArrayRepeatNode {
+                    span,
+                    value,
+                    count: e,
+                }
+                .allocate(&mut p.ast);
+                self.leave_terminal(p, node, poison)
+            }
+            AtomStage::Record { ty, fields } => {
+                let ty = *ty;
+                let mut fields = std::mem::take(fields);
+                let cur_key = self.cur_key.take();
+                if let Some(key) = cur_key {
+                    let field = field_of_key(&p.ast, key);
+                    fields.push(FieldInit {
+                        key,
+                        field,
+                        colon: true,
+                        value: e,
+                    });
+                } else if fields.is_empty() {
+                    Self::consume_terminal_tail(p, Tok::RBrace);
+                    return self.leave_terminal(p, e, poison);
+                }
+                Self::consume_terminal_tail(p, Tok::RBrace);
+                let node = RecordLitNode { span, ty, fields }.allocate(&mut p.ast);
+                self.leave_terminal(p, node, poison)
+            }
+            AtomStage::PostCall { callee, args, .. } => {
+                let callee = *callee;
+                let mut args = std::mem::take(args);
+                args.push(e);
+                let rparen = matches!(p.tok(), Tok::RParen).then(|| p.span());
+                Self::consume_terminal_tail(p, Tok::RParen);
+                let node = CallNode {
+                    span,
+                    callee,
+                    args,
+                    rparen,
+                }
+                .allocate(&mut p.ast);
+                self.leave_terminal(p, node, poison)
+            }
+            AtomStage::PostDotCall {
+                recv,
+                name,
+                generics,
+                args,
+                ..
+            } => {
+                let recv = *recv;
+                let name = *name;
+                let generics = std::mem::take(generics);
+                let mut args = std::mem::take(args);
+                args.push(e);
+                let rparen = matches!(p.tok(), Tok::RParen).then(|| p.span());
+                Self::consume_terminal_tail(p, Tok::RParen);
+                let node = MethodNode {
+                    span,
+                    recv,
+                    member: Some(name),
+                    generics,
+                    args,
+                    rparen,
+                }
+                .allocate(&mut p.ast);
+                self.leave_terminal(p, node, poison)
+            }
+            AtomStage::PostDotGen { .. }
+            | AtomStage::PathGen { .. }
+            | AtomStage::PathSegGen { .. } => {
+                let ExprRef::Error(h) = e else {
+                    unreachable!("terminal expression at a type-arg stage is an error fence")
+                };
+                self.absorb_terminal_ty(p, TyRef::Error(h))
+            }
+            AtomStage::PostIndex { recv } => {
+                let recv = *recv;
+                Self::consume_terminal_tail(p, Tok::RBracket);
+                let node = IndexNode { span, recv, idx: e }.allocate(&mut p.ast);
+                self.leave_terminal(p, node, poison)
+            }
+        }
+    }
+
+    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
             // the async block's body landed: the block IS the expression
             Done::Block(b) => match self.stage {
@@ -1738,6 +1956,9 @@ impl AtomFrame {
             },
             Done::Expr(e) => {
                 let cd = p.child_depth;
+                if cd.is_poisoned() {
+                    return self.absorb_terminal_expr(p, e);
+                }
                 match &mut self.stage {
                     AtomStage::Primary => {
                         self.depth = self.depth.max(cd);
@@ -1854,6 +2075,9 @@ impl AtomFrame {
                 }
             }
             Done::Ty(t) => {
+                if p.child_depth.is_poisoned() {
+                    return self.absorb_terminal_ty(p, t);
+                }
                 match &mut self.stage {
                     AtomStage::TypeidTy { lo } => {
                         let lo = *lo;
@@ -1905,23 +2129,7 @@ impl AtomFrame {
                 .allocate(&mut p.ast);
                 self.finish(p, node)
             }
-            Done::Fenced(f) => match self.stage {
-                AtomStage::AsyncBody { .. } => {
-                    let b = p.shallow_block(f.error);
-                    self.absorb(p, Done::Block(b))
-                }
-                AtomStage::TypeidTy { .. }
-                | AtomStage::PathGen { .. }
-                | AtomStage::PathSegGen { .. }
-                | AtomStage::PostDotGen { .. } => {
-                    p.child_depth = Depth::poison(p.span());
-                    self.absorb(p, Done::Ty(TyRef::Error(f.error)))
-                }
-                _ => {
-                    p.child_depth = Depth::poison(p.span());
-                    self.absorb(p, Done::Expr(ExprRef::Error(f.error)))
-                }
-            },
+            Done::Fenced(f) => self.absorb_fenced(p, f),
             Done::Failed => match self.stage {
                 AtomStage::Paren { first, .. } => {
                     // v1: a failed first element re-enters the loop top;
@@ -2105,7 +2313,7 @@ pub(crate) struct FStrFrame {
 }
 
 impl FStrFrame {
-    pub(crate) fn new(f: FStrTok, sp: Span) -> Self {
+    pub(crate) fn new(f: FormattedStringTok, sp: Span) -> Self {
         FStrFrame {
             sp,
             parts_in: f.parts,
@@ -2171,8 +2379,9 @@ fn parse_interpolation(p: &mut Parser, tok: InterpolationTok) -> crate::Handle<I
         fail = Some((span, INTERP_NEEDS_REF.to_string()));
     } else {
         let first = &body[0];
+        let first_text = p.text(first.span);
         match &first.tok {
-            Tok::Ident(s) if s == "self" => {
+            Tok::Ident if first_text == "self" => {
                 if body.len() > 1 {
                     fail = Some((body[1].span, INTERP_HOLDS_ONE.to_string()));
                 } else {
@@ -2180,10 +2389,7 @@ fn parse_interpolation(p: &mut Parser, tok: InterpolationTok) -> crate::Handle<I
                     target = Some(InterpolationRef::Self_(node));
                 }
             }
-            Tok::Ident(s) if s == "Self" => {
-                fail = Some((first.span, SELF_VALUE_MSG.to_string()));
-            }
-            Tok::Ident(s) if !is_name_reserved(s) => {
+            Tok::Ident if !is_name_reserved(first_text) => {
                 let mut seg_tokens: Vec<&Token> = vec![first];
                 let mut i = 1usize;
                 let mut bad: Option<(Span, String)> = None;
@@ -2193,13 +2399,10 @@ fn parse_interpolation(p: &mut Parser, tok: InterpolationTok) -> crate::Handle<I
                         break;
                     }
                     match &body[i + 1].tok {
-                        Tok::Ident(seg) if !is_name_reserved(seg) => {
-                            if seg == "self" {
+                        Tok::Ident => {
+                            let seg = p.text(body[i + 1].span);
+                            if is_name_reserved(seg) || seg == "self" {
                                 bad = Some((body[i + 1].span, INTERP_HOLDS_ONE.to_string()));
-                                break;
-                            }
-                            if seg == "Self" {
-                                bad = Some((body[i + 1].span, SELF_VALUE_MSG.to_string()));
                                 break;
                             }
                             seg_tokens.push(&body[i + 1]);
@@ -2220,12 +2423,14 @@ fn parse_interpolation(p: &mut Parser, tok: InterpolationTok) -> crate::Handle<I
                     let segs: Vec<PathSeg> = seg_tokens
                         .iter()
                         .map(|t| {
-                            let Tok::Ident(s) = &t.tok else {
-                                unreachable!()
-                            };
+                            debug_assert!(
+                                matches!(t.tok, Tok::Ident),
+                                "path segments are identifier tokens"
+                            );
+                            let name = p.text(t.span);
                             PathSeg {
                                 name: Name {
-                                    ident: p.names.intern(s),
+                                    ident: p.names.intern(name),
                                     span: t.span,
                                 },
                                 generics: Vec::new(),
@@ -2255,48 +2460,4 @@ fn parse_interpolation(p: &mut Parser, tok: InterpolationTok) -> crate::Handle<I
         target.expect("a valid interpolation has a reference target")
     };
     InterpolationExpr { span, target }.alloc_plain(&mut p.ast)
-}
-
-/// Value-position `Self`: consume its `::` path tail / generics /
-/// postfix / call chain through the statement boundary (not the
-/// boundary itself) so the next statement parses clean.
-fn skim_self_value_chain(p: &mut Parser) {
-    let mut depth = 0i32;
-    let mut angle = 0i32;
-    loop {
-        match p.tok() {
-            Tok::Eof => return,
-            Tok::LParen | Tok::LBracket | Tok::LBrace => {
-                depth += 1;
-                p.bump();
-            }
-            Tok::RParen | Tok::RBracket | Tok::RBrace => {
-                if depth == 0 {
-                    return;
-                }
-                depth -= 1;
-                p.bump();
-            }
-            Tok::Semi | Tok::Comma if depth == 0 && angle == 0 => return,
-            Tok::Lt if depth == 0 => {
-                angle += 1;
-                p.bump();
-            }
-            Tok::Gt if depth == 0 && angle > 0 => {
-                angle -= 1;
-                p.bump();
-            }
-            Tok::Shl if depth == 0 => {
-                angle += 2;
-                p.bump();
-            }
-            Tok::Shr if depth == 0 && angle > 0 => {
-                angle = (angle - 2).max(0);
-                p.bump();
-            }
-            _ => {
-                p.bump();
-            }
-        }
-    }
 }

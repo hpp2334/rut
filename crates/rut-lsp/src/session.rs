@@ -95,9 +95,9 @@ impl Session {
 
     /// one document change in, a coherent session out, the file's id
     /// answered. THE ONE-WORLD LAW: a file under `uri` that is open
-    /// syncs in place (the incremental `Doc::edit` pipeline + the
-    /// UTF-16 view rebuild + the lazy views drop + the decl map
-    /// rebuild — one parse per change, never per query); a file under
+    /// cold re-parses in place (a cold `Document::parse` — the UTF-16
+    /// view, lazy views and decl map rebuilt from the fresh parse; one
+    /// parse per change, never per query); a file under
     /// `uri` that is closed REOPENS — `open = true` and the same sync
     /// over the text it kept (its stamp survives untouched); no file
     /// under the uri mounts
@@ -105,8 +105,8 @@ impl Session {
     /// open document no loader ever stamped.
     ///
     /// A DOCUMENT'S PARSE IS ONE GRAMMAR: a file the world already
-    /// holds keeps its document (the sync only edits it — the tree
-    /// repairs incrementally), a uri no mount owns is a scratch, and
+    /// holds keeps its document (the sync cold re-parses it — the
+    /// version stays monotonic), a uri no mount owns is a scratch, and
     /// [`Stamp::scratch`](crate::world::Stamp::scratch) stamps it
     /// origin-only. No re-parse here revises a mount's word.
     pub(crate) fn sync(&mut self, uri: &str, src: &str) -> FileId {
@@ -119,8 +119,9 @@ impl Session {
                 return self.world.mount(f);
             }
         };
-        // the edit interns into the SAME table its document was parsed
-        // with — the world's (the sync door's own field-level borrows)
+        // the re-parse interns into the SAME table its document was
+        // parsed with — the world's (the sync door's own field-level
+        // borrows)
         self.world.sync_file(id, src);
         id
     }

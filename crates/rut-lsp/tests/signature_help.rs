@@ -301,7 +301,7 @@ fn a_control_paren_does_not_hide_the_enclosing_call() {
     assert_eq!(slot, Some(1));
 }
 
-// ---- doc comments ride along ----
+// ---- comment chains ride along ----
 
 #[test]
 fn doc_lines_render_as_documentation() {

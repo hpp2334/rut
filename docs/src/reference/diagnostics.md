@@ -14,9 +14,10 @@ One model serves every frontend and checking stage
 struct Diag { span: Span, message: String, file: Option<String> }
 ```
 
-Byte-offset spans index the normalized source text (LF-only, one leading
-BOM stripped); `file` is the label the producer gives the source the span
-indexes — never a filesystem path inside a loaded package. The labels:
+Byte-offset spans index the raw source text exactly as loaded (one leading
+BOM is skipped as scan trivia; `\n`, `\r\n`, and lone `\r` are logical
+line breaks in place); `file` is the label the producer gives the source the
+span indexes — never a filesystem path inside a loaded package. The labels:
 
 - **`rut run`, the driver, and the browser compile** use the session's
   package label: a package's bare name while that name is unique in the
@@ -83,14 +84,14 @@ Rendering is bounded by one set of constants in `rut_ast::lexer::diag`:
 
 Control characters are escaped in messages and snippets (single-line
 spellings such as `\n`, `\t`, `\u{7}`, `\u{1b}`) and a U+FEFF BOM is
-rendered escaped (`\u{feff}`), never echoed raw. Columns are computed
-against the canonical BOM-free text through a per-source line table. The
-parser recovers at statement boundaries and keeps going, so a file yields
-many diagnostics, not one (up to the budget); an unclosed `{` is one
-opener-anchored diagnostic
-(``unclosed `{` — expected `}` before end of file``), not a cascade or a
-silent closer. Compilation stops before emission if any diagnostic
-exists; there is no warnings-only lane.
+rendered escaped (`\u{feff}`), never echoed raw. Columns and line starts
+are computed against the raw source text through a per-source line table
+(one leading BOM is skipped as scan trivia but stays in place in the raw
+text). The parser recovers at statement boundaries and keeps going, so a
+file yields many diagnostics, not one (up to the budget); an unclosed `{`
+is one opener-anchored diagnostic (``unclosed `{` — expected `}` before
+end of file``), not a cascade or a silent closer. Compilation stops before
+emission if any diagnostic exists; there is no warnings-only lane.
 
 A compile trap worth knowing: name-level misses are not all one shape.
 A name nothing offers is the bare *unresolved name*; a head that IS
@@ -130,17 +131,20 @@ The message families name the construct and the fix:
   or bind a `string` first `` — never a nonexistent API. A `Future<T>`
   reference gets the shared cold-future `await`/`launch_future` hint
   instead.
-- An invalid format-string interpolation is one parser diagnostic at the
-  offending token/opener: `an interpolation needs a reference` (empty or
-  trivia-only `{}`), `an interpolation holds one reference — write {name}`
-  (a non-reference token: a call, field, index, literal, operator, nested
-  plain/raw/format string, or a trailing token),
-  `expected '}' to close interpolation` (at the opening `{`), or
-  `` `Self` is a type name, not a value — spell the struct's own name
-  (`C::new(..)`, not `Self::new(..)`) or use `self` `` at `Self`. The
-  failed interpolation keeps an `InterpolationExpr` with an
+- A non-quote invalid format-string interpolation is one parser diagnostic
+  at the offending token/opener: `an interpolation needs a reference` (empty
+  or trivia-only `{}`), `an interpolation holds one reference — write
+  {name}` (a non-reference token: a call, field, index, literal, operator,
+  a reserved name (`Self` included), or a trailing token), or
+  `expected '}' to close interpolation` (at the opening `{`). The failed
+  interpolation keeps an `InterpolationExpr` with an
   `InterpolationRef::Error` target, and the following statements parse
-  clean — never a second lexer row or an end-of-file cascade.
+  clean — never a second lexer row or an end-of-file cascade. A `"` inside
+  an interpolation is not tokenized as a nested string: it closes the
+  interpolation window at `{` and the enclosing format body resumes on that
+  quote, so the parser first reports the missing `}`; at level 0 (or on a
+  full hash delimiter) the format closes there and the root-level remainder
+  may add cascade rows.
 - Integer literals are judged against the expected target type: a fitting
   value names that type's suffix (`integer literal 4294967295 exceeds the
   \`int32\` default — add an explicit suffix like \`uint32\``; a float position
@@ -194,7 +198,7 @@ struct Diag { file: String, start: u32, end: u32, kind: String, message: String 
 ```
 
 `file` is the label above (`""` for a file-less/graph-level or emit
-refusal), `start`/`end` are byte offsets into that file's canonical text,
+refusal), `start`/`end` are byte offsets into that file's raw source text,
 `kind` is `"error"` (or `"emit"` for an emission-failure record), and
 `message` is the rendered sentence. `CompiledRun::render_diags()` runs the one
 caret renderer against the driver's own loaded source map (the compile

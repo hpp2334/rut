@@ -1,6 +1,7 @@
-//! Tokens — one flat exhaustive enum. Keywords are `Ident`s
-//! (the parser matches them by interner text); every word lexes as a
-//! plain `Ident` and unknown keywords draw the ordinary parser errors.
+//! Tokens — one flat exhaustive enum. Keywords are `Ident`s (the
+//! parser matches them by their source slice); `true`/`false` lex as
+//! `Bool`, and every other word lexes as a plain `Ident` — unknown
+//! keywords draw the ordinary parser errors.
 
 use super::span::Span;
 
@@ -9,11 +10,11 @@ pub enum Tok {
     // literals
     Int(u64, Option<IntSuffix>),
     Float(u64 /*f64 bits*/, Option<FloatSuffix>),
-    Str(String),    // decoded UTF-8, escapes resolved
-    RawStr(String), // no escape processing
-    FStr(FStrTok),  // parts + lexed interpolation token windows
+    Str(String),    // decoded UTF-8, escapes resolved; raw line breaks become '\n'
+    RawStr(String), // no escape processing; raw line breaks become '\n'
+    FormattedString(FormattedStringTok), // parts + lexed interpolation token windows
     Bool(bool),
-    Ident(String), // every word — keywords included; the parser matches them by text
+    Ident, // every word except true/false — keywords included; text is read from the source span
 
     // punctuation & operators — exhaustive, single flat enum
     LParen,
@@ -83,7 +84,7 @@ pub enum FloatSuffix {
 
 /// `f"..."` — interleaved literal chunks and interpolation references.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct FStrTok {
+pub struct FormattedStringTok {
     pub parts: Vec<FPart>,
 }
 
@@ -97,7 +98,12 @@ pub enum FPart {
 }
 
 /// One interpolation's token window. `span` is brace-inclusive for a
-/// closed interpolation and `{`..stop for an unterminated one.
+/// closed interpolation and `{`..stop for an unterminated one. Quote/EOF
+/// unterminated windows are preserved as `FPart::Interpolation`; a
+/// level-0 raw newline unwinds the enclosing format literal and discards
+/// its pending interpolation window (no `InterpolationTok` is emitted,
+/// so the lexer's `unterminated format string` row is the only row and
+/// no parser row follows).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterpolationTok {
     pub span: Span,
@@ -110,75 +116,167 @@ pub struct Token {
     pub span: Span,
 }
 
-/// Move a token — and the interpolation tokens riding an `FStr`
-/// interior — by `by` bytes (a suffix shift by an edit's length delta;
-/// the splice's one use, recursing the same way).
-pub(crate) fn shift_token(t: &mut Token, by: i64) {
-    t.span.lo = (t.span.lo as i64 + by) as u32;
-    t.span.hi = (t.span.hi as i64 + by) as u32;
-    if let Tok::FStr(f) = &mut t.tok {
-        for part in &mut f.parts {
-            if let FPart::Interpolation(interp) = part {
-                interp.span.lo = (interp.span.lo as i64 + by) as u32;
-                interp.span.hi = (interp.span.hi as i64 + by) as u32;
-                for h in &mut interp.tokens {
-                    shift_token(h, by);
-                }
-            }
-        }
-    }
-}
-
-/// One comment, collected when the caller opts in (`lex_collect`).
-/// A SIDE TABLE over the token stream — the parser never sees comments;
-/// every comment the one lexer trivia scanner skips is ordinary trivia
-/// (including those inside an interpolation). `doc` follows the rustc
-/// convention: `///` and `/** … */` are outer doc comments, `//!` and
-/// `/*! … */` inner ones (`////` and `/**/` are plain). The interior is
-/// a pure view into the document's normalized text via [`Comment::text`]:
-/// only the MARKER delimiters are stripped — leading `*`s and spacing
-/// stay for the renderer to trim.
-#[derive(Clone, Debug, PartialEq)]
+/// One comment — always recorded by the lexer's side table; the parser
+/// never sees source for comments and every comment is ordinary trivia.
+/// The interior is a pure view into the document's raw text via
+/// [`Comment::text`]: only the marker delimiters are stripped, with a
+/// line comment's trailing ASCII space/tab trimmed off `span.hi`.
+///
+/// The same row also carries the parser's chain metadata: `next_code`
+/// is the first byte at or after `span.hi` outside the ASCII layout gap
+/// (space, tab, `\n`, `\r`; `u32::MAX` at end of file), `nl_after`
+/// counts the logical raw line breaks (`\n`, `\r\n`, lone `\r`) in
+/// that gap, and `attachable` marks a `//` comment whose raw-line prefix
+/// after the optional leading BOM is empty or only ASCII space/tab.
+/// Non-ASCII whitespace (NBSP, U+3000) and controls are code bytes, not
+/// layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Comment {
+    /// the comment's span, marker included
     pub span: Span,
-    pub doc: bool,
+    /// first byte outside the ASCII layout gap at/after the comment's end
+    pub next_code: u32,
+    /// logical raw line breaks in the ASCII gap before `next_code`
+    pub nl_after: u32,
+    /// a line comment whose line prefix (after optional BOM) is empty or ASCII space/tab
+    pub attachable: bool,
 }
 
 impl Comment {
     /// The comment's interior — a borrowed view into `src` with only the
-    /// marker delimiters stripped (a closed block's closing `*/`
-    /// included). Line comments carry their trailing-space trim in
-    /// `span.hi`; the interior's leading space is preserved.
+    /// marker delimiters stripped (`//`, or `/*` plus a closing `*/`).
     pub fn text<'a>(&self, src: &'a str) -> &'a str {
-        let whole = &src[self.span.lo as usize..self.span.hi as usize];
-        let line = whole.starts_with("//");
-        let start = (if self.doc { 3 } else { 2 }).min(whole.len());
-        let end = if !line && whole.len() >= 4 && whole.ends_with("*/") {
-            whole.len() - 2
+        comment_interior(self.span, src)
+    }
+}
+
+/// The one comment-interior rule: strip only the opening `//` (line) or
+/// the `/*` opener plus a closing `*/` when present (block). No leading
+/// trim and no doc-comment special case. The span must be a char-boundary
+/// range beginning at a comment marker.
+pub fn comment_interior(span: Span, src: &str) -> &str {
+    let start = span.lo as usize;
+    let end = span.hi as usize;
+    debug_assert!(
+        start <= end && end <= src.len(),
+        "comment span {start}..{end} escapes source of {} bytes",
+        src.len()
+    );
+    debug_assert!(
+        src.is_char_boundary(start) && src.is_char_boundary(end),
+        "comment span {start}..{end} is not on char boundaries"
+    );
+    let whole = &src[start..end];
+    if let Some(rest) = whole.strip_prefix("//") {
+        rest
+    } else if let Some(rest) = whole.strip_prefix("/*") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[bytes.len() - 2] == b'*' && bytes[bytes.len() - 1] == b'/' {
+            &rest[..rest.len() - 2]
         } else {
-            whole.len()
-        };
-        if end < start {
-            return &whole[whole.len()..];
+            rest
         }
-        &whole[start..end]
+    } else {
+        unreachable!("comment span must begin with `//` or `/*`: {whole:?}")
+    }
+}
+
+impl Tok {
+    /// Source-less description of an expected token for diagnostics
+    /// ("expected X, found Y"). Exhaustive over every token variant and
+    /// never reads a span; `Token::describe` is the source-span reading
+    /// path for genuine lexed tokens.
+    pub fn describe_expected(&self) -> String {
+        use Tok::*;
+        match self {
+            Int(..) => "integer literal".into(),
+            Float(..) => "float literal".into(),
+            Str(_) => "string literal".into(),
+            RawStr(_) => "raw string literal".into(),
+            FormattedString(_) => "format string".into(),
+            Bool(b) => format!("`{b}`"),
+            Ident => "identifier".into(),
+            LParen => "`(`".into(),
+            RParen => "`)`".into(),
+            LBrace => "`{`".into(),
+            RBrace => "`}`".into(),
+            LBracket => "`[`".into(),
+            RBracket => "`]`".into(),
+            Comma => "`,`".into(),
+            Semi => "`;`".into(),
+            Colon => "`:`".into(),
+            Colon2 => "`::`".into(),
+            Dot => "`.`".into(),
+            Arrow => "`->`".into(),
+            Plus => "`+`".into(),
+            Minus => "`-`".into(),
+            Star => "`*`".into(),
+            Slash => "`/`".into(),
+            Percent => "`%`".into(),
+            AmpAmp => "`&&`".into(),
+            PipePipe => "`||`".into(),
+            Bang => "`!`".into(),
+            Eq => "`=`".into(),
+            EqEq => "`==`".into(),
+            NotEq => "`!=`".into(),
+            Lt => "`<`".into(),
+            Gt => "`>`".into(),
+            LtEq => "`<=`".into(),
+            GtEq => "`>=`".into(),
+            PlusEq => "`+=`".into(),
+            MinusEq => "`-=`".into(),
+            StarEq => "`*=`".into(),
+            SlashEq => "`/=`".into(),
+            PercentEq => "`%=`".into(),
+            Amp => "`&`".into(),
+            Pipe => "`|`".into(),
+            Caret => "`^`".into(),
+            Shl => "`<<`".into(),
+            Shr => "`>>`".into(),
+            AmpEq => "`&=`".into(),
+            PipeEq => "`|=`".into(),
+            CaretEq => "`^=`".into(),
+            ShlEq => "`<<=`".into(),
+            ShrEq => "`>>=`".into(),
+            Question => "`?`".into(),
+            Eof => "end of file".into(),
+        }
     }
 }
 
 impl Token {
+    /// The token's own source spelling — the span×src join, debug-asserted
+    /// in bounds, on char boundaries, and non-empty (a genuine lexed token
+    /// always spans source bytes; no synthetic span describes a source
+    /// token).
+    fn span_text<'a>(&self, src: &'a str) -> &'a str {
+        let lo = self.span.lo as usize;
+        let hi = self.span.hi as usize;
+        debug_assert!(
+            lo < hi && hi <= src.len(),
+            "token span {lo}..{hi} escapes source of {} bytes or is empty",
+            src.len()
+        );
+        debug_assert!(
+            src.is_char_boundary(lo) && src.is_char_boundary(hi),
+            "token span {lo}..{hi} is not on char boundaries"
+        );
+        &src[lo..hi]
+    }
+
     /// Human-readable description for diagnostics ("expected X, found Y").
-    pub fn describe(&self) -> String {
+    /// Numeric literals and identifier text are read from `src` through
+    /// the token's own span, so radix/underscore/suffix spellings survive
+    /// verbatim (`255uint32`, `0xFF_uint32`, `1.0float64`).
+    pub fn describe(&self, src: &str) -> String {
         use Tok::*;
         match &self.tok {
-            Int(v, sfx) => match sfx {
-                Some(s) => format!("integer literal `{v:?}{s:?}`"),
-                None => format!("integer literal `{v}`"),
-            },
-            Float(v, _) => format!("float literal `{}`", f64::from_bits(*v)),
+            Int(..) => format!("integer literal `{}`", self.span_text(src)),
+            Float(..) => format!("float literal `{}`", self.span_text(src)),
             Str(s) | RawStr(s) => format!("string literal {s:?}"),
-            FStr(_) => "format string".to_string(),
+            FormattedString(_) => "format string".to_string(),
             Bool(b) => format!("`{b}`"),
-            Ident(s) => format!("`{s}`"),
+            Ident => format!("`{}`", self.span_text(src)),
             LParen => "`(`".into(),
             RParen => "`)`".into(),
             LBrace => "`{`".into(),

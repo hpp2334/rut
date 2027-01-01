@@ -11,7 +11,7 @@ mod common;
 
 use common::parse;
 
-use rut_ast::{AstPrinter, ItemRef, Linkage, Vis};
+use rut_ast::{AstPrinter, FieldRef, ItemRef, Linkage, MethodRef, Vis};
 
 const FN_SURFACE: &str = "\
 // the string natives, declared where the host binds them
@@ -403,8 +403,10 @@ fn intrinsic_surface_parses_and_derives_linkage() {
     assert!(s.fields.is_empty(), "the layout belongs to the engine");
     assert_eq!(s.methods.len(), 1);
     for m in &s.methods {
-        let m = m.as_method().expect("a real member");
-        assert!(m.get(ast).body.is_none(), "every member is bodiless");
+        let MethodRef::Method(mh) = *m else {
+            panic!("a real member: {m:?}");
+        };
+        assert!(mh.get(ast).body.is_none(), "every member is bodiless");
     }
 }
 
@@ -451,8 +453,10 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
     };
     let s = h.get(ast);
     assert_eq!(s.fields.len(), 1);
-    assert!(s.fields[0].is_error(), "the refused field is a fence");
-    assert!(s.fields[0].as_field().is_none());
+    assert!(
+        matches!(s.fields[0], FieldRef::Error(_)),
+        "the refused field is a fence"
+    );
 
     let (doc, diags) =
         parse("intrinsic struct S { public function f(self) -> int32 { return 0; } }");
@@ -467,12 +471,10 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
         panic!("expected a Struct item");
     };
     assert_eq!(h.get(ast).methods.len(), 1, "the member survives bodiless");
-    assert!(h.get(ast).methods[0]
-        .as_method()
-        .unwrap()
-        .get(ast)
-        .body
-        .is_none());
+    let MethodRef::Method(mh) = h.get(ast).methods[0] else {
+        panic!("the member survives bodiless");
+    };
+    assert!(mh.get(ast).body.is_none());
 }
 
 #[test]
@@ -504,8 +506,10 @@ fn intrinsic_member_body_with_statements_does_not_strand_the_struct() {
     let s = h.get(ast);
     assert_eq!(s.methods.len(), 2, "both members survive: {:?}", s.methods);
     for m in &s.methods {
-        let m = m.as_method().expect("a real member");
-        assert!(m.get(ast).body.is_none(), "every member stays bodiless");
+        let MethodRef::Method(mh) = *m else {
+            panic!("a real member: {m:?}");
+        };
+        assert!(mh.get(ast).body.is_none(), "every member stays bodiless");
     }
 }
 
@@ -530,8 +534,7 @@ fn intrinsic_struct_field_skip_is_one_diag_and_one_fence() {
     };
     let s = h.get(ast);
     assert_eq!(s.fields.len(), 1);
-    assert!(s.fields[0].is_error());
-    assert!(s.fields[0].as_field().is_none());
+    assert!(matches!(s.fields[0], FieldRef::Error(_)));
 }
 
 #[test]

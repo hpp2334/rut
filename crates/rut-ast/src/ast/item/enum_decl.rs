@@ -20,8 +20,7 @@ pub struct EnumNode {
     /// the `{..}` region, braces included — the head slice's right cut
     pub body_span: Span,
     /// did the frame eat the member list's own `}`? `false` when the
-    /// parse closed the list at EOF — the enum is still open (the
-    /// edit lane's survivor rule asks exactly this)
+    /// parse closed the list at EOF — the enum is still open
     pub closed: bool,
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
@@ -63,9 +62,6 @@ impl MemberRef {
             MemberRef::Member(h) => h.span(ctx),
             MemberRef::Error(h) => h.span(ctx),
         }
-    }
-    pub fn is_error(self) -> bool {
-        matches!(self, MemberRef::Error(_))
     }
     pub fn as_member(self) -> Option<Handle<EnumMemberNode>> {
         match self {

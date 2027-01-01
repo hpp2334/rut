@@ -9,17 +9,22 @@
  *     false nil`); `offer`, `primitive`, `self`, `as`, `type` and
  *     `break`/`continue` are contextual words the parser matches by
  *     token text and are NOT reserved.
- *   - primitive types: `is_primitive_ty` in the same file; `opaque` is
+ *   - primitive types: `is_primitive_ty` / `PRIMITIVE_TYS` in the same
+ *     file (`nil` is in the table but colors as a literal); `opaque` is
  *     added on top — a real contextual primitive type (the erasure box,
  *     declared `primitive opaque`) that the table doesn't list.
- *   - literals: `crates/rut-ast/src/lexer/lexer.rs` — `"…"` with `\t \n \r
- *     \b \f \\ \" \' \0 \u{…}` escapes, `r"…"` raw (no escapes; the
- *     `r#"…"#` hash levels are multi-line), `f"…"` format strings with
- *     `{hole}` expressions (`{{`/`}}` are literal braces, string
- *     literals inside a hole are an error), `inf` (the float-infinity
- *     literal, folded from the ident), numbers with `_` separators,
- *     `0x`/`0b`/`0o` radices and `i8..i64`/`u8..u64`/`f32`/`f64`
- *     suffixes.
+ *   - literals: `crates/rut-ast/src/lexer/lexer/mod.rs` / `literal.rs` —
+ *     `"…"` with `\t \n \r \b \f \\ \" \uXXXXXX` escapes (fixed six hex
+ *     digits; any other escape — `\'` and `\0` included — is an
+ *     unknown-escape diagnostic), `r"…"` raw (no escapes; the first `"`
+ *     closes level 0), `r#"…"#` hash levels are multi-line (level n
+ *     closes at `"` followed by n or more `#`s, consuming exactly n; a
+ *     surplus `#` stays outside as a stray character), `f"…"` format
+ *     strings with `{reference}` interpolations (`{{`/`}}` are literal
+ *     braces, string literals inside a hole are refused), `inf` (the
+ *     float-infinity literal, folded from the ident), numbers with `_`
+ *     separators, `0x`/`0b`/`0o` radices and `uint8..uint64`/`int8..int64`/
+ *     `float32`/`float64` suffixes.
  * If a word is absent from those tables it does not belong here — see
  * README.md for the full derivation notes and cross-check results.
  *
@@ -44,10 +49,10 @@ const KEYWORDS = {
     'enum struct interface requires import export function public ' +
     'static async await __builtin_typeof host true false nil',
 
-  literal: 'true false nil',
+  // PRIMITIVE_TYS + `opaque`; `literal` follows so `nil` colors as a literal
+  type: 'boolean string bytes nil float32 float64 int8 int16 int32 int64 uint8 uint16 uint32 uint64 map opaque',
 
-  // is_primitive_ty + `opaque`
-  type: 'bool str bytes f32 f64 i8 i16 i32 i64 u8 u16 u32 u64 opaque',
+  literal: 'true false nil',
 };
 
 // `scope` is what highlight.js ≥10.3/11 reads; `className` is the same
@@ -58,8 +63,9 @@ function mode(scope, spec) {
   return { scope, className: scope, ...spec };
 }
 
-// `\u{1F600}` plus the single-char escapes the lexer accepts
-const ESCAPE = mode('', { begin: /\\(?:[tnrbf\\"'0]|u\{[0-9a-fA-F]{1,6}\})/ });
+// `\u01F600` plus the single-char escapes the lexer accepts
+// (`\t \n \r \b \f \\ \"`; `\u` takes exactly six hex digits)
+const ESCAPE = mode('', { begin: /\\(?:[tnrbf\\"]|u[0-9a-fA-F]{6})/ });
 
 // Member access: `.name(` is a call, any other `.name` a field. The dot
 // rides along in the span (compact-grammar convention).
@@ -106,23 +112,24 @@ const USE_IMPORT_FUNCTION = mode('title', {
   begin: /(?<=\b(?:import|export)\s[^;]*\{[^}]*?)(?<![A-Za-z0-9_$])(?!self\b)[a-z_$][A-Za-z0-9_$]*/,
 });
 
-// Suffix included in the match, so `10u8`, `1.5f32`, `0xFFu64` color as
-// one number the way the lexer tokenizes them. `inf` joins the family:
-// the parser folds the ident to the float-infinity literal in expression
-// position (expr.rs, the `true`/`false` precedent; tmLanguage has
-// `\binf\b` as constant.numeric).
+// Suffix included in the match, so `10uint8`, `1.5float32`, `0xFFuint64`
+// color as one number the way the lexer tokenizes them; a suffix is
+// swallowed only when followed by a non-suffix-boundary byte (`10uint32`
+// is whole, `10u32` colors just `10`). `inf` joins the family: the parser
+// folds the ident to the float-infinity literal in expression position
+// (expr.rs, the `true`/`false` precedent; tmLanguage has `\binf\b` as
+// constant.numeric).
 const NUMBER = mode('number', {
-  begin: /\b(?:inf|0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?)(?:[iu](?:8|16|32|64)|f32|f64)?\b/,
+  begin: /(?<![A-Za-z0-9_$])(?:inf(?![A-Za-z0-9_$])|(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?)(?:(?:u?int(?:8|16|32|64)|float(?:32|64))(?![A-Za-z0-9_$])|))/,
 });
 
-// `f"…{expr}…"` — the hole is highlighted as `subst`; it recurses for
-// nested braces and carries the keywords so hole expressions color.
+// `f"…{reference}…"` — the hole is highlighted as `subst`; it recurses
+// for nested braces and carries the keywords so reference paths color.
 // The body tiles are shared with the hash-leveled levels below.
 const FSTRING_TILES = [
   // `{{`/`}}` are literal braces; the same escape set as plain
-  // strings — including `\u{…}`, so the `{…}` of an escape is not
-  // mistaken for a hole
-  mode('', { begin: /\{\{|\}\}|\\(?:[tnrbf\\"'0]|u\{[0-9a-fA-F]{1,6}\})/ }),
+  // strings — including `\uXXXXXX`, which carries no brace
+  mode('', { begin: /\{\{|\}\}|\\(?:[tnrbf\\"]|u[0-9a-fA-F]{6})/ }),
   mode('subst', {
     begin: /\{/,
     end: /\}/,
@@ -139,7 +146,8 @@ const FSTRING = mode('string', {
 });
 
 // `f#"…"#` / `f##"…"##` — the multi-line levels: newlines are content,
-// the body closes at the first `"` followed by the opening `#` run.
+// the body closes at the first `"` followed by the opening `#` run
+// (n or more `#`s; exactly n consumed, surplus stays outside).
 // begin/end are compiled as SEPARATE regexes here, so tmLanguage's
 // `f(#+)"` … `"\1` backreference pairing is unavailable — the two live
 // levels enumerate (the fixed prefixes keep the begins unambiguous).
@@ -158,17 +166,18 @@ const FSTRING_HASH2 = mode('string', {
   multiline: true,
 });
 
-// `r"…"` — the lexer closes at the first `"` (see README: code wins)
+// `r"…"` — raw strings process no escapes; level 0 closes at the first `"`
 const RAW_STRING = mode('string', {
   begin: /r"/,
   end: /"/,
   illegal: /\n/,
 });
 
-// `r#"…"#` — hash-leveled raw: multi-line, closes at the first `"`
-// followed by the opening `#` run. ONE regex — group + backref inside
-// the same pattern — is exact for every level (shorter-`#`-run quotes
-// are content; the surplus `#`s of a longer closer stay outside).
+// `r#"…"#` — hash-leveled raw: multi-line, no escapes, closes at the
+// first `"` followed by n or more `#`s (exactly n consumed; shorter
+// `#`-run quotes are content and the surplus `#`s of a longer closer
+// stay outside as stray source). ONE regex — group + backref inside the
+// same pattern — is exact for every level.
 const RAW_STRING_HASH = mode('string', {
   begin: /r(#+)"[\s\S]*?"\1/,
 });

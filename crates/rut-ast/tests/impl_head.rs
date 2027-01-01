@@ -7,7 +7,7 @@ mod common;
 
 use common::parse;
 
-use rut_ast::{ItemRef, TyRef};
+use rut_ast::{FieldRef, ItemRef, TyRef};
 
 /// the dotted name of a type path, for readable assertions
 fn ty_name(doc: &rut_ast::Doc, t: TyRef) -> String {
@@ -117,9 +117,9 @@ function f(impl: int32) -> int32 {
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
         panic!("expected a class");
     };
-    let field = ch.get(ast).fields[0]
-        .as_field()
-        .expect("the field named `impl`");
+    let FieldRef::Field(field) = ch.get(ast).fields[0] else {
+        panic!("the field named `impl`: {:?}", ch.get(ast).fields[0]);
+    };
     assert_eq!(doc.text(field.get(ast).name.span), "impl");
 
     // the retired block form stays unparseable — the clause is head-only

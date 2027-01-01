@@ -1,6 +1,7 @@
-//! Statement recovery law: `let`/`const` one-row fencing, `let mut`,
-//! the `for` header missing-`let` fence, nested declaration refusal in
-//! balanced bodies, the standalone-block refusal and empty `when` arms.
+//! Statement recovery law: `let`/`const` one-row fencing, generic
+//! `let mut` recovery, the `for` header missing-`let` fence, nested
+//! declaration refusal in balanced bodies, the standalone-block refusal
+//! and empty `when` arms.
 
 mod common;
 
@@ -49,26 +50,28 @@ fn let_and_const_failed_initializers_fence_once_and_the_next_let_parses_clean() 
 }
 
 #[test]
-fn let_mut_is_one_located_row_naming_the_following_binding() {
+fn let_mut_flows_through_generic_binding_recovery() {
     let src = "function f() {\n    let mut count = 0;\n    let y = 1;\n}\n";
     let (doc, diags) = parse(src);
-    assert_eq!(diags.len(), 1, "one row for `let mut`: {diags:?}");
-    let mut_at = src.find("mut").unwrap() as u32;
-    assert_eq!(diags[0].span, Span::new(mut_at, mut_at + 3));
+    assert_eq!(diags.len(), 1, "one generic row for `let mut`: {diags:?}");
+    let count_at = src.find("count").unwrap() as u32;
     assert_eq!(
-        diags[0].message,
-        "`mut` is not a keyword — bindings are mutable by default; write `let count = 0;`"
+        diags[0].span,
+        Span::new(count_at, count_at + 5),
+        "the generic `=` expectation anchors at the following token"
     );
+    assert_eq!(diags[0].message, "expected `=`, found `count`");
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 2, "{:?}", b.stmts);
-    let StmtRef::Error(err) = b.stmts[0] else {
-        panic!("expected ErrorStmt, got {:?}", b.stmts[0]);
+    let StmtRef::Let(first) = b.stmts[0] else {
+        panic!(
+            "the binding named `mut` is the generic first let: {:?}",
+            b.stmts[0]
+        );
     };
-    let let_at = src.find("let mut").unwrap() as u32;
-    let semi_hi = src.find(';').unwrap() as u32 + 1;
-    assert_eq!(err.get(ast).span, Span::new(let_at, semi_hi));
+    assert_eq!(doc.text(first.get(ast).name.span), "mut");
     let StmtRef::Let(next) = b.stmts[1] else {
         panic!("the next let must survive: {:?}", b.stmts[1]);
     };

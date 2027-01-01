@@ -6,8 +6,8 @@ diagnostics model flowing out of every stage. It has no type knowledge —
 resolution and checking begin in [the compiler pipeline](compiler.md).
 
 The implementation is one crate, `rut-ast`, in three layers:
-`src/lexer/` (`span`, `token`, `lexer`, `diag`, plus the source and
-splice base), `src/ast/` — the arena tree and its dumper — and the
+`src/lexer/` (`span`, `token`, `lexer`, `diag`, and the source base),
+`src/ast/` — the arena tree and its dumper — and the
 parser itself (the frame machine and its expression engine) under
 `src/parser/` (`rut_ast::parser`).
 The frontend is pure Rust with no OS or engine dependency and is
@@ -44,14 +44,24 @@ so it is fuzzable and reusable in an LSP or formatter.
   (`of` is the contextual word in the for-of header). A word the grammar
   does not claim stays an identifier (`private`, `void`, `switch` —
   [keywords](lexical-structure.md)).
-- Maximal munch with an explicit longest-match table; `/` vs `//` vs `/*`
-  resolves with one lookahead. Compound assignment operators are one token
-  each (`+=`, `<<=`, …), so there is no munch ambiguity.
+- Punctuation is a compile-time fixed-size DFA over the declarative
+  operator table (dispatching on at most three bytes); `/` vs `//` vs
+  `/*` resolves with one lookahead. Compound assignment operators are one
+  token each (`+=`, `<<=`, …), so there is no munch ambiguity.
 - Numeric literals: `0x`/`0b`/`0o`, `_` separators, and per-width suffixes
   (`uint8..uint64`, `int8..int64`, `float32`/`float64`). Unsuffixed integers default to
   `int32`, unsuffixed floats to `float32`.
-- Comments are dropped (doc comments are re-attached by the formatter's
-  gap-scan, below).
+- Comments are ordinary lexer trivia: every comment lands in the lexer's
+  one `Comment { span, next_code, nl_after, attachable }` table; the
+  parser consumes attachment metadata from that table and the formatter
+  reattaches comments from the same table (no doc-comment concept).
+  Comment layout metadata is ASCII-only: `next_code` skips space, tab,
+  and raw line breaks (NBSP, U+3000, and controls are code; `u32::MAX`
+  at EOF), and `attachable` requires an empty or ASCII space/tab line
+  prefix after the optional leading BOM. An unterminated block comment
+  keeps its consumed partial row and diagnoses `unterminated block
+  comment`; inside a level-0 literal/interpolation a newline cuts it
+  before the break, with the outer literal's unterminated row following.
 
 ### Format strings
 
@@ -61,7 +71,7 @@ produces ordinary tokens inside each interpolation; the parser owns the
 reference production.
 
 ```rust
-struct FStrTok { parts: Vec<FPart> }
+struct FormattedStringTok { parts: Vec<FPart> }
 enum FPart {
     Lit(String),                     // decoded like a plain string; {{ }} -> { }
     Interpolation(InterpolationTok), // InterpolationTok { span, tokens }
@@ -81,10 +91,20 @@ enum InterpolationRef {
 ```
 
 The lexer pushes an `Interpolation` frame after `{` (not `{{`), lexes
-ordinary tokens and drops comments/whitespace as trivia, and closes at
-the matching `}` into `InterpolationTok { span, tokens }` (no synthetic
-`EOF`). `shift_token` shifts the interpolation span and every inner token
-span recursively. The parser owns the grammar:
+ordinary code tokens only, records consumed comments in the one
+`Comment` table and skips whitespace as trivia, and closes at the matching
+`}` into `InterpolationTok { span, tokens }` (no synthetic `EOF`). It
+never tokenizes a nested literal or string inside an interpolation:
+`r`/`f` are ordinary identifiers and `#` is ordinary source (an
+`unexpected character` row). A `"` closes the interpolation window as an
+unterminated window anchored at `{` without consuming the quote; the
+enclosing format body resumes on that quote — level 0 closes the format
+there, and level `n >= 1` closes only when the quote is followed by its
+full run of `n` `#`s. Otherwise (level `n >= 1` with a shorter `#` run)
+the quote and its run are format content and the format body stays open;
+once the format does close, the following source lexes at root. The cold
+parse gives every token and the interpolation its source-accurate span
+directly. The parser owns the grammar:
 
 ```text
 Interpolation := '{' Trivia* Reference Trivia* '}'
@@ -94,24 +114,32 @@ Trivia        := whitespace | comment
 ```
 
 A reference is a `PathNode` (`::`-separated, empty generics — `<` is a
-parser diagnostic) or the receiver `SelfNode`; `Self` itself is not a
-value reference and draws the one type-only parser row at the `Self`
-token. Comments are trivia: they stay inside the raw `InterpolationExpr`
+parser diagnostic) or the receiver `SelfNode`; `Self` is reserved outside
+its type and record-head positions, so `f"{Self}"` takes the ordinary
+`an interpolation holds one reference — write {name}` row at `Self`.
+Comments are trivia: they stay inside the raw `InterpolationExpr`
 span but not in the reference. An interpolation never nests a string,
 call, method, field, index, literal, operator, or format literal — the
-lexer lexes nested quotes as ordinary plain-string tokens, and the parser
-rejects the first non-reference token once. Each invalid interpolation
-yields exactly one located parser diagnostic at the offending token/opener
-(`an interpolation needs a reference`, `an interpolation holds one
-reference — write {name}`, `expected '}' to close interpolation`, or the
-`Self` type-only row), its target is `InterpolationRef::Error`, and the
-literal and following statements parse clean. A lone `}` in the format
+lexer does not tokenize nested literals/strings inside an interpolation;
+for a token sequence containing no `"`, the parser rejects the first
+non-reference token once. Each non-quote invalid interpolation yields
+exactly one located parser diagnostic at the offending token/opener (`an
+interpolation needs a reference`, `an interpolation holds one reference —
+write {name}`, `expected '}' to close interpolation`), its target is
+`InterpolationRef::Error`, and the literal and following statements parse
+clean. A quote inside an interpolation closes the interpolation
+unterminated at `{` without consuming the quote; the format body resumes
+on that quote (closing the format at level 0 or on a full hash delimiter
+at higher levels, while an insufficient hash run stays format content and
+keeps the body open). When that quote closes the format, the following
+source lexes at root and may add cascade rows; the parser reports the
+missing `}` at `{`. A lone `}` in the format
 text is refused with ``unmatched `}` in format string — write `}}` for a
 literal brace``; `{{` and `}}` are the literal-brace spellings. Only
-documented escapes (`\t \n \r \b \f \\ \" \u{...}`) are accepted;
-`\u{...}` requires 1–6 hex digits and a valid Unicode scalar value, and
-any other escape (`\'`, `\0`, …) is an `unknown escape` anchored at the
-backslash. Level 0 keeps the whole literal on one line — a newline
+documented escapes (`\t \n \r \b \f \\ \" \uXXXXXX`) are accepted;
+`\uXXXXXX` requires exactly six ASCII hex digits naming a valid Unicode
+scalar value, and any other escape (`\'`, `\0`, …) is an `unknown escape`
+anchored at the backslash. Level 0 keeps the whole literal on one line — a newline
 anywhere in its extent (including an interpolation or a comment there) is
 the ordinary `unterminated format string`/`unterminated string literal`
 at the opener; level `n >= 1` (`f#"..."#`, `r#"..."#`) allows newlines and
@@ -126,15 +154,23 @@ inference](literals-and-inference.md)). The `#` count after the
 newline inside the body is an *unterminated* diagnostic), and at level
 `n >= 1` (`r#"..."#`, `f#"..."#`) the body spans lines and closes at
 the first `"` followed by `n` or more `#`s — any shorter-`#`-run `"` is
-content. Lexer contexts are explicit frames (normal, plain/raw string,
-format body, interpolation); a newline in a level-0 literal unwinds its
-frames to normal with one diagnostic.
+content. The lexer's passive frame stack is `Root` / `Literal`
+(`LiteralKind`: `Plain` / `Raw` / `Formatted`) / `Interpolation`, driven
+by the single `scan_unit` loop; a literal frame carries its kind, opener,
+own hash, level, output and format parts, and an interpolation frame
+carries its level, opener, brace depth and ordinary token window. A
+newline in a level-0 literal unwinds its frames to root mode with one
+diagnostic (a pending interpolation window is discarded with the unwound
+format literal — no `InterpolationTok` is emitted and no parser row
+follows — while quote/EOF unterminated windows stay in the parts as
+`FPart::Interpolation`).
 
 ### Depth budget
 
 One budget makes C3 a law — `MAX_DEPTH = 64` (`rut_ast::lexer::MAX_DEPTH`,
 defined in `rut-ast/src/lexer/span.rs`) — with no separate lexer or
-expression budget.
+expression budget. The parser is the sole depth authority: its structural
+`Depth { n, at }` accounting emits the one `nesting too deep` row.
 
 The metric is AST **node** parents (`MAX_DEPTH = 64`), not the number of
 active grammar frames. A construct that introduces structural AST nodes
@@ -151,10 +187,8 @@ The worked formula for a function whose body wraps `N` nested `if` bodies
 around a `let` with a leaf init is
 `1 (function body Block) + 2N (If + Block) + 1 (let init) <= 64`, so
 `N = 31` fits exactly and a 32nd nested `if` (or `while`) is one
-`nesting too deep` row. The lexer's explicit context frames enforce the
-same constant: past the cap it emits one `nesting too deep` at the crossing
-opener and unwinds its frames, suppressing inner unterminated rows caused
-by the stop.
+`nesting too deep` row. The lexer's explicit context frames stay iterative
+and emit no depth verdict — depth is the parser's one authority.
 
 A depth hit emits exactly one `nesting too deep` diagnostic per file at the
 offending opener/operator/link, returns a shallow fenced node
@@ -162,12 +196,16 @@ offending opener/operator/link, returns a shallow fenced node
 shallow child — no `expected an expression` cascade. The frame machine and
 operator engine themselves use constant host stack.
 
-Downstream lanes share the same AST-node metric and constant: the
-compiler's `Flow::descend` (statements, blocks, `if`/`while`/`when`,
-patterns, types), the type resolver, wasm lowering/emission, the AST
-printer (a truncated placeholder beyond the cap), the formatter printer (a
-clean refusal), and the LSP/bindings/names walkers. Over-depth answers the
-lane's ordinary error, never a panic or host stack overflow.
+Downstream lanes that still bound a recursive walk use the same AST-node
+metric and constant: the compiler's `Flow::descend` (statements,
+expressions, blocks), the type resolver, wasm lowering/emission, the
+formatter printer (a `nesting too deep` refusal), and the LSP inlay and
+type-inference walks. Over-depth answers the lane's ordinary error or
+absence, never a panic or host stack overflow. The AST printer, the name
+inventory (`name_positions`) and the bindings pass are total walks over
+the parser-accepted tree — no depth cap, no truncation placeholder and no
+`MAX_DEPTH` guard — so every parser-accepted document is traversed
+completely.
 
 ## The parser
 
@@ -294,19 +332,22 @@ and [Modules and visibility](modules-and-visibility.md).
 
 ## The AST
 
-The artifact is the `Doc`: one file's normalized source text, its token
-stream, and the capsule `Ast`, all for that file (`Doc::parse`).
+The artifact is the `Doc`: one file's raw source text, its token stream,
+and the capsule `Ast`, all for that file (`Doc::parse`). Spans index the
+raw source as given; the lexer handles one leading BOM and `\n`/`\r\n`/
+lone `\r` logical line breaks in place.
 `Ast` stores pure structure — one private slot-map arena per node kind,
 the root handle, the ordered flat diagnostic panel, and a lazily derived
 tree index — with no source text, no tokens, and no interner. Nodes are
 plain records built whole with their spans and doc data; children are
 typed handles (`Handle<T>` / `Ref` slot enums whose error variants carry
-`Handle<ErrorNode>`). Handles are stable for the tree's lifetime; a
-removed slot is a hole, so a stale handle dies loudly on read rather than
-reading a different node. `Doc::edit` is the one mutator (token splice,
-dirty root-item reparse, tree-index invalidation); its read doors answer
-questions — `text(span)`, `line_of`, `line_span`, `tokens_in(span)`,
-`name_at(pos)`, `bindings()` — and no storage is handed out.
+`Handle<ErrorNode>`). Handles are stable for the tree's lifetime:
+the arena is append-only and a handle always reads its one fixed node.
+`Doc` is immutable after `Doc::parse` — changing text means parsing the
+new text into a fresh `Doc` (`Document::sync` is a cold reparse). Its
+read doors answer questions — `text(span)`, `line_of`, `line_span`,
+`tokens_in(span)`, `name_at(pos)`, `bindings()` — and no storage is
+handed out.
 
 The node vocabulary is flat-re-exported from the crate root: item nodes
 (`ImportNode` for both `import` and `export … from`, `ModuleConstNode`,
@@ -333,9 +374,11 @@ Self_(Handle<SelfNode>), Error(Handle<ErrorNode>)}`. `PathNode`/`PathSeg`
 spell `::`-separated paths — dotted access is `FieldNode`, never a path,
 and interpolation paths carry empty generics. `SelfNode` is only the
 receiver `self`; `SelfTyNode` owns type-position `Self` (including the
-`Self { .. }` record-literal head), and any other `Self` in expression or
-interpolation-reference position is a parser diagnostic at the `Self`
-token. The one expression child enumeration (`rut_ast::expr_children`) is
+`Self { .. }` record-literal head), and `Self` is a non-name everywhere
+else — the ordinary name-gate/path/interpolation diagnostics reject it
+(``expected a path segment, found `Self` `` in value position,
+``expected a binding name, found `Self` `` in a binding, and the
+interpolation row in `f"{Self}"`). The one expression child enumeration (`rut_ast::expr_children`) is
 exhaustive over every `ExprRef`; an `FStrNode` yields each interpolation
 target (`Path`/`Self_`/`Error`).
 
@@ -387,7 +430,7 @@ at most `DIAG_MAX = 32` rows plus the one summary row `error: too many
 errors — stopped after 32; further errors suppressed`, a 160-column
 snippet window around the span, messages truncated at 200 characters with
 `…`, 4-column tab stops in snippet and caret, escaped control characters
-and BOMs, BOM-free columns, and a 64 KiB total cap
+and BOMs, raw-source columns, and a 64 KiB total cap
 ([Diagnostics](diagnostics.md)); a diag with no file of its own spells the
 fallback `--> line L, column C`, or the bare `error:` line when no source
 text is present either. Diagnostics name the user's construct in rut
@@ -410,10 +453,10 @@ half of the story.
 `rut fmt` (crate `rut-fmt`, CLI subcommand) reprints a parsed-clean module
 from the AST:
 
-- **Comment gap-scan** — comments live in the byte gaps between token
-  spans, so the formatter recovers every `//` and block comment with zero
-  lexer/parser changes: trailing runs go on their element's line, own-line
-  runs at the enclosing indent. Comments stay attached to the
+- **Comment table reattachment** — the lexer records every `//` and
+  block comment in its one `Comment` table; the formatter turns those rows
+  into positional runs and reattaches them verbatim: trailing runs go on
+  their element's line, own-line runs at the enclosing indent. Comments stay attached to the
   syntactic element/container they occupy — trailing same-line comments on
   the preceding token, own-line comments at their container position,
   comments inside an empty block/arm inside that block/arm, comments
@@ -422,7 +465,7 @@ from the AST:
 - **Literals print verbatim** — a paren is kept exactly where the bare
   spelling would not re-parse to the same node; literals (numbers, strings, raw
   strings, f-string template text) reprint VERBATIM from their source
-  spans: `0xF8FAFCFFuint64`, `1_000_000`, `2.50`, `"\u{41}"`, and raw hash
+  spans: `0xF8FAFCFFuint64`, `1_000_000`, `2.50`, `"\u000041"`, and raw hash
   levels survive exactly. Every interpolation is reprinted VERBATIM from
   its `InterpolationExpr.span` source slice (braces, trivia and comments
   preserved) — the formatter re-derives nothing else.

@@ -8,12 +8,12 @@
 //! `ErrorNode` may occupy ANY child position (the uniform recovery law,
 //! D10).
 //!
-//! The arena is a free-list SLOT MAP: a handle is stable for the tree's
-//! lifetime, a removal punches a hole, and the next allocation fills
-//! the oldest hole first. The grammar-blind ADDRESS is
-//! [`AnyHandle`] — `{ kind, idx }`, the pair the tree index and the
-//! printer speak — with a kind-checked `downcast` back to a typed
-//! handle (never a handle into the wrong arena).
+//! The arena is APPEND-ONLY: a handle is stable for the tree's lifetime
+//! and a live tree never contains a hole (nothing is removed from a
+//! tree). The grammar-blind ADDRESS is [`AnyHandle`] — `{ kind, idx }`,
+//! the pair the tree index and the printer speak — with a kind-checked
+//! `downcast` back to a typed handle (never a handle into the wrong
+//! arena).
 
 use crate::lexer::span::Span;
 use std::marker::PhantomData;
@@ -57,10 +57,6 @@ impl<T> Handle<T> {
             _ty: PhantomData,
         }
     }
-    /// DEBUG/dump identity — the raw arena index (kind implied by T).
-    pub fn index(self) -> u32 {
-        self.idx
-    }
 }
 impl<T> Clone for Handle<T> {
     fn clone(&self) -> Self {
@@ -85,109 +81,41 @@ impl<T> std::fmt::Debug for Handle<T> {
     }
 }
 
-/// One per-kind arena — a free-list SLOT MAP (stable handles, holes on
-/// removal): the slot vec plus the free list of punched indices. `alloc`
-/// fills the oldest hole first; reads return `None` for holes (the
-/// printer prints an explicit `dead` row, never a wrong-arena read).
-/// Exact per-kind slot sizing: no node pays for another kind's payload.
+/// One per-kind arena — an APPEND-ONLY slot map: a handle is stable for
+/// the tree's lifetime and no live tree contains a hole. Exact per-kind
+/// slot sizing: no node pays for another kind's payload.
 pub struct Arena<T> {
-    slots: Vec<Slot<T>>,
-    free: Vec<u32>,
-}
-
-enum Slot<T> {
-    Full(T),
-    Hole, // punched by remove — the edit lane's holes
+    slots: Vec<T>,
 }
 
 impl<T> Arena<T> {
     pub(crate) fn empty() -> Self {
-        Arena {
-            slots: Vec::new(),
-            free: Vec::new(),
-        }
+        Arena { slots: Vec::new() }
     }
-    /// land a node — the oldest hole's index when one exists, else the
-    /// next fresh slot (the index IS the handle: stable for the
-    /// tree's lifetime)
+    /// land a node at the next fresh slot (the index IS the handle:
+    /// stable for the tree's lifetime)
     pub(crate) fn insert(&mut self, node: T) -> u32 {
-        match self.free.pop() {
-            Some(idx) => {
-                self.slots[idx as usize] = Slot::Full(node);
-                idx
-            }
-            None => {
-                let idx = self.slots.len() as u32;
-                self.slots.push(Slot::Full(node));
-                idx
-            }
-        }
+        let idx = self.slots.len() as u32;
+        self.slots.push(node);
+        idx
     }
-    /// the node at `idx`, mut — the edit lane's repair door (splicing
-    /// the surviving parent's child list). `None` = dead hole.
-    pub(crate) fn get_mut(&mut self, idx: u32) -> Option<&mut T> {
-        match self.slots.get_mut(idx as usize)? {
-            Slot::Full(n) => Some(n),
-            Slot::Hole => None,
-        }
-    }
-    /// remove a node — the slot becomes a hole the next alloc reuses.
-    /// The edit lane (Phase 3) is the caller.
-    pub(crate) fn remove(&mut self, idx: u32) -> Option<T> {
-        match self.slots.get_mut(idx as usize)? {
-            Slot::Full(_) => {
-                self.free.push(idx);
-                Some(
-                    match std::mem::replace(&mut self.slots[idx as usize], Slot::Hole) {
-                        Slot::Full(n) => n,
-                        Slot::Hole => unreachable!("matched Full above"),
-                    },
-                )
-            }
-            Slot::Hole => None,
-        }
-    }
-    /// the node at `idx`, if the slot is live (`None` = dead hole)
-    pub(crate) fn get(&self, idx: u32) -> Option<&T> {
-        match self.slots.get(idx as usize)? {
-            Slot::Full(n) => Some(n),
-            Slot::Hole => None,
-        }
-    }
-    /// live-node count (holes excluded)
-    pub fn len(&self) -> usize {
-        self.slots.len() - self.free.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-    /// the live nodes, slot order
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.slots.iter().filter_map(|s| match s {
-            Slot::Full(n) => Some(n),
-            Slot::Hole => None,
-        })
-    }
-}
-impl<T> IntoIterator for Arena<T> {
-    type Item = T;
-    type IntoIter = std::vec::IntoIter<T>;
-    fn into_iter(self) -> Self::IntoIter {
+    /// take back the last-allocated slot — the parser's throwaway
+    /// module root, which never joins the live tree. Panics when `idx`
+    /// is not the last slot: the parser's allocation order is the
+    /// caller's contract.
+    pub(crate) fn take_last(&mut self, idx: u32) -> T {
+        debug_assert_eq!(
+            idx as usize + 1,
+            self.slots.len(),
+            "the throwaway root is the last-allocated slot"
+        );
         self.slots
-            .into_iter()
-            .filter_map(|s| match s {
-                Slot::Full(n) => Some(n),
-                Slot::Hole => None,
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
+            .pop()
+            .expect("the asserted slot exists in the arena")
     }
-}
-impl<'a, T> IntoIterator for &'a Arena<T> {
-    type Item = &'a T;
-    type IntoIter = std::vec::IntoIter<&'a T>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter().collect::<Vec<_>>().into_iter()
+    /// the node at `idx`, if the index is in range
+    pub(crate) fn get(&self, idx: u32) -> Option<&T> {
+        self.slots.get(idx as usize)
     }
 }
 
@@ -216,16 +144,11 @@ impl AnyHandle {
     pub fn is<T: NodeKind>(self) -> bool {
         self.kind == T::KIND
     }
-    /// the node's span (the store dispatches the kind) — panics on a
-    /// stale (dead-slot) address; probing callers ride `Ast`'s
-    /// `span_of_any` first
+    /// the node's span (the store dispatches the kind) — panics on an
+    /// out-of-range address; probing callers ride `Ast`'s `span_of_any`
+    /// first
     pub fn span(self, ast: &crate::Ast) -> Span {
         ast.span_of(self)
-    }
-    /// the kind's printable name — the `arenas!` macro's single
-    /// inventory (the same table the printer's labels read)
-    pub fn kind_name(&self) -> &'static str {
-        crate::ast::store::kind_name_of(self.kind)
     }
 }
 
@@ -260,14 +183,13 @@ pub trait NodeStore: HasSpan + NodeKind + Sized {
 }
 
 impl<T: NodeStore> Handle<T> {
-    /// the typed read — `None` only for a stale index (a dead hole or
-    /// past the arena); the capsule law says callers hold live
-    /// handles, so this panics with a named message rather than a
-    /// bare index panic
+    /// the typed read — the capsule law says callers hold handles
+    /// minted by the tree, so an out-of-range index panics with a named
+    /// message rather than a bare index panic
     pub fn get(self, ctx: &crate::Ast) -> &T {
         NodeStore::arena(ctx).get(self.idx).unwrap_or_else(|| {
             panic!(
-                "stale handle — arena slot #{} is empty or out of range (the tree was edited)",
+                "out-of-range handle — arena slot #{} holds no node",
                 self.idx
             )
         })

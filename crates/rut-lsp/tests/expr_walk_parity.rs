@@ -212,6 +212,41 @@ function f(a: int32, b: int32) -> int32 {
 }
 
 #[test]
+fn record_key_uses_are_walked_and_resolve_through_the_key_node() {
+    let mut s = S::boot();
+    let src = "\
+struct Point { public x: int32; }
+function f(k: string) -> nil {
+    let p = Point { x: 1 };
+    let t = map::<string, int32> { k: 2 };
+    let u = k;
+}
+";
+    let uri = "file:///t/reckeys.rut";
+    let toks = toks_of(&mut s, uri, src);
+    let mut prev_hi = 0usize;
+    for t in &toks {
+        assert!(t.lo >= prev_hi, "overlapping token: {t:?}");
+        prev_hi = t.hi;
+    }
+    assert_eq!(
+        types_of(&toks, "x"),
+        vec![t::PROPERTY, t::PROPERTY],
+        "field decl + data label: {:?}",
+        types_of(&toks, "x")
+    );
+    // the map bare key and the ordinary use both read as the parameter
+    assert_eq!(
+        types_of(&toks, "k"),
+        vec![t::PARAMETER, t::VARIABLE, t::VARIABLE]
+    );
+    // the map key resolves to the binding, not a field
+    let hits = s.def_in(uri, src, "{ k: 2 }", 1, 2);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(span_of(src, &hits[0]).0, src.find("k: string").unwrap());
+}
+
+#[test]
 fn references_and_rename_walk_every_expr_child_and_interpolation() {
     let mut s = S::boot();
     let uri = "file:///t/exprwalk.rut";

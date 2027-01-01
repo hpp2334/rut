@@ -25,11 +25,7 @@ fn any_handle_downcasts_by_kind_first() {
     let module = ast.root();
     let module_any = module.any();
     let import_any = ast.node_at(0).expect("the import edge starts at byte 0");
-    assert!(
-        import_any.is::<ImportNode>(),
-        "got {}",
-        import_any.kind_name()
-    );
+    assert!(import_any.is::<ImportNode>(), "got {:?}", import_any.kind);
     let import_h = import_any
         .downcast::<ImportNode>()
         .expect("the kind matches");
@@ -51,8 +47,6 @@ fn any_handle_downcasts_by_kind_first() {
     assert_eq!(AnyHandle::from(module), module_any);
     assert_eq!(module_any.kind, NodeKindId::Module);
     assert_eq!(import_any.kind, NodeKindId::Import);
-    assert_eq!(module_any.kind_name(), "Module");
-    assert_eq!(import_any.kind_name(), "Import");
 
     // two real kinds, same slot index — the kind is the only
     // difference the address carries
@@ -64,9 +58,9 @@ fn any_handle_downcasts_by_kind_first() {
         kind: NodeKindId::Import,
         idx: 3,
     };
-    assert_eq!(ai.downcast::<ModuleNode>().map(|h| h.index()), Some(3));
+    assert_eq!(ai.downcast::<ModuleNode>().map(|h| h.any()), Some(ai));
     assert_eq!(ai.downcast::<ImportNode>(), None, "never the wrong arena");
-    assert_eq!(ao.downcast::<ImportNode>().map(|h| h.index()), Some(3));
+    assert_eq!(ao.downcast::<ImportNode>().map(|h| h.any()), Some(ao));
     assert_eq!(ao.downcast::<ModuleNode>(), None, "never the wrong arena");
     assert!(ai.is::<ModuleNode>());
     assert!(!ai.is::<ImportNode>());
@@ -75,6 +69,4 @@ fn any_handle_downcasts_by_kind_first() {
     // (the compiler refuses it; there is no "unknown" to fall into)
     assert_eq!(ai.kind, NodeKindId::Module);
     assert_eq!(ao.kind, NodeKindId::Import);
-    assert_eq!(ai.kind_name(), "Module");
-    assert_eq!(ao.kind_name(), "Import");
 }

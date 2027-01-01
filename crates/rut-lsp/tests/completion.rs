@@ -1949,10 +1949,10 @@ fn member_completion_survives_the_next_statement() {
 
     // THE KEYSTROKE pin: the doc stored as `const x = resp;`, the
     // complete door carrying the dot-inserted `const x = resp.;` —
-    // the incremental sync (`Edit::between` → `Doc::edit`) the
-    // editor's dot keystroke actually rides; the analyze-and-complete-
-    // same-text shape never exercises it. The `;` after the dot
-    // refuses the member door → the rung → the full list.
+    // the sync the editor's dot keystroke actually rides (the stored
+    // doc is reparsed cold from the request text); the analyze-and-
+    // complete-same-text shape never exercises it. The `;` after the
+    // dot refuses the member door → the rung → the full list.
     let done = format!(
         "{RESP_HEAD}function go() -> nil {{\n    const resp: Response = Response {{ n: 1 }};\n    const x = resp.;\n}}\n"
     );
@@ -1963,7 +1963,7 @@ fn member_completion_survives_the_next_statement() {
     let ls = labels(&items);
     assert!(
         ls.contains(&"status") && ls.contains(&"ok"),
-        "the dot keystroke's incremental sync answers the list: {ls:?}"
+        "the dot keystroke's sync answers the list: {ls:?}"
     );
 }
 

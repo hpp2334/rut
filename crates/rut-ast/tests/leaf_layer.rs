@@ -1,14 +1,9 @@
-//! The pair artifact's LEAF LAYER — the unique survivors of the
-//! archived `parse_opts` gate (the fail-fast/recover/artifact laws
-//! themselves are pinned by `entry_pair.rs`). `Parsed.src` is the
-//! normalized text every span indexes; the token + comment layer is
-//! one deterministic call away from it — `lex_normalized(&src,
-//! collect)` — and never consults the tree.
-//!
-//! Ported from `tests/port-pending/parse_opts.rs` (v1's `parse_opts`
-//! facade); the rest of that file's laws moved onto the entry pair.
+//! The pair artifact's LEAF LAYER — the fail-fast/recover/artifact laws
+//! themselves are pinned by `entry_pair.rs`. The lexer's production
+//! output over the doc's raw text is one deterministic call away
+//! (`Lexer::new(text).run()`) and never consults the tree.
 
-use rut_ast::lexer::lexer::lex_normalized;
+use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::token::{Comment, Tok};
 use rut_ast::parser::parse_with_recover;
 use rut_ast::Interner;
@@ -18,19 +13,20 @@ fn the_leaf_layer_is_one_call_away_and_deterministic() {
     let src = "function main() -> nil {\n    let x = 1;\n}\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let (toks_a, diags, comments, _) = lex_normalized(text, true);
-    let (toks_b, _, _, _) = lex_normalized(text, false);
-    assert!(diags.is_empty());
-    assert!(comments.is_empty(), "no comments in the fixture");
+    let out_a = Lexer::new(text).run();
+    let out_b = Lexer::new(text).run();
+    assert!(out_a.diags.is_empty());
+    assert!(out_a.comments.is_empty(), "no comments in the fixture");
     assert_eq!(
-        toks_a.iter().map(|t| t.span).collect::<Vec<_>>(),
-        toks_b.iter().map(|t| t.span).collect::<Vec<_>>(),
-        "collecting changes nothing about the token stream"
+        out_a.toks.iter().map(|t| t.span).collect::<Vec<_>>(),
+        out_b.toks.iter().map(|t| t.span).collect::<Vec<_>>(),
+        "the leaf layer is deterministic"
     );
     // the tokens slice the artifact's text — ident spellings round-trip
-    let ident_spans: Vec<&str> = toks_a
+    let ident_spans: Vec<&str> = out_a
+        .toks
         .iter()
-        .filter(|t| matches!(t.tok, Tok::Ident(_)))
+        .filter(|t| t.tok == Tok::Ident)
         .map(|t| &text[t.span.lo as usize..t.span.hi as usize])
         .collect();
     for want in ["function", "main", "nil", "let", "x"] {
@@ -39,104 +35,110 @@ fn the_leaf_layer_is_one_call_away_and_deterministic() {
 }
 
 #[test]
-fn comments_collect_with_the_rustc_doc_convention() {
+fn comments_are_ordinary_without_a_doc_convention() {
     let src = concat!(
-        "/// doc line\n",                                          // doc
-        "//! inner doc\n",                                         // doc (inner)
-        "// plain\n",                                              // plain
-        "//// four slashes\n",                                     // plain (rustc: not doc)
-        "/** doc block */\n",                                      // doc
-        "/**/                        // plain empty + trailing\n", // the
-        "/*! inner block */\n",                                    // doc (inner)
-        "/* plain block */\n",                                     // plain
+        "/// line slash\n",
+        "//! line bang\n",
+        "// plain\n",
+        "//// four slashes\n",
+        "/** block star */\n",
+        "/**/                        // plain empty + trailing\n",
+        "/*! block bang */\n",
+        "/* plain block */\n",
         "function main() -> nil {\n}\n",
     );
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let (_, diags, comments, _) = lex_normalized(text, true);
-    assert!(diags.is_empty(), "{diags:?}");
-    assert_eq!(comments.len(), 9, "{comments:#?}");
-    let doc_flags: Vec<bool> = comments.iter().map(|c| c.doc).collect();
+    let out = Lexer::new(text).run();
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert_eq!(out.comments.len(), 9, "{:#?}", out.comments);
+    // the marker is stripped once, with no doc-marking special case and
+    // no leading trim
+    let got: Vec<&str> = out.comments.iter().map(|c| c.text(text)).collect();
     assert_eq!(
-        doc_flags,
-        vec![true, true, false, false, true, false, false, true, false],
-        "{comments:#?}"
-    );
-    // text: the marker stripped, spacing left for the renderer
-    assert_eq!(comments[0].text(text), " doc line");
-    assert_eq!(comments[2].text(text), " plain");
-    assert_eq!(comments[4].text(text), " doc block ");
-    assert_eq!(
-        comments[5].text(text),
-        "",
-        "the empty block comment has no interior"
+        got,
+        vec![
+            "/ line slash",
+            "! line bang",
+            " plain",
+            "// four slashes",
+            "* block star ",
+            "",
+            " plain empty + trailing",
+            "! block bang ",
+            " plain block ",
+        ],
+        "{:#?}",
+        out.comments
     );
     // spans are in byte order and slice to the marker
-    assert!(comments.windows(2).all(|w| w[0].span.hi <= w[1].span.lo));
+    assert!(out
+        .comments
+        .windows(2)
+        .all(|w| w[0].span.hi <= w[1].span.lo));
     assert_eq!(
-        &text[comments[0].span.lo as usize..comments[0].span.hi as usize],
-        "/// doc line"
+        &text[out.comments[0].span.lo as usize..out.comments[0].span.hi as usize],
+        "/// line slash"
     );
 }
 
 #[test]
-fn trailing_spaces_trim_off_line_comment_spans_only() {
+fn trailing_spaces_and_tabs_trim_off_line_comment_spans_only() {
     let doc = parse_with_recover(
-        "// trailing spaces   \nfunction main() -> nil {\n}\n/* keep  */\n".to_string(),
+        "// trailing spaces   \n// trailing tabs\t \t\nfunction main() -> nil {\n}\n/* keep  */\n"
+            .to_string(),
         &mut Interner::new(),
     );
     let text = doc.text(doc.span());
-    let (_, _, comments, _) = lex_normalized(text, true);
-    assert_eq!(comments.len(), 2);
-    // the line comment's hi stops at the last non-space (the fmt
-    // printable-span law); the block keeps its closing `*/`
+    let out = Lexer::new(text).run();
+    assert_eq!(out.comments.len(), 3);
     assert_eq!(
-        &text[comments[0].span.lo as usize..comments[0].span.hi as usize],
+        &text[out.comments[0].span.lo as usize..out.comments[0].span.hi as usize],
         "// trailing spaces"
     );
     assert_eq!(
-        &text[comments[1].span.lo as usize..comments[1].span.hi as usize],
+        &text[out.comments[1].span.lo as usize..out.comments[1].span.hi as usize],
+        "// trailing tabs"
+    );
+    assert_eq!(
+        &text[out.comments[2].span.lo as usize..out.comments[2].span.hi as usize],
         "/* keep  */"
     );
+    assert_eq!(out.comments[0].text(text), " trailing spaces");
+    assert_eq!(out.comments[1].text(text), " trailing tabs");
+    assert_eq!(out.comments[2].text(text), " keep  ");
 }
 
 #[test]
 fn interpolation_comments_are_document_trivia() {
-    // a comment inside an interpolation is ordinary lexer trivia — the
-    // one comment scanner skips it and collects it into the document
-    // trivia table like any other comment
     let src = "function main() -> nil {\n    let s = f\"{ x /* inside */ }\";\n}\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let (_, _, comments, _) = lex_normalized(text, true);
-    assert_eq!(comments.len(), 1, "{comments:?}");
+    let out = Lexer::new(text).run();
+    assert_eq!(out.comments.len(), 1, "{:?}", out.comments);
     assert_eq!(
-        &text[comments[0].span.lo as usize..comments[0].span.hi as usize],
+        &text[out.comments[0].span.lo as usize..out.comments[0].span.hi as usize],
         "/* inside */"
     );
-    assert!(
-        comments[0].text(text).contains("inside"),
-        "{:?}",
-        comments[0].text(text)
-    );
+    assert!(out.comments[0].text(text).contains("inside"));
 }
 
 #[test]
-fn an_unterminated_block_comment_collects_and_diagnoses() {
+fn an_unterminated_block_comment_is_recorded_and_diagnosed() {
     let src = "function main() -> nil {\n}\n/* never closed";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let (_, diags, comments, _) = lex_normalized(text, true);
+    let out = Lexer::new(text).run();
     assert!(
-        diags
+        out.diags
             .iter()
             .any(|d| d.message.contains("unterminated block comment")),
-        "{diags:?}"
+        "{:?}",
+        out.diags
     );
-    // the span still collects (to EOF) — printable trivia beats lost bytes
-    assert_eq!(comments.len(), 1, "{comments:?}");
-    assert_eq!(comments[0].span.hi as usize, doc.text(doc.span()).len());
-    assert_eq!(comments[0].text(text), " never closed");
+    assert_eq!(out.comments.len(), 1, "{:?}", out.comments);
+    assert_eq!(out.comments[0].span.hi as usize, text.len());
+    assert_eq!(out.comments[0].text(text), " never closed");
 }
 
 #[test]
@@ -156,28 +158,26 @@ fn comment_text_is_a_source_view_over_every_shape() {
     );
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let (_, _, comments, _) = lex_normalized(text, true);
-    let got: Vec<&str> = comments.iter().map(|c| c.text(text)).collect();
+    let out = Lexer::new(text).run();
+    let got: Vec<&str> = out.comments.iter().map(|c| c.text(text)).collect();
     assert_eq!(
         got,
         vec![
-            " doc line",
-            " inner doc",
+            "/ doc line",
+            "! inner doc",
             " plain",
             "// four",
-            " doc block ",
+            "* doc block ",
             "",
-            " inner block ",
+            "! inner block ",
             " plain block ",
             " trailing spaces",
             " never closed",
         ],
-        "{comments:#?}"
+        "{:#?}",
+        out.comments
     );
-    // the row is span + doc only — a literal with those two fields builds it
-    let row = Comment {
-        span: comments[0].span,
-        doc: comments[0].doc,
-    };
-    assert_eq!(row.text(text), " doc line");
+    // the table row itself is the text-view source
+    let row: &Comment = &out.comments[0];
+    assert_eq!(row.text(text), "/ doc line");
 }

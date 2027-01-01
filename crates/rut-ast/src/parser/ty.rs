@@ -9,7 +9,6 @@ use crate::{
 
 use crate::parser::frame::{Depth, Done, Frame, Step};
 use crate::parser::{Name, Parser};
-use crate::sym;
 
 pub(crate) struct TypeFrame {
     /// the type node's own span start (the current token when the frame
@@ -172,42 +171,51 @@ impl TypeFrame {
     /// `::`-separated path segments; generic args pause at a child frame
     fn path_run(&mut self, p: &mut Parser) -> Step {
         loop {
-            let Some(name) = p.expect_ident("a type name") else {
-                // the incomplete rung: the path continues (`layout::`
-                // at the typing edge) — the partial type path keeps a
-                // real slot instead of fencing (a path with no head is
-                // identity damage: the fence stands)
-                let segs = match &mut self.stage {
-                    TyStage::Path { segs } => std::mem::take(segs),
-                    _ => Vec::new(),
-                };
-                if segs.is_empty() {
-                    return Step::Pop(Done::Failed);
+            let name = if p.at_kw("Self") {
+                // `Self` is a non-name outside its type positions: a
+                // single-segment spelling is the tree's own kind
+                // (`Self::A` / `Self<T>` stay ordinary paths).
+                let sp = p.span();
+                let single = matches!(&self.stage, TyStage::Path { segs } if segs.is_empty());
+                p.bump();
+                if single && !matches!(p.tok(), Tok::Colon2 | Tok::Lt) {
+                    let t = crate::SelfTyNode {
+                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                    }
+                    .allocate(&mut p.ast);
+                    return self.pop_or_union(p, t, Depth::ZERO);
                 }
-                let t = TyPathNode {
-                    span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                    segs,
+                Name {
+                    ident: p.names.intern("Self"),
+                    span: sp,
                 }
-                .allocate(&mut p.ast);
-                let depth = if self.has_generics {
-                    Depth::wrap(self.children, self.generic_open)
-                } else {
-                    Depth::ZERO
+            } else {
+                let Some(name) = p.expect_ident("a type name") else {
+                    // the incomplete rung: the path continues (`layout::`
+                    // at the typing edge) — the partial type path keeps a
+                    // real slot instead of fencing (a path with no head is
+                    // identity damage: the fence stands)
+                    let segs = match &mut self.stage {
+                        TyStage::Path { segs } => std::mem::take(segs),
+                        _ => Vec::new(),
+                    };
+                    if segs.is_empty() {
+                        return Step::Pop(Done::Failed);
+                    }
+                    let t = TyPathNode {
+                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        segs,
+                    }
+                    .allocate(&mut p.ast);
+                    let depth = if self.has_generics {
+                        Depth::wrap(self.children, self.generic_open)
+                    } else {
+                        Depth::ZERO
+                    };
+                    return self.pop_or_union(p, t, depth);
                 };
-                return self.pop_or_union(p, t, depth);
+                name
             };
-            // `Self` — the enclosing type's own name: a SINGLE-seg
-            // spelling is the tree's own kind (`Self::A` stays a path)
-            if name.ident == sym::SELF_TY
-                && matches!(&self.stage, TyStage::Path { segs } if segs.is_empty())
-                && !matches!(p.tok(), Tok::Colon2 | Tok::Lt)
-            {
-                let t = crate::SelfTyNode {
-                    span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                }
-                .allocate(&mut p.ast);
-                return self.pop_or_union(p, t, Depth::ZERO);
-            }
             if matches!(p.tok(), Tok::Lt) {
                 // type position: `<` is always generic args
                 let lt = p.bump();

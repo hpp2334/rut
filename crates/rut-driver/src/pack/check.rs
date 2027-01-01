@@ -62,11 +62,9 @@ pub(crate) fn check_sources(
                 return Err(PackError::law(format!("pack: {label}: not UTF-8")));
             }
         };
-        // spans index the CANONICAL text (leading BOM stripped, CRLF
-        // folded by the lexer); render against that same text so later
-        // lines keep their true line/column
-        let canonical_text = rut_ast::lexer::lexer::canonical(&text).into_owned();
-        texts.insert(label.clone(), canonical_text);
+        // spans index the raw source text; render against that same
+        // text so later lines keep their true line/column
+        texts.insert(label.clone(), text.clone());
         let doc = parse_doc(text, &mut names);
         let mut clean = doc.ast().is_clean();
         if !clean {

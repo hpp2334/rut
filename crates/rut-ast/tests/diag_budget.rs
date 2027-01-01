@@ -1,10 +1,10 @@
 //! The bounded diagnostic panel law: one `DIAG_MAX` budget, exact-row
-//! dedup, the root-cause `nesting too deep` row always retained, one
-//! summary row appended when rows are dropped, and edit ≡ cold over a
+//! dedup, the root-cause `nesting too deep` row always retained, and one
+//! summary row appended when rows are dropped — over a cold parse of a
 //! budget-fenced document.
 
 use rut_ast::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
-use rut_ast::lexer::source::Edit;
+use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
 use rut_ast::Doc;
 use rut_ast::Interner;
@@ -151,35 +151,15 @@ fn a_parse_depth_row_survives_past_a_full_lex_panel() {
     assert!(errors.len() <= DIAG_MAX + 1, "bounded: {}", errors.len());
 }
 
-fn assert_edit_cold(old: &str, new: &str) {
-    let mut names = Interner::new();
-    let mut doc = Doc::parse(old.to_string(), &mut names);
-    doc.edit(Edit::between(old, new), &mut names);
-    let cold = parse(new);
-    assert_eq!(
-        doc.ast().errors(),
-        cold.ast().errors(),
-        "edit panel ≡ cold: {old:?} -> {new:?}"
-    );
-    let errors = doc.ast().errors();
-    assert!(
-        errors.iter().filter(|d| is_summary(d)).count() <= 1,
-        "summary never duplicates on edit: {errors:?}"
-    );
-}
-
 #[test]
-fn edit_equals_cold_on_a_lex_budget_fenced_file() {
+fn a_lex_budget_fenced_file_caps_to_32_plus_summary() {
     let old = format!("{}const tail = 1;\n", "@\n".repeat(80));
-    let new = old.replace("const tail = 1;", "const tail = 2;");
-    assert_edit_cold(&old, &new);
-    // and editing inside the lex-error region itself
-    let changed = old.replacen("@\n", "#\n", 1);
-    assert_edit_cold(&old, &changed);
+    let doc = parse(&old);
+    assert_capped(&doc);
 }
 
 #[test]
-fn edit_equals_cold_on_a_parse_budget_fenced_file() {
+fn a_parse_budget_fenced_file_keeps_one_summary() {
     let mut old = String::from("offer function main() -> nil {\n");
     for _ in 0..60 {
         old.push_str("    let = ;\n");
@@ -187,24 +167,31 @@ fn edit_equals_cold_on_a_parse_budget_fenced_file() {
     old.push_str("    let ok = 1;\n}\n");
     let doc = parse(&old);
     assert_capped(&doc);
-    let new = old.replace("let ok = 1;", "let ok = 2;");
-    assert_edit_cold(&old, &new);
-    // the overflowing prefix keeps its summary when the tail changes
-    let mut names = Interner::new();
-    let mut edited = Doc::parse(old.clone(), &mut names);
-    edited.edit(Edit::between(&old, &new), &mut names);
     assert_eq!(
-        edited
-            .ast()
-            .errors()
-            .iter()
-            .filter(|d| is_summary(d))
-            .count(),
+        doc.ast().errors().iter().filter(|d| is_summary(d)).count(),
         1,
-        "exactly one summary after edit: {:?}",
-        edited.ast().errors()
+        "exactly one summary: {:?}",
+        doc.ast().errors()
     );
-    // an edit that repairs one early error still equals cold
+    // repairing one early error still leaves the overflowing prefix capped
     let repaired = old.replacen("    let = ;\n", "    let a = 1;\n", 1);
-    assert_edit_cold(&old, &repaired);
+    let doc = parse(&repaired);
+    assert_capped(&doc);
+}
+
+#[test]
+fn lexer_retains_32_rows_and_sets_overflow_on_the_33rd_unique_row() {
+    let out = Lexer::new(&"@".repeat(33)).run();
+    assert_eq!(out.diags.len(), DIAG_MAX, "{:?}", out.diags.len());
+    assert!(
+        out.overflow,
+        "the first unique row past the cap sets overflow"
+    );
+    assert!(out
+        .diags
+        .iter()
+        .all(|d| d.message == "unexpected character `@`"));
+    let out = Lexer::new(&"@".repeat(32)).run();
+    assert_eq!(out.diags.len(), DIAG_MAX);
+    assert!(!out.overflow, "exactly 32 retained rows is not overflow");
 }

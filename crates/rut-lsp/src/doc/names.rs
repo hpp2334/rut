@@ -376,16 +376,29 @@ fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             let d = h.get(ast);
             emit(doc.text(d.name.span), d.name.span, TokenType::Property, out);
         }
-        // record entries: a data field label (`Point { x: 1 }`); a
-        // written key expression rides `expr_children`
+        // record entries: each entry's written key/value node is
+        // classified ONCE here — a data field label stays `Property`,
+        // a map key or ordinary key expression rides the ordinary
+        // expression rules. The arm returns before the generic bottom
+        // walk so no entry is classified twice.
         ExprRef::Record(h) => {
             let d = h.get(ast);
-            for fi in &d.fields {
-                if let Some(f) = fi.field {
-                    emit(doc.text(f.span), f.span, TokenType::Property, out);
-                }
-            }
             classify_ty(doc, d.ty, out);
+            let is_map = record_head_is_map(doc, d.ty);
+            for fi in &d.fields {
+                if fi.key.any() == fi.value.any() {
+                    // shorthand: one node stands for the entry — once
+                    classify_expr(doc, fi.value, out);
+                    continue;
+                }
+                if let Some(f) = fi.field.filter(|_| !is_map && fi.colon) {
+                    emit(doc.text(f.span), f.span, TokenType::Property, out);
+                } else {
+                    classify_expr(doc, fi.key, out);
+                }
+                classify_expr(doc, fi.value, out);
+            }
+            return;
         }
         // `::` value paths (`Color::Red`, `layout::mk`, `int32::abs`) —
         // the name-resolution law: interior segments are module/type
@@ -469,6 +482,20 @@ fn classify_expr(doc: &Doc, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             }
         }
     }
+}
+
+/// Does a record literal's written head spell the builtin `map` table?
+/// The classifier is doc-only (no world): aliases and imports are
+/// resolved by `resolve::member::record_lit_is_map`, while the direct
+/// `map::<..>{..}` spelling keeps its bare entries as ordinary value
+/// uses here.
+fn record_head_is_map(doc: &Doc, ty: TyRef) -> bool {
+    let ast = doc.ast();
+    let TyRef::Path(h) = ty else {
+        return false;
+    };
+    let segs = &h.get(ast).segs;
+    segs.len() == 1 && doc.text(segs[0].name.span) == "map"
 }
 
 /// How the segments of a path classify.

@@ -275,8 +275,8 @@ fn docs_ride_the_tree_and_views_borrow() {
     let f = h.get(ast);
     assert_eq!(
         f.doc.lines(text).collect::<Vec<_>>(),
-        vec!["adds one"],
-        "the Go-convention chain, borrowed views"
+        vec![" adds one"],
+        "the ordinary comment interior keeps its leading space"
     );
     // the name verdict — recorded, not recovered
     assert_eq!(f.name.span.text(text), "inc");
@@ -284,7 +284,7 @@ fn docs_ride_the_tree_and_views_borrow() {
     assert!(f.span.text(text).ends_with("}"), "{:?}", f.span.text(text));
 
     // docs are ALWAYS on (the editor law baked into the parse lane):
-    // a second parse of the same source grafts the same chain
+    // a second parse of the same source attaches the same chain
     let doc2 = parse_with_recover(src.to_string(), &mut Interner::new());
     let ItemRef::Fn(h2) = doc2.ast().root().items(doc2.ast())[0] else {
         panic!()
@@ -294,26 +294,36 @@ fn docs_ride_the_tree_and_views_borrow() {
             .doc
             .lines(doc2.text(doc2.span()))
             .collect::<Vec<_>>(),
-        vec!["adds one"],
+        vec![" adds one"],
         "the chain is deterministic across parses"
     );
     assert!(doc2.ast().is_clean());
 }
 
 #[test]
-fn the_doc_owns_the_normalized_text() {
-    // CRLF input: spans index the NORMALIZED text the Doc carries
-    let doc = parse_with_recover(
-        "function main() -> nil {\r}\r\n".to_string(),
-        &mut Interner::new(),
-    );
-    assert_eq!(doc.text(doc.span()), "function main() -> nil {\n}\n");
+fn the_doc_owns_the_raw_text() {
+    // raw input is preserved byte-for-byte; spans index the raw text
+    // (including lone CR line breaks) and line geometry is raw-offset
+    let raw = "function main() -> nil {\r}\r\n";
+    let doc = parse_with_recover(raw.to_string(), &mut Interner::new());
+    assert_eq!(doc.text(doc.span()), raw, "raw text preserved verbatim");
+    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
     let items = doc.ast().root().items(doc.ast());
+    assert_eq!(items.len(), 1, "{items:?}");
     let ItemRef::Fn(h) = items[0] else { panic!() };
+    let f = h.get(doc.ast());
     assert_eq!(
-        h.get(doc.ast()).span.text(doc.text(doc.span())),
-        "function main() -> nil {\n}"
+        f.span.text(raw),
+        "function main() -> nil {\r}",
+        "the fn span slices raw bytes including the lone CR"
     );
+    let brace = raw.find('}').unwrap() as u32;
+    let len = raw.len() as u32;
+    assert_eq!(doc.line_of(brace), 1, "the lone CR opens line 2");
+    assert_eq!(doc.line_of(len), 2, "the CRLF opens the empty last line");
+    assert_eq!(doc.text(doc.line_span(0)), "function main() -> nil {\r");
+    assert_eq!(doc.text(doc.line_span(1)), "}\r\n");
+    assert_eq!(doc.line_span(2), rut_ast::lexer::span::Span::new(len, len));
 }
 
 #[test]
@@ -351,7 +361,7 @@ fn broken_init_is_a_slot_not_a_lost_let() {
     assert!(matches!(stmts[1], StmtRef::Let(_)));
 }
 
-// ---- the canonical-text law: the CRLF twin is the SAME artifact ----
+// ---- the raw-source law: CRLF is preserved with raw spans ----
 
 /// A runnable fixture — a comment, a module const, a string literal, a
 /// call: the equivalence must cover docs, token text, and spans.
@@ -372,49 +382,88 @@ fn tree_spans(doc: &Doc) -> String {
 }
 
 #[test]
-fn the_crlf_twin_parses_to_the_identical_tree_and_spans() {
+fn the_crlf_twin_preserves_raw_text_and_spans() {
     let crlf = EQUIV_SRC.replace('\n', "\r\n");
     assert!(crlf.contains("\r\n"), "the twin is really CRLF");
     let lf = parse_with_recover(EQUIV_SRC.to_string(), &mut Interner::new());
-    let twin = parse_with_recover(crlf, &mut Interner::new());
-    // the Doc is the artifact: the twin's text IS the LF original, and
-    // every span indexes that (never the raw CRLF)
-    assert_eq!(twin.text(twin.span()), EQUIV_SRC);
-    assert_eq!(twin.text(twin.span()), lf.text(lf.span()));
-    // the tree and its spans identical
-    assert_eq!(tree_spans(&twin), tree_spans(&lf));
-    // and the span×src join over the twin's own text reads the fixture
+    let twin = parse_with_recover(crlf.clone(), &mut Interner::new());
+    assert!(lf.ast().is_clean(), "{:?}", lf.ast().errors());
+    assert!(twin.ast().is_clean(), "{:?}", twin.ast().errors());
+    // raw CRLF is the artifact: the Doc text is the raw input, never the
+    // LF original
+    assert_eq!(twin.text(twin.span()), crlf);
+    assert_ne!(twin.text(twin.span()), lf.text(lf.span()));
+    // the token/tree shape is the same program, but its raw spans are not
+    // falsely equated with the LF twin's spans
+    let twin_toks: Vec<_> = twin.tokens_in(twin.span()).iter().map(|t| &t.tok).collect();
+    let lf_toks: Vec<_> = lf.tokens_in(lf.span()).iter().map(|t| &t.tok).collect();
+    assert_eq!(twin_toks, lf_toks, "same token spelling sequence");
+    assert_eq!(
+        twin.ast().root().items(twin.ast()).len(),
+        lf.ast().root().items(lf.ast()).len()
+    );
+    assert_ne!(
+        tree_spans(&twin),
+        tree_spans(&lf),
+        "raw CRLF offsets shift spans; never the LF spans"
+    );
+    // spans index the raw text: the const's exact raw slice and a token
+    // after CRLF at its raw byte offset
     let items = twin.ast().root().items(twin.ast());
     let ItemRef::ModuleConst(h) = items[0] else {
         panic!()
     };
-    // exact spans: the const ends at its own `;` (prev_end law)
     assert_eq!(
         h.get(twin.ast()).span.text(twin.text(twin.span())),
-        "const ANSWER = 42;"
+        "const ANSWER = 42;",
+        "the const ends at its own `;` in raw text"
+    );
+    let fn_lo = crlf.find("function main").unwrap() as u32;
+    let toks = twin.tokens_in(rut_ast::lexer::span::Span::new(fn_lo, fn_lo + 8));
+    assert!(
+        toks.iter()
+            .any(|t| t.span.lo == fn_lo && t.span.text(&crlf) == "function"),
+        "the token after CRLF spans its raw offset: {toks:?}"
     );
 }
 
 #[test]
-fn a_lone_cr_normalizes_like_crlf() {
-    // the mapping pinned: a lone `\r` (no following `\n`) becomes `\n`
-    // exactly like the paired form — no `\r` survives anywhere, so no
-    // span can ever index one
+fn a_lone_cr_is_one_raw_line_break() {
+    // a lone CR (no following LF) is one raw line break: the raw text is
+    // preserved, the parse is clean, and the raw line geometry/lines
+    // match the CR breaks
     let lone = "function f() -> nil {\r    return 1;\r}\r";
     let doc = parse_with_recover(lone.to_string(), &mut Interner::new());
+    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
+    assert_eq!(doc.text(doc.span()), lone, "raw lone-CR text preserved");
+    let items = doc.ast().root().items(doc.ast());
+    let ItemRef::Fn(h) = items[0] else { panic!() };
     assert_eq!(
-        doc.text(doc.span()),
-        "function f() -> nil {\n    return 1;\n}\n"
+        h.get(doc.ast()).span.text(lone),
+        "function f() -> nil {\r    return 1;\r}",
+        "the fn span slices raw bytes and ends at its own closing brace"
     );
-    assert!(
-        !doc.text(doc.span()).contains('\r'),
-        "no \\r survives: {:?}",
-        doc.text(doc.span())
-    );
-    // the lone-\r twin spans exactly like its LF spelling
+    let ret = lone.find("return").unwrap() as u32;
+    let close = lone.find('}').unwrap() as u32;
+    let len = lone.len() as u32;
+    assert_eq!(doc.line_of(ret), 1, "the first lone CR opens line 2");
+    assert_eq!(doc.line_of(close), 2, "the second lone CR opens line 3");
+    assert_eq!(doc.line_of(len), 3, "the trailing lone CR opens line 4");
+    assert_eq!(doc.text(doc.line_span(0)), "function f() -> nil {\r");
+    assert_eq!(doc.text(doc.line_span(1)), "    return 1;\r");
+    assert_eq!(doc.text(doc.line_span(2)), "}\r");
+    assert_eq!(doc.line_span(3), rut_ast::lexer::span::Span::new(len, len));
+    // same token spelling sequence as the LF twin (only raw offsets differ)
     let lf = parse_with_recover(
         "function f() -> nil {\n    return 1;\n}\n".to_string(),
         &mut Interner::new(),
     );
-    assert_eq!(tree_spans(&doc), tree_spans(&lf));
+    let lone_toks: Vec<_> = doc.tokens_in(doc.span()).iter().map(|t| &t.tok).collect();
+    let lf_toks: Vec<_> = lf.tokens_in(lf.span()).iter().map(|t| &t.tok).collect();
+    assert_eq!(lone_toks, lf_toks);
+    assert_eq!(
+        tree_spans(&doc),
+        tree_spans(&lf),
+        "single-byte lone-CR and LF breaks give identical node offsets while raw text differs"
+    );
 }

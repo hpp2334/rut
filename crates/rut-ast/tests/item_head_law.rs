@@ -125,12 +125,20 @@ fn declaration_heads_dispatch_through_the_one_table() {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
     }
-    // `public(..)` at item head: the scope error, declaration survives
+    // `public(..)` at item head: the same generic member-dial refusal
+    // as bare `public` — no scope() bypass, declaration still parses
     let (doc, diags) = parse("public(mod) type T = int32;\n");
     assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].message, "expected `pkg` in public(..)");
+    assert_eq!(
+        diags[0].message,
+        "`public` marks a struct member — a top-level declaration is exported with `export`"
+    );
     assert!(matches!(
         doc.ast().root().items(doc.ast())[0],
+        ItemRef::Error(_)
+    ));
+    assert!(matches!(
+        doc.ast().root().items(doc.ast())[1],
         ItemRef::Alias(_)
     ));
     // bare `public` is the member-dial refusal

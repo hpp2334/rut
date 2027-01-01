@@ -4,12 +4,13 @@
 //! clean traversal walks nodes in the order they were written); layout
 //! is canonical house style, colored by the `[style]` knobs.
 //!
-//! **Comment drains are positional.** Runs (the gap scan's product, in
-//! source byte order) drain with a `passed` cursor at guarded points:
-//! a TRAILING run (scan-classified — it starts on the same source line
-//! its preceding token ends) attaches right after the element it
-//! trails, on that output line; an OWN-LINE run drains just before the
-//! element it precedes, at the enclosing indent. Blank lines derive
+//! **Comment drains are positional.** Runs (the lexer `Comment` table's
+//! product, in source byte order) drain with a `passed` cursor at guarded
+//! points: a TRAILING run (classified against the lexer's raw line table
+//! — it starts on the same source line its preceding token ends) attaches
+//! right after the element it trails, on that output line; an OWN-LINE
+//! run drains just before the element it precedes, at the enclosing
+//! indent. Blank lines derive
 //! from source-line arithmetic (≥ 2 source lines between the consumed
 //! cursor and the incoming content = one blank), so runs of blanks
 //! collapse and re-formatting is idempotent.
@@ -29,8 +30,8 @@
 //! (`tests/semantic_equiv.rs`) referees the programs.
 //!
 //! **Literals print verbatim**: every `LitNode` carries its exact
-//! token span, so atoms slice their spelling out of the normalized
-//! source (`P::src_slice`) — radix, underscores, exponent shapes,
+//! token span, so atoms slice their spelling out of the raw source
+//! (`P::src_slice`) — radix, underscores, exponent shapes,
 //! escape spellings, and raw-string hash levels survive byte-exact
 //! (the LSP verbatim law's fmt twin). The f-string composite slices
 //! its delimiters, literal chunks, and each interpolation verbatim from
@@ -43,8 +44,8 @@
 //! **Flat mode** (`in_flat`): when-arm INLINE bodies print
 //! their statements without newline hooks — drains are suppressed (the
 //! enclosing arm's end drain catches the runs; the block's own lines
-//! flush the comments the scanner places on the arm's line; the comment
-//! positions were trailing by scan).
+//! flush the comments the run table places on the arm's line; the
+//! comment positions were trailing by source line).
 //!
 //! **Spans (v2)**: node spans are EXACT — a node ends at its own last
 //! token (`prev_end`), no next-token tail — so `span.hi` IS the
@@ -228,12 +229,12 @@ enum Begin {
 pub(super) struct P<'a> {
     a: &'a Ast,
     style: &'a Style,
-    /// the NORMALIZED source — comment text slices out of it verbatim
+    /// the raw source — comment text slices out of it verbatim
     src: &'a str,
-    /// the pipeline owner — `line_of` reads its own line geometry
-    /// (the lex rode the same byte scan; no second table here)
+    /// the pipeline owner — `line_of` reads its own raw line geometry
+    /// (the lex supplies its one `Comment` table; no second table here)
     doc: &'a rut_ast::Doc,
-    /// the normalized token stream — comment gaps and operator token
+    /// the raw-source token stream — comment gaps and operator token
     /// positions are read off it, never re-lexed
     toks: &'a [Token],
     runs: Vec<CommentRun>,
@@ -2325,15 +2326,15 @@ impl<'a> P<'a> {
                     }
                 }
                 let b = self.src.as_bytes();
-                // open delimiter: `f` + n `#`s + `"` (lex_str_prefix's
+                // open delimiter: `f` + n `#`s + `"` (scan_str_prefix's
                 // shape)
                 let mut i = sp.lo as usize;
-                assert!(b[i] == b'f', "f-string span must open at its `f` prefix");
+                debug_assert!(b[i] == b'f', "f-string span must open at its `f` prefix");
                 i += 1;
                 while b.get(i) == Some(&b'#') {
                     i += 1;
                 }
-                assert!(
+                debug_assert!(
                     b.get(i) == Some(&b'"'),
                     "f-string open delimiter must end at `\"` on a clean parse"
                 );
@@ -2345,7 +2346,7 @@ impl<'a> P<'a> {
                     j -= 1;
                 }
                 j -= 1;
-                assert!(
+                debug_assert!(
                     b[j] == b'"',
                     "f-string close delimiter must start at `\"` on a clean parse"
                 );
@@ -2546,7 +2547,7 @@ impl<'a> P<'a> {
     /// DROP the literal — `text` no-ops on empty).
     fn src_slice(src: &str, sp: Span) -> &str {
         let s = &src[sp.lo as usize..sp.hi as usize];
-        assert!(
+        debug_assert!(
             !s.is_empty(),
             "literal span must be token-backed on a clean parse"
         );

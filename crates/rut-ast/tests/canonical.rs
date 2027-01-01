@@ -1,127 +1,161 @@
-//! The canonical-door law — `lex_canonical` / `canonical`.
-//!
-//! `lex_canonical` takes the source BY VALUE: a canonical (LF-only,
-//! BOM-free) input MOVES through unchanged (zero copies — pinned by
-//! pointer identity), a dirty one rides the normalize pass (one leading
-//! U+FEFF stripped, CRLF/CR to LF) and the NORMALIZED text is what
-//! comes back. Either way the tokens' spans index exactly the returned
-//! text: the caller cannot obtain spans over a text it does not hold.
-//! `canonical` is the borrow twin — no tokens, `Cow::Borrowed` when
-//! canonical, one owned pass when dirty.
+//! The raw-source law — the lexer parses the raw source in place and
+//! never produces or owns a normalized copy. Every token/comment span
+//! and line start indexes the raw text; one leading BOM is skipped as
+//! trivia once, and `\n`/`\r\n`/lone `\r` are each one logical line
+//! break. Decoded string values still spell a line break as `\n`.
 
-use rut_ast::lexer::lexer::{canonical, lex_canonical, lex_normalized};
+use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::token::Tok;
-use std::borrow::Cow;
+use rut_ast::{Doc, Interner};
 
 #[test]
-fn clean_input_moves_through_pointer_unchanged() {
-    // the zero-copy pin: the returned text IS the input buffer —
-    // same allocation (a copy would land at a different address)
-    let src = "let x = 1;\nfunction f() -> nil {\n    return x;\n}\n".to_string();
-    let ptr = src.as_ptr();
-    let (text, toks, diags, _, _) = lex_canonical(src, true);
-    assert_eq!(text.as_ptr(), ptr, "a clean input must move, not copy");
-    assert!(diags.is_empty());
-    assert!(!toks.is_empty());
-    // and the spans join the returned text (the pair law)
+fn raw_text_is_the_artifact_and_tokens_span_it() {
+    let src = "const x = 1;\nfunction f() -> nil {\n    return x;\n}\n".to_string();
+    let doc = Doc::parse(src.clone(), &mut Interner::new());
+    assert_eq!(doc.text(doc.span()), src, "Doc owns the untouched raw text");
+    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
+    let toks = doc.tokens_in(doc.span());
     let first = &toks[0];
-    assert_eq!(&text[first.span.lo as usize..first.span.hi as usize], "let");
-}
-
-#[test]
-fn dirty_input_returns_the_normalized_text_spans_index() {
-    // CRLF in: the normalize pass runs, and the text that comes back is
-    // the LF twin — the tokens lex over THAT text, so every span slices
-    // the returned String exactly
-    let src = "let a = 1;\r\nlet b = a;\r\n".to_string();
-    let (text, toks, diags, _, _) = lex_canonical(src, true);
-    assert_eq!(text, "let a = 1;\nlet b = a;\n");
-    assert!(diags.is_empty());
-    for t in &toks {
-        // every span is in-file over the RETURNED text (the pair law)
-        // and never covers a `\r` — the text the caller holds IS the
-        // text the spans index
-        assert!(
-            t.span.hi as usize <= text.len(),
-            "span out of file: {}..{} over {} bytes",
-            t.span.lo,
-            t.span.hi,
-            text.len()
-        );
-        let slice = &text[t.span.lo as usize..t.span.hi as usize];
-        assert!(!slice.contains('\r'), "no \\r anywhere: {slice:?}");
-    }
-}
-
-#[test]
-fn a_lone_cr_becomes_a_line_break_too() {
-    // the dirty mapping pinned at the leaf layer: paired AND lone `\r`
-    // both land as `\n`
-    let (text, toks, diags, _, _) = lex_canonical("let a = 1;\rlet b = a;\r".to_string(), true);
-    assert_eq!(text, "let a = 1;\nlet b = a;\n");
-    assert!(diags.is_empty());
-    // the second `let` starts a line — the lone `\r` terminated the first
-    let lets: Vec<_> = toks
-        .iter()
-        .filter(|t| matches!(&t.tok, Tok::Ident(s) if s == "let"))
-        .collect();
-    assert_eq!(lets.len(), 2);
-    let nl = text.as_bytes()[lets[1].span.lo as usize - 1];
-    assert_eq!(nl, b'\n', "the lone \\r became a line break");
-}
-
-#[test]
-fn canonical_borrows_when_clean_and_owns_when_dirty() {
-    let clean = "let x = 1;\n";
-    assert!(matches!(canonical(clean), Cow::Borrowed(_)));
-
-    let dirty = "let x = 1;\r\n";
-    let Cow::Owned(owned) = canonical(dirty) else {
-        panic!("a dirty input must come back owned");
-    };
-    assert_eq!(owned, "let x = 1;\n");
-
-    // one leading BOM is dirty too: borrowed only on BOM-free clean text
-    let bom = "\u{feff}let x = 1;\n";
-    let Cow::Owned(owned) = canonical(bom) else {
-        panic!("a BOM-led input must come back owned");
-    };
-    assert_eq!(owned, "let x = 1;\n");
-}
-
-#[test]
-fn bom_led_input_returns_owned_canonical_text_and_spans_index_it() {
-    // exactly one leading U+FEFF is stripped; spans start at byte 0 of
-    // the returned canonical text and never see the BOM
-    let src = "\u{feff}let x = 1;\nlet y = x;\n".to_string();
-    let canon = canonical(&src).into_owned();
-    let (text, toks, diags, _, _) = lex_canonical(src, true);
-    assert_eq!(text, "let x = 1;\nlet y = x;\n");
-    assert_eq!(text, canon);
-    assert!(diags.is_empty(), "{diags:?}");
-    assert_eq!(toks[0].span.lo, 0, "the first token starts at byte 0");
     assert_eq!(
-        &text[toks[0].span.lo as usize..toks[0].span.hi as usize],
-        "let"
+        &src[first.span.lo as usize..first.span.hi as usize],
+        "const"
     );
-    for t in &toks {
+}
+
+#[test]
+fn raw_crlf_and_lone_cr_are_logical_line_breaks_with_raw_spans() {
+    let src = "let a = 1;\r\nlet b = a;\rlet c = b;\r\n";
+    let out = Lexer::new(src).run();
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let text = src;
+    // spans slice the raw source exactly
+    for t in &out.toks {
         assert!(t.span.hi as usize <= text.len());
         assert!(text.is_char_boundary(t.span.lo as usize));
         assert!(text.is_char_boundary(t.span.hi as usize));
+        let _ = &text[t.span.lo as usize..t.span.hi as usize];
     }
+    // line starts store raw offsets after each full logical break:
+    // "let a = 1;" 10 bytes + CRLF 2 => 12; "let b = a;" 10 + CR 1 => 23
+    assert_eq!(out.line_starts, vec![0, 12, 23, 35]);
+    let lets: Vec<_> = out
+        .toks
+        .iter()
+        .filter(|t| t.tok == Tok::Ident && &text[t.span.lo as usize..t.span.hi as usize] == "let")
+        .collect();
+    assert_eq!(lets.len(), 3);
+    assert_eq!(
+        lets[1].span.lo, 12,
+        "token starts at the raw offset after CRLF"
+    );
+    assert_eq!(
+        lets[2].span.lo, 23,
+        "token starts at the raw offset after lone CR"
+    );
 }
 
 #[test]
-fn canonical_text_lexes_identically_through_the_borrow_door() {
-    // the shared-law pin: lex over canonical()'s output equals
-    // lex_canonical's own token stream — one normalization, either door
-    let src = "function f(x: int32) -> int32 {\r\n    return x;\r\n}\r\n";
-    let (text, toks, diags, _, _) = lex_canonical(src.to_string(), true);
-    let (toks2, diags2, _, _) = lex_normalized(&canonical(src), true);
-    assert_eq!(text, canonical(src).into_owned());
-    assert_eq!(diags.len(), diags2.len());
-    assert_eq!(toks.len(), toks2.len());
-    for (a, b) in toks.iter().zip(&toks2) {
-        assert_eq!(a.span, b.span);
-    }
+fn crlf_and_cr_in_literals_normalize_decoded_value_but_not_span() {
+    let src = "r#\"a\r\nb\"#\r\nf#\"x\ry\"#";
+    let out = Lexer::new(src).run();
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let raw = match &out.toks[0].tok {
+        Tok::RawStr(s) => s,
+        other => panic!("expected RawStr, got {other:?}"),
+    };
+    assert_eq!(raw, "a\nb", "decoded raw value spells line breaks as \\n");
+    assert_eq!(
+        &src[out.toks[0].span.lo as usize..out.toks[0].span.hi as usize],
+        "r#\"a\r\nb\"#",
+        "the token span covers raw bytes including CR"
+    );
+    let Tok::FormattedString(f) = &out.toks[1].tok else {
+        panic!("expected FormattedString, got {:?}", out.toks[1]);
+    };
+    let rut_ast::lexer::token::FPart::Lit(lit) = &f.parts[0] else {
+        panic!("expected literal part: {f:?}");
+    };
+    assert_eq!(lit, "x\ny");
+    assert_eq!(
+        &src[out.toks[1].span.lo as usize..out.toks[1].span.hi as usize],
+        "f#\"x\ry\"#"
+    );
+    assert_eq!(out.line_starts, vec![0, 6, 11, 16]);
+}
+
+#[test]
+fn one_leading_bom_is_skipped_once_and_other_boms_diagnose_at_raw_spans() {
+    let src = "\u{feff}let x = 1;\n";
+    let out = Lexer::new(src).run();
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert_eq!(
+        out.toks[0].span.lo, 3,
+        "the first token starts after raw BOM"
+    );
+    assert_eq!(
+        &src[out.toks[0].span.lo as usize..out.toks[0].span.hi as usize],
+        "let"
+    );
+
+    let src = "\u{feff}\u{feff}let x = 1;\n";
+    let out = Lexer::new(src).run();
+    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
+    assert!(out.diags[0].message.contains("unexpected character"));
+    assert_eq!(
+        (out.diags[0].span.lo, out.diags[0].span.hi),
+        (3, 6),
+        "the second BOM diagnoses at its raw span"
+    );
+    assert!(out.toks.iter().all(|t| !(t.tok == Tok::Ident
+        && src[t.span.lo as usize..t.span.hi as usize].contains('\u{feff}'))));
+
+    let src = "let x = 1;\u{feff}let y = 2;\n";
+    let p = "let x = 1;".len() as u32;
+    let out = Lexer::new(src).run();
+    let d = out
+        .diags
+        .iter()
+        .find(|d| d.message.contains("unexpected character"))
+        .expect("mid-file BOM diagnoses");
+    assert_eq!((d.span.lo, d.span.hi), (p, p + 3));
+    assert_eq!(&src[d.span.lo as usize..d.span.hi as usize], "\u{feff}");
+}
+
+#[test]
+fn comment_rows_measure_raw_line_breaks_and_attach_over_crlf_and_cr() {
+    let src = "const a = 1;\r\n/// one\r\n/// two\rconst b = 2;\r";
+    let out = Lexer::new(src).run();
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert_eq!(out.comments.len(), 2);
+    // line comments stop before the raw line break and trim raw spaces/tabs
+    assert_eq!(
+        &src[out.comments[0].span.lo as usize..out.comments[0].span.hi as usize],
+        "/// one"
+    );
+    assert_eq!(
+        &src[out.comments[1].span.lo as usize..out.comments[1].span.hi as usize],
+        "/// two"
+    );
+    // the same comment table carries attachment metadata
+    assert!(out.comments[0].attachable && out.comments[1].attachable);
+    // each logical CRLF / lone CR gap counts once
+    assert_eq!(out.comments[0].nl_after, 1);
+    assert_eq!(out.comments[1].nl_after, 1);
+    let two_const = src.find("const b").unwrap() as u32;
+    assert_eq!(out.comments[1].next_code, two_const);
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
+    assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let rut_ast::ItemRef::ModuleConst(h) = items[1] else {
+        panic!("second const expected: {items:?}");
+    };
+    assert_eq!(
+        h.get(ast)
+            .doc
+            .lines(doc.text(doc.span()))
+            .collect::<Vec<_>>(),
+        ["/ one", "/ two"]
+    );
+    assert_eq!(doc.line_of(two_const), 3);
 }

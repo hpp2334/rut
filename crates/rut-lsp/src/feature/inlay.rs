@@ -56,7 +56,7 @@ pub(crate) struct InlayRow {
 }
 
 /// `textDocument/inlayHint` for `[lo, hi]` (byte offsets into the
-/// normalized source — the full document when the face passes 0..len).
+/// raw source — the full document when the face passes 0..len).
 /// THE PASS rides the session's per-version cache ([`compute`] at the
 /// caller's hand when the version moved); the range filter over the
 /// rows is presentation. Sorted by position.

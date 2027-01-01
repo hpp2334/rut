@@ -6,7 +6,7 @@ mod common;
 
 use common::parse;
 
-use rut_ast::{AstPrinter, ItemRef};
+use rut_ast::{AstPrinter, ItemRef, MemberRef};
 
 #[test]
 fn struct_body_methods_attach() {
@@ -144,7 +144,10 @@ fn enum_payloads_are_one_focused_row_and_balanced() {
             .get(ast)
             .members
             .iter()
-            .filter_map(|m| m.as_member())
+            .filter_map(|m| match *m {
+                MemberRef::Member(mh) => Some(mh),
+                MemberRef::Error(_) => None,
+            })
             .map(|m| doc.text(m.get(ast).name.span))
             .collect();
         assert_eq!(

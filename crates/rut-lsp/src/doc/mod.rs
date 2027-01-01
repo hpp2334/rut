@@ -39,7 +39,6 @@ pub use self::line_index::LineIndex;
 // own API hands out, so the layer above (`rut-lsp-wasm`) needs no
 // direct frontend Cargo dep to spell what Document returns
 pub use rut_ast::lexer::diag::Diag;
-pub use rut_ast::lexer::lexer::canonical;
 pub use rut_ast::lexer::span::Span;
 pub use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 pub use rut_ast::parser::{PRIMITIVE_TYS, RESERVED_KW};
@@ -54,7 +53,7 @@ pub use rut_ast::parser::{PRIMITIVE_TYS, RESERVED_KW};
 pub(crate) fn classify(doc: &Doc) -> Vec<(Span, TokenType)> {
     let mut out: Vec<(Span, TokenType)> = Vec::new();
     for t in doc.tokens_in(doc.span()) {
-        classify_token(t, &mut out);
+        classify_token(t, doc, &mut out);
     }
     classify_ast(doc, &mut out);
     finalize(out)

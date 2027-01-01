@@ -88,7 +88,17 @@ offer function main() {
 ```
 
 Numeric literals: decimal and `0x` / `0b` / `0o`, `_` separators,
-suffixes `uint8..uint64 int8..int64 float32 float64` (`3.14159float32`, `0xFF_uint32`). The
+suffixes `uint8..uint64 int8..int64 float32 float64` (`3.14159float32`, `0xFF_uint32`).
+An out-of-base digit in a `0b`/`0o` literal is consumed with its digit
+body into one malformed `Int` token and one diagnostic naming the
+offending digit (``invalid digit `2` for base 2 literal``); a base prefix
+with no digits (`0x`, `0xG`, `0x_uint8`) draws one
+`missing digits after base prefix` row, and the suffix is still scanned
+on that malformed token (`0b102uint8`, `0x_uint8`). A literal that
+already draws its primary radix/overflow row never adds a second
+`invalid numeric suffix` row for a trailing boundary word (`0b102a`,
+`0xG`). A numeric suffix boundary is ASCII alphanumeric, `_`, or `$` — a
+following non-ASCII word scalar starts a separate identifier. The
 non-finite spellings are `inf` / `-inf` / `nan` / `-nan` — the
 identifier folds to the float literal in expression position (float64
 always; a *type* context may still narrow its use), `-inf`/`-nan` are
@@ -211,32 +221,43 @@ ever happens implicitly):
 
 | Form | Example | Meaning |
 |---|---|---|
-| plain | `"hi\tname"` | escapes processed: `\t \n \r \b \f \\ \" \u{...}` |
+| plain | `"hi\tname"` | escapes processed: `\t \n \r \b \f \\ \" \uXXXXXX` |
 | raw | `r"C:\temp\log.txt"` | **no** escape processing; every byte is literal |
 | format | `f"hi {name}, n={n}"` | `{reference}` interpolations, evaluated at runtime |
 | multi-line | `r#"..."#`, `f#"..."#` | the `#` count sets the level: newlines are content, `"` needs no escape |
 
-Only the documented escapes are accepted: `\t \n \r \b \f \\ \" \u{...}`.
+Only the documented escapes are accepted: `\t \n \r \b \f \\ \" \uXXXXXX`.
 Plain and format bodies share one escape scanner; every escape diagnostic
-spans from the backslash through the escape (`\q`). `\u{...}` requires
-1–6 hex digits naming a valid Unicode scalar and names its exact failure
-(no hex digits, not hexadecimal, more than six hex digits, a surrogate
-that is not a Unicode scalar value, out of range, or unterminated); any
-other escape — `\'` and `\0` included — is an `unknown escape`. Raw
-strings process no escapes at all. Single quotes never spell a character:
-`'x'` is the one ``character literals do not exist — write a double-quoted
-string "x" or string::from_code(n)`` diagnostic at the quoted span.
+spans from the backslash through the escape (`\q`). `\uXXXXXX` requires
+exactly six ASCII hex digits naming a valid Unicode scalar (`\u000041` is
+`A`, `\u01F600` is 😀); a short or non-hex run is
+`invalid \u escape — expected six hex digits` spanning `\u` plus the
+valid hex prefix, and a valid six-digit value that names no scalar (a
+surrogate or out-of-range value) names that cause. Any other escape —
+`\'` and `\0` included — is an `unknown escape`. A backslash at EOF
+emits `unterminated escape` at the backslash and then the literal's own
+unterminated row at its opener. Raw strings process no escapes at all. Single quotes never spell a character
+or any other token: each `'` is a generic
+``unexpected character `'` `` diagnostic spanning that one byte, and the
+characters between quotes lex as ordinary source (inside a string literal a
+single quote is ordinary content).
 
 All three level-0 forms are single-line: the body closes at the first
 `"`, and a raw newline anywhere in a level-0 literal's source extent —
 including inside a format string's interpolation or a comment there —
 terminates it with `unterminated string literal`, `unterminated raw
 string literal`, or `unterminated format string` at its opener; the newline
-is not consumed, so the next line lexes normally. At level 0 a backslash
+is not consumed, so the next line lexes normally. A block comment cut by
+that newline also emits `unterminated block comment` first and records
+its consumed partial row in the comment table. At level 0 a backslash
 immediately followed by a newline also terminates the literal at its
 opener without consuming the newline; at level `n >= 1` the same pair is
 an `unknown escape` anchored at the backslash and the newline stays
-content. A forgotten close quote fails on its own line.
+content. A forgotten close quote fails on its own line. A `\u` escape
+stops before a closing quote, raw newline, or EOF and emits its
+six-hex-digit diagnostic: a quote still closes the literal and following
+source lexes normally, a level-0 newline then terminates the literal at
+its opener, and a level `n >= 1` newline stays literal content.
 
 Raw and format do not combine at any level (`rf#"..."#` does not
 parse).
@@ -276,8 +297,9 @@ query:
   no indentation stripping, no leading/trailing-newline magic. The
   newline right after `r#"` is part of the value, as is the indented
   closing line.
-- **Values are LF-only**: the source's CRLF is normalized before
-  lexing, so a multi-line value never contains `\r`.
+- **Values are LF-only**: raw source line breaks decode to `\n` in the
+  value, so a multi-line value never contains `\r` (spans still index the
+  raw source bytes).
 - **`f#"..."#` is the format string under the same body law**: documented
   escapes and `{{`/`}}` work exactly as at level 0, literal chunks and
   interpolation trivia (whitespace and comments) may span lines, and every
@@ -304,24 +326,37 @@ Trivia        := whitespace | comment
   reference's AST is its `PathNode` or `SelfNode`. Paths have no generic
   arguments (`<` is a parser diagnostic). An interpolation is not an
   arbitrary expression: a call, method, field `.`, index, literal,
-  operator, nested plain/raw/format string, or trailing token is refused
-  at the offending token with
+  operator, or trailing token is refused at the offending token with
   `an interpolation holds one reference — write {name}`; an empty or
   whitespace-only interpolation is `an interpolation needs a reference` at
   the `{...}` span; a missing `}` is `expected '}' to close interpolation`
-  at the opening `{`. Every invalid interpolation is exactly one parser
-  diagnostic and still yields an `InterpolationExpr` whose target is
+  at the opening `{`. Non-quote invalid interpolations are exactly one
+  parser diagnostic and still yield an `InterpolationExpr` whose target is
   `InterpolationRef::Error` — the rest of the literal and the following
-  statements parse clean. Bind a computed expression to a local first:
+  statements parse clean. The lexer never tokenizes a nested literal or
+  string inside an interpolation (`r`/`f` are ordinary identifiers and
+  `#` is ordinary source): a `"` closes the interpolation window at `{`
+  without consuming the quote, and the enclosing format body resumes on
+  that quote (level 0 closes the format there; level `n >= 1` closes only
+  on a full `n`-hash delimiter, otherwise the quote and its shorter hash
+  run are format content and the format body stays open). When the format
+  closes, the remainder lexes at root — so a level-0 nested-quote input
+  reports the missing `}` at `{` followed by root-level parser cascade
+  rows. Bind a computed expression to a local first:
   `let m = n + 1; f"value={m}"`.
-- `Self` is a type spelling, not a value reference: `f"{Self}"` draws the
-  one `` `Self` is a type name, not a value — spell the struct's own name
-  (`C::new(..)`, not `Self::new(..)`) or use `self` `` diagnostic at the
-  `Self` token; use `self` for the receiver.
+- `Self` is a type spelling and record-literal head, reserved as a name
+  everywhere else: `f"{Self}"` draws the ordinary interpolation row
+  `an interpolation holds one reference — write {name}` at the `Self` token,
+  and value-position `Self` draws the ordinary name-gate
+  ``expected a path segment, found `Self` `` diagnostic; use `self` for
+  the receiver or `Self { .. }` for the constructor literal.
 - Comments are trivia: `f"{ n /* a comment */ }"` is valid. A level-0
   literal is single-line across its whole source extent — a raw newline
   inside its interpolation or inside a comment there is the ordinary
-  `unterminated format string` at the `f"` opener, with no parser row. At
+  `unterminated format string` at the `f"` opener, with no parser row
+  (the unwound literal discards its pending interpolation window, so no
+  `InterpolationTok` is emitted; quote/EOF unterminated windows are
+  preserved as `FPart::Interpolation`). At
   level `n >= 1` newlines and comments may span lines:
   `f#"a={n /* x\ny */}"#` is valid, and its raw span keeps the comment.
 - `{{` and `}}` are literal braces; a lone `}` is refused with
@@ -380,7 +415,7 @@ f"x={n"            error: expected '}' to close interpolation        (at `{`)
 f"x={n + 1}"       error: an interpolation holds one reference — write {name} (at `+`)
 f"x={a.b}"         error: an interpolation holds one reference — write {name} (at `.`)
 f"x={f()}"         error: an interpolation holds one reference — write {name} (at `(`)
-f"x={Self}"        error: `Self` is a type name, not a value — spell the struct's own name (`C::new(..)`, not `Self::new(..)`) or use `self`
+f"x={Self}"        error: an interpolation holds one reference — write {name}  (at `Self`)
 f"a={n /* x
 y */}"                 error: unterminated format string   (level 0, at `f"`)
 ```

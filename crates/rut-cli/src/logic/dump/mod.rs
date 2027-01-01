@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use rut_ast::lexer::diag::{render_diags_grouped, Diag};
-use rut_ast::lexer::lexer::canonical;
 use rut_ast::lexer::span::Span;
 use rut_ast::{AstPrinter, Interner};
 
@@ -73,7 +72,7 @@ pub fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
         path: input.to_string(),
         source,
     })?;
-    let src = canonical(&raw).into_owned();
+    let src = raw;
     if let Some(root) = manifest_ancestor(&abs) {
         if let Some(module_path) = module_path_under(&root, &abs) {
             return execute_package(input, &root, &module_path, &src);
@@ -271,7 +270,7 @@ fn execute_package(
 
     // the driver's diagnostic labels (`label` for a root module,
     // `label/module-name` for a child) mapped to real file paths for the
-    // root package and to the loaded normalized source texts.
+    // root package and to the loaded raw source texts.
     let mut name_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for pkg in bundle.pkgs() {
         *name_counts.entry(pkg.name()).or_default() += 1;
@@ -326,7 +325,7 @@ fn execute_package(
                 key.clone()
             };
             label_of.insert(key, display.clone());
-            sources.insert(display, canonical(&text).into_owned());
+            sources.insert(display, text);
         }
     }
     sources.insert(input.to_string(), src.to_string());

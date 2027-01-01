@@ -233,6 +233,83 @@ fn an_unterminated_record_literal_still_returns() {
 }
 
 #[test]
+fn record_key_nodes_hang_off_their_literal_and_answer_node_at() {
+    let src = "\
+struct P { x: int32; }
+function f(k: string) -> nil {
+    let a = P { x: 1 };
+    let b = map::<string, int32> { k: 1, \"s\": 2 };
+    let c = P { x };
+}
+";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let body = last_fn_body(ast);
+    let stmts = &body.get(ast).stmts;
+
+    let records: Vec<ExprRef> = stmts
+        .iter()
+        .map(|s| match s {
+            StmtRef::Let(lh) => lh.get(ast).init,
+            other => panic!("expected a let, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(records.len(), 3);
+
+    // data literal key and map literals' keys are all real child nodes
+    for (i, e) in records.iter().enumerate() {
+        let ExprRef::Record(rh) = *e else {
+            panic!("expected a record literal at {i}, found {e:?}");
+        };
+        let rec = rh.any();
+        let fields = &rh.get(ast).fields;
+        for fi in fields {
+            if fi.key.any() == fi.value.any() {
+                assert!(!fi.colon, "only a shorthand shares the node");
+                assert_eq!(ast.parent(fi.key.any()), Some(rec));
+                assert_eq!(
+                    ast.node_at(fi.key.span(ast).lo),
+                    Some(fi.key.any()),
+                    "the shorthand node is indexed once"
+                );
+            } else {
+                for child in [fi.key, fi.value] {
+                    assert_eq!(
+                        ast.parent(child.any()),
+                        Some(rec),
+                        "record entry child has the literal as parent"
+                    );
+                    assert_eq!(
+                        ast.node_at(child.span(ast).lo),
+                        Some(child.any()),
+                        "record entry child is reachable through node_at"
+                    );
+                    assert!(
+                        ast.ancestors(child.any()).any(|a| a == rec),
+                        "record entry child has the literal in its ancestor chain"
+                    );
+                }
+            }
+        }
+    }
+
+    // the map's bare-path key preserves its bare-label hint too
+    let ExprRef::Record(mh) = records[1] else {
+        unreachable!()
+    };
+    let fields = &mh.get(ast).fields;
+    assert_eq!(doc.text(fields[0].key.span(ast)), "k");
+    assert_eq!(fields[0].key.any(), {
+        let ExprRef::Path(ph) = fields[0].key else {
+            panic!("a bare key is a path");
+        };
+        ph.any()
+    });
+    assert!(fields[0].field.is_some(), "the bare-label hint stays");
+}
+
+#[test]
 fn primitive_map_declaration_is_an_item() {
     let (doc, diags) = parse("intrinsic primitive map<K, V> { function length(self) -> int32; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");

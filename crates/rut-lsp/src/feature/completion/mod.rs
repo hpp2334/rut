@@ -86,7 +86,7 @@ use tiers::{
 /// rides a type position), otherwise the visible fn-local bindings
 /// ahead of the keyword table plus the visible decls under the
 /// bare-name law plus the auto-import tier, deduped by label. The
-/// document's own normalized text (the spans' currency — the
+/// document's own raw source text (the spans' currency — the
 /// auto-import edits ride it) is the file's. `direct_deps` is the
 /// open document's own dep set (its manifest's rows) — the
 /// auto-import tier derives its gate from it live, and the specifier

@@ -48,7 +48,7 @@ fn assert_ok(src: &str) {
 fn code_at_reads_the_codepoint_at_an_index() {
     assert_ok(
         "offer function main() -> int32 {
-    let s = \"a\\u{1F600}b\"; // ascii, astral, ascii
+    let s = \"a\\u01F600b\"; // ascii, astral, ascii
     if (s.code_at(0) != 0x61) { return 1; }
     if (s.code_at(1) != 0x1F600) { return 2; }
     if (s.code_at(2) != 0x62) { return 3; }
@@ -75,8 +75,8 @@ fn starts_with_tests_the_prefix_at_the_string_start() {
     let at11 = s.slice(11, s.length());
     if (!at11.starts_with(\"null\")) { return 6; }
     if (at11.starts_with(\"nullish\")) { return 7; }       // head longer than the rest
-    let n = \"\\u{e9}cole\";
-    if (!n.starts_with(\"\\u{e9}co\")) { return 8; }
+    let n = \"\\u0000e9cole\";
+    if (!n.starts_with(\"\\u0000e9co\")) { return 8; }
     if (!n.slice(2, n.length()).starts_with(\"ole\")) { return 9; }
     if (n.slice(1, n.length()).starts_with(\"olx\")) { return 10; }
     return 0;

@@ -1,6 +1,6 @@
 //! Type aliases, union bounds, and inline `requires`: parse
 //! shapes, the stray-`where` ordinary ladder, misplaced bounds
-//! rejected, dumper output, and the public(..) scope on `type`.
+//! rejected, dumper output, and generic refusal of `public(..)` at an item head.
 
 mod common;
 
@@ -291,32 +291,40 @@ type P = int64;
 }
 
 #[test]
-fn public_mod_scopes_are_the_ordinary_scope_error() {
-    // the repealed paren spellings draw the ordinary public(..) scope
-    // error (one per spelling) and the aliases still parse at the
-    // default
-    let (doc, diags) = parse("public(mod) type B = int64;\npublic(self) type D = int64;\n");
-    assert_eq!(diags.len(), 2, "one diag per repealed spelling: {diags:?}");
+fn public_mod_at_item_head_is_the_generic_public_refusal() {
+    // A scoped `public(..)` at an item head gets no scope-error bypass:
+    // it is refused as a member modifier once per spelling, fenced as
+    // an Error item, and the following alias parses at its default.
+    let src = "public(mod) type B = int64;\npublic(self) type D = int64;\n";
+    let (doc, diags) = parse(src);
+    assert_eq!(
+        diags.len(),
+        2,
+        "one generic refusal per spelling: {diags:?}"
+    );
     assert!(
-        diags
-            .iter()
-            .all(|d| d.message == "expected `pkg` in public(..)"),
-        "each diag is the ordinary scope error: {diags:?}"
+        diags.iter().all(|d| {
+            d.message
+            == "`public` marks a struct member — a top-level declaration is exported with `export`"
+        }),
+        "each diag is the generic public refusal: {diags:?}"
     );
     let ast = doc.ast();
     let items = ast.root().items(ast);
-    for item in items.iter().take(2) {
-        match item {
-            ItemRef::Alias(h) => {
-                assert_eq!(
-                    h.get(ast).vis(),
-                    Vis::Self_,
-                    "the default survives recovery"
-                )
-            }
-            k => panic!("expected an alias, got {k:?}"),
-        }
+    assert_eq!(items.len(), 4, "error fence + alias per line: {items:?}");
+    for (i, name) in [(1usize, "B"), (3usize, "D")] {
+        let ItemRef::Alias(h) = items[i] else {
+            panic!("expected alias {name}, got {:?}", items[i]);
+        };
+        assert_eq!(doc.text(h.get(ast).name.span), name);
+        assert_eq!(
+            h.get(ast).vis(),
+            Vis::Self_,
+            "the default survives recovery"
+        );
     }
+    assert!(matches!(items[0], ItemRef::Error(_)));
+    assert!(matches!(items[2], ItemRef::Error(_)));
 }
 
 #[test]

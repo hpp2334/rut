@@ -1,10 +1,11 @@
-//! The line index's gate — the byte ⇄ (line, UTF-16 column) walk the
-//! server runs on every request, driven through the envelopes: CRLF
-//! normalization keeps LSP positions over the editor's original text,
-//! an astral-plane character counts two UTF-16 units, and the clamps
-//! degrade honestly (out-of-range positions answer null/empty, never
-//! a panic). The byte-scan equality itself is pinned by every range
-//! assert in the tree (the decode half of each span check).
+//! The line index's gate — the raw byte ⇄ (line, UTF-16 column) walk
+//! the server runs on every request, driven through the envelopes:
+//! raw `\n`/`\r\n`/lone-`\r` line breaks keep LSP positions over the
+//! editor's original text, an astral-plane character counts two UTF-16
+//! units, and the clamps degrade honestly (out-of-range positions
+//! answer null/empty, never a panic). The byte-scan equality itself is
+//! pinned by every range assert in the tree (the decode half of each
+//! span check).
 
 mod common;
 
@@ -17,11 +18,11 @@ fn utf16_col(src: &str, byte: usize) -> u32 {
 }
 
 #[test]
-fn crlf_normalization_keeps_positions() {
-    // CR removal shifts byte offsets but never line/UTF-16 positions —
-    // ranges reported against the editor's ORIGINAL text stay correct:
-    // the diag range decodes onto the same text slice in the CRLF
-    // source the client holds
+fn crlf_and_lone_cr_raw_line_breaks_keep_positions() {
+    // raw line breaks shift byte offsets but never line/UTF-16
+    // positions — ranges reported against the editor's ORIGINAL text
+    // stay correct: the diag range decodes onto the same text slice in
+    // the raw CRLF source the client holds
     let mut s = S::boot();
     let original = "offer function main() -> nil {\n    let x = ;\n}\r\nconst b = 2;\r\n";
     let uri = "file:///t/crlf.rut";
@@ -104,4 +105,28 @@ fn clamps_degrade_honestly() {
     assert!(r.is_empty(), "a line past EOF references nothing: {r:?}");
     let h = s.sig_pos(uri, src, (999, 0));
     assert!(h.is_null(), "a line past EOF helps nobody: {h}");
+}
+
+#[test]
+fn lone_cr_raw_lines_decode_like_crlf() {
+    let mut s = S::boot();
+    // line 0 is a normal function header, line 1 is broken, line 2 uses
+    // a lone CR line break and holds the hover target `b`
+    let original = "offer function main() -> nil {\n    let x = ;\rconst b = 2;\roffer function main2() -> nil {}\n";
+    let uri = "file:///t/lonecr.rut";
+    let a = s.analyze(uri, original);
+    let diags = a["diags"].as_array().unwrap();
+    assert!(!diags.is_empty(), "{a}");
+    let start = pos_pair(&diags[0]["range"]["start"]);
+    assert_eq!(
+        start.0, 1,
+        "the broken line rides the lone-CR raw table: {a}"
+    );
+    // line 1 starts after the lone CR, so `const b` sits on line 2
+    let h = s.hover_pos(uri, 2, 6);
+    let md = markdown(h);
+    assert!(
+        md.contains("const b"),
+        "the hover decodes the lone-CR raw line: {md}"
+    );
 }

@@ -247,27 +247,34 @@ pub fn byte_of(src: &str, needle: &str, occurrence: usize) -> u32 {
 }
 
 /// byte offset of an LSP position over `src` — the UTF-16 walk the
-/// server's own line index runs (the decode half of every range assert)
+/// server's own line index runs (the decode half of every range assert),
+/// over the raw `\n`/`\r\n`/lone-`\r` line-break law.
 pub fn byte_at(src: &str, line: u32, ch: u32) -> usize {
-    let mut line_start = 0usize;
-    let mut cur = 0u32;
-    while cur < line {
-        match src[line_start..].find('\n') {
-            Some(i) => {
-                line_start += i + 1;
-                cur += 1;
-            }
-            None => return src.len(), // beyond EOF: clamp
+    use rut_ast::lexer::source::{line_break_len, raw_line_starts};
+    let starts = raw_line_starts(src);
+    let Some(&start) = starts.get(line as usize) else {
+        return src.len(); // beyond EOF: clamp
+    };
+    let start = start as usize;
+    let next = starts.get(line as usize + 1).copied();
+    let end = next.map_or(src.len(), |s| s as usize);
+    let content_end = if next.is_some() {
+        if end >= 2 && line_break_len(src, end - 2) == Some(2) {
+            end - 2
+        } else {
+            end - 1
         }
-    }
+    } else {
+        end
+    };
     let mut units = 0u32;
-    for (off, c) in src[line_start..].char_indices() {
-        if units >= ch || c == '\n' {
-            return line_start + off;
+    for (off, c) in src[start..content_end].char_indices() {
+        if units >= ch {
+            return start + off;
         }
         units += c.len_utf16() as u32;
     }
-    src.len()
+    content_end
 }
 
 /// the byte span a Location's range points at, over `src`
@@ -883,8 +890,7 @@ pub mod rut_new {
     pub const M: &str = "export * as grid from \"./grid\";\nimport { cell } from \"./grid\";\nexport { G } from \"./grid\";\nimport { GK } from \"./grid\";\n\n\nexport struct Counter {\n    public n: int32,\n\n\n    public function bump(self) -> int32 { return self.n + 1; }\n}\nexport function mk(n: int32) -> Counter { return Counter { n: n }; }\nfunction secret() -> int32 { return 5; }\nexport(pkg) function pkgfn() -> int32 { return 6; }\nexport const STEP: int32 = 2;\nexport struct Box2<T> {\n    public v: T,\n\n\n    public function get(self) -> T { return self.v; }\n}\nexport function mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
 
     /// `m`'s nested module (`GK`, the let the private import names)
-    pub const GRID: &str =
-        "export function cell() -> int32 { return 9; }\nexport const G: int32 = 1;\nexport const GK: int32 = 1;\n";
+    pub const GRID: &str = "export function cell() -> int32 { return 9; }\nexport const G: int32 = 1;\nexport const GK: int32 = 1;\n";
 
     /// `child`'s own child
     pub const SUB: &str = "export function deep() -> int32 { return 4; }\n";
@@ -897,8 +903,7 @@ pub mod rut_new {
     /// the dep's `math` module — `m`'s shape under its own names
     pub const CALC_MATH: &str = "export * as grid from \"./grid\";\nimport { cell } from \"./grid\";\nexport { G } from \"./grid\";\nimport { GK } from \"./grid\";\n\n\nexport struct Calc {\n    public d: int32,\n\n\n    public function deg(self) -> int32 { return self.d; }\n}\nexport function cmk(d: int32) -> Calc { return Calc { d: d }; }\nfunction hidden() -> int32 { return 0; }\nexport(pkg) function cpkg() -> int32 { return 6; }\nexport const CPI: float64 = 3.14;\n";
 
-    pub const CALC_GRID: &str =
-        "export function cell() -> int32 { return 9; }\nexport const G: int32 = 1;\nexport const GK: int32 = 1;\n";
+    pub const CALC_GRID: &str = "export function cell() -> int32 { return 9; }\nexport const G: int32 = 1;\nexport const GK: int32 = 1;\n";
 
     /// the app package's files: (the uri-relative path, its mod path,
     /// its text) — what both lanes mount

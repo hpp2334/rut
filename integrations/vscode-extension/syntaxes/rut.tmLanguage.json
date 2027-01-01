@@ -141,7 +141,7 @@
       "patterns": [
         {
           "name": "constant.character.escape.rut",
-          "match": "\\\\(?:[tnrbf\\\\\"'0]|u\\{[0-9a-fA-F]{1,6}\\})"
+          "match": "\\\\(?:[tnrbf\\\\\"]|u[0-9A-Fa-f]{6})"
         }
       ]
     },
@@ -191,7 +191,7 @@
     },
     "primitive-type": {
       "name": "storage.type.primitive.rut",
-      "match": "\\b(boolean|string|bytes|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64)\\b"
+      "match": "\\b(boolean|string|bytes|int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64|map)\\b"
     },
     "builtin-type": {
       "name": "storage.type.builtin.rut",

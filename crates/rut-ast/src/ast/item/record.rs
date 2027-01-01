@@ -59,8 +59,7 @@ pub struct StructNode {
     /// only, the members stay in the body
     pub impls: Vec<TyRef>,
     /// did the body frame eat the decl's own `}`? `false` when the
-    /// parse closed the body at EOF — the decl is still open (the
-    /// edit lane's survivor rule asks exactly this)
+    /// parse closed the body at EOF — the decl is still open
     pub closed: bool,
     pub fields: Vec<FieldRef>,
     pub methods: Vec<MethodRef>,
@@ -88,7 +87,6 @@ pub struct InterfaceNode {
     pub body_span: Span,
     /// did the body frame eat the interface's own `}`? `false` when
     /// the parse closed the body at EOF — the interface is still open
-    /// (the edit lane's survivor rule asks exactly this)
     pub closed: bool,
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
@@ -258,15 +256,6 @@ impl FieldRef {
             FieldRef::Error(h) => h.span(ctx),
         }
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, FieldRef::Error(_))
-    }
-    pub fn as_field(self) -> Option<Handle<FieldDeclNode>> {
-        match self {
-            FieldRef::Field(h) => Some(h),
-            FieldRef::Error(_) => None,
-        }
-    }
 }
 
 /// the method slot — a method or an ErrorNode in its place
@@ -285,15 +274,6 @@ impl MethodRef {
         match self {
             MethodRef::Method(h) => h.span(ctx),
             MethodRef::Error(h) => h.span(ctx),
-        }
-    }
-    pub fn is_error(self) -> bool {
-        matches!(self, MethodRef::Error(_))
-    }
-    pub fn as_method(self) -> Option<Handle<MethodDeclNode>> {
-        match self {
-            MethodRef::Method(h) => Some(h),
-            MethodRef::Error(_) => None,
         }
     }
 }
@@ -315,8 +295,7 @@ pub struct PrimitiveNode {
     /// the `{..}` region, braces included — the head slice's right cut
     pub body_span: Span,
     /// did the frame eat the member list's own `}`? `false` when the
-    /// parse closed the list at EOF — the item is still open (the
-    /// edit lane's survivor rule asks exactly this)
+    /// parse closed the list at EOF — the item is still open
     pub closed: bool,
     pub name: Name,
     /// the primitive's type parameters (`primitive map<K, V>`) — bounds

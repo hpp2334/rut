@@ -2,9 +2,9 @@
 
 [highlight.js](https://highlight.js.org) language definition for the
 [rut](https://rut.hpp2334.com) language: keywords (the reserved set),
-primitive types, suffixed number literals (`10u8`, `1.5f32`, `0xFFu64`),
-plain strings with escapes, raw strings `r"…"`, format strings
-`f"…{expr}…"` with the `{hole}` expression highlighted, `//` and
+primitive types, suffixed number literals (`10uint8`, `1.5float32`,
+`0xFFuint64`), plain strings with escapes, raw strings `r"…"`, format strings
+`f"…{reference}…"` with the `{hole}` highlighted, `//` and
 `/* … */` comments, and import-line / member access. Zero dependencies, no
 build step, no devDependencies.
 
@@ -81,28 +81,32 @@ prose and code disagree the code wins:
   words: `let const if else while for of return when enum struct
   interface requires import export function public static async await
   __builtin_typeof host true false nil`) — this grammar's keyword list
-  is that exact set, nothing else. The contextual words the parser
-  matches by token text (`offer`, `host`, `primitive`, `break`,
-  `continue`, `self`, `Self`, `as`, `type`) are ordinary identifiers
-  and are NOT listed. The keyword table
-  in `docs/src/reference/lexical-structure.md` matches `RESERVED_KW`
+  is that exact set, nothing else. `host` is reserved (listed above), not
+  a contextual ordinary identifier. The parser's contextual words
+  (`offer`, `primitive`, `self`, `Self`, `as`, `type`) are not in
+  `RESERVED_KW` and are NOT listed. The keyword table in
+  `docs/src/reference/lexical-structure.md` matches `RESERVED_KW`
   exactly — no conflict there.
-- **primitive types** — `is_primitive_ty` in the same file (`bool`,
-  `str`, `bytes`, `f32`, `f64`, `i8`–`i64`, `u8`–`u64`; `nil` colors as
-  a literal). `opaque` is added on top: a real contextual primitive type
-  (the erasure box, declared `primitive opaque`) even though the table
+- **primitive types** — `is_primitive_ty` / `PRIMITIVE_TYS` in the same
+  file (`boolean`, `string`, `bytes`, `nil`, `float32`, `float64`,
+  `int8`–`int64`, `uint8`–`uint64`, `map`; `nil` colors as a literal).
+  `opaque` is added on top: a real contextual primitive type (the
+  erasure box, declared `primitive opaque`) even though the table
   doesn't list it.
-- **literal syntax** — `crates/rut-ast/src/lexer/lexer.rs`: `r"…"`, `f"…"`
-  (`{{`/`}}` escapes; string literals inside a hole are a lex error,
-  so holes highlight expressions only), escapes `\t \n \r \b \f \\ \"
-  \' \0 \u{…}`, `_` digit separators, `0x`/`0b`/`0o` radices (either
-  case), `i8`–`i64`/`u8`–`u64`/`f32`/`f64` suffixes.
-- **raw strings: docs and lexer disagree, the lexer wins.**
-  `literals-and-inference.md` says raw strings process no escapes ("every
-  byte is literal" — implying `\"` stays), but `lex_raw_string_body`
-  closes the string at the FIRST `"`, escaped or not; the doc claim
-  rests on a stale comment in the lexer source. The grammar highlights
-  what the compiler actually lexes: `end: /"/`.
+- **literal syntax** — `crates/rut-ast/src/lexer/lexer/mod.rs` /
+  `literal.rs`: `r"…"`, `f"…"` (`{{`/`}}` literal braces; interpolations
+  hold one reference, so string literals inside a hole are refused),
+  escapes `\t \n \r \b \f \\ \" \uXXXXXX` (fixed six hex digits; any
+  other escape — `\'` and `\0` included — is an `unknown escape`), `_`
+  digit separators, `0x`/`0b`/`0o` radices (either case),
+  `uint8`–`uint64`/`int8`–`int64`/`float32`/`float64` suffixes.
+- **raw strings** — docs agree with the lexer: raw strings process no
+  escapes. A level-0 `r"…"` closes at the first `"`; a level-`n`
+  `r#"…"#` closes at the first `"` followed by n or more `#`s (exactly
+  n consumed; a surplus `#` from a longer closing run stays outside as a
+  stray root character, reported as `unexpected character`). The
+  grammar highlights the same rule: `end: /"/` for level 0 and
+  `r(#+)"[\s\S]*?"\1` for the hash levels.
 
 Cross-check notes worth keeping in mind when editing:
 
@@ -111,8 +115,8 @@ Cross-check notes worth keeping in mind when editing:
   grammar does not claim (there is no reserved-word hard-ban; see
   `docs/src/reference/lexical-structure.md`).
 - `break`/`continue` are statement keywords in the parser but NOT in
-  `RESERVED_KW` (they don't bare-complete) — highlighted here anyway,
-  as the TextMate grammar does.
+  `RESERVED_KW` (they don't bare-complete) — this grammar's keyword list
+  is `RESERVED_KW` alone, so it does not highlight them.
 - `default` is not a keyword anywhere — not in `RESERVED_KW`, not in
   the parser, not in the TextMate grammar, not here; a name spelled
   `default` is an ordinary identifier.

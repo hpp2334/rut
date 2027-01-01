@@ -7,7 +7,7 @@ mod common;
 
 use common::{last_fn_body, let_init, parse};
 
-use rut_ast::{ExprRef, ItemRef, Linkage, StmtRef};
+use rut_ast::{ExprRef, ItemRef, Linkage, MethodRef, StmtRef};
 
 #[test]
 fn struct_parses() {
@@ -110,6 +110,9 @@ fn intrinsic_struct_is_a_linked_struct_node() {
     assert_eq!(d.generics.len(), 1, "the type parameter rides the head");
     assert!(d.fields.is_empty(), "the layout belongs to the engine");
     assert_eq!(d.methods.len(), 1);
-    let m = d.methods[0].as_method().expect("a real member").get(ast);
+    let MethodRef::Method(mh) = d.methods[0] else {
+        panic!("a real member: {:?}", d.methods[0]);
+    };
+    let m = mh.get(ast);
     assert!(m.body.is_none(), "every intrinsic member is bodiless");
 }

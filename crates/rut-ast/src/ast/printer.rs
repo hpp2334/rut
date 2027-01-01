@@ -1,8 +1,7 @@
 //! AstPrinter — the tree renderer (was `dump`): one mapping, two
-//! renderers. [`AstPrinter::tree`] maps the whole tree from the root,
-//! [`AstPrinter::subtree`] maps any node (an `AnyHandle` window —
-//! `node_at` debugging, per-window ≡ comparisons); [`AstPrinter::json`]
-//! emits the flattened tagged objects the demo's tree UI consumes (no
+//! renderers. [`AstPrinter::tree`] maps the whole tree from the root;
+//! [`AstPrinter::json`] emits the flattened tagged objects the demo's
+//! tree UI consumes (no
 //! display strings on the wire — the demo derives every label from
 //! `source` + small tables); [`AstPrinter::text`] renders the same
 //! tree for the CLI `rut dump` in the labeled `label: value` /
@@ -13,15 +12,14 @@
 //! arenas). `Error` slots print as `Error` rows carrying their diag
 //! messages — the positional recovery view. The kind labels read the
 //! `arenas!` macro's single `NodeKind::NAME` table — a new kind cannot
-//! lack a printable name. An `AnyHandle` addressing a dead slot prints
-//! the explicit `dead` leaf row — never a panic, never a wrong-arena
-//! read. The WIRE IS FROZEN: the emitted JSON and text bytes are the
+//! lack a printable name. The WIRE IS FROZEN: the emitted JSON and text
+//! bytes are the
 //! demo's and the corpus oracle's contract.
 
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::ExprRef;
-use crate::ast::handle::{AnyHandle, Handle, NodeKind};
-use crate::ast::item::{AliasNode, EnumMemberNode, ImportNode, Linkage, PrimitiveNode};
+use crate::ast::handle::{Handle, NodeKind};
+use crate::ast::item::{AliasNode, ImportNode, Linkage, PrimitiveNode};
 use crate::ast::item::{
     EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef, MethodDeclNode,
     MethodRef, ModuleConstNode, ModuleNode, ParamNode, ParamRef, SelfParamNode, StructNode, Vis,
@@ -31,9 +29,7 @@ use crate::ast::stmt::{
     BreakNode, ContinueNode, ElseBranch, ForCNode, ForOfNode, IfNode, LetStmtNode, ReturnNode,
     StmtRef, WhenStmtNode, WhileNode,
 };
-use crate::ast::store::span_of_any;
 use crate::ast::ty::TyRef;
-use crate::lexer::MAX_DEPTH;
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, Doc, FPartAst, FStrNode, FieldNode, IfExprNode,
@@ -113,16 +109,12 @@ enum PrintVal {
 
 // ---- the single mapping ----
 
-fn segs_dump(doc: &Doc, segs: &[PathSeg], next: &mut u32, depth: u32) -> Vec<PrintSeg> {
+fn segs_dump(doc: &Doc, segs: &[PathSeg], next: &mut u32) -> Vec<PrintSeg> {
     segs.iter()
         .map(|s| PrintSeg {
             name: doc.text(s.name.span).to_string(),
             span: (s.name.span.lo, s.name.span.hi),
-            generics: s
-                .generics
-                .iter()
-                .map(|&g| ty_dump(doc, g, next, depth + 1))
-                .collect(),
+            generics: s.generics.iter().map(|&g| ty_dump(doc, g, next)).collect(),
         })
         .collect()
 }
@@ -141,35 +133,27 @@ fn linkage_text(l: Linkage) -> &'static str {
     }
 }
 
-fn bounds_dump(doc: &Doc, bounds: &[(Name, TyRef)], next: &mut u32, depth: u32) -> PrintVal {
+fn bounds_dump(doc: &Doc, bounds: &[(Name, TyRef)], next: &mut u32) -> PrintVal {
     PrintVal::Bounds(
         bounds
             .iter()
             .map(|(n, t)| PrintBound {
                 ident: doc.text(n.span).to_string(),
-                ty: ty_dump(doc, *t, next, depth + 1),
+                ty: ty_dump(doc, *t, next),
             })
             .collect(),
     )
 }
 
 /// the head's `impl` clause — type rows in source order
-fn impls_dump(doc: &Doc, impls: &[TyRef], next: &mut u32, depth: u32) -> PrintVal {
-    PrintVal::Nodes(
-        impls
-            .iter()
-            .map(|&t| ty_dump(doc, t, next, depth + 1))
-            .collect(),
-    )
+fn impls_dump(doc: &Doc, impls: &[TyRef], next: &mut u32) -> PrintVal {
+    PrintVal::Nodes(impls.iter().map(|&t| ty_dump(doc, t, next)).collect())
 }
 
-fn error_dump(doc: &Doc, h: Handle<ErrorNode>, next: &mut u32, depth: u32) -> PrintNode {
+fn error_dump(doc: &Doc, h: Handle<ErrorNode>, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let e = h.get(a);
     let span = (e.span.lo, e.span.hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let mut fields = Vec::new();
     for d in &e.diags {
         fields.push(field("diag", PrintVal::Str(d.message.clone())));
@@ -188,29 +172,14 @@ fn take_id(next: &mut u32) -> u32 {
     id
 }
 
-/// Beyond the printer's depth budget a node is replaced by this leaf
-/// placeholder carrying its span and no children, so a malformed (or
-/// merely enormous) recovered tree never recurses without bound.
-fn truncated_node(span: (u32, u32), next: &mut u32) -> PrintNode {
-    PrintNode {
-        id: take_id(next),
-        kind: "truncated",
-        span,
-        fields: Vec::new(),
-    }
-}
-
-fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
+fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let span = (r.span(a).lo, r.span(a).hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let id = take_id(next);
     let mut fields: Vec<PrintField> = Vec::new();
     let kind: &'static str = match r {
         ItemRef::Module(h) => {
-            module_fields(doc, h.get(a), &mut fields, next, depth);
+            module_fields(doc, h.get(a), &mut fields, next);
             <ModuleNode as NodeKind>::NAME
         }
         ItemRef::Import(h) => {
@@ -236,7 +205,7 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
             ));
             fields.push(field(
                 "target",
-                PrintVal::Node(Box::new(ty_dump(doc, d.target, next, depth + 1))),
+                PrintVal::Node(Box::new(ty_dump(doc, d.target, next))),
             ));
             <AliasNode as NodeKind>::NAME
         }
@@ -248,14 +217,11 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
                 PrintVal::Str(doc.text(d.name.span).to_string()),
             ));
             if let Some(t) = d.ty {
-                fields.push(field(
-                    "ty",
-                    PrintVal::Node(Box::new(ty_dump(doc, t, next, depth + 1))),
-                ));
+                fields.push(field("ty", PrintVal::Node(Box::new(ty_dump(doc, t, next)))));
             }
             fields.push(field(
                 "init",
-                PrintVal::Node(Box::new(expr_dump(doc, d.init, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.init, next))),
             ));
             <ModuleConstNode as NodeKind>::NAME
         }
@@ -300,7 +266,6 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
                 &d.fields,
                 &d.methods,
                 next,
-                depth,
             );
             if !matches!(d.linkage(), Linkage::Plain) {
                 fields.push(field(
@@ -309,13 +274,10 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
                 ));
             }
             if !d.requires.is_empty() {
-                fields.push(field(
-                    "bounds",
-                    bounds_dump(doc, &d.requires, next, depth + 1),
-                ));
+                fields.push(field("bounds", bounds_dump(doc, &d.requires, next)));
             }
             if !d.impls.is_empty() {
-                fields.push(field("impls", impls_dump(doc, &d.impls, next, depth + 1)));
+                fields.push(field("impls", impls_dump(doc, &d.impls, next)));
             }
             <StructNode as NodeKind>::NAME
         }
@@ -346,7 +308,7 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
                 PrintVal::Nodes(
                     d.methods
                         .iter()
-                        .map(|m| method_dump(doc, *m, next, depth + 1))
+                        .map(|m| method_dump(doc, *m, next))
                         .collect(),
                 ),
             ));
@@ -381,29 +343,21 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
             }
             fields.push(field(
                 "params",
-                PrintVal::Nodes(
-                    f.params
-                        .iter()
-                        .map(|p| param_dump(doc, *p, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(f.params.iter().map(|p| param_dump(doc, *p, next)).collect()),
             ));
             if let Some(r) = f.ret {
                 fields.push(field(
                     "ret",
-                    PrintVal::Node(Box::new(ty_dump(doc, r, next, depth + 1))),
+                    PrintVal::Node(Box::new(ty_dump(doc, r, next))),
                 ));
             }
             if !f.bounds.is_empty() {
-                fields.push(field(
-                    "bounds",
-                    bounds_dump(doc, &f.bounds, next, depth + 1),
-                ));
+                fields.push(field("bounds", bounds_dump(doc, &f.bounds, next)));
             }
             if let Some(b) = f.body {
                 fields.push(field(
                     "body",
-                    PrintVal::Node(Box::new(block_dump(doc, b, next, depth + 1))),
+                    PrintVal::Node(Box::new(block_dump(doc, b, next))),
                 ));
             }
             <FnNode as NodeKind>::NAME
@@ -434,13 +388,13 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
                 PrintVal::Nodes(
                     d.members
                         .iter()
-                        .map(|m| method_dump(doc, *m, next, depth + 1))
+                        .map(|m| method_dump(doc, *m, next))
                         .collect(),
                 ),
             ));
             <PrimitiveNode as NodeKind>::NAME
         }
-        ItemRef::Error(h) => return error_dump(doc, h, next, depth),
+        ItemRef::Error(h) => return error_dump(doc, h, next),
     };
     PrintNode {
         id,
@@ -450,21 +404,10 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32, depth: u32) -> PrintNode {
     }
 }
 
-fn module_fields(
-    doc: &Doc,
-    d: &ModuleNode,
-    fields: &mut Vec<PrintField>,
-    next: &mut u32,
-    depth: u32,
-) {
+fn module_fields(doc: &Doc, d: &ModuleNode, fields: &mut Vec<PrintField>, next: &mut u32) {
     fields.push(field(
         "items",
-        PrintVal::Nodes(
-            d.items
-                .iter()
-                .map(|&i| item_dump(doc, i, next, depth + 1))
-                .collect(),
-        ),
+        PrintVal::Nodes(d.items.iter().map(|&i| item_dump(doc, i, next)).collect()),
     ));
 }
 
@@ -479,7 +422,6 @@ fn decl_fields(
     fs: &[FieldRef],
     methods: &[MethodRef],
     next: &mut u32,
-    depth: u32,
 ) {
     fields.push(field("vis", PrintVal::Vis(vis)));
     fields.push(field(
@@ -500,36 +442,24 @@ fn decl_fields(
     }
     fields.push(field(
         "fields",
-        PrintVal::Nodes(
-            fs.iter()
-                .map(|f| field_dump(doc, *f, next, depth + 1))
-                .collect(),
-        ),
+        PrintVal::Nodes(fs.iter().map(|f| field_dump(doc, *f, next)).collect()),
     ));
     fields.push(field(
         "methods",
-        PrintVal::Nodes(
-            methods
-                .iter()
-                .map(|m| method_dump(doc, *m, next, depth + 1))
-                .collect(),
-        ),
+        PrintVal::Nodes(methods.iter().map(|m| method_dump(doc, *m, next)).collect()),
     ));
 }
 
-fn field_dump(doc: &Doc, r: FieldRef, next: &mut u32, depth: u32) -> PrintNode {
+fn field_dump(doc: &Doc, r: FieldRef, next: &mut u32) -> PrintNode {
     match r {
-        FieldRef::Field(h) => field_decl_dump(doc, h, next, depth),
-        FieldRef::Error(h) => error_dump(doc, h, next, depth),
+        FieldRef::Field(h) => field_decl_dump(doc, h, next),
+        FieldRef::Error(h) => error_dump(doc, h, next),
     }
 }
 
-fn field_decl_dump(doc: &Doc, h: Handle<FieldDeclNode>, next: &mut u32, depth: u32) -> PrintNode {
+fn field_decl_dump(doc: &Doc, h: Handle<FieldDeclNode>, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let d = h.get(a);
-    if depth >= MAX_DEPTH {
-        return truncated_node((d.span.lo, d.span.hi), next);
-    }
     let mut fields = Vec::new();
     if let Some(v) = d.vis() {
         fields.push(field("vis", PrintVal::OptVis(Some(v))));
@@ -546,12 +476,12 @@ fn field_decl_dump(doc: &Doc, h: Handle<FieldDeclNode>, next: &mut u32, depth: u
     ));
     fields.push(field(
         "ty",
-        PrintVal::Node(Box::new(ty_dump(doc, d.ty, next, depth + 1))),
+        PrintVal::Node(Box::new(ty_dump(doc, d.ty, next))),
     ));
     if let Some(i) = d.init {
         fields.push(field(
             "init",
-            PrintVal::Node(Box::new(expr_dump(doc, i, next, depth + 1))),
+            PrintVal::Node(Box::new(expr_dump(doc, i, next))),
         ));
     }
     PrintNode {
@@ -562,19 +492,16 @@ fn field_decl_dump(doc: &Doc, h: Handle<FieldDeclNode>, next: &mut u32, depth: u
     }
 }
 
-fn method_dump(doc: &Doc, r: MethodRef, next: &mut u32, depth: u32) -> PrintNode {
+fn method_dump(doc: &Doc, r: MethodRef, next: &mut u32) -> PrintNode {
     match r {
-        MethodRef::Method(h) => method_decl_dump(doc, h, next, depth),
-        MethodRef::Error(h) => error_dump(doc, h, next, depth),
+        MethodRef::Method(h) => method_decl_dump(doc, h, next),
+        MethodRef::Error(h) => error_dump(doc, h, next),
     }
 }
 
-fn method_decl_dump(doc: &Doc, h: Handle<MethodDeclNode>, next: &mut u32, depth: u32) -> PrintNode {
+fn method_decl_dump(doc: &Doc, h: Handle<MethodDeclNode>, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let d = h.get(a);
-    if depth >= MAX_DEPTH {
-        return truncated_node((d.span.lo, d.span.hi), next);
-    }
     let mut fields = Vec::new();
     if let Some(v) = d.vis() {
         fields.push(field("vis", PrintVal::OptVis(Some(v))));
@@ -599,29 +526,21 @@ fn method_decl_dump(doc: &Doc, h: Handle<MethodDeclNode>, next: &mut u32, depth:
     }
     fields.push(field(
         "params",
-        PrintVal::Nodes(
-            d.params
-                .iter()
-                .map(|p| param_dump(doc, *p, next, depth + 1))
-                .collect(),
-        ),
+        PrintVal::Nodes(d.params.iter().map(|p| param_dump(doc, *p, next)).collect()),
     ));
     if let Some(r) = d.ret {
         fields.push(field(
             "ret",
-            PrintVal::Node(Box::new(ty_dump(doc, r, next, depth + 1))),
+            PrintVal::Node(Box::new(ty_dump(doc, r, next))),
         ));
     }
     if !d.bounds.is_empty() {
-        fields.push(field(
-            "bounds",
-            bounds_dump(doc, &d.bounds, next, depth + 1),
-        ));
+        fields.push(field("bounds", bounds_dump(doc, &d.bounds, next)));
     }
     if let Some(b) = d.body {
         fields.push(field(
             "body",
-            PrintVal::Node(Box::new(block_dump(doc, b, next, depth + 1))),
+            PrintVal::Node(Box::new(block_dump(doc, b, next))),
         ));
     }
     PrintNode {
@@ -632,12 +551,8 @@ fn method_decl_dump(doc: &Doc, h: Handle<MethodDeclNode>, next: &mut u32, depth:
     }
 }
 
-fn param_dump(doc: &Doc, r: ParamRef, next: &mut u32, depth: u32) -> PrintNode {
+fn param_dump(doc: &Doc, r: ParamRef, next: &mut u32) -> PrintNode {
     let a = doc.ast();
-    let span = (r.span(a).lo, r.span(a).hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     match r {
         ParamRef::Param(h) => {
             let d: &ParamNode = h.get(a);
@@ -647,10 +562,7 @@ fn param_dump(doc: &Doc, r: ParamRef, next: &mut u32, depth: u32) -> PrintNode {
                 PrintVal::Str(doc.text(d.name.span).to_string()),
             ));
             if let Some(t) = d.ty {
-                fields.push(field(
-                    "ty",
-                    PrintVal::Node(Box::new(ty_dump(doc, t, next, depth + 1))),
-                ));
+                fields.push(field("ty", PrintVal::Node(Box::new(ty_dump(doc, t, next)))));
             }
             PrintNode {
                 id: take_id(next),
@@ -669,30 +581,22 @@ fn param_dump(doc: &Doc, r: ParamRef, next: &mut u32, depth: u32) -> PrintNode {
                 fields,
             }
         }
-        ParamRef::Error(h) => error_dump(doc, h, next, depth),
+        ParamRef::Error(h) => error_dump(doc, h, next),
     }
 }
 
-fn block_dump(doc: &Doc, h: Handle<BlockNode>, next: &mut u32, depth: u32) -> PrintNode {
+fn block_dump(doc: &Doc, h: Handle<BlockNode>, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let d = h.get(a);
-    if depth >= MAX_DEPTH {
-        return truncated_node((d.span.lo, d.span.hi), next);
-    }
     let mut fields = Vec::new();
     fields.push(field(
         "stmts",
-        PrintVal::Nodes(
-            d.stmts
-                .iter()
-                .map(|s| stmt_dump(doc, *s, next, depth + 1))
-                .collect(),
-        ),
+        PrintVal::Nodes(d.stmts.iter().map(|s| stmt_dump(doc, *s, next)).collect()),
     ));
     if let Some(t) = d.tail {
         fields.push(field(
             "tail",
-            PrintVal::Node(Box::new(expr_dump(doc, t, next, depth + 1))),
+            PrintVal::Node(Box::new(expr_dump(doc, t, next))),
         ));
     }
     PrintNode {
@@ -703,12 +607,9 @@ fn block_dump(doc: &Doc, h: Handle<BlockNode>, next: &mut u32, depth: u32) -> Pr
     }
 }
 
-fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
+fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let span = (r.span(a).lo, r.span(a).hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let id = take_id(next);
     let mut fields: Vec<PrintField> = Vec::new();
     let kind: &'static str = match r {
@@ -734,14 +635,11 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
                 ));
             }
             if let Some(t) = d.ty {
-                fields.push(field(
-                    "ty",
-                    PrintVal::Node(Box::new(ty_dump(doc, t, next, depth + 1))),
-                ));
+                fields.push(field("ty", PrintVal::Node(Box::new(ty_dump(doc, t, next)))));
             }
             fields.push(field(
                 "init",
-                PrintVal::Node(Box::new(expr_dump(doc, d.init, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.init, next))),
             ));
             <LetStmtNode as NodeKind>::NAME
         }
@@ -749,16 +647,16 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &IfNode = h.get(a);
             fields.push(field(
                 "cond",
-                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next))),
             ));
             fields.push(field(
                 "then",
-                PrintVal::Node(Box::new(block_dump(doc, d.then, next, depth + 1))),
+                PrintVal::Node(Box::new(block_dump(doc, d.then, next))),
             ));
             if let Some(e) = d.els {
                 fields.push(field(
                     "els",
-                    PrintVal::Node(Box::new(else_dump(doc, e, next, depth + 1))),
+                    PrintVal::Node(Box::new(else_dump(doc, e, next))),
                 ));
             }
             <IfNode as NodeKind>::NAME
@@ -767,11 +665,11 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &WhileNode = h.get(a);
             fields.push(field(
                 "cond",
-                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next))),
             ));
             fields.push(field(
                 "body",
-                PrintVal::Node(Box::new(block_dump(doc, d.body, next, depth + 1))),
+                PrintVal::Node(Box::new(block_dump(doc, d.body, next))),
             ));
             <WhileNode as NodeKind>::NAME
         }
@@ -798,11 +696,11 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
             }
             fields.push(field(
                 "iter",
-                PrintVal::Node(Box::new(expr_dump(doc, d.iter, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.iter, next))),
             ));
             fields.push(field(
                 "body",
-                PrintVal::Node(Box::new(block_dump(doc, d.body, next, depth + 1))),
+                PrintVal::Node(Box::new(block_dump(doc, d.body, next))),
             ));
             <ForOfNode as NodeKind>::NAME
         }
@@ -814,19 +712,19 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
             ));
             fields.push(field(
                 "init",
-                PrintVal::Node(Box::new(expr_dump(doc, d.init, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.init, next))),
             ));
             fields.push(field(
                 "cond",
-                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next))),
             ));
             fields.push(field(
                 "update",
-                PrintVal::Node(Box::new(expr_dump(doc, d.update, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.update, next))),
             ));
             fields.push(field(
                 "body",
-                PrintVal::Node(Box::new(block_dump(doc, d.body, next, depth + 1))),
+                PrintVal::Node(Box::new(block_dump(doc, d.body, next))),
             ));
             <ForCNode as NodeKind>::NAME
         }
@@ -835,7 +733,7 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
             if let Some(v) = d.value {
                 fields.push(field(
                     "value",
-                    PrintVal::Node(Box::new(expr_dump(doc, v, next, depth + 1))),
+                    PrintVal::Node(Box::new(expr_dump(doc, v, next))),
                 ));
             }
             <ReturnNode as NodeKind>::NAME
@@ -846,27 +744,22 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &WhenStmtNode = h.get(a);
             fields.push(field(
                 "scrut",
-                PrintVal::Node(Box::new(expr_dump(doc, d.scrut, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.scrut, next))),
             ));
             fields.push(field(
                 "arms",
-                PrintVal::Nodes(
-                    d.arms
-                        .iter()
-                        .map(|&x| arm_dump(doc, x, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.arms.iter().map(|&x| arm_dump(doc, x, next)).collect()),
             ));
             <WhenStmtNode as NodeKind>::NAME
         }
         StmtRef::Expr(e) => {
             fields.push(field(
                 "expr",
-                PrintVal::Node(Box::new(expr_dump(doc, e, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, e, next))),
             ));
             "ExprStmt"
         }
-        StmtRef::Error(h) => return error_dump(doc, h, next, depth),
+        StmtRef::Error(h) => return error_dump(doc, h, next),
     };
     PrintNode {
         id,
@@ -876,32 +769,24 @@ fn stmt_dump(doc: &Doc, r: StmtRef, next: &mut u32, depth: u32) -> PrintNode {
     }
 }
 
-fn else_dump(doc: &Doc, e: ElseBranch, next: &mut u32, depth: u32) -> PrintNode {
+fn else_dump(doc: &Doc, e: ElseBranch, next: &mut u32) -> PrintNode {
     match e {
-        ElseBranch::If(h) => stmt_dump(doc, StmtRef::If(h), next, depth),
-        ElseBranch::Block(h) => block_dump(doc, h, next, depth),
+        ElseBranch::If(h) => stmt_dump(doc, StmtRef::If(h), next),
+        ElseBranch::Block(h) => block_dump(doc, h, next),
     }
 }
 
-fn arm_dump(doc: &Doc, h: Handle<WhenArmNode>, next: &mut u32, depth: u32) -> PrintNode {
+fn arm_dump(doc: &Doc, h: Handle<WhenArmNode>, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let d = h.get(a);
-    if depth >= MAX_DEPTH {
-        return truncated_node((d.span.lo, d.span.hi), next);
-    }
     let fields = vec![
         field(
             "pats",
-            PrintVal::Nodes(
-                d.pats
-                    .iter()
-                    .map(|p| pat_dump(doc, *p, next, depth + 1))
-                    .collect(),
-            ),
+            PrintVal::Nodes(d.pats.iter().map(|p| pat_dump(doc, *p, next)).collect()),
         ),
         field(
             "body",
-            PrintVal::Node(Box::new(expr_dump(doc, d.body, next, depth + 1))),
+            PrintVal::Node(Box::new(expr_dump(doc, d.body, next))),
         ),
     ];
     PrintNode {
@@ -912,12 +797,9 @@ fn arm_dump(doc: &Doc, h: Handle<WhenArmNode>, next: &mut u32, depth: u32) -> Pr
     }
 }
 
-fn pat_dump(doc: &Doc, r: PatRef, next: &mut u32, depth: u32) -> PrintNode {
+fn pat_dump(doc: &Doc, r: PatRef, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let span = (r.span(a).lo, r.span(a).hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let id = take_id(next);
     let mut fields: Vec<PrintField> = Vec::new();
     let kind: &'static str = match r {
@@ -925,21 +807,18 @@ fn pat_dump(doc: &Doc, r: PatRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &PatLitNode = h.get(a);
             fields.push(field(
                 "expr",
-                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next))),
             ));
             <PatLitNode as NodeKind>::NAME
         }
         PatRef::Path(h) => {
             let d: &PatPathNode = h.get(a);
-            fields.push(field(
-                "segs",
-                PrintVal::Segs(segs_dump(doc, &d.segs, next, depth + 1)),
-            ));
+            fields.push(field("segs", PrintVal::Segs(segs_dump(doc, &d.segs, next))));
             <PatPathNode as NodeKind>::NAME
         }
         PatRef::Wild(_) => <PatWildNode as NodeKind>::NAME,
         PatRef::Else(_) => <PatElseNode as NodeKind>::NAME,
-        PatRef::Error(h) => return error_dump(doc, h, next, depth),
+        PatRef::Error(h) => return error_dump(doc, h, next),
     };
     PrintNode {
         id,
@@ -949,21 +828,15 @@ fn pat_dump(doc: &Doc, r: PatRef, next: &mut u32, depth: u32) -> PrintNode {
     }
 }
 
-fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
+fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let span = (r.span(a).lo, r.span(a).hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let id = take_id(next);
     let mut fields: Vec<PrintField> = Vec::new();
     let kind: &'static str = match r {
         TyRef::Path(h) => {
             let d: &TyPathNode = h.get(a);
-            fields.push(field(
-                "segs",
-                PrintVal::Segs(segs_dump(doc, &d.segs, next, depth + 1)),
-            ));
+            fields.push(field("segs", PrintVal::Segs(segs_dump(doc, &d.segs, next))));
             <TyPathNode as NodeKind>::NAME
         }
         TyRef::Self_(h) => {
@@ -974,12 +847,7 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TyFnNode = h.get(a);
             fields.push(field(
                 "params",
-                PrintVal::Nodes(
-                    d.params
-                        .iter()
-                        .map(|p| ty_dump(doc, *p, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.params.iter().map(|p| ty_dump(doc, *p, next)).collect()),
             ));
             // an omitted return is STRUCTURE (`ret: None`); the wire is
             // FROZEN, so the row is the one the parse synthesized
@@ -987,7 +855,7 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
             // degenerate nil seg shared it by construction) with one
             // segment spelled `nil`
             let ret = match d.ret {
-                Some(t) => ty_dump(doc, t, next, depth + 1),
+                Some(t) => ty_dump(doc, t, next),
                 None => {
                     let id = take_id(next);
                     PrintNode {
@@ -1012,7 +880,7 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TyOptNode = h.get(a);
             fields.push(field(
                 "inner",
-                PrintVal::Node(Box::new(ty_dump(doc, d.inner, next, depth + 1))),
+                PrintVal::Node(Box::new(ty_dump(doc, d.inner, next))),
             ));
             <TyOptNode as NodeKind>::NAME
         }
@@ -1020,7 +888,7 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TyArrayNode = h.get(a);
             fields.push(field(
                 "elem",
-                PrintVal::Node(Box::new(ty_dump(doc, d.elem, next, depth + 1))),
+                PrintVal::Node(Box::new(ty_dump(doc, d.elem, next))),
             ));
             <TyArrayNode as NodeKind>::NAME
         }
@@ -1028,12 +896,7 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TyTupleNode = h.get(a);
             fields.push(field(
                 "elems",
-                PrintVal::Nodes(
-                    d.elems
-                        .iter()
-                        .map(|e| ty_dump(doc, *e, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.elems.iter().map(|e| ty_dump(doc, *e, next)).collect()),
             ));
             <TyTupleNode as NodeKind>::NAME
         }
@@ -1041,16 +904,11 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TyUnionNode = h.get(a);
             fields.push(field(
                 "elems",
-                PrintVal::Nodes(
-                    d.elems
-                        .iter()
-                        .map(|e| ty_dump(doc, *e, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.elems.iter().map(|e| ty_dump(doc, *e, next)).collect()),
             ));
             <TyUnionNode as NodeKind>::NAME
         }
-        TyRef::Error(h) => return error_dump(doc, h, next, depth),
+        TyRef::Error(h) => return error_dump(doc, h, next),
     };
     PrintNode {
         id,
@@ -1060,23 +918,15 @@ fn ty_dump(doc: &Doc, r: TyRef, next: &mut u32, depth: u32) -> PrintNode {
     }
 }
 
-fn interpolation_dump(
-    doc: &Doc,
-    h: Handle<InterpolationExpr>,
-    next: &mut u32,
-    depth: u32,
-) -> PrintNode {
+fn interpolation_dump(doc: &Doc, h: Handle<InterpolationExpr>, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let d = h.get(a);
     let span = (d.span.lo, d.span.hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let id = take_id(next);
     let target = match d.target {
-        crate::InterpolationRef::Path(p) => expr_dump(doc, ExprRef::Path(p), next, depth + 1),
-        crate::InterpolationRef::Self_(s) => expr_dump(doc, ExprRef::Self_(s), next, depth + 1),
-        crate::InterpolationRef::Error(e) => error_dump(doc, e, next, depth + 1),
+        crate::InterpolationRef::Path(p) => expr_dump(doc, ExprRef::Path(p), next),
+        crate::InterpolationRef::Self_(s) => expr_dump(doc, ExprRef::Self_(s), next),
+        crate::InterpolationRef::Error(e) => error_dump(doc, e, next),
     };
     PrintNode {
         id,
@@ -1086,21 +936,18 @@ fn interpolation_dump(
     }
 }
 
-fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
+fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32) -> PrintNode {
     let a = doc.ast();
     let span = (r.span(a).lo, r.span(a).hi);
-    if depth >= MAX_DEPTH {
-        return truncated_node(span, next);
-    }
     let id = take_id(next);
     let mut fields: Vec<PrintField> = Vec::new();
     let kind: &'static str = match r {
-        ExprRef::Block(h) => return block_dump(doc, h, next, depth + 1),
+        ExprRef::Block(h) => return block_dump(doc, h, next),
         ExprRef::AsyncBlock(h) => {
             let d: &AsyncBlockNode = h.get(a);
             fields.push(field(
                 "body",
-                PrintVal::Node(Box::new(block_dump(doc, d.body, next, depth + 1))),
+                PrintVal::Node(Box::new(block_dump(doc, d.body, next))),
             ));
             <AsyncBlockNode as NodeKind>::NAME
         }
@@ -1110,10 +957,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
         }
         ExprRef::Path(h) => {
             let d: &crate::ast::expr::PathNode = h.get(a);
-            fields.push(field(
-                "segs",
-                PrintVal::Segs(segs_dump(doc, &d.segs, next, depth + 1)),
-            ));
+            fields.push(field("segs", PrintVal::Segs(segs_dump(doc, &d.segs, next))));
             <PathNode as NodeKind>::NAME
         }
         ExprRef::Self_(h) => {
@@ -1124,16 +968,11 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &CallNode = h.get(a);
             fields.push(field(
                 "callee",
-                PrintVal::Node(Box::new(expr_dump(doc, d.callee, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.callee, next))),
             ));
             fields.push(field(
                 "args",
-                PrintVal::Nodes(
-                    d.args
-                        .iter()
-                        .map(|x| expr_dump(doc, *x, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.args.iter().map(|x| expr_dump(doc, *x, next)).collect()),
             ));
             <CallNode as NodeKind>::NAME
         }
@@ -1141,7 +980,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &MethodNode = h.get(a);
             fields.push(field(
                 "recv",
-                PrintVal::Node(Box::new(expr_dump(doc, d.recv, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.recv, next))),
             ));
             if let Some(m) = d.member {
                 fields.push(field("name", PrintVal::Str(doc.text(m.span).to_string())));
@@ -1149,22 +988,12 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             if !d.generics.is_empty() {
                 fields.push(field(
                     "generics",
-                    PrintVal::Nodes(
-                        d.generics
-                            .iter()
-                            .map(|g| ty_dump(doc, *g, next, depth + 1))
-                            .collect(),
-                    ),
+                    PrintVal::Nodes(d.generics.iter().map(|g| ty_dump(doc, *g, next)).collect()),
                 ));
             }
             fields.push(field(
                 "args",
-                PrintVal::Nodes(
-                    d.args
-                        .iter()
-                        .map(|x| expr_dump(doc, *x, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.args.iter().map(|x| expr_dump(doc, *x, next)).collect()),
             ));
             <MethodNode as NodeKind>::NAME
         }
@@ -1172,7 +1001,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &FieldNode = h.get(a);
             fields.push(field(
                 "recv",
-                PrintVal::Node(Box::new(expr_dump(doc, d.recv, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.recv, next))),
             ));
             fields.push(field(
                 "name",
@@ -1184,11 +1013,11 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &IndexNode = h.get(a);
             fields.push(field(
                 "recv",
-                PrintVal::Node(Box::new(expr_dump(doc, d.recv, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.recv, next))),
             ));
             fields.push(field(
                 "idx",
-                PrintVal::Node(Box::new(expr_dump(doc, d.idx, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.idx, next))),
             ));
             <IndexNode as NodeKind>::NAME
         }
@@ -1197,7 +1026,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             fields.push(field("op", PrintVal::UnOp(d.op)));
             fields.push(field(
                 "expr",
-                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next))),
             ));
             <UnaryNode as NodeKind>::NAME
         }
@@ -1206,11 +1035,11 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             fields.push(field("op", PrintVal::Op(d.op)));
             fields.push(field(
                 "lhs",
-                PrintVal::Node(Box::new(expr_dump(doc, d.lhs, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.lhs, next))),
             ));
             fields.push(field(
                 "rhs",
-                PrintVal::Node(Box::new(expr_dump(doc, d.rhs, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.rhs, next))),
             ));
             <BinaryNode as NodeKind>::NAME
         }
@@ -1221,11 +1050,11 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             }
             fields.push(field(
                 "target",
-                PrintVal::Node(Box::new(expr_dump(doc, d.target, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.target, next))),
             ));
             fields.push(field(
                 "value",
-                PrintVal::Node(Box::new(expr_dump(doc, d.value, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.value, next))),
             ));
             <AssignNode as NodeKind>::NAME
         }
@@ -1233,22 +1062,17 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &LambdaNode = h.get(a);
             fields.push(field(
                 "params",
-                PrintVal::Nodes(
-                    d.params
-                        .iter()
-                        .map(|p| param_dump(doc, *p, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.params.iter().map(|p| param_dump(doc, *p, next)).collect()),
             ));
             if let Some(r) = d.ret {
                 fields.push(field(
                     "ret",
-                    PrintVal::Node(Box::new(ty_dump(doc, r, next, depth + 1))),
+                    PrintVal::Node(Box::new(ty_dump(doc, r, next))),
                 ));
             }
             fields.push(field(
                 "body",
-                PrintVal::Node(Box::new(expr_dump(doc, d.body, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.body, next))),
             ));
             <LambdaNode as NodeKind>::NAME
         }
@@ -1261,9 +1085,9 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
                         .iter()
                         .map(|p| match p {
                             FPartAst::Lit(s) => PrintFPart::Lit(s.clone()),
-                            FPartAst::Interpolation(interp) => PrintFPart::Interpolation(
-                                interpolation_dump(doc, *interp, next, depth + 1),
-                            ),
+                            FPartAst::Interpolation(interp) => {
+                                PrintFPart::Interpolation(interpolation_dump(doc, *interp, next))
+                            }
                         })
                         .collect(),
                 ),
@@ -1274,7 +1098,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &RecordLitNode = h.get(a);
             fields.push(field(
                 "ty",
-                PrintVal::Node(Box::new(ty_dump(doc, d.ty, next, depth + 1))),
+                PrintVal::Node(Box::new(ty_dump(doc, d.ty, next))),
             ));
             fields.push(field(
                 "fields",
@@ -1287,10 +1111,10 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
                                 .map(|f| doc.text(f.span).to_string())
                                 .unwrap_or_default(),
                             span: (fi.key.span(a).lo, fi.key.span(a).hi),
-                            key: expr_dump(doc, fi.key, next, depth + 1),
+                            key: expr_dump(doc, fi.key, next),
                             field: fi.field.map(|f| doc.text(f.span).to_string()),
                             colon: fi.colon,
-                            node: expr_dump(doc, fi.value, next, depth + 1),
+                            node: expr_dump(doc, fi.value, next),
                         })
                         .collect(),
                 ),
@@ -1301,12 +1125,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TupleNode = h.get(a);
             fields.push(field(
                 "elems",
-                PrintVal::Nodes(
-                    d.elems
-                        .iter()
-                        .map(|e| expr_dump(doc, *e, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.elems.iter().map(|e| expr_dump(doc, *e, next)).collect()),
             ));
             <TupleNode as NodeKind>::NAME
         }
@@ -1314,12 +1133,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &ArrayLitNode = h.get(a);
             fields.push(field(
                 "elems",
-                PrintVal::Nodes(
-                    d.elems
-                        .iter()
-                        .map(|e| expr_dump(doc, *e, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.elems.iter().map(|e| expr_dump(doc, *e, next)).collect()),
             ));
             <ArrayLitNode as NodeKind>::NAME
         }
@@ -1327,11 +1141,11 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &ArrayRepeatNode = h.get(a);
             fields.push(field(
                 "value",
-                PrintVal::Node(Box::new(expr_dump(doc, d.value, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.value, next))),
             ));
             fields.push(field(
                 "count",
-                PrintVal::Node(Box::new(expr_dump(doc, d.count, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.count, next))),
             ));
             <ArrayRepeatNode as NodeKind>::NAME
         }
@@ -1339,16 +1153,11 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &WhenExprNode = h.get(a);
             fields.push(field(
                 "scrut",
-                PrintVal::Node(Box::new(expr_dump(doc, d.scrut, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.scrut, next))),
             ));
             fields.push(field(
                 "arms",
-                PrintVal::Nodes(
-                    d.arms
-                        .iter()
-                        .map(|&x| arm_dump(doc, x, next, depth + 1))
-                        .collect(),
-                ),
+                PrintVal::Nodes(d.arms.iter().map(|&x| arm_dump(doc, x, next)).collect()),
             ));
             <WhenExprNode as NodeKind>::NAME
         }
@@ -1356,16 +1165,16 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &IfExprNode = h.get(a);
             fields.push(field(
                 "cond",
-                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.cond, next))),
             ));
             fields.push(field(
                 "then",
-                PrintVal::Node(Box::new(block_dump(doc, d.then, next, depth + 1))),
+                PrintVal::Node(Box::new(block_dump(doc, d.then, next))),
             ));
             if let Some(e) = d.els {
                 fields.push(field(
                     "els",
-                    PrintVal::Node(Box::new(else_dump(doc, e, next, depth + 1))),
+                    PrintVal::Node(Box::new(else_dump(doc, e, next))),
                 ));
             }
             <IfExprNode as NodeKind>::NAME
@@ -1374,7 +1183,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &AwaitNode = h.get(a);
             fields.push(field(
                 "expr",
-                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next))),
             ));
             <AwaitNode as NodeKind>::NAME
         }
@@ -1382,7 +1191,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &AssertNode = h.get(a);
             fields.push(field(
                 "expr",
-                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next))),
             ));
             <AssertNode as NodeKind>::NAME
         }
@@ -1390,7 +1199,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &TypeidNode = h.get(a);
             fields.push(field(
                 "ty",
-                PrintVal::Node(Box::new(ty_dump(doc, d.ty, next, depth + 1))),
+                PrintVal::Node(Box::new(ty_dump(doc, d.ty, next))),
             ));
             <TypeidNode as NodeKind>::NAME
         }
@@ -1398,15 +1207,15 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
             let d: &CastNode = h.get(a);
             fields.push(field(
                 "expr",
-                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next, depth + 1))),
+                PrintVal::Node(Box::new(expr_dump(doc, d.expr, next))),
             ));
             fields.push(field(
                 "ty",
-                PrintVal::Node(Box::new(ty_dump(doc, d.ty, next, depth + 1))),
+                PrintVal::Node(Box::new(ty_dump(doc, d.ty, next))),
             ));
             <CastNode as NodeKind>::NAME
         }
-        ExprRef::Error(h) => return error_dump(doc, h, next, depth),
+        ExprRef::Error(h) => return error_dump(doc, h, next),
     };
     PrintNode {
         id,
@@ -1419,7 +1228,7 @@ fn expr_dump(doc: &Doc, r: ExprRef, next: &mut u32, depth: u32) -> PrintNode {
 /// the whole tree from the root — the one mapping.
 fn tree_of(doc: &Doc) -> PrintNode {
     let mut next = 0u32;
-    item_dump(doc, ItemRef::Module(doc.ast().root()), &mut next, 0)
+    item_dump(doc, ItemRef::Module(doc.ast().root()), &mut next)
 }
 
 // ---- renderer 1: JSON (flattened tagged objects, no display strings) ----
@@ -1801,8 +1610,8 @@ fn render_text(root: &PrintNode, src: &str) -> String {
 // ---- the printer's face: the named doors over the one mapping ----
 
 /// The tree renderer — stateless; the doors are associated functions.
-/// `tree`/`subtree` map, `json`/`text` render; `json_of`/`text_of`
-/// are the conveniences (one call, no juggling the pair).
+/// `tree` maps, `json`/`text` render; `json_of`/`text_of` are the
+/// conveniences (one call, no juggling the pair).
 pub struct AstPrinter;
 
 impl AstPrinter {
@@ -1810,15 +1619,6 @@ impl AstPrinter {
     /// source; the ids are this single walk's DFS order)
     pub fn tree(doc: &Doc) -> PrintNode {
         tree_of(doc)
-    }
-
-    /// any node's window — the same mapping from an arbitrary address
-    /// (serves `node_at` debugging and per-window comparisons in the
-    /// edit≡cold property tests). A stale address prints the explicit
-    /// `dead` leaf row.
-    pub fn subtree(doc: &Doc, h: AnyHandle) -> PrintNode {
-        let mut next = 0u32;
-        print_node_of(doc, h, &mut next, 0)
     }
 
     /// the flattened tagged objects the demo's tree UI consumes —
@@ -1842,233 +1642,4 @@ impl AstPrinter {
     pub fn text_of(doc: &Doc) -> String {
         Self::text(&Self::tree(doc), doc.text(doc.span()))
     }
-}
-
-/// the dead hole — an address whose slot holds no node (or whose kind
-/// id is bogus). Explicit, debuggable, never a panic, never a
-/// wrong-arena read.
-fn dead_node(next: &mut u32) -> PrintNode {
-    PrintNode {
-        id: take_id(next),
-        kind: "dead",
-        span: (0, 0),
-        fields: Vec::new(),
-    }
-}
-
-/// one enum member row — the tree index treats members as real nodes
-/// (they own spans), though the whole-tree mapping renders them as
-/// ident strings inside `Enum`. Reachable only through `subtree`.
-fn enum_member_print(doc: &Doc, h: Handle<EnumMemberNode>, next: &mut u32) -> PrintNode {
-    let a = doc.ast();
-    let d = h.get(a);
-    let fields = vec![field(
-        "name",
-        PrintVal::Str(doc.text(d.name.span).to_string()),
-    )];
-    PrintNode {
-        id: take_id(next),
-        kind: <EnumMemberNode as NodeKind>::NAME,
-        span: (d.span.lo, d.span.hi),
-        fields,
-    }
-}
-
-/// the `AnyHandle` dispatch — the kind check picks the mapping arm
-/// (never a handle into the wrong arena); a dead slot falls to the
-/// `dead` row.
-fn print_node_of(doc: &Doc, h: AnyHandle, next: &mut u32, depth: u32) -> PrintNode {
-    let a = doc.ast();
-    let Some(span) = span_of_any(a, h) else {
-        return dead_node(next);
-    };
-    if depth >= MAX_DEPTH {
-        return truncated_node((span.lo, span.hi), next);
-    }
-    // items
-    if let Some(x) = h.downcast::<ModuleNode>() {
-        return item_dump(doc, ItemRef::Module(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ImportNode>() {
-        return item_dump(doc, ItemRef::Import(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<AliasNode>() {
-        return item_dump(doc, ItemRef::Alias(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ModuleConstNode>() {
-        return item_dump(doc, ItemRef::ModuleConst(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<EnumNode>() {
-        return item_dump(doc, ItemRef::Enum(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<StructNode>() {
-        return item_dump(doc, ItemRef::Struct(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<InterfaceNode>() {
-        return item_dump(doc, ItemRef::Interface(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<FnNode>() {
-        return item_dump(doc, ItemRef::Fn(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<PrimitiveNode>() {
-        return item_dump(doc, ItemRef::Primitive(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ErrorNode>() {
-        return error_dump(doc, x, next, depth);
-    }
-    // members
-    if let Some(x) = h.downcast::<FieldDeclNode>() {
-        return field_decl_dump(doc, x, next, depth);
-    }
-    if let Some(x) = h.downcast::<MethodDeclNode>() {
-        return method_decl_dump(doc, x, next, depth);
-    }
-    if let Some(x) = h.downcast::<EnumMemberNode>() {
-        return enum_member_print(doc, x, next);
-    }
-    if let Some(x) = h.downcast::<ParamNode>() {
-        return param_dump(doc, ParamRef::Param(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<SelfParamNode>() {
-        return param_dump(doc, ParamRef::SelfParam(x), next, depth);
-    }
-    // statements
-    if let Some(x) = h.downcast::<LetStmtNode>() {
-        return stmt_dump(doc, StmtRef::Let(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<IfNode>() {
-        return stmt_dump(doc, StmtRef::If(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<WhileNode>() {
-        return stmt_dump(doc, StmtRef::While(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ForOfNode>() {
-        return stmt_dump(doc, StmtRef::ForOf(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ForCNode>() {
-        return stmt_dump(doc, StmtRef::ForC(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ReturnNode>() {
-        return stmt_dump(doc, StmtRef::Return(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<BreakNode>() {
-        return stmt_dump(doc, StmtRef::Break(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ContinueNode>() {
-        return stmt_dump(doc, StmtRef::Continue(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<WhenStmtNode>() {
-        return stmt_dump(doc, StmtRef::When(x), next, depth);
-    }
-    // expressions
-    if let Some(x) = h.downcast::<BlockNode>() {
-        return block_dump(doc, x, next, depth);
-    }
-    if let Some(x) = h.downcast::<LitNode>() {
-        return expr_dump(doc, ExprRef::Lit(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<PathNode>() {
-        return expr_dump(doc, ExprRef::Path(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<CallNode>() {
-        return expr_dump(doc, ExprRef::Call(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<MethodNode>() {
-        return expr_dump(doc, ExprRef::Method(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<FieldNode>() {
-        return expr_dump(doc, ExprRef::Field(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<IndexNode>() {
-        return expr_dump(doc, ExprRef::Index(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<UnaryNode>() {
-        return expr_dump(doc, ExprRef::Unary(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<BinaryNode>() {
-        return expr_dump(doc, ExprRef::Binary(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<AssignNode>() {
-        return expr_dump(doc, ExprRef::Assign(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<LambdaNode>() {
-        return expr_dump(doc, ExprRef::Lambda(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<FStrNode>() {
-        return expr_dump(doc, ExprRef::FStr(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<InterpolationExpr>() {
-        return interpolation_dump(doc, x, next, depth);
-    }
-    if let Some(x) = h.downcast::<RecordLitNode>() {
-        return expr_dump(doc, ExprRef::Record(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TupleNode>() {
-        return expr_dump(doc, ExprRef::Tuple(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ArrayLitNode>() {
-        return expr_dump(doc, ExprRef::ArrayLit(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<ArrayRepeatNode>() {
-        return expr_dump(doc, ExprRef::ArrayRepeat(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<WhenExprNode>() {
-        return expr_dump(doc, ExprRef::WhenExpr(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<IfExprNode>() {
-        return expr_dump(doc, ExprRef::If(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<AwaitNode>() {
-        return expr_dump(doc, ExprRef::Await(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<AssertNode>() {
-        return expr_dump(doc, ExprRef::Assert(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<AsyncBlockNode>() {
-        return expr_dump(doc, ExprRef::AsyncBlock(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TypeidNode>() {
-        return expr_dump(doc, ExprRef::Typeid(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<CastNode>() {
-        return expr_dump(doc, ExprRef::Cast(x), next, depth);
-    }
-    // types
-    if let Some(x) = h.downcast::<TyPathNode>() {
-        return ty_dump(doc, TyRef::Path(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TyFnNode>() {
-        return ty_dump(doc, TyRef::Fn(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TyOptNode>() {
-        return ty_dump(doc, TyRef::Opt(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TyArrayNode>() {
-        return ty_dump(doc, TyRef::Array(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TyTupleNode>() {
-        return ty_dump(doc, TyRef::Tuple(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<TyUnionNode>() {
-        return ty_dump(doc, TyRef::Union(x), next, depth);
-    }
-    // patterns
-    if let Some(x) = h.downcast::<PatLitNode>() {
-        return pat_dump(doc, PatRef::Lit(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<PatPathNode>() {
-        return pat_dump(doc, PatRef::Path(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<PatWildNode>() {
-        return pat_dump(doc, PatRef::Wild(x), next, depth);
-    }
-    if let Some(x) = h.downcast::<PatElseNode>() {
-        return pat_dump(doc, PatRef::Else(x), next, depth);
-    }
-    // arms
-    if let Some(x) = h.downcast::<WhenArmNode>() {
-        return arm_dump(doc, x, next, depth);
-    }
-    // the inventory covers every stamped id — unreachable in practice
-    dead_node(next)
 }

@@ -2,7 +2,7 @@
 //! store: every file the session knows (the prelude, the walked deps,
 //! the workspace pushes, the open documents) is one [`File`] in one
 //! [`World`], keyed by origin. Opening a document adopts the file its
-//! loader lane laid down under that origin; syncing edits it in place;
+//! loader lane laid down under that origin; syncing re-parses it in place;
 //! an open file's buffer is the truth for every reader. No second
 //! store, no side parameter carrying a file's own identity.
 //!
@@ -198,10 +198,9 @@ impl File {
 
 /// the session's world — every file the session knows, in store order
 /// (mount order; the prelude's root is `files[0]`), keyed by origin,
-/// and the session's ONE name table (every parse and every edit
-/// interns into it; ids compare across files because the table is
-/// shared). Rebuilt never — the store mutates in place per
-/// mount/sync/close.
+/// and the session's ONE name table (every parse interns into it; ids
+/// compare across files because the table is shared). Rebuilt never —
+/// the store mutates in place per mount/sync/close.
 pub(crate) struct World {
     files: Vec<File>,
     by_origin: HashMap<String, FileId>,
@@ -246,10 +245,10 @@ impl World {
         &self.files[id as usize]
     }
 
-    /// THE SYNC LANE's door: the open file's buffer edits in place and
-    /// interns into the world's own table — the SAME table its document
-    /// was parsed with (the one-way interner law). Field-level borrows:
-    /// `File` and `names` are disjoint.
+    /// THE SYNC LANE's door: the open file's buffer cold re-parses in
+    /// place and interns into the world's own table — the SAME table
+    /// its document was parsed with (the one-way interner law).
+    /// Field-level borrows: `File` and `names` are disjoint.
     pub(crate) fn sync_file(&mut self, id: FileId, src: &str) {
         let World { files, names, .. } = self;
         let f = &mut files[id as usize];

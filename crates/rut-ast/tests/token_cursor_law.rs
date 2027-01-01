@@ -6,11 +6,10 @@ mod common;
 
 use common::{first_fn_body, let_init, parse};
 
-use rut_ast::lexer::lexer::lex_normalized;
-use rut_ast::lexer::source::Edit;
+use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::Tok;
-use rut_ast::{AstPrinter, Doc, ExprRef, Interner, ItemRef, TyRef};
+use rut_ast::{Doc, ExprRef, Interner, ItemRef, TyRef};
 
 fn doc(src: &str) -> Doc {
     Doc::parse(src.to_string(), &mut Interner::new())
@@ -147,12 +146,12 @@ function f() {
     let r = a::Box::<int32> { v: 1 };
 }
 ";
-    let (lexed, lex_diags, _, _) = lex_normalized(src, false);
-    assert!(lex_diags.is_empty(), "lexer diags: {lex_diags:?}");
+    let out = Lexer::new(src).run();
+    assert!(out.diags.is_empty(), "lexer diags: {:?}", out.diags);
     let doc = clean(src);
     assert_eq!(
         doc.tokens_in(doc.span()),
-        lexed.as_slice(),
+        out.toks.as_slice(),
         "the parse window must not clone, rewrite, or insert tokens"
     );
     // the stream still carries the single lexed `Shr`, never two `Gt`s
@@ -167,55 +166,16 @@ function f() {
 }
 
 #[test]
-fn nested_closer_edit_equals_cold_parse() {
-    let old =
-        "function f() { let x = Box::<Box<int32>>(nil); let r = a::Box::<int32> { v: 1 }; }\n";
-    let new = old
-        .replace("Box<int32>>", "Box<uint64>>")
-        .replace("v: 1", "v: 2");
-    let mut edited = doc(old);
-    edited.edit(Edit::between(old, &new), &mut Interner::new());
-    let cold = doc(&new);
-    assert_eq!(
-        edited.tokens_in(edited.span()),
-        cold.tokens_in(cold.span()),
-        "edited token stream ≡ cold lex"
-    );
-    assert_eq!(
-        AstPrinter::json_of(&edited),
-        AstPrinter::json_of(&cold),
-        "edited tree ≡ cold parse"
-    );
-    assert_eq!(
-        edited.ast().errors(),
-        cold.ast().errors(),
-        "edited panel ≡ cold"
-    );
-    assert!(edited.ast().errors().is_empty());
-}
-
-#[test]
-fn corpus_parses_clean_and_a_representative_edit_equals_cold() {
+fn corpus_parses_clean() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let rel = "pkgs/flow/rut/src/index.rut";
-    let old = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
-    let mut d = doc(&old);
+    let src = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+    let d = doc(&src);
     assert!(
         d.ast().errors().is_empty(),
         "{rel} must parse clean: {:?}",
         d.ast().errors()
     );
-    let new = format!("{old}\nfunction token_cursor_probe() -> int32 {{ return 42; }}\n");
-    d.edit(Edit::between(&old, &new), &mut Interner::new());
-    let cold = doc(&new);
-    assert_eq!(
-        d.tokens_in(d.span()),
-        cold.tokens_in(cold.span()),
-        "the edit window keeps the token stream ≡ cold"
-    );
-    assert_eq!(AstPrinter::json_of(&d), AstPrinter::json_of(&cold));
-    assert_eq!(d.ast().errors(), cold.ast().errors());
-    assert!(d.ast().errors().is_empty());
 }
 
 fn source_of(rel: &str) -> String {
@@ -235,7 +195,7 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         .find("pub(crate) fn parse_item_window(")
         .expect("parse_item_window exists");
     let end = mod_rs[start..]
-        .find("\n/// One enriched comment row")
+        .find("\n/// One-pass close-ahead table")
         .map(|i| start + i)
         .expect("the function's closing boundary");
     let window_fn = &mod_rs[start..end];
@@ -315,22 +275,18 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         }
     }
 
-    // the callers pass borrowed slices, never a cloned window
-    let call_start = doc_rs
-        .find("let (items, parse_diags, overflow_at) = parse_item_window(")
-        .expect("cold parse call");
+    // the caller passes a borrowed slice, never a cloned window
+    let call_at = doc_rs.find("parse_item_window(").expect("cold parse call");
+    let call_tail = &doc_rs[call_at + "parse_item_window(".len()..];
     assert!(
-        doc_rs[call_start..].starts_with(
-            "let (items, parse_diags, overflow_at) = parse_item_window(\n            &toks,"
-        ),
+        call_tail.trim_start().starts_with("source.text(),"),
+        "the cold parse passes the raw source slice"
+    );
+    assert!(
+        call_tail.contains("&toks,"),
         "the cold parse borrows `&toks`"
     );
-    assert!(
-        doc_rs.contains("let window = &self.toks[window_from..];"),
-        "the edit lane borrows the dirty tail slice"
-    );
     for forbidden in [
-        "self.toks[window_from..].to_vec()",
         "window.clone",
         "parse_item_window(\n            &mut window",
         "&mut toks,",

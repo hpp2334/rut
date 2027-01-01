@@ -24,7 +24,7 @@ pub struct CompletionOut {
     /// item (`~` prefix); `None` sorts by label as before
     pub sort_text: Option<String>,
     /// LSP `additionalTextEdits` — the auto-import insert
-    /// (`import { Name } from "…";`), ranges over the normalized source (the same
+    /// (`import { Name } from "…";`), ranges over the raw source (the same
     /// coordinate pipeline every other range rides)
     pub additional_text_edits: Vec<(Range, String)>,
 }

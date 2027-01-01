@@ -128,41 +128,9 @@ impl ExprRef {
             ExprRef::Error,
         )
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, ExprRef::Error(_))
-    }
-    /// the receiver `self` — the tree-driven kind; no text comparison
-    /// downstream
-    pub fn is_self(self) -> bool {
-        matches!(self, ExprRef::Self_(_))
-    }
     pub fn as_block(self) -> Option<Handle<BlockNode>> {
         match self {
             ExprRef::Block(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_path(self) -> Option<Handle<PathNode>> {
-        match self {
-            ExprRef::Path(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_field(self) -> Option<Handle<FieldNode>> {
-        match self {
-            ExprRef::Field(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_index(self) -> Option<Handle<IndexNode>> {
-        match self {
-            ExprRef::Index(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_call(self) -> Option<Handle<CallNode>> {
-        match self {
-            ExprRef::Call(h) => Some(h),
             _ => None,
         }
     }
@@ -260,12 +228,6 @@ pub struct LambdaNode {
     pub params: Vec<crate::ast::item::ParamRef>,
     pub ret: Option<crate::ast::ty::TyRef>,
     pub body: ExprRef,
-}
-
-impl Handle<BlockNode> {
-    pub fn stmts(self, ctx: &crate::Ast) -> &[crate::ast::stmt::StmtRef] {
-        &self.get(ctx).stmts
-    }
 }
 
 use crate::{plain_alloc, slot_alloc};

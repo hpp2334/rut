@@ -198,7 +198,7 @@ fn a_file_import_cycle_reports_a_source_diagnostic_at_the_closing_import() {
 }
 
 #[test]
-fn crlf_and_bom_source_diagnostics_keep_canonical_line_and_column() {
+fn crlf_and_bom_source_diagnostics_use_raw_line_and_column() {
     let src = "\u{feff}offer function main() -> int32 {\r\n    let x = 1;\r\n    let = 7;\r\n    return x;\r\n}\r\n";
     let (_ws, dir) = package("crlf-bom", &[("src/index.rut", src)]);
     let err = pack_zip(&dir, &empty())
@@ -210,13 +210,17 @@ fn crlf_and_bom_source_diagnostics_keep_canonical_line_and_column() {
     );
     let text = err.to_string();
     assert!(
-        text.contains("src/index.rut:3:"),
-        "the diagnostic line/col follows canonical CRLF/BOM text: {text}"
+        text.contains("src/index.rut:3:9\n"),
+        "the diagnostic line/col follows raw CRLF/BOM text: {text}"
     );
     assert!(
-        text.contains("let = 7;"),
-        "the snippet is the canonical line: {text}"
+        text.contains("   3 |     let = 7;\n     |         ^\n"),
+        "exact raw line/caret snapshot: {text}"
     );
     assert!(text.contains("expected a binding name"), "{text}");
-    assert!(!text.contains('\u{feff}'), "no BOM leaks: {text:?}");
+    assert!(!text.contains('\u{feff}'), "no raw BOM leaks: {text:?}");
+    assert!(
+        !text.contains('\r'),
+        "raw CR stays out of snippets: {text:?}"
+    );
 }

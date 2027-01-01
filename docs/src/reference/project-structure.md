@@ -232,7 +232,7 @@ my_rust_pkg/
 repo/
 ├── crates/
 │   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens, lexer,
-│   │                     #   diagnostics, splice), flat arena AST + dumper,
+│   │                     #   diagnostics, source), flat arena AST + dumper,
 │   │                     #   frame-machine parser (src/parser — one grammar),
 │   │                     #   and the name table (src/sym: sym well-known table,
 │   │                     #   Interner, IdentId)

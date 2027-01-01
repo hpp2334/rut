@@ -1,49 +1,17 @@
-//! The Doc pipeline's pins — the read doors, edit ≡ cold, the nesting
-//! verdict's once-only law, the survivor laws (law 2). Moved from the
-//! in-crate block; `DEEP_MSG` was a private const, so the two nesting
-//! pins compare against the literal — a stronger pin (the test no
-//! longer follows the const silently).
+//! The Doc pipeline's pins — the read doors, the nesting verdict's
+//! once-only law, comment-chain attachment, and the parser's budget
+//! fences observed through a cold parse. Moved from the in-crate block;
+//! `DEEP_MSG` was a private const, so the two nesting pins compare
+//! against the literal — a stronger pin (the test no longer follows the
+//! const silently).
 
-use rut_ast::lexer::source::Edit;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::Tok;
-use rut_ast::{AstPrinter, Doc, ExprRef, Interner, ItemRef, StmtRef};
+use rut_ast::{Doc, ExprRef, Interner, ItemRef, StmtRef};
 
 fn doc(src: &str) -> Doc {
     Doc::parse(src.to_string(), &mut Interner::new())
 }
-
-/// edit ≡ cold, the compact form: tokens, printed tree, flat panel
-fn assert_edit_cold(doc: &mut Doc, old: &str, new: &str) {
-    doc.edit(Edit::between(old, new), &mut Interner::new());
-    let cold = Doc::parse(new.to_string(), &mut Interner::new());
-    assert_eq!(
-        doc.tokens_in(doc.span()),
-        cold.tokens_in(cold.span()),
-        "tokens ≡ cold lex: {old:?} -> {new:?}"
-    );
-    assert_eq!(
-        AstPrinter::json_of(doc),
-        AstPrinter::json_of(&cold),
-        "tree ≡ cold parse: {old:?} -> {new:?}"
-    );
-    assert_eq!(
-        doc.ast().errors(),
-        cold.ast().errors(),
-        "flat panel ≡ cold: {old:?} -> {new:?}"
-    );
-}
-
-const TWO_FNS: &str = "\
-function area(w: int32, h: int32) -> int32 {
-    w * h
-}
-
-function main() -> nil {
-    let x = area(2, 3);
-    print(x);
-}
-";
 
 #[test]
 fn text_door_joins_and_line_questions_answer() {
@@ -92,85 +60,10 @@ fn name_at_is_the_fence_residue() {
 }
 
 #[test]
-fn an_edit_inside_a_fn_reparses_the_tail_not_the_file() {
-    let mut d = doc(TWO_FNS);
-    // the survivor keeps its SLOT — `area`'s handle is stable, the
-    // tree below the module is untouched
-    let before = d.ast().root().items(d.ast()).len();
-    let old = d.text(d.span()).to_string();
-    let new = old.replace("let x = area(2, 3);", "let x = area(20, 30);");
-    assert_edit_cold(&mut d, &old, &new);
-    let items = d.ast().root().items(d.ast());
-    assert_eq!(items.len(), before, "two fns before, two after");
-    assert_eq!(
-        d.text(Span::new(0, 38)),
-        TWO_FNS[..38.min(TWO_FNS.len())].to_string().as_str(),
-        "the surviving head is byte-identical"
-    );
-}
-
-#[test]
-fn item_split_delete_and_append_stay_cold_equal() {
-    let mut d = doc("let a = 1;\nlet b = 2;\n");
-    let old = d.text(d.span()).to_string();
-    // split: a new item between the two
-    assert_edit_cold(&mut d, &old, "let a = 1;\nlet mid = 9;\nlet b = 2;\n");
-    // delete the middle item
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "let a = 1;\nlet b = 2;\n");
-    // append at EOF
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "let a = 1;\nlet b = 2;\nlet c = 3;\n");
-    // delete everything (the tokens vanish; the Eof stays)
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "\n");
-    // and back from the empty document
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "let z = 0;\n");
-}
-
-#[test]
-fn an_edit_inside_a_literal_reanchors_the_window() {
-    let mut d = doc("let s = r#\"\nline one\nline two\n\"#;\nlet n = 2;\n");
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(
-        &mut d,
-        &old,
-        "let s = r#\"\nline one\nline TWO\n\"#;\nlet n = 2;\n",
-    );
-}
-
-#[test]
-fn the_eof_whitespace_corner_moves_only_the_module_span() {
-    // inserting whitespace at EOF after a trailing newline: the
-    // splice converges with an empty dirty range — no token, no
-    // item changed, the module's span rides the longer Eof
-    let mut d = doc("let a = 1;\n");
-    let old = d.text(d.span()).to_string();
-    let new = format!("{old}   ");
-    d.edit(Edit::between(&old, &new), &mut Interner::new());
-    let cold = doc(&new);
-    assert_eq!(d.tokens_in(d.span()), cold.tokens_in(cold.span()));
-    assert_eq!(
-        AstPrinter::json_of(&d),
-        AstPrinter::json_of(&cold),
-        "only the module span moved"
-    );
-    // a pure no-op edit is a pure no-op
-    let before = AstPrinter::json_of(&d);
-    d.edit(Edit::between(&new, &new), &mut Interner::new());
-    assert_eq!(AstPrinter::json_of(&d), before);
-}
-
-#[test]
-fn doc_chains_regraft_after_an_edit_above() {
-    let mut d = doc("/// adds one\n/// and two\nfunction inc(x: int64) -> int64 { x + 1 }\n");
-    let old = d.text(d.span()).to_string();
-    // the head changed above the chain: the fresh fn must carry the
-    // chain, verbatim, at its shifted offsets
-    assert_edit_cold(
-        &mut d,
-        &old,
+fn doc_chains_attach_at_shifted_offsets() {
+    // the head changed above the chain: the fn carries the chain,
+    // verbatim, at its shifted offsets
+    let d = doc(
         "const above = 1;\n/// adds one\n/// and two\nfunction inc(x: int64) -> int64 { x * 2 }\n",
     );
     let ast = d.ast();
@@ -181,8 +74,8 @@ fn doc_chains_regraft_after_an_edit_above() {
     let text = d.text(d.span());
     assert_eq!(
         h.get(ast).doc.lines(text).collect::<Vec<_>>(),
-        vec!["adds one", "and two"],
-        "the Go-convention chain re-grafted from the refreshed table"
+        vec!["/ adds one", "/ and two"],
+        "the Go-convention chain attaches at the shifted offsets"
     );
 }
 
@@ -197,23 +90,23 @@ fn last_const_doc(d: &Doc) -> Vec<String> {
 
 #[test]
 fn doc_chains_pin_attachment_edge_cases() {
-    // a multi-line `///` chain attaches whole, in source order
+    // a multi-line `///` comment chain attaches whole, in source order
     let d = doc("/// first\n/// second\nconst a = 1;\n");
-    assert_eq!(last_const_doc(&d), ["first", "second"]);
+    assert_eq!(last_const_doc(&d), ["/ first", "/ second"]);
 
     // a one-blank-line gap after the closest row still attaches the chain
     let d = doc("/// first\n/// second\n\nconst a = 1;\n");
-    assert_eq!(last_const_doc(&d), ["first", "second"]);
+    assert_eq!(last_const_doc(&d), ["/ first", "/ second"]);
 
     // a blank line between chain rows stops at the closer row
     let d = doc("/// far\n\n/// near\nconst a = 1;\n");
-    assert_eq!(last_const_doc(&d), ["near"]);
+    assert_eq!(last_const_doc(&d), ["/ near"]);
 
     // a block comment between the line comment and the decl breaks attachment
     let d = doc("/// doc\n/* gap */\nconst a = 1;\n");
     assert!(last_const_doc(&d).is_empty());
 
-    // block doc comments never attach: only line comments do
+    // block comments never attach: only line comments do
     let d = doc("/** doc */\nconst a = 1;\n");
     assert!(last_const_doc(&d).is_empty());
 
@@ -227,35 +120,24 @@ fn doc_chains_pin_attachment_edge_cases() {
 }
 
 #[test]
-fn broken_regions_repair_and_refence_like_cold() {
-    // a fence between two good items; the edit REPLACES the garbage
-    let mut d = doc("const ok = 1;\noops here\nconst tail = 3;\n");
+fn broken_regions_and_their_repair_parse_cleanly() {
+    // a fence between two good items
+    let d = doc("const ok = 1;\noops here\nconst tail = 3;\n");
     assert!(!d.ast().is_clean());
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(
-        &mut d,
-        &old,
-        "const ok = 1;\nconst fine = 2;\nconst tail = 3;\n",
-    );
+    // the repaired source parses clean
+    let d = doc("const ok = 1;\nconst fine = 2;\nconst tail = 3;\n");
     assert!(
         d.ast().is_clean(),
-        "the fence is gone, the repair parsed clean"
+        "the repair parsed clean: {:?}",
+        d.ast().errors()
     );
-    // and the other direction: good source gains garbage mid-file
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(
-        &mut d,
-        &old,
-        "const ok = 1;\n%%% garbage %%%\nconst tail = 3;\n",
-    );
+    // good source gains garbage mid-file
+    let d = doc("const ok = 1;\n%%% garbage %%%\nconst tail = 3;\n");
     assert!(!d.ast().is_clean());
 }
 
 #[test]
 fn the_nesting_verdict_stays_the_global_first_site() {
-    // a surviving deep site BEFORE the boundary and a fresh one
-    // after: the flat panel must report exactly the earlier row
-    // (the once-only law, ≡ cold)
     let deep = |body: &str| {
         let mut inner = body.to_string();
         for _ in 0..70 {
@@ -264,7 +146,7 @@ fn the_nesting_verdict_stays_the_global_first_site() {
         inner
     };
     let src0 = format!("const deep = {};\nconst later = 1;\n", deep("1"));
-    let mut d = doc(&src0);
+    let d = doc(&src0);
     let errors = d.ast().errors();
     assert_eq!(
         errors
@@ -288,13 +170,13 @@ fn the_nesting_verdict_stays_the_global_first_site() {
         "the over-deep initializer is a fence slot: {:?}",
         h.get(d.ast()).init
     );
-    let old = d.text(d.span()).to_string();
+    // two deep sites in one file still keep the single global-first row
     let new = format!(
         "const deep = {};\nconst later = {};\n",
         deep("1"),
         deep("2")
     );
-    assert_edit_cold(&mut d, &old, &new);
+    let d = doc(&new);
     assert_eq!(
         d.ast()
             .errors()
@@ -302,18 +184,18 @@ fn the_nesting_verdict_stays_the_global_first_site() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one nesting row across the whole panel, not one per parse"
+        "one nesting row across the whole panel, not one per site"
     );
 }
 
 #[test]
-fn editing_inside_a_budget_fenced_deep_construct_stays_cold() {
+fn left_deep_budget_fenced_construct_parses_cold() {
     // Parser-only fence (left-deep `+`, no lexer bracket depth): the
-    // surviving depth row must keep the fresh reparse at the once-only
-    // verdict (edit ≡ cold, one global-first row).
+    // depth row is the one global-first verdict and the initializer is
+    // a shallow fence slot (cold parse, one global-first row).
     let chain = |first: &str| format!("{first}{}", " + 1".repeat(100));
     let old = format!("const deep = {};\nconst after = 1;\n", chain("1"));
-    let mut d = doc(&old);
+    let d = doc(&old);
     assert_eq!(
         d.ast()
             .errors()
@@ -321,10 +203,10 @@ fn editing_inside_a_budget_fenced_deep_construct_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row before the edit"
+        "one depth row"
     );
     let new = format!("const deep = {};\nconst after = 1;\n", chain("2"));
-    assert_edit_cold(&mut d, &old, &new);
+    let d = doc(&new);
     assert_eq!(
         d.ast()
             .errors()
@@ -332,7 +214,7 @@ fn editing_inside_a_budget_fenced_deep_construct_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row after the edit"
+        "one depth row"
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -341,21 +223,21 @@ fn editing_inside_a_budget_fenced_deep_construct_stays_cold() {
         .copied()
         .find(|it| matches!(it, ItemRef::ModuleConst(_)))
     else {
-        panic!("the fenced const survives the edit: {items:?}")
+        panic!("the fenced const survives: {items:?}")
     };
     assert!(
         matches!(h.get(ast).init, ExprRef::Error(_)),
-        "the reparse keeps the shallow fenced initializer: {:?}",
+        "the shallow fenced initializer: {:?}",
         h.get(ast).init
     );
 }
 
 #[test]
-fn editing_inside_statement_and_type_budget_fences_stays_cold() {
-    // A statement-level fence (Let node depth counted) edits cold.
+fn statement_and_type_budget_fences_parse_cold() {
+    // A statement-level fence (Let node depth counted).
     let deep = format!("a{}", ".b".repeat(63));
     let old = format!("function f() -> nil {{\n    let x = {deep};\n}}\n");
-    let mut d = doc(&old);
+    let d = doc(&old);
     assert_eq!(
         d.ast()
             .errors()
@@ -363,10 +245,10 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row before the statement edit"
+        "one depth row for the statement fence"
     );
     let new = old.replacen("let x = a.", "let x = b.", 1);
-    assert_edit_cold(&mut d, &old, &new);
+    let d = doc(&new);
     assert_eq!(
         d.ast()
             .errors()
@@ -374,7 +256,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row after the statement edit"
+        "one depth row for the statement fence"
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -395,14 +277,13 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
         body.get(ast).stmts
     );
 
-    // A type-in-expression fence (cast type depth + following ops)
-    // edits cold too.
+    // A type-in-expression fence (cast type depth + following ops).
     let old_ty = format!(
         "const x = 1 as {}int64{};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
-    let mut d = doc(&old_ty);
+    let d = doc(&old_ty);
     assert_eq!(
         d.ast()
             .errors()
@@ -410,14 +291,14 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row before the type edit"
+        "one depth row for the type fence"
     );
     let new_ty = format!(
         "const x = 2 as {}int64{};\n",
         "?".repeat(62),
         " + 1".repeat(60)
     );
-    assert_edit_cold(&mut d, &old_ty, &new_ty);
+    let d = doc(&new_ty);
     assert_eq!(
         d.ast()
             .errors()
@@ -425,7 +306,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row after the type edit"
+        "one depth row for the type fence"
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -443,7 +324,7 @@ fn editing_inside_statement_and_type_budget_fences_stays_cold() {
 }
 
 #[test]
-fn editing_inside_generic_and_break_budget_fences_stays_cold() {
+fn generic_and_break_budget_fences_parse_cold() {
     // Generic-argument depth in an expression path fences cold.
     let old = format!(
         "const x = Foo::<{}int64>(1){};\n",
@@ -451,7 +332,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
         " + 1".repeat(60)
     );
     let new = old.replacen("Foo::<", "Bar::<", 1);
-    let mut d = doc(&old);
+    let d = doc(&old);
     assert_eq!(
         d.ast()
             .errors()
@@ -459,9 +340,9 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row before the generic edit"
+        "one depth row for the generic fence"
     );
-    assert_edit_cold(&mut d, &old, &new);
+    let d = doc(&new);
     assert_eq!(
         d.ast()
             .errors()
@@ -469,7 +350,7 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row after the generic edit"
+        "one depth row for the generic fence"
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -485,15 +366,15 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
         "the over-deep generic expression is fenced"
     );
 
-    // A break/continue statement inside the nested-if/lambda shape edits
-    // cold with the same one-row depth verdict.
+    // A break/continue statement inside the nested-if/lambda shape
+    // carries the same one-row depth verdict.
     let nested = "if (true) { ".repeat(30);
     let close = "} ".repeat(30);
     let old = format!(
         "function f() -> nil {{ {nested}let x = function () {{ break; }}; let y = 1; {close} }}\n"
     );
     let new = old.replacen("let y = 1;", "let y = 2;", 1);
-    let mut d = doc(&old);
+    let d = doc(&old);
     assert_eq!(
         d.ast()
             .errors()
@@ -501,9 +382,9 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row before the break edit"
+        "one depth row for the break fence"
     );
-    assert_edit_cold(&mut d, &old, &new);
+    let d = doc(&new);
     assert_eq!(
         d.ast()
             .errors()
@@ -511,77 +392,13 @@ fn editing_inside_generic_and_break_budget_fences_stays_cold() {
             .filter(|e| e.message == "nesting too deep")
             .count(),
         1,
-        "one depth row after the break edit"
+        "one depth row for the break fence"
     );
 }
 
 #[test]
-fn stale_handles_die_loudly_not_lie() {
-    let mut d = doc("const a = 1;\nconst b = 2;\n");
-    let ast = d.ast();
-    let items = ast.root().items(ast);
-    let ItemRef::ModuleConst(h) = items[1] else {
-        panic!()
-    };
-    // the edit deletes item b — its slot becomes a hole
-    let old = d.text(d.span()).to_string();
-    d.edit(Edit::between(&old, "const a = 1;\n"), &mut Interner::new());
-    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.get(d.ast())));
-    assert!(
-        err.is_err(),
-        "a stale handle must panic, never read yesterday"
-    );
-}
-
-#[test]
-fn host_row_edits_reparse_cold_equal() {
-    // a host-row document: the rows ride ordinary files — the edit
-    // lane reparses them ≡ cold like any other item
-    let mut d = Doc::parse(
-        "export host function f(x: int64) -> int64;\n".to_string(),
-        &mut Interner::new(),
-    );
-    assert!(d.ast().is_clean(), "{:?}", d.ast().errors());
-    let old = d.text(d.span()).to_string();
-    let new = "export host function g(y: int64) -> int64;\n".to_string();
-    d.edit(Edit::between(&old, &new), &mut Interner::new());
-    let cold = Doc::parse(new.clone(), &mut Interner::new());
-    assert_eq!(
-        d.ast().errors(),
-        cold.ast().errors(),
-        "same grammar, same verdicts"
-    );
-    assert_eq!(AstPrinter::json_of(&d), AstPrinter::json_of(&cold));
-}
-
-// ── law 2's pins: a survivor is a clean, closed item ──
-
-#[test]
-fn a_surviving_fn_body_ends_at_its_own_brace() {
-    // a space at byte 34 of the two-fn file: the survivor's body
-    // must end at its own `}`, exactly the cold parse's span
-    let mut d = doc(TWO_FNS);
-    let old = d.text(d.span()).to_string();
-    let mut new = old.clone();
-    new.insert(34, ' ');
-    assert_edit_cold(&mut d, &old, &new);
-    // and the corpus edit of ground truth 4 replayed: [870,876)
-    // (`fer fn`) becomes `{`, so `offer fn` becomes `of{` — the
-    // surviving `count` body's span must be the cold parse's, not
-    // the old `offer`'s end
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../benches/workloads/binary-trees/src/index.rut");
-    let src = std::fs::read_to_string(&path).expect("the binary-trees corpus file");
-    let mut d = Doc::parse(src.clone(), &mut Interner::new());
-    let new = format!("{}{{{}", &src[..870], &src[876..]);
-    assert_edit_cold(&mut d, &src, &new);
-}
-
-#[test]
-fn an_append_at_eof_after_a_fn_is_cold_equal() {
-    // ground truth 9: the fn is still open at EOF — not a survivor;
-    // the append must reparse it, not bolt a row onto the tail
-    let mut d = doc("function a() -> int32 {\n    let x = 1;\n");
+fn an_open_fn_at_eof_carries_the_missing_closer_row() {
+    let d = doc("function a() -> int32 {\n    let x = 1;\n");
     assert!(
         d.ast()
             .errors()
@@ -590,47 +407,35 @@ fn an_append_at_eof_after_a_fn_is_cold_equal() {
         "the open fn carries the missing-closer row: {:?}",
         d.ast().errors()
     );
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "function a() -> int32 {\n    let x = 1;\n}\n");
-}
-
-#[test]
-fn typing_a_closing_brace_at_eof_closes_the_open_fn() {
-    // ground truth 9, typed one keystroke at a time: `}` first
-    // (a true append at EOF — the M4 shape), then the newline —
-    // every step ≡ cold
-    let mut d = doc("function a() -> int32 {\n    let x = 1;\n");
-    assert!(!d.ast().is_clean(), "the open fn is diagnosed");
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, &format!("{old}}}"));
-    assert!(d.ast().is_clean(), "typing `}}` closes the open fn");
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, &format!("{old}\n"));
-}
-
-#[test]
-fn a_damaged_items_rows_survive_an_edit_in_the_next_item() {
-    // ground truth 8: the damaged use's recovery row lands ON the
-    // next item's first token — the boundary must move back so the
-    // reparse re-derives it, exactly as a cold parse holds it
-    // the damaged edge: the `;` missing — the recovery row lands ON
-    // the next item's first token
-    let mut d = doc("import { Logger } from \"ink\"\nfunction b() {}\n");
-    assert!(!d.ast().is_clean());
-    let old = d.text(d.span()).to_string();
-    assert_edit_cold(
-        &mut d,
-        &old,
-        "import { Logger } from \"ink\"\nfunction bb() {}\n",
+    let d = doc("function a() -> int32 {\n    let x = 1;\n}\n");
+    assert!(
+        d.ast().is_clean(),
+        "the closed fn parses clean: {:?}",
+        d.ast().errors()
     );
 }
 
 #[test]
-fn an_open_item_at_eof_is_not_a_survivor() {
-    // law 2 over every brace-bodied root kind: typing the item's
-    // closing text at EOF reparses the open item whole — no
-    // bolted-on tail items, no stale rows, ≡ cold. The open parse
-    // now carries the missing-closer diagnostic (opener-owns-closer).
+fn a_closing_brace_closes_the_open_fn() {
+    let d = doc("function a() -> int32 {\n    let x = 1;\n");
+    assert!(!d.ast().is_clean(), "the open fn is diagnosed");
+    for src in [
+        "function a() -> int32 {\n    let x = 1;\n}",
+        "function a() -> int32 {\n    let x = 1;\n}\n",
+    ] {
+        let d = doc(src);
+        assert!(
+            d.ast().is_clean(),
+            "the closing brace closes the open fn: {:?}",
+            d.ast().errors()
+        );
+    }
+}
+
+#[test]
+fn an_open_item_at_eof_carries_the_missing_closer_row() {
+    // every brace-bodied root kind: the open item at EOF carries its
+    // missing-closer diagnostic and the closing tail removes it
     let cases = [
         ("struct S {\n    public x: int32,\n", "}\n"),
         ("struct C {\n    x: int32,\n", "}\n"),
@@ -640,18 +445,28 @@ fn an_open_item_at_eof_is_not_a_survivor() {
         ("import { a,\n", "};\n"),
     ];
     for (src, tail) in cases {
-        let mut d = doc(src);
+        let d = doc(src);
         assert!(
             !d.ast().is_clean(),
             "the open item at EOF must carry a diagnostic: {src:?}"
         );
         let errors = d.ast().errors();
+        let closed = doc(&format!("{src}{tail}"));
         if src.starts_with("import") {
             assert!(
                 errors
                     .iter()
                     .any(|e| e.message.contains("expected an imported name")),
                 "{src:?}: {errors:?}"
+            );
+            assert!(
+                !closed
+                    .ast()
+                    .errors()
+                    .iter()
+                    .any(|e| e.message.contains("expected an imported name")),
+                "{src:?}: the tail closes the import: {:?}",
+                closed.ast().errors()
             );
         } else if src.starts_with("enum") {
             assert!(
@@ -660,6 +475,15 @@ fn an_open_item_at_eof_is_not_a_survivor() {
                     .any(|e| e.message.contains("expected an enum member")),
                 "{src:?}: {errors:?}"
             );
+            assert!(
+                !closed
+                    .ast()
+                    .errors()
+                    .iter()
+                    .any(|e| e.message.contains("expected an enum member")),
+                "{src:?}: the tail closes the enum: {:?}",
+                closed.ast().errors()
+            );
         } else {
             assert!(
                 errors.iter().any(
@@ -667,28 +491,36 @@ fn an_open_item_at_eof_is_not_a_survivor() {
                 ),
                 "{src:?}: {errors:?}"
             );
+            assert!(
+                !closed
+                    .ast()
+                    .errors()
+                    .iter()
+                    .any(|e| e.message.contains("unclosed `{`")),
+                "{src:?}: the tail closes the item: {:?}",
+                closed.ast().errors()
+            );
         }
-        let new = format!("{src}{tail}");
-        assert_edit_cold(&mut d, src, &new);
     }
 }
 
 #[test]
-fn a_damaged_last_semi_item_is_not_a_survivor() {
-    // law 2's clean half over the `;`-terminated kinds: the old
-    // parse holds the missing-`;` row AT the append point — the
-    // damaged last item is not a survivor; the append reparses it
-    // whole instead of keeping the stale row and bolting a fence
-    // on (each spelling watched red at 859ed547)
+fn a_missing_semicolon_item_is_diagnosed_until_closed() {
+    // law 2's clean half over the `;`-terminated kinds: the missing-`;`
+    // row clears when the semicolon arrives
     let cases = [
         ("type A = int32\n", ";\n"),
-        ("let a = 1\n", ";\n"),
         ("import { A } from \"p\"\n", ";\n"),
         ("host function f()\n", ";\n"),
     ];
     for (src, tail) in cases {
-        let mut d = doc(src);
-        let new = format!("{src}{tail}");
-        assert_edit_cold(&mut d, src, &new);
+        let d = doc(src);
+        assert!(!d.ast().is_clean(), "a missing `;` is diagnosed: {src:?}");
+        let closed = doc(&format!("{src}{tail}"));
+        assert!(
+            closed.ast().is_clean(),
+            "the `;` closes the item: {src:?}: {:?}",
+            closed.ast().errors()
+        );
     }
 }

@@ -1,8 +1,8 @@
 //! Declarations: items, pub visibility, use statements, type
 //! bodies, fn/method signatures, surface stubs — as frames. The
 //! grammar logic is the frame machine's own; construction is
-//! ALLOCATE-COMPLETE over the capsule store (every node whole, docs
-//! grafted at allocation, exact spans), and every member list fences
+//! ALLOCATE-COMPLETE over the capsule store (every node whole, comment
+//! chains attached at allocation, exact spans), and every member list fences
 //! its broken regions as ErrorNodes beside the survivors.
 
 use crate::lexer::span::Span;
@@ -160,13 +160,14 @@ pub(crate) enum ItemHead {
 /// `classify_export`, `at_item_start`, `sync_item` and block boundaries
 /// all ask this one derivation; no consumer re-spells a keyword set.
 pub(crate) fn item_head(p: &Parser) -> ItemHead {
-    let ident_at = |n: usize| matches!(&p.peek(n).tok, Tok::Ident(_));
-    let at = |n: usize, w: &str| matches!(&p.peek(n).tok, Tok::Ident(s) if s == w);
-    let Tok::Ident(w) = p.tok() else {
+    let ident_at = |n: usize| matches!(&p.peek(n).tok, Tok::Ident);
+    let at = |n: usize, w: &str| p.peek_ident(n) == Some(w);
+    if !matches!(p.tok(), Tok::Ident) {
         return ItemHead::None;
-    };
+    }
+    let w = p.tok_text();
     let decl = |kind, named| ItemHead::Declaration { kind, named };
-    match w.as_str() {
+    match w {
         "import" => decl(ItemHeadKind::Import, true),
         "export" => decl(ItemHeadKind::Export, true),
         "const" => decl(ItemHeadKind::Const, ident_at(1)),
@@ -203,128 +204,96 @@ pub(crate) fn item_head(p: &Parser) -> ItemHead {
 }
 
 pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
-    loop {
-        let sp = p.span();
-        match item_head(p) {
-            ItemHead::Declaration { kind, .. } => {
-                return match kind {
-                    // the import edge — a private import (the re-export
-                    // spells `export … from`); the keyword rides as the
-                    // item's head
-                    ItemHeadKind::Import => Some(Frame::Import(ImportFrame::new(Vec::new(), true))),
-                    // `export` — the visibility spelling: the frame
-                    // records the modifier and dispatches the declaration
-                    // (or the re-export edge) it marks
-                    ItemHeadKind::Export => Some(Frame::Export(ExportFrame::new())),
-                    ItemHeadKind::Const => {
-                        Some(Frame::ModuleConst(ModuleConstFrame::new(Vec::new())))
-                    }
-                    ItemHeadKind::Type => Some(Frame::Alias(TypeAliasFrame::new(Vec::new()))),
-                    ItemHeadKind::Enum => Some(Frame::Enum(EnumFrame::new(Vec::new()))),
-                    ItemHeadKind::Struct => Some(Frame::Struct(TyDeclFrame::new(Vec::new()))),
-                    ItemHeadKind::Interface => {
-                        Some(Frame::Interface(InterfaceFrame::new(Vec::new())))
-                    }
-                    ItemHeadKind::Fn => Some(Frame::Fn(FnFrame::new(Vec::new()))),
-                    ItemHeadKind::AsyncFn => {
-                        p.bump();
-                        Some(Frame::Fn(FnFrame::new(with_mod(
-                            Vec::new(),
-                            sp,
-                            ModKind::Async,
-                        ))))
-                    }
-                    ItemHeadKind::OfferFn => {
-                        p.bump();
-                        Some(Frame::Fn(FnFrame::new(with_mod(
-                            Vec::new(),
-                            sp,
-                            ModKind::Offer,
-                        ))))
-                    }
-                    ItemHeadKind::HostFn | ItemHeadKind::HostAsyncFn => {
-                        Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, Vec::new())))
-                    }
-                    ItemHeadKind::IntrinsicFn
-                    | ItemHeadKind::IntrinsicStruct
-                    | ItemHeadKind::IntrinsicPrimitive => Some(Frame::Surface(SurfaceFrame::new(
-                        Linkage::Intrinsic,
-                        Vec::new(),
-                    ))),
-                    ItemHeadKind::PublicScoped
-                    | ItemHeadKind::ModuleLet
-                    | ItemHeadKind::StatementKeyword
-                    | ItemHeadKind::PrimitiveRefused => unreachable!("refused head"),
-                };
+    let sp = p.span();
+    match item_head(p) {
+        ItemHead::Declaration { kind, .. } => match kind {
+            // the import edge — a private import (the re-export
+            // spells `export … from`); the keyword rides as the
+            // item's head
+            ItemHeadKind::Import => Some(Frame::Import(ImportFrame::new(Vec::new(), true))),
+            // `export` — the visibility spelling: the frame
+            // records the modifier and dispatches the declaration
+            // (or the re-export edge) it marks
+            ItemHeadKind::Export => Some(Frame::Export(ExportFrame::new())),
+            ItemHeadKind::Const => Some(Frame::ModuleConst(ModuleConstFrame::new(Vec::new()))),
+            ItemHeadKind::Type => Some(Frame::Alias(TypeAliasFrame::new(Vec::new()))),
+            ItemHeadKind::Enum => Some(Frame::Enum(EnumFrame::new(Vec::new()))),
+            ItemHeadKind::Struct => Some(Frame::Struct(TyDeclFrame::new(Vec::new()))),
+            ItemHeadKind::Interface => Some(Frame::Interface(InterfaceFrame::new(Vec::new()))),
+            ItemHeadKind::Fn => Some(Frame::Fn(FnFrame::new(Vec::new()))),
+            ItemHeadKind::AsyncFn => {
+                p.bump();
+                Some(Frame::Fn(FnFrame::new(with_mod(
+                    Vec::new(),
+                    sp,
+                    ModKind::Async,
+                ))))
             }
-            ItemHead::Refused { kind } => match kind {
-                // a SCOPED `public(..)` at an item head is the repealed
-                // spelling's ordinary scope error — one diag, and the
-                // declaration itself still parses at the default
-                ItemHeadKind::PublicScoped if matches!(p.peek(1).tok, Tok::LParen) => {
-                    p.bump(); // public
-                    let _vis = public_scope(p);
-                    continue;
-                }
-                // `public` is a MEMBER modifier — at an item head it is
-                // refused once, naming `export` (P3)
-                ItemHeadKind::PublicScoped => {
-                    p.err(
-                        sp,
-                        "`public` marks a struct member — a top-level declaration is exported with `export`",
-                    );
-                    return None;
-                }
-                // the module-constant head: `const` declares, `let` binds
-                // locally (the rejected head is CONSUMED so the module
-                // frame's recovery sees progress and emits no generic row)
-                ItemHeadKind::ModuleLet => {
-                    p.err(
-                        sp,
-                        "`let` is a function-local binding — a module constant is \
-                         declared with `const` (`const NAME: T = value;`)",
-                    );
-                    return None;
-                }
-                ItemHeadKind::StatementKeyword => {
-                    p.err(
-                        sp,
-                        "statements are not allowed at module scope — modules contain declarations only",
-                    );
-                    return None;
-                }
-                ItemHeadKind::PrimitiveRefused => {
-                    p.err(
-                        sp,
-                        "a boot primitive is engine-linked — spell `intrinsic primitive <name> { .. }`",
-                    );
-                    p.bump();
-                    return None;
-                }
-                _ => unreachable!("declaration / module-let heads"),
-            },
-            ItemHead::None => {
-                let msg = if p.at_kw("class") {
-                    Some(
-                        "expected a declaration, found `class` — rut has no `class`: the only record declaration is `struct` (`struct Foo { .. }`)",
-                    )
-                } else if p.at_kw("use") {
-                    Some("`use` is not an import — spell `import { .. } from \"..\"`")
-                } else if p.at_kw("implement") {
-                    Some(
-                        "`implement` is not a declaration — attach it to the struct head: `struct T implement I`",
-                    )
-                } else {
-                    None
-                };
-                if let Some(m) = msg {
-                    p.err(sp, m);
-                } else {
-                    let found = p.peek(0).describe();
-                    p.err(sp, format!("expected a declaration, found {found}"));
-                }
-                return None;
+            ItemHeadKind::OfferFn => {
+                p.bump();
+                Some(Frame::Fn(FnFrame::new(with_mod(
+                    Vec::new(),
+                    sp,
+                    ModKind::Offer,
+                ))))
             }
+            ItemHeadKind::HostFn | ItemHeadKind::HostAsyncFn => {
+                Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, Vec::new())))
+            }
+            ItemHeadKind::IntrinsicFn
+            | ItemHeadKind::IntrinsicStruct
+            | ItemHeadKind::IntrinsicPrimitive => Some(Frame::Surface(SurfaceFrame::new(
+                Linkage::Intrinsic,
+                Vec::new(),
+            ))),
+            ItemHeadKind::PublicScoped
+            | ItemHeadKind::ModuleLet
+            | ItemHeadKind::StatementKeyword
+            | ItemHeadKind::PrimitiveRefused => unreachable!("refused head"),
+        },
+        ItemHead::Refused { kind } => match kind {
+            // `public` is a MEMBER modifier — at an item head it is
+            // refused once, naming `export` (P3). A scoped `public(..)`
+            // takes the same refusal (no scope() bypass).
+            ItemHeadKind::PublicScoped => {
+                p.err(
+                    sp,
+                    "`public` marks a struct member — a top-level declaration is exported with `export`",
+                );
+                None
+            }
+            // the module-constant head: `const` declares, `let` binds
+            // locally (the rejected head is CONSUMED so the module
+            // frame's recovery sees progress and emits no generic row)
+            ItemHeadKind::ModuleLet => {
+                p.err(
+                    sp,
+                    "`let` is a function-local binding — a module constant is \
+                     declared with `const` (`const NAME: T = value;`)",
+                );
+                None
+            }
+            ItemHeadKind::StatementKeyword => {
+                p.err(
+                    sp,
+                    "statements are not allowed at module scope — modules contain declarations only",
+                );
+                None
+            }
+            ItemHeadKind::PrimitiveRefused => {
+                p.err(
+                    sp,
+                    "a boot primitive is engine-linked — spell `intrinsic primitive <name> { .. }`",
+                );
+                p.bump();
+                None
+            }
+            _ => unreachable!("declaration / module-let heads"),
+        },
+        ItemHead::None => {
+            let found = p.describe_here();
+            p.err(sp, format!("expected a declaration, found {found}"));
+            None
         }
     }
 }
@@ -379,10 +348,7 @@ pub(crate) fn classify_export(p: &mut Parser, mods: Vec<ModifierNode>) -> Option
                 );
                 p.bump();
             } else {
-                let found = match p.tok() {
-                    Tok::Ident(k) => format!("`{k}`"),
-                    _ => p.peek(0).describe(),
-                };
+                let found = p.describe_here();
                 p.err_here(format!(
                     "`export` must precede a declaration, found {found}"
                 ));
@@ -396,7 +362,7 @@ pub(crate) fn classify_export(p: &mut Parser, mods: Vec<ModifierNode>) -> Option
             if matches!(p.tok(), Tok::LBrace | Tok::Star) {
                 Some(Frame::Import(ImportFrame::new(mods, false)))
             } else {
-                let found = p.peek(0).describe();
+                let found = p.describe_here();
                 p.err_here(format!(
                     "`export` must precede a declaration, found {found}"
                 ));
@@ -453,7 +419,7 @@ pub(crate) struct ImportFrame {
     /// the specifier, once its string literal landed
     spec: Option<Specifier>,
     /// a brace was opened and its `}` never landed — the edge is
-    /// still open at EOF (the edit lane's survivor rule asks this)
+    /// still open at EOF
     brace_open: bool,
 }
 
@@ -508,7 +474,7 @@ impl ImportFrame {
             }
         } else {
             // no default import: the clause is the edge's first piece
-            let found = p.peek(0).describe();
+            let found = p.describe_here();
             p.err_here(format!("expected an imported name, found {found}"));
             return self.recover_partial(p);
         }
@@ -519,7 +485,7 @@ impl ImportFrame {
         p.bump(); // from
         let spec_span = p.span();
         let Tok::Str(text) = p.tok() else {
-            let found = p.peek(0).describe();
+            let found = p.describe_here();
             p.err_here(format!(
                 "expected an import specifier (a string literal), found {found}"
             ));
@@ -838,7 +804,7 @@ pub(crate) struct EnumFrame {
     body_lo: u32,
     members: Vec<MemberRef>,
     /// the member list's `}` landed — false when EOF closed the list
-    /// (the enum is still open; the edit lane's survivor rule asks)
+    /// (the enum is still open)
     closed: bool,
     /// the current transaction's entry record
     pub(crate) entry: FrameEntry,
@@ -979,7 +945,7 @@ impl EnumFrame {
                     });
                 }
                 _ => {
-                    let found = p.peek(0).describe();
+                    let found = p.describe_here();
                     p.err_here(format!("expected `,` or `}}`, found {found}"));
                     self.recover = Some(EnumRecover::Tail);
                     self.suppress_eof_member = true;
@@ -1177,7 +1143,7 @@ impl TyDeclFrame {
     fn after_impl(&mut self, p: &mut Parser) -> Step {
         if p.at_kw("implement") {
             p.bump(); // implement
-            if !matches!(p.tok(), Tok::Ident(_)) || p.at_item_start() {
+            if !matches!(p.tok(), Tok::Ident) || p.at_item_start() {
                 p.err_here("expected an interface name after `implement`");
                 // drop the offending run without crossing a following
                 // item's head, so a bodiless malformed head leaves the
@@ -1489,8 +1455,7 @@ impl TypeBodyFrame {
             let methods = std::mem::take(&mut self.methods);
             // hi at the `}` — braces included, byte-exact
             let body = p.span_from(self.body_lo);
-            // the `` closed the body; EOF did not — the edit
-            // lane's survivor rule asks exactly this
+            // the `}` closed the body; EOF did not
             return Step::Pop(Done::Body(fields, methods, body, closed));
         }
         self.entry = FrameEntry::capture(p);
@@ -1633,7 +1598,7 @@ impl TypeBodyFrame {
                     refuse_scope_head(p, head);
                     return self.recover(p, TbStage::FieldRecover, Boundary::Semicolon);
                 }
-                if matches!(p.tok(), Tok::Ident(_)) {
+                if matches!(p.tok(), Tok::Ident) {
                     let Some(name) = p.expect_ident("a field name") else {
                         return self.recover(p, TbStage::FieldRecover, Boundary::Comma);
                     };
@@ -1646,7 +1611,7 @@ impl TypeBodyFrame {
                     self.f_name = name;
                     Step::Push(Frame::Type(TypeFrame::new(p)))
                 } else {
-                    let found = p.peek(0).describe();
+                    let found = p.describe_here();
                     p.err_here(format!("expected a field, found {found}"));
                     self.recover(p, TbStage::FieldRecover, Boundary::Comma)
                 }
@@ -1674,7 +1639,7 @@ impl TypeBodyFrame {
                     self.stage = TbStage::Method;
                     return Step::Push(Frame::Method(MethodFrame::interface(mods, lo.lo)));
                 }
-                let found = p.peek(0).describe();
+                let found = p.describe_here();
                 if mods.iter().any(|m| matches!(m.kind, ModKind::Async)) {
                     p.err_here(format!("expected `function` after `async`, found {found}"));
                 } else {
@@ -2283,7 +2248,7 @@ impl SurfaceFrame {
             self.stage = SuStage::Primitive;
             Step::Push(Frame::Primitive(PrimitiveFrame::new(self.lo)))
         } else {
-            let found = p.peek(0).describe();
+            let found = p.describe_here();
             p.err_here(format!(
                 "expected `function`, `struct`, or `primitive` after `intrinsic`, found {found}"
             ));
@@ -2302,7 +2267,7 @@ impl SurfaceFrame {
             if p.at_kw("function") {
                 self.host_fn_tail(p)
             } else {
-                let found = p.peek(0).describe();
+                let found = p.describe_here();
                 p.err_here(format!(
                     "expected `function` after `host async`, found {found}"
                 ));
@@ -2311,7 +2276,7 @@ impl SurfaceFrame {
         } else if p.at_kw("function") {
             self.host_fn_tail(p)
         } else {
-            let found = p.peek(0).describe();
+            let found = p.describe_here();
             p.err_here(format!("expected `function` after `host`, found {found}"));
             self.recover(p, Boundary::BalancedBrace)
         }
@@ -2559,7 +2524,7 @@ impl PrimitiveFrame {
                 mods, member_lo, false, false,
             )));
         }
-        let found = p.peek(0).describe();
+        let found = p.describe_here();
         p.err_here(format!("expected a method declaration, found {found}"));
         Step::Recover(RecoverReq {
             kind: FenceKind::Item,

@@ -1,9 +1,12 @@
-//! Comment reattachment — the policy over the lexer's side table.
-//! Comments are collected at the LEXER (`lex_collect`, the skip the
-//! scanner performs anyway promoted to data — main-scan comments only;
-//! f-string interpolation interiors are `FStr` token interiors, not
-//! document trivia); this module no longer scans bytes. It classifies each
-//! collected comment for the printer:
+//! Comment reattachment — the policy over the lexer's comment table.
+//! Comments are always recorded by the LEXER's one `Comment` table,
+//! including comments consumed inside format-string interpolation
+//! interiors (the `FormattedString` token holds the interpolation's token
+//! window, while every consumed comment lands in the one table); this
+//! module reuses the lexer's raw line table and scans no bytes. (The
+//! printer consumes interpolation-interior runs with its verbatim
+//! format-string slice instead of emitting them separately.) It classifies
+//! each recorded comment for the printer:
 //!
 //! - a run starting on the same source line as the PRECEDING token's
 //!   end is **trailing** — printed after that element's final token on
@@ -25,7 +28,7 @@ use rut_ast::lexer::token::{Comment, Token};
 /// One comment (or a consecutive block-comment) as reattached.
 #[derive(Clone, Debug)]
 pub struct CommentRun {
-    /// byte start of the comment MARKER (`//` or `/*`) in the normalized source
+    /// raw byte start of the comment MARKER (`//` or `/*`)
     pub lo: u32,
     /// byte end — past the comment's last char, BEFORE a line `//`'s
     /// newline; block comments end after the closing `*/`
@@ -37,23 +40,23 @@ pub struct CommentRun {
 }
 
 fn line_of(line_starts: &[u32], off: u32) -> usize {
-    line_starts.partition_point(|&s| s <= off) - 1
+    debug_assert!(
+        !line_starts.is_empty() && line_starts[0] == 0,
+        "the lexer line table anchors at 0"
+    );
+    let idx = line_starts.partition_point(|&s| s <= off);
+    debug_assert!(idx > 0, "line table anchors at 0 so every byte has a line");
+    idx - 1
 }
 
-/// Reattach the artifact's collected comments (`ast.comments`) as
-/// printer runs. `toks` must be the artifact's own token stream —
-/// spans index the same (normalized) `src`.
-pub fn runs_from_comments(comments: &[Comment], toks: &[Token], src: &str) -> Vec<CommentRun> {
-    let bytes = src.as_bytes();
-    // line starts (the rut-lsp LineIndex law, inlined — the fmt crate
-    // keeps no LSP dependency)
-    let mut line_starts: Vec<u32> = vec![0];
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b'\n' {
-            line_starts.push(i as u32 + 1);
-        }
-    }
-
+/// Reattach the artifact's recorded comments as printer runs. `toks`
+/// and `line_starts` must be the lexer's own output over the same raw
+/// text — spans and fixed line starts index the raw source.
+pub fn runs_from_comments(
+    comments: &[Comment],
+    toks: &[Token],
+    line_starts: &[u32],
+) -> Vec<CommentRun> {
     let mut runs = Vec::new();
     // gap identity: the number of tokens fully before the comment — two
     // comments between the same token pair share a gap. Only the FIRST
@@ -66,7 +69,7 @@ pub fn runs_from_comments(comments: &[Comment], toks: &[Token], src: &str) -> Ve
         last_gap = gap;
         let trailing = first
             && gap > 0
-            && line_of(&line_starts, toks[gap - 1].span.hi) == line_of(&line_starts, c.span.lo);
+            && line_of(line_starts, toks[gap - 1].span.hi) == line_of(line_starts, c.span.lo);
         runs.push(CommentRun {
             lo: c.span.lo,
             hi: c.span.hi,

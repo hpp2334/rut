@@ -105,19 +105,19 @@ fn param_refs_follow_the_landed_shadow_rule() {
     let mut s = S::boot();
     let src = "function go(k: int32) -> int32 {\n    let k = k + 1;\n    return k;\n}\n";
     let uri = "file:///t/main.rut";
-    // the PARAM k: nothing — even the initializer's `k` reads the
-    // shadowing local (references MUST match what definition answers)
-    assert_refs(&mut s, uri, src, "k: int32", 1, 0, &[]);
-    // the LOCAL k: the initializer's k + the return
-    assert_refs(
-        &mut s,
-        uri,
-        src,
-        "let k",
-        1,
-        4,
-        &[byte_of(src, "k + 1", 1), byte_of(src, "return k;", 1) + 7],
-    );
+    let rhs = byte_of(src, "k + 1", 1);
+    let ret = byte_of(src, "return k;", 1) + 7;
+    // the PARAM k: the initializer's RHS — the let is not visible in
+    // its own initializer — and nothing after; the shadowing local
+    // owns the return
+    assert_refs(&mut s, uri, src, "k: int32", 1, 0, &[rhs]);
+    // from the RHS use itself: the same single-site set
+    assert_refs(&mut s, uri, src, "k + 1", 1, 0, &[rhs]);
+    // the LOCAL k: only the return — the initializer RHS reads the
+    // outer param, never the binding it initializes
+    assert_refs(&mut s, uri, src, "let k", 1, 4, &[ret]);
+    // from the return use: the same single-site set
+    assert_refs(&mut s, uri, src, "return k;", 1, 7, &[ret]);
 }
 
 #[test]

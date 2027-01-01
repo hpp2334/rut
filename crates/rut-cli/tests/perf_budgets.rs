@@ -51,9 +51,8 @@ fn compile_only(src: &str) -> Compilation {
 /// Render the compiler's structured diagnostics against the fixture source
 /// (the compiler returns data only; the driver owns presentation).
 fn render_compilation(out: &Compilation, src: &str) -> String {
-    let normalized = rut_ast::lexer::lexer::canonical(src);
     let mut sources = std::collections::BTreeMap::new();
-    sources.insert("perf".to_string(), normalized.as_ref());
+    sources.insert("perf".to_string(), src);
     let diags: Vec<rut_ast::lexer::diag::Diag> = out
         .diags()
         .iter()

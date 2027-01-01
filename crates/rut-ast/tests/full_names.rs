@@ -7,8 +7,18 @@ mod common;
 
 use common::parse;
 
-use rut_ast::lexer::lexer::lex;
+use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Tok};
+
+fn lex(
+    src: &str,
+) -> (
+    Vec<rut_ast::lexer::token::Token>,
+    Vec<rut_ast::lexer::diag::Diag>,
+) {
+    let out = Lexer::new(src).run();
+    (out.toks, out.diags)
+}
 use rut_ast::parser::{is_primitive_ty, PRIMITIVE_TYS};
 use rut_ast::sym;
 

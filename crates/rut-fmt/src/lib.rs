@@ -5,8 +5,9 @@
 //! token-stream pass: every item, statement, expression and type
 //! reprints from the typed arena in canonical house layout, and the
 //! source's **comments** — which the AST deliberately drops (the law:
-//! "formatting fidelity is the formatter's job") — are recovered by the
-//! between-token gap scan ([`comments`]) and re-attached verbatim.
+//! "formatting fidelity is the formatter's job") — are recorded in the
+//! lexer's one `Comment` table, turned into printer runs by [`comments`],
+//! and re-attached verbatim.
 //!
 //! The one fidelity loss the AST carries is reconstructed: source
 //! parens (the AST is the precedence-reduced grouping — absent
@@ -36,12 +37,12 @@ use rut_ast::Interner;
 
 /// Format one rut source.
 ///
-/// `src` may carry `\r\n` — the facade's normalization law rides first
-/// (`Doc::parse` owns the NORMALIZED text every span indexes), so the
-/// comment reattachment and the printer see the same offsets.
+/// `src` is the raw source: `Doc::parse` owns the untouched raw text
+/// every span indexes, so comment reattachment, the printer, and the
+/// lexer's raw line table all share the same raw offsets.
 ///
 /// Errors are the frontend's own diagnostics (lex + parse), spans into
-/// the normalized text: a source with diags is refused, never guessed
+/// the raw text: a source with diags is refused, never guessed
 /// at — `is_clean` is the gate, `ast.errors()` the full report (the
 /// recovering parse collects every diag, not just the first). The
 /// caller renders them (`rut fmt` labels the group with the real path).
@@ -51,12 +52,13 @@ pub fn format(src: &str, style: &Style) -> Result<String, Vec<Diag>> {
     if !ast.is_clean() {
         return Err(ast.errors().to_vec());
     }
-    // the whole normalized text the Doc owns — every span indexes it
+    // the whole raw text the Doc owns — every span indexes it
     let text = doc.text(doc.span());
-    // the leaf layer on demand: tokens + comments in one linear pass
-    // over that text
-    let (toks, _, comments, _) = rut_ast::lexer::lexer::lex_normalized(text, true);
-    let runs = comments::runs_from_comments(&comments, &toks, text);
-    let printer = printer::P::new(ast, text, style, runs, &doc, &toks);
+    // the leaf layer on demand: the lexer's production output over the
+    // same raw text supplies tokens, comments, and the raw line table
+    // in one pass
+    let leaf = rut_ast::lexer::lexer::Lexer::new(text).run();
+    let runs = comments::runs_from_comments(&leaf.comments, &leaf.toks, &leaf.line_starts);
+    let printer = printer::P::new(ast, text, style, runs, &doc, &leaf.toks);
     printer.print_module()
 }

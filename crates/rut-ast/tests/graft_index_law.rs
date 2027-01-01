@@ -1,18 +1,23 @@
-//! The sorted-graft and one-pass-lookahead laws (L3, L5).
+//! The comment-chain lookup and one-pass-lookahead laws (L3, L5).
 //!
-//! The graft table holds only attachable `//` rows, `doc_above` binary
-//! searches them and walks only the attached chain (≡ the old linear
-//! reference walk), and `closes_at_own_level_ahead` reads a window-wide
-//! one-pass close-ahead table (≡ the reference forward scan on
-//! balanced, unbalanced, nested and EOF inputs).
+//! The lexer's comment table holds every comment row with attachment
+//! metadata; `doc_above` binary searches the attachable `//` rows and
+//! walks only the attached chain (≡ the linear reference walk), and
+//! `closes_at_own_level_ahead` reads a window-wide one-pass close-ahead
+//! table (≡ the reference forward scan on balanced, unbalanced, nested
+//! and EOF inputs).
 
 mod common;
 
 use common::parse;
 
-use rut_ast::lexer::lexer::lex_collect;
+use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::token::{Comment, Tok, Token};
 use rut_ast::{CommentData, Doc, Interner, ItemRef};
+
+fn tokens_of(src: &str) -> Vec<Token> {
+    Lexer::new(src).run().toks
+}
 
 fn between<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
     let at = src
@@ -26,18 +31,44 @@ fn between<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
 }
 
 fn line_initial(src: &str, lo: usize) -> bool {
-    let line_start = src[..lo].rfind('\n').map(|i| i + 1).unwrap_or(0);
-    src[line_start..lo].trim().is_empty()
+    let line_start = src[..lo].rfind(['\n', '\r']).map(|i| i + 1).unwrap_or(0);
+    let prefix_start = if line_start == 0 && matches!(src.as_bytes(), [0xEF, 0xBB, 0xBF, ..]) {
+        3
+    } else {
+        line_start
+    };
+    src.as_bytes()[prefix_start..lo]
+        .iter()
+        .all(|&b| b == b' ' || b == b'\t')
 }
 
 fn next_code_and_nl(src: &str, hi: usize) -> (u32, u32) {
-    match src[hi..].char_indices().find(|(_, ch)| !ch.is_whitespace()) {
-        Some((i, _)) => {
-            let at = hi + i;
-            (at as u32, src[hi..at].matches('\n').count() as u32)
-        }
-        None => (u32::MAX, 0),
+    let bytes = src.as_bytes();
+    let mut at = hi;
+    while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
+        at += 1;
     }
+    if at == bytes.len() {
+        return (u32::MAX, 0);
+    }
+    let mut nl = 0u32;
+    let mut i = hi;
+    while i < at {
+        if bytes[i] == b'\r' {
+            i += if i + 1 < at && bytes[i + 1] == b'\n' {
+                2
+            } else {
+                1
+            };
+            nl += 1;
+        } else if bytes[i] == b'\n' {
+            i += 1;
+            nl += 1;
+        } else {
+            i += 1;
+        }
+    }
+    (at as u32, nl)
 }
 
 /// The pre-index reference: a reverse linear walk over ALL comment rows
@@ -56,10 +87,7 @@ fn reference_doc_chain(src: &str, comments: &[Comment], lo: u32) -> Vec<CommentD
         if !attaches {
             break;
         }
-        out.push(CommentData {
-            span: c.span,
-            doc: c.doc,
-        });
+        out.push(CommentData { span: c.span });
         bound = c.span.lo;
         first = false;
     }
@@ -69,32 +97,43 @@ fn reference_doc_chain(src: &str, comments: &[Comment], lo: u32) -> Vec<CommentD
 
 #[test]
 fn graft_index_law_is_the_table_lookup_mechanism() {
-    let src_of = |name: &str| {
-        std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/parser")
-                .join(name),
-        )
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    let read = |rel: &str| {
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+            .unwrap_or_else(|e| panic!("{rel}: {e}"))
     };
-    let mod_rs = src_of("mod.rs");
-    let stmt_rs = src_of("stmt.rs");
+    let mod_rs = read("src/parser/mod.rs");
+    let stmt_rs = read("src/parser/stmt.rs");
+    let lexer_lexeme_rs = read("src/lexer/lexer/lexeme.rs");
+    let token_rs = read("src/lexer/token.rs");
 
-    // Graft rows are pre-filtered: no line/line_initial fields remain.
-    let graft_struct = between(&mod_rs, "pub(crate) struct Graft {", "\n}\n");
-    for field in ["span:", "doc:", "next_code:", "nl_after:"] {
-        assert!(graft_struct.contains(field), "Graft misses `{field}`");
+    // The parser owns no comment scanning: no Graft/graft_table and no
+    // second row type; its one table is the lexer's `Comment` table.
+    assert!(!mod_rs.contains("struct Graft"));
+    assert!(!mod_rs.contains("fn graft_table"));
+    assert!(!token_rs.contains("struct CommentRow"));
+    assert!(mod_rs.contains("comments: Vec<Comment>"));
+    let comment_struct = between(&token_rs, "pub struct Comment {", "\n}\n");
+    for field in ["span:", "next_code:", "nl_after:", "attachable:"] {
+        assert!(comment_struct.contains(field), "Comment misses `{field}`");
     }
-    for gone in ["line:", "line_initial:"] {
-        assert!(
-            !graft_struct.contains(gone),
-            "Graft must not carry `{gone}`"
-        );
-    }
-    assert!(!mod_rs.contains("line_initial:"));
     assert!(
-        mod_rs.contains("if !(line && line_initial)"),
-        "graft_table must filter non-attachable comments before pushing"
+        !comment_struct.contains("doc:"),
+        "Comment carries no doc flag"
+    );
+
+    // The lexer records attachment metadata in the one comment table
+    // while scanning the raw text.
+    assert!(
+        lexer_lexeme_rs.contains("fn note_comment("),
+        "the lexer owns comment attachment metadata"
+    );
+    assert!(
+        lexer_lexeme_rs.contains("attachable"),
+        "the lexer marks attachable line comments"
+    );
+    assert!(
+        lexer_lexeme_rs.contains("count_line_breaks("),
+        "nl_after uses the shared raw line-break count"
     );
 
     // doc_above binary searches and walks only the attached chain.
@@ -116,7 +155,7 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
     let window = between(
         &mod_rs,
         "pub(crate) fn parse_item_window(",
-        "\n/// One enriched comment row",
+        "\n/// One-pass close-ahead table",
     );
     assert!(
         window.contains("close_ahead_table(toks)"),
@@ -154,7 +193,7 @@ fn doc_chains_match_the_reference_linear_walk() {
     // Explicit expectations for the reference itself, so a broken
     // reference cannot silently agree with a broken parser.
     let proof = "/// one\n/// two\nconst target = 1;\n";
-    let (_, _, comments) = lex_collect(proof, true);
+    let comments = Lexer::new(proof).run().comments;
     let target_lo = proof.find("const target").unwrap() as u32;
     assert_eq!(
         reference_doc_chain(proof, &comments, target_lo)
@@ -191,7 +230,7 @@ fn doc_chains_match_the_reference_linear_walk() {
     for prefix in prefixes {
         for suffix in suffixes {
             let src = format!("{prefix}const target = 1;\n{suffix}");
-            let (_, _, comments) = lex_collect(&src, true);
+            let comments = Lexer::new(&src).run().comments;
             let doc = Doc::parse(src.clone(), &mut Interner::new());
             assert!(
                 doc.ast().errors().is_empty(),
@@ -229,7 +268,7 @@ fn doc_chains_match_the_reference_linear_walk() {
             .doc
             .lines(doc.text(doc.span()))
             .collect::<Vec<_>>(),
-        ["first", "second"]
+        ["/ first", "/ second"]
     );
     let src = "/// one\n/* block */\nconst a = 1;\n";
     let doc = Doc::parse(src.to_string(), &mut Interner::new());
@@ -310,7 +349,7 @@ fn closes_at_own_level_ahead_matches_the_reference_scan() {
     for (snippet, needle) in snippets {
         for (tail, label) in tails {
             let src = format!("function outer() -> nil {{\n    {snippet}{tail}");
-            let (toks, _, _) = lex_collect(&src, false);
+            let toks = tokens_of(&src);
             let inner_lo = src.find(needle).unwrap() as u32;
             let idx = toks
                 .iter()
@@ -367,7 +406,7 @@ fn closes_at_own_level_ahead_matches_the_reference_scan() {
     ];
     for (snippet, tail, want, why) in nested_cases {
         let src = format!("function outer() -> nil {{\n    {snippet}{tail}");
-        let (toks, _, _) = lex_collect(&src, false);
+        let toks = tokens_of(&src);
         let inner_lo = src.find("function inner").unwrap() as u32;
         let idx = toks
             .iter()
@@ -380,7 +419,7 @@ fn closes_at_own_level_ahead_matches_the_reference_scan() {
     }
 
     // Empty/EOF at the query position answers false in the reference.
-    let (toks, _, _) = lex_collect("", false);
+    let toks = tokens_of("");
     let eof = toks.iter().position(|t| matches!(t.tok, Tok::Eof)).unwrap();
     assert!(!reference_closes_at_own_level_ahead(&toks, eof));
     assert_eq!(parse("").1.len(), 0, "an empty document is clean");

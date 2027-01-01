@@ -160,11 +160,12 @@ class RutEngine {
   - `Diag { file: string, start: number, end: number, kind: string,
     message: string }` — package-keyed diagnostics delegated from driver
     `CompiledRun::diags()`: `file` is the module/package label (`""` for a
-    browser/graph-level refusal), `start`/`end` are byte offsets in that
-    canonical source, `kind` is `"error"` (or `"emit"` for an emission
-    failure record). Browser-side refusals (manifest parse failure,
-    root `host.providers`, missing `main`, boot validation) add a span-0
-    diagnostic with `file: ""`, `start: 0`, `end: 0`, `kind: "error"`.
+    browser/graph-level refusal), `start`/`end` are byte offsets into that
+    file's raw source text (one leading BOM is scan trivia), `kind` is
+    `"error"` (or `"emit"` for an emission failure record). Browser-side
+    refusals (manifest parse failure, root `host.providers`, missing
+    `main`, boot validation) add a span-0 diagnostic with `file: ""`,
+    `start: 0`, `end: 0`, `kind: "error"`.
   - `dump` is the structured wasm/text summary from driver
     `CompiledRun::dump()` (functions/imports/exports/offers/demands/table/
     static sizes). There is no instruction-listing dump and no AST

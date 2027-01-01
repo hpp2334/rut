@@ -58,64 +58,6 @@ impl ItemRef {
             ItemRef::Error,
         )
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, ItemRef::Error(_))
-    }
-    // checked narrowing — the `as_xxx` law (D5)
-    pub fn as_module(self) -> Option<Handle<ModuleNode>> {
-        match self {
-            ItemRef::Module(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_import(self) -> Option<Handle<ImportNode>> {
-        match self {
-            ItemRef::Import(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_alias(self) -> Option<Handle<AliasNode>> {
-        match self {
-            ItemRef::Alias(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_module_const(self) -> Option<Handle<ModuleConstNode>> {
-        match self {
-            ItemRef::ModuleConst(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_enum(self) -> Option<Handle<EnumNode>> {
-        match self {
-            ItemRef::Enum(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_struct(self) -> Option<Handle<StructNode>> {
-        match self {
-            ItemRef::Struct(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_interface(self) -> Option<Handle<InterfaceNode>> {
-        match self {
-            ItemRef::Interface(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_fn(self) -> Option<Handle<FnNode>> {
-        match self {
-            ItemRef::Fn(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_primitive(self) -> Option<Handle<PrimitiveNode>> {
-        match self {
-            ItemRef::Primitive(h) => Some(h),
-            _ => None,
-        }
-    }
     /// the universal address — the tree index's walk currency
     pub fn any(self) -> AnyHandle {
         crate::slot_any!(

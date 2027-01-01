@@ -11,7 +11,7 @@ use common::parse;
 
 use rut_ast::{
     expr_children, Ast, AstPrinter, ElseBranch, ExprRef, FPartAst, Handle, InterpolationRef,
-    ItemRef, MethodRef, StmtRef,
+    ItemRef, MethodRef, NodeKindId, StmtRef,
 };
 
 const SAMPLE: &str = r#"
@@ -325,11 +325,9 @@ fn corpus_sample_reaches_every_expr_kind_and_indexes_every_edge() {
             target
         );
         assert!(
-            chain
-                .iter()
-                .any(|a| a.kind_name().contains("Interpolation")),
+            chain.iter().any(|a| a.kind == NodeKindId::Interpolation),
             "the InterpolationExpr is on the target's ancestor chain: {:?}",
-            chain.iter().map(|a| a.kind_name()).collect::<Vec<_>>()
+            chain.iter().map(|a| a.kind).collect::<Vec<_>>()
         );
     }
     // all three interpolation reference targets are visible in the
@@ -383,6 +381,82 @@ fn corpus_sample_reaches_every_expr_kind_and_indexes_every_edge() {
         }
     }
     assert_eq!(ref_kinds.len(), 3, "{ref_kinds:?}");
+}
+
+#[test]
+fn record_key_children_are_walked_once_in_source_order_and_indexed() {
+    let src = r#"
+struct P { x: int32; }
+function f(k: string) -> nil {
+    let a = P { x: 1 };
+    let b = map::<string, int32> { k: 1 };
+    let c = P { x };
+    let d = P { x: k };
+}
+"#;
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let body = common::last_fn_body(ast);
+    let mut inits = Vec::new();
+    for s in &body.get(ast).stmts {
+        if let StmtRef::Let(lh) = s {
+            inits.push(lh.get(ast).init);
+        }
+    }
+    assert_eq!(inits.len(), 4, "four record initializers");
+
+    let record_of = |e: ExprRef| match e {
+        ExprRef::Record(h) => h,
+        other => panic!("expected a record literal, found {other:?}"),
+    };
+    let kids = |e: ExprRef| {
+        let mut out = Vec::new();
+        expr_children(ast, e, &mut |c| out.push(c.any()));
+        out
+    };
+
+    // explicit data-field label key then value
+    let rec = record_of(inits[0]);
+    let fields = &rec.get(ast).fields;
+    assert_eq!(fields.len(), 1);
+    let key = fields[0].key;
+    let val = fields[0].value;
+    assert_ne!(key.any(), val.any(), "an explicit key is its own node");
+    assert_eq!(kids(ExprRef::Record(rec)), [key.any(), val.any()]);
+    assert!(key.span(ast).lo < val.span(ast).lo, "key before value");
+    assert_eq!(ast.parent(key.any()), Some(rec.any()));
+    assert_eq!(ast.parent(val.any()), Some(rec.any()));
+    assert_eq!(ast.node_at(key.span(ast).lo), Some(key.any()));
+
+    // explicit map key (a bare path value use) then value
+    let rec = record_of(inits[1]);
+    let fields = &rec.get(ast).fields;
+    assert_eq!(fields.len(), 1);
+    let key = fields[0].key;
+    let val = fields[0].value;
+    assert_ne!(key.any(), val.any());
+    assert_eq!(kids(ExprRef::Record(rec)), [key.any(), val.any()]);
+    assert_eq!(ast.parent(key.any()), Some(rec.any()));
+    assert_eq!(ast.node_at(key.span(ast).lo), Some(key.any()));
+
+    // data shorthand: one node serves both roles, yielded once
+    let rec = record_of(inits[2]);
+    let fields = &rec.get(ast).fields;
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].key.any(), fields[0].value.any());
+    let want = fields[0].value;
+    assert_eq!(kids(ExprRef::Record(rec)), [want.any()]);
+    assert_eq!(ast.parent(want.any()), Some(rec.any()));
+    assert_eq!(ast.node_at(want.span(ast).lo), Some(want.any()));
+
+    // an explicit key that is itself a path difference
+    let rec = record_of(inits[3]);
+    let fields = &rec.get(ast).fields;
+    assert_eq!(
+        kids(ExprRef::Record(rec)),
+        [fields[0].key.any(), fields[0].value.any()]
+    );
 }
 
 fn collect_fstrs_item(ast: &Ast, item: ItemRef, out: &mut Vec<Handle<rut_ast::FStrNode>>) {

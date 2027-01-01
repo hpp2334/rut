@@ -8,6 +8,7 @@
 mod common;
 
 use common::*;
+use rut_ast::lexer::source::{line_break_len, raw_line_starts};
 use serde_json::Value;
 
 /// analyze + decode `src`
@@ -115,6 +116,48 @@ fn types_record_literals_and_patterns() {
         types_of(&toks, "p"),
         vec![t::VARIABLE, t::VARIABLE, t::VARIABLE]
     );
+}
+
+#[test]
+fn record_keys_classify_once_without_overlapping_tokens() {
+    let mut s = S::boot();
+    let src = "\
+struct Point { public x: int32; }
+function f(k: string) -> nil {
+    let p = Point { x: 1 };
+    let t = map::<string, int32> { k: 1, \"a\": 2 };
+    let q = Point { x };
+}
+";
+    let toks = toks_of(&mut s, "file:///t/reckeys.rut", src);
+    // the decoder's token stream is sorted and disjoint; every span is
+    // an in-file non-empty slice
+    let mut prev_hi = 0usize;
+    for t in &toks {
+        assert!(t.lo < t.hi, "empty token at {}", t.lo);
+        assert!(t.lo >= prev_hi, "overlap at {}: {t:?}", t.lo);
+        assert!(t.hi <= src.len(), "out of file: {t:?}");
+        prev_hi = t.hi;
+    }
+    // data-field label stays property (decl + explicit literal label);
+    // the shorthand use rides the ordinary path rule
+    assert_eq!(
+        types_of(&toks, "x"),
+        vec![t::PROPERTY, t::PROPERTY, t::VARIABLE]
+    );
+    // the map's bare key is a value use of the parameter, not a field
+    assert_eq!(types_of(&toks, "k"), vec![t::PARAMETER, t::VARIABLE]);
+    // the string key stays one string token
+    assert_eq!(types_of(&toks, "\"a\""), vec![t::STRING]);
+    // every key byte belongs to exactly one token
+    for needle in ["x: 1", "k: 1", "\"a\": 2", "q = Point { x }"] {
+        let lo = src.find(needle).expect(needle);
+        let hit = toks
+            .iter()
+            .find(|t| t.lo <= lo && lo < t.hi)
+            .unwrap_or_else(|| panic!("no token covers `{needle}`"));
+        assert_eq!(hit.lo, lo, "the key starts its own token: {hit:?}");
+    }
 }
 
 #[test]
@@ -455,4 +498,145 @@ struct S implement Marker {
     // the declaration colors as the interface; the clause as a type
     assert_eq!(types_of(&toks, "Shape"), vec![t::INTERFACE, t::TYPE]);
     assert_eq!(types_of(&toks, "Marker"), vec![t::TYPE]);
+}
+
+/// the UTF-16 width of every raw line's content in `src`
+fn line_utf16_widths(src: &str) -> Vec<u32> {
+    let starts = raw_line_starts(src);
+    (0..starts.len())
+        .map(|i| {
+            let start = starts[i] as usize;
+            let next = starts.get(i + 1).copied();
+            let end = next.map_or(src.len(), |s| s as usize);
+            let content_end = if next.is_some() {
+                if end >= 2 && line_break_len(src, end - 2) == Some(2) {
+                    end - 2
+                } else {
+                    end - 1
+                }
+            } else {
+                end
+            };
+            src[start..content_end]
+                .chars()
+                .map(|c| c.len_utf16() as u32)
+                .sum()
+        })
+        .collect()
+}
+
+/// every semantic token on the wire stays inside one line and covers
+/// exactly its declared UTF-16 length
+fn assert_tokens_within_lines(src: &str, a: &Value) {
+    let widths = line_utf16_widths(src);
+    let data = a["tokens"]["data"].as_array().expect("token data");
+    assert!(data.len().is_multiple_of(5));
+    let mut line = 0u32;
+    let mut ch = 0u32;
+    for row in data.chunks(5) {
+        let dl = row[0].as_i64().unwrap() as u32;
+        let ds = row[1].as_i64().unwrap() as u32;
+        let len = row[2].as_i64().unwrap() as u32;
+        line += dl;
+        ch = if dl == 0 { ch + ds } else { ds };
+        let width = *widths
+            .get(line as usize)
+            .unwrap_or_else(|| panic!("token on missing line {line}: {src:?}"));
+        assert!(
+            ch + len <= width,
+            "token overruns line {line} (ch {ch} + len {len} > width {width}): {src:?} {row:?}"
+        );
+        let lo = byte_at(src, line, ch);
+        let hi = byte_at(src, line, ch + len);
+        let text = &src[lo..hi];
+        assert!(
+            !text.contains('\n') && !text.contains('\r'),
+            "token crosses a raw line break: {text:?}"
+        );
+        assert_eq!(
+            text.encode_utf16().count() as u32,
+            len,
+            "declared UTF-16 length matches the slice: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn multiline_literals_split_semantic_tokens_per_line() {
+    let mut s = S::boot();
+    for (src, segments) in [
+        ("const s = r#\"α\n𝕏\"#;\n", vec!["r#\"α", "𝕏\"#"]),
+        ("const s = f#\"α\n𝕏\"#;\n", vec!["f#\"α", "𝕏\"#"]),
+        ("const s = r#\"α\r\n𝕏\"#;\r\n", vec!["r#\"α", "𝕏\"#"]),
+        ("const s = f#\"α\r\n𝕏\"#;\r\n", vec!["f#\"α", "𝕏\"#"]),
+        ("const s = r#\"α\r𝕏\"#;\r", vec!["r#\"α", "𝕏\"#"]),
+        ("const s = f#\"α\r𝕏\"#;\r", vec!["f#\"α", "𝕏\"#"]),
+    ] {
+        let a = s.analyze("file:///t/ml.rut", src);
+        assert!(a["diags"].as_array().unwrap().is_empty(), "{src:?}: {a}");
+        assert_tokens_within_lines(src, &a);
+        let toks = decode_tokens(src, &a);
+        for seg in segments {
+            assert_eq!(
+                types_of(&toks, seg),
+                vec![t::STRING],
+                "{src:?}: segment {seg:?} in {toks:?}"
+            );
+        }
+        assert!(
+            toks.iter()
+                .all(|t| !t.text.contains('\n') && !t.text.contains('\r')),
+            "{src:?}: no token crosses a line: {toks:?}"
+        );
+    }
+
+    // A multiline format literal with an interpolation on a later line
+    // tiles its gaps without overrunning any line.
+    let src = "const s = f#\"α\n{x}\nβ\"#;\n";
+    let a = s.analyze("file:///t/ml_interp.rut", src);
+    assert_tokens_within_lines(src, &a);
+    let toks = decode_tokens(src, &a);
+    assert_eq!(types_of(&toks, "f#\"α"), vec![t::STRING], "{toks:?}");
+    assert_eq!(types_of(&toks, "β\"#"), vec![t::STRING], "{toks:?}");
+    assert!(
+        toks.iter()
+            .all(|t| !t.text.contains('\n') && !t.text.contains('\r')),
+        "{toks:?}"
+    );
+
+    // An empty interior line emits no zero-length segment; the token
+    // before and after it stay per-line segments.
+    let src = "const s = r#\"a\n\nb\"#;\n";
+    let a = s.analyze("file:///t/ml_empty.rut", src);
+    assert_tokens_within_lines(src, &a);
+    let toks = decode_tokens(src, &a);
+    assert_eq!(types_of(&toks, "r#\"a"), vec![t::STRING], "{toks:?}");
+    assert_eq!(types_of(&toks, "b\"#"), vec![t::STRING], "{toks:?}");
+    assert!(
+        toks.iter().all(|t| t.line != 1),
+        "the empty interior line has no segment: {toks:?}"
+    );
+    assert!(toks.iter().all(|t| !t.text.is_empty()), "{toks:?}");
+}
+
+#[test]
+fn single_line_semantic_tokens_are_unchanged() {
+    let mut s = S::boot();
+    let src = "const s = r#\"a\"#;\n";
+    let a = s.analyze("file:///t/sl.rut", src);
+    assert_tokens_within_lines(src, &a);
+    let toks = decode_tokens(src, &a);
+    let lit = toks
+        .iter()
+        .find(|t| t.text == "r#\"a\"#")
+        .unwrap_or_else(|| panic!("single-line string token missing: {toks:?}"));
+    assert_eq!(lit.ty, t::STRING);
+    assert_eq!((lit.line, lit.ch), (0, 10));
+    assert_eq!((lit.lo, lit.hi), (10, 16));
+    assert_eq!(types_of(&toks, "const"), vec![t::KEYWORD]);
+    assert_eq!(
+        toks.iter().filter(|t| t.ty == t::STRING).count(),
+        1,
+        "one string token, not split: {toks:?}"
+    );
 }

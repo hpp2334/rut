@@ -46,27 +46,6 @@ impl StmtRef {
         ) // the Expr arm binds an ExprRef — which has the same
           // `span(ctx)` shape, so one macro covers both
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, StmtRef::Error(_) | StmtRef::Expr(ExprRef::Error(_)))
-    }
-    pub fn as_expr(self) -> Option<ExprRef> {
-        match self {
-            StmtRef::Expr(e) => Some(e),
-            _ => None,
-        }
-    }
-    pub fn as_let(self) -> Option<Handle<LetStmtNode>> {
-        match self {
-            StmtRef::Let(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_if(self) -> Option<Handle<IfNode>> {
-        match self {
-            StmtRef::If(h) => Some(h),
-            _ => None,
-        }
-    }
     /// the universal address — the tree index's walk currency
     pub fn any(self) -> AnyHandle {
         crate::slot_any!(

@@ -291,7 +291,13 @@ fn recovery_with_over_depth_reports_once_at_the_crossing_opener() {
         .collect();
     assert_eq!(depth.len(), 1, "one depth row: {diags:?}");
     let d = depth[0];
-    let lo = src.rfind('(').unwrap() as u32;
+    // The parser's structural metric counts the function body Block:
+    // the 63rd nested `(` is the crossing opener (the `f(` in the
+    // header is not an AST parent). One 64-open run has two `(` after
+    // the crossing point, `f(` included.
+    let opens: Vec<usize> = src.match_indices('(').map(|(i, _)| i).collect();
+    let lo = opens[opens.len() - 2] as u32;
+    assert_eq!(&src[lo as usize..lo as usize + 1], "(");
     assert_eq!(d.span, Span::new(lo, lo + 1), "crossing `(` span");
     assert!(
         diags
@@ -310,7 +316,8 @@ fn recovery_with_over_depth_reports_once_at_the_crossing_opener() {
         "(".repeat(64),
         ")".repeat(64)
     );
-    let lo = deep.rfind('(').unwrap() as u32;
+    let opens: Vec<usize> = deep.match_indices('(').map(|(i, _)| i).collect();
+    let lo = opens[opens.len() - 2] as u32;
     assert_one_depth_at(&deep, lo, "(");
 }
 

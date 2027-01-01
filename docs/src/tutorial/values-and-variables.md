@@ -156,9 +156,9 @@ hi	name | C:\temp\log.txt | hi rut!
 ```
 
 Plain and format strings share the same documented escapes —
-`\t \n \r \b \f \\ \"` and `\u{...}` (1–6 hex digits naming a valid
-Unicode scalar); any other escape (`\'`, `\0`, …) is an `unknown escape`
-diagnostic. Raw strings process no escapes.
+`\t \n \r \b \f \\ \"` and `\uXXXXXX` (exactly six ASCII hex digits
+naming a valid Unicode scalar); any other escape (`\'`, `\0`, …) is an
+`unknown escape` diagnostic. Raw strings process no escapes.
 
 In an f-string, `{ reference }` splices **one reference** —
 `Interpolation := '{' Trivia* Reference Trivia* '}'`,
@@ -170,13 +170,20 @@ spelling, not a value reference — use `self`. `{{` and `}}` are literal
 braces; a lone `}` is refused with
 ``unmatched `}` in format string — write `}}` for a literal brace``.
 An interpolation never holds a call, operator, field, index, literal, or
-nested string/format literal — each invalid interpolation is one parser
+nested string/format literal. The lexer does not tokenize nested
+literals or strings inside an interpolation: a `"` there closes the
+interpolation window at `{` and the format body resumes on that quote
+(level 0 closes the format there; higher levels close only on the full
+hash delimiter). Non-quote invalid interpolations are one parser
 diagnostic at the offending token or opener (`an interpolation needs a
 reference`, `an interpolation holds one reference — write {name}`,
-`expected '}' to close interpolation`). A level-0 literal is single-line
-— a newline anywhere in it, including inside an interpolation or comment,
-is an `unterminated format string` diagnostic at the opener; at level `#`
-and above, newlines and comments may span lines.
+`expected '}' to close interpolation`); nested-quote input reports the
+missing-`}` row at `{`, and when the quote closes the format (level 0 or a
+full hash delimiter) the root-level remainder may add cascade rows. A
+level-0 literal is single-line — a newline anywhere in it, including
+inside an interpolation or comment, is an `unterminated format string`
+diagnostic at the opener; at level `#` and above, newlines and comments
+may span lines.
 
 ```rut
 import { Logger } from "ink";
@@ -234,7 +241,9 @@ query:
 `f#"..."#` is the format string with the same body law: documented
 escapes and `{{`/`}}` work as usual, lone `}` is refused, chunks and
 interpolation comments may span lines, and interpolations reference
-`self` or a `::`-separated path (never a nested string or format literal).
+`self` or a `::`-separated path (a quote ends the interpolation window and
+the format body resumes on it — nested strings are never tokenized
+inside an interpolation).
 Raw and format still do not combine (`rf#"..."#` does not parse). The
 level rules live in [the reference](../reference/literals-and-inference.md).
 

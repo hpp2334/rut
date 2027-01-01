@@ -38,9 +38,6 @@ impl PatRef {
             PatRef::Error,
         )
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, PatRef::Error(_))
-    }
 }
 
 /// literal pattern — an expression node, literal only

@@ -256,7 +256,7 @@ fn const_field_without_a_name_recovers_as_a_field_error() {
     };
     assert_eq!(ch.get(ast).fields.len(), 1);
     assert!(
-        ch.get(ast).fields[0].is_error(),
+        matches!(ch.get(ast).fields[0], FieldRef::Error(_)),
         "the field slot is the error fence"
     );
 }
@@ -319,9 +319,8 @@ fn implement_is_not_an_item() {
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "exactly one `implement` row: {diags:?}");
     assert_eq!(
-        diags[0].message,
-        "`implement` is not a declaration — attach it to the struct head: `struct T implement I`",
-        "the tailored implement sentence"
+        diags[0].message, "expected a declaration, found `implement`",
+        "the generic declaration refusal"
     );
     assert_eq!(diags[0].span.lo, src.rfind("implement").unwrap() as u32);
     let ast = doc.ast();
@@ -356,36 +355,39 @@ fn interface_default_body_is_one_row_and_does_not_cascade() {
     let methods = &ih.get(ast).methods;
     assert_eq!(methods.len(), 2, "both signatures survive: {methods:?}");
     assert!(
-        methods.iter().all(|m| m
-            .as_method()
-            .map(|m| m.get(ast).body.is_none())
-            .unwrap_or(true)),
+        methods.iter().all(|m| match m {
+            MethodRef::Method(mh) => mh.get(ast).body.is_none(),
+            MethodRef::Error(_) => true,
+        }),
         "no interface method carries a body"
     );
     assert!(matches!(items[1], ItemRef::Fn(_)));
 }
 
 #[test]
-fn free_function_marker_is_one_row_and_fences_the_decorated_decl() {
+fn free_function_marker_is_a_generic_item_error() {
     let src = "[disposal] function close(self, cx: DisposalContext) { }\nfunction after() -> int32 { return 3; }\n";
     let (doc, diags) = parse(src);
-    assert_eq!(diags.len(), 1, "one free-marker row: {diags:?}");
-    assert_eq!(
-        diags[0].message,
-        "`[disposal]` marks an inherent member — engine contracts are declared on a struct's own body, never a free function"
-    );
+    assert_eq!(diags.len(), 1, "one generic item row: {diags:?}");
+    assert_eq!(diags[0].message, "expected a declaration, found `[`");
     let marker_lo = src.find("[disposal]").unwrap() as u32;
-    assert_eq!(diags[0].span.lo, marker_lo);
     assert_eq!(
-        diags[0].span.hi,
-        marker_lo + "[disposal]".len() as u32,
-        "marker diagnostics span the bracket-inclusive marker"
+        (diags[0].span.lo, diags[0].span.hi),
+        (marker_lo, marker_lo + 1)
     );
     let ast = doc.ast();
     let items = ast.root().items(ast);
-    assert_eq!(items.len(), 2, "fence + following fn: {items:?}");
-    assert!(matches!(items[0], ItemRef::Error(_)));
+    assert_eq!(
+        items.len(),
+        3,
+        "fence + decorated fn + following fn: {items:?}"
+    );
+    let ItemRef::Error(h) = items[0] else {
+        panic!("the bracket marker fences");
+    };
+    assert_eq!(doc.text(h.get(ast).span), "[disposal]");
     assert!(matches!(items[1], ItemRef::Fn(_)));
+    assert!(matches!(items[2], ItemRef::Fn(_)));
 }
 
 #[test]

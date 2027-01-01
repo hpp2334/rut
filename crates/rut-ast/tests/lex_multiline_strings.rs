@@ -7,9 +7,15 @@
 //! by at least `n` `#`s. Every byte between the delimiters is the value
 //! — no escapes (raw), no indentation stripping, no newline magic.
 
-use rut_ast::lexer::diag::{render_diags, DIAG_SUMMARY};
-use rut_ast::lexer::lexer::lex;
-use rut_ast::lexer::token::{FPart, Tok};
+use rut_ast::lexer::diag::{render_diags, DIAG_MAX, DIAG_SUMMARY};
+use rut_ast::lexer::lexer::Lexer;
+use rut_ast::lexer::span::Span;
+use rut_ast::lexer::token::{FPart, Tok, Token};
+
+fn lex(src: &str) -> (Vec<Token>, Vec<rut_ast::lexer::diag::Diag>) {
+    let out = Lexer::new(src).run();
+    (out.toks, out.diags)
+}
 
 /// The single `RawStr` token of a one-literal source, plus its diags.
 fn raw_of(src: &str) -> (String, usize) {
@@ -25,13 +31,13 @@ fn raw_of(src: &str) -> (String, usize) {
     (strs[0].clone(), diags.len())
 }
 
-/// The single `FStr` token of a one-literal source, plus its diags.
-fn fstr_of(src: &str) -> (rut_ast::lexer::token::FStrTok, usize) {
+/// The single `FormattedString` token of a one-literal source, plus its diags.
+fn fstr_of(src: &str) -> (rut_ast::lexer::token::FormattedStringTok, usize) {
     let (toks, diags) = lex(src);
-    let fs: Vec<&rut_ast::lexer::token::FStrTok> = toks
+    let fs: Vec<&rut_ast::lexer::token::FormattedStringTok> = toks
         .iter()
         .filter_map(|t| match &t.tok {
-            Tok::FStr(f) => Some(f),
+            Tok::FormattedString(f) => Some(f),
             _ => None,
         })
         .collect();
@@ -39,7 +45,7 @@ fn fstr_of(src: &str) -> (rut_ast::lexer::token::FStrTok, usize) {
     (fs[0].clone(), diags.len())
 }
 
-fn lit_chunks(f: &rut_ast::lexer::token::FStrTok) -> Vec<&str> {
+fn lit_chunks(f: &rut_ast::lexer::token::FormattedStringTok) -> Vec<&str> {
     f.parts
         .iter()
         .filter_map(|p| match p {
@@ -137,7 +143,7 @@ fn raw_multiline_utf8_across_lines() {
 
 #[test]
 fn raw_multiline_crlf_normalizes_to_lf() {
-    // the pre-lex CRLF normalization reaches inside the literal:
+    // the raw-source line-break rule reaches inside the literal:
     // multi-line raw values are LF-only by construction
     let (v, d) = raw_of("r#\"a\r\nb\"#");
     assert_eq!(d, 0);
@@ -198,7 +204,11 @@ fn fstr1_spans_lines_and_keeps_interpolations() {
     assert_eq!(interp.span.lo, open, "brace-inclusive interpolation span");
     assert_eq!(interp.span.hi, open + 3);
     assert_eq!(interp.tokens.len(), 1, "ordinary tokens, no synthetic EOF");
-    assert!(matches!(&interp.tokens[0].tok, Tok::Ident(s) if s == "x"));
+    assert_eq!(interp.tokens[0].tok, Tok::Ident);
+    assert_eq!(
+        &src[interp.tokens[0].span.lo as usize..interp.tokens[0].span.hi as usize],
+        "x"
+    );
     assert_eq!(interp.tokens[0].span.lo, open + 1);
 }
 
@@ -220,32 +230,42 @@ fn fstr1_escapes_still_work() {
 #[test]
 fn fstr_level0_newline_in_interpolation_unterminates() {
     // level 0 owns the line break of its whole source extent: a raw
-    // newline inside an interpolation (or a comment there) is the
-    // ordinary unterminated format string at the opener, never a
-    // per-interpolation diagnostic.
-    for src in ["f\"a {\nx}", "f\"a {x /* c\nd */}"] {
-        let (_, diags) = lex(src);
-        assert_eq!(diags.len(), 1, "{src:?}: one row: {diags:?}");
-        assert_eq!(diags[0].message, "unterminated format string", "{src:?}");
-        assert_eq!(diags[0].span.lo, 0, "{src:?}: anchored at the opener");
-    }
+    // newline inside an interpolation is the ordinary unterminated
+    // format string at the opener, never a per-interpolation diagnostic.
+    let (_, diags) = lex("f\"a {\nx}");
+    assert_eq!(diags.len(), 1, "one row: {diags:?}");
+    assert_eq!(diags[0].message, "unterminated format string");
+    assert_eq!(diags[0].span.lo, 0, "anchored at the opener");
+
+    // a block comment interrupted by the newline also owns its partial
+    // unterminated row (emitted before the outer literal winds down)
+    let (_, diags) = lex("f\"a {x /* c\nd */}");
+    assert_eq!(diags.len(), 2, "two rows: {diags:?}");
+    assert_eq!(diags[0].message, "unterminated block comment");
+    assert_eq!(
+        (diags[0].span.lo, diags[0].span.hi),
+        (7, 11),
+        "the partial comment row stops before the newline"
+    );
+    assert_eq!(diags[1].message, "unterminated format string");
+    assert_eq!(diags[1].span.lo, 0, "anchored at the opener");
 }
 
 #[test]
 fn fstr_level1_newlines_and_comments_are_valid_trivia() {
     // a level >= 1 literal allows newlines inside its body, its
     // interpolation, and comments there — comments are ordinary trivia.
-    let (f, d) = fstr_of("f#\"a {\nx\n} b\"#");
+    let src = "f#\"a {\nx\n} b\"#";
+    let (f, d) = fstr_of(src);
     assert_eq!(d, 0);
     assert_eq!(lit_chunks(&f), vec!["a ", " b"]);
     let FPart::Interpolation(interp) = &f.parts[1] else {
         panic!("expected one interpolation, got {:?}", f.parts[1]);
     };
     assert!(
-        interp
-            .tokens
-            .iter()
-            .any(|t| matches!(&t.tok, Tok::Ident(s) if s == "x")),
+        interp.tokens.iter().any(|t| {
+            t.tok == Tok::Ident && &src[t.span.lo as usize..t.span.hi as usize] == "x"
+        }),
         "the reference token survives: {:?}",
         interp.tokens
     );
@@ -268,89 +288,137 @@ fn fstr_lone_brace_is_refused_but_doubled_is_literal() {
 }
 
 #[test]
-fn fstr_nested_strings_are_ordinary_tokens() {
-    // Interpolation context lexes ordinary tokens: a nested string is a
-    // plain `Str` token (no lexer refusal), and an `f`/`r` prefix stays
-    // an ordinary identifier, never a nested format token.
+fn fstr_nested_quotes_close_interpolation_and_lex_at_root() {
+    // Plan B: a quote inside an interpolation closes the interpolation
+    // window and the level-0 format closes at that same quote; the rest
+    // lexes at root (no nested Str token is created in the interpolation).
     let src = r#"f"a={"x\"}y"}b""#;
     let (toks, diags) = lex(src);
-    assert!(
-        diags.is_empty(),
-        "no lexer interpolation diagnostics: {diags:?}"
-    );
-    let Tok::FStr(f) = &toks[0].tok else {
+    let Tok::FormattedString(f) = &toks[0].tok else {
         panic!("expected one format literal, got {toks:?}");
     };
-    assert_eq!(lit_chunks(f), vec!["a=", "b"]);
+    assert_eq!((toks[0].span.lo, toks[0].span.hi), (0, 6));
+    assert_eq!(lit_chunks(f), vec!["a="]);
     let FPart::Interpolation(interp) = &f.parts[1] else {
         panic!("expected one interpolation, got {:?}", f.parts[1]);
     };
+    assert_eq!((interp.span.lo, interp.span.hi), (4, 5));
+    assert!(interp.tokens.is_empty());
     assert!(
-        interp.tokens.iter().any(|t| matches!(t.tok, Tok::Str(_))),
-        "nested string is an ordinary Str token: {:?}",
-        interp.tokens
+        interp
+            .tokens
+            .iter()
+            .all(|t| !matches!(t.tok, Tok::Str(_) | Tok::FormattedString(_))),
+        "no nested literal token in the interpolation"
     );
-    assert!(
-        interp.tokens.iter().all(|t| !matches!(t.tok, Tok::FStr(_))),
-        "never a nested FStr"
-    );
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert_eq!(diags[0].message, "unexpected character `\\\\`");
+    assert_eq!((diags[0].span.lo, diags[0].span.hi), (7, 8));
+    assert_eq!(diags[1].message, "unterminated string literal");
+    assert_eq!((diags[1].span.lo, diags[1].span.hi), (14, 15));
+    let tail: Vec<&str> = toks[1..]
+        .iter()
+        .map(|t| &src[t.span.lo as usize..t.span.hi as usize])
+        .collect();
+    assert_eq!(tail, vec!["x", "\"}y\"", "}", "b", "\"", ""]);
 
+    // `r` stays an ordinary identifier and the quote closes the format;
+    // the following root string is an ordinary `Str`.
     let src = r#"f"a={r"x"}b""#;
     let (toks, diags) = lex(src);
     assert!(diags.is_empty(), "{diags:?}");
-    let Tok::FStr(f) = &toks[0].tok else {
+    let Tok::FormattedString(f) = &toks[0].tok else {
         panic!("expected one format literal, got {toks:?}");
     };
+    assert_eq!((toks[0].span.lo, toks[0].span.hi), (0, 7));
     let FPart::Interpolation(interp) = &f.parts[1] else {
         panic!("expected one interpolation, got {:?}", f.parts[1]);
     };
-    assert!(
-        matches!(&interp.tokens[0].tok, Tok::Ident(s) if s == "r"),
+    assert_eq!(
+        interp.tokens[0].tok,
+        Tok::Ident,
         "`r` is an ordinary identifier: {:?}",
         interp.tokens
     );
+    assert_eq!(
+        &src[interp.tokens[0].span.lo as usize..interp.tokens[0].span.hi as usize],
+        "r"
+    );
     assert!(
-        interp.tokens.iter().any(|t| matches!(t.tok, Tok::Str(_))),
-        "the nested string is an ordinary Str: {:?}",
+        interp
+            .tokens
+            .iter()
+            .all(|t| !matches!(t.tok, Tok::Str(_) | Tok::FormattedString(_))),
+        "no nested literal token in the interpolation: {:?}",
         interp.tokens
     );
-    assert!(
-        interp.tokens.iter().all(|t| !matches!(t.tok, Tok::FStr(_))),
-        "never a nested FStr"
-    );
+    let tail: Vec<&str> = toks[1..]
+        .iter()
+        .map(|t| &src[t.span.lo as usize..t.span.hi as usize])
+        .collect();
+    assert_eq!(tail, vec!["x", "\"}b\"", ""]);
 }
 
 #[test]
 fn malformed_deep_fstrings_are_bounded() {
+    // Depth is the parser's one authority: the lexer stays iterative and
+    // emits no `nesting too deep` row. Under plan B the repeated opener
+    // run alternates a closed format token (its interpolation ends at the
+    // next quote) and a root `{`, bounded in a single pass.
     let src = "f\"{".repeat(1000);
-    let (_, diags) = lex(&src);
-    assert_eq!(
-        diags
-            .iter()
-            .filter(|d| d.message == "nesting too deep")
-            .count(),
-        1,
-        "one root-cause row: {diags:?}"
-    );
+    let (toks, diags) = lex(&src);
+    assert!(diags.is_empty(), "exact lexer panel: {diags:?}");
+    assert_eq!(toks.len(), 1001, "500 format+brace pairs + EOF");
+    assert_eq!(toks[0].span, Span::new(0, 5));
+    assert!(matches!(
+        &toks[0].tok,
+        Tok::FormattedString(f)
+            if matches!(
+                f.parts.as_slice(),
+                [FPart::Interpolation(it)]
+                    if (it.span.lo, it.span.hi) == (2, 4)
+                        && matches!(
+                            it.tokens.as_slice(),
+                            [Token { tok: Tok::Ident, span }]
+                                if &src[span.lo as usize..span.hi as usize] == "f"
+                        )
+            )
+    ));
+    assert_eq!(toks[1].tok, Tok::LBrace);
+    assert_eq!(toks[1].span, Span::new(5, 6));
+    assert_eq!(toks.last().map(|t| t.span), Some(Span::new(3000, 3000)));
     assert!(
-        !diags.iter().any(|d| d.message.contains("unterminated")),
-        "no per-level unterminated rows: {diags:?}"
+        !diags.iter().any(|d| d.message == "nesting too deep"),
+        "the lexer emits no depth row: {diags:?}"
     );
-    assert!(diags.len() <= 2, "bounded diagnostics: {diags:?}");
-    // over the panel budget the root cause survives and the summary is
-    // appended exactly once, with no unbounded output
+
+    // The lexer's own per-file budget keeps the first DIAG_MAX rows and
+    // drops the rest — no root-cause override, no unbounded output.
     let noisy = format!("{}const x = {};", "@".repeat(50), "f\"{".repeat(1000));
     let (_, diags) = lex(&noisy);
-    assert!(
-        diags.iter().any(|d| d.message == "nesting too deep"),
-        "the root cause is in the panel: {diags:?}"
-    );
-    let rendered = render_diags(&noisy, &diags);
-    assert!(rendered.contains("nesting too deep"), "{rendered}");
     assert_eq!(
-        rendered.matches(DIAG_SUMMARY).count(),
-        1,
-        "one budget summary: {rendered}"
+        diags.len(),
+        DIAG_MAX,
+        "raw lex rows stop at the budget: {diags:?}"
+    );
+    for (i, d) in diags.iter().enumerate() {
+        assert_eq!(d.message, "unexpected character `@`");
+        assert_eq!(d.span, Span::new(i as u32, i as u32 + 1));
+    }
+    let rendered = render_diags(&noisy, &diags);
+    assert!(
+        !rendered.contains("nesting too deep"),
+        "no lexer depth text: {rendered}"
+    );
+    assert_eq!(
+        rendered.matches("error: unexpected character `@`").count(),
+        DIAG_MAX,
+        "bounded rendered rows: {rendered}"
+    );
+    assert!(
+        !rendered.contains(DIAG_SUMMARY),
+        "the raw lex door returns exactly the capped rows; the canonical \
+         Doc panel owns the overflow summary: {rendered}"
     );
 }
 
@@ -365,8 +433,13 @@ fn fstr1_eof_diagnoses() {
 fn raw_and_format_still_do_not_combine() {
     // `rf#..."#` is the word `rf`, two stray `#`s, and a plain string —
     // never a special token
-    let (toks, diags) = lex("rf#\"x\"#");
-    assert!(matches!(&toks[0].tok, Tok::Ident(s) if s == "rf"));
+    let src = "rf#\"x\"#";
+    let (toks, diags) = lex(src);
+    assert_eq!(toks[0].tok, Tok::Ident);
+    assert_eq!(
+        &src[toks[0].span.lo as usize..toks[0].span.hi as usize],
+        "rf"
+    );
     assert!(matches!(&toks[1].tok, Tok::Str(s) if s == "x"));
     assert_eq!(
         diags
@@ -382,12 +455,75 @@ fn raw_and_format_still_do_not_combine() {
 #[test]
 fn hash_levels_do_not_leak_into_words() {
     // `r` and `f` stay ordinary identifiers when not glued to a literal
-    let (toks, diags) = lex("let r = 1; let f = 2;");
+    let src = "let r = 1; let f = 2;";
+    let (toks, diags) = lex(src);
     assert_eq!(diags.len(), 0);
     assert!(toks
         .iter()
-        .any(|t| matches!(&t.tok, Tok::Ident(s) if s == "r")));
+        .any(|t| t.tok == Tok::Ident && &src[t.span.lo as usize..t.span.hi as usize] == "r"));
     assert!(toks
         .iter()
-        .any(|t| matches!(&t.tok, Tok::Ident(s) if s == "f")));
+        .any(|t| t.tok == Tok::Ident && &src[t.span.lo as usize..t.span.hi as usize] == "f"));
+}
+
+#[test]
+fn multi_level_hashed_literals_at_eof_report_at_their_opener() {
+    for (src, want_msg) in [
+        ("r##\"a", "unterminated raw string literal"),
+        ("f##\"a", "unterminated format string"),
+    ] {
+        let (toks, diags) = lex(src);
+        assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
+        assert_eq!(diags[0].message, want_msg, "{src:?}");
+        assert_eq!(
+            (diags[0].span.lo, diags[0].span.hi),
+            (0, src.len() as u32),
+            "{src:?}: anchored at the opener through EOF"
+        );
+        assert_eq!(toks.len(), 2, "{src:?}: {toks:?}");
+        assert_eq!((toks[0].span.lo, toks[0].span.hi), (0, src.len() as u32));
+        assert_eq!(toks[1].tok, Tok::Eof);
+    }
+    assert!(matches!(&lex("r##\"a").0[0].tok, Tok::RawStr(s) if s == "a"));
+    assert!(matches!(
+        &lex("f##\"a").0[0].tok,
+        Tok::FormattedString(f)
+            if matches!(f.parts.as_slice(), [FPart::Lit(s)] if s == "a")
+    ));
+}
+
+#[test]
+fn malformed_prefix_long_hash_run_message_is_bounded() {
+    let src = format!("r{}abc", "#".repeat(500));
+    let out = Lexer::new(&src).run();
+    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
+    let message = &out.diags[0].message;
+    assert!(
+        message.len() <= 200,
+        "producer message stays bounded: {} bytes: {message:?}",
+        message.len()
+    );
+    assert!(
+        message.contains("500") && message.contains("`#` hashes"),
+        "count form names the run size: {message:?}"
+    );
+    assert!(
+        !message.contains(&"#".repeat(9)),
+        "no long hash run is materialized in the message: {message:?}"
+    );
+    // Small runs keep the exact spelling.
+    for (src, want) in [
+        (
+            "r#abc",
+            "expected `\"` after `r#` to open the string literal",
+        ),
+        (
+            "f## y",
+            "expected `\"` after `f##` to open the string literal",
+        ),
+    ] {
+        let out = Lexer::new(src).run();
+        assert_eq!(out.diags.len(), 1, "{src:?}: {:?}", out.diags);
+        assert_eq!(out.diags[0].message, want, "{src:?}");
+    }
 }

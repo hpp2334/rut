@@ -9,14 +9,13 @@
 //! is a method; reads live on nodes/handles with the store as ctx.
 //!
 //! THE MUTATION LAW: `&ctx` methods ask the store, `&mut ctx` methods
-//! tell it — and only the in-crate pipeline tells (`set_root`,
-//! `allocate`, `set_errors`, and the edit lane's repair doors:
-//! `reseal_root`/`touch_root_span`/`remove_any`/`index_invalidate`).
-//! Node fields are never mutated outside those doors. The doors'
-//! `pub(crate)` markers stay load-bearing under the seal: the sealed
-//! module gates the PATHS, a method's own visibility gates the CALL —
-//! drop the marker and the door is method-private, unreachable even
-//! in-crate.
+//! tell it — and only the in-crate parse lane tells it (`new`, `alloc`,
+//! `set_root`, `set_errors`). The store is constructed once and is
+//! immutable after `Doc::parse`; node fields are never mutated outside
+//! those doors. The doors' `pub(crate)` markers stay load-bearing under
+//! the seal: the sealed module gates the PATHS, a method's own
+//! visibility gates the CALL — drop the marker and the door is
+//! method-private, unreachable even in-crate.
 
 use crate::lexer::diag::Diag;
 use crate::lexer::span::Span;
@@ -34,8 +33,8 @@ use crate::ast::index::TreeIndex;
 // — `KIND` is the row's own variant and `NAME` the single
 // printable-name table (a kind CANNOT lack a name either; variant and
 // label are separate columns because a pair shares a label — `If` the
-// statement and `If` the expression). The wire labels and
-// `AnyHandle::kind_name` both read that one table.
+// statement and `If` the expression). The printer's labels read that
+// one `NodeKind::NAME` table.
 macro_rules! arenas {
     ($($rest:tt)*) => {
         arenas_munch!(@emit []; $($rest)*);
@@ -83,8 +82,7 @@ macro_rules! arenas_munch {
             /// same rows, two shapes. Parse-lane-written only.
             errors: Vec<Diag>,
             /// the derived tree index (parents + cursor rows) — plain
-            /// data, built lazily on first read (cold parses pay on
-            /// demand); the edit lane maintains it from Phase 3 on
+            /// data, built lazily on first read over the immutable tree
             index: OnceCell<TreeIndex>,
         }
 
@@ -150,8 +148,7 @@ macro_rules! arenas_munch {
 
         /// the kind dispatch — one arm per stamped kind (the enum's
         /// own match; the macro's arity keeps it exhaustive). `None` =
-        /// dead slot: the printer's `dead` row, never a wrong-arena
-        /// read.
+        /// out-of-range index, never a wrong-arena read.
         pub(crate) fn span_of_any(ast: &Ast, h: AnyHandle) -> Option<Span> {
             match h.kind {
                 $(
@@ -161,8 +158,8 @@ macro_rules! arenas_munch {
         }
 
         /// the completeness query's dispatch — the per-kind absence
-        /// rules above, over the same inventory. A dead slot is not
-        /// an incomplete node.
+        /// rules above, over the same inventory. An out-of-range
+        /// address is not an incomplete node.
         pub(crate) fn incomplete_of_any(ast: &Ast, h: AnyHandle) -> bool {
             match h.kind {
                 $(
@@ -174,28 +171,6 @@ macro_rules! arenas_munch {
             }
         }
 
-        /// the printable name of a kind — the same single table the
-        /// printer's labels read (`AnyHandle::kind_name` rides this).
-        /// Exhaustive by construction: a new row cannot lack its arm
-        pub(crate) fn kind_name_of(kind: NodeKindId) -> &'static str {
-            match kind {
-                $( NodeKindId::$variant => $name, )*
-            }
-        }
-
-        /// remove the node at a universal address — the kind dispatch
-        /// over the arenas, punching the slot's hole (stale handles
-        /// then die loudly on read, never read yesterday's node). The
-        /// edit lane's door; `false` = dead slot.
-        pub(crate) fn remove_any(ast: &mut Ast, h: AnyHandle) -> bool {
-            match h.kind {
-                $(
-                    NodeKindId::$variant => {
-                        <$ty as NodeStore>::arena_mut(ast).remove(h.idx).is_some()
-                    }
-                )*
-            }
-        }
     };
 }
 
@@ -292,46 +267,26 @@ arenas! {
 }
 
 impl Ast {
-    /// the derived tree index — built on first read (the lazy cell);
-    /// the edit lane invalidates it across edits (the next read
-    /// rebuilds — the same deterministic walk a cold parse runs)
+    /// the derived tree index — built on first read (the lazy cell)
+    /// over the immutable tree
     pub(crate) fn index(&self) -> &TreeIndex {
         self.index.get_or_init(|| TreeIndex::build(self))
-    }
-    /// the edit lane's index door — drop the derived index so the next
-    /// read rebuilds it over the edited tree (v1 maintenance policy:
-    /// one deterministic rebuild per version)
-    pub(crate) fn index_invalidate(&mut self) {
-        self.index.take();
-    }
-    /// the edit lane's splice door — replace the root module's item
-    /// list wholesale (the lex-fence prefix, the surviving items, the
-    /// freshly reparsed window) and re-seal its span over the new
-    /// text. The root handle stays: the module's slot is repaired in
-    /// place, never reallocated.
-    pub(crate) fn reseal_root(&mut self, items: Vec<crate::ItemRef>, eof_hi: u32) {
-        let root = self.root.expect("the parse lane always sets the root");
-        let m = <crate::ModuleNode as NodeStore>::arena_mut(self)
-            .get_mut(root.idx)
-            .expect("the root slot is live");
-        m.items = items;
-        m.span = Span::new(0, eof_hi);
     }
     /// the deepest node whose span contains `pos` — the cursor's door
     /// (a position in dead space between nodes answers `None`)
     pub fn node_at(&self, pos: u32) -> Option<AnyHandle> {
         self.index().node_at(pos)
     }
-    /// the node's parent address — `None` at the root (and for stale
-    /// addresses)
+    /// the node's parent address — `None` at the root (and for an
+    /// out-of-range address)
     pub fn parent(&self, h: AnyHandle) -> Option<AnyHandle> {
         self.index().parent(h)
     }
-    /// the node's span — the kind dispatch over the arenas. A stale
-    /// (dead-slot) address is a caller bug: the printer probes
-    /// `span_of_any` first and prints the explicit `dead` row instead.
+    /// the node's span — the kind dispatch over the arenas. An
+    /// out-of-range address is a caller bug and panics loudly; a caller
+    /// that may hold a stale address probes `span_of_any` first.
     pub fn span_of(&self, h: AnyHandle) -> Span {
-        span_of_any(self, h).expect("stale AnyHandle — the slot is dead")
+        span_of_any(self, h).expect("stale AnyHandle — out of range for the arena")
     }
     /// the ancestor chain, the node itself first — the generic walk's
     /// spine (`node_at` → `ancestors` → `downcast`)

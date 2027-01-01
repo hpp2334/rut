@@ -1,16 +1,16 @@
 //! The `Self` production law — `Self` is a type spelling (and the head of
-//! the `Self { .. }` record literal) only. Any value-position `Self`
-//! (`Self`, `Self::new()`, `Self` in interpolation reference position) is
-//! one parser diagnostic at the `Self` token, with the following
-//! statement parsing clean. The receiver `self` is the only `SelfNode`.
+//! the `Self { .. }` record literal) only. Everywhere else it is a
+//! reserved non-name: value-position `Self` (`Self`, `Self::new()`,
+//! `let Self`, `Self` in interpolation reference position) is rejected
+//! through the ordinary name-gate/path/interpolation diagnostics, with
+//! the following statement parsing clean. The receiver `self` is the only
+//! `SelfNode`.
 
 mod common;
 
 use common::{first_fn_body, parse};
 
 use rut_ast::{ExprRef, ItemRef, ParamRef, StmtRef, TyRef};
-
-const SELF_TYPE_ONLY: &str = "`Self` is a type name, not a value — spell the struct's own name (`C::new(..)`, not `Self::new(..)`) or use `self`";
 
 fn assert_following_let(doc: &rut_ast::Doc) {
     let ast = doc.ast();
@@ -26,12 +26,15 @@ fn assert_following_let(doc: &rut_ast::Doc) {
 }
 
 #[test]
-fn value_position_self_is_one_located_diagnostic() {
+fn value_position_self_is_a_generic_path_refusal() {
     for expr in ["Self", "Self::new()"] {
         let src = format!("function f() -> nil {{\n    let x = {expr};\n    let after = 1;\n}}");
         let (doc, diags) = parse(&src);
         assert_eq!(diags.len(), 1, "{expr}: one diagnostic: {diags:?}");
-        assert_eq!(diags[0].message, SELF_TYPE_ONLY, "{expr}: {diags:?}");
+        assert_eq!(
+            diags[0].message, "expected a path segment, found `Self`",
+            "{expr}: generic name-gate refusal: {diags:?}"
+        );
         let at = src.find("Self").unwrap() as u32;
         assert_eq!(
             (diags[0].span.lo, diags[0].span.hi),
@@ -42,17 +45,47 @@ fn value_position_self_is_one_located_diagnostic() {
         // no value-position SelfNode is allocated for the rejected spelling
         let ast = doc.ast();
         let body = first_fn_body(ast);
-        for stmt in &body.get(ast).stmts {
-            if let StmtRef::Let(h) = stmt {
-                if doc.text(h.get(ast).name.span) == "x" {
-                    assert!(
-                        matches!(h.get(ast).init, ExprRef::Error(_)),
-                        "{expr}: the failed initializer is fenced as Error: {:?}",
-                        h.get(ast).init
-                    );
-                }
-            }
-        }
+        assert!(
+            matches!(body.get(ast).stmts[0], StmtRef::Error(_)),
+            "{expr}: the failed statement is fenced: {:?}",
+            body.get(ast).stmts
+        );
+    }
+}
+
+#[test]
+fn self_is_a_non_name_in_binding_and_segment_positions() {
+    for (src, want) in [
+        (
+            "function f() -> nil { let Self = 1; }",
+            "expected a binding name, found `Self`",
+        ),
+        (
+            "struct S { public Self: int32; }",
+            "expected a field name, found `Self`",
+        ),
+        (
+            "function Self() -> nil { }",
+            "expected a function name, found `Self`",
+        ),
+        (
+            "function f(x: S) -> int32 { return x::Self; }",
+            "expected a path segment, found `Self`",
+        ),
+    ] {
+        let (_, diags) = parse(src);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.message == want && d.span.hi - d.span.lo == 4),
+            "{src}: expected {want:?}, got {diags:?}"
+        );
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.message.contains("`Self` is a type name")),
+            "{src}: no retired special Self hint: {diags:?}"
+        );
     }
 }
 

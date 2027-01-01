@@ -57,8 +57,8 @@ pub struct PkgFiles {
 pub struct FileSrc {
     /// the diag-mapping target — an open doc's URI key or a def origin
     pub uri: String,
-    /// the NORMALIZED text — the byte space every span of the lane
-    /// speaks (the parse lane's ranges ride the same normalization)
+    /// the raw source text — the byte space every span of the lane
+    /// speaks (lexer spans and diagnostics index this exact text)
     pub text: String,
     /// the module path the file mounts under — its `src/`-relative path
     /// (the row the assembled tree lays)
@@ -161,10 +161,10 @@ pub fn check_doc(
         return Vec::new(); // no package name composes nothing
     }
     let module_name = doc_module_name.unwrap_or("").to_string();
-    // the LIVE text, canonicalized through the Cow door — borrowed when
-    // LF-clean, one pass when dirty (the check lane never hands out
-    // tokens; it only builds text rows for the world's own parse)
-    let doc_text = crate::doc::canonical(doc_src).into_owned();
+    // the LIVE raw text — the check lane never hands out tokens; it
+    // only builds the raw text row for the world's own parse, whose
+    // spans index this exact source
+    let doc_text = doc_src.to_string();
     // the doc's package rides its LIVE text: find (or synthesize) the
     // group and upsert the doc's file — an unsaved buffer is the truth
     // for its own module name, the stamps only name the place

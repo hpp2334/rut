@@ -17,7 +17,9 @@ mod common;
 
 use common::{first_fn_body, parse};
 
-use rut_ast::{spec_kind, FieldRef, ItemRef, MethodRef, ParamRef, SpecKind, StmtRef, TyRef, Vis};
+use rut_ast::{
+    spec_kind, FieldRef, ItemRef, MemberRef, MethodRef, ParamRef, SpecKind, StmtRef, TyRef, Vis,
+};
 
 fn corpus() -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
@@ -100,7 +102,10 @@ fn enum_member_values_are_gone() {
             panic!("enum item still parses: {diags:?}")
         };
         let members = &h.get(ast).members;
-        let live = members.iter().filter(|m| !m.is_error()).count();
+        let live = members
+            .iter()
+            .filter(|m| matches!(**m, MemberRef::Member(_)))
+            .count();
         assert_eq!(live, want_members, "{src}: members: {members:?}");
     }
 }
@@ -299,21 +304,31 @@ fn fstring_interpolations_hold_one_reference() {
 }
 
 #[test]
-fn fstring_nested_strings_are_parser_errors_not_lexer_errors() {
-    // A nested string inside interpolation is lexed as an ordinary token;
-    // the parser refuses it as a non-reference with one row at its span.
-    const HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
+fn fstring_nested_quotes_close_interpolation_then_cascade_at_parser() {
+    // Plan B: a quote inside an interpolation closes the interpolation
+    // window (missing `}`) and the enclosing level-0 format closes at the
+    // same quote; the remainder lexes at root, so the parser reports the
+    // missing `}` at `{` plus the root-level cascade rows, never a nested
+    // literal token inside the interpolation.
+    const MISSING_CLOSE: &str = "expected '}' to close interpolation";
     for src in [
         "function f() -> nil { let n = f\"{ \"x\" }\"; }",
         "function f() -> nil { let n = f\"{r\"x\"}\"; }",
     ] {
-        let quote = src.find("\"x\"").expect("the nested opening quote") as u32;
+        let lex = rut_ast::lexer::lexer::Lexer::new(src).run();
+        assert!(
+            lex.diags.is_empty(),
+            "{src}: the lexer emits no interpolation tokenization row: {:?}",
+            lex.diags
+        );
+        let brace = src.find("f\"{").expect("the format opener") as u32 + 2;
         let (_, diags) = parse(src);
-        assert_eq!(diags.len(), 1, "{src}: one diagnostic: {diags:?}");
-        assert_eq!(diags[0].message, HOLDS_ONE, "{src}: {diags:?}");
+        assert!(diags.len() > 1, "{src}: expected a cascade: {diags:?}");
+        assert_eq!(diags[0].message, MISSING_CLOSE, "{src}: {diags:?}");
         assert_eq!(
-            diags[0].span.lo, quote,
-            "{src}: anchored at the nested token"
+            (diags[0].span.lo, diags[0].span.hi),
+            (brace, brace + 1),
+            "{src}: anchored at `{{`"
         );
     }
 }
@@ -1516,16 +1531,12 @@ fn use_and_mod_are_ordinary_identifiers() {
         panic!("expected a function");
     };
     assert_eq!(doc.text(h.get(ast).name.span), "use");
-    // at an item head `use` carries the tailored import spelling; it
-    // is no longer a declaration head, while `mod` keeps the ordinary
+    // at an item head both `use` and `mod` keep the one generic
     // unknown-declaration row
     let src = "use W { }\n";
     let (_, diags) = parse(src);
-    assert_eq!(diags.len(), 1, "one tailored `use` row: {diags:?}");
-    assert_eq!(
-        diags[0].message,
-        "`use` is not an import — spell `import { .. } from \"..\"`"
-    );
+    assert_eq!(diags.len(), 1, "one generic `use` row: {diags:?}");
+    assert_eq!(diags[0].message, "expected a declaration, found `use`");
     assert_eq!(diags[0].span.lo, 0, "the row sits at the `use` keyword");
 
     let src = "mod W { }\n";
@@ -1539,22 +1550,19 @@ fn use_and_mod_are_ordinary_identifiers() {
 
 #[test]
 fn public_super_is_the_ordinary_scope_error() {
-    // P4 — the scope word's one value is `pkg`: `public(super)` does
-    // not exist (ancestors are gone), and neither does `export(super)`
-    let (_, diags) = parse("public(super) type T = int64;\n");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.message == "expected `pkg` in public(..)"),
-        "{diags:?}"
-    );
-    let (_, diags) = parse("public(mod) type T = int64;\n");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.message == "expected `pkg` in public(..)"),
-        "{diags:?}"
-    );
+    // P4 — `public(..)` at an item head is the generic member-modifier
+    // refusal (no scope parse at all); `export(super)` keeps the scope error
+    for src in [
+        "public(super) type T = int64;\n",
+        "public(mod) type T = int64;\n",
+    ] {
+        let (_, diags) = parse(src);
+        assert!(
+            diags.iter().any(|d| d.message
+                == "`public` marks a struct member — a top-level declaration is exported with `export`"),
+            "{src:?}: {diags:?}"
+        );
+    }
     let (_, diags) = parse("export(super) { A } from \"ink\";\n");
     assert!(
         diags
@@ -1568,12 +1576,11 @@ fn public_super_is_the_ordinary_scope_error() {
 }
 
 #[test]
-fn mut_is_retired_an_ordinary_identifier_and_a_tailored_let_error() {
+fn mut_is_retired_an_ordinary_identifier_with_generic_let_recovery() {
     // the `mut` retirement law: `mut` left the keyword table — it is a
     // PLAIN identifier everywhere (a param, a binding, a use all parse
-    // clean), and `let mut x = 1` draws ONE tailored row at `mut`
-    // naming the mutable-by-default binding fix; the next statement
-    // still parses clean.
+    // clean); `let mut x = 1` goes through the generic expect-`=`
+    // recovery at `x`, and the next statement still parses clean.
     for (label, src) in [
         (
             "param named mut",
@@ -1586,23 +1593,25 @@ fn mut_is_retired_an_ordinary_identifier_and_a_tailored_let_error() {
     }
     let src = "function f() -> nil { let mut x = 1; let y = 2; }";
     let (doc, diags) = parse(src);
-    assert_eq!(diags.len(), 1, "one tailored `let mut` row: {diags:?}");
+    assert_eq!(diags.len(), 1, "one generic `let mut` row: {diags:?}");
+    assert_eq!(diags[0].message, "expected `=`, found `x`");
+    let x_at = src.find("x =").unwrap() as u32;
     assert_eq!(
-        diags[0].message,
-        "`mut` is not a keyword — bindings are mutable by default; write `let x = 0;`"
+        diags[0].span.lo, x_at,
+        "the row sits at the following token"
     );
-    let mut_at = src.find("mut").unwrap() as u32;
-    assert_eq!(diags[0].span.lo, mut_at, "the row sits at the `mut` token");
-    assert_eq!(diags[0].span.hi, mut_at + 3);
-    // the fenced statement is one ErrorStmt and the following let lives
+    assert_eq!(diags[0].span.hi, x_at + 1);
     let ast = doc.ast();
     let ItemRef::Fn(fh) = ast.root().items(ast)[0] else {
         panic!("expected the fn survivor");
     };
     let body = fh.get(ast).body.expect("the fn body survives");
     let stmts = &body.get(ast).stmts;
-    assert_eq!(stmts.len(), 2, "error stmt + next let: {stmts:?}");
-    assert!(matches!(stmts[0], StmtRef::Error(_)), "{stmts:?}");
+    assert_eq!(stmts.len(), 2, "generic let + next let: {stmts:?}");
+    let StmtRef::Let(first) = stmts[0] else {
+        panic!("the binding named `mut` is the generic first let: {stmts:?}");
+    };
+    assert_eq!(doc.text(first.get(ast).name.span), "mut");
     assert!(matches!(stmts[1], StmtRef::Let(_)), "{stmts:?}");
 }
 

@@ -223,13 +223,15 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
             // between segments (`::`) — no name position
             return Cursor::Nothing;
         }
-        // a single segment: the name position (step 7)
+        // a single segment: the name position (step 7) — a data record
+        // literal's explicit key is still a field label even though the
+        // key expression is now its own child node
         let n = segs_data[0];
         return Cursor::Name {
             id: n.ident,
             span: n.span,
             is_ty,
-            field_of: None,
+            field_of: record_key_field_of(w, file, ast, h, n.span),
         };
     }
     // 7. a record-literal field label — a bare key's `field` rides
@@ -255,6 +257,32 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
     }
     // 8. a keyword, an operator, whitespace
     Cursor::Nothing
+}
+
+/// the data-record literal whose explicit key this path node spells —
+/// a `key: value` label names a field, never a value binding. A map
+/// key and a shorthand entry stay ordinary value uses.
+fn record_key_field_of(
+    w: &World,
+    file: FileId,
+    ast: &rut_ast::Ast,
+    h: AnyHandle,
+    span: Span,
+) -> Option<AnyHandle> {
+    if !h.is::<PathNode>() {
+        return None;
+    }
+    let lit = ast.parent(h)?;
+    let rl = lit.downcast::<RecordLitNode>()?;
+    let keyed = rl
+        .get(ast)
+        .fields
+        .iter()
+        .any(|fi| fi.colon && fi.key.any() == h && fi.field.is_some_and(|f| f.span == span));
+    if !keyed || crate::resolve::member::record_lit_is_map(w, file, lit) {
+        return None;
+    }
+    Some(lit)
 }
 
 /// step 3 — the declaring name the cursor rides: a node decl wraps as

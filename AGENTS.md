@@ -21,6 +21,75 @@ full workspace test suite. Practical consequences:
   `#[allow(...)]` with a one-line reason is the house style (grep for
   existing examples before inventing wording).
 
+## Precision: no defensive programming; invariants fail loudly
+
+The code is exact first: **no defensive programming anywhere**. Do not
+add guards, fallback branches, default values, clamping, lossy
+conversions, retries, catch-all arms, or compatibility shims to keep a
+broken state from crashing. If an invariant cannot hold, the code is
+wrong — panic immediately with a clear message so the bug is found;
+crashing is the intended behavior for an internal contract violation,
+never a workaround.
+
+Two error classes, never mixed:
+
+- **Invalid user/program input** (bad source bytes, malformed syntax,
+  invalid manifest row, bad wire bytes): a typed diagnostic/refusal at
+  the boundary. Recovery is deliberate grammar recovery, not a
+  fallback for internal state.
+- **Internal invariant violation** (impossible state, inconsistent
+  span/frame/table/owner, failed parse of already-validated data,
+  unreachable enum arm, missing parent frame, broken handle/arena
+  relation): an internal invariant assertion (`debug_assert!`/
+  `debug_assert_eq!`/`debug_assert_ne!`) at the point it is detected —
+  they panic loudly in debug/test lanes with zero release cost — or
+  `unreachable!` for a type-impossible enum arm. Do not catch it, do
+  not turn it into `None`, an empty result, a clamped value, or a
+  silent skip.
+
+Assertions are part of the code contract, not decoration:
+
+- State the **semantic invariants** at transitions and boundaries:
+  frame/owner/context relations, spans within source and on char
+  boundaries with `lo <= hi`, token streams ordered/non-overlapping
+  and ending in `[len, len]` `Eof`, line tables strictly increasing
+  and anchored at `0`, token spans ending at the cursor, diagnostic
+  spans covering what was consumed, parser depth accounting matching
+  active frames, AST node/handle kind agreement, parent/child span
+  containment, index/binding/scope relations, etc. Checking only
+  `pos <= len` is never enough.
+- Internal invariant assertions use `debug_assert!`/`debug_assert_eq!`/
+  `debug_assert_ne!` (debug/test panic, zero release cost for per-token
+  checks). Everything purely internal — cursor bounds, char boundaries,
+  no-line-break scans, frame/owner/hash/brace relations, token/comment/
+  line-table invariants, scanner preconditions, interpolation closing
+  invariants, and whole-table/stream audits — is a `debug_assert!`.
+  `assert!`/`panic!` stay only for genuinely release-required boundary/
+  safety contracts (for example an input or size boundary types cannot
+  exclude, such as an offset overflow beyond the span `u32` range)
+  where release must not proceed. Prefer a condition that catches the
+  bug over a defensive branch that keeps going, and never use a
+  defensive fallback, default, clamp, or silent skip to mask an
+  invariant.
+- Make impossible states unrepresentable by types (private cursor
+  position with controlled `skip`/`skip_inline`, explicit EOF values
+  instead of sentinel bytes, typed context structs instead of one
+  untyped bag) so fewer assertions are needed; for what remains, assert.
+- Forbidden shapes as “safety”: `get(...).unwrap_or(0)`/`.unwrap_or(&0)`
+  on a required read, `if let Some(...)` silently dropping a required
+  owner/parent/result, `from_utf8_lossy` on data known to be UTF-8
+  `&str`, `saturating_sub`/`wrapping_*` hiding an underflow/overflow
+  invariant, `unwrap_or_default`/empty collection on a broken lookup,
+  index clamping, defaulted enum fallbacks, or a `_ =>` arm masking a
+  new variant. `Option`/`Result` is for a genuine domain absence/
+  failure, never to make an impossible case compile. If a value must
+  exist, return it or panic with context — do not return `Option` and
+  let callers paper over it.
+- Do not keep validation of already-validated internal state “just in
+  case”; validate once at the boundary, then trust and assert the
+  contract. A defensive branch that cannot be reached is noise and
+  can hide the real bug when it becomes reachable.
+
 ## Toolchain: stable `1.100.0` + wasm targets + preflight
 
 The workspace toolchain is **stable `1.100.0`** (`rust-toolchain.toml`,
@@ -133,13 +202,16 @@ call.
 (classify, symbols, position math) → rut-lsp's
 `doc` module. Syntax only (reprint, transform) → the grammar's
 entry pair `rut_ast::parser::parse` / `parse_with_recover` (fmt does
-exactly this), or `Doc::parse` directly. Nobody outside `rut-ast`'s
-`parser` module drives `normalize → lex → parse` by hand — the
-pipeline lives in the `Doc`.
+exactly this), or `Doc::parse` directly. Nobody outside `rut-ast`
+drives lex/parse by hand; the one lex entry is `Lexer::new(src).run()`
+over the raw `&str` — there is no normalize/canonical pre-pass, and
+spans index the raw source (one leading BOM skipped as trivia; `\n`,
+`\r\n`, and lone `\r` are each one logical line break). The pipeline
+lives in the `Doc`.
 
 - **One crate, three layers**: `rut-ast` is the lexer, the tree, AND
   its grammar — `src/lexer/` is the text/token base (source, tokens,
-  spans, diagnostics, the splice), `src/ast/` is the vocabulary (the
+  spans, diagnostics), `src/ast/` is the vocabulary (the
   store, node structs, handles, the `AstPrinter`, the `Doc`),
   `src/parser/` is the grammar (the frame machine, the window entry,
   keyword tables). They co-change on every syntax edit, so they live
@@ -156,18 +228,24 @@ pipeline lives in the `Doc`.
   `Doc::text(name.span)`).
   The artifact is the `Doc { src, toks, ast }` — ONE file: `src` is the
   file's own single-file `Source` (the lexer knows one file; the doc is
-  one file), every span indexes its NORMALIZED text (never the caller's
-  raw input), and `Doc::text(span)` is the join (text queries are
-  span×src joins over the doc's own text; nothing else stores text).
-  The leaf layer lives IN the doc: one deterministic linear pass
-  (`rut_ast::lexer::lexer::lex_normalized`) per file derives it cold,
-  the splice maintains it edited. A PACKAGE is the package model's
+  one file) holding the untouched raw text, every span indexes that raw
+  source (including `\r`; one leading BOM is skipped trivia), and
+  `Doc::text(span)` is the join (text queries are span×src joins over
+  the doc's own raw text; nothing else stores text). The lexer owns the
+  cursor `{pos, len}`, the raw line table, and the one comment table
+  (`Comment { span, next_code, nl_after, attachable }`); its only motion
+  verbs are `skip()` and `skip_inline(n)`. The leaf layer is derived
+  once at parse by `Lexer::new(&src).run()` in `Doc::parse` (tokens,
+  diagnostics, comments with attachment metadata, raw line starts); a
+  `Doc` is immutable after `Doc::parse` (the cold-only document law
+  below). A PACKAGE is the package model's
   (`rut-driver/src/package/module.rs`): `ParsedModule { module_path,
   doc }` rows parsed once with `Doc::parse` into the package's own
   `Interner`. The compiler's `PkgFiles<'a>` borrows those `&'a Doc`s —
   row `i` addressed as `ModuleId(i)`, row 0 the root module file
   (`index.rut`, module path `index.rut`, name `""`); cold — read doors
-  only, no parse, no owned doc, no edit lane.
+  only, no parse, no owned doc, no mutation (a change parses a fresh
+  `Doc`).
 - **The filed-node law**: `rut-ast` knows one file — a `Span` is a bare
   range in one file's text and no type under `rut-ast` names a second
   file; the lexer, the grammar and `Doc` never lay files out — no base,
@@ -187,21 +265,21 @@ pipeline lives in the `Doc`.
   (`PkgFiles::line_of` / `line_start_of`) — a stack frame in a child
   file reports that file's line. `ModuleFileSpan::NONE` is the one
   "no position".
-- **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
-  constructs, `Doc::edit` repairs; no field pokes anywhere. `Ast`'s
-  mut doors (`new`/`alloc`/`set_root`/`set_errors` + the edit
-  lane's repair doors `reseal_root`/`remove_any`/`index_invalidate`)
-  are `pub(crate)` — the parse/edit lane is INSIDE the crate, so the
+- **The capsule law (v4)**: nodes are POD; parse constructs a document
+  once and nothing mutates it afterwards — no field pokes anywhere.
+  `Ast`'s construction doors (`new`/`alloc`/`set_root`/`set_errors`)
+  are `pub(crate)` — construction is INSIDE the crate, so the
   compiler enforces the capsule: outside crates can only read
-  (`root`/`errors`/`is_clean` and the geometry
-  doors), even holding an owned `Ast`. Handles are stable for the
-  tree's lifetime (slot-map arenas; removal punches holes — a stale
-  handle dies loudly on read, never reads yesterday's node). Behavior
+  (`root`/`errors`/`is_clean` and the geometry doors), even holding an
+  owned `Ast`. Handles are stable for the tree's lifetime (append-only
+  slot-map arenas; no live tree contains a hole, and a handle always
+  reads its one fixed node). Behavior
   lives on nodes and handles with the store as ctx (`h.get(ast)`,
   `root().items(ast)`, `slot.span(ast)`) — no smart objects, no
   per-node back-pointers, no builder ceremony. The same law governs
-  the computed artifacts — `Doc` and `Document` (read doors only;
-  consumers hold the doc and borrow) carry private fields. The
+  the computed artifacts — `Doc` and `Document` (immutable after parse;
+  read doors only, consumers hold the doc and borrow) carry private
+  fields. The
   interner is one-way: its only doors are the forward
   `intern`/`lookup`; nothing reads a name's spelling back out of an id. Plain
   records (node structs, index rows, driver/lir rows, rut-lsp's
@@ -210,31 +288,18 @@ pipeline lives in the `Doc`.
 - **One grammar engine**: the one entry is `parse_item_window`
   (pub(crate)) — a token window in, root-level items out; a cold parse
   is just the window that covers everything. `Doc::parse` rides it,
-  the edit lane rides it with the dirty tail into FRESH slots of the
-  live store, and a package's load rides it once per module file over
+  and a package's load rides it once per module file over
   that file's own tokens — no second parser to drift. One window is one
   file's tokens over that file's OWN line table; the entry is told
   NOTHING about files. The file is the parse unit (recovery, the BOM
   skip, and the once-per-parse nesting verdicts end at the file
   boundary), and no window reads across a file boundary.
-- **One mutator**: `Doc::edit(Edit)` is the only way a document
-  changes. Inside (all private): `src.edit` → the token splice
-  (`splice_tokens` → `TokenChange`) → the lex-fence prefix rebuilt →
-  the dirty reuse unit found (v1 granularity: the ROOT ITEM; recovery
-  backtracks past fences) → dropped subtrees punched into holes → the
-  window reparse into fresh slots → splice under the surviving parent
-  → the tree index INVALIDATED (the next read rebuilds it with the
-  same deterministic walk a cold parse runs — the plan's in-place
-  patch is consciously superseded; a finer reuse-unit granularity is a
-  later knob). The wire shell adapts protocol → `Edit`
-  (`Document::sync` = `Edit::between` + `doc.edit` + the lazy views
-  dropped) — never diffs below the adapter. Edit ≡ cold is
-  property-tested per stage: token splice ≡ cold lex
-  (`crates/rut-ast/tests/splice_props.rs`), edited doc ≡ cold parse
-  (`crates/rut-ast/tests/doc_edit_props.rs`) — the tests' seeds derive
-  from each file's bytes, never its path, so every checkout runs the
-  same fixed sequences (doc K = 16, splice K = 64), and a found
-  counterexample becomes a literal pin.
+- **The cold-only document law**: a `Doc` is immutable after
+  `Doc::parse`; there is no mutation path. Anything that changes text
+  parses the new text into a fresh `Doc` — the LSP's `Document::sync`
+  is a cold reparse (its `version` keeps increasing). One parse path,
+  one immutable artifact: there is no incremental lane to keep in sync
+  with the cold parse.
 - **Doors are questions**: no raw `src()`/`toks()`/`line_starts()`
   handouts on `Doc` — text is `text(span)`, lines are
   `line_of`/`line_span`, tokens are `tokens_in(span)`, `name_at(pos)`
@@ -306,15 +371,16 @@ pipeline lives in the `Doc`.
   `parse(src, names) -> Result<Doc, Diag>` is fail-fast
   (`Err` = the first diag; `Ok` implies `is_clean()`);
   `parse_with_recover(src, names) -> Doc` is ALWAYS a tree — both are
-  thin wrappers over `Doc::parse`. There is no opts row: docs ALWAYS
-  graft (the enriched `graft_table` rows ride every parse; the grammar
-  never consults comments). Production lanes ride the recovering entry
+  thin wrappers over `Doc::parse`. There is no opts row: the lexer's
+  one `Comment` table rides every parse and parser chains consume its
+  attachment metadata directly; there is no `graft_table` and the
+  grammar never consults comments. Production lanes ride the recovering entry
   and pair it with `ast.is_clean()` / `ast.errors()`. The recovery
   ladder: part damage → `Error` slots beside the survivors (every slot
   enum carries `Error(Handle<ErrorNode>)`); identity damage → fences
   (an `ErrorNode` covering the unparseable region, in the list it
   belongs to); lex rows → root-level pre-seeded fences (the doc's
-  managed prefix, rebuilt wholesale by the edit lane). `ast.errors()`
+  managed prefix, built by the cold parse). `ast.errors()`
   is the flat ordered view of every diag (the panel); the
   positional view is the `ErrorNode`s in the streams.
 - **`rut-lsp`'s `doc` module is the only grammar lane**, and its

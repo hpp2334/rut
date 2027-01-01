@@ -1,5 +1,7 @@
 //! The local binding pass — `Doc::bindings()`, lazy per version. One
-//! walk over fn/method/lambda bodies records every local binding:
+//! walk over every body and initializer (fn/method bodies, module
+//! consts, struct-field initializers, lambdas anywhere) records every
+//! local binding:
 //!
 //! ```text
 //! { name, decl_ident_span, scope_span, kind, is_const, ty_span, init }
@@ -23,12 +25,11 @@
 
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
-use crate::lexer::MAX_DEPTH;
 use crate::IdentId;
 
 use crate::{
-    BlockNode, ElseBranch, ExprRef, FnNode, Handle, ItemRef, LetStmtNode, MethodRef, Name,
-    ParamRef, StmtRef, TyRef, TyTupleNode,
+    BlockNode, ElseBranch, ExprRef, FieldRef, FnNode, Handle, ItemRef, LetStmtNode, MethodRef,
+    Name, ParamRef, StmtRef, TyRef, TyTupleNode,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +99,6 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
         doc,
         ast,
         out: Vec::new(),
-        depth: 0,
     };
     for item in ast.root().items(ast) {
         match item {
@@ -112,7 +112,19 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
                     cx.walk_block(b);
                 }
             }
-            ItemRef::Struct(h) => cx.walk_methods(&h.get(ast).methods),
+            ItemRef::ModuleConst(h) => cx.walk_expr(h.get(ast).init),
+            ItemRef::Struct(h) => {
+                let d = h.get(ast);
+                for f in &d.fields {
+                    let FieldRef::Field(fh) = f else {
+                        continue; // the recovery slot carries no initializer
+                    };
+                    if let Some(init) = fh.get(ast).init {
+                        cx.walk_expr(init);
+                    }
+                }
+                cx.walk_methods(&d.methods);
+            }
             ItemRef::Interface(h) => cx.walk_methods(&h.get(ast).methods),
             _ => {}
         }
@@ -124,7 +136,6 @@ struct Cx<'a> {
     doc: &'a crate::Doc,
     ast: &'a crate::Ast,
     out: Vec<Binding>,
-    depth: u32,
 }
 
 impl Cx<'_> {
@@ -193,7 +204,8 @@ impl Cx<'_> {
         depth > 0
     }
 
-    /// params of a fn/method/lambda — visible through the whole body
+    /// params of a fn/method/lambda — visible from the parameter's own
+    /// declaring ident through the whole body
     fn push_params(&mut self, params: &[ParamRef], scope: Span) {
         let ast = self.doc.ast();
         for p in params {
@@ -202,7 +214,16 @@ impl Cx<'_> {
             };
             let d = h.get(ast);
             let ty_span = d.ty.map(|t| t.span(ast));
-            self.push(d.name, scope, BindKind::Param, false, ty_span, None, None);
+            let param_scope = Span::new(d.name.span.lo, scope.hi);
+            self.push(
+                d.name,
+                param_scope,
+                BindKind::Param,
+                false,
+                ty_span,
+                None,
+                None,
+            );
         }
     }
 
@@ -222,10 +243,6 @@ impl Cx<'_> {
     }
 
     fn walk_block(&mut self, block: Handle<BlockNode>) {
-        if self.depth >= MAX_DEPTH {
-            return;
-        }
-        self.depth += 1;
         let ast = self.doc.ast();
         let span = self.scope_of(block.span(ast));
         for s in block.get(ast).stmts.iter().copied() {
@@ -235,14 +252,9 @@ impl Cx<'_> {
         if let Some(t) = block.get(ast).tail {
             self.walk_expr(t);
         }
-        self.depth -= 1;
     }
 
     fn walk_stmt(&mut self, s: StmtRef, block: Span) {
-        if self.depth >= MAX_DEPTH {
-            return;
-        }
-        self.depth += 1;
         let ast = self.doc.ast();
         match s {
             StmtRef::Let(h) => self.walk_let(h, block),
@@ -271,11 +283,14 @@ impl Cx<'_> {
                 let d = h.get(ast);
                 // the counter is visible through cond + update too —
                 // the scope is the whole loop statement (extended
-                // through an end-of-buffer truncation, `scope_of`)
+                // through an end-of-buffer truncation, `scope_of`),
+                // starting after its initializer so the RHS finds the
+                // outer name
                 let scope = self.scope_of(d.span);
+                let init_hi = d.init.span(ast).hi;
                 self.push(
                     d.var,
-                    Span::new(d.var.span.lo, scope.hi),
+                    Span::new(init_hi, scope.hi),
                     BindKind::IterVar,
                     false,
                     None,
@@ -317,7 +332,6 @@ impl Cx<'_> {
             StmtRef::Expr(e) => self.walk_expr(e),
             StmtRef::Break(_) | StmtRef::Continue(_) | StmtRef::Error(_) => {}
         }
-        self.depth -= 1;
     }
 
     fn walk_let(&mut self, h: Handle<LetStmtNode>, block: Span) {
@@ -340,10 +354,13 @@ impl Cx<'_> {
             Some(ns) => ns,
             None => &[d.name],
         };
+        // a let is visible after its initializer — the RHS at `init`
+        // never resolves to the binding it is defining
+        let init_hi = d.init.span(ast).hi;
         for (i, decl) in names.iter().enumerate() {
             self.push(
                 *decl,
-                Span::new(decl.span.lo, block.hi),
+                Span::new(init_hi, block.hi),
                 BindKind::Let,
                 d.is_const,
                 anns.get(i).copied().flatten(),
@@ -355,10 +372,6 @@ impl Cx<'_> {
     }
 
     fn walk_expr(&mut self, e: ExprRef) {
-        if self.depth >= MAX_DEPTH {
-            return;
-        }
-        self.depth += 1;
         let ast = self.ast;
         match e {
             ExprRef::Block(bh) => self.walk_block(bh),
@@ -372,7 +385,6 @@ impl Cx<'_> {
                 expr_children(ast, e, &mut |c| self.walk_expr(c));
             }
         }
-        self.depth -= 1;
     }
 }
 
@@ -438,7 +450,9 @@ pub fn expr_children(ast: &crate::Ast, e: ExprRef, visit: &mut impl FnMut(ExprRe
         ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
-                if fi.field.is_none() && fi.key.any() != fi.value.any() {
+                // a shorthand entry stores one expression in both slots;
+                // every distinct key expression is a child before its value
+                if fi.key.any() != fi.value.any() {
                     visit(fi.key);
                 }
                 visit(fi.value);

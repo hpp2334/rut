@@ -31,9 +31,8 @@ pub struct Symbol {
 impl Symbol {
     /// the construction door — enforces the one invariant the wire
     /// contract rides on: selection ⊆ range (LSP's selectionRange must
-    /// be contained in range). Always on: drift traps loudly (a
-    /// malformed outline entry is a contract violation) instead of
-    /// shipping silently.
+    /// be contained in range). Debug-asserted: drift traps loudly in
+    /// debug/test lanes instead of shipping silently.
     fn new(
         name: String,
         kind: SymKind,
@@ -41,7 +40,7 @@ impl Symbol {
         selection: Span,
         children: Vec<Symbol>,
     ) -> Symbol {
-        assert!(
+        debug_assert!(
             selection.lo >= range.lo && selection.hi <= range.hi,
             "`{name}` selection [{}, {}) outside range [{}, {})",
             selection.lo,

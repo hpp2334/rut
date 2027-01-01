@@ -5,31 +5,50 @@ keyword set, and the naming conventions.
 
 ## Source model
 
-- Files are UTF-8, extension `.rut`. Source is **canonicalized before
-  lexing**: every `\r\n` pair and every lone `\r` normalizes to LF, so the
-  canonical text is LF-only, and exactly one leading U+FEFF BOM is
-  stripped. Spans index the canonical text. A second leading BOM or a
-  mid-file BOM is content — never an identifier or whitespace — and is
-  rejected as an `unexpected character` diagnostic at its span.
-- Whitespace is exactly ASCII space, tab, and LF (CR is normalized to LF).
-  Any other Unicode space or punctuation scalar — NBSP, ideographic
-  space, smart quotes — is an `unexpected character` diagnostic, not
-  layout.
+- Files are UTF-8, extension `.rut`. The document (`Doc`/`Source`) holds
+  the original raw source untouched; the lexer parses it in place and
+  never produces or owns a normalized copy. All spans — tokens,
+  comments, AST nodes, diagnostics — and the line table index the raw
+  text as given. Exactly one leading U+FEFF BOM is skipped once as
+  trivia at scan start; a second leading BOM or a mid-file BOM is
+  content — never an identifier or whitespace — and is rejected as an
+  `unexpected character` diagnostic at its raw span.
+- `\n`, `\r\n`, and lone `\r` are each one logical line break; line
+  starts store the raw offset after the full break (`\n`/`\r\n` after
+  its LF, lone `\r` after the CR). Token spans cover the raw bytes
+  including `\r`. Decoded string and format-literal values still spell
+  a line break as `\n`.
+- Whitespace is ASCII space, tab, and the raw line breaks above. Any
+  other Unicode space or punctuation scalar — NBSP, ideographic space,
+  smart quotes — is an `unexpected character` diagnostic, not layout.
 - String literals accept only the documented escapes:
-  `\t` `\n` `\r` `\b` `\f` `\\` `\"` and `\u{...}` (1–6 hex digits naming
-  a valid Unicode scalar). Any other escape — including `\'` and `\0` —
-  is an `unknown escape` diagnostic. Raw strings process no escapes; see
-  [Literals and inference](literals-and-inference.md).
+  `\t` `\n` `\r` `\b` `\f` `\\` `\"` and `\uXXXXXX` (exactly six
+  ASCII hex digits naming a valid Unicode scalar). Any other escape —
+  including `\'` and `\0` — is an `unknown escape` diagnostic. Raw
+  strings process no escapes; see [Literals and inference](literals-and-inference.md).
+- Inside a format string's interpolation the lexer emits ordinary code
+  tokens only (never a nested literal or string token): `r`/`f` are
+  ordinary identifiers and `#` is ordinary source. A `"` closes the
+  interpolation window at `{` without consuming the quote; the enclosing
+  format body resumes on that quote — level 0 closes the format there,
+  while level `n >= 1` closes only when the quote is followed by its full
+  run of `n` `#`s.
 - Diagnostics render control characters and U+FEFF escaped (`\n`, `\t`,
   `\u{7}`, `\u{feff}`, …), never raw: every diagnostic message stays
   single-line. The renderer escapes controls in snippets, expands tabs
-  to 4-column stops, and reports BOM-free columns — see
+  to 4-column stops, and reports columns in the raw text — see
   [Diagnostics](diagnostics.md).
-- Comments:
-  - `// line comment`
-  - `/* block comment */` — block comments do **not** nest
-  - `/// doc comment` (also `/** ... */`) — attaches to the following
-    declaration and is kept for tooling; it is not semantic
+- Comments are ordinary trivia: `// line comment` (ends before the raw
+  line break, trailing ASCII space/tab trimmed) and `/* block comment */`
+  (does **not** nest). There is no doc-comment concept — every comment
+  has the same status, and a comment's interior strips only its `//` or
+  `/*`/`*/` delimiters. An unclosed block comment is an
+  `unterminated block comment` diagnostic and its consumed text is still
+  recorded in the comment table. Between a comment and the next code
+  byte only ASCII space, tab, and the raw line breaks are layout: NBSP,
+  U+3000, and control bytes are code, not whitespace. A line comment is
+  `attachable` when its raw line prefix after the optional leading BOM is
+  empty or only ASCII space/tab.
 - There is no off-side rule: statements end with `;` (required), blocks
   are braced.
 
@@ -77,8 +96,9 @@ The keyword set is exactly:
 
 `host` is reserved and cannot name any identifier, member, field, parameter,
 or label — it is owned only by the `host function` / `host async function`
-linkage heads; the lexer still scans every word as an identifier token and
-the parser's reserved table is the one gate.
+linkage heads; the lexer still scans every word as an identifier token
+(except `true`/`false`, which lex as `Bool`) and the parser's reserved
+table is the one gate.
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -96,7 +116,6 @@ Contextual words — ordinary identifiers elsewhere:
 | `type` | the alias introducer (`type Km = Meters;` — see [Type aliases and union bounds](type-aliases.md)) |
 | `offer` | `offer function` at module scope publishes the function to the embedder — the old `entry` word is an ordinary identifier again |
 | `self` | the explicit receiver, first parameter of an instance method |
-| `Self` | the enclosing type in type positions (`-> Self`, `?Self`, `[Self]`) and the head of the `Self { .. }` record literal only; a value-position `Self` is rejected at parse — use `self` or the struct's own name |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
 | `as` | the numeric cast (`x as uint32`) — numeric primitives on both sides, with the right-hand side a type-naming position (the typechecker rejects non-numeric types) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
 | `from` | the edge's specifier word (`import { A } from "x"`) — an ordinary identifier everywhere else (spell `let from = …` freely) |
@@ -105,12 +124,20 @@ Contextual words — ordinary identifiers elsewhere:
 | `implement` | the head's interface clause — `struct C implement I, J { .. }` / `struct S implement I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host functions](host-fns.md)) |
 
+`Self` is a type-only word: it names the enclosing type in type positions
+(`-> Self`, `?Self`, `[Self]`) and heads the `Self { .. }` record literal.
+Outside those positions the one name gate reserves it, so value-position
+`Self` (`Self`, `Self::x`, `let Self`) is refused by the ordinary
+``expected <what>, found `Self` `` diagnostic and `f"{Self}"` by the
+ordinary interpolation row — use `self` for the receiver or the struct's
+own name.
+
 `panic(message)` is an import-gated builtin function —
 `import { panic } from "builtin";` resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is
-an identifier token, and the parser's own keyword table decides what a
-word means. Words that are keywords in JavaScript or Rust — `switch`,
+an identifier token (except `true`/`false`, which lex as `Bool`), and the
+parser's own keyword table decides what a word means. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
 `private`, `extern`, `where`, … — are ordinary identifiers here:
 `let null = 5;` is legal rut. So are the language's own retired
@@ -158,7 +185,8 @@ A path never spells `.`; a value access never spells `::`. Namespace
 heads resolve the surfaces a file's import edges bound
 (see [Modules and visibility](modules-and-visibility.md)); `Self` spells
 the enclosing type inside its own body in type positions and as the head
-of the `Self { .. }` record literal, never a value — use the struct's own
+of the `Self { .. }` record literal, never a value — the ordinary name
+gate refuses it in every value/path position, so use the struct's own
 name for `::` members (`Rect::new(..)`, not `Self::new(..)`) or `self`
 for the receiver.
 

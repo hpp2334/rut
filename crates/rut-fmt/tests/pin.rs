@@ -177,17 +177,17 @@ fn strings_keep_their_escape_spellings() {
 
 #[test]
 fn non_canonical_escapes_stay_as_written() {
-    // `\u{41}` is `A` — the hex spelling survives anyway (the old
-    // printer re-spelled the decoded content to a bare `A`)
+    // `\u000041` is `A` — the six-digit hex spelling survives anyway (the
+    // old printer re-spelled the decoded content to a bare `A`)
     assert_eq!(
-        fmt("function f() {\n    let s = \"\\u{41}\";\n}"),
-        "function f() {\n    let s = \"\\u{41}\";\n}\n"
+        fmt("function f() {\n    let s = \"\\u000041\";\n}"),
+        "function f() {\n    let s = \"\\u000041\";\n}\n"
     );
     // a legal non-canonical hex spelling survives too (`a` needs no
     // escape inside a double-quoted string)
     assert_eq!(
-        fmt("function f() {\n    let s = \"\\u{0061}\";\n}"),
-        "function f() {\n    let s = \"\\u{0061}\";\n}\n"
+        fmt("function f() {\n    let s = \"\\u000061\";\n}"),
+        "function f() {\n    let s = \"\\u000061\";\n}\n"
     );
     // the strict lexeme law refuses the undocumented apostrophe escape
     let err = format(
@@ -335,7 +335,7 @@ fn multiline_literals_are_idempotent() {
     let once = fmt(src);
     assert_eq!(fmt(&once), once);
     // the verbatim spellings re-lex to themselves — idempotence holds
-    let src = "function f() {\n    let a = 0xF8FAFCFFuint64;\n    let b = 2.50;\n    let c = 1e10float64;\n    let d = \"\\u{41}\";\n    let t = f\"{{{x}}}\";\n}";
+    let src = "function f() {\n    let a = 0xF8FAFCFFuint64;\n    let b = 2.50;\n    let c = 1e10float64;\n    let d = \"\\u000041\";\n    let t = f\"{{{x}}}\";\n}";
     let once = fmt(src);
     assert_eq!(fmt(&once), once);
 }

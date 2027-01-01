@@ -1,12 +1,15 @@
-//! Line index — byte offsets into the **normalized** source (CRLF→LF,
-//! the exact text `rut_ast::lexer::lexer::lex` produces spans over) ⇄ LSP
-//! positions (line, UTF-16 code-unit column). LSP positions are UTF-16 by
-//! default; spans are bytes — this is the only place that converts.
+//! Line index — raw byte offsets ⇄ LSP positions (line, UTF-16 code-unit
+//! column). The raw source text is the artifact: `\n`, `\r\n`, and lone
+//! `\r` are each one line break, exactly as the lexer's `Source` line
+//! table records. LSP positions are UTF-16 by default; spans are raw
+//! bytes — this is the only place that converts.
 //!
-//! ONE line table per artifact: the geometry comes from the rut-ast
-//! [`Doc`]'s own line doors (`line_span` — the `Source` table the parse
-//! lexed once), never a second byte scan.
+//! ONE line table per artifact: `LineIndex::of` walks the rut-ast
+//! [`Doc`]'s own raw line doors (`line_span` — the `Source` table the
+//! parse lexed once); `LineIndex::new` scans text-only lanes with the
+//! same raw line-break rule.
 
+use rut_ast::lexer::source::raw_line_starts;
 use rut_ast::Doc;
 
 #[derive(Debug, Clone)]
@@ -17,10 +20,10 @@ pub struct LineIndex {
 }
 
 impl LineIndex {
-    /// the doc's own line geometry — one walk over the line doors
+    /// the doc's own raw line geometry — one walk over the line doors
     /// (`line_of` names the last line, `line_span` yields each start),
-    /// no second byte scan. Byte-identical to the old `\n` byte scan:
-    /// a trailing newline registers the empty final line.
+    /// no second byte scan. A trailing raw line break registers the
+    /// empty final line.
     pub fn of(doc: &Doc) -> LineIndex {
         let last = doc.line_of(doc.len());
         let mut line_starts = Vec::with_capacity(last as usize + 1);
@@ -34,18 +37,13 @@ impl LineIndex {
     }
 
     /// build over raw text — the lanes that hold text but no `Doc`
-    /// (the check lane's per-file rows) pay their own scan here
+    /// (the check lane's per-file rows) pay their own scan here. The
+    /// scan matches the lexer/Source: `\n`, `\r\n`, and lone `\r` are
+    /// each one line break, and each start is the raw offset after it.
     pub fn new(src: &str) -> LineIndex {
-        let mut line_starts = vec![0u32];
-        for (i, &b) in src.as_bytes().iter().enumerate() {
-            if b == b'\n' {
-                line_starts.push((i + 1) as u32);
-            }
-        }
-        LineIndex {
-            line_starts,
-            len: src.len() as u32,
-        }
+        let line_starts = raw_line_starts(src);
+        let len = u32::try_from(src.len()).expect("source length exceeds u32 line index");
+        LineIndex { line_starts, len }
     }
 
     /// byte offset -> (line, UTF-16 column); clamps to file end

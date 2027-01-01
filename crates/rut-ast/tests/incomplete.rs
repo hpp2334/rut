@@ -144,7 +144,7 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
                 // dot's own byte lands the walk on the partial node
                 let dot = src.find("obj.").map(|i| i as u32 + 4).unwrap();
                 let at = ast.node_at(dot - 1).expect("a real node at the cursor");
-                assert!(at.is::<MethodNode>(), "{}", at.kind_name());
+                assert!(at.is::<MethodNode>(), "{:?}", at.kind);
                 assert!(ast.is_incomplete(at));
                 return;
             }
@@ -184,8 +184,50 @@ fn trailing_dot_rung(
         .map(|i| i as u32 + recv_dot.len() as u32 - 1)
         .unwrap();
     let at = ast.node_at(dot).expect("a real node at the dot");
-    assert!(at.is::<MethodNode>(), "{}", at.kind_name());
+    assert!(at.is::<MethodNode>(), "{:?}", at.kind);
     (doc, diags, dot)
+}
+
+#[test]
+fn a_member_at_column_zero_on_the_next_line_is_refused_at_the_dot() {
+    // The line predicate includes a line start exactly at `member_lo`:
+    // a member name at column 0 of the next line is off the dot's line
+    // exactly like the indented shape.
+    for sep in ["\n", "\r\n", "\r"] {
+        for member in ["z", " z", "    z"] {
+            let src = format!("function f() -> nil {{ let x = y.{sep}{member}; }}");
+            let (doc, diags) = parse(&src);
+            assert_eq!(diags.len(), 2, "{src:?}: {diags:?}");
+            let dot = src.find('.').unwrap() as u32;
+            assert_eq!(
+                diags[0].message, "a member name must stay on its '.''s line",
+                "{src:?}: {diags:?}"
+            );
+            assert_eq!(diags[0].span, Span::new(dot, dot + 1), "{src:?}");
+            assert_eq!(
+                diags[1].message, "expected `;`, found `z`",
+                "{src:?}: {diags:?}"
+            );
+            let _ = doc;
+        }
+    }
+
+    // The same-line shape still parses clean.
+    let src = "function f() -> nil { let x = y.z; }";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "{diags:?}");
+    let ast = doc.ast();
+    let ItemRef::Fn(fh) = ast.root().items(ast)[0] else {
+        panic!("fn expected");
+    };
+    let fb = fh.get(ast).body.expect("body");
+    let StmtRef::Let(binding) = fb.get(ast).stmts[0] else {
+        panic!("let expected");
+    };
+    let ExprRef::Field(field) = binding.get(ast).init else {
+        panic!("field access expected");
+    };
+    assert_eq!(doc.text(field.get(ast).name.span), "z");
 }
 
 #[test]
@@ -523,8 +565,8 @@ fn an_unclosed_import_list_is_a_partial_edge() {
     let at = ast.node_at(pos - 1).expect("a real node at the cursor");
     assert!(
         ast.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
-        "the edge is an ancestor of the cursor: {}",
-        at.kind_name()
+        "the edge is an ancestor of the cursor: {:?}",
+        at.kind
     );
 }
 
@@ -574,8 +616,8 @@ fn a_refused_star_is_the_partial_rung() {
     let at = ast.node_at(star).expect("a real node at the star");
     assert!(
         ast.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
-        "the edge is an ancestor of the star: {}",
-        at.kind_name()
+        "the edge is an ancestor of the star: {:?}",
+        at.kind
     );
     // inside a brace list the star is skipped and the list closes —
     // the node is COMPLETE
@@ -609,7 +651,7 @@ fn complete_kinds_answer_not_incomplete() {
     let mut seen = 0u32;
     for a in ast.ancestors(h) {
         seen += 1;
-        assert!(!ast.is_incomplete(a), "{} is incomplete", a.kind_name());
+        assert!(!ast.is_incomplete(a), "{:?} is incomplete", a.kind);
     }
     assert!(seen > 0);
 }

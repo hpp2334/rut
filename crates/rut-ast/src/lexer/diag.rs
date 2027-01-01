@@ -1,6 +1,10 @@
 //! Diagnostics — `Diag { span, message, file }`, one renderer for
-//! lexer/parser/resolve/typecheck, byte offsets.
+//! lexer/parser/resolve/typecheck, raw byte offsets. Rendering works
+//! against the raw source text: `\n`, `\r\n`, and lone `\r` are each
+//! one line break for line numbers/snippets, spans locate at raw
+//! offsets/columns, and U+FEFF stays in place rendered escaped.
 
+use super::source::{line_break_len, raw_line_starts};
 use super::span::Span;
 
 /// Most diagnostic rows a renderer prints before the summary row.
@@ -151,10 +155,12 @@ pub fn render_diags_grouped(
                 }
             }
             Some(src) => {
-                let src = strip_bom(src);
-                let starts = line_tables
-                    .entry(file.to_string())
-                    .or_insert_with(|| line_starts(src));
+                let starts = line_tables.entry(file.to_string()).or_insert_with(|| {
+                    raw_line_starts(src)
+                        .into_iter()
+                        .map(|start| start as usize)
+                        .collect()
+                });
                 let loc = locate(src, starts, d.span);
                 if file.is_empty() {
                     row.push_str(&format!(
@@ -182,20 +188,21 @@ pub fn render_diags_grouped(
     out.out
 }
 
-/// Strip the one leading U+FEFF canonicalization removes, so columns and
-/// snippets are BOM-free even if a caller hands over raw input.
-fn strip_bom(src: &str) -> &str {
-    src.strip_prefix('\u{FEFF}').unwrap_or(src)
-}
-
-fn line_starts(src: &str) -> Vec<usize> {
-    let mut starts = vec![0];
-    for (i, b) in src.bytes().enumerate() {
-        if b == b'\n' {
-            starts.push(i + 1);
-        }
+/// The raw content end of the line whose next start is `next_start`: the
+/// line-break bytes (`\n`, `\r\n`, or lone `\r`) stay out of snippets.
+fn line_content_end(src: &str, next_start: usize) -> usize {
+    debug_assert!(
+        next_start <= src.len(),
+        "next line start {next_start} escapes source of {} bytes",
+        src.len()
+    );
+    if next_start >= 2 && line_break_len(src, next_start - 2) == Some(2) {
+        next_start - 2
+    } else if next_start >= 1 && line_break_len(src, next_start - 1) == Some(1) {
+        next_start - 1
+    } else {
+        unreachable!("line start {next_start} does not follow a raw line break")
     }
-    starts
 }
 
 struct Located {
@@ -207,25 +214,52 @@ struct Located {
 
 fn locate(src: &str, starts: &[usize], span: Span) -> Located {
     let len = src.len();
-    let mut lo = (span.lo as usize).min(len);
-    while lo > 0 && !src.is_char_boundary(lo) {
-        lo -= 1;
-    }
-    let mut hi = (span.hi as usize).min(len).max(lo);
-    while hi > lo && !src.is_char_boundary(hi) {
-        hi -= 1;
-    }
-    let line_idx = starts.partition_point(|&s| s <= lo).saturating_sub(1);
+    let lo = span.lo as usize;
+    let hi = span.hi as usize;
+    debug_assert!(
+        lo <= hi && hi <= len,
+        "diag span {}..{} escapes raw source of {len} bytes",
+        span.lo,
+        span.hi
+    );
+    debug_assert!(
+        src.is_char_boundary(lo) && src.is_char_boundary(hi),
+        "diag span {}..{} is not on raw char boundaries",
+        span.lo,
+        span.hi
+    );
+    debug_assert!(
+        !starts.is_empty() && starts[0] == 0,
+        "the raw line table anchors at 0"
+    );
+    debug_assert!(
+        starts.windows(2).all(|w| w[0] < w[1]),
+        "raw line starts are strictly increasing"
+    );
+    let line_idx = starts.partition_point(|&s| s <= lo);
+    debug_assert!(line_idx > 0, "line table anchors at 0");
+    let line_idx = line_idx - 1;
     let line_start = starts[line_idx];
-    let line_end = starts
-        .get(line_idx + 1)
-        .map(|&s| s.saturating_sub(1))
-        .unwrap_or(len)
-        .clamp(line_start, len);
+    debug_assert!(
+        src.is_char_boundary(line_start),
+        "line start {line_start} is on a raw char boundary"
+    );
+    let line_end = match starts.get(line_idx + 1) {
+        Some(&next_start) => line_content_end(src, next_start),
+        None => len,
+    };
+    debug_assert!(
+        line_start <= line_end,
+        "line {line_idx} range {line_start}..{line_end} inverts"
+    );
     let line = &src[line_start..line_end];
     let line_chars = line.chars().count();
     let col = src[line_start..lo].chars().count();
-    let hi_line = hi.min(line_end).max(lo);
+    let hi_line = hi.min(line_end);
+    debug_assert!(
+        lo <= hi_line,
+        "diag start {lo} sits past the line end {line_end} of line {line_idx}"
+    );
     let caret_chars = src[lo..hi_line].chars().count();
 
     // display columns: tabs advance to the next 4-column stop, controls
@@ -248,8 +282,10 @@ fn locate(src: &str, starts: &[usize], span: Span) -> Located {
         disps.push(display.len());
     }
     let total_cols = display.len();
-    let start_idx = col.min(line_chars);
-    let end_idx = (col + caret_chars).min(line_chars);
+    let start_idx = col;
+    debug_assert!(start_idx <= line_chars, "column sits past its raw line");
+    let end_idx = col + caret_chars;
+    debug_assert!(end_idx <= line_chars, "caret range sits past its raw line");
     let caret_start = disps[start_idx];
     let caret_end = disps[end_idx];
 

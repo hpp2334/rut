@@ -509,13 +509,15 @@ fails as a compile diagnostic (exit 1).
 Cleanliness is checked **before** the AST is printed: a file with a parse
 diagnostic prints no `== AST ==` section and exits 1. Diagnostics render
 through the shared Doc renderer with the input path and `line:column`
-(`--> <path>:line:column`) plus the source snippet and caret, over canonical
-(BOM-normalized) text — never a file-less arrow or the mounted module
+(`--> <path>:line:column`) plus the source snippet and caret, over the raw
+source text (spans are raw byte offsets; one leading BOM is scan trivia,
+rendered escaped in place) — never a file-less arrow or the mounted module
 label `main`. Read/input/gate errors (permission denied, EISDIR, invalid
 UTF-8, missing url dep, invalid manifest) exit 2 with the one `dump: `
 prefix (`dump: cannot read <path>: <io>`); parse/compile diagnostics exit
-1 without a command prefix. Deep or malformed trees are refused before
-the AST printer recurses past its depth budget.
+1 without a command prefix. Malformed or over-depth input is refused by
+the parse/compile gate before the AST printer runs; the printer itself
+walks every parser-accepted tree completely, with no depth cap.
 
 ## Inputs
 

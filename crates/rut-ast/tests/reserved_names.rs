@@ -9,7 +9,7 @@ mod common;
 use common::parse;
 
 use rut_ast::lexer::span::Span;
-use rut_ast::{AstPrinter, ItemRef, Linkage, Vis};
+use rut_ast::{AstPrinter, FieldRef, ItemRef, Linkage, Vis};
 
 fn host_diag(src: &str) -> (Vec<rut_ast::lexer::diag::Diag>, u32) {
     let (_, diags) = parse(src);
@@ -182,7 +182,6 @@ fn contextual_words_remain_ordinary_identifiers() {
         "implement",
         "offer",
         "self",
-        "Self",
         "private",
         "in",
     ] {
@@ -199,6 +198,35 @@ fn contextual_words_remain_ordinary_identifiers() {
             let ast = doc.ast();
             let _ = ast.root().items(ast).len();
         }
+    }
+}
+
+#[test]
+fn self_is_refused_by_the_name_gate_outside_its_positions() {
+    for (src, what) in [
+        ("function f() -> nil { let Self = 1; }", "a binding name"),
+        ("struct S { public Self: int32; }", "a field name"),
+        ("function Self() -> nil { }", "a function name"),
+        (
+            "function f() -> int32 { return Self::x; }",
+            "a path segment",
+        ),
+    ] {
+        let (_, diags) = parse(src);
+        let off = src.find("Self").expect("source spells Self") as u32;
+        let want = format!("expected {what}, found `Self`");
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.span == Span::new(off, off + 4) && d.message == want),
+            "`{src}` must spell `{want}` at the Self token: {diags:?}"
+        );
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.message.contains("`Self` is a type name")),
+            "`{src}` must not use the retired Self hint: {diags:?}"
+        );
     }
 }
 
@@ -249,6 +277,9 @@ fn bare_host_field_and_function_are_exactly_one_row_each() {
         "one error field + one survivor: {:?}",
         d.fields
     );
-    assert!(d.fields[0].is_error());
-    assert!(d.fields[1].as_field().is_some(), "the next field parses");
+    assert!(matches!(d.fields[0], FieldRef::Error(_)));
+    assert!(
+        matches!(d.fields[1], FieldRef::Field(_)),
+        "the next field parses"
+    );
 }

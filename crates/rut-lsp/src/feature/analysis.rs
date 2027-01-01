@@ -9,6 +9,7 @@ use crate::doc::{Diag, Span};
 use crate::resolve::DefLocation;
 use crate::world::{File, FileId, World};
 use ls_types::*;
+use rut_ast::lexer::source::line_break_len;
 
 use crate::doc::{SymKind, Symbol};
 use crate::feature::check;
@@ -61,27 +62,78 @@ pub fn range(file: &File, span: Span) -> Range {
 // ---- semantic tokens -> the delta encoding ----
 
 /// `Document`'s spans → the delta encoding, every position and length
-/// joined through the doc's own doors (`position`/`text` — no manual
-/// `lines()`+`src()` pairing). Spans must be sorted and
-/// non-overlapping (the classifier's contract). Lengths and columns
-/// are UTF-16 code units — LSP's position currency.
+/// joined through the doc's own doors (`position`/`byte`/`text` — no
+/// manual `lines()`+`src()` pairing). Spans must be sorted and
+/// non-overlapping (the classifier's contract). A semantic token may
+/// not cross a line, so a multiline span is split into one segment per
+/// line (raw `\n`/`\r\n`/lone `\r` breaks excluded, UTF-16 code-unit
+/// lengths, empty-line segments skipped). Columns and lengths are
+/// UTF-16 code units — LSP's position currency.
 pub fn encode(doc: &crate::doc::Document) -> Vec<SemanticToken> {
     let mut out = Vec::with_capacity(doc.spans().len());
     let (mut prev_line, mut prev_char) = (0u32, 0u32);
+    let src = doc.src();
     for (sp, ty) in doc.spans() {
-        let (line, ch) = doc.position(sp.lo);
-        let len: u32 = doc.text(*sp).chars().map(|c| c.len_utf16() as u32).sum();
-        let delta_line = line - prev_line;
-        let delta_char = if delta_line == 0 { ch - prev_char } else { ch };
-        out.push(SemanticToken {
-            delta_line,
-            delta_start: delta_char,
-            length: len,
-            token_type: ty.index(),
-            token_modifiers_bitset: 0,
-        });
-        prev_line = line;
-        prev_char = ch;
+        let (start_line, _) = doc.position(sp.lo);
+        let (end_line, _) = doc.position(sp.hi);
+        debug_assert!(
+            start_line <= end_line,
+            "span line order {start_line}..={end_line}"
+        );
+        for line in start_line..=end_line {
+            let seg_lo = if line == start_line {
+                sp.lo
+            } else {
+                doc.byte(line, 0)
+            };
+            let seg_hi = if line == end_line {
+                sp.hi
+            } else {
+                let line_start = doc.byte(line, 0);
+                let next_start = doc.byte(line + 1, 0);
+                debug_assert!(
+                    line_start < next_start,
+                    "line {line} must start before line {}",
+                    line + 1
+                );
+                if next_start >= line_start + 2
+                    && line_break_len(src, (next_start - 2) as usize) == Some(2)
+                {
+                    next_start - 2
+                } else {
+                    next_start - 1
+                }
+            };
+            debug_assert!(
+                seg_lo <= seg_hi,
+                "segment {seg_lo}..{seg_hi} on line {line} is reversed"
+            );
+            if seg_lo == seg_hi {
+                continue;
+            }
+            let (seg_line, ch) = doc.position(seg_lo);
+            let (seg_end_line, end_ch) = doc.position(seg_hi);
+            debug_assert_eq!(seg_line, line, "segment starts on its line");
+            debug_assert_eq!(seg_end_line, line, "segment ends on its line");
+            debug_assert!(end_ch > ch, "a non-empty segment has UTF-16 length");
+            debug_assert!(line >= prev_line, "token lines are ordered");
+            let delta_line = line - prev_line;
+            let delta_char = if delta_line == 0 {
+                debug_assert!(ch >= prev_char, "same-line token starts are ordered");
+                ch - prev_char
+            } else {
+                ch
+            };
+            out.push(SemanticToken {
+                delta_line,
+                delta_start: delta_char,
+                length: end_ch - ch,
+                token_type: ty.index(),
+                token_modifiers_bitset: 0,
+            });
+            prev_line = line;
+            prev_char = ch;
+        }
     }
     out
 }

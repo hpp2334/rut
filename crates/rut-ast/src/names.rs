@@ -3,9 +3,11 @@
 //! the walk emits `(span, ident)` directly: the consumers above the
 //! grammar (a references scan, a rename lane) enumerate positions from
 //! the tree, never from the token stream.
+//!
+//! The walk is total: the parser bounds the tree, so every parser-accepted
+//! node is visited completely (no depth truncation).
 
 use crate::lexer::span::Span;
-use crate::lexer::MAX_DEPTH;
 use crate::IdentId;
 
 use crate::{ElseBranch, ExprRef, ItemRef, MethodRef, ParamRef, PatRef, StmtRef, TyRef};
@@ -16,7 +18,7 @@ use crate::{ElseBranch, ExprRef, ItemRef, MethodRef, ParamRef, PatRef, StmtRef, 
 pub fn name_positions(ast: &crate::Ast) -> Vec<(Span, IdentId)> {
     let mut out = Vec::new();
     for item in ast.root().items(ast) {
-        item_names(ast, *item, &mut out, 0);
+        item_names(ast, *item, &mut out);
     }
     out
 }
@@ -25,10 +27,39 @@ fn put(span: Span, id: IdentId, out: &mut Vec<(Span, IdentId)>) {
     out.push((span, id));
 }
 
-fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>, depth: u32) {
-    if depth >= MAX_DEPTH {
-        return;
+/// The generic parameter declarations with their inline `requires`
+/// bounds, in source order: each generic parameter (the bound's left
+/// name when it carries one) followed by its bound's type names.
+fn generic_names(
+    ast: &crate::Ast,
+    generics: &[crate::Name],
+    bounds: &[(crate::Name, TyRef)],
+    out: &mut Vec<(Span, IdentId)>,
+) {
+    let mut next_bound = 0usize;
+    for g in generics {
+        if let Some((left, ty)) = bounds.get(next_bound).copied() {
+            if left.span == g.span {
+                debug_assert_eq!(
+                    left.ident, g.ident,
+                    "a requires bound's left name is its generic parameter"
+                );
+                put(left.span, left.ident, out);
+                ty_names(ast, ty, out);
+                next_bound += 1;
+                continue;
+            }
+        }
+        put(g.span, g.ident, out);
     }
+    debug_assert_eq!(
+        next_bound,
+        bounds.len(),
+        "every requires bound names a declared generic parameter"
+    );
+}
+
+fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
     macro_rules! decl {
         ($t:ty, $h:expr) => {{
             let d = $h.get(ast);
@@ -39,28 +70,26 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>, d
         ItemRef::Fn(h) => {
             decl!(crate::FnNode, h);
             let d = h.get(ast);
-            for (_, b) in &d.bounds {
-                ty_names(ast, *b, out, depth + 1);
-            }
-            param_names(ast, &d.params, out, depth + 1);
+            generic_names(ast, &d.generics, &d.bounds, out);
+            param_names(ast, &d.params, out);
             if let Some(r) = d.ret {
-                ty_names(ast, r, out, depth + 1);
+                ty_names(ast, r, out);
             }
             if let Some(b) = d.body {
-                block_names(ast, b, out, depth + 1);
+                block_names(ast, b, out);
             }
         }
         ItemRef::Alias(h) => {
             decl!(crate::AliasNode, h);
-            ty_names(ast, h.get(ast).target, out, depth + 1);
+            ty_names(ast, h.get(ast).target, out);
         }
         ItemRef::ModuleConst(h) => {
             decl!(crate::ModuleConstNode, h);
             let d = h.get(ast);
             if let Some(t) = d.ty {
-                ty_names(ast, t, out, depth + 1);
+                ty_names(ast, t, out);
             }
-            expr_names(ast, d.init, out, depth + 1);
+            expr_names(ast, d.init, out);
         }
         ItemRef::Enum(h) => {
             decl!(crate::EnumNode, h);
@@ -73,21 +102,23 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>, d
         ItemRef::Struct(h) => {
             decl!(crate::StructNode, h);
             let d = h.get(ast);
-            for (_, b) in &d.requires {
-                ty_names(ast, *b, out, depth + 1);
-            }
+            generic_names(ast, &d.generics, &d.requires, out);
             for t in &d.impls {
-                ty_names(ast, *t, out, depth + 1);
+                ty_names(ast, *t, out);
             }
-            member_names(ast, &d.fields, &d.methods, out, depth + 1);
+            member_names(ast, &d.fields, &d.methods, out);
         }
         ItemRef::Interface(h) => {
             decl!(crate::InterfaceNode, h);
-            method_names(ast, &h.get(ast).methods, out, depth + 1);
+            let d = h.get(ast);
+            generic_names(ast, &d.generics, &[], out);
+            method_names(ast, &d.methods, out);
         }
         ItemRef::Primitive(h) => {
             decl!(crate::PrimitiveNode, h);
-            method_names(ast, &h.get(ast).members, out, depth + 1);
+            let d = h.get(ast);
+            generic_names(ast, &d.generics, &[], out);
+            method_names(ast, &d.members, out);
         }
         ItemRef::Import(h) => {
             let d = h.get(ast);
@@ -114,69 +145,44 @@ fn member_names(
     fields: &[crate::FieldRef],
     methods: &[MethodRef],
     out: &mut Vec<(Span, IdentId)>,
-    depth: u32,
 ) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
-    field_names(ast, fields, out, depth + 1);
-    method_names(ast, methods, out, depth + 1);
+    field_names(ast, fields, out);
+    method_names(ast, methods, out);
 }
 
-fn field_names(
-    ast: &crate::Ast,
-    fields: &[crate::FieldRef],
-    out: &mut Vec<(Span, IdentId)>,
-    depth: u32,
-) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn field_names(ast: &crate::Ast, fields: &[crate::FieldRef], out: &mut Vec<(Span, IdentId)>) {
     for f in fields {
         let crate::FieldRef::Field(h) = f else {
             continue; // the recovery slot carries no name
         };
         let d = h.get(ast);
         put(d.name.span, d.name.ident, out);
-        ty_names(ast, d.ty, out, depth + 1);
+        ty_names(ast, d.ty, out);
         if let Some(init) = d.init {
-            expr_names(ast, init, out, depth + 1);
+            expr_names(ast, init, out);
         }
     }
 }
 
-fn method_names(
-    ast: &crate::Ast,
-    methods: &[MethodRef],
-    out: &mut Vec<(Span, IdentId)>,
-    depth: u32,
-) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn method_names(ast: &crate::Ast, methods: &[MethodRef], out: &mut Vec<(Span, IdentId)>) {
     for m in methods {
         let MethodRef::Method(h) = m else {
             continue;
         };
         let d = h.get(ast);
         put(d.name.span, d.name.ident, out);
-        for (_, b) in &d.bounds {
-            ty_names(ast, *b, out, depth + 1);
-        }
-        param_names(ast, &d.params, out, depth + 1);
+        generic_names(ast, &d.generics, &d.bounds, out);
+        param_names(ast, &d.params, out);
         if let Some(r) = d.ret {
-            ty_names(ast, r, out, depth + 1);
+            ty_names(ast, r, out);
         }
         if let Some(body) = d.body {
-            block_names(ast, body, out, depth + 1);
+            block_names(ast, body, out);
         }
     }
 }
 
-fn param_names(ast: &crate::Ast, params: &[ParamRef], out: &mut Vec<(Span, IdentId)>, depth: u32) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn param_names(ast: &crate::Ast, params: &[ParamRef], out: &mut Vec<(Span, IdentId)>) {
     for p in params {
         let ParamRef::Param(h) = p else {
             continue; // `self` — a keyword, never a name position
@@ -184,7 +190,7 @@ fn param_names(ast: &crate::Ast, params: &[ParamRef], out: &mut Vec<(Span, Ident
         let d = h.get(ast);
         put(d.name.span, d.name.ident, out);
         if let Some(t) = d.ty {
-            ty_names(ast, t, out, depth + 1);
+            ty_names(ast, t, out);
         }
     }
 }
@@ -193,24 +199,17 @@ fn block_names(
     ast: &crate::Ast,
     b: crate::Handle<crate::BlockNode>,
     out: &mut Vec<(Span, IdentId)>,
-    depth: u32,
 ) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
     let d = b.get(ast);
     for s in &d.stmts {
-        stmt_names(ast, *s, out, depth + 1);
+        stmt_names(ast, *s, out);
     }
     if let Some(t) = d.tail {
-        expr_names(ast, t, out, depth + 1);
+        expr_names(ast, t, out);
     }
 }
 
-fn stmt_names(ast: &crate::Ast, s: StmtRef, out: &mut Vec<(Span, IdentId)>, depth: u32) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn stmt_names(ast: &crate::Ast, s: StmtRef, out: &mut Vec<(Span, IdentId)>) {
     match s {
         StmtRef::Let(h) => {
             let d = h.get(ast);
@@ -221,64 +220,61 @@ fn stmt_names(ast: &crate::Ast, s: StmtRef, out: &mut Vec<(Span, IdentId)>, dept
                 }
             }
             if let Some(t) = d.ty {
-                ty_names(ast, t, out, depth + 1);
+                ty_names(ast, t, out);
             }
-            expr_names(ast, d.init, out, depth + 1);
+            expr_names(ast, d.init, out);
         }
         StmtRef::ForOf(h) => {
             let d = h.get(ast);
             put(d.var.span, d.var.ident, out);
-            expr_names(ast, d.iter, out, depth + 1);
-            block_names(ast, d.body, out, depth + 1);
+            expr_names(ast, d.iter, out);
+            block_names(ast, d.body, out);
         }
         StmtRef::ForC(h) => {
             let d = h.get(ast);
             put(d.var.span, d.var.ident, out);
-            expr_names(ast, d.init, out, depth + 1);
-            expr_names(ast, d.cond, out, depth + 1);
-            expr_names(ast, d.update, out, depth + 1);
-            block_names(ast, d.body, out, depth + 1);
+            expr_names(ast, d.init, out);
+            expr_names(ast, d.cond, out);
+            expr_names(ast, d.update, out);
+            block_names(ast, d.body, out);
         }
         StmtRef::If(h) => {
             let d = h.get(ast);
-            expr_names(ast, d.cond, out, depth + 1);
-            block_names(ast, d.then, out, depth + 1);
+            expr_names(ast, d.cond, out);
+            block_names(ast, d.then, out);
             match d.els {
-                Some(ElseBranch::If(ih)) => stmt_names(ast, StmtRef::If(ih), out, depth + 1),
-                Some(ElseBranch::Block(b)) => block_names(ast, b, out, depth + 1),
+                Some(ElseBranch::If(ih)) => stmt_names(ast, StmtRef::If(ih), out),
+                Some(ElseBranch::Block(b)) => block_names(ast, b, out),
                 None => {}
             }
         }
         StmtRef::While(h) => {
             let d = h.get(ast);
-            expr_names(ast, d.cond, out, depth + 1);
-            block_names(ast, d.body, out, depth + 1);
+            expr_names(ast, d.cond, out);
+            block_names(ast, d.body, out);
         }
         StmtRef::When(h) => {
             let d = h.get(ast);
-            expr_names(ast, d.scrut, out, depth + 1);
+            expr_names(ast, d.scrut, out);
             for a in &d.arms {
                 let arm = a.get(ast);
                 for p in &arm.pats {
-                    pat_names(ast, *p, out, depth + 1);
+                    pat_names(ast, *p, out);
                 }
-                expr_names(ast, arm.body, out, depth + 1);
+                expr_names(ast, arm.body, out);
             }
         }
         StmtRef::Return(h) => {
             if let Some(v) = h.get(ast).value {
-                expr_names(ast, v, out, depth + 1);
+                expr_names(ast, v, out);
             }
         }
-        StmtRef::Expr(e) => expr_names(ast, e, out, depth + 1),
+        StmtRef::Expr(e) => expr_names(ast, e, out),
         StmtRef::Break(_) | StmtRef::Continue(_) | StmtRef::Error(_) => {}
     }
 }
 
-fn pat_names(ast: &crate::Ast, p: PatRef, out: &mut Vec<(Span, IdentId)>, depth: u32) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn pat_names(ast: &crate::Ast, p: PatRef, out: &mut Vec<(Span, IdentId)>) {
     match p {
         // path segments in order — the last names the member, the rest
         // the type it rides on
@@ -286,25 +282,22 @@ fn pat_names(ast: &crate::Ast, p: PatRef, out: &mut Vec<(Span, IdentId)>, depth:
             for seg in &h.get(ast).segs {
                 put(seg.name.span, seg.name.ident, out);
                 for g in &seg.generics {
-                    ty_names(ast, *g, out, depth + 1);
+                    ty_names(ast, *g, out);
                 }
             }
         }
-        PatRef::Lit(h) => expr_names(ast, h.get(ast).expr, out, depth + 1),
+        PatRef::Lit(h) => expr_names(ast, h.get(ast).expr, out),
         PatRef::Wild(_) | PatRef::Else(_) | PatRef::Error(_) => {}
     }
 }
 
-fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>, depth: u32) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>) {
     match t {
         TyRef::Path(h) => {
             for seg in &h.get(ast).segs {
                 put(seg.name.span, seg.name.ident, out);
                 for g in &seg.generics {
-                    ty_names(ast, *g, out, depth + 1);
+                    ty_names(ast, *g, out);
                 }
             }
         }
@@ -312,22 +305,22 @@ fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>, depth: u
         TyRef::Fn(h) => {
             let d = h.get(ast);
             for p in &d.params {
-                ty_names(ast, *p, out, depth + 1);
+                ty_names(ast, *p, out);
             }
             if let Some(r) = d.ret {
-                ty_names(ast, r, out, depth + 1);
+                ty_names(ast, r, out);
             }
         }
-        TyRef::Opt(h) => ty_names(ast, h.get(ast).inner, out, depth + 1),
-        TyRef::Array(h) => ty_names(ast, h.get(ast).elem, out, depth + 1),
+        TyRef::Opt(h) => ty_names(ast, h.get(ast).inner, out),
+        TyRef::Array(h) => ty_names(ast, h.get(ast).elem, out),
         TyRef::Tuple(h) => {
             for e in &h.get(ast).elems {
-                ty_names(ast, *e, out, depth + 1);
+                ty_names(ast, *e, out);
             }
         }
         TyRef::Union(h) => {
             for e in &h.get(ast).elems {
-                ty_names(ast, *e, out, depth + 1);
+                ty_names(ast, *e, out);
             }
         }
         // the operand expression's own names
@@ -335,10 +328,7 @@ fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>, depth: u
     }
 }
 
-fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>, depth: u32) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
+fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>) {
     match e {
         // the member trails its receiver
         ExprRef::Method(h) => {
@@ -347,55 +337,48 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>, dept
                 put(m.span, m.ident, out);
             }
             for g in &d.generics {
-                ty_names(ast, *g, out, depth + 1);
+                ty_names(ast, *g, out);
             }
         }
         ExprRef::Field(h) => {
             let d = h.get(ast);
             put(d.name.span, d.name.ident, out);
         }
-        // record entries: a data field label (the key expression is a
-        // child when it is not one)
-        ExprRef::Record(h) => {
-            let d = h.get(ast);
-            for fi in &d.fields {
-                if let Some(f) = &fi.field {
-                    put(f.span, f.ident, out);
-                }
-            }
-            ty_names(ast, d.ty, out, depth + 1);
-        }
+        // record entries: the head type, then the entries (the one child
+        // walk carries each distinct key expression before its value; a
+        // data field label IS its key expression)
+        ExprRef::Record(h) => ty_names(ast, h.get(ast).ty, out),
         // `::` value paths and plain reads — every segment is a name
         ExprRef::Path(h) => {
             for seg in &h.get(ast).segs {
                 put(seg.name.span, seg.name.ident, out);
                 for g in &seg.generics {
-                    ty_names(ast, *g, out, depth + 1);
+                    ty_names(ast, *g, out);
                 }
             }
         }
         ExprRef::Block(h) => {
-            block_names(ast, h, out, depth + 1);
+            block_names(ast, h, out);
             return;
         }
         ExprRef::Lambda(h) => {
             let d = h.get(ast);
-            param_names(ast, &d.params, out, depth + 1);
+            param_names(ast, &d.params, out);
             if let Some(r) = d.ret {
-                ty_names(ast, r, out, depth + 1);
+                ty_names(ast, r, out);
             }
         }
         ExprRef::WhenExpr(h) => {
             for a in &h.get(ast).arms {
                 for p in &a.get(ast).pats {
-                    pat_names(ast, *p, out, depth + 1);
+                    pat_names(ast, *p, out);
                 }
             }
         }
-        ExprRef::Cast(h) => ty_names(ast, h.get(ast).ty, out, depth + 1),
+        ExprRef::Cast(h) => ty_names(ast, h.get(ast).ty, out),
         // the type operand's own names (`__builtin_typeof map<string, int32>`
         // spells none, `__builtin_typeof Vec<T>` spells T)
-        ExprRef::Typeid(h) => ty_names(ast, h.get(ast).ty, out, depth + 1),
+        ExprRef::Typeid(h) => ty_names(ast, h.get(ast).ty, out),
         // the receiver spellings and the literals carry no name slots
         ExprRef::Self_(_) | ExprRef::Lit(_) | ExprRef::Error(_) | ExprRef::Call(_) => {}
         ExprRef::Index(_)
@@ -412,6 +395,6 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>, dept
         | ExprRef::AsyncBlock(_) => {}
     }
     crate::bindings::expr_children(ast, e, &mut |c| {
-        expr_names(ast, c, out, depth + 1);
+        expr_names(ast, c, out);
     });
 }

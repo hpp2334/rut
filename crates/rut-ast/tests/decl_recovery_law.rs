@@ -6,21 +6,18 @@ mod common;
 
 use common::parse;
 
-use rut_ast::{ItemRef, MethodRef};
+use rut_ast::{FieldRef, ItemRef, MethodRef};
 
 fn fence_text(doc: &rut_ast::Doc, h: rut_ast::Handle<rut_ast::ErrorNode>) -> &str {
     h.get(doc.ast()).span.text(doc.text(doc.span()))
 }
 
 #[test]
-fn class_is_one_tailored_row_and_fences_the_balanced_body() {
+fn class_is_one_generic_row_and_fences_the_balanced_body() {
     let src = "class Foo {\n    public x: int32;\n    function get(self) -> int32 { return self.x; }\n}\nfunction after() -> int32 { return 7; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one class row: {diags:?}");
-    assert_eq!(
-        diags[0].message,
-        "expected a declaration, found `class` — rut has no `class`: the only record declaration is `struct` (`struct Foo { .. }`)"
-    );
+    assert_eq!(diags[0].message, "expected a declaration, found `class`");
     assert_eq!(diags[0].span.lo, 0, "the row sits at the class keyword");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -40,14 +37,11 @@ fn class_is_one_tailored_row_and_fences_the_balanced_body() {
 }
 
 #[test]
-fn use_is_one_tailored_row_and_consumes_its_line() {
+fn use_is_one_generic_row_and_consumes_its_line() {
     let src = "use Foo from \"x\";\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one use row: {diags:?}");
-    assert_eq!(
-        diags[0].message,
-        "`use` is not an import — spell `import { .. } from \"..\"`"
-    );
+    assert_eq!(diags[0].message, "expected a declaration, found `use`");
     assert_eq!(diags[0].span.lo, 0);
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -60,13 +54,13 @@ fn use_is_one_tailored_row_and_consumes_its_line() {
 }
 
 #[test]
-fn implement_is_one_tailored_row_and_consumes_its_line() {
+fn implement_is_one_generic_row_and_consumes_its_line() {
     let src = "implement Shape for Point;\nfunction after() -> int32 { return 9; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one implement row: {diags:?}");
     assert_eq!(
         diags[0].message,
-        "`implement` is not a declaration — attach it to the struct head: `struct T implement I`"
+        "expected a declaration, found `implement`"
     );
     assert_eq!(diags[0].span.lo, 0);
     let ast = doc.ast();
@@ -152,8 +146,10 @@ fn field_recovery_fences_one_field_and_keeps_the_next() {
     };
     let fields = &sh.get(ast).fields;
     assert_eq!(fields.len(), 2, "{fields:?}");
-    assert!(fields[0].is_error());
-    let next = fields[1].as_field().expect("the next field survives");
+    assert!(matches!(fields[0], FieldRef::Error(_)));
+    let FieldRef::Field(next) = fields[1] else {
+        panic!("the next field survives: {:?}", fields[1]);
+    };
     assert_eq!(doc.text(next.get(ast).name.span), "next");
 
     // comma-separated field: the comma boundary keeps the next field
@@ -166,8 +162,8 @@ fn field_recovery_fences_one_field_and_keeps_the_next() {
     };
     let fields = &sh.get(ast).fields;
     assert_eq!(fields.len(), 2, "comma keeps the next field: {fields:?}");
-    assert!(fields[0].is_error());
-    assert!(fields[1].as_field().is_some());
+    assert!(matches!(fields[0], FieldRef::Error(_)));
+    assert!(matches!(fields[1], FieldRef::Field(_)));
 
     // non-ident field: one row, the next field survives
     let src = "struct S { 3; next: int32 }";
@@ -179,8 +175,8 @@ fn field_recovery_fences_one_field_and_keeps_the_next() {
     };
     let fields = &sh.get(ast).fields;
     assert_eq!(fields.len(), 2, "{fields:?}");
-    assert!(fields[0].is_error());
-    assert!(fields[1].as_field().is_some());
+    assert!(matches!(fields[0], FieldRef::Error(_)));
+    assert!(matches!(fields[1], FieldRef::Field(_)));
 
     // missing `:`: one row, the next field survives
     let src = "struct S { x 7; next: int32 }";
@@ -192,8 +188,8 @@ fn field_recovery_fences_one_field_and_keeps_the_next() {
     };
     let fields = &sh.get(ast).fields;
     assert_eq!(fields.len(), 2, "{fields:?}");
-    assert!(fields[0].is_error());
-    assert!(fields[1].as_field().is_some());
+    assert!(matches!(fields[0], FieldRef::Error(_)));
+    assert!(matches!(fields[1], FieldRef::Field(_)));
 }
 
 #[test]
@@ -232,7 +228,7 @@ fn method_host_and_interface_member_recovery_keep_following_members() {
     let methods = &sh.get(ast).methods;
     assert_eq!(methods.len(), 2, "{methods:?}");
     assert!(matches!(methods[0], MethodRef::Error(_)));
-    assert!(methods[1].as_method().is_some());
+    assert!(matches!(methods[1], MethodRef::Method(_)));
 
     let src = "interface I { x: int32; function ok(self) -> int32; }\nfunction after() -> int32 { return 1; }\n";
     let (doc, diags) = parse(src);
@@ -244,7 +240,10 @@ fn method_host_and_interface_member_recovery_keep_following_members() {
         panic!("interface survives");
     };
     assert!(
-        ih.get(ast).methods.iter().any(|m| m.as_method().is_some()),
+        ih.get(ast)
+            .methods
+            .iter()
+            .any(|m| matches!(m, MethodRef::Method(_))),
         "the following signature survives: {:?}",
         ih.get(ast).methods
     );

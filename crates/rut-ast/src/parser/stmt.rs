@@ -16,7 +16,7 @@ use crate::parser::expr::{AtomFrame, AtomMode, ExprFrame, ExprMode};
 use crate::parser::frame::{Boundary, Depth, Done, FenceKind, Fenced, Frame, RecoverReq, Step};
 use crate::parser::item::{item_head, refuse_scope_head, ItemHead, UNCLOSED_BRACE_MSG};
 use crate::parser::ty::TypeFrame;
-use crate::parser::{is_reserved_kw, Name, Parser};
+use crate::parser::{Name, Parser};
 
 pub(crate) const STANDALONE_BLOCK_MSG: &str =
     "a standalone block is not a statement — blocks belong to if/while/for/function/when";
@@ -31,12 +31,12 @@ fn let_fault_keeps_cursor(t: &Tok) -> bool {
             | Tok::RParen
             | Tok::RBracket
             | Tok::Eof
-            | Tok::Ident(_)
+            | Tok::Ident
             | Tok::Int(..)
             | Tok::Float(..)
             | Tok::Str(_)
             | Tok::RawStr(_)
-            | Tok::FStr(_)
+            | Tok::FormattedString(_)
             | Tok::Bool(_)
             | Tok::LParen
             | Tok::LBracket
@@ -198,8 +198,7 @@ impl BlockFrame {
             }
             let node = BlockNode {
                 span: self.closed_span(p),
-                // the `}` closed the block; EOF did not — the edit
-                // lane's survivor rule asks exactly this
+                // the `}` closed the block; EOF did not
                 closed,
                 stmts: std::mem::take(&mut self.stmts),
                 tail: self.tail.take(),
@@ -382,13 +381,9 @@ impl StmtFrame {
                     boundary: Boundary::Semicolon,
                 });
             };
-            let mut mut_span = None;
             let name = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
                 Some(n) => n,
                 None => {
-                    if matches!(p.tok(), Tok::Ident(s) if s == "mut") {
-                        mut_span = Some(p.span());
-                    }
                     let Some(name) = p.expect_ident("a binding name") else {
                         return Step::Recover(RecoverReq {
                             kind: FenceKind::Stmt,
@@ -400,28 +395,6 @@ impl StmtFrame {
                     name
                 }
             };
-            if let Some(sp) = mut_span {
-                if !is_const && !matches!(p.tok(), Tok::Eq | Tok::Colon | Tok::Semi) {
-                    let example = match p.tok() {
-                        Tok::Ident(next) if !is_reserved_kw(next) => {
-                            format!("write `let {next} = 0;`")
-                        }
-                        _ => "write `let name = 0;`".to_string(),
-                    };
-                    p.err(
-                        sp,
-                        format!(
-                            "`mut` is not a keyword — bindings are mutable by default; {example}"
-                        ),
-                    );
-                    return Step::Recover(RecoverReq {
-                        kind: FenceKind::Stmt,
-                        region_lo: self.opener.lo,
-                        offender: sp,
-                        boundary: Boundary::Semicolon,
-                    });
-                }
-            }
             if p.eat_punct(Tok::Colon) {
                 self.stage = StmtStage::LetTy {
                     is_const,
@@ -728,7 +701,7 @@ impl StmtFrame {
         // the header head: `const` (the shallow opt-out — for-of's
         // per-iteration binding) or the plain `let`; the `(` stays for
         // the one recovery skipper when the head is missing
-        if !matches!(&p.peek(1).tok, Tok::Ident(s) if s == "let" || s == "const") {
+        if !matches!(p.peek_ident(1), Some("let" | "const")) {
             let offender = p.peek(1).span;
             p.err(offender, "expected `let` in a for header");
             return Step::Recover(RecoverReq {
@@ -1379,6 +1352,8 @@ pub(crate) struct WhenFrame {
     arm_is_block: bool,
     /// deepest scrutinee / arm body AST depth
     depth: Depth,
+    /// a child was depth-fenced: close at EOF without cascade rows
+    fenced: bool,
     before: usize,
     dmark: usize,
 }
@@ -1401,6 +1376,7 @@ impl WhenFrame {
             arm_pats: Vec::new(),
             arm_is_block: false,
             depth: Depth::ZERO,
+            fenced: false,
             before: 0,
             dmark: 0,
         }
@@ -1417,30 +1393,57 @@ impl WhenFrame {
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
+        if !matches!(&d, Done::Fenced(_)) && p.child_depth.is_poisoned() {
+            self.fenced = true;
+        }
         let d = match d {
-            Done::Fenced(f) => match self.stage {
-                WhenStage::Scrut => Done::Expr(ExprRef::Error(f.error)),
-                WhenStage::Pats => {
-                    p.child_depth = Depth::poison(p.span());
-                    Done::Pat(PatRef::Error(f.error))
-                }
-                WhenStage::Body => {
-                    if f.kind == FenceKind::Block {
-                        Done::Block(p.shallow_block(f.error))
-                    } else {
-                        Done::Expr(ExprRef::Error(f.error))
+            Done::Fenced(f) => {
+                match self.stage {
+                    WhenStage::Scrut => {
+                        if matches!(p.tok(), Tok::RParen) {
+                            p.bump();
+                        }
+                        // skip the dead when tail to the enclosing statement
+                        // boundary, leaving its `;` for the parent
+                        while !p.at_eof() && !matches!(p.tok(), Tok::Semi) {
+                            p.bump();
+                        }
+                        self.fenced = true;
+                    }
+                    WhenStage::Body => {
+                        self.fenced = true;
+                        let body = if f.kind == FenceKind::Block {
+                            ExprRef::Block(p.shallow_block(f.error))
+                        } else {
+                            ExprRef::Error(f.error)
+                        };
+                        p.child_depth = Depth::poison(p.span());
+                        return self.arm_body(p, Done::Expr(body));
+                    }
+                    WhenStage::Pats | WhenStage::Arms => {
+                        self.fenced = true;
                     }
                 }
-                WhenStage::Arms => return Step::Pop(Done::Fenced(f)),
-            },
+                // the refused child is terminal: pop the fence up
+                return Step::Pop(Done::Fenced(f));
+            }
             other => other,
         };
         match self.stage {
             WhenStage::Scrut => match d {
                 Done::Expr(scrut) => {
                     self.depth = self.depth.max(p.child_depth);
-                    p.expect(Tok::RParen);
-                    p.expect(Tok::LBrace);
+                    if self.fenced {
+                        if matches!(p.tok(), Tok::RParen) {
+                            p.bump();
+                        }
+                        if matches!(p.tok(), Tok::LBrace) {
+                            p.bump();
+                        }
+                    } else {
+                        p.expect(Tok::RParen);
+                        p.expect(Tok::LBrace);
+                    }
                     self.scrut = Some(scrut);
                     self.stage = WhenStage::Arms;
                     self.arms_top(p)
@@ -1464,6 +1467,9 @@ impl WhenFrame {
                 }
                 // a failed pattern fences its slot; the arm continues
                 Done::Failed => {
+                    if p.at_eof() {
+                        return Step::Pop(Done::Failed);
+                    }
                     let (before, mark) = (self.before, self.dmark);
                     self.arm_pats.push(PatRef::Error(p.fence(before, mark)));
                     self.step_body(p)
@@ -1475,16 +1481,35 @@ impl WhenFrame {
         }
     }
 
+    fn finish_when(&mut self, p: &mut Parser, poisoned: bool) -> Step {
+        let scrut = self.scrut.take().expect("when without a scrutinee");
+        let arms = std::mem::take(&mut self.arms);
+        p.child_depth = if poisoned {
+            Depth::poison(p.span())
+        } else {
+            Depth::wrap(self.depth, self.opener)
+        };
+        Step::Pop(Done::WhenParts { scrut, arms })
+    }
+
     fn arms_top(&mut self, p: &mut Parser) -> Step {
         if matches!(p.tok(), Tok::RBrace) {
             let close = p.bump();
-            let scrut = self.scrut.take().expect("when without a scrutinee");
-            let arms = std::mem::take(&mut self.arms);
-            if arms.is_empty() {
+            if self.arms.is_empty() && !self.fenced {
                 p.err(close, "a `when` needs at least one arm");
             }
-            p.child_depth = Depth::wrap(self.depth, self.opener);
-            return Step::Pop(Done::WhenParts { scrut, arms });
+            return self.finish_when(p, self.fenced);
+        }
+        if self.fenced {
+            // a depth-fenced when closes at the current boundary without
+            // pushing another arm (the parent statement keeps its `;`)
+            return self.finish_when(p, true);
+        }
+        if p.at_eof() {
+            // no token can start another arm: diagnose the missing brace
+            // and close with the arms so far
+            p.expect(Tok::RBrace);
+            return self.finish_when(p, false);
         }
         self.before = p.pos;
         self.dmark = p.mark();
@@ -1517,7 +1542,7 @@ impl WhenFrame {
         // comma required between expression arms, optional after block
         // arms (the corpus uses `,` after both)
         let had_comma = p.eat_punct(Tok::Comma);
-        if !self.arm_is_block && !had_comma && !matches!(p.tok(), Tok::RBrace) {
+        if !self.fenced && !self.arm_is_block && !had_comma && !matches!(p.tok(), Tok::RBrace) {
             p.err_here("expression arms must be comma-separated");
         }
         let node = WhenArmNode {
@@ -1531,8 +1556,8 @@ impl WhenFrame {
         }
         .alloc_plain(&mut p.ast);
         self.arms.push(node);
-        if p.pos == self.before {
-            p.bump(); // guarantee progress
+        if p.pos == self.before && !p.at_eof() && !self.fenced {
+            p.bump(); // guarantee progress (a token exists)
         }
         self.stage = WhenStage::Arms;
         self.arms_top(p)
@@ -1626,12 +1651,12 @@ impl PatternFrame {
                 .allocate(&mut p.ast),
             ));
         }
-        if matches!(p.tok(), Tok::Ident(_)) {
+        if matches!(p.tok(), Tok::Ident) {
             // path, possibly with generic args, possibly a constructor
             self.stage = PatStage::Path;
             return self.path_run(p);
         }
-        let found = p.peek(0).describe();
+        let found = p.describe_here();
         p.err_here(format!("expected a pattern, found {found}"));
         Step::Pop(Done::Failed)
     }
