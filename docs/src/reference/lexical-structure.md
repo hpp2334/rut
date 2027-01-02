@@ -96,9 +96,10 @@ The keyword set is exactly:
 
 `host` is reserved and cannot name any identifier, member, field, parameter,
 or label — it is owned only by the `host function` / `host async function`
-linkage heads; the lexer still scans every word as an identifier token
-(except `true`/`false`, which lex as `Bool`) and the parser's reserved
-table is the one gate.
+linkage heads; every word lexes as an identifier token carrying its id in
+the unit's name table (except `true`/`false`, which lex as `Bool`), the
+parser compares ids (`rut_ast::sym::RESERVED_KW` is the keyword table),
+and the parser's name gate is the one gate.
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -136,8 +137,9 @@ own name.
 `import { panic } from "builtin";` resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is
-an identifier token (except `true`/`false`, which lex as `Bool`), and the
-parser's own keyword table decides what a word means. Words that are keywords in JavaScript or Rust — `switch`,
+an identifier token carrying its name-table id (except `true`/`false`,
+which lex as `Bool`), and the parser's own keyword table decides what a
+word means — by id, never by spelling. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
 `private`, `extern`, `where`, … — are ordinary identifiers here:
 `let null = 5;` is legal rut. So are the language's own retired

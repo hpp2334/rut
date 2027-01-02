@@ -30,17 +30,20 @@ Four invariants hold for any input, hostile included:
 The parse entry is one door over the one grammar: `Doc::parse(src,
 names) -> Doc` — always a tree, no mode, no recovery switch;
 diagnostics ride `doc.ast().errors()`. Source moves into the artifact
-and the unit's name table is passed by `&mut` (the parse interns into
-it; the store keeps no interner). The frontend is pure Rust with no OS
+and the unit's name table is passed by `&mut` (the lexer names every
+word into it; the store keeps no interner). The frontend is pure Rust with no OS
 or compiler/engine state, so it is fuzzable and reusable in an LSP or
 formatter.
 
 ## The lexer
 
-- One flat `Tok` enum for literals, punctuation, and operators. Keywords are
-  ordinary `Ident`s; the parser matches them by TOKEN text — one table
-  (`rut_ast::parser::RESERVED_KW`) is the whole keyword set, shared with the
-  LSP classifier. The lexer never hard-bans: the parser's one name gate
+- One flat `Tok` enum for literals, punctuation, and operators. Every word
+  lexes as `Ident(IdentId)` — the lexer names it into the unit's table
+  (`Lexer::new(src).run(names, &mut budget)`); `true`/`false` lex as `Bool`.
+  A grammar word is a well-known row (`rut_ast::sym`), the parser compares
+  ids and never spellings, and one table (`rut_ast::sym::RESERVED_KW`, ids)
+  is the whole keyword set, shared with the LSP classifier. The lexer never
+  hard-bans: the parser's one name gate
   refuses any reserved word used as a name. `host` is reserved and accepted
   only as the linkage head of `host function` / `host async function`
   (`of` is the contextual word in the for-of header). A word the grammar
@@ -418,10 +421,11 @@ interpolation row in `f"{Self}"`). The one expression child enumeration (`rut_as
 exhaustive over every `ExprRef`; an `FStrNode` yields each interpolation
 target (`Path`/`Self_`/`Error`).
 
-The AST keeps no interner: a parse interns its names into the unit's
+The AST keeps no interner: the lexer names every word into the unit's
 table, passed by `&mut` — the formatter run's, the LSP world's; in the
 compiler, the package's own table (`Pkg.names`), and each compile copies
-it. An id names a row of ONE table, so ids compare inside that table and
+it. A tree name takes its id from its token, and the parser interns only
+a synthesized spelling (the tuple-field index). An id names a row of ONE table, so ids compare inside that table and
 only there; `Name::in_names` is the one door between two tables (it
 interns the spelling the `Name` carries; `Name` is the compiler-owned
 row label in `rut-compiler`'s private vocabulary, while the table itself
@@ -429,9 +433,10 @@ row label in `rut-compiler`'s private vocabulary, while the table itself
 one-way: text enters by `intern`, ids answer `lookup`, and no code reads
 a name's spelling back out of an id. A row that speaks carries
 `Name { id, text }` — the id compares, the text was rendered once, at
-mint, from a source span or from the row's own structure. The table
-pre-interns a fixed well-known table (`rut_ast::sym`: `self`, `Self`,
-`nil`, `main`, `iterate`, the primitive members, the primitives, …), so
+mint, from a source span or from the row's own structure. The well-known
+range is answered first by a compile-time index over the fixed well-known
+table (`rut_ast::sym`: `self`, `Self`, `nil`, `iterate`, the primitive
+members, the primitives, …), so a fresh `Interner` allocates nothing and
 the well-known ids are the only ids that mean the same in every table, and special names
 compare as `IdentId` equality, never by text.
 
@@ -459,7 +464,7 @@ struct Diag { span: Span, message: String, file: Option<String> }
 
 One budget flows from the lex to the panel: `Doc::parse` creates ONE
 `DiagBudget` per document — the lexer pushes its rows into it
-(`Lexer::run(&mut budget)`), the parser takes it by value and joins its
+(`Lexer::run(names, &mut budget)`), the parser takes it by value and joins its
 rows, and `finish` seals the panel that `ast.errors()` answers. The
 budget dedups exact `(file, span, message)` rows at push time, keeps at
 most `DIAG_MAX = 32` rows, keeps the first *nesting too deep* row past

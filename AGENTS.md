@@ -286,17 +286,21 @@ here.
 `doc` module. Syntax only (reprint, transform) → the grammar's one
 entry `rut_ast::Doc::parse` (fmt does exactly this). Nobody outside
 `rut-ast` drives lex/parse by hand; the one lex entry is
-`Lexer::new(src).run(&mut budget)` over the raw `&str` — there is no
+`Lexer::new(src).run(names, &mut budget)` over the raw `&str` — it names
+every word into the unit's `Interner` and the token carries the id —
+there is no
 normalize/canonical pre-pass, and spans index the raw source (one
 leading BOM skipped as trivia; `\n`, `\r\n`, and lone `\r` are each
 one logical line break). The pipeline lives in the `Doc`.
 
 - **One crate, three layers**: `rut-ast` is the lexer, the tree, AND
   its grammar — `src/lexer/` is the text/token base (source, tokens,
-  spans, diagnostics), `src/ast/` is the vocabulary (the
+  spans, diagnostics — the lexer names every word into the unit's
+  table), `src/ast/` is the vocabulary (the
   store, node structs, handles, the `AstPrinter`, the `Doc`),
   `src/parser/` is the grammar (the frame machine, the one entry
-  `Parser::new(..).parse()`, the keyword tables). They co-change on
+  `Parser::new(..).parse()`, the name gate and the primitive type
+  names). They co-change on
   every syntax edit, so they live
   together; the layers stay nameable so the layer law below can forbid
   reaching into the grammar from read-only lanes. The `ast` module is
@@ -320,11 +324,12 @@ one logical line break). The pipeline lives in the `Doc`.
   one file) holding the untouched raw text, every span indexes that raw
   source (including `\r`; one leading BOM is skipped trivia), and
   `Doc::text(span)` is the join (text queries are span×src joins over
-  the doc's own raw text; nothing else stores text). The lexer owns the
+  the doc's own raw text; nothing else stores text); a word token is
+  `Tok::Ident(IdentId)` — its id in that same table. The lexer owns the
   cursor `{pos, len}`, the raw line table, and the one comment table
   (`Comment { span, next_code, nl_after, attachable }`); its only motion
   verbs are `skip()` and `skip_inline(n)`. The leaf layer is derived
-  once at parse by `Lexer::new(&src).run(&mut budget)` in `Doc::parse`
+  once at parse by `Lexer::new(&src).run(names, &mut budget)` in `Doc::parse`
   (tokens, comments with attachment metadata, raw line starts) — **the
   one budget law**: ONE `DiagBudget` per document, threaded lex →
   parser → `Ast::errors()`; the lex pushes its rows into it, the
@@ -489,7 +494,8 @@ one logical line break). The pipeline lives in the `Doc`.
   law**: one item-head derivation table in the parser answers every
   head/boundary consumer (`at_decl_head` the sync boundary,
   `decl_head_kind` the statement-position refusal; `function (` is
-  the closure head, never an item head) — no second keyword table.
+  the closure head, never an item head) — no second keyword table
+  (`sym::RESERVED_KW` is the one).
   **The let-rung law**: a `let`/`const` whose name parsed keeps its
   node — a real `LetStmtNode` with the damage in its `Error` slot; no
   typed/untyped distinction. The recovery
@@ -529,7 +535,18 @@ one logical line break). The pipeline lives in the `Doc`.
   crate, through any door, reads a name's spelling back from an id. An
   id is for comparing; text enters through exactly two doors — a source
   name's own span (`Doc::text(name.span)`) or a synthesized row's label,
-  rendered once at mint from its structure. A table is one unit's — the
+  rendered once at mint from its structure. The well-known range
+  `0..WELL_KNOWN.len()` is answered FIRST by a compile-time index over
+  the rows (`sym::index`, a fixed byte trie — no heap, no per-instance
+  rows), so `Interner::new()` allocates nothing and a well-known word is
+  never hashed. The lexer names every word: `Tok::Ident(IdentId)` is the
+  token's id in the unit's table, a grammar word is a `WELL_KNOWN` row
+  (`sym::RESERVED_KW` is the keyword table, ids), and the parser compares
+  ids — no parser site reads a word's text; the parse interns one
+  synthesized spelling only (the tuple-field index). A consumer that must
+  spell a keyword with no span to slice owns its labels (the LSP's
+  keyword completion tier), pinned by test against `sym::RESERVED_KW`.
+  A table is one unit's — the
   formatter run's, the LSP world's, a compiler package's — and
   `Name::in_names` is the one door between two tables (the
   package-name-table law). `Interner`, `IdentId` and the well-known
