@@ -1,12 +1,14 @@
 //! THE ONE HEAD LAW and THE LET-RUNG LAW, pinned through the one parse
 //! entry and the tree's typed reads.
 //!
-//! The head table answers two doors: `at_decl_head` (the sync boundary —
-//! a NAMED block-boundary head) and `decl_head_kind` (the
-//! statement-position refusal — named or not); `function (` is
-//! `ItemHead::None` (the closure head). The let rung: a `let`/`const`
-//! whose name parsed is a real `LetStmtNode` — the damage is an `Error`
-//! in the broken slot; no typed/untyped distinction.
+//! The head table answers through its answer type's doors:
+//! `ItemHead::is_decl_head` (the sync boundary — a NAMED
+//! block-boundary head) and `ItemHead::decl_kind` (the
+//! statement-position refusal — named or not), both doors on the
+//! table's answer; `function (` is `ItemHead::None` (the closure
+//! head). The let rung: a `let`/`const` whose name parsed is a real
+//! `LetStmtNode` — the damage is an `Error` in the broken slot; no
+//! typed/untyped distinction.
 
 mod common;
 

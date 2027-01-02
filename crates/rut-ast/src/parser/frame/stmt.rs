@@ -353,7 +353,7 @@ impl StmtFrame {
     /// the head; the one recovery transaction consumes the balanced
     /// declaration body (or its `;`) once so later statements survive.
     fn refuse_declaration(&mut self, p: &mut Parser) -> Option<Step> {
-        let kind = p.decl_head_kind()?;
+        let kind = p.item_head().decl_kind()?;
         let head = p.span();
         p.err(head, kind.decl_message());
         Some(Step::Recover(RecoverReq {

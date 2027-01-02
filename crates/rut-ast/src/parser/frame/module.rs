@@ -1,9 +1,11 @@
-//! The module frame — declarations only; the root module's EOF
-//! allocation IS the tree's root, and the fence bound applies at the
-//! item list the same way it does everywhere.
+//! The module frame — declarations only; the frame owns the module's
+//! policy (each refused head gets the module's own sentence). The root
+//! module's EOF allocation IS the tree's root, and the fence bound
+//! applies at the item list the same way it does everywhere.
 
-use super::{Boundary, Done, FenceKind, FrameEntry, RecoverReq, Step};
+use super::{Boundary, Done, FenceKind, Frame, FrameEntry, RecoverReq, Step};
 use crate::lexer::span::Span;
+use crate::parser::head::{ItemHead, ItemHeadKind};
 use crate::parser::Parser;
 use crate::ItemRef;
 
@@ -33,10 +35,53 @@ impl ModuleFrame {
             return Step::Pop(Done::Root(m));
         }
         self.entry = FrameEntry::capture(p);
-        match p.classify_item() {
-            Some(fr) => Step::Push(fr),
-            None => self.recover(p),
+        match p.item_head() {
+            // a declaration head enters its own frame — THE ENTRY TABLE; a
+            // module item starts with no modifier aboard
+            ItemHead::Declaration { kind, .. } => Step::Push(Frame::entered(p, kind, Vec::new())),
+            // THE MODULE POLICY: a module contains declarations only
+            ItemHead::Refused { kind } => self.refuse_head(p, kind),
+            ItemHead::None => {
+                p.err_with(p.span(), |p| {
+                    format!("expected a declaration, found {}", p.describe_here())
+                });
+                self.recover(p)
+            }
         }
+    }
+
+    /// THE MODULE POLICY — a module contains declarations only. Each refused
+    /// head gets the module's own sentence, once; only the boot `primitive`
+    /// word is consumed (the fence then starts after it). A specific row
+    /// suppresses `recover`'s generic one (the entry watermark).
+    fn refuse_head(&mut self, p: &mut Parser, kind: ItemHeadKind) -> Step {
+        let sp = p.span();
+        match kind {
+            // `public` is a MEMBER modifier — at an item head it is refused
+            // once, naming `export`; a scoped `public(..)` takes the same refusal
+            ItemHeadKind::PublicScoped => p.err(
+                sp,
+                "`public` marks a struct member — a top-level declaration is exported with `export`",
+            ),
+            ItemHeadKind::ModuleLet => p.err(
+                sp,
+                "`let` is a function-local binding — a module constant is \
+                 declared with `const` (`const NAME: T = value;`)",
+            ),
+            ItemHeadKind::StatementKeyword => p.err(
+                sp,
+                "statements are not allowed at module scope — modules contain declarations only",
+            ),
+            ItemHeadKind::PrimitiveRefused => {
+                p.err(
+                    sp,
+                    "a boot primitive is engine-linked — spell `intrinsic primitive <name> { .. }`",
+                );
+                p.bump();
+            }
+            _ => unreachable!("a declaration head enters its frame"),
+        }
+        self.recover(p)
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {

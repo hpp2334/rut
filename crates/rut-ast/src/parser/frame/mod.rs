@@ -65,11 +65,12 @@ pub(crate) use type_body::TypeBodyFrame;
 pub(crate) use when::WhenFrame;
 
 use crate::lexer::span::{Span, MAX_DEPTH};
+use crate::parser::head::ItemHeadKind;
 use crate::parser::recover::RecoverFrame;
 use crate::parser::Parser;
 use crate::{
-    BlockNode, ErrorNode, ExprRef, Handle, IfNode, ItemRef, ModuleNode, ParamRef, PatRef, StmtRef,
-    TyRef,
+    BlockNode, ErrorNode, ExprRef, Handle, IfNode, ItemRef, Linkage, ModKind, ModifierNode,
+    ModuleNode, ParamRef, PatRef, StmtRef, TyRef,
 };
 
 /// The ONE structural depth record a frame hands its parent: the local
@@ -317,6 +318,39 @@ pub(crate) enum Frame {
 }
 
 impl Frame {
+    /// THE ENTRY TABLE — the frame a declaration head enters, one line per
+    /// kind: each frame's own constructor says how it is built (the word it
+    /// consumes, the modifier it records). A refused head enters no frame —
+    /// its list frame owns the refusal.
+    pub(crate) fn entered(p: &mut Parser, kind: ItemHeadKind, mods: Vec<ModifierNode>) -> Frame {
+        match kind {
+            ItemHeadKind::Import => Frame::Import(ImportFrame::at_keyword(mods)),
+            ItemHeadKind::Export => Frame::Export(ExportFrame::new()),
+            ItemHeadKind::Const => Frame::ModuleConst(ModuleConstFrame::new(mods)),
+            ItemHeadKind::Type => Frame::Alias(TypeAliasFrame::new(mods)),
+            ItemHeadKind::Enum => Frame::Enum(EnumFrame::new(mods)),
+            ItemHeadKind::Struct => Frame::Struct(TyDeclFrame::new(mods)),
+            ItemHeadKind::Interface => Frame::Interface(InterfaceFrame::new(mods)),
+            ItemHeadKind::Fn => Frame::Fn(FnFrame::new(mods)),
+            ItemHeadKind::AsyncFn => Frame::Fn(FnFrame::entered_on(p, mods, ModKind::Async)),
+            ItemHeadKind::OfferFn => Frame::Fn(FnFrame::entered_on(p, mods, ModKind::Offer)),
+            ItemHeadKind::HostFn | ItemHeadKind::HostAsyncFn => {
+                Frame::Surface(SurfaceFrame::new(Linkage::Host, mods))
+            }
+            ItemHeadKind::IntrinsicFn
+            | ItemHeadKind::IntrinsicStruct
+            | ItemHeadKind::IntrinsicPrimitive => {
+                Frame::Surface(SurfaceFrame::new(Linkage::Intrinsic, mods))
+            }
+            ItemHeadKind::PublicScoped
+            | ItemHeadKind::ModuleLet
+            | ItemHeadKind::StatementKeyword
+            | ItemHeadKind::PrimitiveRefused => {
+                unreachable!("a refused head enters no frame ({kind:?})")
+            }
+        }
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser, done: Option<Done>) -> Step {
         match done {
             None => match self {

@@ -94,17 +94,17 @@ impl TyDeclFrame {
     fn after_impl(&mut self, p: &mut Parser) -> Step {
         if p.at_kw("implement") {
             p.bump(); // implement
-            if !matches!(p.tok(), Tok::Ident) || p.at_decl_head() {
+            if !matches!(p.tok(), Tok::Ident) || p.item_head().is_decl_head() {
                 p.err_here("expected an interface name after `implement`");
                 // drop the offending run without crossing a following
                 // item's head, so a bodiless malformed head leaves the
                 // next item to the top-level frame
                 while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
-                    && !p.at_decl_head()
+                    && !p.item_head().is_decl_head()
                 {
                     p.bump();
                 }
-                if p.at_decl_head() {
+                if p.item_head().is_decl_head() {
                     return self.recover_item(p);
                 }
                 return self.push_body();
@@ -177,14 +177,14 @@ impl TyDeclFrame {
             // parsed list, the body, and the following items survive
             (TdStage::ImplTy, Done::Failed) => {
                 while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
-                    && !p.at_decl_head()
+                    && !p.item_head().is_decl_head()
                 {
                     p.bump();
                 }
                 // a malformed bodiless head followed by another item: fail
                 // THIS item and let the module frame resync at the next
                 // declaration (D's body must not become C's body)
-                if p.at_decl_head() {
+                if p.item_head().is_decl_head() {
                     return self.recover_item(p);
                 }
                 self.push_body()

@@ -125,15 +125,15 @@ impl BlockFrame {
     fn next_stmt(&mut self, p: &mut Parser) -> Step {
         let closed = p.eat_punct(Tok::RBrace);
         // A named declaration head at a statement boundary closes an
-        // open (unclosed) block and returns to the module frame — the
-        // one boundary predicate `at_decl_head` (the closure head
-        // answers `None`; an unnamed head is a broken declaration kept
-        // for the statement frame's refusal lane). A balanced body
-        // whose own `}` is still ahead keeps the declaration in the
-        // statement frame's refusal lane so the block survives.
+        // open (unclosed) block and returns to the module frame —
+        // `ItemHead::is_decl_head` (the closure head answers `None`; an
+        // unnamed head is a broken declaration kept for the statement
+        // frame's refusal lane). A balanced body whose own `}` is
+        // still ahead keeps the declaration in the statement frame's
+        // refusal lane so the block survives.
         let decl_head = !closed
             && !p.at_eof()
-            && p.at_decl_head()
+            && p.item_head().is_decl_head()
             && (!self.braced || !p.closes_at_own_level_ahead());
         if closed || p.at_eof() || decl_head {
             if !closed && self.braced {
