@@ -19,6 +19,18 @@ fn parser_source(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
+/// One measured-panel arm — (source, row lo..hi, the sentence, the
+/// fence's text, whether the `after` fn rides behind the case, what
+/// follows the fence).
+type Arm = (
+    &'static str,
+    (u32, u32),
+    &'static str,
+    &'static str,
+    bool,
+    Option<fn(&ItemRef) -> bool>,
+);
+
 #[test]
 fn one_item_head_table_and_no_retired_tables() {
     let item = parser_source("head.rs");
@@ -32,7 +44,7 @@ fn one_item_head_table_and_no_retired_tables() {
         "pub(crate) fn is_decl_head(self) -> bool",
         "pub(crate) fn decl_kind(self) -> Option<ItemHeadKind>",
     ] {
-        assert!(item.contains(needle), "item.rs missing `{needle}`");
+        assert!(item.contains(needle), "head.rs missing `{needle}`");
     }
     for variant in [
         "Import",
@@ -104,7 +116,8 @@ fn one_item_head_table_and_no_retired_tables() {
         !all.contains("item_start_word"),
         "the retired word table must be gone"
     );
-    // one item_head definition, asked from the dispatch/boundary doors
+    // one item_head definition, asked by the ItemHead doors,
+    // ModuleFrame::step, ExportFrame::step and sync_item
     assert_eq!(
         all.matches("fn item_head(&self)").count(),
         1,
@@ -295,19 +308,14 @@ fn item_resync_balances_nested_declarations_and_never_stops_at_inner_semis() {
 
 #[test]
 fn the_module_policy_and_the_export_policy_speak_in_their_own_voice() {
-    // (source, row lo..hi, the sentence, the fence's text, whether the
-    // `after` fn rides behind the case, what follows the fence). The
-    // cases whose fence consumes the whole source are probed with the
-    // `after` fn behind them; the cases whose fence stops at a
+    // The cases whose fence consumes the whole source are probed with
+    // the `after` fn behind them; the cases whose fence stops at a
     // declaration head inside the source carry that declaration as the
     // item that follows (the measured panel's `then Fn`/`then Import`).
     let after = "\nfunction after() -> int32 { return 1; }\n";
     let is_fn: fn(&ItemRef) -> bool = |i| matches!(i, ItemRef::Fn(_));
     let is_import: fn(&ItemRef) -> bool = |i| matches!(i, ItemRef::Import(_));
-    // the row is the panel's shape — (source, row span, sentence, fence text,
-    // with_after flag, what follows the fence)
-    #[allow(clippy::type_complexity)]
-    let cases: [(&str, (u32, u32), &str, &str, bool, Option<fn(&ItemRef) -> bool>); 11] = [
+    let cases: [Arm; 11] = [
         ("let x = 1;", (0, 3), "`let` is a function-local binding — a module constant is declared with `const` (`const NAME: T = value;`)", "let x = 1;", true, Some(is_fn)),
         ("primitive p { }", (0, 9), "a boot primitive is engine-linked — spell `intrinsic primitive <name> { .. }`", "primitive p { }", true, Some(is_fn)),
         ("return 1;", (0, 6), "statements are not allowed at module scope — modules contain declarations only", "return 1;", true, Some(is_fn)),
