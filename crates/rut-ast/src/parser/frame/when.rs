@@ -93,7 +93,7 @@ impl WhenFrame {
                             let h = p.alloc(f.error);
                             ExprRef::Error(h)
                         };
-                        return self.arm_body(p, Done::Expr(body, Depth::poison(p.span())));
+                        return self.arm_body(p, body, Depth::poison(p.span()));
                     }
                     WhenStage::Pats | WhenStage::Arms => {
                         self.fenced = true;
@@ -158,7 +158,12 @@ impl WhenFrame {
                 }
                 _ => unreachable!("when-arm patterns are patterns"),
             },
-            WhenStage::Body => self.arm_body(p, d),
+            WhenStage::Body => match d {
+                Done::Expr(e, dd) => self.arm_body(p, e, dd),
+                Done::Block(b, dd) => self.arm_body(p, ExprRef::Block(b), dd),
+                Done::Failed => Step::Pop(Done::Failed),
+                _ => unreachable!("when arm body is an expression or block"),
+            },
             WhenStage::Arms => unreachable!("when arms stage has no pending child"),
         }
     }
@@ -213,14 +218,8 @@ impl WhenFrame {
         }
     }
 
-    fn arm_body(&mut self, p: &mut Parser, d: Done) -> Step {
-        self.depth = self.depth.max(d.depth());
-        let body = match d {
-            Done::Expr(e, _) => e,
-            Done::Block(b, _) => ExprRef::Block(b),
-            Done::Failed => return Step::Pop(Done::Failed),
-            _ => unreachable!("when arm body is an expression or block"),
-        };
+    fn arm_body(&mut self, p: &mut Parser, body: ExprRef, depth: Depth) -> Step {
+        self.depth = self.depth.max(depth);
         // comma required between expression arms, optional after block
         // arms (the corpus uses `,` after both)
         let had_comma = p.eat_punct(Tok::Comma);
