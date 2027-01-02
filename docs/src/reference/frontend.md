@@ -282,10 +282,12 @@ are no balancing scans:
   is only the function/function-type return arrow.
 - **Value generic arguments are turbofish `::<...>`.** A generic
   application in value position marks its type arguments with `::` —
-  `Box::<int32>(...)`, `decode_json::<[DocRow]>(doc)`,
-  `reflect::Value::of::<int32>(5)`, `v.get::<int32>()`,
-  `map::<string, int32>{ "a": 1 }` — and the `::` + `<` pair decides the
-  suffix directly. Type positions (`Box<int32>`, `map<string, int32>`,
+  `Box::<int32>(...)`, `decode_json::<[DocRow]>(doc)`, `id::<int32>`,
+  `Bar::put::<int32>`, `reflect::Value::of::<int32>(5)`,
+  `v.get::<int32>()`, `map::<string, int32>{ "a": 1 }` — and the `::` +
+  `<` pair decides the suffix directly. The same suffix names a generic
+  function or member value (`let f = id::<int32>;`). Type positions
+  (`Box<int32>`, `map<string, int32>`,
   `Future<(uint32, T)>`), generic declarations (`function f<T>(..)`), and
   pattern paths (`Foo<T>(x)`) keep `<...>`: their grammars have no `<`
   comparison, so their `<...>` is unambiguous. `Box<int32>(1)` in

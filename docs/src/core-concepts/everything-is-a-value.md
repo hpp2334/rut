@@ -17,10 +17,15 @@ split explains assignment, parameter passing, equality, and why
 | `==` | by value | `string`/`bytes`: by content; function values and everything else: identity |
 
 > **Function values.** Every function value is a closure object. A named
-> function's value is one canonical closure object, so `add == add` and
-> `let f = add; f == add` are `true`; a closure expression mints a fresh
-> object per evaluation, so `g() != g()` and `mk() != mk()` are `true`.
-> Closure objects compare by identity — see
+> function's value is one canonical closure object per function and type
+> instantiation, so `add == add`, `let f = add; f == add`, and
+> `tag::<int32> == tag::<int32>` are `true`; generic instantiations are
+> named with `::<...>` (`id::<int32>`), and distinct instantiations of the
+> same function type are distinct objects (`tag::<int32> != tag::<string>`),
+> while instantiations with different function types are not
+> `==`-comparable. A closure expression mints a fresh object per
+> evaluation, so `g() != g()` and `mk() != mk()` are `true`. Closure
+> objects compare by identity — see
 > [Rc and identity](../reference/rc-identity.md).
 
 There is no third regime. No type is "sometimes copied, sometimes

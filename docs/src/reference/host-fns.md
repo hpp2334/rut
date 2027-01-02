@@ -202,8 +202,11 @@ Rules:
   and async host calls (named and namespace) compile, emit one demand
   with leading `uint32` shapes, and boot-bind. A type parameter in the
   value-signature leaf position is not a crossing type and refuses at its
-  span. A generic host row used as a first-class function value refuses.
-  An async host row's answer is one crossing shape, never a tuple. No
+  span. Host rows (generic or not) have no first-class function value:
+  every value spelling refuses at compile with the call-only diagnostic
+  (`\`name\` is a host function row — call it; it has no function value`),
+  while generic host calls remain legal with their prepended wire type
+  ids. An async host row's answer is one crossing shape, never a tuple. No
   user diagnostic carries an internal unspanned linker body tag; an
   unresolved linker body carries the reserving call's source span naming
   the target package/declaration.

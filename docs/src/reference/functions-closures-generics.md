@@ -113,9 +113,13 @@ offer function main() {
   (`Box::<int32>::get`), or takes them from the expected `function` type's receiver
   slot (`let f: function(Box<int32>) -> int32 = Box::get;`). An unspelled generic
   diagnoses with the fix.
-- A generic member has no value — call it with its type arguments
-  (`Tally::put::<int32>(t, v)`).
-- `async` members have no value — call them on a value.
+- A generic member's value spells its type arguments with the turbofish:
+  `Bar::put::<int32>` is a `function(Bar, int32) -> int32` value, and
+  `Bar::put::<int32>(b, v)` is the same call. An unspelled generic member
+  value diagnoses with the spelling hint (`Bar::put` is generic — spell
+  the type arguments (`Bar::put::<..>`)).
+- `async` members have a value too: the value's return type is `Future<T>`
+  (the call site awaits the result).
 - Interface members are signatures, not bodies: there is nothing to
   point at.
 
@@ -153,10 +157,14 @@ add=3 area=3.1415927 inc=2
   grouping or a tuple, never a closure.
 - **Identity**: function values compare by object identity. A named
   function (or member) value is **one canonical zero-capture closure
-  object per function — and per type instantiation** — so `add == add`,
+  object per function and per type instantiation** — so `add == add`,
   `let f = add; f == add`, and `f() == f()` (where `f` returns `z`) are
-  `true`; `Tally::plus == Tally::plus`, `id::<int32> == id::<int32>` are
-  `true`, while `id::<int32> != id::<int64>`. A **closure expression**
+  `true`; `Tally::plus == Tally::plus`, `id::<int32> == id::<int32>`, and
+  `tag::<int32> != tag::<string>` (for a `function tag<T>() -> int32`)
+  are `true` — distinct instantiations with the same function type are
+  distinct objects. `id::<int32>` and `id::<int64>` have **different
+  function types**, so they are not comparable with `==` at all —
+  equality requires equal operand types. A **closure expression**
   mints a **fresh object per evaluation**, so `g() != g()` (where `g`
   returns `z()`) and `mk() != mk()` are `true`. Matching code or captures
   do not make two closure objects equal, and a named function's object
@@ -179,6 +187,7 @@ add=3 area=3.1415927 inc=2
 import { Logger } from "ink";
 
 function add(x: int32) -> int32 { return x + 1; }
+function tag<T>() -> int32 { return 0; }
 function z() -> function() -> int32 { return function () -> int32 { return 1; }; }
 function f() -> function() -> function() -> int32 { return z; }
 function g() -> function() -> int32 { return z(); }
@@ -191,12 +200,14 @@ offer function main() {
     let canonical = f() == f();                  // true — z as a value is canonical
     let fresh = g() != g();                      // true — each z() mints a new object
     let mixed = add != (function (x: int32) -> int32 { return x + 1; });
-    log.info(f"named={named_same} alias={alias_same} canonical={canonical} fresh={fresh} mixed={mixed}");
+    let tag_same = tag::<int32> == tag::<int32>;      // true — one object per instantiation
+    let tag_distinct = tag::<int32> != tag::<string>; // true — distinct instantiations, same fn type
+    log.info(f"named={named_same} alias={alias_same} canonical={canonical} fresh={fresh} mixed={mixed} tag_same={tag_same} tag_distinct={tag_distinct}");
 }
 ```
 
 ```text
-named=true alias=true canonical=true fresh=true mixed=true
+named=true alias=true canonical=true fresh=true mixed=true tag_same=true tag_distinct=true
 ```
 
 ## Generics
@@ -213,12 +224,14 @@ offer function main() {
     let log = Logger::new("t");
     let head = first([10, 20], -1);      // first::<int32>   — monomorphized
     let name = first(["a", "b"], "?");   // first::<string>   — separate instance
-    log.info(f"{head} {name}");
+    let head_fn = first::<int32>;        // the explicit instantiation's value
+    let v = head_fn([10, 20], -1);
+    log.info(f"{head} {name} {v}");
 }
 ```
 
 ```text
-10 a
+10 a 10
 ```
 
 - **Generics monomorphize at compile time**: each instantiation emits
@@ -226,7 +239,9 @@ offer function main() {
   arguments are spelled with turbofish `::<...>` at value call sites —
   free calls (`first::<int32>(xs, -1)`), method calls
   (`self.st.get::<T>(self)`), static calls (`map::<string, int32>::new()`),
-  and record literals (`map::<string, int32>{ "a": 1 }`). Type positions keep
+  and record literals (`map::<string, int32>{ "a": 1 }`) — and at named
+  function or member values too (`let f = id::<int32>;`,
+  `Bar::put::<int32>`). Type positions keep
   `<...>` (`let xs: [int32] = ...;`, `Box<int32>`).
 - Interface-typed arguments are ordinary arguments: a `T` instantiated at an
   interface type becomes a handle slot, implementing no interface and

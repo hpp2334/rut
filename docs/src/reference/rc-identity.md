@@ -93,15 +93,19 @@ element-wise story. `a != b` is its negation.
 - Enum members are immortal singletons, so `Flavor::Sour == Flavor::Sour`
   is `true` — the one place identity quietly behaves as value.
 - Closure objects compare by identity. A **named** function (or member)
-  value is one canonical closure object per function — and per type
+  value is one canonical closure object per function and per type
   instantiation — so `add == add`, `let f = add; f == add`, `f() == f()`
   (where `f` returns `z`), `Tally::plus == Tally::plus`, and
-  `id::<int32> == id::<int32>` are `true`, while
-  `id::<int32> != id::<int64>`; a **closure expression** evaluates to a
-  new object each time, so `g() != g()` (where `g` returns `z()`) and
-  `mk() != mk()` are `true`. Matching code or captures do not make two
-  closure objects equal, and a named function's object never equals a
-  closure expression's object of the same type.
+  `id::<int32> == id::<int32>` are `true`; distinct instantiations of the
+  same function type are distinct objects, so `tag::<int32> != tag::<string>`
+  (for a `function tag<T>() -> int32`). Instantiations with different
+  function types are not `==`-comparable at all (`id::<int32>` and
+  `id::<int64>` have different function types, and equality requires equal
+  types). A **closure expression** evaluates to a new object each time, so
+  `g() != g()` (where `g` returns `z()`) and `mk() != mk()` are `true`.
+  Matching code or captures do not make two closure objects equal, and a
+  named function's object never equals a closure expression's object of
+  the same type.
 - `?T == ?T` compares as `T | nil`: two `nil`s are equal, a `nil` and a
   present value are not, two present values by `T`'s law; `p == nil`
   compares against the null slot — the guard. `?function(..)` follows

@@ -306,9 +306,9 @@ needs no reflect door: `Counter::add` **is** a function value (the
 receiver is the first argument), and from a view the road is
 recover-then-call — `v.get::<Counter>()!` and the ordinary `c.add(2)`, or
 `v.get::<Shape>()` for the interface dispatch. There is no
-`invoke`, no `construct`, and no method enumeration: async and generic
-members refuse at their spelling with the language's own diagnostics
-(a member value of an async or generic method does not exist).
+`invoke`, no `construct`, and no method enumeration: async member values
+exist and return `Future<T>`, and a generic member value spells its type
+arguments (`Tally::put::<int32>`).
 
 Building an enum member from a name is the same shape: loop
 `t.member_name(i)` to find the ordinal, then

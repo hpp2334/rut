@@ -159,7 +159,13 @@ head=10 name=a
 ```
 
 `T` is inferred from the arguments; you rarely spell `first::<int32>(..)`
-explicitly. Two rules to know:
+explicitly. A generic function also has a value once you spell its
+instantiation — `let head_fn = first::<int32>;` has type
+`function([int32], int32) -> int32`, and `head_fn(xs, -1)` is the same
+call. The value is one canonical object per instantiation
+(`head_fn == first::<int32>`), and a bare generic value name diagnoses
+with the spelling hint (`first` is generic — spell the type arguments
+(`first::<..>`)). Two rules to know:
 
 - A bare `T` has **no methods** — you cannot call anything on a value
   whose type is just `T`. Pass concrete values in, spell an interface
