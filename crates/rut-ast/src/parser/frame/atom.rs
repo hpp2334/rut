@@ -2,7 +2,7 @@
 //! literals, paths and turbofish generic arguments, calls and member
 //! calls with their partial/incomplete rungs, records, tuples, arrays
 //! and the repeat, `async`, `__builtin_typeof`, and the terminal
-//! absorptions a depth-fenced child leaves behind.
+//! landings a depth-fenced child leaves behind.
 
 use super::block::BlockFrame;
 use super::expr::{ExprFrame, ExprMode};
@@ -16,9 +16,9 @@ use crate::lexer::span::Span;
 use crate::lexer::token::{FloatSuffix, Tok};
 use crate::parser::{is_reserved_kw, Name, Parser};
 use crate::{
-    ArrayLitNode, ArrayRepeatNode, AssertNode, AsyncBlockNode, CallNode, ExprRef, FieldInit,
-    FieldNode, IfExprNode, IndexNode, Lit, LitNode, MethodNode, PathNode, PathSeg, RecordLitNode,
-    SelfNode, TupleNode, TyRef, TypeidNode, WhenExprNode,
+    ArrayLitNode, ArrayRepeatNode, AssertNode, AsyncBlockNode, BlockNode, CallNode, ExprRef,
+    FieldInit, FieldNode, Handle, IfExprNode, IndexNode, Lit, LitNode, MethodNode, PathNode,
+    PathSeg, RecordLitNode, SelfNode, TupleNode, TyRef, TypeidNode, WhenExprNode,
 };
 
 /// Can this token begin a type? The `__builtin_typeof` operand's gate —
@@ -1204,7 +1204,7 @@ impl AtomFrame {
     /// A depth-fenced child is terminal for its container: close with a
     /// partial/error node (or hand the error up) instead of re-pushing
     /// another child at the same token.
-    fn absorb_fenced(&mut self, p: &mut Parser, f: Fenced) -> Step {
+    fn fenced_arrived(&mut self, p: &mut Parser, f: Fenced) -> Step {
         // the atom frame's one landing: the fence value lands here, once,
         // and the typed slot it answers carries the handle
         let error = p.alloc(f.error);
@@ -1214,29 +1214,25 @@ impl AtomFrame {
             return match self.stage {
                 AtomStage::AsyncBody { .. } => {
                     let (b, d) = p.shallow_block(error, f.depth);
-                    self.absorb(p, Done::Block(b, d))
+                    self.async_body_done(p, b, d)
                 }
                 AtomStage::TypeidTy { .. }
                 | AtomStage::PathGen { .. }
                 | AtomStage::PathSegGen { .. }
-                | AtomStage::PostDotGen { .. } => {
-                    self.absorb(p, Done::Ty(TyRef::Error(error), Depth::ZERO))
-                }
-                _ => self.absorb(p, Done::Expr(ExprRef::Error(error), Depth::ZERO)),
+                | AtomStage::PostDotGen { .. } => self.ty_done(p, TyRef::Error(error), Depth::ZERO),
+                _ => self.expr_done(p, ExprRef::Error(error), Depth::ZERO),
             };
         }
         match self.stage {
             AtomStage::AsyncBody { .. } => {
                 let (b, d) = p.shallow_block(error, f.depth);
-                self.absorb(p, Done::Block(b, d))
+                self.async_body_done(p, b, d)
             }
             AtomStage::TypeidTy { .. }
             | AtomStage::PathGen { .. }
             | AtomStage::PathSegGen { .. }
-            | AtomStage::PostDotGen { .. } => {
-                self.absorb_terminal_ty(p, TyRef::Error(error), f.depth)
-            }
-            _ => self.absorb_terminal_expr(p, ExprRef::Error(error), f.depth),
+            | AtomStage::PostDotGen { .. } => self.terminal_ty(p, TyRef::Error(error), f.depth),
+            _ => self.terminal_expr(p, ExprRef::Error(error), f.depth),
         }
     }
 
@@ -1265,7 +1261,7 @@ impl AtomFrame {
         }
     }
 
-    fn absorb_terminal_ty(&mut self, p: &mut Parser, t: TyRef, poison: Depth) -> Step {
+    fn terminal_ty(&mut self, p: &mut Parser, t: TyRef, poison: Depth) -> Step {
         let span = p.span_from(self.lo.lo);
         let node = match &mut self.stage {
             AtomStage::TypeidTy { lo } => p.alloc(TypeidNode {
@@ -1306,7 +1302,7 @@ impl AtomFrame {
         self.leave_terminal(node, poison)
     }
 
-    fn absorb_terminal_expr(&mut self, p: &mut Parser, e: ExprRef, poison: Depth) -> Step {
+    fn terminal_expr(&mut self, p: &mut Parser, e: ExprRef, poison: Depth) -> Step {
         let span = p.span_from(self.lo.lo);
         match &mut self.stage {
             AtomStage::Primary | AtomStage::Postfix { .. } | AtomStage::PathColons { .. } => {
@@ -1449,7 +1445,7 @@ impl AtomFrame {
                 let ExprRef::Error(h) = e else {
                     unreachable!("terminal expression at a type-arg stage is an error fence")
                 };
-                self.absorb_terminal_ty(p, TyRef::Error(h), poison)
+                self.terminal_ty(p, TyRef::Error(h), poison)
             }
             AtomStage::PostIndex { recv } => {
                 let recv = *recv;
@@ -1460,180 +1456,188 @@ impl AtomFrame {
         }
     }
 
+    fn async_body_done(&mut self, p: &mut Parser, b: Handle<BlockNode>, d: Depth) -> Step {
+        match self.stage {
+            AtomStage::AsyncBody { lo } => {
+                let e = p.alloc(AsyncBlockNode {
+                    span: p.span_from(lo),
+                    body: b,
+                });
+                self.depth = Depth::wrap(d, self.lo);
+                self.finish(p, e)
+            }
+            _ => unreachable!("atom frame received a block outside the async body"),
+        }
+    }
+
+    fn expr_done(&mut self, p: &mut Parser, e: ExprRef, cd: Depth) -> Step {
+        if cd.is_poisoned() {
+            return self.terminal_expr(p, e, cd);
+        }
+        match &mut self.stage {
+            AtomStage::Primary => {
+                self.depth = self.depth.max(cd);
+                self.finish(p, e)
+            }
+            AtomStage::AsyncBody { .. } => {
+                unreachable!("atom frame received an expr inside the async body")
+            }
+            AtomStage::TypeidTy { .. } => {
+                unreachable!("atom frame received an expr inside the type operand")
+            }
+            AtomStage::Paren {
+                first,
+                e: slot,
+                elems,
+                ..
+            } => {
+                self.sub_depth = self.sub_depth.max(cd);
+                if *first {
+                    *slot = Some(e);
+                    *first = false;
+                } else {
+                    // THE FENCE BOUND: the tuple's entry list
+                    // behind an Error drops the fence in hand
+                    let slot_is_error = slot
+                        .as_ref()
+                        .is_some_and(|x| matches!(x, ExprRef::Error(_)));
+                    let last_is_error = match elems.last() {
+                        Some(x) => matches!(x, ExprRef::Error(_)),
+                        None => slot_is_error,
+                    };
+                    if !matches!(e, ExprRef::Error(_)) || !p.fence_dropped(last_is_error) {
+                        elems.push(e);
+                    }
+                }
+                self.paren_top(p)
+            }
+            AtomStage::Array { elems } => {
+                self.sub_depth = self.sub_depth.max(cd);
+                // THE FENCE BOUND: the entry list behind an Error
+                // drops the fence in hand
+                let last_is_error = matches!(elems.last(), Some(ExprRef::Error(_)));
+                if !matches!(e, ExprRef::Error(_)) || !p.fence_dropped(last_is_error) {
+                    elems.push(e);
+                }
+                // `;` switches to the repeat form `[ v; n ]`
+                if matches!(p.tok(), Tok::Semi) {
+                    let semi = p.bump();
+                    let value = elems.pop().expect("repeat value");
+                    self.stage = AtomStage::Repeat { value };
+                    return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)));
+                }
+                if p.eat_punct(Tok::Comma) {
+                    self.array_top(p)
+                } else {
+                    p.expect(Tok::RBracket);
+                    let elems = std::mem::take(elems);
+                    let new_depth = Depth::wrap(self.sub_depth, self.lo);
+                    if let Some(step) = self.check_node(p, new_depth) {
+                        return step;
+                    }
+                    let node = p.alloc(ArrayLitNode {
+                        span: p.span_from(self.lo.lo),
+                        elems,
+                    });
+                    self.depth = new_depth;
+                    self.sub_depth = Depth::ZERO;
+                    self.finish(p, node)
+                }
+            }
+            AtomStage::Repeat { value } => {
+                self.sub_depth = self.sub_depth.max(cd);
+                let value = *value;
+                p.expect(Tok::RBracket);
+                let new_depth = Depth::wrap(self.sub_depth, self.lo);
+                if let Some(step) = self.check_node(p, new_depth) {
+                    return step;
+                }
+                let node = p.alloc(ArrayRepeatNode {
+                    span: p.span_from(self.lo.lo),
+                    value,
+                    count: e,
+                });
+                self.depth = new_depth;
+                self.sub_depth = Depth::ZERO;
+                self.finish(p, node)
+            }
+            AtomStage::Record { .. } => {
+                self.sub_depth = self.sub_depth.max(cd);
+                match self.cur_key.take() {
+                    Some(key) => self.record_field_done(p, key, true, e),
+                    None => self.struct_key_done(p, e),
+                }
+            }
+            AtomStage::PostCall { args, .. } | AtomStage::PostDotCall { args, .. } => {
+                self.sub_depth = self.sub_depth.max(cd);
+                // THE FENCE BOUND: the arg list behind an Error
+                // drops the fence in hand
+                let last_is_error = matches!(args.last(), Some(ExprRef::Error(_)));
+                if !matches!(e, ExprRef::Error(_)) || !p.fence_dropped(last_is_error) {
+                    args.push(e);
+                }
+                self.call_after_arg(p)
+            }
+            AtomStage::PostIndex { recv } => {
+                self.sub_depth = cd;
+                let recv = *recv;
+                p.expect(Tok::RBracket);
+                let new_depth = Depth::wrap(self.depth.max(self.sub_depth), self.wrap_span);
+                if let Some(step) = self.check_node(p, new_depth) {
+                    return step;
+                }
+                let node = p.alloc(IndexNode {
+                    span: p.span_from(self.lo.lo),
+                    recv,
+                    idx: e,
+                });
+                self.depth = new_depth;
+                self.sub_depth = Depth::ZERO;
+                self.stage = AtomStage::Postfix { e: node };
+                self.postfix_top(p)
+            }
+            AtomStage::PathGen { .. }
+            | AtomStage::PathSegGen { .. }
+            | AtomStage::PostDotGen { .. }
+            | AtomStage::Postfix { .. }
+            | AtomStage::PathColons { .. } => {
+                unreachable!("atom frame received an operand at the wrong stage")
+            }
+        }
+    }
+
+    fn ty_done(&mut self, p: &mut Parser, t: TyRef, ty_depth: Depth) -> Step {
+        if ty_depth.is_poisoned() {
+            return self.terminal_ty(p, t, ty_depth);
+        }
+        match &mut self.stage {
+            AtomStage::TypeidTy { lo } => {
+                let lo = *lo;
+                let node = p.alloc(TypeidNode {
+                    span: p.span_from(lo.lo),
+                    ty: t,
+                });
+                self.depth = self.depth.max(Depth::wrap(ty_depth, self.lo));
+                return self.finish(p, node);
+            }
+            AtomStage::PathGen { args, .. }
+            | AtomStage::PathSegGen { args, .. }
+            | AtomStage::PostDotGen { args, .. } => {
+                self.has_generic = true;
+                self.generic_depth = self.generic_depth.max(ty_depth);
+                args.push(t);
+            }
+            _ => unreachable!("atom frame received a type at the wrong stage"),
+        }
+        self.genarg_after_arg(p)
+    }
+
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
             // the async block's body landed: the block IS the expression
-            Done::Block(b, d) => match self.stage {
-                AtomStage::AsyncBody { lo } => {
-                    let e = p.alloc(AsyncBlockNode {
-                        span: p.span_from(lo),
-                        body: b,
-                    });
-                    self.depth = Depth::wrap(d, self.lo);
-                    self.finish(p, e)
-                }
-                _ => unreachable!("atom frame received a block outside the async body"),
-            },
-            Done::Expr(e, cd) => {
-                if cd.is_poisoned() {
-                    return self.absorb_terminal_expr(p, e, cd);
-                }
-                match &mut self.stage {
-                    AtomStage::Primary => {
-                        self.depth = self.depth.max(cd);
-                        self.finish(p, e)
-                    }
-                    AtomStage::AsyncBody { .. } => {
-                        unreachable!("atom frame received an expr inside the async body")
-                    }
-                    AtomStage::TypeidTy { .. } => {
-                        unreachable!("atom frame received an expr inside the type operand")
-                    }
-                    AtomStage::Paren {
-                        first,
-                        e: slot,
-                        elems,
-                        ..
-                    } => {
-                        self.sub_depth = self.sub_depth.max(cd);
-                        if *first {
-                            *slot = Some(e);
-                            *first = false;
-                        } else {
-                            // THE FENCE BOUND: the tuple's entry list
-                            // behind an Error drops the fence in hand
-                            let slot_is_error = slot
-                                .as_ref()
-                                .is_some_and(|x| matches!(x, ExprRef::Error(_)));
-                            let last_is_error = match elems.last() {
-                                Some(x) => matches!(x, ExprRef::Error(_)),
-                                None => slot_is_error,
-                            };
-                            if !matches!(e, ExprRef::Error(_)) || !p.fence_dropped(last_is_error) {
-                                elems.push(e);
-                            }
-                        }
-                        self.paren_top(p)
-                    }
-                    AtomStage::Array { elems } => {
-                        self.sub_depth = self.sub_depth.max(cd);
-                        // THE FENCE BOUND: the entry list behind an Error
-                        // drops the fence in hand
-                        let last_is_error = matches!(elems.last(), Some(ExprRef::Error(_)));
-                        if !matches!(e, ExprRef::Error(_)) || !p.fence_dropped(last_is_error) {
-                            elems.push(e);
-                        }
-                        // `;` switches to the repeat form `[ v; n ]`
-                        if matches!(p.tok(), Tok::Semi) {
-                            let semi = p.bump();
-                            let value = elems.pop().expect("repeat value");
-                            self.stage = AtomStage::Repeat { value };
-                            return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)));
-                        }
-                        if p.eat_punct(Tok::Comma) {
-                            self.array_top(p)
-                        } else {
-                            p.expect(Tok::RBracket);
-                            let elems = std::mem::take(elems);
-                            let new_depth = Depth::wrap(self.sub_depth, self.lo);
-                            if let Some(step) = self.check_node(p, new_depth) {
-                                return step;
-                            }
-                            let node = p.alloc(ArrayLitNode {
-                                span: p.span_from(self.lo.lo),
-                                elems,
-                            });
-                            self.depth = new_depth;
-                            self.sub_depth = Depth::ZERO;
-                            self.finish(p, node)
-                        }
-                    }
-                    AtomStage::Repeat { value } => {
-                        self.sub_depth = self.sub_depth.max(cd);
-                        let value = *value;
-                        p.expect(Tok::RBracket);
-                        let new_depth = Depth::wrap(self.sub_depth, self.lo);
-                        if let Some(step) = self.check_node(p, new_depth) {
-                            return step;
-                        }
-                        let node = p.alloc(ArrayRepeatNode {
-                            span: p.span_from(self.lo.lo),
-                            value,
-                            count: e,
-                        });
-                        self.depth = new_depth;
-                        self.sub_depth = Depth::ZERO;
-                        self.finish(p, node)
-                    }
-                    AtomStage::Record { .. } => {
-                        self.sub_depth = self.sub_depth.max(cd);
-                        match self.cur_key.take() {
-                            Some(key) => self.record_field_done(p, key, true, e),
-                            None => self.struct_key_done(p, e),
-                        }
-                    }
-                    AtomStage::PostCall { args, .. } | AtomStage::PostDotCall { args, .. } => {
-                        self.sub_depth = self.sub_depth.max(cd);
-                        // THE FENCE BOUND: the arg list behind an Error
-                        // drops the fence in hand
-                        let last_is_error = matches!(args.last(), Some(ExprRef::Error(_)));
-                        if !matches!(e, ExprRef::Error(_)) || !p.fence_dropped(last_is_error) {
-                            args.push(e);
-                        }
-                        self.call_after_arg(p)
-                    }
-                    AtomStage::PostIndex { recv } => {
-                        self.sub_depth = cd;
-                        let recv = *recv;
-                        p.expect(Tok::RBracket);
-                        let new_depth = Depth::wrap(self.depth.max(self.sub_depth), self.wrap_span);
-                        if let Some(step) = self.check_node(p, new_depth) {
-                            return step;
-                        }
-                        let node = p.alloc(IndexNode {
-                            span: p.span_from(self.lo.lo),
-                            recv,
-                            idx: e,
-                        });
-                        self.depth = new_depth;
-                        self.sub_depth = Depth::ZERO;
-                        self.stage = AtomStage::Postfix { e: node };
-                        self.postfix_top(p)
-                    }
-                    AtomStage::PathGen { .. }
-                    | AtomStage::PathSegGen { .. }
-                    | AtomStage::PostDotGen { .. }
-                    | AtomStage::Postfix { .. }
-                    | AtomStage::PathColons { .. } => {
-                        unreachable!("atom frame received an operand at the wrong stage")
-                    }
-                }
-            }
-            Done::Ty(t, ty_depth) => {
-                if ty_depth.is_poisoned() {
-                    return self.absorb_terminal_ty(p, t, ty_depth);
-                }
-                match &mut self.stage {
-                    AtomStage::TypeidTy { lo } => {
-                        let lo = *lo;
-                        let node = p.alloc(TypeidNode {
-                            span: p.span_from(lo.lo),
-                            ty: t,
-                        });
-                        self.depth = self.depth.max(Depth::wrap(ty_depth, self.lo));
-                        return self.finish(p, node);
-                    }
-                    AtomStage::PathGen { args, .. }
-                    | AtomStage::PathSegGen { args, .. }
-                    | AtomStage::PostDotGen { args, .. } => {
-                        self.has_generic = true;
-                        self.generic_depth = self.generic_depth.max(ty_depth);
-                        args.push(t);
-                    }
-                    _ => unreachable!("atom frame received a type at the wrong stage"),
-                }
-                self.genarg_after_arg(p)
-            }
+            Done::Block(b, d) => self.async_body_done(p, b, d),
+            Done::Expr(e, cd) => self.expr_done(p, e, cd),
+            Done::Ty(t, ty_depth) => self.ty_done(p, t, ty_depth),
             Done::WhenParts { scrut, arms, depth } => {
                 debug_assert!(matches!(self.stage, AtomStage::Primary));
                 self.depth = depth;
@@ -1660,7 +1664,7 @@ impl AtomFrame {
                 });
                 self.finish(p, node)
             }
-            Done::Fenced(f) => self.absorb_fenced(p, f),
+            Done::Fenced(f) => self.fenced_arrived(p, f),
             Done::Failed => match self.stage {
                 AtomStage::Paren { first, .. } => {
                     // v1: a failed first element re-enters the loop top;
