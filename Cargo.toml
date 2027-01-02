@@ -11,7 +11,10 @@ members = [
     "examples/rust-embed-host",
     "benches/probe",
 ]
-exclude = ["third_party/hashbrown"]
+# Cargo's workspace search for a path package walks OUTWARD past a slot's root to the main checkout's
+# manifest; exclusion doesn't stop that walk — it only means no enclosing workspace claims the package.
+# So the entry that matters is the MAIN checkout's: a slot cannot fix it for itself.
+exclude = ["third_party/hashbrown", ".worktrees"]
 
 # The lint gate: every warn-level rustc/clippy lint is an error inside
 # the workspace (third-party deps unaffected — this table only reaches

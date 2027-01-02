@@ -238,7 +238,8 @@ does in it. Every change lands one way, whatever its size:
    session stays here on `main` and touches nothing — it pushes one
    batch branch, and every worker session does its task in its own
    linked `git worktree` under `.worktrees/<slug>/w<k>` (gitignored;
-   its own tree, index and `target/`), landing on the shared branch by
+   its own tree, index and `target/`; locked while a session owns it —
+   `git worktree list` names the owner), landing on the shared branch by
    replay + fast-forward push (`wt-sync push`) — never a hand-typed
    push, never a force. When the last wave's review closes, one landing
    session squash-merges the branch into `main` as a single commit and

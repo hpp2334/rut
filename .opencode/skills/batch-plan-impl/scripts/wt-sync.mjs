@@ -9,6 +9,7 @@
 //   node .opencode/skills/batch-plan-impl/scripts/wt-sync.mjs <command>
 //
 //   init <worktree-path> <branch>   orchestrator: record the batch branch
+//   owner <worktree-path> <text>    orchestrator: lock the slot, naming its owner
 //   status [--json]                 LANDED / DIRTY / REBASING / AHEAD (fetches first)
 //   push                            worker: replay own commits onto the branch tip,
 //                                   fast-forward push (never a force), at most 5 attempts
@@ -17,8 +18,9 @@
 //   rebase-main                     landing: replay that one commit onto a main that moved
 //   push-main                       landing: verify the one commit, push it to main
 //
-// Every command but `init` runs with the cwd inside the slot's worktree: the
-// script finds the worktree from the cwd and refuses the main checkout.
+// Every command but `init` and `owner` runs with the cwd inside the slot's
+// worktree: the script finds the worktree from the cwd and refuses the main
+// checkout.
 //
 // A replay/merge that conflicts exits 3 and lists the unmerged paths. The
 // AGENT resolves them so both intents survive, `git add`s them, and runs the
@@ -41,7 +43,6 @@ const EXIT = Object.freeze({
   mainMoved: 5,
 });
 const PUSH_ATTEMPTS = 5;
-const COMMANDS = ["init", "status", "push", "land", "rebase-main", "push-main"];
 
 class Stop extends Error {
   constructor(message, code = EXIT.error) {
@@ -181,6 +182,20 @@ function worktreeKind(dir) {
   return { top: probe.stdout, gitDir, linked: gitDir !== commonDir };
 }
 
+// The linked worktree at a path — the locator of the orchestrator-side
+// commands (init, owner), carrying their refusals.
+function linkedWorktree(dir) {
+  const resolved = resolve(dir);
+  const kind = existsSync(resolved) ? worktreeKind(resolved) : null;
+  if (!kind) throw new Stop(`not a git worktree: ${dir}`);
+  if (!kind.linked) {
+    throw new Stop(
+      `not a linked worktree: ${dir} (a slot lives under .worktrees/<slug>/w<k>)`,
+    );
+  }
+  return { top: kind.top, gitDir: kind.gitDir };
+}
+
 function locateSlot() {
   const kind = worktreeKind(process.cwd());
   if (!kind) throw new Stop("not inside a git repository");
@@ -193,24 +208,51 @@ function locateSlot() {
   state.gitDir = kind.gitDir;
 }
 
-// ---- init: the only command that runs from anywhere --------------------------
+// ---- init and owner: the orchestrator-side commands, they run from anywhere --
 function cmdInit(args) {
   if (args.length !== 2) return usage();
   const [worktree, branchName] = args;
-  const dir = resolve(worktree);
-  const kind = existsSync(dir) ? worktreeKind(dir) : null;
-  if (!kind) throw new Stop(`not a git worktree: ${worktree}`);
-  if (!kind.linked) {
-    throw new Stop(
-      `not a linked worktree: ${worktree} (a slot lives under .worktrees/<slug>/w<k>)`,
-    );
-  }
+  const kind = linkedWorktree(worktree);
   writeFileSync(join(kind.gitDir, "rut-batch-branch"), `${branchName}\n`);
   note(`batch branch of ${worktree}: ${branchName}`);
   return EXIT.done;
 }
 
+// The slot's owner is its lock reason; git refuses to re-lock, so the
+// previous lock is unlocked first and the next owner replaces it.
+function cmdOwner(args) {
+  if (args.length !== 2) return usage();
+  const [worktree, text] = args;
+  const kind = linkedWorktree(worktree);
+  state.gitDir = kind.gitDir;
+  const reason = `${branch()} - ${text}`;
+  git(["worktree", "unlock", kind.top], { cwd: kind.top, check: false });
+  git(["worktree", "lock", "--reason", reason, kind.top], { cwd: kind.top });
+  note(`owner of ${worktree}: ${reason}`);
+  return EXIT.done;
+}
+
 // ---- status -------------------------------------------------------------------
+// This slot's lock, read from git's worktree registry — the one home of
+// ownership. With --porcelain -z every attribute is NUL-terminated and the
+// record ends at the registry's next `worktree` attribute; a bare `locked`
+// attribute is a lock with no reason.
+function slotOwner() {
+  const self = realpathSync(slotDir);
+  const attrs = git(["worktree", "list", "--porcelain", "-z"]).stdout.split("\0");
+  const at = attrs.indexOf(`worktree ${self}`);
+  if (at < 0) {
+    throw new Stop(`the worktree registry did not list this slot: ${self}`);
+  }
+  for (let i = at + 1; i < attrs.length && !attrs[i].startsWith("worktree "); i++) {
+    if (attrs[i] === "locked") return { locked: true, owner: null };
+    if (attrs[i].startsWith("locked ")) {
+      return { locked: true, owner: attrs[i].slice("locked ".length) };
+    }
+  }
+  return { locked: false, owner: null };
+}
+
 function cmdStatus({ json }) {
   const name = branch();
   fetchBranch();
@@ -221,6 +263,7 @@ function cmdStatus({ json }) {
   const ahead = isAncestor(head, tip)
     ? 0
     : Number(git(["rev-list", "--count", `${tip}..${head}`]).stdout);
+  const { locked, owner } = slotOwner();
   const landed = !dirty && !rebasing && ahead === 0;
   const report = {
     worktree: slotDir,
@@ -231,6 +274,8 @@ function cmdStatus({ json }) {
     rebasing,
     ahead,
     landed,
+    locked,
+    owner,
   };
   if (json) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
@@ -246,6 +291,8 @@ function cmdStatus({ json }) {
       `REBASING: ${yesNo(rebasing)}`,
       `AHEAD: ${ahead}`,
       `LANDED: ${yesNo(landed)}`,
+      `LOCKED: ${yesNo(locked)}`,
+      `OWNER: ${owner ?? (locked ? "(locked without a reason)" : "(unlocked)")}`,
       "",
     ].join("\n"),
   );
@@ -460,6 +507,8 @@ function main(argv) {
   switch (command) {
     case "init":
       return cmdInit(args);
+    case "owner":
+      return cmdOwner(args);
     case "status":
       if (extra.length) return usage();
       locateSlot();
