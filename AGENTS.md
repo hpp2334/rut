@@ -208,23 +208,46 @@ the behavior must keep it as production logic (inline it or derive it
 from an existing production door), never keep a test-facing method in
 `src/` by lowering its visibility.
 
-## Planning: read the plan-rule skill before writing any plan
+## Landing law: agents never touch this checkout — plan, then `batch-plan-impl`
 
-Any "plan X" / "design X" / design-convergence work — any document meant
-to drive implementation later — starts by reading
-`.opencode/skills/plan-rule/SKILL.md` and following it. The core, in
-one breath: a plan is a LAW plus its derived changes, never a patch
-list — diagnose the old law that produces the observed behavior,
-replace it with one named mechanism, derive every edit from it; carry
-ground truth verified THIS session (`file:line`, grep-proven call
-sites); supersede outright with NO backward compat (shims, dual paths,
-kept-for-safety code forbidden; pinned tests update in the same
-change); package as self-contained phases that each leave every gate
-green, with disjoint-scope parallel tasks INSIDE a phase (never
-parallel phases); and pass the skill's pre-flight audit before saving.
-Plans live in `~/.opencode/plan/<slug>.md` (the slug names the law); a
-saved plan is a proposal — how, and whether, it executes is the user's
-call.
+Agents never touch files in this folder. The main checkout stays on
+`main` and is read-only for every session: no edit, write, delete,
+stage, stash, commit, checkout, reset, or branch switch here — reading
+(grep, `git log`, `cargo` into the ignored `target/`) is all a session
+does in it. Every change lands one way, whatever its size:
+
+1. **Plan.** Any "plan X" / "design X" / design-convergence work — any
+   document meant to drive implementation later — starts by reading
+   `.opencode/skills/plan-rule/SKILL.md` and following it. The core, in
+   one breath: a plan is a LAW plus its derived changes, never a patch
+   list — diagnose the old law that produces the observed behavior,
+   replace it with one named mechanism, derive every edit from it; carry
+   ground truth verified THIS session (`file:line`, grep-proven call
+   sites); supersede outright with NO backward compat (shims, dual paths,
+   kept-for-safety code forbidden; pinned tests update in the same
+   change); package as self-contained phases that each leave every gate
+   green, with disjoint-scope parallel tasks INSIDE a phase (never
+   parallel phases); and pass the skill's pre-flight audit before saving.
+   Plans live in `~/.opencode/plan/<slug>.md` (the slug names the law).
+   A small mechanical change is a one-wave, one-task plan — never an
+   excuse to edit in place. A saved plan is a proposal — it runs when the
+   user says so ("go", "execute the plan", `use batch-plan-impl`), never
+   because it was saved.
+2. **Land.** On that ask, `batch-plan-impl` runs the plan unattended
+   (`.opencode/skills/batch-plan-impl/SKILL.md`): the orchestrating
+   session stays here on `main` and touches nothing — it pushes one
+   batch branch, and every worker session does its task in its own
+   linked `git worktree` under `.worktrees/<slug>/w<k>` (gitignored;
+   its own tree, index and `target/`), landing on the shared branch by
+   replay + fast-forward push (`wt-sync push`) — never a hand-typed
+   push, never a force. When the last wave's review closes, one landing
+   session squash-merges the branch into `main` as a single commit and
+   pushes it; the orchestrator fast-forwards this checkout (`ff main`)
+   and deletes the batch branch and the slots.
+
+No session implements a plan by editing this checkout. A session that
+finds itself doing so has broken this law: stop, leave the tree for
+review, and hand the work to a plan.
 
 ## Frontend layering: one parse entry, lsp-wasm talks only to rut-lsp
 

@@ -1,6 +1,6 @@
 ---
 name: Git End
-description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit. Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a push rejected because the remote moved mid-ritual discards its unpushed squash commit and re-runs the whole ritual against the newer main, at most five push attempts — a remote that keeps moving is livelock; only exhausted retries, a failed check, or a push rejected for another reason preserve the branch as the recovery point; a remote-less repo records local-only and still cleans up). It resolves rebase/merge conflicts itself — both intents must survive the resolution (the branch's change AND main's incoming change), related tests run after any resolution because it is new merged code nobody has confirmed (a red test stops the run, branch preserved), never the full test suite, and only an unresolvable contradiction or a failed related test stops the ritual; it never bypasses hooks.
+description: EXPLICIT USER REQUEST ONLY — finish the CURRENT branch by rebasing it onto the latest main and squash-merging it into main as one linear commit (from the main checkout, or from a linked worktree holding the branch — under the landing law the only place a feature branch is ever checked out). Use only when the user asks for this by name ("use git-end") or in their own words ("rebase and squash-merge this branch"); never infer it from "finish", "merge", or a branch merely being ready. It demands a clean tree and a non-main branch; fetches `origin main` (or the sole remote's main; stops if a configured remote cannot be fetched, uses local `main` only in a remote-less repo); fast-forwards local main when the remote is ahead, uses local main when it is ahead, stops when they diverge; rebases with `--rebase-merges`; squash-merges on main using the supplied message, else a single commit's message, else a message generated from the branch's landed change — semantic and precise, derived from the combined diff with the commit messages as intent evidence, never a composition of the commit messages; verifies the squash commit is single-parent and its tree equals the branch tip; then pushes the verified commit to the remote's main and, on the full success path, deletes the ended branch — remote and local (a push rejected because the remote moved mid-ritual discards its unpushed squash commit and re-runs the whole ritual against the newer main, at most five push attempts — a remote that keeps moving is livelock; only exhausted retries, a failed check, or a push rejected for another reason preserve the branch as the recovery point; a remote-less repo records local-only and still cleans up). It resolves rebase/merge conflicts itself — both intents must survive the resolution (the branch's change AND main's incoming change), related tests run after any resolution because it is new merged code nobody has confirmed (a red test stops the run, branch preserved), never the full test suite, and only an unresolvable contradiction or a failed related test stops the ritual; it never bypasses hooks.
 ---
 
 # Git End
@@ -27,6 +27,10 @@ the commit message; use it verbatim.
 1. **The current branch is the subject.** It must be a real branch —
    not detached, not `main` — with a clean working tree. This skill never
    stashes, never commits your other work, and never resolves conflicts.
+   Under AGENTS.md's landing law the main checkout is always on `main`,
+   so the ritual normally runs inside a LINKED worktree holding the
+   feature branch (`.worktrees/…`); the **[linked]** rules in steps 1, 2,
+   5 and 6 apply there.
 2. **"Latest main" is the newest main that exists locally.** After a
    bounded fetch, local `main` may be fast-forwarded to the fetched
    `<remote>/main`; when local `main` is ahead, it is already the
@@ -82,15 +86,24 @@ Stop and report, without changing anything, when:
 - a rebase, merge, cherry-pick or revert is already in progress
   (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, or an existing
   `rebase-merge/` / `rebase-apply/` under `git rev-parse --git-path`);
-- local `main` does not exist;
-- another worktree has `main` checked out (`git worktree list
-  --porcelain`): switching to it here would fail. Report that path.
+- local `main` does not exist.
 
 Record the pre-rebase tip now — it is the branch's recovery point:
 
 ```sh
 OLD_TIP=$(git rev-parse HEAD)
 ```
+
+Then the worktree kind — in a LINKED worktree `main` is necessarily
+checked out elsewhere, which is expected, not a stop:
+
+```sh
+[ "$(git rev-parse --absolute-git-dir)" = "$(cd "$(git rev-parse --git-common-dir)" && pwd)" ] && LINKED=no || LINKED=yes
+MAIN_WT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')   # the main checkout is always first
+```
+
+There `git switch main` is impossible, so steps 2, 5 and 6 carry the
+**[linked]** variant; in the main checkout (`LINKED=no`) there is none.
 
 ### 2. Resolve the latest main
 
@@ -108,7 +121,7 @@ git rev-parse --verify --quiet "$REMOTE/main^{commit}"
 
 | Relation | Action |
 | --- | --- |
-| `main` is an ancestor of `<remote>/main` (or equal) | Fast-forward local `main` to `<remote>/main`: `git branch -f main "$REMOTE/main"` (refuses if checked out elsewhere — then stop). |
+| `main` is an ancestor of `<remote>/main` (or equal) | Fast-forward local `main` to `<remote>/main`: `git branch -f main "$REMOTE/main"`. **[linked]** never move local `main` from a linked worktree (it is checked out in `MAIN_WT`; git refuses): take the remote's tip as the target directly — `MAIN_SHA=$(git rev-parse "$REMOTE/main")` — and let `MAIN_WT` catch up after the push (step 6). |
 | `<remote>/main` is an ancestor of local `main` | Local is ahead (unpushed); keep it. Record "local main is N commits ahead of `<remote>/main`". |
 | Diverged (neither is an ancestor) | Stop and report; a human must reconcile `main`. |
 
@@ -116,6 +129,8 @@ Pin the integration target once, after any fast-forward:
 
 ```sh
 MAIN_SHA=$(git rev-parse main)
+# [linked] and the remote was ahead (no local fast-forward happened):
+MAIN_SHA=$(git rev-parse "$REMOTE/main")
 ```
 
 Ancestry checks: `git merge-base --is-ancestor <a> <b>` (exit 0 = `a`
@@ -211,10 +226,14 @@ newlines.
 
 ```sh
 test -z "$(git status --porcelain)"          # still clean before switching
-git switch main
-test "$(git rev-parse main)" = "$MAIN_SHA"   # main did not move
+git switch main                              # [linked]: git switch --detach "$MAIN_SHA"
+test "$(git rev-parse main)" = "$MAIN_SHA"   # main did not move ([linked]: test "$(git rev-parse HEAD)" = "$MAIN_SHA")
 git merge --squash "$BRANCH"                 # stages, does not commit
 ```
+
+In a linked worktree `main` is checked out elsewhere, so the squash is
+committed on a DETACHED HEAD at `$MAIN_SHA` — the same single commit
+over the same parent; only the push's refspec differs (step 6).
 
 Then check the staged result, and commit only when it is non-empty:
 
@@ -260,7 +279,8 @@ With every check green, push — a plain, bounded push of the single
 squash commit:
 
 ```sh
-timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exists
+timeout 60 git push "$REMOTE" main                 # skip the whole block when no remote exists
+# [linked]: timeout 60 git push "$REMOTE" HEAD:refs/heads/main
 ```
 
 - **Push rejected because the remote moved** (a non-fast-forward /
@@ -268,8 +288,9 @@ timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exist
   squash commit is local-only and never landed, and the branch holds the
   identical tree (verified above), so discard it and re-run the ritual
   against the newer main:
-  1. `git reset --hard "$MAIN_SHA"` — still on `main`, the same restore
-     the failure shapes of step 5 use;
+  1. `git reset --hard "$MAIN_SHA"` — still on `main` (**[linked]**:
+     still detached at the squash's base), the same restore the failure
+     shapes of step 5 use;
   2. `git switch "$BRANCH"`;
   3. count the attempt — after the fifth refused push, stop: report the
      last rejection line verbatim, leave the branch as the recovery
@@ -288,9 +309,13 @@ timeout 60 git push "$REMOTE" main   # skip the whole block when no remote exist
 - **No remote configured** (step 2): skip the push and record
   "local-only" in the report.
 
-With the push accepted (or no remote configured), the branch's tree
-lives on main — its purpose is served. Delete it, remote first, then
-local:
+With the push accepted, **[linked]** fast-forward the main checkout —
+`git -C "$MAIN_WT" merge --ff-only "$REMOTE/main"` — the user's own
+`ff main`, and the only write this ritual makes there; a refusal (the
+user's files in the way) is reported, never repaired: the landing is
+already on the remote. With the push accepted (or no remote
+configured), the branch's tree lives on main — its purpose is served.
+Delete it, remote first, then local:
 
 ```sh
 git rev-parse --verify --quiet "$REMOTE/$BRANCH" \
@@ -328,6 +353,8 @@ Remote:    pushed <remote>/main → <NEW_SHA>   (note "on attempt <n>" when
            refusal: <first rejection line>, landed commit left local,
            branch preserved; or: local-only — no remote configured)
 Tree:      main tree == branch tip tree; working tree clean
+Checkout:  main checkout fast-forwarded to <NEW_SHA>   (or: PENDING —
+           <the git output>; the landing itself is on <remote>/main)
 Conflicts: <files resolved, one line each on how both intents survived;
            or "none">
 Tests:     <related tests ran green after resolution — the list; or "not
@@ -344,10 +371,10 @@ Not done:  no hook bypass, no force push
 | Dirty working tree | Stop; never stash; ask the user to commit/stash and rerun. |
 | Rebase/merge/cherry-pick/revert in progress | Stop, report. |
 | Local `main` missing | Stop, report. |
-| `main` checked out in another worktree | Stop, name the worktree path. |
+| Running in a LINKED worktree (`main` is checked out in the main checkout) | Expected under the landing law. Follow the **[linked]** variants: target `MAIN_SHA` from `$REMOTE/main`, squash on a detached HEAD, push `HEAD:refs/heads/main`, then `git -C "$MAIN_WT" merge --ff-only "$REMOTE/main"`. |
 | No remote configured | Use local `main`; record it. |
 | Configured remote's fetch fails, or it has no `main` | Stop; stale main is not "latest". |
-| Local main behind `<remote>/main` | Fast-forward local main, then rebase onto it. |
+| Local main behind `<remote>/main` | Fast-forward local main, then rebase onto it (**[linked]**: no local fast-forward — the main checkout catches up after the push). |
 | Local main ahead of `<remote>/main` | Use local main; record the unpushed count. |
 | Local main and `<remote>/main` diverged | Stop; human reconciliation required. |
 | Multiple commits and no message supplied | Generate it from the branch's combined diff (commit messages as intent evidence, diff wins) — one semantic subject naming the mechanism plus a precise body; never a composition of the commit messages; note "generated" in the report. |
@@ -378,4 +405,7 @@ Not done:  no hook bypass, no force push
   ritual runs only the related tests there because the resolution is new
   merged code nobody has confirmed (never the full suite).
 - Editing source, docs, plans, or `~/.opencode/plan/QUEUE.md`.
-- Worktrees/clones/`cd`: the ritual happens in the current worktree.
+- Worktree management: the ritual happens in the current worktree, never
+  creates or removes worktrees, and never switches the main checkout's
+  branch — its only act there is the **[linked]** fast-forward after an
+  accepted push (the batch skill owns its own slots).

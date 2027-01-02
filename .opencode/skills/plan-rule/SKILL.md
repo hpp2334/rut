@@ -184,8 +184,11 @@ can be lifted out and executed by a fresh subagent alone:
      artificial parallel tasks — parallelize across files/modules;
    - **each wave leaves every gate green** and is the review/landing unit
      (from `batch-plan-impl`: one watcher for the wave, one plan-alignment
-     review of the landed wave, fix rounds routed per task scope, then
-     main-sync); parallelism never crosses waves;
+     review of the landed wave in the branch-tip worktree, fix rounds
+     routed per task scope); the append-only batch branch is
+     squash-merged into `main` ONCE, after the last wave — never rebased
+     mid-batch; parallelism never crosses waves, and each task is a
+     concurrent build tree on one machine, which is why 2–4 is the width;
    - `## Phases` are dependency milestones/groupings, not automatically
      waves; if the task graph shows two phases' tasks are independent and
      touch disjoint scopes, the execution graph may pack them into the
@@ -213,7 +216,10 @@ can be lifted out and executed by a fresh subagent alone:
    [--test <suite>]`) — NEVER the full test suite; the wasm release lane
    when lexer/parser/`rut-lsp-wasm`/TextMate move; `mdbook build` (en +
    zh) + pot re-extract + PO folds when prose moves; `book_blocks` when
-   book code moves; `pack-std.cjs --check` when std surface moves.
+   book code moves; `pack-std.cjs --check` when std surface moves. This
+   section is the whole plan's gate list: `batch-plan-impl`'s landing
+   session runs exactly these commands over the merged tree before
+   `main` moves.
 10. `## Out of scope` — explicit non-goals, INCLUDING the human acts (std
    publish, version bumps, deploys) so no implementer drifts into them.
 
@@ -285,3 +291,9 @@ Run down the list; any NO means fix the plan first:
   (e.g. `one-name-law-and-ctor-hover.md`, `http-url-only-verbs.md`).
 - Tell the user where the plan is. A saved plan is a proposal — how (and
   whether) it gets executed is the user's call, never implied by saving it.
+- Landing is always the `batch-plan-impl` skill (AGENTS.md's landing
+  law): workers in linked worktrees under `.worktrees/`, an append-only
+  batch branch, one squash commit into `main`, then `ff main` and the
+  branch's deletion. A plan is never implemented by editing the main
+  checkout, and it runs when the user says so ("go", "execute the
+  plan", `use batch-plan-impl`) — never merely because it was saved.
