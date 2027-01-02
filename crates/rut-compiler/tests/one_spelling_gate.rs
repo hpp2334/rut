@@ -381,7 +381,7 @@ fn strip_rs_comments(text: &str) -> String {
 
 #[test]
 fn the_rust_provider_kind_has_one_parser_home() {
-    const KIND_HOME: &str = "crates/rut-abi/src/provider.rs";
+    const KIND_HOME: &str = "crates/rut-abi/src/provider_abi/provider.rs";
     let root = workspace_root();
     let files = production_rs(&root);
     assert!(

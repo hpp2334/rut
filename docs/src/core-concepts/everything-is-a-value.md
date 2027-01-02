@@ -14,7 +14,14 @@ split explains assignment, parameter passing, equality, and why
 | types | `uint8..uint64`, `int8..int64`, `float32`, `float64`, `boolean`, `function` values | `string`, `bytes`, struct records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
 | assignment | copies the bits | copies the handle (O(1)) |
 | mutation | n/a — write the variable | visible through every alias |
-| `==` | by value | `string`/`bytes`: by content; everything else: identity |
+| `==` | by value | `string`/`bytes`: by content; function values and everything else: identity |
+
+> **Function values.** Every function value is a closure object. A named
+> function's value is one canonical closure object, so `add == add` and
+> `let f = add; f == add` are `true`; a closure expression mints a fresh
+> object per evaluation, so `g() != g()` and `mk() != mk()` are `true`.
+> Closure objects compare by identity — see
+> [Rc and identity](../reference/rc-identity.md).
 
 There is no third regime. No type is "sometimes copied, sometimes
 shared": a struct value never silently deep-copies, a `string` never
@@ -114,9 +121,12 @@ miss is `nil` and nothing else: a lookup that finds nothing returns
 
 - Primitives compare **by value**.
 - `string` compares **by content** (codepoints); `bytes` by octets.
-- Everything else — records and tuples included — compares **by
-  identity**: two bindings are equal exactly when they name the same
-  cell.
+- Everything else — records, tuples, and closure objects included —
+  compares **by identity**: two bindings are equal exactly when they name
+  the same cell. A named function's value is one canonical closure object
+  (`add == add`, `let f = add; f == add`), while a closure expression
+  mints a per-evaluation object (`g() != g()`, `mk() != mk()`) — see
+  [Rc and identity](../reference/rc-identity.md).
 - An optional `?T` is exactly `T | nil`: `nil` equals only `nil`, and
   two present values compare as their `T` does.
 

@@ -46,9 +46,19 @@ Recursion works as expected — functions are visible in their own
 bodies, and mutual recursion within a module needs no forward
 declaration.
 
+A named declaration and an anonymous closure both spell the one keyword
+`function` — so does the function type `function(P..) -> R`; `lambda`,
+`fn`, `def`, and `func` are ordinary identifiers. A named function's
+value is one canonical object (`add == add` and `let f = add; f == add`
+are `true`), while a closure expression mints a fresh object per
+evaluation (`g() != g()`, `mk() != mk()`).
+
 ## Anonymous functions
 
-The closure spelling is an anonymous `function` with a block body. There is
+The closure spelling is an anonymous `function` with a block body — the
+same `function` keyword as a named declaration. A closure expression is a
+fresh object on every evaluation: storing it in a variable aliases that
+object (`let k = h; h == k`), while two evaluations are unequal. There is
 no arrow shorthand — every closure states its parameter and return
 types, which is what lets it inhabit a first-class `function` type:
 

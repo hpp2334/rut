@@ -72,6 +72,25 @@ fn static_data_header_validation_checks_magic_and_table_bounds() {
 }
 
 #[test]
+fn guest_defined_mutable_i32_globals_are_accepted() {
+    // The canonical named-function closure is held in a defined mutable i32
+    // global initialized to 0. The guest validator accepts the emitted shape
+    // with one or more such globals.
+    for globals in [
+        "",
+        "(global (mut i32) (i32.const 0))",
+        "(global (mut i32) (i32.const 0)) (global (mut i32) (i32.const 0))",
+    ] {
+        let wat = format!(
+            "(module\n  (import \"rut:memory\" \"memory\" (memory 0))\n  (import \"rut:table\" \"table\" (table 4 4 funcref))\n  {globals}\n  (func (export \"main\") (param i32 i32) (result i32) i32.const 0)\n)"
+        );
+        let wasm = wat::parse_str(&wat).expect("guest fixture encodes");
+        validate_guest(&wasm, GuestExpectations::new(STATIC_BASE, 4))
+            .expect("defined mutable i32 globals are part of the guest shape");
+    }
+}
+
+#[test]
 fn static_data_trace_site_validation_reads_full_u32_fn_id() {
     let fn_off = STATIC_BASE + STATIC_DATA_HEADER_BYTES as u32;
     let site_off = fn_off + TRACE_FN_DESC_BYTES as u32;

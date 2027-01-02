@@ -9,8 +9,8 @@ use rut_abi::runtime::runtime_export;
 use rut_ast::lexer::MAX_DEPTH;
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, Elements, EntityType, ExportKind,
-    ExportSection, Function, FunctionSection, GlobalType, ImportSection, Instruction as I, MemArg,
-    MemoryType, Module, RefType, TableType, TypeSection, ValType,
+    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
+    Instruction as I, MemArg, MemoryType, Module, RefType, TableType, TypeSection, ValType,
 };
 
 use crate::keyed::BodyKey;
@@ -461,6 +461,21 @@ pub(crate) fn emit(compilation: &Compilation, linked: &Linked) -> Result<Emitted
         funcs_sec.function(g.type_idx);
     }
     module.section(&funcs_sec);
+
+    if env.prog.fnvalue_global_count > 0 {
+        let mut globals = GlobalSection::new();
+        for _ in 0..env.prog.fnvalue_global_count {
+            globals.global(
+                GlobalType {
+                    val_type: ValType::I32,
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::i32_const(0),
+            );
+        }
+        module.section(&globals);
+    }
 
     // Export offers + rut_poll
     let mut exports = ExportSection::new();
@@ -1299,6 +1314,10 @@ fn emit_used_clamp<S: InstrSink + ?Sized>(f: &mut S, used: u32) {
     f.write_ins(I::End);
 }
 
+/// First defined guest global: the two imported globals occupy indices 0
+/// (`__fuel`) and 1 (`__fuel_used`), in that order.
+const GUEST_GLOBAL_BASE: u32 = 2;
+
 fn emit_fuel_tick_ins<S: InstrSink + ?Sized>(
     env: &Env<'_>,
     f: &mut S,
@@ -1527,6 +1546,7 @@ fn direct_slots(stmt: &Stmt, f: &mut impl FnMut(Slot)) {
                 f(*c);
             }
         }
+        Stmt::GlobalClosure { dst, .. } => f(*dst),
         Stmt::Panic { msg, .. } => f(*msg),
         Stmt::Await { dst, fut, .. } => {
             f(*dst);
@@ -2260,6 +2280,14 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
                 closure_ty,
             } => {
                 self.emit_make_closure(*dst, *table_index, captures, capture_tys, *closure_ty)?;
+            }
+            Stmt::GlobalClosure {
+                dst,
+                global,
+                closure_ty,
+                table_index,
+            } => {
+                self.emit_global_closure(*dst, *global, *closure_ty, *table_index)?;
             }
             Stmt::AsyncStart {
                 dst,
@@ -3002,6 +3030,46 @@ impl<'e, 'a> FuncEmitter<'e, 'a> {
         }
         self.release_slot_if_owned(dst)?;
         self.ins(I::LocalGet(rec));
+        self.emit_slot_set_raw(dst)?;
+        Ok(())
+    }
+
+    fn emit_global_closure(
+        &mut self,
+        dst: Slot,
+        global: u32,
+        closure_ty: TypeId,
+        table_index: u32,
+    ) -> Result<(), EmitFault> {
+        debug_assert!(
+            global < self.env.prog.fnvalue_global_count,
+            "fn-value global ordinal {global} is within the {} emitted global(s)",
+            self.env.prog.fnvalue_global_count
+        );
+        debug_assert!(table_index > 0, "closure table index is 1-based");
+        let g = GUEST_GLOBAL_BASE + global;
+        let rec = self.tmp_i32();
+        self.ins(I::GlobalGet(g));
+        self.ins(I::I32Eqz);
+        self.ins(I::If(BlockType::Empty));
+        self.ctrl.push(Ctrl::If);
+        self.ins(I::I32Const(closure_ty.as_bits() as i32));
+        self.call_rt("rut_runtime_value_new")?;
+        self.check_fault()?;
+        self.ins(I::LocalSet(rec));
+        self.ins(I::LocalGet(rec));
+        self.ins(I::I32Const(0));
+        self.ins(I::I64Const(table_index as i64));
+        self.ins(I::I32Const(TY_U32.as_bits() as i32));
+        self.call_rt("rut_runtime_value_field_set")?;
+        self.ins(I::Drop);
+        self.ins(I::LocalGet(rec));
+        self.ins(I::GlobalSet(g));
+        self.ins(I::End);
+        self.ctrl.pop();
+        self.release_slot_if_owned(dst)?;
+        self.ins(I::GlobalGet(g));
+        self.call_rt("rut_runtime_value_retain")?;
         self.emit_slot_set_raw(dst)?;
         Ok(())
     }

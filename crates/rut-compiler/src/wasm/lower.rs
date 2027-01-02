@@ -31,6 +31,7 @@ pub(crate) struct ProgramBuilder {
     pub(crate) release_funcs: HashMap<BodyKey, usize>,
     pub(crate) poll_funcs: Vec<(u32, usize)>,
     lowered: HashMap<BodyKey, LoweredInfo>,
+    fnvalue_globals: HashMap<BodyKey, u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -60,6 +61,7 @@ impl ProgramBuilder {
             release_funcs: HashMap::new(),
             poll_funcs: Vec::new(),
             lowered: HashMap::new(),
+            fnvalue_globals: HashMap::new(),
         }
     }
 
@@ -76,6 +78,18 @@ impl ProgramBuilder {
         self.tables.push(target.clone());
         self.table_map.insert(target, idx);
         Ok(idx)
+    }
+
+    /// The canonical closure global ordinal for one named-function value
+    /// target, assigned in first-use order (deterministic).
+    fn fnvalue_global(&mut self, key: &BodyKey) -> u32 {
+        if let Some(&global) = self.fnvalue_globals.get(key) {
+            return global;
+        }
+        let global =
+            u32::try_from(self.fnvalue_globals.len()).expect("fn-value global count fits u32");
+        self.fnvalue_globals.insert(key.clone(), global);
+        global
     }
 }
 
@@ -212,6 +226,15 @@ pub(crate) fn lower_program(
             offer.ret = *ret;
         }
     }
+    debug_assert_eq!(
+        builder.fnvalue_globals.len(),
+        builder
+            .tables
+            .iter()
+            .filter(|t| matches!(t, TableTarget::FnValue(_)))
+            .count(),
+        "every fn-value table target owns exactly one canonical closure global"
+    );
     Ok(LoweredProgram {
         funcs: builder
             .funcs
@@ -224,6 +247,8 @@ pub(crate) fn lower_program(
         lambda_funcs: builder.lambda_funcs,
         release_funcs: builder.release_funcs,
         poll_funcs: builder.poll_funcs,
+        fnvalue_global_count: u32::try_from(builder.fnvalue_globals.len())
+            .expect("fn-value global count fits u32"),
     })
 }
 
@@ -1074,6 +1099,7 @@ fn collect_stmt_access(
             }
             d!(*dst);
         }
+        Stmt::GlobalClosure { dst, .. } => d!(*dst),
         Stmt::IsZero { dst, src, .. } => {
             u!(*src);
             d!(*dst);
@@ -2108,6 +2134,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             | Stmt::CallInterface { .. }
             | Stmt::HostCall { .. }
             | Stmt::MakeClosure { .. }
+            | Stmt::GlobalClosure { .. }
             | Stmt::AsyncStart { .. }
             | Stmt::Panic { .. }
             | Stmt::Await { .. }
@@ -2510,14 +2537,14 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             PathPlan::FnValue { key } => {
                 let fn_ty = self.node_ty(node)?;
                 let table_index = self.builder.table_slot(TableTarget::FnValue(key.clone()))?;
+                let global = self.builder.fnvalue_global(key);
                 let closure_ty = self.ctx.closure_type(key, &[]).0;
                 let dst = self.alloc_owned(fn_ty);
-                self.emit(Stmt::MakeClosure {
+                self.emit(Stmt::GlobalClosure {
                     dst,
-                    table_index,
-                    captures: Vec::new(),
-                    capture_tys: Vec::new(),
+                    global,
                     closure_ty,
+                    table_index,
                 });
                 Ok(dst)
             }

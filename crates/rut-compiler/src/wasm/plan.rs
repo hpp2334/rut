@@ -504,6 +504,17 @@ pub(crate) enum Stmt {
         capture_tys: Vec<TypeId>,
         closure_ty: TypeId,
     },
+    /// Load the canonical zero-capture closure for the named-function value
+    /// target `global` into `dst` (owned), minting it on first use. The
+    /// global holds one owned ref for the life of the guest instance (a
+    /// fresh instance resets it to 0, so the next instance mints its own);
+    /// `dst` gets a retained ref released like any owned slot.
+    GlobalClosure {
+        dst: Slot,
+        global: u32,
+        closure_ty: TypeId,
+        table_index: u32,
+    },
     AsyncStart {
         dst: Slot,
         state_desc: TypeId,
@@ -628,6 +639,9 @@ pub(crate) struct LoweredProgram {
     pub(crate) lambda_funcs: std::collections::HashMap<BodyKey, usize>,
     pub(crate) release_funcs: std::collections::HashMap<BodyKey, usize>,
     pub(crate) poll_funcs: Vec<(u32, usize)>,
+    /// Number of canonical named-function closure globals (`Stmt::GlobalClosure`
+    /// ordinals are `0..fnvalue_global_count`).
+    pub(crate) fnvalue_global_count: u32,
 }
 
 #[derive(Clone, Debug)]

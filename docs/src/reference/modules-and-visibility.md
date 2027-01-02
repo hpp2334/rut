@@ -22,6 +22,17 @@ Allowed at module scope:
 `let` is a function-local binding; a module-scope `let` is a diagnostic
 naming the `const` fix.
 
+**Module-level `function` is capture-free.** A top-level function has no
+enclosing locals to capture: the module `const`s it references are
+compile-time constants (inlined at each use), and other top-level
+functions are direct calls or canonical values — none of them is a
+capture. Its value is therefore a plain function pointer — a
+zero-capture closure object — and no capture cell is minted for it. A
+closure expression (`function (..) { .. }`) nested inside it is still a
+closure expression and captures its enclosing locals normally (see
+[Functions, closures, and generics](functions-closures-generics.md) and
+[Rc and identity](rc-identity.md)).
+
 Anything else — calls, any statement — is a compile error:
 *statements are not allowed at module scope — modules contain
 declarations only*.

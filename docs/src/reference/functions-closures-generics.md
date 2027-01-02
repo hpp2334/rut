@@ -3,6 +3,22 @@
 Function declarations, anonymous closures, and monomorphized generics
 with admission-only bounds.
 
+**One keyword.** `function` spells every function form — a named
+declaration (`function add(..) { .. }`), an anonymous closure
+(`function (..) { .. }`), and the function type `function(P..) -> R`.
+No other word is a keyword: `lambda`, `fn`, `def`, and `func` are
+ordinary identifiers. There is one function type, admitting both a named
+function and a closure, and every function value is a closure object.
+
+**Top-level functions are capture-free.** A module-level `function` never
+captures: the module `const`s it references are compile-time constants
+(inlined at the use) and other top-level functions are direct calls or
+canonical values — none of these is a capture. Its value is therefore a
+plain function pointer — a zero-capture closure object — while a closure
+expression nested inside it is still a closure expression and captures
+its enclosing locals normally (see the capture law under
+[Closures](#closures)).
+
 ## Functions
 
 ```rut
@@ -129,10 +145,23 @@ offer function main() {
 add=3 area=3.1415927 inc=2
 ```
 
-- An anonymous function inhabits `function(P..) -> R` directly — it is a value of
-  the function type, copyable like a primitive.
+- A named function and a closure share the one keyword `function` and
+  the one type `function(P..) -> R`: an anonymous function inhabits the
+  function type directly and is interchangeable with a named function at
+  every boundary.
 - A closure is keyword-headed: bare `(` in expression position is always
   grouping or a tuple, never a closure.
+- **Identity**: function values compare by object identity. A named
+  function (or member) value is **one canonical zero-capture closure
+  object per function — and per type instantiation** — so `add == add`,
+  `let f = add; f == add`, and `f() == f()` (where `f` returns `z`) are
+  `true`; `Tally::plus == Tally::plus`, `id::<int32> == id::<int32>` are
+  `true`, while `id::<int32> != id::<int64>`. A **closure expression**
+  mints a **fresh object per evaluation**, so `g() != g()` (where `g`
+  returns `z()`) and `mk() != mk()` are `true`. Matching code or captures
+  do not make two closure objects equal, and a named function's object
+  never equals a closure expression's object of the same type. A copy
+  aliases the same object (`let k = h`), and `?function(..)` follows `?T`.
 - **The capture law**: primitives, `nil`, and `function` values copy — a
   captured scalar is the closure's own slot, and reassigning it inside
   the closure never moves the original. Ref-headed values (records,
@@ -145,6 +174,30 @@ add=3 area=3.1415927 inc=2
   reassigned per iteration, its reassignment gated by the header's
   `const` opt-out — all follow this one law). Refcounting keeps
   captures alive; a closure is itself a shared cell value.
+
+```rut
+import { Logger } from "ink";
+
+function add(x: int32) -> int32 { return x + 1; }
+function z() -> function() -> int32 { return function () -> int32 { return 1; }; }
+function f() -> function() -> function() -> int32 { return z; }
+function g() -> function() -> int32 { return z(); }
+
+offer function main() {
+    let log = Logger::new("identity");
+    let alias = add;
+    let named_same = add == add;                 // true — one canonical object
+    let alias_same = alias == add;               // true — the same object
+    let canonical = f() == f();                  // true — z as a value is canonical
+    let fresh = g() != g();                      // true — each z() mints a new object
+    let mixed = add != (function (x: int32) -> int32 { return x + 1; });
+    log.info(f"named={named_same} alias={alias_same} canonical={canonical} fresh={fresh} mixed={mixed}");
+}
+```
+
+```text
+named=true alias=true canonical=true fresh=true mixed=true
+```
 
 ## Generics
 

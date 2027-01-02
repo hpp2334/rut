@@ -144,10 +144,13 @@ parser's own keyword table decides what a word means. Words that are keywords in
 words: `use`, `mod`, `fn` and `pub` left the table for `import`,
 `export`, `function` and `public` (the `private`/`void`/`in`
 precedent) — `let fn = 1;`, `let pub = 2;` and
-`function fn() { .. }` are all legal spellings, while a module-scope
-line that still spells a retired introducer — `mod` or `use` at an
-item head — eats the ordinary "expected a declaration" error naming
-the word, and `let function = 1;` eats "expected a binding name" —
+`function fn() { .. }` are all legal spellings. `function` is the one
+function keyword — named declarations, anonymous closures, and the
+function type all spell it — and `lambda`, `fn`, `def`, and `func` are
+ordinary identifiers (`let lambda = 1;` and `let def = 3;` parse clean).
+A module-scope line that still spells a retired introducer — `mod` or
+`use` at an item head — eats the ordinary "expected a declaration" error
+naming the word, and `let function = 1;` eats "expected a binding name" —
 `function`, like `import`, `export` and `public`, is reserved.
 The retired scalar spellings are ordinary identifiers too: `str`, `bool`,
 `i8`..`i64`, `u8`..`u64`, `f32` and `f64` name nothing as primitive types —

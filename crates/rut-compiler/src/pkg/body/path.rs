@@ -471,11 +471,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return self.make_fn_value(key, proj.ptys, proj.ret, sp).map(Some);
                 }
                 ResolvedHead::Nothing => {
-                    if self
+                    // a namespace head (`math::PI`, own or dep) is the
+                    // qualified-value lane's — fall through, never a
+                    // member-value miss.
+                    let from = self.module();
+                    let ns = self
                         .compile
                         .scope
-                        .own_binding(self.module(), head.name.ident)
-                        .is_none()
+                        .resolve_ns_head(from, head.name)
+                        .is_some()
+                        || self
+                            .compile
+                            .scope
+                            .find_foreign_mod(from, head.name.ident)
+                            .is_some();
+                    if !ns
+                        && self
+                            .compile
+                            .scope
+                            .own_binding(from, head.name.ident)
+                            .is_none()
                     {
                         let msg = self
                             .compile
