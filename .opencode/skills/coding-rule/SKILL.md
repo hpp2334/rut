@@ -1,11 +1,11 @@
 ---
 name: Coding Rule
-description: The coding laws of this repo — read before writing, editing, or reviewing any source file, cutting a module or a type, writing a constructor, adding a field, a table or a door, or refactoring. Six laws judge every shape. Construction scope — a value that takes more than one statement to build is built inside the scope of its own binding (a block expression or a named function), so a function body reads one step per named value and a construction's scratch never enters the caller's frame. Ownership — an artifact holds exactly what its construction produced: no lazy cell or placeholder field the constructor leaves empty; a derived pass belongs to the consumer that asks and is stored in that consumer's record, never inside the artifact. Organize by owner, not by action — a module is an owner (a type with its doors), never a pass, a verb, or a bag of free functions; a door moves to the owner its first parameter names unless that owner does not owe the answer. Single source of truth — a fact has one home (one field, one function, one table); everything else reads it, is handed it, or is a consumer's record built from it and rebuilt when it changes; "keep in sync" is a violation, never a maintenance note. The struct is the subject — an owner that drives a process (the `Parser`, a tree walk) owns its verbs: a caller addresses the instance (`Parser::new(..).parse()`, `p.at_decl_head()`), never a free function that drives the owner, and the owner's inputs are its constructor's parameters; a function over a value (a record, an enum, a row list) is not a subject and stays free. Asserted invariants — in the core modules (ast, abi, compiler, runtime and their kind) a relation the types cannot carry (cursor bounds, char boundaries, ordering, ownership, arithmetic bounds, loop progress) is stated where it can break as a `debug_assert!` whose message is the invariant in words; the lexer is the reference. Each law names its forbidden shapes and its tell; AGENTS.md's "Precision" section is the companion law on invariants and defensive code.
+description: The coding laws of this repo — read before writing, editing, or reviewing any source file, cutting a module or a type, writing a constructor, adding a field, a table or a door, or refactoring. Seven laws judge every shape. Construction scope — a value that takes more than one statement to build is built inside the scope of its own binding (a block expression or a named function), so a function body reads one step per named value and a construction's scratch never enters the caller's frame. Ownership — an artifact holds exactly what its construction produced: no lazy cell or placeholder field the constructor leaves empty; a derived pass belongs to the consumer that asks and is stored in that consumer's record, never inside the artifact. Organize by owner, not by action — a module is an owner (a type with its doors), never a pass, a verb, or a bag of free functions; a door moves to the owner its first parameter names unless that owner does not owe the answer. Single source of truth — a fact has one home (one field, one function, one table); everything else reads it, is handed it, or is a consumer's record built from it and rebuilt when it changes; "keep in sync" is a violation, never a maintenance note. The struct is the subject — an owner that drives a process (the `Parser`, a tree walk) owns its verbs: a caller addresses the instance (`Parser::new(..).parse()`, `p.at_decl_head()`), never a free function that drives the owner, and the owner's inputs are its constructor's parameters; a function over a value (a record, an enum, a row list) is not a subject and stays free. Asserted invariants — in the core modules (ast, abi, compiler, runtime and their kind) a relation the types cannot carry (cursor bounds, char boundaries, ordering, ownership, arithmetic bounds, loop progress) is stated where it can break as a `debug_assert!` whose message is the invariant in words; the lexer is the reference. An owner's state is private — a field of an owner (the `Parser`, an actor, a capsule) is private and its readers ask a door that carries the relation; a `pub(crate)` field is dispersion — every reader re-derives the relation and the invariant loses its home (cohesion and convergence). Each law names its forbidden shapes and its tell; AGENTS.md's "Precision" section is the companion law on invariants and defensive code.
 ---
 
 # Coding Rule
 
-Six laws judge the shape of code in this repo. They are review laws —
+Seven laws judge the shape of code in this repo. They are review laws —
 there is no gate — so a reviewer names the violating shape and the shape
 the law asks for. Read them before writing a function, a constructor, a
 module, a field, a table, a door, or a review. The companion law, on
@@ -330,6 +330,62 @@ debug_assert_eq!(line_starts, raw_line_starts(&text),
   panic message that names no values; a core module whose tables,
   accounts or frame stacks have no closing assert (the lexer's have).
 
+## 7. An owner's state is private: cohesion and convergence
+
+Law 3 says a module is an owner; law 5 says the caller addresses the
+instance. This law says what the caller may touch: nothing but the
+doors. A field is the owner's private state, and `pub(crate)` on a
+field is not a visibility grade but a dispersion — every module that
+reads the field re-derives for itself the relation the field rests on,
+so the invariant loses its home and one rule spreads over many files.
+Software engineering calls the opposite cohesion and convergence: the
+state and the rules over it change together, in one place; a reader
+asks, it never computes over the owner's fields.
+
+The `Parser` is the worked example — seven of its fifteen fields are
+`pub(crate)` (`crates/rut-ast/src/parser/mod.rs`), and the reads
+outside its file price each one:
+
+```rust
+pub(crate) prev_end: u32,      // 61 reads in 11 frame files; 60 of the 61 re-spell a clamp
+span: Span::new(self.lo, p.prev_end.max(self.lo)),    // frame/if_.rs, frame/export.rs, frame/atom.rs …
+let hi = p.prev_end.max(self.req.region_lo);          // recover.rs
+pub(crate) fn span_from(&self, lo: u32) -> Span       // — while ONE door already states this very relation
+pub(crate) ast: crate::Ast,     // 159 reaches in 23 files: every frame allocates into the store itself
+let h = p.fence(pos, mark).alloc_plain(&mut p.ast);
+pub(crate) depth: u32,          // the one comparison door (`depth_total`) bypassed by hand
+let total = p.depth + pushed + 1;                     // the prefix sweep in frame/expr.rs
+pub(crate) toks / comments / depth_reported,          // zero reads outside the file — exposed for nobody
+```
+
+Sixty call sites spell what `p.span_from(lo)` says once; the store is
+handed around like a bag; three fields are open with no reader.
+
+- **The rule:** a field is private; a reader asks a door that carries
+  the relation — `p.span_from(lo)`, `p.alloc(node)`, `p.cursor()` —
+  never takes the field to compute it. A door can always exist on the
+  owner (law 3), so "the frames need it" is never a reason for an open
+  field: it is a missing door.
+- **Not a violation:** a plain record — a node struct, an index row, a
+  `Done`/`Step` payload — many construction sites, no invariant
+  (AGENTS.md's capsule law); an actor's constructor taking its inputs;
+  a crate's public data face (`PackageDiag`, `HostDemandRow`) that the
+  embedder reads.
+- **Forbidden:** a `pub(crate)` field another module reads to
+  re-derive a relation (a clamp, an arithmetic bound, a comparison, a
+  slice); a field left open "for the sibling frames" because the door
+  was never written; a field `pub(crate)` with no reader outside its
+  module; a struct whose field list is mostly `pub(crate)` — the open
+  bag law 3 forbids for modules, at field scale.
+- **The tell:** the same expression over a field in many files
+  (`p.prev_end.max(lo)` ×60); `&mut p.ast` on every allocation line;
+  `grep -c 'pub(crate)'` on a struct close to its field count.
+- **The compiler instance:** AGENTS.md's stage-capsule law ("a stage is
+  its own TYPE with private fields"; `FnCompiler`'s five fields, the
+  four capsules sealed in their leaf files) and the capsule law
+  (`Doc`/`Document` carry private fields) — the parser reaches the
+  same shape by this law, door by door, under its own plan.
+
 ## Applying the laws
 
 - **Writing a function:** list its named values top to bottom; if one of
@@ -358,6 +414,11 @@ debug_assert_eq!(line_starts, raw_line_starts(&text),
   anchored, owner below child, the account balances, the loop advances —
   and assert each at the door that relies on it, in a sentence with its
   values; audit the whole data when a pass ends.
+- **Adding or reading a field of an owner:** keep it private and write
+  the door that carries the relation the reader needs; when a reader
+  wants the field to compute something, that computation is the door's
+  body. A field with no reader outside the module is private, full
+  stop.
 - **Reviewing, in order:** (1) any `let mut` accumulator at function
   scope — is its construction the function's single value, or a step
   that should be scoped? (2) any `OnceCell`/`OnceLock`/`Default` in a
@@ -372,7 +433,9 @@ debug_assert_eq!(line_starts, raw_line_starts(&text),
   relation a correct result rests on that no line states — bounds, char
   boundaries, ordering, ownership, arithmetic limits, loop progress —
   where is it asserted, in words, with its values? any `saturating_*` or
-  clamp standing where the assert belongs?
+  clamp standing where the assert belongs? (7) any `pub(crate)` field of
+  an owner — which relation do its readers re-spell, which door carries
+  it, is there a reader at all?
   Name the shape and the shape the law asks for.
 
 ## The landed shape and the open ground
@@ -421,3 +484,9 @@ state the debt (`audit_tree`'s and `fence`'s doc comments) and the
 checks land with the recovery fixes. The abi/compiler/runtime debt
 awaits its own plan. Until it lands, new code in any core module
 asserts from the start.
+
+Law 7's open ground is the `Parser` itself: seven `pub(crate)` fields
+(`toks`, `pos`, `depth`, `depth_reported`, `ast`, `comments`,
+`prev_end`) — three with no outside reader, `prev_end` re-clamped at
+sixty sites, the store reached 159 times. Cutting them to doors is its
+own plan; until it lands, new code adds no reader of those fields.

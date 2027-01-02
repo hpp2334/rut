@@ -116,7 +116,11 @@ below are its homes); **asserted invariants** — in the core modules (ast,
 abi, compiler, runtime, …) a relation the types cannot carry (bounds,
 ordering, ownership, loop progress) is stated where it can break as a
 `debug_assert!` whose message is the invariant in words (the lexer is the
-reference). Forbidden shapes and tells are in the skill; "Precision" above is
+reference). **an owner's state is private** — a field of an owner (the
+`Parser`, an actor, a capsule) is private and its readers ask a door that
+carries the relation; a `pub(crate)` field is dispersion — every reader
+re-derives the relation and the invariant loses its home (cohesion and
+convergence). Forbidden shapes and tells are in the skill; "Precision" above is
 the companion law on defensive code. All are review-enforced — a reviewer
 names the shape the law asks for.
 
