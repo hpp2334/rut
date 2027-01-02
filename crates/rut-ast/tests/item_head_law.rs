@@ -1,7 +1,10 @@
 //! The one item-head derivation table law: one derivation in
 //! `parser/head.rs`, no second keyword table, every head/boundary
-//! consumer asks it, and the balanced recovery never splits a body at
-//! an inner `;` or a bare contextual word.
+//! consumer asks it — its answer type carries the readings
+//! (`ItemHead::is_decl_head`, `ItemHead::decl_kind`) and the frames own
+//! their entry (`Frame::entered`) and their policy — and the balanced
+//! recovery never splits a body at an inner `;` or a bare contextual
+//! word.
 
 mod common;
 
@@ -16,6 +19,18 @@ fn parser_source(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
+/// One measured-panel arm — (source, row lo..hi, the sentence, the
+/// fence's text, whether the `after` fn rides behind the case, what
+/// follows the fence).
+type Arm = (
+    &'static str,
+    (u32, u32),
+    &'static str,
+    &'static str,
+    bool,
+    Option<fn(&ItemRef) -> bool>,
+);
+
 #[test]
 fn one_item_head_table_and_no_retired_tables() {
     let item = parser_source("head.rs");
@@ -26,8 +41,10 @@ fn one_item_head_table_and_no_retired_tables() {
         "pub(crate) fn is_block_boundary(self) -> bool",
         "pub(crate) fn word(self) -> &'static str",
         "pub(crate) fn decl_message(self) -> &'static str",
+        "pub(crate) fn is_decl_head(self) -> bool",
+        "pub(crate) fn decl_kind(self) -> Option<ItemHeadKind>",
     ] {
-        assert!(item.contains(needle), "item.rs missing `{needle}`");
+        assert!(item.contains(needle), "head.rs missing `{needle}`");
     }
     for variant in [
         "Import",
@@ -99,27 +116,55 @@ fn one_item_head_table_and_no_retired_tables() {
         !all.contains("item_start_word"),
         "the retired word table must be gone"
     );
-    // one item_head definition, asked from the dispatch/boundary doors
+    // one item_head definition, asked by the ItemHead doors,
+    // ModuleFrame::step, ExportFrame::step and sync_item
     assert_eq!(
         all.matches("fn item_head(&self)").count(),
         1,
         "exactly one item_head derivation"
     );
-    assert!(item.matches("fn classify_item").count() == 1);
-    assert!(item.matches("fn classify_export").count() == 1);
+    // the Parser dispatches no frames: each list frame spells its own policy
     assert!(
-        item.contains("self.item_head()"),
-        "the boundary doors (at_decl_head / decl_head_kind) ask the one table"
+        !item.contains("fn classify_item") && !item.contains("fn classify_export"),
+        "the dispatchers are gone from the Parser — ModuleFrame/ExportFrame own their entry"
     );
     assert!(
-        parser_source("recover.rs").contains("self.at_decl_head()"),
-        "the item sync boundary asks the one table"
+        parser_source("frame/mod.rs")
+            .matches("pub(crate) fn entered(p: &mut Parser, kind: ItemHeadKind")
+            .count()
+            == 1,
+        "exactly one entry table, on the frames' own type"
+    );
+    // the table's readings are doors on its answer type, nowhere else
+    assert!(
+        !item.contains("fn at_decl_head") && !item.contains("fn decl_head_kind"),
+        "the readings live on ItemHead, not on the Parser"
+    );
+    assert!(
+        !all.contains("matches!(p.item_head()") && !all.contains("matches!(self.item_head()"),
+        "no consumer re-spells a reading of the table"
+    );
+    assert!(
+        parser_source("recover.rs").contains("self.item_head().is_decl_head()"),
+        "the item sync boundary asks the table's own door"
     );
     let block = parser_source("frame/block.rs");
     let stmt = parser_source("frame/stmt.rs");
     assert!(
-        block.contains("p.at_decl_head()") && stmt.contains("p.decl_head_kind()"),
-        "BlockFrame::next_stmt / declaration refusal ask the one table"
+        block.contains("p.item_head().is_decl_head()")
+            && stmt.contains("p.item_head().decl_kind()"),
+        "BlockFrame::next_stmt / declaration refusal ask the table's own doors"
+    );
+    let module = parser_source("frame/module.rs");
+    let export = parser_source("frame/export.rs");
+    assert!(
+        module.contains("Frame::entered(p, kind, Vec::new())")
+            && export.contains("Frame::entered(p, kind, mods)"),
+        "the two list frames enter their items through the one table"
+    );
+    assert!(
+        !all.contains("ImportFrame::new(") && !all.contains("fn with_mod"),
+        "a frame's construction is spelled in its own file only"
     );
     assert!(
         !stmt.contains("starts_module_item"),
@@ -259,4 +304,64 @@ fn item_resync_balances_nested_declarations_and_never_stops_at_inner_semis() {
     assert_eq!(items.len(), 2, "fence + struct: {items:?}");
     assert!(matches!(items[0], ItemRef::Error(_)));
     assert!(matches!(items[1], ItemRef::Struct(_)));
+}
+
+#[test]
+fn the_module_policy_and_the_export_policy_speak_in_their_own_voice() {
+    // The cases whose fence consumes the whole source are probed with
+    // the `after` fn behind them; the cases whose fence stops at a
+    // declaration head inside the source carry that declaration as the
+    // item that follows (the measured panel's `then Fn`/`then Import`).
+    let after = "\nfunction after() -> int32 { return 1; }\n";
+    let is_fn: fn(&ItemRef) -> bool = |i| matches!(i, ItemRef::Fn(_));
+    let is_import: fn(&ItemRef) -> bool = |i| matches!(i, ItemRef::Import(_));
+    let cases: [Arm; 11] = [
+        ("let x = 1;", (0, 3), "`let` is a function-local binding — a module constant is declared with `const` (`const NAME: T = value;`)", "let x = 1;", true, Some(is_fn)),
+        ("primitive p { }", (0, 9), "a boot primitive is engine-linked — spell `intrinsic primitive <name> { .. }`", "primitive p { }", true, Some(is_fn)),
+        ("return 1;", (0, 6), "statements are not allowed at module scope — modules contain declarations only", "return 1;", true, Some(is_fn)),
+        ("public(mod) function f() -> nil { }", (0, 6), "`public` marks a struct member — a top-level declaration is exported with `export`", "public(mod)", false, Some(is_fn)),
+        ("export let x = 1;", (7, 10), "`export let` is no declaration — a package constant is declared with `export const NAME: T = value;`", "export let x = 1;", true, Some(is_fn)),
+        ("export import { A } from \"ink\";", (7, 13), "`export` must precede a declaration, found `import`", "export", false, Some(is_import)),
+        ("export export function f() -> nil { }", (7, 13), "`export` must precede a declaration, found `export`", "export", false, Some(is_fn)),
+        ("export offer function main() -> nil { }", (7, 12), "`export` must precede a declaration, found `offer function`", "export", false, Some(is_fn)),
+        ("export public function f() -> nil { }", (7, 13), "`export` must precede a declaration, found `public`", "export public", false, Some(is_fn)),
+        ("export primitive p { }", (7, 16), "`export` must precede a declaration, found `primitive`", "export primitive p { }", false, None),
+        ("export;", (6, 7), "`export` must precede a declaration, found `;`", "export;", false, None),
+    ];
+    for (src, (lo, hi), sentence, fence, with_after, follows) in cases {
+        let full = if with_after {
+            format!("{src}{after}")
+        } else {
+            format!("{src}\n")
+        };
+        let (doc, diags) = parse(&full);
+        assert_eq!(diags.len(), 1, "`{src}`: one row, {diags:?}");
+        assert_eq!(
+            (diags[0].span.lo, diags[0].span.hi),
+            (lo, hi),
+            "`{src}`: the row's span"
+        );
+        assert_eq!(diags[0].message, sentence, "`{src}`");
+        let ast = doc.ast();
+        let items = ast.root().items(ast);
+        let ItemRef::Error(h) = items[0] else {
+            panic!("`{src}`: the fence comes first")
+        };
+        assert_eq!(
+            h.get(ast).span.text(doc.text(doc.span())),
+            fence,
+            "`{src}`: the fence's span"
+        );
+        match follows {
+            Some(is) => {
+                assert_eq!(
+                    items.len(),
+                    2,
+                    "`{src}`: fence + the item that follows: {items:?}"
+                );
+                assert!(is(&items[1]), "`{src}`: what follows the fence");
+            }
+            None => assert_eq!(items.len(), 1, "`{src}`: the fence alone: {items:?}"),
+        }
+    }
 }

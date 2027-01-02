@@ -1,35 +1,26 @@
-//! The one item-head derivation table and its readers: `item_head`
+//! The ONE item-head derivation table and its answer type: `item_head`
 //! derives every declaration head and refused scalar head from the
-//! cursor alone; `at_decl_head`/`decl_head_kind` are the boundary
-//! readers; `classify_item`/`classify_export` dispatch the frames;
+//! cursor alone, and the readings live on the answer —
+//! `ItemHead::is_decl_head` (the sync boundary) and
+//! `ItemHead::decl_kind` (the statement-position refusal), beside
+//! `ItemHeadKind`'s `is_block_boundary`/`word`/`decl_message`. The
+//! frames own what they do with a head — their entry (`Frame::entered`
+//! in `frame/mod.rs`) and their policy (`ModuleFrame`, `ExportFrame`);
 //! `refuse_scope_head` and `scope_after_head` are the visibility
-//! head's voice and scope. No consumer re-spells a keyword set.
+//! head's shared voice and scope. No consumer re-spells a keyword set
+//! or a reading of the table.
 
-use super::frame::Frame;
-use super::frame::SurfaceFrame;
-use super::frame::{
-    EnumFrame, ExportFrame, FnFrame, ImportFrame, InterfaceFrame, ModuleConstFrame, TyDeclFrame,
-    TypeAliasFrame,
-};
-use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
-use crate::{Linkage, ModKind, ModifierNode, Vis};
+use crate::{ModifierNode, Vis};
 
-// ---- item dispatch ----
+// ---- the head vocabulary ----
 
 /// the item-span law's lo: the first modifier's own lo when one is
 /// spelled, the keyword's otherwise (v3.1: an item's span starts at
 /// its FIRST source token)
 pub(crate) fn item_lo(mods: &[ModifierNode], kw_lo: u32) -> u32 {
     mods.first().map(|m| m.span.lo).unwrap_or(kw_lo)
-}
-
-/// append one modifier node — the span covers exactly the modifier's
-/// spelled tokens
-fn with_mod(mut mods: Vec<ModifierNode>, span: Span, kind: ModKind) -> Vec<ModifierNode> {
-    mods.push(ModifierNode { span, kind });
-    mods
 }
 
 /// The one item-head derivation table's kind — every declaration head
@@ -144,6 +135,28 @@ pub(crate) enum ItemHead {
     None,
 }
 
+impl ItemHead {
+    /// THE sync boundary: a declaration head that has its name. The one
+    /// reading of the table's answer for "does a skip stop here / does an
+    /// open block hand the cursor back to the module frame".
+    pub(crate) fn is_decl_head(self) -> bool {
+        matches!(
+            self,
+            ItemHead::Declaration { kind, named } if kind.is_block_boundary() && named
+        )
+    }
+
+    /// THE statement-position refusal: the block-boundary declaration kind
+    /// at the cursor, named or not (an unnamed head inside a body is a
+    /// broken declaration; the closure head already answers `None`).
+    pub(crate) fn decl_kind(self) -> Option<ItemHeadKind> {
+        match self {
+            ItemHead::Declaration { kind, .. } if kind.is_block_boundary() => Some(kind),
+            _ => None,
+        }
+    }
+}
+
 // ---- the import edge ----
 
 /// The top-level law's three sentences. `import` (and its `export …
@@ -166,29 +179,13 @@ impl Parser<'_> {
         self.at_kw("function") && matches!(self.peek(1).tok, Tok::LParen)
     }
 
-    /// THE sync boundary: the cursor is on a declaration head that has its
-    /// name. The one reader of `item_head`'s answer for "does a skip stop
-    /// here / does an open block hand the cursor back to the module frame".
-    pub(crate) fn at_decl_head(&self) -> bool {
-        matches!(self.item_head(),
-            ItemHead::Declaration { kind, named } if kind.is_block_boundary() && named)
-    }
-
-    /// THE statement-position refusal: the block-boundary declaration kind at
-    /// the cursor, named or not (an unnamed head inside a body is a broken
-    /// declaration; the closure head already answers `None`).
-    pub(crate) fn decl_head_kind(&self) -> Option<ItemHeadKind> {
-        match self.item_head() {
-            ItemHead::Declaration { kind, .. } if kind.is_block_boundary() => Some(kind),
-            _ => None,
-        }
-    }
-
     /// THE item-head table — a read-only probe: derives every item head
-    /// and its modifier lookahead from the cursor alone. `classify_item`,
-    /// `classify_export`, `at_decl_head`, `decl_head_kind`, `sync_item` and
-    /// block boundaries all ask this one derivation; no consumer re-spells
-    /// a keyword set.
+    /// and its modifier lookahead from the cursor alone. Its askers are
+    /// the two list frames' steps (`ModuleFrame::step`,
+    /// `ExportFrame::step`), the answer type's own doors
+    /// (`ItemHead::is_decl_head`, `ItemHead::decl_kind`) and
+    /// `sync_item`'s boundary; no consumer re-spells a keyword set or a
+    /// reading.
     pub(crate) fn item_head(&self) -> ItemHead {
         let ident_at = |n: usize| matches!(&self.peek(n).tok, Tok::Ident);
         let at = |n: usize, w: &str| self.peek_ident(n) == Some(w);
@@ -234,182 +231,6 @@ impl Parser<'_> {
                 kind: ItemHeadKind::PrimitiveRefused,
             },
             _ => ItemHead::None,
-        }
-    }
-
-    pub(crate) fn classify_item(&mut self) -> Option<Frame> {
-        let sp = self.span();
-        match self.item_head() {
-            ItemHead::Declaration { kind, .. } => match kind {
-                // the import edge — a private import (the re-export
-                // spells `export … from`); the keyword rides as the
-                // item's head
-                ItemHeadKind::Import => Some(Frame::Import(ImportFrame::new(Vec::new(), true))),
-                // `export` — the visibility spelling: the frame
-                // records the modifier and dispatches the declaration
-                // (or the re-export edge) it marks
-                ItemHeadKind::Export => Some(Frame::Export(ExportFrame::new())),
-                ItemHeadKind::Const => Some(Frame::ModuleConst(ModuleConstFrame::new(Vec::new()))),
-                ItemHeadKind::Type => Some(Frame::Alias(TypeAliasFrame::new(Vec::new()))),
-                ItemHeadKind::Enum => Some(Frame::Enum(EnumFrame::new(Vec::new()))),
-                ItemHeadKind::Struct => Some(Frame::Struct(TyDeclFrame::new(Vec::new()))),
-                ItemHeadKind::Interface => Some(Frame::Interface(InterfaceFrame::new(Vec::new()))),
-                ItemHeadKind::Fn => Some(Frame::Fn(FnFrame::new(Vec::new()))),
-                ItemHeadKind::AsyncFn => {
-                    self.bump();
-                    Some(Frame::Fn(FnFrame::new(with_mod(
-                        Vec::new(),
-                        sp,
-                        ModKind::Async,
-                    ))))
-                }
-                ItemHeadKind::OfferFn => {
-                    self.bump();
-                    Some(Frame::Fn(FnFrame::new(with_mod(
-                        Vec::new(),
-                        sp,
-                        ModKind::Offer,
-                    ))))
-                }
-                ItemHeadKind::HostFn | ItemHeadKind::HostAsyncFn => {
-                    Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, Vec::new())))
-                }
-                ItemHeadKind::IntrinsicFn
-                | ItemHeadKind::IntrinsicStruct
-                | ItemHeadKind::IntrinsicPrimitive => Some(Frame::Surface(SurfaceFrame::new(
-                    Linkage::Intrinsic,
-                    Vec::new(),
-                ))),
-                ItemHeadKind::PublicScoped
-                | ItemHeadKind::ModuleLet
-                | ItemHeadKind::StatementKeyword
-                | ItemHeadKind::PrimitiveRefused => unreachable!("refused head"),
-            },
-            ItemHead::Refused { kind } => match kind {
-                // `public` is a MEMBER modifier — at an item head it is
-                // refused once, naming `export` (P3). A scoped `public(..)`
-                // takes the same refusal (no scope() bypass).
-                ItemHeadKind::PublicScoped => {
-                    self.err(
-                        sp,
-                        "`public` marks a struct member — a top-level declaration is exported with `export`",
-                    );
-                    None
-                }
-                // the module-constant head: `const` declares, `let` binds
-                // locally (the rejected head is CONSUMED so the module
-                // frame's recovery sees progress and emits no generic row)
-                ItemHeadKind::ModuleLet => {
-                    self.err(
-                        sp,
-                        "`let` is a function-local binding — a module constant is \
-                         declared with `const` (`const NAME: T = value;`)",
-                    );
-                    None
-                }
-                ItemHeadKind::StatementKeyword => {
-                    self.err(
-                        sp,
-                        "statements are not allowed at module scope — modules contain declarations only",
-                    );
-                    None
-                }
-                ItemHeadKind::PrimitiveRefused => {
-                    self.err(
-                        sp,
-                        "a boot primitive is engine-linked — spell `intrinsic primitive <name> { .. }`",
-                    );
-                    self.bump();
-                    None
-                }
-                _ => unreachable!("declaration / module-let heads"),
-            },
-            ItemHead::None => {
-                self.err_with(sp, |p| {
-                    format!("expected a declaration, found {}", p.describe_here())
-                });
-                None
-            }
-        }
-    }
-
-    /// `export` chases the one item-head table with the accumulated
-    /// modifier list: the same rows dispatch the declaration it marks; a
-    /// re-export edge (`{`/`*`) rides the same `ImportFrame`.
-    pub(crate) fn classify_export(&mut self, mods: Vec<ModifierNode>) -> Option<Frame> {
-        match self.item_head() {
-            ItemHead::Declaration { kind, .. } => match kind {
-                ItemHeadKind::Const => Some(Frame::ModuleConst(ModuleConstFrame::new(mods))),
-                ItemHeadKind::Type => Some(Frame::Alias(TypeAliasFrame::new(mods))),
-                ItemHeadKind::Enum => Some(Frame::Enum(EnumFrame::new(mods))),
-                ItemHeadKind::Struct => Some(Frame::Struct(TyDeclFrame::new(mods))),
-                ItemHeadKind::Interface => Some(Frame::Interface(InterfaceFrame::new(mods))),
-                ItemHeadKind::AsyncFn => {
-                    let sp = self.span();
-                    self.bump();
-                    Some(Frame::Fn(FnFrame::new(with_mod(mods, sp, ModKind::Async))))
-                }
-                ItemHeadKind::Fn => Some(Frame::Fn(FnFrame::new(mods))),
-                ItemHeadKind::HostFn | ItemHeadKind::HostAsyncFn => {
-                    Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, mods)))
-                }
-                ItemHeadKind::IntrinsicFn
-                | ItemHeadKind::IntrinsicStruct
-                | ItemHeadKind::IntrinsicPrimitive => {
-                    Some(Frame::Surface(SurfaceFrame::new(Linkage::Intrinsic, mods)))
-                }
-                // `export let` is no declaration (P7)
-                ItemHeadKind::ModuleLet => {
-                    self.err_here(
-                        "`export let` is no declaration — a package constant is declared \
-                         with `export const NAME: T = value;`",
-                    );
-                    self.bump();
-                    None
-                }
-                _ => {
-                    self.err_with(self.span(), |_p| {
-                        format!(
-                            "`export` must precede a declaration, found `{}`",
-                            kind.word()
-                        )
-                    });
-                    None
-                }
-            },
-            ItemHead::Refused { kind } => {
-                if kind == ItemHeadKind::ModuleLet {
-                    self.err_here(
-                        "`export let` is no declaration — a package constant is declared \
-                         with `export const NAME: T = value;`",
-                    );
-                    self.bump();
-                } else {
-                    self.err_with(self.span(), |p| {
-                        format!(
-                            "`export` must precede a declaration, found {}",
-                            p.describe_here()
-                        )
-                    });
-                }
-                None
-            }
-            ItemHead::None => {
-                // the re-export edge: `export { A } from "x"` /
-                // `export * as x from "x"` — the keyword is consumed, the
-                // clause is ahead
-                if matches!(self.tok(), Tok::LBrace | Tok::Star) {
-                    Some(Frame::Import(ImportFrame::new(mods, false)))
-                } else {
-                    self.err_with(self.span(), |p| {
-                        format!(
-                            "`export` must precede a declaration, found {}",
-                            p.describe_here()
-                        )
-                    });
-                    None
-                }
-            }
         }
     }
 

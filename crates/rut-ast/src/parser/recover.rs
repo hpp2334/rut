@@ -128,7 +128,7 @@ impl Parser<'_> {
             if self.at_eof() {
                 return;
             }
-            if self.at_decl_head() {
+            if self.item_head().is_decl_head() {
                 return;
             }
             match self.tok() {

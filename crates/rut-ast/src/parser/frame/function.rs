@@ -9,7 +9,7 @@ use super::{Boundary, Depth, Done, FenceKind, Frame, RecoverReq, Step};
 use crate::lexer::token::Tok;
 use crate::parser::head::item_lo;
 use crate::parser::{with_doc, Name, Parser};
-use crate::{DocData, FnNode, ModifierNode, ParamRef, TyRef};
+use crate::{DocData, FnNode, ModKind, ModifierNode, ParamRef, TyRef};
 
 // ---- free functions ----
 
@@ -51,6 +51,20 @@ impl FnFrame {
             params: None,
             ret: None,
         }
+    }
+
+    /// THE ENTRY on a modifier-bearing head — `async function` / `offer
+    /// function`: the word is consumed here and rides as the frame's first
+    /// modifier, its span the word alone.
+    pub(super) fn entered_on(
+        p: &mut Parser,
+        mut modifiers: Vec<ModifierNode>,
+        kind: ModKind,
+    ) -> Self {
+        let span = p.span();
+        p.bump();
+        modifiers.push(ModifierNode { span, kind });
+        FnFrame::new(modifiers)
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {

@@ -16,16 +16,16 @@ const STAR_MSG: &str = "a `*` names a namespace — `import * as name from \"…
 
 /// `import { A, b as c } from "x";` / `import * as x from "x";` — and
 /// the same shapes behind `export`/`export(pkg)`, the re-export (the
-/// keyword is the visibility; `classify_export` hands the edge here
-/// with its modifier already recorded). The specifier is a string
-/// literal validated once by `spec_kind` (P8); the named clause binds
-/// its LOCAL names (each alias, else each name) under the one-name
-/// law. The span starts at the item's FIRST token (`export(pkg)` when
-/// spelled, `import` otherwise).
+/// keyword is the visibility; the export frame hands the edge here
+/// with its modifier already recorded — `after_export`). The
+/// specifier is a string literal validated once by `spec_kind` (P8);
+/// the named clause binds its LOCAL names (each alias, else each
+/// name) under the one-name law. The span starts at the item's FIRST
+/// token (`export(pkg)` when spelled, `import` otherwise).
 pub(crate) struct ImportFrame {
     modifiers: Vec<ModifierNode>,
-    /// the `import` keyword is still ahead (`false` behind
-    /// `export`/`export(pkg)`, which the export frame consumed)
+    /// the `import` keyword is still ahead — `at_keyword` spells true,
+    /// `after_export` false (the export frame consumed the keyword)
     kw_ahead: bool,
     lo: u32,
     names: Vec<ImportName>,
@@ -38,10 +38,26 @@ pub(crate) struct ImportFrame {
 }
 
 impl ImportFrame {
-    pub(crate) fn new(modifiers: Vec<ModifierNode>, kw_ahead: bool) -> Self {
+    /// THE ENTRY at the `import` keyword: the keyword is still ahead
+    /// (`step` consumes it; the lo already covers a leading modifier)
+    pub(crate) fn at_keyword(modifiers: Vec<ModifierNode>) -> Self {
         ImportFrame {
             modifiers,
-            kw_ahead,
+            kw_ahead: true,
+            lo: 0,
+            names: Vec::new(),
+            namespace: None,
+            spec: None,
+            brace_open: false,
+        }
+    }
+
+    /// THE ENTRY behind `export`/`export(pkg)` — the re-export edge: the
+    /// export frame consumed the keyword, the clause is ahead
+    pub(crate) fn after_export(modifiers: Vec<ModifierNode>) -> Self {
+        ImportFrame {
+            modifiers,
+            kw_ahead: false,
             lo: 0,
             names: Vec::new(),
             namespace: None,

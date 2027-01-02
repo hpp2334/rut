@@ -108,7 +108,7 @@ type with its doors), never a pass or a bag of free functions
 (the shape rut-ast's retired `names.rs`/`bindings.rs` had);
 **the struct is the subject** — an owner that drives a process (the `Parser`,
 a tree walk) owns its verbs: a caller addresses the instance
-(`Parser::new(..).parse()`, `p.at_decl_head()`), never a free function that
+(`Parser::new(..).parse()`, `p.item_head()`), never a free function that
 drives it; **single source of truth** — a fact has one home (one field, one
 function, one table) and everything else reads it, is handed it, or is a
 consumer's record rebuilt when it changes ("keep in sync" is a violation,
@@ -486,10 +486,17 @@ one logical line break). The pipeline lives in the `Doc`.
   parent, every `ErrorNode` carrying a row — or, once the panel's
   32-row cap has overflowed, marking where rows were dropped) — law
   6's two whole-data audits. **The one head
-  law**: one item-head derivation table in the parser answers every
-  head/boundary consumer (`at_decl_head` the sync boundary,
-  `decl_head_kind` the statement-position refusal; `function (` is
-  the closure head, never an item head) — no second keyword table.
+  law**: one item-head derivation table in the parser
+  (`Parser::item_head`) answers every head/boundary consumer through the
+  doors on its answer (`ItemHead::is_decl_head` the sync boundary,
+  `ItemHead::decl_kind` the statement-position refusal; `function (` is the
+  closure head, never an item head) — no second keyword table, no frame
+  re-spells a reading. **A frame owns its entry**: each frame's constructor
+  says how it is entered and each list frame spells the heads it accepts
+  and its own refusals (`ModuleFrame`, `ExportFrame`); the one entry table
+  `Frame::entered` maps a declaration kind to the frame that owns its
+  construction — nothing that is one frame's business is a `Parser`
+  method.
   **The let-rung law**: a `let`/`const` whose name parsed keeps its
   node — a real `LetStmtNode` with the damage in its `Error` slot; no
   typed/untyped distinction. The recovery
