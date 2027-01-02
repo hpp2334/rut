@@ -19,6 +19,9 @@ pub const DIAG_MSG_MAX_CHARS: usize = 200;
 pub const DIAG_TAB_WIDTH: usize = 4;
 /// The one summary row printed when diagnostics are dropped by the cap.
 pub const DIAG_SUMMARY: &str = "too many errors — stopped after 32; further errors suppressed";
+/// The one root-cause depth refusal — the parser's once-only verdict,
+/// exempt from the budget cap (kept past [`DIAG_MAX`]).
+pub(crate) const DEEP_MSG: &str = "nesting too deep";
 
 const TRUNCATION_MARKER: &str = "\n… output truncated\n";
 
@@ -49,6 +52,159 @@ impl Diag {
     pub fn in_file(mut self, f: impl Into<String>) -> Diag {
         self.file = Some(f.into());
         self
+    }
+}
+
+/// THE ONE BUDGET: a document's panel in progress. Dedup by
+/// `(file, span, message)` over the retained rows, cap [`DIAG_MAX`],
+/// one overflow bit, the summary row, and the one exemption — the first
+/// `nesting too deep` row is kept past the cap (it evicts the last
+/// retained row and sets overflow). [`DiagBudget::finish`] appends
+/// exactly one [`DIAG_SUMMARY`] row when anything was dropped. The two
+/// producers (the lexer and the parser) push through the crate doors —
+/// a suppressed row allocates nothing.
+#[derive(Debug, Default)]
+pub struct DiagBudget {
+    rows: Vec<Diag>,
+    overflow: bool,
+}
+
+impl DiagBudget {
+    /// the empty budget
+    pub fn new() -> Self {
+        DiagBudget {
+            rows: Vec::new(),
+            overflow: false,
+        }
+    }
+
+    /// an owned row (the compiler's fold through `Doc::canonical_panel`):
+    /// dedup by `(file, span, message)`; a [`DIAG_SUMMARY`] row in the
+    /// input sets overflow and is not retained; past the cap a row is
+    /// dropped unless it is the exempt depth refusal, which evicts the
+    /// last retained row. Answers whether the row was retained.
+    pub fn push(&mut self, diag: Diag) -> bool {
+        if diag.message == DIAG_SUMMARY {
+            self.overflow = true;
+            return false;
+        }
+        if self.retained(
+            diag.file.as_deref(),
+            diag.span.lo,
+            diag.span.hi,
+            &diag.message,
+        ) {
+            return false;
+        }
+        if self.rows.len() >= DIAG_MAX {
+            if diag.message == DEEP_MSG {
+                self.rows.pop();
+                self.overflow = true;
+                self.rows.push(diag);
+                return true;
+            }
+            self.overflow = true;
+            return false;
+        }
+        self.rows.push(diag);
+        true
+    }
+
+    /// may a new row still be retained? false once overflowed
+    pub fn overflow(&self) -> bool {
+        self.overflow
+    }
+
+    pub fn rows(&self) -> &[Diag] {
+        &self.rows
+    }
+
+    /// the finished panel: the retained rows plus exactly one
+    /// [`DIAG_SUMMARY`] row when anything was dropped
+    pub fn finish(mut self) -> Vec<Diag> {
+        if self.overflow {
+            self.rows.push(Diag::new(Span::new(0, 0), DIAG_SUMMARY));
+        }
+        self.rows
+    }
+
+    // crate doors — the two producers:
+
+    /// may a new row still be pushed? false once overflowed
+    pub(crate) fn open(&self) -> bool {
+        !self.overflow
+    }
+
+    /// the static-message producer row: exact dedup, the [`DIAG_MAX`]
+    /// cap — the first unique row past the cap sets overflow (a
+    /// duplicate of a retained row never does)
+    pub(crate) fn push_static(&mut self, span: Span, msg: &'static str) -> bool {
+        if self.overflow {
+            return false;
+        }
+        if self.rows.len() >= DIAG_MAX {
+            if self.retained(None, span.lo, span.hi, msg) {
+                return false;
+            }
+            self.overflow = true;
+            return false;
+        }
+        if self.retained(None, span.lo, span.hi, msg) {
+            return false;
+        }
+        self.rows.push(Diag::new(span, msg));
+        true
+    }
+
+    /// the lazy formatted producer row: `make` never runs once the row
+    /// cannot be retained — overflowed → no call; full budget + unseen
+    /// span → set overflow, no call (no `format!` allocation for a
+    /// suppressed row)
+    pub(crate) fn push_with(&mut self, span: Span, make: impl FnOnce() -> String) -> bool {
+        if self.overflow {
+            return false;
+        }
+        if self.rows.len() >= DIAG_MAX {
+            let same_span = self
+                .rows
+                .iter()
+                .any(|d| d.span.lo == span.lo && d.span.hi == span.hi);
+            if same_span {
+                let message = make();
+                if self.retained(None, span.lo, span.hi, &message) {
+                    return false;
+                }
+            }
+            self.overflow = true;
+            return false;
+        }
+        let message = make();
+        if self.retained(None, span.lo, span.hi, &message) {
+            return false;
+        }
+        self.rows.push(Diag::new(span, message));
+        true
+    }
+
+    /// the exemption: the depth refusal is kept past the cap, evicting
+    /// the last retained row and setting overflow
+    pub(crate) fn push_exempt(&mut self, span: Span, msg: &'static str) -> bool {
+        if self.retained(None, span.lo, span.hi, msg) {
+            return false;
+        }
+        if self.rows.len() >= DIAG_MAX {
+            self.rows.pop();
+            self.overflow = true;
+        }
+        self.rows.push(Diag::new(span, msg));
+        true
+    }
+
+    /// is an exact `(file, span, message)` row already retained?
+    fn retained(&self, file: Option<&str>, lo: u32, hi: u32, message: &str) -> bool {
+        self.rows.iter().any(|d| {
+            d.file.as_deref() == file && d.span.lo == lo && d.span.hi == hi && d.message == message
+        })
     }
 }
 

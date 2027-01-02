@@ -6,7 +6,7 @@
 //!     [--iters N] <file> [<file>...]
 //!
 //! For each file: one warm-up parse, then N timed cold parses (fresh
-//! `Interner`, `Doc::parse` through `parse_with_recover`). Prints a stable
+//! `Interner`, `Doc::parse`). Prints a stable
 //! table (path, bytes, iterations, median ms, MB/s, parses/sec, total ms,
 //! error rows) and exits non-zero on malformed arguments, an unreadable
 //! file, any diagnostic row, or a tree that differs between the warm-up /
@@ -17,8 +17,7 @@ use std::fs;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use rut_ast::parser::parse_with_recover;
-use rut_ast::{AstPrinter, Interner};
+use rut_ast::{AstPrinter, Doc, Interner};
 
 const DEFAULT_ITERS: usize = 5;
 
@@ -80,7 +79,7 @@ fn bench_file(path: &str, iters: usize) -> Result<Row, String> {
     let bytes = src.len();
 
     // One warm-up parse: also gives the reference tree and diagnostics.
-    let warm = parse_with_recover(src.clone(), &mut Interner::new());
+    let warm = Doc::parse(src.clone(), &mut Interner::new());
     let mut errors = warm.ast().errors().len();
     let warm_json = AstPrinter::json_of(&warm);
     drop(warm);
@@ -92,7 +91,7 @@ fn bench_file(path: &str, iters: usize) -> Result<Row, String> {
         let mut names = Interner::new();
         let input = src.clone();
         let start = Instant::now();
-        let doc = parse_with_recover(input, &mut names);
+        let doc = Doc::parse(input, &mut names);
         durations.push(start.elapsed());
         errors = errors.max(doc.ast().errors().len());
         if iter == 0 {

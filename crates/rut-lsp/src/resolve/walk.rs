@@ -338,13 +338,13 @@ pub(crate) fn name_lane(w: &World, file: FileId, n: rut_ast::Name) -> Vec<Def> {
     }
     // 5. the binding layer — locals/params/iter-vars, shadow-correct;
     // the declaring ident is the span-first contract
-    if let Some(b) = rut_ast::resolve_binding(d.doc.bindings(), n.span.lo, n.ident) {
+    if let Some(b) = d.locals.resolve(n.span.lo, n.ident) {
         let row = d
-            .doc
-            .bindings()
+            .locals
+            .rows()
             .iter()
             .position(|r| std::ptr::eq(r, b))
-            .expect("the binding pass answers a row of this doc");
+            .expect("the locals pass answers a row of this file");
         return vec![Def::Binding { file, row }];
     }
     // the one-name refusal — the walk answers the candidate list (the

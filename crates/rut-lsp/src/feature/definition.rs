@@ -94,8 +94,7 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
             field_of: Some(_), ..
         } => false,
         Cursor::Name { id, .. } => {
-            rut_ast::resolve_binding(d.doc.bindings(), pos, *id).is_none()
-                && one_name_refused(w, file, *id)
+            d.locals.resolve(pos, *id).is_none() && one_name_refused(w, file, *id)
         }
         _ => false,
     }
@@ -178,7 +177,7 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
         }
     }
     // locals / module consts — their type head's declaration
-    if let Some(b) = rut_ast::resolve_binding(doc.doc.bindings(), pos, n.ident) {
+    if let Some(b) = doc.locals.resolve(pos, n.ident) {
         let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
         let qual = |segs: &[rut_ast::IdentId], is_ty: bool| -> Option<QualHit> {
             let scope = crate::resolve::qualified_scope(w, file, segs, is_ty)?;
@@ -231,7 +230,7 @@ fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ast::Name> {
                     span: sp,
                 }),
             crate::resolve::Def::Binding { file: bf, row } => {
-                let b = &w.file(*bf).doc.bindings()[*row];
+                let b = &w.file(*bf).locals.rows()[*row];
                 Some(b.name)
             }
             crate::resolve::Def::Module { .. } => None,

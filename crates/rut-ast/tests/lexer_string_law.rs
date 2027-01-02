@@ -6,13 +6,9 @@
 //! row; and the level-0 newline rule holds across literal text,
 //! interpolation and comments.
 
-use rut_ast::lexer::lexer::Lexer;
-use rut_ast::lexer::token::{FPart, Tok, Token};
+mod common;
 
-fn lex(src: &str) -> (Vec<Token>, Vec<rut_ast::lexer::diag::Diag>) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
+use rut_ast::lexer::token::{FPart, Tok};
 
 fn lit_chunks(toks: &[rut_ast::lexer::token::Token]) -> Vec<String> {
     let mut out = Vec::new();
@@ -38,7 +34,8 @@ fn escape_diagnostics_anchor_at_the_backslash_in_every_context() {
         ("f\"a\\q\"", "format literal"),
         ("f#\"\\q\"#", "level-1 format literal"),
     ] {
-        let (_, diags) = lex(src);
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
         let d = diags
             .iter()
             .find(|d| d.message.contains("unknown escape"))
@@ -65,12 +62,16 @@ fn unicode_escape_requires_six_hex_digits_and_a_scalar() {
         ("\"\\u01F600\"", "😀"),
         ("\"\\u10FFFF\"", "\u{10FFFF}"),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
         assert!(matches!(&toks[0].tok, Tok::Str(s) if s == want), "{src:?}");
     }
     // exactly six digits are consumed; a seventh hex digit is content
-    let (toks, diags) = lex("\"\\u0000417\"");
+    let (out, budget) = common::lex("\"\\u0000417\"");
+    let toks = out.toks;
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(&toks[0].tok, Tok::Str(s) if s == "A7"));
 
@@ -87,7 +88,8 @@ fn unicode_escape_requires_six_hex_digits_and_a_scalar() {
         ("\"\\u110000\"", "out of range"),
         ("\"\\uFFFFFF\"", "out of range"),
     ] {
-        let (_, diags) = lex(src);
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
         let d = diags
             .iter()
             .find(|d| d.message.contains("invalid \\u escape"))
@@ -116,7 +118,8 @@ fn unicode_escape_requires_six_hex_digits_and_a_scalar() {
         ("\"\\u{41}\"", "\\u"),
         ("\"\\u0000g\"", "\\u0000"),
     ] {
-        let (_, diags) = lex(src);
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
         assert_eq!(diags.len(), 1, "{src}: {diags:?}");
         assert_eq!(
             diags[0].message, "invalid \\u escape — expected six hex digits",
@@ -140,7 +143,9 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
         ("\"a\\\nlet b = 2;", "unterminated string literal"),
         ("f\"a\\\nlet b = 2;", "unterminated format string"),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, msg, "{src:?}");
         assert_eq!(diags[0].span.lo, 0, "anchored at the opener");
@@ -154,7 +159,9 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
     // level >= 1: `\` + newline is an unknown escape at the backslash
     // and the newline stays literal content
     let src = "f#\"a\\\nb\"#";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     let d = diags
         .iter()
         .find(|d| d.message.contains("unknown escape"))
@@ -181,7 +188,9 @@ fn backslash_newline_terminates_level0_and_is_content_at_level1() {
 #[test]
 fn single_quotes_are_generic_unexpected_characters() {
     for src in ["let c = 'x';", "f\"{'x'}\""] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         let quotes: Vec<_> = diags
             .iter()
             .filter(|d| d.message == "unexpected character `'`")
@@ -216,7 +225,8 @@ fn single_quotes_are_generic_unexpected_characters() {
         );
     }
     // inside a string literal the quote characters are ordinary content
-    let (_, diags) = lex("\"a'x'b\"");
+    let (_, budget) = common::lex("\"a'x'b\"");
+    let diags = budget.rows();
     assert!(diags.is_empty(), "quotes in strings are content: {diags:?}");
 }
 
@@ -224,7 +234,8 @@ fn single_quotes_are_generic_unexpected_characters() {
 fn level0_newline_rule_holds_across_literal_interpolation_and_comment() {
     // each source ends its line at the fault so the next line is clean
     for src in ["f\"a\nlet b = 2;", "f\"a {x\nlet b = 2;"] {
-        let (_, diags) = lex(src);
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
         assert_eq!(diags.len(), 1, "{src:?}: one row: {diags:?}");
         assert_eq!(
             diags[0].message, "unterminated format string",
@@ -238,7 +249,8 @@ fn level0_newline_rule_holds_across_literal_interpolation_and_comment() {
     // an unterminated block comment cut by the newline emits its own
     // partial-comment row before the outer literal's row
     let src = "f\"a {x /* c\nlet b = 2;";
-    let (_, diags) = lex(src);
+    let (_, budget) = common::lex(src);
+    let diags = budget.rows();
     assert_eq!(diags.len(), 2, "{src:?}: two rows: {diags:?}");
     assert_eq!(
         diags[0].message, "unterminated block comment",
@@ -258,7 +270,8 @@ fn level0_newline_rule_holds_across_literal_interpolation_and_comment() {
         "{src:?}: anchored at the outer format literal opener"
     );
     // plain literal newline is its own opener message
-    let (_, diags) = lex("\"a\nlet b = 2;");
+    let (_, budget) = common::lex("\"a\nlet b = 2;");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].message, "unterminated string literal");
     // level >= 1 accepts newlines in body, interpolation and comment
@@ -267,24 +280,28 @@ fn level0_newline_rule_holds_across_literal_interpolation_and_comment() {
         "f#\"a {x\n} b\"#",
         "f#\"a {x /* c\nd */} b\"#",
     ] {
-        let (_, diags) = lex(src);
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
     }
 }
 
 #[test]
 fn raw_literal_level_rules_and_escapes() {
-    let (_, diags) = lex("r\"a\nb\"");
+    let (_, budget) = common::lex("r\"a\nb\"");
+    let diags = budget.rows();
     assert!(
         diags
             .iter()
             .any(|d| d.message.contains("unterminated raw string")),
         "{diags:?}"
     );
-    let (_, diags) = lex("r#\"a\nb\"#");
+    let (_, budget) = common::lex("r#\"a\nb\"#");
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
     // raw strings never decode escapes
-    let (_, diags) = lex("r#\"\\q\"#");
+    let (_, budget) = common::lex("r#\"\\q\"#");
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -293,7 +310,9 @@ fn unicode_escape_never_crosses_quote_newline_or_eof() {
     // Closing quote: the escape row stops at `\u41`; the quote closes
     // the string and following source lexes normally.
     let src = "\"a\\u41\" x";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(
         diags[0].message,
@@ -320,7 +339,9 @@ fn unicode_escape_never_crosses_quote_newline_or_eof() {
         ("\"a\\u41\r\nlet b = 2;", 8),
         ("\"a\\u41\rlet b = 2;", 7),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert_eq!(diags.len(), 2, "{src:?}: {diags:?}");
         assert_eq!(
             diags[0].message, "invalid \\u escape — expected six hex digits",
@@ -351,13 +372,13 @@ fn unicode_escape_never_crosses_quote_newline_or_eof() {
         ("f#\"a\\u41\r\nb\"#", 13),
         ("f#\"a\\u41\rb\"#", 12),
     ] {
-        let out = Lexer::new(src).run();
-        assert_eq!(out.diags.len(), 1, "{src:?}: {:?}", out.diags);
+        let (out, diags) = common::lex(src);
+        assert_eq!(diags.rows().len(), 1, "{src:?}: {:?}", diags.rows());
         assert_eq!(
-            out.diags[0].message,
+            diags.rows()[0].message,
             "invalid \\u escape — expected six hex digits"
         );
-        assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (4, 8));
+        assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (4, 8));
         assert_eq!(out.toks.len(), 2, "{src:?}: {:?}", out.toks);
         assert!(
             matches!(
@@ -372,7 +393,9 @@ fn unicode_escape_never_crosses_quote_newline_or_eof() {
     }
 
     // EOF: escape row first, literal unterminated row second.
-    let (toks, diags) = lex("\"a\\u41");
+    let (out, budget) = common::lex("\"a\\u41");
+    let toks = out.toks;
+    let diags = budget.rows();
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(
         diags[0].message,
@@ -385,7 +408,9 @@ fn unicode_escape_never_crosses_quote_newline_or_eof() {
     assert_eq!(toks[0].span.lo, 0);
     assert_eq!(toks[1].tok, Tok::Eof);
 
-    let (toks, diags) = lex("f#\"a\\u41");
+    let (out, budget) = common::lex("f#\"a\\u41");
+    let toks = out.toks;
+    let diags = budget.rows();
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(
         diags[0].message,
@@ -402,7 +427,9 @@ fn unicode_escape_never_crosses_quote_newline_or_eof() {
     assert_eq!(toks[1].tok, Tok::Eof);
 
     // Valid fixed escapes stay unchanged.
-    let (toks, diags) = lex("\"\\u000041\"");
+    let (out, budget) = common::lex("\"\\u000041\"");
+    let toks = out.toks;
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(&toks[0].tok, Tok::Str(s) if s == "A"));
 }
@@ -416,7 +443,8 @@ fn unknown_escape_display_has_a_single_backslash() {
         ("\"\\q\"", "unknown escape `\\q`"),
         ("\"\\é\"", "unknown escape `\\é`"),
     ] {
-        let (_, diags) = lex(src);
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, want, "{src:?}: {diags:?}");
         assert!(
@@ -427,12 +455,12 @@ fn unknown_escape_display_has_a_single_backslash() {
     }
     // backslash + newline at level >= 1: single-backslash `\n` display
     let src = "f#\"a\\\nb\"#";
-    let out = Lexer::new(src).run();
-    let d = out
-        .diags
+    let (_, budget) = common::lex(src);
+    let diags = budget.rows();
+    let d = diags
         .iter()
         .find(|d| d.message.starts_with("unknown escape"))
-        .unwrap_or_else(|| panic!("{:?}", out.diags));
+        .unwrap_or_else(|| panic!("{diags:?}"));
     assert_eq!(d.message, "unknown escape `\\n`", "{:?}", d.message);
     assert!(!d.message.contains("\\\\"), "{:?}", d.message);
     assert_eq!((d.span.lo, d.span.hi), (4, 6));
@@ -444,7 +472,9 @@ fn backslash_at_eof_emits_escape_then_literal_unterminated_rows() {
         ("\"a\\", (2, 3), "unterminated string literal"),
         ("f#\"a\\", (4, 5), "unterminated format string"),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert_eq!(diags.len(), 2, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, "unterminated escape", "{src:?}");
         assert_eq!((diags[0].span.lo, diags[0].span.hi), esc_span, "{src:?}");

@@ -2367,3 +2367,77 @@ offer function main() -> nil { let p: P = nil; }
     let md = markdown(s.hover_at("file:///t/impl-hov.rut", src, "P", 1));
     assert!(md.contains("struct P implement Shape {"), "{md}");
 }
+
+#[test]
+fn initializer_lambdas_bind_their_params_and_locals() {
+    // the module-const lambda and the struct-field initializer lambda
+    // are walked alike: each body's names resolve to ITS OWN rows
+    let mut s = S::boot();
+    let src = "const f = function (p: int32) -> int32 { let q = p; return q; };\n\nstruct S {\n    public g: function(int32) -> int32 = function (a: int32) -> int32 {\n        let b = a;\n        return b;\n    };\n}\n";
+    let uri = "file:///t/hov.rut";
+    // the const lambda's local and param
+    let md = markdown(s.hover_in(uri, src, "let q = p", 1, 8));
+    assert!(md.contains("p: int32"), "the lambda param: {md}");
+    assert!(md.contains("parameter"), "{md}");
+    let md = markdown(s.hover_in(uri, src, "return q", 1, 7));
+    assert!(md.contains("let q: int32"), "the const lambda local: {md}");
+    // the field initializer lambda's own param and local
+    let md = markdown(s.hover_in(uri, src, "let b = a", 1, 8));
+    assert!(md.contains("a: int32"), "the field lambda param: {md}");
+    let md = markdown(s.hover_in(uri, src, "return b", 1, 7));
+    assert!(md.contains("let b: int32"), "the field lambda local: {md}");
+}
+
+#[test]
+fn a_parameter_declaration_hovers_itself() {
+    // the param's own declaring ident IS its declaration — the row's
+    // decl target resolves to the param, not to nothing
+    let mut s = S::boot();
+    let src = "function go(p: int32) -> int32 {\n    let q = p;\n    q\n}\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "go(p: int32", 1, 3));
+    assert!(md.contains("p: int32"), "the param at its own decl: {md}");
+    assert!(md.contains("parameter"), "{md}");
+}
+
+#[test]
+fn a_failed_init_let_hover_shows_the_written_annotation() {
+    // the typed twin of the failed-init rung: the kept `int32`
+    // annotation rides the row verbatim
+    let mut s = S::boot();
+    let src = "function f() -> nil { let x: int32 = ; return x; }\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "return x", 1, 7));
+    assert!(md.contains("let x: int32"), "the kept annotation: {md}");
+}
+
+#[test]
+fn a_failed_let_init_resolves_to_the_row_at_a_use() {
+    // the untyped twin of the failed-init rung: the row exists and
+    // resolves — the use after the broken initializer jumps/hovers to
+    // it (the decl name itself sits under the rung's recovery fence,
+    // so the fence owns the answer there)
+    let mut s = S::boot();
+    let src = "function f() -> nil { let x = ; return x; }\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "return x", 1, 7));
+    assert!(md.contains("let x"), "the broken-let row resolves: {md}");
+}
+
+#[test]
+fn deeply_nested_lambdas_resolve_the_innermost_row() {
+    // 16 nested initializer lambdas — the locals walk reads every
+    // level (no depth truncation): the innermost local resolves
+    let mut s = S::boot();
+    let n = 16usize;
+    let mut body = format!("l{}", n - 1);
+    for i in (0..n).rev() {
+        body = if i + 1 == n {
+            format!("function (p{i}: int32) -> int32 {{\n    let l{i} = p{i};\n    {body}\n}}")
+        } else {
+            format!(
+                "function (p{i}: int32) -> int32 {{\n    let l{i} = p{i};\n    let next{i} = {body};\n    l{i}\n}}"
+            )
+        };
+    }
+    let src = format!("const f = {body};\n");
+    let md = markdown(s.hover_in("file:///t/hov.rut", &src, "l15", 2, 0));
+    assert!(md.contains("let l15: int32"), "the innermost local: {md}");
+}

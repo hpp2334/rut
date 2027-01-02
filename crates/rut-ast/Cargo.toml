@@ -10,9 +10,6 @@ name = "rut_ast"
 path = "src/lib.rs"
 
 [dependencies]
-# the lazy TreeIndex cell — cold parses build the index on first read;
-# sync plain data, so `Ast` stays Send + Sync
-once_cell = "1"
 # Unicode XID_Start/XID_Continue for the lexer's identifier law
 unicode-ident = "1"
 

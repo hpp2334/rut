@@ -55,7 +55,7 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompiledRun {
 /// The labeled text dump over the same normalized parse `compile_out` builds.
 fn ast_text(src: &str) -> String {
     let combined = with_logger_use(src);
-    let p = rut_ast::parser::parse_with_recover(combined, &mut rut_ast::Interner::new());
+    let p = rut_ast::Doc::parse(combined, &mut rut_ast::Interner::new());
     rut_ast::AstPrinter::text_of(&p)
 }
 

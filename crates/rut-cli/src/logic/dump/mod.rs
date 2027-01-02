@@ -145,7 +145,7 @@ fn module_path_under(root: &Path, abs: &Path) -> Option<String> {
 /// The single-free-file lane: parse the target, compile it as the one
 /// module, render the two readbacks.
 fn execute_single(input: &str, src: &str) -> Result<Report, DumpError> {
-    let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut Interner::new());
+    let p = rut_ast::Doc::parse(src.to_string(), &mut Interner::new());
     if !p.ast().is_clean() {
         let diags: Vec<Diag> = p
             .ast()
@@ -216,7 +216,7 @@ fn execute_package(
     module_path: &str,
     src: &str,
 ) -> Result<Report, DumpError> {
-    let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut Interner::new());
+    let p = rut_ast::Doc::parse(src.to_string(), &mut Interner::new());
     if !p.ast().is_clean() {
         let diags: Vec<Diag> = p
             .ast()

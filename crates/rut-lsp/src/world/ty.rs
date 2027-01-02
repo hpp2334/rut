@@ -96,8 +96,8 @@ impl Ty {
     /// a damaged slot is `Opaque`). The bindings' and module consts'
     /// declared rows — the verbatim law.
     pub(crate) fn of_annotation(file: &File, sp: rut_ast::lexer::span::Span) -> Ty {
-        let ast = file.doc.ast();
-        let shape = ast
+        let shape = file
+            .index
             .node_at(sp.lo)
             .and_then(ty_ref_of_any)
             .map(|t| shape_of(file, t))

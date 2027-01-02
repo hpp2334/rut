@@ -8,7 +8,9 @@
 //! them. Every query above this layer consumes `&Document` parts —
 //! no consumer re-runs the pipeline by hand — and every span×src×lines
 //! join rides the doc's own doors (`text`/`position`/`byte`), one per
-//! axis.
+//! axis. The derived passes (the tree index, the locals, the name
+//! inventory) belong to the consumer that asks — the world's
+//! per-file record stores them, never this shell.
 //!
 //! The editor law is baked here, exactly once: recovery always on (the
 //! tree survives broken code — the queries answer on best effort),
@@ -22,7 +24,8 @@ use std::cell::OnceCell;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::{AnyHandle, Ast, Doc, Interner};
+use rut_ast::lexer::token::Token;
+use rut_ast::{Ast, Doc, Interner};
 
 use super::line_index::LineIndex;
 use super::{classify, symbols, Symbol, TokenType};
@@ -46,16 +49,6 @@ pub struct Document {
     /// The inlay pass's cache key (the SESSION holds the rows beside
     /// it — this layer names no query).
     version: u32,
-}
-
-/// the caret's node — the byte under it, else the byte just before (a
-/// cursor sitting on a token's end reads that token — the old token
-/// scan's boundary convention). THE one probe: every feature's
-/// classification (the resolver's `resolve::cursor`) rides it.
-pub(crate) fn node_at_caret(doc: &Document, pos: u32) -> Option<AnyHandle> {
-    let ast = doc.ast();
-    ast.node_at(pos)
-        .or_else(|| pos.checked_sub(1).and_then(|p| ast.node_at(p)))
 }
 
 /// the name-position convention the old token scan kept: a name ends
@@ -137,16 +130,19 @@ impl Document {
         self.doc.text(self.doc.span())
     }
 
-    /// the locals pass — lazy per version over the pipeline (the rows
-    /// carry written annotations; inference is the resolver's lane)
-    pub fn bindings(&self) -> &[rut_ast::Binding] {
-        self.doc.bindings()
+    /// the token containing `pos` — the fence-residue window the
+    /// world's `File::name_at` composes with its index (the span and
+    /// its verbatim text; whitespace between tokens answers `None`)
+    pub(crate) fn token_at(&self, pos: u32) -> Option<(Span, &str)> {
+        self.doc.token_at(pos)
     }
 
-    /// the fence residue — the lexeme under the cursor when the tree
-    /// landed on an `ErrorNode` (the token store's one public read)
-    pub fn name_at(&self, pos: u32) -> Option<(Span, &str)> {
-        self.doc.name_at(pos)
+    /// the tokens intersecting `span` — the locals pass's source-end
+    /// read (the brace-depth scan over an end-of-buffer block). The
+    /// one token window the shell hands out: a question over a range,
+    /// never the stream.
+    pub(crate) fn tokens_in(&self, span: Span) -> &[Token] {
+        self.doc.tokens_in(span)
     }
 
     // the join doors — span × src × lines, one door each: no consumer

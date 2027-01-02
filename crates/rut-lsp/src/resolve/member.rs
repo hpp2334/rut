@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, ImportNode, Lit, RecordLitNode, Vis};
+use rut_ast::{AnyHandle, ExprRef, IdentId, ImportNode, Lit, RecordLitNode, Vis};
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -15,7 +15,7 @@ use crate::resolve::ty_infer::QualHit;
 use crate::resolve::Def;
 use crate::world::ty::{Shape, Ty, TyForm};
 use crate::world::views::{FnView, MemberView, TyView};
-use crate::world::{File, FileId, World};
+use crate::world::{Binding, File, FileId, World};
 
 /// THE MEMBER DOOR — where a member of the receiver actually
 /// declares, gated by the member-vis law. Doors consume NODES, not
@@ -306,7 +306,7 @@ fn named_recv_ty(w: &World, file: FileId, pos: u32, n: rut_ast::Name) -> Option<
     if crate::doc::is_cap(text) || crate::doc::is_primitive_ty(text) {
         return Some(Ty::named(n.ident, text.to_string()));
     }
-    let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, n.ident)?;
+    let b = doc.locals.resolve(pos, n.ident)?;
     binding_ty(w, file, b).or_else(|| {
         let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
         // the module-const receiver keys the HEAD only — the type kept
@@ -332,7 +332,7 @@ pub(crate) fn named_recv(w: &World, file: FileId, pos: u32, n: rut_ast::Name) ->
     if crate::doc::is_cap(text) || crate::doc::is_primitive_ty(text) {
         return Some(n.ident);
     }
-    let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, n.ident)?;
+    let b = doc.locals.resolve(pos, n.ident)?;
     binding_ty(w, file, b)
         .and_then(|t| {
             let t = canonical_ty(w, file, &t);

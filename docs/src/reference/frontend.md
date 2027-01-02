@@ -5,10 +5,12 @@ The frontend turns source text into a checked-syntax tree: source (UTF-8) →
 diagnostics model flowing out of every stage. It has no type knowledge —
 resolution and checking begin in [the compiler pipeline](compiler.md).
 
-The implementation is one crate, `rut-ast`, in three layers:
-`src/lexer/` (`span`, `token`, `lexer`, `diag`, and the source base),
-`src/ast/` — the arena tree and its dumper — and the
-parser itself (the frame machine and its expression engine) under
+The implementation is one crate, `rut-ast`, in three layers, each file
+one owner: `src/lexer/` — the scanner (`span`, `token`, `diag`, and
+the `source` base, with the `Lexer` and its per-concern impl files
+beside it in one module) — `src/ast/`, the arena tree (one file per
+node owner; `printer/` the tree renderer), and the parser itself (the
+frame machine, one file per frame, and its expression engine) under
 `src/parser/` (`rut_ast::parser`).
 The frontend is pure Rust with no OS or engine dependency and is
 wasm-compatible, so the same code runs in the CLI, the LSP, the
@@ -25,13 +27,13 @@ Four invariants hold for any input, hostile included:
 | C3 | **Depth budget, not stack exhaustion** — nesting over the budget is a normal diagnostic, never a host crash. | [depth budget](#depth-budget) |
 | C4 | **Lookahead discipline** — every local decision peeks at most 4 tokens; no decision inspects tokens beyond bounded lookahead, and there are no balancing scans. The cursor is monotone non-decreasing for the whole parse, recovery included — there is no save-and-rewind. | [lookahead](#lookahead) |
 
-The parse entry is one pair over the one grammar: `parse(src, names) ->
-Result<Doc, Diag>` (fail-fast; `Err` carries the first diag, `Ok` implies
-a clean tree) and `parse_with_recover(src, names) -> Doc` (always a tree;
-diagnostics ride `doc.ast().errors()`), both wrappers over `Doc::parse`.
-Source moves into the artifact and the unit's name table is passed by
-`&mut`. The frontend is pure Rust with no OS or compiler/engine state,
-so it is fuzzable and reusable in an LSP or formatter.
+The parse entry is one door over the one grammar: `Doc::parse(src,
+names) -> Doc` — always a tree, no mode, no recovery switch;
+diagnostics ride `doc.ast().errors()`. Source moves into the artifact
+and the unit's name table is passed by `&mut` (the parse interns into
+it; the store keeps no interner). The frontend is pure Rust with no OS
+or compiler/engine state, so it is fuzzable and reusable in an LSP or
+formatter.
 
 ## The lexer
 
@@ -201,8 +203,9 @@ metric and constant: the compiler's `Flow::descend` (statements,
 expressions, blocks), the type resolver, wasm lowering/emission, the
 formatter printer (a `nesting too deep` refusal), and the LSP inlay and
 type-inference walks. Over-depth answers the lane's ordinary error or
-absence, never a panic or host stack overflow. The AST printer, the name
-inventory (`name_positions`) and the bindings pass are total walks over
+absence, never a panic or host stack overflow. The AST printer, the
+name inventory (`DeclMap::name_positions`) and the locals pass — the
+LSP's per-file records — are total walks over
 the parser-accepted tree — no depth cap, no truncation placeholder and no
 `MAX_DEPTH` guard — so every parser-accepted document is traversed
 completely.
@@ -298,7 +301,10 @@ during error recovery.
 
 Within a file the parser resynchronizes at `;`, `}`, or the token after a
 balanced block and keeps parsing — a file yields many diagnostics, not one
-(bounded by the panel budget). Resync only ever skips forward. Every
+(the one panel budget: at most 32 retained rows plus one summary row,
+and once the budget overflows a list whose last slot is already an
+`Error` drops the fences that follow — a dropped fence lands nothing).
+Resync only ever skips forward. Every
 consumed opener owns its closer: an unclosed `{` at end of file — or a
 module-item head at a statement boundary while a block/type body is open —
 is one opener-anchored diagnostic
@@ -307,9 +313,19 @@ opening brace; recovery keeps a shallow fenced node instead of silently
 closing it or cascading expression errors, and the module item parses at
 module level.
 
+Two rungs are laws. The **let rung**: a `let`/`const` whose name parsed
+keeps its node — a real `LetStmtNode` with the damage in its `Error`
+slot (the init, or the missing `=`); the statement keeps its binding
+and the next statement parses clean, with no typed/untyped distinction.
+The **closure statement**: `function (` in statement position is the
+closure expression, never a module-item head (the one head table
+answers `ItemHead::None`), so an anonymous closure parses clean inside
+a body.
+
 ## One grammar
 
-There is one parse mode — every file parses the same grammar; there is no
+There is one parse mode — every file parses the same grammar, and the
+one entry is `Doc::parse`; there is no
 per-lane mode or recovery switch. `host` is a reserved word, accepted
 only as the linkage head of `host function` / `host async function`: a
 bodiless function declaration the AST keeps as an ordinary `FnNode` whose
@@ -337,17 +353,20 @@ and the capsule `Ast`, all for that file (`Doc::parse`). Spans index the
 raw source as given; the lexer handles one leading BOM and `\n`/`\r\n`/
 lone `\r` logical line breaks in place.
 `Ast` stores pure structure — one private slot-map arena per node kind,
-the root handle, the ordered flat diagnostic panel, and a lazily derived
-tree index — with no source text, no tokens, and no interner. Nodes are
+the root handle, and the ordered flat diagnostic panel — with no source
+text, no tokens, no interner, and no derived index. Nodes are
 plain records built whole with their spans and doc data; children are
 typed handles (`Handle<T>` / `Ref` slot enums whose error variants carry
-`Handle<ErrorNode>`). Handles are stable for the tree's lifetime:
+`Handle<ErrorNode>`). A node's structural children are declared once,
+beside the node, as its `NodeChildren` impl (expression nodes in
+`expr_children`, the expression slot's home); every walker's recursion
+rides the public `children` doors, and a new node kind cannot exist
+without one. Handles are stable for the tree's lifetime:
 the arena is append-only and a handle always reads its one fixed node.
 `Doc` is immutable after `Doc::parse` — changing text means parsing the
 new text into a fresh `Doc` (`Document::sync` is a cold reparse). Its
 read doors answer questions — `text(span)`, `line_of`, `line_span`,
-`tokens_in(span)`, `name_at(pos)`, `bindings()` — and no storage is
-handed out.
+`tokens_in(span)`, `name_at(pos)` — and no storage is handed out.
 
 The node vocabulary is flat-re-exported from the crate root: item nodes
 (`ImportNode` for both `import` and `export … from`, `ModuleConstNode`,
@@ -364,8 +383,9 @@ and type nodes (`TyPathNode`, `SelfTyNode`, `TyFnNode`, `TyOptNode`,
 `TyArrayNode`, `TyTupleNode`, `TyUnionNode`). A node that has a name
 carries `Name { ident, span }`: the id compares within the unit's own
 table and the span's slice in the owning `Doc` renders
-(`Doc::text(name.span)`). Visibility is derived from spanned modifier
-nodes on the declaration (`modifiers`), never stored as a duplicated flag.
+(`Doc::text(name.span)`). Visibility is derived from the spanned
+`ModifierNode` records a declaration carries (`modifiers` — by value,
+not arena nodes), never stored as a duplicated flag.
 
 `InterpolationExpr` is a real arena node (`NodeKindId::Interpolation`,
 `plain_alloc!`) and not an `ExprRef`: its `span` is brace-inclusive and
@@ -399,9 +419,13 @@ pre-interns a fixed well-known table (`rut_ast::sym`: `self`, `Self`,
 the well-known ids are the only ids that mean the same in every table, and special names
 compare as `IdentId` equality, never by text.
 
-The generic geometry doors live on `Ast`: `root()`, `errors()`,
-`is_clean()`, `node_at(pos)`, `parent(h)`, `span_of(h)`, `ancestors(h)`,
-and `is_incomplete(h)`. The tree is sealed — consumers read nodes through
+The generic read doors live on `Ast`: `root()`, `errors()`,
+`is_clean()`, `span_of(h)`, and `is_incomplete(h)`. The tree geometry —
+`node_at(pos)`, `parent(h)`, `ancestors(h)` — lives on `TreeIndex`, a
+derived pass the consumer that needs it builds once per tree version
+(`TreeIndex::build(ast)`) and stores in its own record (the LSP's
+per-file record); the tree itself carries no index. The tree is
+sealed — consumers read nodes through
 handles with the store as context (`h.get(ast)`) and cannot reach the
 arenas.
 
@@ -416,6 +440,15 @@ grouping *is* the tree.
 ```rust
 struct Diag { span: Span, message: String, file: Option<String> }
 ```
+
+One budget flows from the lex to the panel: `Doc::parse` creates ONE
+`DiagBudget` per document — the lexer pushes its rows into it
+(`Lexer::run(&mut budget)`), the parser takes it by value and joins its
+rows, and `finish` seals the panel that `ast.errors()` answers. The
+budget dedups exact `(file, span, message)` rows at push time, keeps at
+most `DIAG_MAX = 32` rows, keeps the first *nesting too deep* row past
+the cap (it evicts the last retained row), and appends exactly one
+summary row when anything was dropped.
 
 One renderer serves every frontend stage: a primary `error:` line, the
 rustc-style `--> file:line:column` arrow (1-based line and char column), and
@@ -495,8 +528,19 @@ from the AST:
 The corpus is the conformance suite: every `.rut` file under
 `examples/`, `pkgs/`, `crates/rut-driver/builtin/`, `benches/workloads`,
 `demo/src/examples`, and the playground classic must parse with zero
-diagnostics. Parser invariant tests include 100k-deep `((((`, `[[[[`,
-`{{{{`, unary chains, and nested generic arguments — each yields exactly
-one *nesting too deep* diagnostic — and fuzz targets assert no host stack
-overflow and no cursor rollback. Formatter tests pin the round-trip and
-idempotence laws above.
+diagnostics. The regression net is the **tree golden**
+(`tests/tree_golden.rs`): every corpus file plus a deterministic fuzz
+set is hashed over the whole observable read — the printer's frozen
+JSON, the diag panel, and the tree index's whole geometry answer —
+against a committed fixture, so a restructuring change proves its reads
+byte-identical (`RUT_AST_TREE_GOLDEN=write` rewrites the fixture after
+a deliberate behavior change). The **JSON oracle**
+(`tests/tree_oracle.rs`) cross-checks the one edge declaration: the
+printer's frozen bytes are the independent derivation of the tree, and
+the public `children` doors must reach exactly the printed nodes — per
+position (`node_at`'s minimal-width winners), per ancestor chain, per
+node count, and per subtree. Parser invariant tests include 100k-deep
+`((((`, `[[[[`, `{{{{`, unary chains, and nested generic arguments —
+each yields exactly one *nesting too deep* diagnostic — and fuzz
+targets assert no host stack overflow and no cursor rollback. Formatter
+tests pin the round-trip and idempotence laws above.

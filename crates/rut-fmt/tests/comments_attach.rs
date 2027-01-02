@@ -11,7 +11,7 @@ fn fmt(src: &str) -> String {
 }
 
 fn assert_clean_and_idempotent(src: &str, out: &str) {
-    let parsed = rut_ast::parser::parse_with_recover(out.to_string(), &mut Interner::new());
+    let parsed = rut_ast::Doc::parse(out.to_string(), &mut Interner::new());
     assert!(
         parsed.ast().is_clean(),
         "formatted text does not parse clean: {:?}\n{out}",

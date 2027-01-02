@@ -29,11 +29,14 @@ mod doc;
 mod error;
 mod expr;
 mod handle;
-// crate-internal (never public — `ast` itself is sealed)
-pub(crate) mod index;
+// the derived geometry — its TYPE is public surface (the consumer
+// builds the pass over the finished tree and stores it), the module
+// itself stays sealed
+pub mod index;
 mod item;
 mod name;
 mod pat;
+mod path;
 mod printer;
 mod stmt;
 mod store;
@@ -42,6 +45,7 @@ mod ty;
 pub use doc::{CommentData, DocData};
 pub use error::ErrorNode;
 pub use handle::{AnyHandle, Arena, Handle, NodeKind, NodeStore};
+pub use index::TreeIndex;
 pub use name::Name;
 pub use store::{Ast, NodeKindId};
 // the construction macros ride the same chain (crate-root reachable
@@ -51,9 +55,12 @@ pub use store::{Ast, NodeKindId};
 // use` binding of one caps at pub(crate) and E0364 refuses the `pub`
 // spelling — the seal alone cannot publicize this chain.
 pub use crate::lexer::span::Span;
-pub(crate) use handle::{plain_alloc, slot_alloc, slot_any, slot_span};
+pub(crate) use handle::{plain_alloc, slot_alloc, slot_any, slot_children, slot_span};
 // the name table (`sym`/`Interner`/`IdentId`) is owned by this frontend
 // crate at `crate::sym` and re-exported at the crate root
+
+// the shared path segment — expr paths, type paths, and pattern paths
+pub use path::PathSeg;
 
 // items
 pub use item::{
@@ -69,11 +76,11 @@ pub use stmt::{
 };
 // expressions
 pub use expr::{
-    ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
-    BinaryNode, BlockNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode,
-    IfExprNode, IndexNode, InterpolationExpr, InterpolationRef, LambdaNode, Lit, LitNode,
-    MethodNode, PathNode, PathSeg, RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode,
-    WhenArmNode, WhenExprNode,
+    expr_children, ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode,
+    AwaitNode, BinOp, BinaryNode, BlockNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode,
+    FieldInit, FieldNode, IfExprNode, IndexNode, InterpolationExpr, InterpolationRef, LambdaNode,
+    Lit, LitNode, MethodNode, PathNode, RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp,
+    UnaryNode, WhenArmNode, WhenExprNode,
 };
 // types + patterns
 pub use pat::{PatElseNode, PatLitNode, PatPathNode, PatRef, PatWildNode};

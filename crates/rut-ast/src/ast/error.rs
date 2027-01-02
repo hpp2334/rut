@@ -10,6 +10,7 @@
 //! (FENCED); LEX damage → a root-level ErrorNode. An ErrorNode is a
 //! marked wrapper, never a fake construct.
 
+use crate::ast::handle::{AnyHandle, Handle, NodeChildren};
 use crate::lexer::diag::Diag;
 use crate::lexer::span::Span;
 
@@ -21,3 +22,9 @@ pub struct ErrorNode {
 
 use crate::plain_alloc;
 plain_alloc!(ErrorNode);
+
+impl NodeChildren for ErrorNode {
+    /// the recovery marker is a leaf — the fence carries its diags, no
+    /// children
+    fn children(_h: Handle<Self>, _ast: &crate::Ast, _visit: &mut dyn FnMut(AnyHandle)) {}
+}

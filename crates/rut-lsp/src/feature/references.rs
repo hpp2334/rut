@@ -41,7 +41,7 @@
 //!
 //! Every candidate is a world [`File`] — its document and tree are
 //! KEPT, so there is no re-parse lane: the scan rides each file's own
-//! recorded name inventory ([`rut_ast::name_positions`]).
+//! recorded name inventory ([`crate::world::DeclMap::name_positions`]).
 
 use std::collections::HashSet;
 
@@ -135,8 +135,8 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
 
     // 3. scan each candidate file: its KEPT document rides (no
     //    re-parse — the mount lane's own law). The positions are the
-    //    tree's own name inventory (`name_positions` — every recorded
-    //    name span); no token scan. Each candidate resolves under ITS
+    //    file's own name inventory (`DeclMap::name_positions` — every
+    //    recorded name span); no token scan. Each candidate resolves under ITS
     //    OWN STAMP (one world, one store: a file's own-package lanes
     //    key on the pair its loader lane laid down, exactly as when
     //    that file is the open document; the asking doc keeps its own
@@ -146,8 +146,10 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
     let mut sites: Vec<(FileId, DefLocation, Vec<Def>)> = Vec::new();
     for id in files {
         let f = w.file(id);
-        let ast = f.doc.ast();
-        for (sp, ident) in rut_ast::name_positions(ast) {
+        // 1. the name inventory — the file's own record (`decls`
+        //    carries it, built at mount/sync); no token scan, no
+        //    re-walk.
+        for (sp, ident) in f.decls.name_positions().iter().copied() {
             // not one of the targets' names — no answer of this site
             // can name a target (the ids compare: the world's one
             // table gives the candidate's spelling the target's id)

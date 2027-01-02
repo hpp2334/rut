@@ -373,9 +373,9 @@ fn gap_spells(head: &File, from: u32, pos: u32, punct: char) -> bool {
 /// classification rides: a lone path segment, a declaring name (a
 /// let/param/loop-var mid-typed), a path segment (a `::` head the
 /// qualified lane did not take) — the doc's `text` from the cursor's
-/// name span start to `pos`; the fence residue keeps `Doc::name_at`
-/// (the word under the byte before the cursor, when the probe landed
-/// on an error fence)
+/// name span start to `pos`; the fence residue keeps the file's
+/// `name_at` (the word under the byte before the cursor, when the
+/// probe landed on an error fence)
 fn bare_prefix(
     w: &World,
     head: &File,
@@ -392,7 +392,7 @@ fn bare_prefix(
         Cursor::Path { node, at, .. } => on(cursor::path_seg(ast, *node, *at).span),
         // the fence residue: the word under the byte before the cursor
         _ if p0.is::<rut_ast::ErrorNode>() => {
-            if let Some((sp, _)) = head.doc.name_at(pos.saturating_sub(1)) {
+            if let Some((sp, _)) = head.name_at(pos.saturating_sub(1)) {
                 let end = (pos as usize).clamp(sp.lo as usize, sp.hi as usize);
                 return src[sp.lo as usize..end].to_string();
             }

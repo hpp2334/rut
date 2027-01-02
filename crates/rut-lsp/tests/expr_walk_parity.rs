@@ -168,7 +168,7 @@ function f(a: int32, b: int32) -> int32 {
     iff
 }
 "#;
-    let doc = rut_ast::parser::parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = rut_ast::Doc::parse(src.to_string(), &mut Interner::new());
     assert!(doc.ast().is_clean(), "order fixture parses clean");
     let ast = doc.ast();
     let Some(ItemRef::Fn(fh)) = ast.root().items(ast).last() else {

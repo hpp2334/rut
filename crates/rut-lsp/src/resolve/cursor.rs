@@ -3,7 +3,7 @@
 //! binding, and only one step can match a node:
 //!
 //! 1. the caret's node — the boundary convention
-//!    ([`crate::doc::node_at_caret`]); an error fence names
+//!    ([`crate::world::File::node_at_caret`]); an error fence names
 //!    nothing;
 //! 2. the `Self` spellings;
 //! 3. a declaring name under the caret — a node decl ([`Def::Node`])
@@ -18,8 +18,8 @@
 //!    which carries its literal — a single type-slot segment);
 //! 8. otherwise nothing — a keyword, an operator, whitespace.
 //!
-//! The token residue lives in `Document::name_at` — no token scans
-//! here.
+//! The token residue lives in the file record's `name_at` (the
+//! index-lands-on-a-fence composition) — no token scans here.
 
 use rut_ast::{
     AnyHandle, ExprRef, ForCNode, ForOfNode, IdentId, ImportClause, ImportNode, LetStmtNode, Name,
@@ -117,11 +117,11 @@ pub(crate) enum Cursor {
 pub(crate) fn cursor(w: &World, file: FileId, pos: u32) -> Cursor {
     let d = w.file(file);
     let ast = d.doc.ast();
-    let c = classify(w, file, ast, ast.node_at(pos), pos);
+    let c = classify(w, file, ast, d.index.node_at(pos), pos);
     if !matches!(c, Cursor::Nothing) {
         return c;
     }
-    let back = pos.checked_sub(1).and_then(|p| ast.node_at(p));
+    let back = pos.checked_sub(1).and_then(|p| d.index.node_at(p));
     classify(w, file, ast, back, pos)
 }
 
@@ -272,7 +272,7 @@ fn record_key_field_of(
     if !h.is::<PathNode>() {
         return None;
     }
-    let lit = ast.parent(h)?;
+    let lit = w.file(file).index.parent(h)?;
     let rl = lit.downcast::<RecordLitNode>()?;
     let keyed = rl
         .get(ast)
@@ -304,12 +304,12 @@ fn decl_at(w: &World, file: FileId, ast: &rut_ast::Ast, h: AnyHandle, pos: u32) 
         if !on_name(sp, pos) {
             return None;
         }
-        // the row whose decl ident the caret rides — the bindings pass
+        // the row whose decl ident the caret rides — the locals pass
         // derives one per declared name, from this same tree
         let row = w
             .file(file)
-            .doc
-            .bindings()
+            .locals
+            .rows()
             .iter()
             .position(|b| b.name.span == sp)?;
         Some(Cursor::Decl(Def::Binding { file, row }))

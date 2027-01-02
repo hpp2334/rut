@@ -42,13 +42,24 @@ fn value_position_self_is_a_generic_path_refusal() {
             "{expr}: anchored at the `Self` token"
         );
         assert_following_let(&doc);
-        // no value-position SelfNode is allocated for the rejected spelling
+        // THE let rung: the failed statement keeps its binding — a real
+        // `LetStmt` whose init is the Error slot carrying the refusal
         let ast = doc.ast();
         let body = first_fn_body(ast);
-        assert!(
-            matches!(body.get(ast).stmts[0], StmtRef::Error(_)),
-            "{expr}: the failed statement is fenced: {:?}",
-            body.get(ast).stmts
+        let StmtRef::Let(h) = body.get(ast).stmts[0] else {
+            panic!(
+                "{expr}: the let keeps its node: {:?}",
+                body.get(ast).stmts[0]
+            );
+        };
+        let ExprRef::Error(err) = h.get(ast).init else {
+            panic!("{expr}: the init is the Error slot: {:?}", h.get(ast).init);
+        };
+        assert_eq!(err.get(ast).diags.len(), 1, "{expr}: the one fault diag");
+        assert_eq!(
+            err.get(ast).diags[0].message,
+            "expected a path segment, found `Self`",
+            "{expr}: the slot carries the refusal"
         );
     }
 }

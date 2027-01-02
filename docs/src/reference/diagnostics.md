@@ -67,9 +67,11 @@ error: cannot reassign `Counter.step` — a `const` field is not reassignable
 
 Rendering is bounded by one set of constants in `rut_ast::lexer::diag`:
 
-- `DIAG_MAX = 32` — the per-file (parse) / per-package (compile) panel
-  keeps at most 32 rows; the first `nesting too deep` row is always
-  retained. When rows are dropped, exactly one summary row
+- `DIAG_MAX = 32` — one `DiagBudget` per document (the lex rows and the
+  parse rows push into the same budget; a compile folds its packages'
+  panels through `Doc::canonical_panel`) keeps at most 32 rows; the
+  first `nesting too deep` row is kept past the cap (it evicts the last
+  retained row). When rows are dropped, exactly one summary row
   `too many errors — stopped after 32; further errors suppressed` is
   appended and rendered last as `error: …` with no arrow or snippet.
 - `DIAG_SNIPPET_COLUMNS = 160` — a long source line renders a 160-column

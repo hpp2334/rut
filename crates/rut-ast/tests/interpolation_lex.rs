@@ -5,20 +5,18 @@
 //! interpolation; a `"` closes the interpolation window without consuming
 //! the quote and the enclosing format body resumes on that quote.
 
+mod common;
+
 use rut_ast::lexer::diag::DIAG_MAX;
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::{FPart, FormattedStringTok, Tok, Token};
-use rut_ast::parser::parse_with_recover;
+use rut_ast::Doc;
 use rut_ast::Interner;
 
-fn lex(src: &str) -> (Vec<Token>, Vec<rut_ast::lexer::diag::Diag>) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
-
 fn fstr_of(src: &str) -> (FormattedStringTok, usize) {
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     let fs: Vec<&FormattedStringTok> = toks
         .iter()
         .filter_map(|t| match &t.tok {
@@ -117,7 +115,9 @@ fn valid_paths_and_r_f_words_inside_interpolation_are_ordinary_tokens() {
         ("f\"{x::f}\"", vec!["x", "::", "f"]),
         ("f\"{a::B::r}\"", vec!["a", "::", "B", "::", "r"]),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
         assert_eq!(toks.len(), 2, "{src:?}: {toks:?}");
         let Tok::FormattedString(f) = &toks[0].tok else {
@@ -138,7 +138,7 @@ fn valid_paths_and_r_f_words_inside_interpolation_are_ordinary_tokens() {
             interp.tokens
         );
         let wrapped = format!("function f() -> nil {{ let s = {src}; let after = 1; }}");
-        let doc = parse_with_recover(wrapped, &mut Interner::new());
+        let doc = Doc::parse(wrapped, &mut Interner::new());
         assert!(
             doc.ast().errors().is_empty(),
             "{src:?}: valid path interpolation parses clean: {:?}",
@@ -157,8 +157,8 @@ fn quote_ends_interpolation_at_any_depth() {
         ("f\"{x\"", (0, 5), (2, 4), vec!["x"]),
         ("f\"{ { x \"", (0, 9), (2, 7), vec!["{", "x"]),
     ] {
-        let out = Lexer::new(src).run();
-        assert!(out.diags.is_empty(), "{src:?}: {:?}", out.diags);
+        let (out, diags) = common::lex(src);
+        assert!(diags.rows().is_empty(), "{src:?}: {:?}", diags.rows());
         assert_eq!(out.toks.len(), 2, "{src:?}: {:?}", out.toks);
         let Tok::FormattedString(f) = &out.toks[0].tok else {
             panic!("{src:?}: expected one format literal, got {:?}", out.toks);
@@ -192,8 +192,8 @@ fn quote_recovery_leaves_following_source_to_root_lexing() {
     // Comment and spacing after the recovered quote lex at root; no
     // terminator peek exists.
     let src = "f\"{\" /* c */; let after=1; }";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };
@@ -212,16 +212,16 @@ fn quote_recovery_leaves_following_source_to_root_lexing() {
     );
 
     let src = "f\"{\"    ;";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     assert_eq!((out.toks[0].span.lo, out.toks[0].span.hi), (0, 4));
     assert_eq!(token_texts(src, &out.toks[1..]), vec![";", ""]);
 
     // `f"{x" "y"` ends the format and leaves the following plain string
     // to root lexing.
     let src = "f\"{x\" \"y\"";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     assert_eq!(
         out.toks
             .iter()
@@ -250,10 +250,10 @@ fn quote_recovery_leaves_following_source_to_root_lexing() {
 
     // Level-1 format closes at `"#`; an extra `#` is a stray root token.
     let src = "f#\"{\"##";
-    let out = Lexer::new(src).run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].message, "unexpected character `#`");
-    assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (6, 7));
+    let (out, diags) = common::lex(src);
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    assert_eq!(diags.rows()[0].message, "unexpected character `#`");
+    assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (6, 7));
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };
@@ -279,8 +279,8 @@ fn quote_recovery_leaves_following_source_to_root_lexing() {
             vec!["let", "t", "=", "\"hi\"", ""],
         ),
     ] {
-        let out = Lexer::new(src).run();
-        assert!(out.diags.is_empty(), "{src:?}: {:?}", out.diags);
+        let (out, diags) = common::lex(src);
+        assert!(diags.rows().is_empty(), "{src:?}: {:?}", diags.rows());
         let fs_idx = out
             .toks
             .iter()
@@ -297,7 +297,7 @@ fn quote_recovery_leaves_following_source_to_root_lexing() {
         "function f() -> nil { let s = f\"{\"; let after = 1; }",
         "function f() -> nil { let s = f\"{x\"; let t = \"hi\"; }",
     ] {
-        let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+        let doc = Doc::parse(src.to_string(), &mut Interner::new());
         let errors = doc.ast().errors();
         assert_eq!(errors.len(), 1, "{src:?}: {errors:?}");
         assert_eq!(errors[0].message, "expected '}' to close interpolation");
@@ -405,13 +405,13 @@ fn nested_literal_inputs_never_tokenize_inside_interpolation() {
         ),
     ];
     for (src, fs_span, interp_tokens, want_diags, tail) in cases {
-        let out = Lexer::new(src).run();
-        let got_diags: Vec<(&str, u32, u32)> = out
-            .diags
+        let (out, diags) = common::lex(src);
+        let got_diags: Vec<(&str, u32, u32)> = diags
+            .rows()
             .iter()
             .map(|d| (d.message.as_str(), d.span.lo, d.span.hi))
             .collect();
-        assert_eq!(got_diags, want_diags, "{src:?}: {:?}", out.diags);
+        assert_eq!(got_diags, want_diags, "{src:?}: {:?}", diags.rows());
         let Tok::FormattedString(f) = &out.toks[0].tok else {
             panic!("{src:?}: expected one format literal, got {:?}", out.toks);
         };
@@ -445,26 +445,28 @@ fn nested_literal_inputs_never_tokenize_inside_interpolation() {
 #[test]
 fn malformed_nested_prefix_diagnostic_is_gone() {
     for src in ["f\"{r##}\"", "f\"{f## y}\"", "f\"{r#abc}\""] {
-        let out = Lexer::new(src).run();
+        let (_, diags) = common::lex(src);
         assert!(
-            out.diags
+            diags
+                .rows()
                 .iter()
                 .all(|d| d.message == "unexpected character `#`"),
             "{src:?}: only hash punct rows: {:?}",
-            out.diags
+            diags.rows()
         );
         assert!(
-            !out.diags
+            !diags
+                .rows()
                 .iter()
                 .any(|d| d.message.contains("expected `\"` after")),
             "{src:?}: no malformed-prefix row: {:?}",
-            out.diags
+            diags.rows()
         );
     }
-    let out = Lexer::new("f\"{r#abc}\"").run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    let out = Lexer::new("f\"{r##}\"").run();
-    assert_eq!(out.diags.len(), 2, "{:?}", out.diags);
+    let (_, diags) = common::lex("f\"{r#abc}\"");
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    let (_, diags) = common::lex("f\"{r##}\"");
+    assert_eq!(diags.rows().len(), 2, "{:?}", diags.rows());
 }
 
 #[test]
@@ -472,8 +474,8 @@ fn level1_quote_after_interpolation_needs_the_full_hash_run() {
     // The quote after the interpolation is followed by no hash, so it is
     // format content; the later `"#` closes the format.
     let src = "f#\"{x\"y\"#";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };
@@ -487,8 +489,8 @@ fn level1_quote_after_interpolation_needs_the_full_hash_run() {
 
     // Level-2 needs two hashes; `"#` is content, `"##` closes.
     let src = "f##\"{x\"#\"##";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };
@@ -502,10 +504,10 @@ fn level1_quote_after_interpolation_needs_the_full_hash_run() {
 #[test]
 fn multi_level_hashed_eof_closes_interpolation_for_the_parser() {
     let src = "f##\"a {x";
-    let out = Lexer::new(src).run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].message, "unterminated format string");
-    assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (0, 8));
+    let (out, diags) = common::lex(src);
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    assert_eq!(diags.rows()[0].message, "unterminated format string");
+    assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (0, 8));
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };
@@ -528,8 +530,8 @@ fn large_quote_and_delimiter_patterns_are_bounded() {
     // Thousands of quote open/close recovery shapes complete in one pass.
     let unit = "f\"{\"";
     let src = unit.repeat(4000);
-    let out = Lexer::new(&src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags.first());
+    let (out, diags) = common::lex(&src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows().first());
     assert_eq!(
         out.toks
             .iter()
@@ -545,7 +547,7 @@ fn large_quote_and_delimiter_patterns_are_bounded() {
 
     // Level 0 delimiter closure never scans a long `#` run past the quote.
     let src = format!("f\"{{\"{}", "#".repeat(100_000));
-    let out = Lexer::new(&src).run();
+    let (out, diags) = common::lex(&src);
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!(
             "expected format literal: {:?}",
@@ -558,23 +560,24 @@ fn large_quote_and_delimiter_patterns_are_bounded() {
         [FPart::Interpolation(it)]
             if (it.span.lo, it.span.hi) == (2, 3) && it.tokens.is_empty()
     ));
-    assert_eq!(out.diags.len(), DIAG_MAX, "hash rows stop at the budget");
+    assert_eq!(diags.rows().len(), DIAG_MAX, "hash rows stop at the budget");
     assert!(
-        out.diags
+        diags
+            .rows()
             .iter()
             .all(|d| d.message == "unexpected character `#`"),
         "{:?}",
-        out.diags.first()
+        diags.rows().first()
     );
 
     // Level >= 1 checks exactly the delimiter's hash count (bounded) and
     // leaves every surplus `#` to root lexing.
     let src = format!("f#\"{{\"{}", "#".repeat(100_000));
-    let out = Lexer::new(&src).run();
+    let (out, diags) = common::lex(&src);
     assert_eq!((out.toks[0].span.lo, out.toks[0].span.hi), (0, 6));
-    assert_eq!(out.diags.len(), DIAG_MAX);
-    assert!(out
-        .diags
+    assert_eq!(diags.rows().len(), DIAG_MAX);
+    assert!(diags
+        .rows()
         .iter()
         .all(|d| d.message == "unexpected character `#`"));
 }
@@ -586,10 +589,10 @@ fn level0_newline_in_interpolation_discards_pending_window() {
     // are discarded (no `FPart::Interpolation` is emitted), so there is
     // no parser row for the dead window.
     let src = "f\"a {x\n";
-    let out = Lexer::new(src).run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].message, "unterminated format string");
-    assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (0, 6));
+    let (out, diags) = common::lex(src);
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    assert_eq!(diags.rows()[0].message, "unterminated format string");
+    assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (0, 6));
     assert_eq!(out.toks.len(), 2, "{:?}", out.toks);
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
@@ -601,12 +604,12 @@ fn level0_newline_in_interpolation_discards_pending_window() {
     // A partial block-comment row is emitted before the format row and
     // the pending window is still discarded.
     let src = "f\"a {x /* c\n";
-    let out = Lexer::new(src).run();
-    assert_eq!(out.diags.len(), 2, "{:?}", out.diags);
-    assert_eq!(out.diags[0].message, "unterminated block comment");
-    assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (7, 11));
-    assert_eq!(out.diags[1].message, "unterminated format string");
-    assert_eq!((out.diags[1].span.lo, out.diags[1].span.hi), (0, 11));
+    let (out, diags) = common::lex(src);
+    assert_eq!(diags.rows().len(), 2, "{:?}", diags.rows());
+    assert_eq!(diags.rows()[0].message, "unterminated block comment");
+    assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (7, 11));
+    assert_eq!(diags.rows()[1].message, "unterminated format string");
+    assert_eq!((diags.rows()[1].span.lo, diags.rows()[1].span.hi), (0, 11));
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };

@@ -1601,3 +1601,146 @@ fn a_deps_module_const_jumps_nowhere() {
     assert_eq!(hits.len(), 1, "a dep's export function lands: {hits:?}");
 }
 }
+
+#[test]
+fn a_failed_let_init_still_jumps_to_the_let() {
+    // `let x = ;` — the rung keeps its node and its row (whose init IS
+    // the Error slot the tree pins); a use after the broken
+    // initializer still jumps to the declaring ident
+    let mut s = S::boot();
+    let src = "function f() -> nil { let x = ; return x; }\n";
+    let uri = "file:///t/main.rut";
+    let hits = s.def_in(uri, src, "return x", 1, 7);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(src, &hits[0], "x = ;", 1, 1, "the rung's declaring ident");
+}
+
+#[test]
+fn destructured_let_rhs_reads_the_outer_names() {
+    // a destructured let is visible only after its initializer: the
+    // second tuple's RHS reads the OUTER a and b, the return reads the
+    // inner ones
+    let mut s = S::boot();
+    let src = "function go() -> int32 {\n    let (a, b) = (1, 2);\n    let (a, b) = (a, b);\n    return a + b;\n}\n";
+    let uri = "file:///t/main.rut";
+    let hits = s.def_in(uri, src, "(a, b)", 3, 1);
+    assert_eq!(hits.len(), 1, "the RHS a: {hits:?}");
+    assert_target(src, &hits[0], "a, b) = (1", 1, 1, "the outer a");
+    let hits = s.def_in(uri, src, "(a, b)", 3, 4);
+    assert_eq!(hits.len(), 1, "the RHS b: {hits:?}");
+    assert_target(src, &hits[0], "b) = (1, 2)", 1, 1, "the outer b");
+    let hits = s.def_in(uri, src, "return a + b", 1, 7);
+    assert_eq!(hits.len(), 1, "the return a: {hits:?}");
+    assert_target(src, &hits[0], "a, b) = (a", 1, 1, "the inner a");
+}
+
+#[test]
+fn a_for_c_counter_rules_its_loop() {
+    // the counter is invisible in its own initializer, owns cond,
+    // update and body, and the outer binding resumes after the loop
+    let mut s = S::boot();
+    let src = "function go() -> int32 {\n    let i = 10;\n    for (let i = i - 1; i > 0; i -= 1) {\n        let y = i;\n    }\n    return i;\n}\n";
+    let uri = "file:///t/main.rut";
+    let hits = s.def_in(uri, src, "i - 1", 1, 0);
+    assert_eq!(hits.len(), 1, "the init RHS: {hits:?}");
+    let outer = byte_of(src, "let i", 1) as usize + 4;
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (outer, outer + 1),
+        "the outer let: {hits:?}"
+    );
+    let want = byte_of(src, "let i", 2) as usize + 4;
+    let hits = s.def_in(uri, src, "i > 0", 1, 0);
+    assert_eq!(hits.len(), 1, "the cond: {hits:?}");
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (want, want + 1),
+        "the counter: {hits:?}"
+    );
+    let hits = s.def_in(uri, src, "i -= 1", 1, 0);
+    assert_eq!(hits.len(), 1, "the update: {hits:?}");
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (want, want + 1),
+        "the counter: {hits:?}"
+    );
+    let hits = s.def_in(uri, src, "let y = i", 1, 8);
+    assert_eq!(hits.len(), 1, "the body: {hits:?}");
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (want, want + 1),
+        "the counter: {hits:?}"
+    );
+    let hits = s.def_in(uri, src, "return i", 1, 7);
+    assert_eq!(hits.len(), 1, "after the loop: {hits:?}");
+    let outer = byte_of(src, "let i", 1) as usize + 4;
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (outer, outer + 1),
+        "the outer let: {hits:?}"
+    );
+}
+
+#[test]
+fn old_abbreviations_are_ordinary_identifiers() {
+    // `str`/`bool`/`i32` are no one's keywords: an abbreviation binds
+    // like any name and its use jumps to its own let
+    let mut s = S::boot();
+    let src = "function f() -> int32 {\n    let str = 1;\n    let i32 = str;\n    return i32;\n}\n";
+    let uri = "file:///t/main.rut";
+    let hits = s.def_in(uri, src, "let i32 = str", 1, 10);
+    assert_eq!(hits.len(), 1, "the use of `str`: {hits:?}");
+    assert_target(src, &hits[0], "str = 1", 1, 3, "the abbreviation's own let");
+    let hits = s.def_in(uri, src, "return i32", 1, 7);
+    assert_eq!(hits.len(), 1, "the use of `i32`: {hits:?}");
+    assert_target(src, &hits[0], "i32 = str", 1, 3, "the numeric-spelled let");
+}
+
+#[test]
+fn destructured_loop_names_are_bound() {
+    // `for (const (k, v) of m)` binds BOTH names — the body's uses
+    // jump to their own for-of decl idents
+    let mut s = S::boot();
+    let src = "function f(m: int32) { for (const (k, v) of m) { let x = k + v; } }\n";
+    let uri = "file:///t/main.rut";
+    let kv = byte_of(src, "(k, v)", 1) as usize;
+    let hits = s.def_in(uri, src, "k + v", 1, 0);
+    assert_eq!(hits.len(), 1, "the k use: {hits:?}");
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (kv + 1, kv + 2),
+        "the loop's k: {hits:?}"
+    );
+    let hits = s.def_in(uri, src, "k + v", 1, 4);
+    assert_eq!(hits.len(), 1, "the v use: {hits:?}");
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (kv + 4, kv + 5),
+        "the loop's v: {hits:?}"
+    );
+}
+
+#[test]
+fn the_source_end_hole_resolves_the_kept_let_at_eof() {
+    // the EOF rung's locals law: in a document that ends mid-typing at
+    // EOF (the block never closes), a use of `x` at the very end still
+    // resolves to the kept `let` — the scopes extend one past the
+    // source end, so the caret typing at EOF stays inside them. The
+    // rung here is the failed-init twin (`let x = ;`, the shape
+    // rut-ast's head_and_let_rung pins in the tree); the bare
+    // `let x = <EOF>` doc keeps its row with the zero-width scope the
+    // parse produces (carried as-is) and offers no position inside.
+    let mut s = S::boot();
+    let src = "function f() -> nil { let x = ; return x";
+    let uri = "file:///t/main.rut";
+    let hits = s.def_in(uri, src, "return x", 1, 11);
+    assert_eq!(hits.len(), 1, "the use at EOF: {hits:?}");
+    let want = byte_of(src, "let x", 1) as usize + 4;
+    assert_eq!(
+        span_of(src, &hits[0]),
+        (want, want + 1),
+        "the EOF use jumps to the kept let's declaring ident: {hits:?}"
+    );
+    let md = markdown(s.hover_in(uri, src, "return x", 1, 11));
+    assert!(md.contains("let x"), "the kept let's row hovers: {md}");
+}

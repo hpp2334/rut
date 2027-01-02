@@ -12,12 +12,10 @@ use crate::resolve::mods::PkgTree;
 use crate::resolve::{ambiguous_scope, binding_ty, CandRow, Candidate};
 use crate::world::ty::{Ty, TyForm};
 use crate::world::views::{ConstView, FnView, MemberView, TyView};
-use crate::world::{File, FileId, World};
+use crate::world::{BindKind, Binding, File, FileId, World};
 use rut_compiler::ModuleId;
 
-use rut_ast::{
-    BindKind, Binding, EnumMemberNode, FieldDeclNode, ImportClause, ImportNode, ModuleConstNode,
-};
+use rut_ast::{EnumMemberNode, FieldDeclNode, ImportClause, ImportNode, ModuleConstNode};
 
 use super::lookup::HoverOut;
 
@@ -371,16 +369,15 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
         let Def::Binding { file: bf, row } = d else {
             return None;
         };
-        let b = &w.file(*bf).doc.bindings()[*row];
+        let b = &w.file(*bf).locals.rows()[*row];
         let ty = binding_ty(w, file, b);
         let name = w.file(*bf).doc.text(b.name.span);
         return Some(binding_markdown(b, name, ty));
     };
     let di = w.file(file);
-    let ast = di.doc.ast();
     if node.is::<FieldDeclNode>() {
         // the owning type: the decl's parent — a type body node
-        let parent = ast.parent(*node)?;
+        let parent = di.index.parent(*node)?;
         let t = TyView {
             file: di,
             h: parent,
@@ -399,7 +396,7 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
         });
     }
     if node.is::<EnumMemberNode>() {
-        let parent = ast.parent(*node)?;
+        let parent = di.index.parent(*node)?;
         let t = TyView {
             file: di,
             h: parent,
@@ -595,20 +592,19 @@ fn render_member_or_name(
             return render_name(w, file, pos, n, defs);
         };
         let di = w.file(*df);
-        let ast = di.doc.ast();
         if node.is::<rut_ast::MethodDeclNode>() {
             // the member law's body-member shapes — the method's
             // parent TYPE BODY renders it (`in \`Circle\`` /
             // `declared in \`Greeter\``); a body method renders
             // its signature. The parent kind is the discriminator:
             // the type-decl family (struct) vs the interface.
-            let in_type_body = ast.parent(*node).is_some_and(|p| {
+            let in_type_body = di.index.parent(*node).is_some_and(|p| {
                 p.is::<rut_ast::StructNode>()
                     || p.is::<rut_ast::InterfaceNode>()
                     || p.is::<rut_ast::EnumNode>()
                     || p.is::<rut_ast::PrimitiveNode>()
             });
-            if let Some(parent) = ast.parent(*node).filter(|_| in_type_body) {
+            if let Some(parent) = di.index.parent(*node).filter(|_| in_type_body) {
                 let t = TyView {
                     file: di,
                     h: parent,
@@ -670,7 +666,7 @@ fn render_name(
     // (params, lets, loop variables; use sites and decl sites alike —
     // the decl sites ride Cursor::Decl)
     if let [Def::Binding { file: bf, row }] = defs {
-        let b = &w.file(*bf).doc.bindings()[*row];
+        let b = &w.file(*bf).locals.rows()[*row];
         let ty = binding_ty(w, file, b);
         // the row's OWN document's span read — never an id through a
         // foreign interner (the latent cross-file mix this replaces)

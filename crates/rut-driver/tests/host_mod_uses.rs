@@ -113,7 +113,7 @@ fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
     // exported by `myhost`" while the unbraced form
     // bound — but the divergence verified GONE at this base: the use
     // grammar pops the single-name leaf into `names` for BOTH spellings
-    // (`crates/rut-ast/src/parser/item.rs`, the `UseFrame` pop), so the
+    // (`crates/rut-ast/src/parser/frame/import.rs`, the `UseFrame` pop), so the
     // binding rows shape identically and one head-stripped composed key
     // (`net::tls::handshake` — the decl table's root-relative mod-path
     // key) serves binding and diagnostics alike. The scenario stays;

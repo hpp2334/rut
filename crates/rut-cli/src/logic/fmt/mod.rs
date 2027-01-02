@@ -243,7 +243,7 @@ fn write_atomic(path: &Path, out: &str) -> std::io::Result<()> {
 /// caller labels it `fmt: <file>: ` and exits non-zero, so the file
 /// stays untouched.
 pub fn readback(out: &str) -> Result<(), &'static str> {
-    let doc = rut_ast::parser::parse_with_recover(out.to_string(), &mut Interner::new());
+    let doc = rut_ast::Doc::parse(out.to_string(), &mut Interner::new());
     if doc.ast().is_clean() {
         Ok(())
     } else {

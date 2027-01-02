@@ -1,7 +1,7 @@
 //! One expression child-walk enumeration — `expr_children` is exhaustive
-//! over every `ExprRef` variant (no wildcard), the tree index's
-//! `children_of` reaches every child (through `InterpolationExpr` for an
-//! FStr target), and the AST printer dump includes every child.
+//! over every `ExprRef` variant (no wildcard), the children doors reach
+//! every child (through `InterpolationExpr` for an FStr target), and the
+//! AST printer dump includes every child.
 
 mod common;
 
@@ -11,7 +11,7 @@ use common::parse;
 
 use rut_ast::{
     expr_children, Ast, AstPrinter, ElseBranch, ExprRef, FPartAst, Handle, InterpolationRef,
-    ItemRef, MethodRef, NodeKindId, StmtRef,
+    ItemRef, MethodRef, NodeKindId, StmtRef, TreeIndex,
 };
 
 const SAMPLE: &str = r#"
@@ -251,19 +251,17 @@ const ALL_KINDS: &[&str] = &[
 ];
 
 #[test]
-fn expr_children_covers_every_variant_explicitly() {
+fn the_expr_child_walk_names_every_variant_explicitly() {
     // source check: the child walk has no wildcard skip and names every
-    // variant (the exhaustive match is the one recursion door)
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bindings.rs"))
-        .expect("bindings.rs");
-    let start = src.find("pub fn expr_children").expect("expr_children");
-    let rest = &src[start..];
-    // function ends at the next top-level `fn` (or a conservative 6000-byte window)
-    let end = rest[10..]
-        .find("\nfn ")
-        .map(|i| i + 10)
-        .unwrap_or_else(|| rest.len().min(6000));
-    let body = &rest[..end];
+    // variant (the exhaustive match is the one recursion door). The
+    // walk's home is `src/ast/expr/mod.rs` — the expression slot owns
+    // the question; the window is its trailing doc comment to EOF.
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ast/expr/mod.rs"))
+        .expect("ast/expr/mod.rs");
+    let start = src
+        .find("/// direct expression children")
+        .expect("the one expression child walk");
+    let body = &src[start..];
     assert!(
         !body.contains("_ =>"),
         "expr_children must have no wildcard arm:\n{body}"
@@ -301,8 +299,9 @@ fn corpus_sample_reaches_every_expr_kind_and_indexes_every_edge() {
     // the child's ancestor chain (FStr -> InterpolationExpr -> target)
     fn assert_index_edges(doc: &rut_ast::Doc, walk: &Walk<'_>) {
         let ast = doc.ast();
+        let index = TreeIndex::build(ast);
         for (parent, child) in &walk.edges {
-            let found = ast.ancestors(child.any()).any(|a| a == parent.any());
+            let found = index.ancestors(child.any()).any(|a| a == parent.any());
             assert!(
                 found,
                 "the index reaches child {:?} from parent {:?}",
@@ -317,8 +316,9 @@ fn corpus_sample_reaches_every_expr_kind_and_indexes_every_edge() {
     // stronger FStr/index check on the valid document: each target's
     // ancestor chain includes the InterpolationExpr layer and the FStr
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     for (fh, target) in &w.fstr_targets {
-        let chain: Vec<_> = ast.ancestors(target.any()).collect();
+        let chain: Vec<_> = index.ancestors(target.any()).collect();
         assert!(
             chain.iter().any(|a| a == &fh.any()),
             "the FStr node is an ancestor of its target: {:?}",
@@ -397,6 +397,7 @@ function f(k: string) -> nil {
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     let body = common::last_fn_body(ast);
     let mut inits = Vec::new();
     for s in &body.get(ast).stmts {
@@ -425,9 +426,9 @@ function f(k: string) -> nil {
     assert_ne!(key.any(), val.any(), "an explicit key is its own node");
     assert_eq!(kids(ExprRef::Record(rec)), [key.any(), val.any()]);
     assert!(key.span(ast).lo < val.span(ast).lo, "key before value");
-    assert_eq!(ast.parent(key.any()), Some(rec.any()));
-    assert_eq!(ast.parent(val.any()), Some(rec.any()));
-    assert_eq!(ast.node_at(key.span(ast).lo), Some(key.any()));
+    assert_eq!(index.parent(key.any()), Some(rec.any()));
+    assert_eq!(index.parent(val.any()), Some(rec.any()));
+    assert_eq!(index.node_at(key.span(ast).lo), Some(key.any()));
 
     // explicit map key (a bare path value use) then value
     let rec = record_of(inits[1]);
@@ -437,8 +438,8 @@ function f(k: string) -> nil {
     let val = fields[0].value;
     assert_ne!(key.any(), val.any());
     assert_eq!(kids(ExprRef::Record(rec)), [key.any(), val.any()]);
-    assert_eq!(ast.parent(key.any()), Some(rec.any()));
-    assert_eq!(ast.node_at(key.span(ast).lo), Some(key.any()));
+    assert_eq!(index.parent(key.any()), Some(rec.any()));
+    assert_eq!(index.node_at(key.span(ast).lo), Some(key.any()));
 
     // data shorthand: one node serves both roles, yielded once
     let rec = record_of(inits[2]);
@@ -447,8 +448,8 @@ function f(k: string) -> nil {
     assert_eq!(fields[0].key.any(), fields[0].value.any());
     let want = fields[0].value;
     assert_eq!(kids(ExprRef::Record(rec)), [want.any()]);
-    assert_eq!(ast.parent(want.any()), Some(rec.any()));
-    assert_eq!(ast.node_at(want.span(ast).lo), Some(want.any()));
+    assert_eq!(index.parent(want.any()), Some(rec.any()));
+    assert_eq!(index.node_at(want.span(ast).lo), Some(want.any()));
 
     // an explicit key that is itself a path difference
     let rec = record_of(inits[3]);

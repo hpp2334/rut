@@ -1,6 +1,6 @@
 ---
 name: Batch Plan Implementation
-description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a plan unattended — the orchestrator reads the plan's swarm execution graph (task IDs, declared file scopes, dependencies, relay facts, waves) and VALIDATES/AMENDS it into its own schedule (step 1s): it inspects the repo when the plan's scope is stale, splits or merges tasks along disjoint file boundaries, builds the dependency order, and packs independent tasks into parallel waves (the wave, not a plan milestone, is the dispatch unit), serializing only true dependencies. It determines the model group from models.jsonc (user-named, else inferred from the current orchestrator model: main.main → main, oc.main → oc, fallback main), switches its own session's model (keeping build mode) to that group's orchestrator ref, creates one headless OpenCode session per task of the current wave, each pinned to that group's balance ref, and dispatches their prompts in parallel, while a small watch-only subagent on the balance ref polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each wave a plan-alignment review subagent — pinned to the balance ref, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green wave, if remote main advanced, the wave's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue wave by wave until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
+description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a plan unattended — the orchestrator reads the plan's swarm execution graph (task IDs, declared file scopes, dependencies, relay facts, waves) and VALIDATES/AMENDS it into its own schedule (step 1s): it inspects the repo when the plan's scope is stale, splits or merges tasks along disjoint file boundaries, builds the dependency order, and packs independent tasks into parallel waves (the wave, not a plan milestone, is the dispatch unit), serializing only true dependencies. It determines the model group from models.jsonc (user-named, else inferred from the current orchestrator model: main.main → main, oc.main → oc, fallback main), switches its own session's model (keeping build mode) to that group's orchestrator ref, creates one headless OpenCode session per task of the current wave, each pinned to that group's balance ref, and dispatches their prompts in parallel, while a small watch-only subagent on the balance ref polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each wave a plan-alignment review subagent — pinned to the balance ref, like every dispatched session — reviews the landed diff against the plan and against the repo's coding laws (`.opencode/skills/coding-rule/SKILL.md`, which the reviewer reads itself — never pasted into its prompt), and any misalignment, coding-law violation or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green wave, if remote main advanced, the wave's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue wave by wave until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
 ---
 
 # Batch Plan Implementation
@@ -73,7 +73,7 @@ as one).
 | --- | --- | --- |
 | You (orchestrator) | plan/execution-graph parsing, swarm-readiness check, session create, prompt dispatch (wave/task + fix-round + main-sync rebase round), subagent spawn, batch control, authoring relay notes (4p) | implement a task itself, delete a session |
 | Watch subagent (one per wave, small prompt) | poll 60s across ALL the wave's task sessions, detect stall/timeout, relay orchestrator-authored context notes between task sessions when their trigger fires, verify commits + push + clean tree, extract summaries, report | create sessions, author task instructions or relay notes, edit files, commit, delete sessions |
-| Review subagent (one per review round, `general` agent) | read-only plan-alignment review (4d): diff vs the wave's plan text/task scopes, verdict + prioritized issue list; may read files and run only related builds/tests when needed | edit files, commit, push, create sessions, message task sessions |
+| Review subagent (one per review round, `general` agent) | read-only plan-alignment review (4d): diff vs the wave's plan text/task scopes and vs the repo's coding laws, which it reads itself (the coding-rule skill), verdict + prioritized issue list; may read files and run only related builds/tests when needed | edit files, commit, push, create sessions, message task sessions |
 
 ## Rules
 
@@ -114,6 +114,14 @@ as one).
 - The watch subagent prompt stays SMALL: session ids + a few context
   values. The long task text goes only into the dispatched session
   prompts, never into the watch subagent.
+- **A session's link is its id in an inline code span.** OpenCode renders
+  `` `ses_…` `` — the session id as an inline code span — as a clickable
+  chip labeled with that session's TITLE (`@Wave 1: Task 1P — …`); that
+  chip is the session link the user opens. The exact form matters: a BARE
+  id in prose or a table cell is not chipped, and an http URL or a
+  Markdown link hides the id where the client cannot link it. So every
+  report to the user — a progress note, the final report — names each
+  session on a line of its own: the role and task, then the code span.
 - Never implement a task in this session. You orchestrate and verify only.
 - **After EVERY wave — landed, stopped, failed or skipped — record new
   findings** (4f): whatever the wave surfaced that no plan in the batch
@@ -137,7 +145,10 @@ as one).
   ref (`<group>.balance`)**. Re-resolve both refs before every dispatch.
 - **Every wave is gated by the plan-alignment review loop (4d)**: after the
   wave's sessions land and push, the review subagent compares the diff to
-  the wave's plan text/task scopes. Misalignment or ANY high-priority issue
+  the wave's plan text/task scopes AND holds it to the repo's coding laws,
+  which the reviewer reads itself (`.opencode/skills/coding-rule/SKILL.md`
+  — the orchestrator names the path in the prompt and never pastes the
+  laws). Misalignment, a coding-law violation or ANY high-priority issue
   loops back to the working task session as a fix round; the loop exits
   only on `VERDICT: ALIGNED` + `HIGH: none`.
 - **Main-sync between waves (4g)**: after each green wave the orchestrator
@@ -397,6 +408,14 @@ Extract `$SID` via `jq '.data.id'`. `location.directory` is REQUIRED — without
 it the session lands in the wrong directory. `model` pins the chosen group's balance ref
 explicitly (re-resolved per dispatch); do not rely on inheritance.
 
+The title matters twice: the client's session chip shows it (`@<title>`),
+so every session gets a descriptive one at creation —
+`Wave <n>: Task <id> — <title>` for workers, `Watch wave <n> (<ids>)` /
+`Review wave <n> (<ids>)` for the watch and review subagents. Record each
+session's id at once in the run log's wave entry (role, task, id), and
+report each session to the user as its own line — role/task, then the id
+in an inline code span — never as a bare id in a table cell.
+
 #### b. Dispatch the task prompt (you)
 
 Write the task prompt to a payload file under `$SCRATCH` (never interpolate
@@ -509,6 +528,10 @@ foreground) pinned to `$BALANCE_REF` — the chosen group's balance ref, like ev
 session. The reviewer is read-only over git state and
 the sessions: it may read files, run `git diff/log/show`, and run
 builds/tests, but never edits, commits, pushes, or messages any session.
+The reviewer reads the repo's coding laws itself: the prompt names the
+path of `.opencode/skills/coding-rule/SKILL.md` and none of its content —
+the orchestrator never pastes the laws into a prompt (the skill file is
+their one home).
 
 Build the payload with `jq -n --rawfile` into `$SCRATCH/review<n>-r<k>.txt`
 (`k` = review round, starting at 1). Fill: `$PROJECT_DIR`, `$BASE`, `<n>`,
@@ -521,6 +544,10 @@ and report ONLY — never edit files, commit, push, or message any session.
 
 Context:
 - Project dir: $PROJECT_DIR
+- The repo's coding laws: READ THEM YOURSELF, before the diff —
+  $PROJECT_DIR/.opencode/skills/coding-rule/SKILL.md (the review laws)
+  beside AGENTS.md's "Precision" section. This prompt restates none of
+  them.
 - Wave diff to review: git -C $PROJECT_DIR diff $BASE..HEAD
   (commit list: git -C $PROJECT_DIR log --oneline $BASE..HEAD)
 - Task scope (parallel tasks only): <each task's declared file scope, or "whole wave">
@@ -529,14 +556,20 @@ Context:
 - Prior review rounds (rounds 2+): <prior HIGH findings, or "none — first round">
 
 REVIEW (read-only):
-1. Read the diff and every file it touches; check the implementation against
+1. Read $PROJECT_DIR/.opencode/skills/coding-rule/SKILL.md and AGENTS.md's
+   "Precision" section first — they are the laws the diff is held to.
+2. Read the diff and every file it touches; check the implementation against
    the plan text ABOVE — every acceptance criterion, path, name, and spec
    point must be honored or consciously superseded by the plan's own text.
-2. Run only build/tests directly related to the diff if needed; NEVER run
+3. Hold every function, constructor, module, field and door the diff adds
+   or moves against the laws you read: for a violation name the law, the
+   shape you see, and the shape the law asks for.
+4. Run only build/tests directly related to the diff if needed; NEVER run
    the full test suite.
-3. Classify every problem:
+5. Classify every problem:
    - HIGH: plan misalignment (missing, contradicted, or silently reinterpreted
-     plan text) or any correctness, data-loss, security, or
+     plan text), a violation of a coding law or of the Precision rules in
+     the wave's diff, or any correctness, data-loss, security, or
      breaking-regression issue.
    - MINOR: style, naming, nice-to-haves — record but do NOT gate on these.
    A defect you notice OUTSIDE the wave's scope is a FINDING, not a verdict
@@ -755,13 +788,15 @@ After the last wave (or on abort), summarize from the run log:
 
 ```
 Batch plan complete: <k>/<N> waves done (base <BASE> -> HEAD <short hash>)
-  1. Task <id> — <title>  ✓ <commit> pushed, review passed (r<N> rounds)   ses_xxx
-  2. Task <id> — <title>  ✗ STALLED in review round 2 (retried once, failed)   ses_yyy — left untouched
+  1. Task <id> — <title>  ✓ <commit> pushed, review passed (r<N> rounds)
+     session `<sid>`
+  2. Task <id> — <title>  ✗ STALLED in review round 2 (retried once, failed) — left untouched
+     session `<sid>`
 New findings recorded (run log $SCRATCH/run.md, NEW FINDINGS): <F1 … — one line each, or "none">
 Main sync (4g): <"no drift detected" | "rebased after wave <n> (force-pushed)" | "DISABLED after wave <n> (<reason>)">
 Overall: git diff --stat <BASE>..HEAD
 Autonomous decisions: <auto-stash hash, schedule amendments, retry counts, review-round counts, rebase rounds, skipped gates, assumptions made>
-All sessions were kept (never deleted) — resume any of them from the session list.
+All sessions were kept (never deleted) — each task above names its session as an inline code span (the client renders it as a clickable chip); resume any of them from its chip or the session list.
 ```
 
 If a main-sync rebase (4g) rewrote the branch mid-batch, `git diff --stat

@@ -72,12 +72,12 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
     // innermost call ancestor: nested calls each answer at their own
     // depth, and a control paren (`if (`) is no call at all — its
     // condition simply walks up PAST it
-    let probe = crate::doc::node_at_caret(&d.doc, pos)?;
+    let probe = d.node_at_caret(pos)?;
     // the cursor ON a callee's name belongs to the ENCLOSING call
     // (the old paren scan's adjacency: pos before the callee's `(` is
     // not inside its arg list) — a callee whose own name covers pos is
     // skipped in favor of the next call up
-    let call = ast.ancestors(probe).find(|h| is_call_at(h, ast, pos));
+    let call = d.index.ancestors(probe).find(|h| is_call_at(h, ast, pos));
     let call = match call {
         Some(c) => {
             // a closed call answers while the cursor still rides it —
@@ -264,7 +264,7 @@ fn signature_help_at_decl(
 ) -> Option<SignatureHelp> {
     let d = w.file(file);
     let ast = d.doc.ast();
-    for a in ast.ancestors(probe) {
+    for a in d.index.ancestors(probe) {
         if a.is::<rut_ast::ModuleNode>() {
             return None;
         }
@@ -294,7 +294,7 @@ fn signature_help_at_decl(
             // is the answer there: FINAL over the member sweep; the
             // MethodDeclNode downcast is infallible by the door's
             // contract)
-            let owner = ast.parent(a).and_then(|p| {
+            let owner = d.index.parent(a).and_then(|p| {
                 if let Some(t) = p.downcast::<rut_ast::StructNode>() {
                     return Some(t.get(ast).name.ident);
                 }

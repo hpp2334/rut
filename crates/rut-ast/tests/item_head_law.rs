@@ -1,5 +1,5 @@
 //! The one item-head derivation table law: one derivation in
-//! `parser/item.rs`, no second keyword table, every head/boundary
+//! `parser/head.rs`, no second keyword table, every head/boundary
 //! consumer asks it, and the balanced recovery never splits a body at
 //! an inner `;` or a bare contextual word.
 
@@ -18,9 +18,9 @@ fn parser_source(name: &str) -> String {
 
 #[test]
 fn one_item_head_table_and_no_retired_tables() {
-    let item = parser_source("item.rs");
+    let item = parser_source("head.rs");
     for needle in [
-        "pub(crate) fn item_head(p: &Parser) -> ItemHead",
+        "pub(crate) fn item_head(&self) -> ItemHead",
         "pub(crate) enum ItemHeadKind",
         "pub(crate) enum ItemHead",
         "pub(crate) fn is_block_boundary(self) -> bool",
@@ -56,7 +56,36 @@ fn one_item_head_table_and_no_retired_tables() {
         );
     }
     let all = [
-        "item.rs", "frame.rs", "mod.rs", "stmt.rs", "expr.rs", "ty.rs",
+        "head.rs",
+        "generics.rs",
+        "recover.rs",
+        "tables.rs",
+        "specifier.rs",
+        "frame/mod.rs",
+        "frame/module.rs",
+        "frame/export.rs",
+        "frame/import.rs",
+        "frame/alias.rs",
+        "frame/const_.rs",
+        "frame/enum_.rs",
+        "frame/struct_.rs",
+        "frame/interface.rs",
+        "frame/function.rs",
+        "frame/method.rs",
+        "frame/surface.rs",
+        "frame/primitive.rs",
+        "frame/type_body.rs",
+        "frame/params.rs",
+        "frame/block.rs",
+        "frame/stmt.rs",
+        "frame/if_.rs",
+        "frame/when.rs",
+        "frame/pattern.rs",
+        "frame/type_.rs",
+        "frame/expr.rs",
+        "frame/atom.rs",
+        "frame/lambda.rs",
+        "frame/fstring.rs",
     ]
     .into_iter()
     .map(parser_source)
@@ -70,30 +99,31 @@ fn one_item_head_table_and_no_retired_tables() {
         !all.contains("item_start_word"),
         "the retired word table must be gone"
     );
-    // one item_head definition, asked from the dispatch/boundary consumers
+    // one item_head definition, asked from the dispatch/boundary doors
     assert_eq!(
-        all.matches("fn item_head(p: &Parser)").count(),
+        all.matches("fn item_head(&self)").count(),
         1,
         "exactly one item_head derivation"
     );
     assert!(item.matches("fn classify_item").count() == 1);
     assert!(item.matches("fn classify_export").count() == 1);
     assert!(
-        parser_source("mod.rs").contains("item::item_head(self)"),
-        "at_item_start asks the one table"
+        item.contains("self.item_head()"),
+        "the boundary doors (at_decl_head / decl_head_kind) ask the one table"
     );
     assert!(
-        parser_source("frame.rs").contains("item_head(p)"),
+        parser_source("recover.rs").contains("self.at_decl_head()"),
         "the item sync boundary asks the one table"
     );
-    let stmt = parser_source("stmt.rs");
+    let block = parser_source("frame/block.rs");
+    let stmt = parser_source("frame/stmt.rs");
     assert!(
-        stmt.contains("item_head(p)"),
+        block.contains("p.at_decl_head()") && stmt.contains("p.decl_head_kind()"),
         "BlockFrame::next_stmt / declaration refusal ask the one table"
     );
     assert!(
         !stmt.contains("starts_module_item"),
-        "stmt.rs must not ask a duplicate table"
+        "frame/block.rs must not ask a duplicate table"
     );
 }
 

@@ -1,10 +1,17 @@
-//! Patterns and the pattern slot (literal/path forms).
+//! Patterns and the pattern slot (literal/path forms). Each kind is
+//! the file named for it beside this surface.
+
+mod lit;
+mod path;
+mod wild;
+
+pub use lit::PatLitNode;
+pub use path::PatPathNode;
+pub use wild::{PatElseNode, PatWildNode};
 
 use crate::ast::error::ErrorNode;
-use crate::ast::expr::{ExprRef, PathSeg};
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::lexer::span::Span;
-use crate::slot_alloc;
 
 #[derive(Clone, Copy, Debug)]
 pub enum PatRef {
@@ -38,33 +45,18 @@ impl PatRef {
             PatRef::Error,
         )
     }
+    /// the slot's structural children — each variant's node hands the
+    /// walk its own declaration
+    pub fn children(self, ast: &crate::Ast, visit: &mut dyn FnMut(AnyHandle)) {
+        crate::slot_children!(
+            self,
+            ast,
+            visit,
+            PatRef::Lit,
+            PatRef::Path,
+            PatRef::Wild,
+            PatRef::Else,
+            PatRef::Error,
+        )
+    }
 }
-
-/// literal pattern — an expression node, literal only
-#[derive(Clone, Debug)]
-pub struct PatLitNode {
-    pub span: Span,
-    pub expr: ExprRef,
-}
-
-/// enum-member path: `Color.Red`
-#[derive(Clone, Debug)]
-pub struct PatPathNode {
-    pub span: Span,
-    pub segs: Vec<PathSeg>,
-}
-
-#[derive(Clone, Debug)]
-pub struct PatWildNode {
-    pub span: Span,
-}
-
-#[derive(Clone, Debug)]
-pub struct PatElseNode {
-    pub span: Span,
-}
-
-slot_alloc!(PatLitNode, PatRef::Lit);
-slot_alloc!(PatPathNode, PatRef::Path);
-slot_alloc!(PatWildNode, PatRef::Wild);
-slot_alloc!(PatElseNode, PatRef::Else);

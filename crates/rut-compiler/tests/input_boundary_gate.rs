@@ -178,7 +178,6 @@ fn the_compiler_holds_no_parser_or_retired_input_row() {
         let code = code_only(&std::fs::read_to_string(&path).expect("read compiler file"));
         for token in [
             "Doc::parse(",
-            "parse_with_recover(",
             "StagedPkg",
             "ModuleSource",
             "SpecLookup",
@@ -222,7 +221,7 @@ fn the_package_model_is_the_only_package_source_parse_home() {
             .to_string_lossy()
             .replace('\\', "/");
         let code = code_only(&std::fs::read_to_string(&path).expect("read driver file"));
-        if code.contains("Doc::parse(") || code.contains("parse_with_recover(") {
+        if code.contains("Doc::parse(") {
             parse_hits.push(rel);
         }
     }

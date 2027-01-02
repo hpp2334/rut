@@ -5,8 +5,10 @@
 //! `&mut` — the one-way interner law: the store is structure only).
 //!
 //! THE ARTIFACT LAW (v4): `Ast` stores PURE STRUCTURE — the typed
-//! nodes, their spans/verdicts, the derived [`TreeIndex`]. Every door
-//! is a method; reads live on nodes/handles with the store as ctx.
+//! nodes, their spans/verdicts. Every door is a method; reads live on
+//! nodes/handles with the store as ctx. The derived geometry is no
+//! exception: [`TreeIndex`] is a pass the consumer builds over the
+//! finished tree (`TreeIndex::build`), never a cell behind it.
 //!
 //! THE MUTATION LAW: `&ctx` methods ask the store, `&mut ctx` methods
 //! tell it — and only the in-crate parse lane tells it (`new`, `alloc`,
@@ -19,10 +21,8 @@
 
 use crate::lexer::diag::Diag;
 use crate::lexer::span::Span;
-use once_cell::sync::OnceCell;
 
 use crate::ast::handle::{AnyHandle, Arena, Handle, HasSpan, NodeKind, NodeStore};
-use crate::ast::index::TreeIndex;
 
 // ---- the node inventory: one private arena per kind ----
 //
@@ -81,9 +81,6 @@ macro_rules! arenas_munch {
             /// POSITIONAL view is the `ErrorNode`s in the streams; the
             /// same rows, two shapes. Parse-lane-written only.
             errors: Vec<Diag>,
-            /// the derived tree index (parents + cursor rows) — plain
-            /// data, built lazily on first read over the immutable tree
-            index: OnceCell<TreeIndex>,
         }
 
         impl Ast {
@@ -96,7 +93,6 @@ macro_rules! arenas_munch {
                     $( $field: Arena::empty(), )*
                     root: None,
                     errors: Vec::new(),
-                    index: OnceCell::new(),
                 }
             }
             /// construction (parse lane): land a complete node in its
@@ -147,26 +143,42 @@ macro_rules! arenas_munch {
         $( incomplete_impl!($ty, [$($inc)*]); )*
 
         /// the kind dispatch — one arm per stamped kind (the enum's
-        /// own match; the macro's arity keeps it exhaustive). `None` =
-        /// out-of-range index, never a wrong-arena read.
-        pub(crate) fn span_of_any(ast: &Ast, h: AnyHandle) -> Option<Span> {
+        /// own match; the macro's arity keeps it exhaustive). Every
+        /// address is minted by the tree, so the read is total.
+        pub(crate) fn span_of_any(ast: &Ast, h: AnyHandle) -> Span {
             match h.kind {
                 $(
-                    NodeKindId::$variant => ast.$field.get(h.idx).map(|n| n.span()),
+                    NodeKindId::$variant => ast.$field.get(h.idx).span(),
                 )*
             }
         }
 
         /// the completeness query's dispatch — the per-kind absence
-        /// rules above, over the same inventory. An out-of-range
-        /// address is not an incomplete node.
+        /// rules above, over the same inventory.
         pub(crate) fn incomplete_of_any(ast: &Ast, h: AnyHandle) -> bool {
             match h.kind {
                 $(
-                    NodeKindId::$variant => ast
-                        .$field
-                        .get(h.idx)
-                        .is_some_and(|n| <$ty as crate::ast::handle::IsIncomplete>::is_incomplete(n)),
+                    NodeKindId::$variant => {
+                        <$ty as crate::ast::handle::IsIncomplete>::is_incomplete(
+                            ast.$field.get(h.idx),
+                        )
+                    }
+                )*
+            }
+        }
+
+        /// the children dispatch — one arm per stamped kind, each the
+        /// typed node's own `NodeChildren` declaration beside its
+        /// fields (a kind without an impl fails to compile here — the
+        /// inventory's arity forces the declaration).
+        pub(crate) fn children_of_any(ast: &Ast, h: AnyHandle, visit: &mut dyn FnMut(AnyHandle)) {
+            match h.kind {
+                $(
+                    NodeKindId::$variant => <$ty as crate::ast::handle::NodeChildren>::children(
+                        Handle::new(h.idx),
+                        ast,
+                        visit,
+                    ),
                 )*
             }
         }
@@ -267,31 +279,10 @@ arenas! {
 }
 
 impl Ast {
-    /// the derived tree index — built on first read (the lazy cell)
-    /// over the immutable tree
-    pub(crate) fn index(&self) -> &TreeIndex {
-        self.index.get_or_init(|| TreeIndex::build(self))
-    }
-    /// the deepest node whose span contains `pos` — the cursor's door
-    /// (a position in dead space between nodes answers `None`)
-    pub fn node_at(&self, pos: u32) -> Option<AnyHandle> {
-        self.index().node_at(pos)
-    }
-    /// the node's parent address — `None` at the root (and for an
-    /// out-of-range address)
-    pub fn parent(&self, h: AnyHandle) -> Option<AnyHandle> {
-        self.index().parent(h)
-    }
-    /// the node's span — the kind dispatch over the arenas. An
-    /// out-of-range address is a caller bug and panics loudly; a caller
-    /// that may hold a stale address probes `span_of_any` first.
+    /// the node's span — the kind dispatch over the arenas. Every
+    /// address is minted by the tree, so the read is total.
     pub fn span_of(&self, h: AnyHandle) -> Span {
-        span_of_any(self, h).expect("stale AnyHandle — out of range for the arena")
-    }
-    /// the ancestor chain, the node itself first — the generic walk's
-    /// spine (`node_at` → `ancestors` → `downcast`)
-    pub fn ancestors(&self, h: AnyHandle) -> impl Iterator<Item = AnyHandle> + '_ {
-        std::iter::successors(Some(h), |&cur| self.parent(cur))
+        span_of_any(self, h)
     }
     /// the generic completeness query — absence-derived per kind
     /// (a method's member or a call's `rparen` absent, a use without

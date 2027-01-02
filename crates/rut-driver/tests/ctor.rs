@@ -179,7 +179,7 @@ fn bracket_marker_words_are_parse_errors() {
         let src = format!(
             "struct P {{ public x: int32; [{word}] public function m(self) -> int32 {{ return self.x; }} }} offer function main() {{ }}\n"
         );
-        let p = rut_ast::parser::parse_with_recover(src, &mut rut_ast::Interner::new());
+        let p = rut_ast::Doc::parse(src, &mut rut_ast::Interner::new());
         assert!(
             !p.ast().is_clean(),
             "`[{word}]` must be a parse error: {:?}",
@@ -204,7 +204,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
         "[disposal] function make() -> int32 { return 0; }",
         "struct C { }\ninterface I { function m(self); }\nimpl I for C { [disposal] function m(self) { } }",
     ] {
-        let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut rut_ast::Interner::new());
+        let p = rut_ast::Doc::parse(src.to_string(), &mut rut_ast::Interner::new());
         assert!(
             !p.ast().is_clean(),
             "a bracket marker must diagnose: {src:?} -> {:?}",

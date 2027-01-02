@@ -7,7 +7,7 @@ mod common;
 use common::{first_fn_body, parse};
 
 use rut_ast::lexer::span::Span;
-use rut_ast::{ItemRef, StmtRef};
+use rut_ast::{ExprRef, ItemRef, StmtRef};
 
 #[test]
 fn one_fault_one_diagnostic_and_the_next_statement_parses_clean() {
@@ -22,7 +22,14 @@ fn one_fault_one_diagnostic_and_the_next_statement_parses_clean() {
     let body = first_fn_body(ast);
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 3, "{:?}", b.stmts);
-    assert!(matches!(b.stmts[0], StmtRef::Error(_)));
+    // THE let rung: the failed init keeps the binding — a real
+    // `LetStmt` whose init Error slot covers the recovered region
+    let StmtRef::Let(h) = b.stmts[0] else {
+        panic!("the let keeps its node: {:?}", b.stmts[0]);
+    };
+    let ExprRef::Error(err) = h.get(ast).init else {
+        panic!("the init is the Error slot: {:?}", h.get(ast).init);
+    };
     let StmtRef::Let(next) = b.stmts[1] else {
         panic!("the same-line next let must survive: {:?}", b.stmts[1]);
     };
@@ -30,15 +37,11 @@ fn one_fault_one_diagnostic_and_the_next_statement_parses_clean() {
     assert!(matches!(b.stmts[2], StmtRef::Return(_)));
     assert!(b.closed);
 
-    let StmtRef::Error(err) = b.stmts[0] else {
-        unreachable!()
-    };
     let let_at = src.find("let x").unwrap() as u32;
     let semi_hi = src.find(';').unwrap() as u32 + 1;
-    let e = err.get(ast);
-    assert_eq!(e.span, Span::new(let_at, semi_hi));
-    assert_eq!(e.diags.len(), 1, "the fenced region carries its one diag");
-    assert_eq!(e.diags[0].span, Span::new(semi, semi + 1));
+    assert_eq!(err.get(ast).span, Span::new(let_at, semi_hi));
+    assert_eq!(err.get(ast).diags.len(), 1, "the slot carries its one diag");
+    assert_eq!(err.get(ast).diags[0].span, Span::new(semi, semi + 1));
     assert_eq!(ast.root().items(ast).len(), 1, "no module-scope cascade");
 }
 
@@ -122,11 +125,11 @@ fn class_at_module_scope_consumes_its_balanced_body_and_the_next_item_parses() {
 
 #[test]
 fn statement_frames_route_through_recovery_and_no_frame_calls_sync() {
-    let stmt = include_str!("../src/parser/stmt.rs");
-    let expr = include_str!("../src/parser/expr.rs");
-    let frame = include_str!("../src/parser/frame.rs");
+    let stmt = include_str!("../src/parser/frame/stmt.rs");
+    let expr = include_str!("../src/parser/frame/expr.rs");
+    let frame = include_str!("../src/parser/frame/mod.rs");
     let parser = include_str!("../src/parser/mod.rs");
-    for (name, src) in [("stmt.rs", stmt), ("expr.rs", expr)] {
+    for (name, src) in [("frame/stmt.rs", stmt), ("frame/expr.rs", expr)] {
         assert!(
             !src.contains("sync_stmt"),
             "{name} must not call the one recovery owner's sync_stmt"

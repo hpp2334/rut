@@ -2,7 +2,7 @@
 //! `AnyHandle` downcasts by kind first, observed through the public
 //! `Doc`/`Ast` doors.
 
-use rut_ast::{AnyHandle, Doc, ImportNode, Interner, ModuleNode, NodeKindId};
+use rut_ast::{AnyHandle, Doc, ImportNode, Interner, ModuleNode, NodeKindId, TreeIndex};
 
 #[test]
 fn ast_is_send_sync() {
@@ -22,9 +22,10 @@ fn any_handle_downcasts_by_kind_first() {
         &mut Interner::new(),
     );
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     let module = ast.root();
     let module_any = module.any();
-    let import_any = ast.node_at(0).expect("the import edge starts at byte 0");
+    let import_any = index.node_at(0).expect("the import edge starts at byte 0");
     assert!(import_any.is::<ImportNode>(), "got {:?}", import_any.kind);
     let import_h = import_any
         .downcast::<ImportNode>()
@@ -48,25 +49,11 @@ fn any_handle_downcasts_by_kind_first() {
     assert_eq!(module_any.kind, NodeKindId::Module);
     assert_eq!(import_any.kind, NodeKindId::Import);
 
-    // two real kinds, same slot index — the kind is the only
-    // difference the address carries
-    let ai = AnyHandle {
-        kind: NodeKindId::Module,
-        idx: 3,
-    };
-    let ao = AnyHandle {
-        kind: NodeKindId::Import,
-        idx: 3,
-    };
-    assert_eq!(ai.downcast::<ModuleNode>().map(|h| h.any()), Some(ai));
-    assert_eq!(ai.downcast::<ImportNode>(), None, "never the wrong arena");
-    assert_eq!(ao.downcast::<ImportNode>().map(|h| h.any()), Some(ao));
-    assert_eq!(ao.downcast::<ModuleNode>(), None, "never the wrong arena");
-    assert!(ai.is::<ModuleNode>());
-    assert!(!ai.is::<ImportNode>());
+    // two real kinds from this tree — the module root and the import
+    // edge, each the first node of its own arena, so both sit at slot
+    // #0: the kind is the only difference the address carries
+    let ai = module_any;
+    let ao = import_any;
+    assert_eq!(ai.idx, ao.idx, "both arenas hand out slot #0 here");
     assert_ne!(ai, ao, "same idx, different kind — different addresses");
-    // the kind IS the closed enum — a bogus kind is unrepresentable
-    // (the compiler refuses it; there is no "unknown" to fall into)
-    assert_eq!(ai.kind, NodeKindId::Module);
-    assert_eq!(ao.kind, NodeKindId::Import);
 }

@@ -9,16 +9,20 @@
 //! Two read layers live beside the store (the lsp-features survey §3.2
 //! design): the **decl layer** (the files' decl maps — types, fns,
 //! fields, enum members, module consts, import names, all keyed on the
-//! nodes' own recorded name spans; docs ride the decl nodes' `DocData`
-//! chains — see [`decls`]) and the **binding pass** (`rut_ast`'s
-//! `Doc::bindings()` — every fn-local binding as
+//! nodes' own recorded name spans, plus the file's name inventory —
+//! see [`decls`]) and the **locals record** ([`locals`] — every
+//! fn-local binding as
 //! `{ name, name.span, scope_span, kind, ty }`, shadow-correct
-//! resolve). `resolve::ty_infer` is the display-side type heuristic
+//! resolve). Both are built ONCE per file version and stored on the
+//! [`File`] beside its document (the ownership law: a derived pass
+//! belongs to the consumer that asks, never a cell behind the tree).
+//! `resolve::ty_infer` is the display-side type heuristic
 //! both consume — one layer DOWN, in `resolve`. Heuristic, like the classifier: a miss is an empty
 //! answer, never wrong text.
 //!
 //! Layout: [`World`]/[`File`]/[`Stamp`] here, the per-file doors in
-//! `decls`, `ty` (the shared vocabulary — TyForm and the `Ty` value
+//! `decls` and `locals`, `ty` (the shared vocabulary — TyForm and the
+//! `Ty` value
 //! type), and the per-node `views/` (a view's verbatim text is a
 //! span×src join on the owning file's document); the resolver family
 //! that answers the cross-file questions lives one layer down in
@@ -28,14 +32,16 @@
 //! reverse.
 
 pub(crate) mod decls;
+pub(crate) mod locals;
 pub(crate) mod ty;
 pub(crate) mod views;
 
 pub(crate) use decls::{decls_of, DeclMap};
+pub(crate) use locals::{BindKind, Binding, Locals};
 
 use std::collections::HashMap;
 
-use rut_ast::Interner;
+use rut_ast::{Interner, TreeIndex};
 
 use crate::doc::Document;
 
@@ -155,10 +161,12 @@ impl Stamp {
 
 /// One file in the session's world: the document (tree KEPT), its
 /// identity stamp, whether it is open (an open file's buffer is the
-/// truth for every reader), and the decl map built once per version.
-/// A plain record: many construction sites (the boot prelude, the dep
+/// truth for every reader), and the three derived records built once
+/// per version — the tree index, the decl map (with the name
+/// inventory), and the locals. A plain record: many construction
+/// sites (the boot prelude, the dep
 /// walk, the workspace scan, the doc sync), no invariant beyond
-/// "decls describes doc".
+/// "the records describe doc".
 pub(crate) struct File {
     /// the document — the pipeline owner (text, tokens, tree) the
     /// views join over
@@ -168,8 +176,15 @@ pub(crate) struct File {
     pub stamp: Stamp,
     /// an open file's buffer is the truth
     pub open: bool,
-    /// the decl map — node addresses, built once per file version
+    /// the tree index — the derived geometry (the cursor query and
+    /// the parent rows), built once per file version
+    pub index: TreeIndex,
+    /// the decl map — node addresses + the name inventory, built
+    /// once per file version
     pub decls: DeclMap,
+    /// the locals — every fn-local binding, built once per file
+    /// version
+    pub locals: Locals,
 }
 
 impl File {
@@ -179,12 +194,16 @@ impl File {
     /// mounts interns into it (the one-way interner law, R3).
     pub(crate) fn from_src(names: &mut Interner, stamp: Stamp, src: String) -> File {
         let doc = Document::parse(src, names);
+        let index = TreeIndex::build(doc.ast());
         let decls = decls_of(&doc);
+        let locals = Locals::over(&doc);
         File {
             doc,
             stamp,
             open: false,
+            index,
             decls,
+            locals,
         }
     }
 
@@ -193,6 +212,30 @@ impl File {
         let mut f = File::from_src(names, Stamp::scratch(uri), src);
         f.open = true;
         f
+    }
+
+    /// the caret's node — the byte under it, else the byte just
+    /// before (a cursor sitting on a token's end reads that token —
+    /// the old token scan's boundary convention). THE one probe:
+    /// every feature's classification (the resolver's
+    /// `resolve::cursor`) rides it.
+    pub(crate) fn node_at_caret(&self, pos: u32) -> Option<rut_ast::AnyHandle> {
+        self.index
+            .node_at(pos)
+            .or_else(|| pos.checked_sub(1).and_then(|p| self.index.node_at(p)))
+    }
+
+    /// the fence residue at `pos` — the composition the index and the
+    /// token window spell together: the index lands on an `ErrorNode`
+    /// and the token under `pos` is the residue (a real node at the
+    /// cursor owns the answer — `None` here, the consumer walks it;
+    /// dead space is neither).
+    pub(crate) fn name_at(&self, pos: u32) -> Option<(rut_ast::Span, &str)> {
+        let h = self.index.node_at(pos)?;
+        if !h.is::<rut_ast::ErrorNode>() {
+            return None;
+        }
+        self.doc.token_at(pos)
     }
 }
 
@@ -254,7 +297,9 @@ impl World {
         let f = &mut files[id as usize];
         f.open = true;
         f.doc.sync(src, names);
+        f.index = TreeIndex::build(f.doc.ast());
         f.decls = crate::world::decls_of(&f.doc);
+        f.locals = Locals::over(&f.doc);
     }
 
     /// the id of a file in the store — the resolver family's views
@@ -298,11 +343,13 @@ impl World {
         file.open = open;
         if open {
             // the buffer is the truth — the incoming text drops (the
-            // swap hands the kept document to `file`; the slot's own
-            // contents are replaced below either way)
+            // swap hands the kept document and its records to `file`;
+            // the slot's own contents are replaced below either way)
             let slot_file = &mut self.files[slot as usize];
             std::mem::swap(&mut file.doc, &mut slot_file.doc);
+            std::mem::swap(&mut file.index, &mut slot_file.index);
             std::mem::swap(&mut file.decls, &mut slot_file.decls);
+            std::mem::swap(&mut file.locals, &mut slot_file.locals);
         }
         if matches!(self.files[slot as usize].stamp.lane, Lane::Scratch) {
             // store order: the scratch slot empties, the file rides at

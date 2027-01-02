@@ -9,7 +9,7 @@ mod common;
 use common::parse;
 use rut_ast::lexer::span::Span;
 
-use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TyRef};
+use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TreeIndex, TyRef};
 
 fn let_init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
     let (doc, diags) = parse(src);
@@ -129,6 +129,7 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
     assert_eq!(diags.len(), 1, "the member gap is still one diag");
     assert!(diags[0].message.contains("member name"), "{:?}", diags);
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     for i in ast.root().items(ast) {
         if let ItemRef::Fn(h) = *i {
             let Some(fb) = h.get(ast).body else { continue };
@@ -143,7 +144,7 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
                 // byte BEFORE the cursor (the last typed byte): the
                 // dot's own byte lands the walk on the partial node
                 let dot = src.find("obj.").map(|i| i as u32 + 4).unwrap();
-                let at = ast.node_at(dot - 1).expect("a real node at the cursor");
+                let at = index.node_at(dot - 1).expect("a real node at the cursor");
                 assert!(at.is::<MethodNode>(), "{:?}", at.kind);
                 assert!(ast.is_incomplete(at));
                 return;
@@ -164,6 +165,7 @@ fn trailing_dot_rung(
 ) -> (rut_ast::Doc, Vec<rut_ast::lexer::diag::Diag>, u32) {
     let (doc, diags) = parse(src);
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     let Some(ItemRef::Fn(h)) = ast.root().items(ast).first() else {
         panic!("function expected")
     };
@@ -183,7 +185,7 @@ fn trailing_dot_rung(
         .find(recv_dot)
         .map(|i| i as u32 + recv_dot.len() as u32 - 1)
         .unwrap();
-    let at = ast.node_at(dot).expect("a real node at the dot");
+    let at = index.node_at(dot).expect("a real node at the dot");
     assert!(at.is::<MethodNode>(), "{:?}", at.kind);
     (doc, diags, dot)
 }
@@ -466,7 +468,16 @@ fn a_missing_generic_close_is_the_lt_opener_row_and_the_next_let_survives() {
         })
         .expect("the body parsed");
     let stmts = &body.get(ast).stmts;
-    assert!(matches!(stmts[0], StmtRef::Error(_)));
+    // THE let rung: the failed init keeps the binding — a real
+    // `LetStmt` whose init is the Error slot
+    let StmtRef::Let(h) = &stmts[0] else {
+        panic!("the let keeps its node: {:?}", stmts[0]);
+    };
+    assert!(
+        matches!(h.get(ast).init, ExprRef::Error(_)),
+        "the init is the Error slot: {:?}",
+        h.get(ast).init
+    );
     let StmtRef::Let(next) = &stmts[1] else {
         panic!("the next let must survive: {:?}", stmts[1]);
     };
@@ -548,6 +559,7 @@ fn an_unclosed_import_list_is_a_partial_edge() {
     let (doc, diags) = parse(src);
     assert!(!diags.is_empty(), "the missing closer is diagnosed");
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     let items = ast.root().items(ast);
     let Some(ItemRef::Import(u)) = items.iter().find(|i| matches!(i, ItemRef::Import(_))) else {
         panic!("partial edge expected, items: {items:?}")
@@ -562,9 +574,9 @@ fn an_unclosed_import_list_is_a_partial_edge() {
     // the cursor probe (the byte before the typing edge) lands on the
     // node — the consumer convention `node_at(pos - 1)`
     let pos = src.find('\n').unwrap() as u32;
-    let at = ast.node_at(pos - 1).expect("a real node at the cursor");
+    let at = index.node_at(pos - 1).expect("a real node at the cursor");
     assert!(
-        ast.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
+        index.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
         "the edge is an ancestor of the cursor: {:?}",
         at.kind
     );
@@ -604,6 +616,7 @@ fn a_refused_star_is_the_partial_rung() {
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     let items = ast.root().items(ast);
     let Some(ItemRef::Import(u)) = items.iter().find(|i| matches!(i, ItemRef::Import(_))) else {
         panic!("a partial edge expected, items: {items:?}")
@@ -613,9 +626,9 @@ fn a_refused_star_is_the_partial_rung() {
         "the star is no clause: incomplete"
     );
     let star = src.find('*').unwrap() as u32;
-    let at = ast.node_at(star).expect("a real node at the star");
+    let at = index.node_at(star).expect("a real node at the star");
     assert!(
-        ast.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
+        index.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
         "the edge is an ancestor of the star: {:?}",
         at.kind
     );
@@ -646,10 +659,11 @@ fn complete_kinds_answer_not_incomplete() {
         "function f(g: function(int32) -> int32) -> int32 { let x = g(1); return x; }\n",
     );
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     // the module spine: nothing incomplete in a clean tree
     let h: AnyHandle = ast.root().any();
     let mut seen = 0u32;
-    for a in ast.ancestors(h) {
+    for a in index.ancestors(h) {
         seen += 1;
         assert!(!ast.is_incomplete(a), "{:?} is incomplete", a.kind);
     }
@@ -674,8 +688,11 @@ fn assert_unclosed_diag(src: &str, opener: u32) {
         (opener, opener + 1),
         "{src:?}: anchored at the opener"
     );
-    let fail = rut_ast::parser::parse(src.to_string(), &mut rut_ast::Interner::new());
-    assert!(fail.is_err(), "{src:?}: fail-fast refuses the source");
+    let fail = rut_ast::Doc::parse(src.to_string(), &mut rut_ast::Interner::new());
+    assert!(
+        !fail.ast().errors().is_empty(),
+        "{src:?}: fail-fast refuses the source"
+    );
 }
 
 #[test]

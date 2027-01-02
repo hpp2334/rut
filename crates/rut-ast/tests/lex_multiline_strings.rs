@@ -7,19 +7,17 @@
 //! by at least `n` `#`s. Every byte between the delimiters is the value
 //! — no escapes (raw), no indentation stripping, no newline magic.
 
+mod common;
+
 use rut_ast::lexer::diag::{render_diags, DIAG_MAX, DIAG_SUMMARY};
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::{FPart, Tok, Token};
 
-fn lex(src: &str) -> (Vec<Token>, Vec<rut_ast::lexer::diag::Diag>) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
-
 /// The single `RawStr` token of a one-literal source, plus its diags.
 fn raw_of(src: &str) -> (String, usize) {
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     let strs: Vec<&String> = toks
         .iter()
         .filter_map(|t| match &t.tok {
@@ -33,7 +31,9 @@ fn raw_of(src: &str) -> (String, usize) {
 
 /// The single `FormattedString` token of a one-literal source, plus its diags.
 fn fstr_of(src: &str) -> (rut_ast::lexer::token::FormattedStringTok, usize) {
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     let fs: Vec<&rut_ast::lexer::token::FormattedStringTok> = toks
         .iter()
         .filter_map(|t| match &t.tok {
@@ -68,7 +68,9 @@ fn level0_laws_are_unchanged() {
     assert_eq!(raw_of("r\"a\nb").1, 1);
     assert_eq!(fstr_of("f\"a{x}b\n").1, 1);
     // ... and the plain string still terminates on its own line
-    let (toks, diags) = lex("\"a\nb");
+    let (out, budget) = common::lex("\"a\nb");
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(diags.len(), 1, "plain multi-line body must diagnose");
     assert!(matches!(toks[0].tok, Tok::Str(ref s) if s == "a"));
 }
@@ -153,7 +155,9 @@ fn raw_multiline_crlf_normalizes_to_lf() {
 #[test]
 fn raw_multiline_eof_diagnoses_at_opener() {
     let src = "let x = r#\"abc\ndef";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(diags.len(), 1);
     assert!(diags[0].message.contains("unterminated raw string"));
     // the partial literal still tokens (same law as level 0), its span
@@ -169,10 +173,12 @@ fn raw_multiline_eof_diagnoses_at_opener() {
 
 #[test]
 fn hashes_without_quote_diagnose() {
-    let (_, diags) = lex("let x = r#abc");
+    let (_, budget) = common::lex("let x = r#abc");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1);
     assert!(diags[0].message.contains("expected `\"` after `r#`"));
-    let (_, diags) = lex("let x = f## y");
+    let (_, budget) = common::lex("let x = f## y");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1);
     assert!(diags[0].message.contains("expected `\"` after `f##`"));
 }
@@ -180,7 +186,8 @@ fn hashes_without_quote_diagnose() {
 #[test]
 fn surplus_hashes_after_close_are_stray() {
     // close consumes exactly n of the run — the surplus `#` lexes alone
-    let (_, diags) = lex(r###"r#"x"##"###);
+    let (_, budget) = common::lex(r###"r#"x"##"###);
+    let diags = budget.rows();
     assert!(
         diags
             .iter()
@@ -232,14 +239,16 @@ fn fstr_level0_newline_in_interpolation_unterminates() {
     // level 0 owns the line break of its whole source extent: a raw
     // newline inside an interpolation is the ordinary unterminated
     // format string at the opener, never a per-interpolation diagnostic.
-    let (_, diags) = lex("f\"a {\nx}");
+    let (_, budget) = common::lex("f\"a {\nx}");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "one row: {diags:?}");
     assert_eq!(diags[0].message, "unterminated format string");
     assert_eq!(diags[0].span.lo, 0, "anchored at the opener");
 
     // a block comment interrupted by the newline also owns its partial
     // unterminated row (emitted before the outer literal winds down)
-    let (_, diags) = lex("f\"a {x /* c\nd */}");
+    let (_, budget) = common::lex("f\"a {x /* c\nd */}");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 2, "two rows: {diags:?}");
     assert_eq!(diags[0].message, "unterminated block comment");
     assert_eq!(
@@ -269,13 +278,15 @@ fn fstr_level1_newlines_and_comments_are_valid_trivia() {
         "the reference token survives: {:?}",
         interp.tokens
     );
-    let (_, diags) = lex("f#\"a {x /* c\nd */} b\"#");
+    let (_, budget) = common::lex("f#\"a {x /* c\nd */} b\"#");
+    let diags = budget.rows();
     assert!(diags.is_empty(), "comment newlines are trivia: {diags:?}");
 }
 
 #[test]
 fn fstr_lone_brace_is_refused_but_doubled_is_literal() {
-    let (_, diags) = lex("f\"a}b\"");
+    let (_, budget) = common::lex("f\"a}b\"");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(
         diags[0].message,
@@ -293,7 +304,9 @@ fn fstr_nested_quotes_close_interpolation_and_lex_at_root() {
     // window and the level-0 format closes at that same quote; the rest
     // lexes at root (no nested Str token is created in the interpolation).
     let src = r#"f"a={"x\"}y"}b""#;
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     let Tok::FormattedString(f) = &toks[0].tok else {
         panic!("expected one format literal, got {toks:?}");
     };
@@ -325,7 +338,9 @@ fn fstr_nested_quotes_close_interpolation_and_lex_at_root() {
     // `r` stays an ordinary identifier and the quote closes the format;
     // the following root string is an ordinary `Str`.
     let src = r#"f"a={r"x"}b""#;
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     let Tok::FormattedString(f) = &toks[0].tok else {
         panic!("expected one format literal, got {toks:?}");
@@ -366,7 +381,9 @@ fn malformed_deep_fstrings_are_bounded() {
     // run alternates a closed format token (its interpolation ends at the
     // next quote) and a root `{`, bounded in a single pass.
     let src = "f\"{".repeat(1000);
-    let (toks, diags) = lex(&src);
+    let (out, budget) = common::lex(&src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "exact lexer panel: {diags:?}");
     assert_eq!(toks.len(), 1001, "500 format+brace pairs + EOF");
     assert_eq!(toks[0].span, Span::new(0, 5));
@@ -395,7 +412,8 @@ fn malformed_deep_fstrings_are_bounded() {
     // The lexer's own per-file budget keeps the first DIAG_MAX rows and
     // drops the rest — no root-cause override, no unbounded output.
     let noisy = format!("{}const x = {};", "@".repeat(50), "f\"{".repeat(1000));
-    let (_, diags) = lex(&noisy);
+    let (_, budget) = common::lex(&noisy);
+    let diags = budget.rows();
     assert_eq!(
         diags.len(),
         DIAG_MAX,
@@ -405,7 +423,7 @@ fn malformed_deep_fstrings_are_bounded() {
         assert_eq!(d.message, "unexpected character `@`");
         assert_eq!(d.span, Span::new(i as u32, i as u32 + 1));
     }
-    let rendered = render_diags(&noisy, &diags);
+    let rendered = render_diags(&noisy, diags);
     assert!(
         !rendered.contains("nesting too deep"),
         "no lexer depth text: {rendered}"
@@ -424,7 +442,8 @@ fn malformed_deep_fstrings_are_bounded() {
 
 #[test]
 fn fstr1_eof_diagnoses() {
-    let (_, diags) = lex("f#\"abc\ndef");
+    let (_, budget) = common::lex("f#\"abc\ndef");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1);
     assert!(diags[0].message.contains("unterminated format string"));
 }
@@ -434,7 +453,9 @@ fn raw_and_format_still_do_not_combine() {
     // `rf#..."#` is the word `rf`, two stray `#`s, and a plain string —
     // never a special token
     let src = "rf#\"x\"#";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(toks[0].tok, Tok::Ident);
     assert_eq!(
         &src[toks[0].span.lo as usize..toks[0].span.hi as usize],
@@ -456,7 +477,9 @@ fn raw_and_format_still_do_not_combine() {
 fn hash_levels_do_not_leak_into_words() {
     // `r` and `f` stay ordinary identifiers when not glued to a literal
     let src = "let r = 1; let f = 2;";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(diags.len(), 0);
     assert!(toks
         .iter()
@@ -472,7 +495,9 @@ fn multi_level_hashed_literals_at_eof_report_at_their_opener() {
         ("r##\"a", "unterminated raw string literal"),
         ("f##\"a", "unterminated format string"),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let diags = budget.rows();
+        let toks = out.toks;
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, want_msg, "{src:?}");
         assert_eq!(
@@ -484,9 +509,12 @@ fn multi_level_hashed_literals_at_eof_report_at_their_opener() {
         assert_eq!((toks[0].span.lo, toks[0].span.hi), (0, src.len() as u32));
         assert_eq!(toks[1].tok, Tok::Eof);
     }
-    assert!(matches!(&lex("r##\"a").0[0].tok, Tok::RawStr(s) if s == "a"));
     assert!(matches!(
-        &lex("f##\"a").0[0].tok,
+        &common::lex("r##\"a").0.toks[0].tok,
+        Tok::RawStr(s) if s == "a"
+    ));
+    assert!(matches!(
+        &common::lex("f##\"a").0.toks[0].tok,
         Tok::FormattedString(f)
             if matches!(f.parts.as_slice(), [FPart::Lit(s)] if s == "a")
     ));
@@ -495,9 +523,10 @@ fn multi_level_hashed_literals_at_eof_report_at_their_opener() {
 #[test]
 fn malformed_prefix_long_hash_run_message_is_bounded() {
     let src = format!("r{}abc", "#".repeat(500));
-    let out = Lexer::new(&src).run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    let message = &out.diags[0].message;
+    let (_, budget) = common::lex(&src);
+    let diags = budget.rows();
+    assert_eq!(diags.len(), 1, "{:?}", diags);
+    let message = &diags[0].message;
     assert!(
         message.len() <= 200,
         "producer message stays bounded: {} bytes: {message:?}",
@@ -522,8 +551,9 @@ fn malformed_prefix_long_hash_run_message_is_bounded() {
             "expected `\"` after `f##` to open the string literal",
         ),
     ] {
-        let out = Lexer::new(src).run();
-        assert_eq!(out.diags.len(), 1, "{src:?}: {:?}", out.diags);
-        assert_eq!(out.diags[0].message, want, "{src:?}");
+        let (_, budget) = common::lex(src);
+        let diags = budget.rows();
+        assert_eq!(diags.len(), 1, "{src:?}: {:?}", diags);
+        assert_eq!(diags[0].message, want, "{src:?}");
     }
 }

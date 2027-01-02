@@ -34,7 +34,7 @@ pub(crate) enum Def {
     /// module const
     Node { file: FileId, node: AnyHandle },
     /// a fn-local binding: param, `let`, loop variable — a row of
-    /// `doc.bindings()`
+    /// the file's `locals` record
     Binding { file: FileId, row: usize },
     /// a package root or a file module — its label rendered at mint
     Module { file: FileId, label: Box<str> },
@@ -135,7 +135,7 @@ impl Def {
             }
             Def::Binding { file, row } => {
                 let d = w.file(*file);
-                d.doc.text(d.doc.bindings()[*row].name.span)
+                d.doc.text(d.locals.rows()[*row].name.span)
             }
             // the module's label rendered at mint — the package's own
             // name for a root, the node's segment for a child
@@ -159,7 +159,7 @@ impl Def {
                         .0,
                 )
             }
-            Def::Binding { file, row } => Some(w.file(*file).doc.bindings()[*row].name.ident),
+            Def::Binding { file, row } => Some(w.file(*file).locals.rows()[*row].name.ident),
             Def::Module { label, .. } => w.names.lookup(label),
         }
     }
@@ -179,7 +179,7 @@ impl Def {
                     .filter(|sp| sp.hi > sp.lo)
                     .unwrap_or_else(|| ast.span_of(*node))
             }
-            Def::Binding { file, row } => w.file(*file).doc.bindings()[*row].name.span,
+            Def::Binding { file, row } => w.file(*file).locals.rows()[*row].name.span,
             Def::Module { .. } => Span::new(0, 0),
         }
     }
@@ -198,11 +198,10 @@ impl Def {
             return None;
         };
         let f = w.file(*file);
-        let ast = f.doc.ast();
         // a member of a type body: the owning type rides the parent —
         // the tree-local read the decl-site lane spells
         let member = || {
-            let parent = ast.parent(*node)?;
+            let parent = f.index.parent(*node)?;
             let ty = TyView { file: f, h: parent };
             Some(View::Member(MemberView {
                 file: f,

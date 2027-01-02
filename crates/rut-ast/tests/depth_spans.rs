@@ -330,17 +330,18 @@ fn parser_source(name: &str) -> String {
 
 #[test]
 fn parser_keeps_one_depth_record_and_no_side_channels() {
-    let frame = parser_source("frame.rs");
+    let frame = parser_source("frame/mod.rs");
     let module = parser_source("mod.rs");
-    let stmt = parser_source("stmt.rs");
-    let expr = parser_source("expr.rs");
-    let ty = parser_source("ty.rs");
+    let stmt = parser_source("frame/stmt.rs");
+    let expr = parser_source("frame/expr.rs");
+    let ty = parser_source("frame/type_.rs");
     let all = [&frame, &module, &stmt, &expr, &ty]
         .into_iter()
         .cloned()
         .collect::<Vec<_>>()
         .join("\n");
     for gone in [
+        "child_depth",
         "last_expr_depth",
         "last_block_depth",
         "last_ty_depth",
@@ -356,13 +357,18 @@ fn parser_keeps_one_depth_record_and_no_side_channels() {
     assert!(frame.contains("pub(crate) n: u32"));
     assert!(frame.contains("pub(crate) at: Span"));
     assert!(module.contains("pub(crate) fn over_depth(total: u32) -> bool"));
-    // one depth budget record on the parser hand-off
-    let start = module.find("pub(crate) struct Parser<'a> {").unwrap();
-    let end = module[start..].find("\n}").unwrap() + start;
-    let parser_struct = &module[start..end];
+    // one Depth hand-off record per completed child: the `Done` carries
+    // it whole (no parser field between producer and reader)
+    let start = frame.find("pub(crate) enum Done {").unwrap();
+    let end = frame[start..].find("\n}").unwrap() + start;
+    let done_enum = &frame[start..end];
+    let depth_slots = done_enum
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("///"))
+        .filter(|l| l.contains("Depth"))
+        .count();
     assert_eq!(
-        parser_struct.matches("child_depth: Depth").count(),
-        1,
-        "one Depth hand-off record"
+        depth_slots, 12,
+        "one Depth hand-off record per completed child"
     );
 }

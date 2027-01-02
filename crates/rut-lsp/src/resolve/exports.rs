@@ -2,8 +2,9 @@
 //! MEMBER tiers keyed on the walk's NODE, and the one walked-surface
 //! walk that answers them all. Enumeration + GATES live here; prefix
 //! filtering and the wire mapping stay at the call site
-//! (presentation). The doors read `Doc::bindings()` internally where
-//! a receiver needs it; no caller runs a pass. The file-scope
+//! (presentation). The doors read the queried file's `locals` record
+//! internally where a receiver needs it; no caller runs a pass. The
+//! file-scope
 //! resolver the bare tier prices against is [`crate::resolve::scope`].
 //!
 //! Assignment law: a SURFACE or enumeration question lives here
@@ -53,7 +54,8 @@ pub(crate) struct Bare<'a> {
 /// completion's MEMBER tier — keyed on the walk's NODE: the
 /// member/receiver derive inside (a method call, a field access, or a
 /// `::` path's tail), the receiver resolves inside (the resolver
-/// family — the bindings read internally, never a caller-run pass),
+/// family — the file's locals record read internally, never a
+/// caller-run pass),
 /// and the gates live here (the interface lane with the import-both rule;
 /// the enum-member lane; the owner-matched methods by owner; the
 /// member-vis dial against the queried file — the site context).

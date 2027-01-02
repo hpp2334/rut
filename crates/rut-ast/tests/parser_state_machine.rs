@@ -8,7 +8,7 @@ mod common;
 
 use common::parse;
 
-use rut_ast::{ItemRef, StmtRef};
+use rut_ast::{ExprRef, ItemRef, StmtRef};
 
 fn parser_source(name: &str) -> String {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -19,13 +19,15 @@ fn parser_source(name: &str) -> String {
 
 #[test]
 fn driver_owns_frame_entries_and_the_recovery_transaction() {
-    let frame = parser_source("frame.rs");
+    let frame = parser_source("frame/mod.rs");
     let module = parser_source("mod.rs");
-    let item = parser_source("item.rs");
-    let stats = parser_source("stmt.rs");
-    let expr = parser_source("expr.rs");
-    let ty = parser_source("ty.rs");
-    let all = [&frame, &item, &stats, &expr, &ty]
+    let module_frame = parser_source("frame/module.rs");
+    let head = parser_source("head.rs");
+    let recover = parser_source("recover.rs");
+    let stats = parser_source("frame/stmt.rs");
+    let expr = parser_source("frame/expr.rs");
+    let ty = parser_source("frame/type_.rs");
+    let all = [&frame, &module, &head, &recover, &stats, &expr, &ty]
         .into_iter()
         .cloned()
         .collect::<Vec<_>>()
@@ -53,9 +55,7 @@ fn driver_owns_frame_entries_and_the_recovery_transaction() {
         "Semicolon",
         "BalancedBrace",
         "BalancedParen",
-        "BalancedBracket",
         "Comma",
-        "InterpEnd",
         "NextBoundary",
     ] {
         assert!(
@@ -64,18 +64,18 @@ fn driver_owns_frame_entries_and_the_recovery_transaction() {
         );
     }
     assert!(frame.contains("pub(crate) struct Fenced {"));
-    assert!(frame.contains("pub(crate) error: Handle<ErrorNode>"));
+    assert!(frame.contains("pub(crate) error: ErrorNode"));
     assert!(frame.contains("pub(crate) kind: FenceKind"));
-    assert!(frame.contains("pub(crate) consumed_boundary: bool"));
+    assert!(frame.contains("pub(crate) depth: Depth"));
     assert!(frame.contains("Recover(RecoverReq)"));
     assert!(frame.contains("Frame::Recover(RecoverFrame)"));
-    assert!(frame.contains("pub(crate) fn new(req: RecoverReq"));
+    assert!(recover.contains("pub(crate) fn new(req: RecoverReq"));
     assert!(module.contains("RecoverFrame::new(req"));
-    assert!(frame.contains("FrameEntry::capture(p)"));
+    assert!(module_frame.contains("FrameEntry::capture(p)"));
     // the one driver loop owns the stack, depth and inbox
-    assert!(module.contains("fn run(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode>"));
+    assert!(module.contains("fn drive(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode>"));
     assert!(module.contains("Step::Recover(req)"));
-    assert!(module.contains("Frame::Recover(frame::RecoverFrame::new"));
+    assert!(module.contains("Frame::Recover(RecoverFrame::new"));
     // the parser globals carry no per-state side-channel fields
     let parser_start = module.find("pub(crate) struct Parser<'a> {").unwrap();
     let parser_end = module[parser_start..].find("\n}").unwrap() + parser_start;
@@ -106,10 +106,10 @@ fn driver_owns_frame_entries_and_the_recovery_transaction() {
         "one sync_item definition"
     );
     for (name, src) in [
-        ("item.rs", &item),
-        ("stmt.rs", &stats),
-        ("expr.rs", &expr),
-        ("ty.rs", &ty),
+        ("head.rs", &head),
+        ("frame/stmt.rs", &stats),
+        ("frame/expr.rs", &expr),
+        ("frame/type_.rs", &ty),
     ] {
         assert!(
             !src.contains("sync_stmt(") && !src.contains("sync_item("),
@@ -218,8 +218,9 @@ fn specific_diagnostic_suppresses_the_generic_row() {
 
 #[test]
 fn consumed_boundary_prevents_parent_re_expect() {
-    // the recovered statement consumes its `;`; the next statement is
-    // clean with no `expected ';'` cascade
+    // the recovered statement keeps its binding: a real `LetStmt` with
+    // an Error init slot (the let rung); its `;` is consumed once so
+    // the next statement is clean with no `expected ';'` cascade
     let src = "function f() -> nil {\n    let x = ;\n    let y = 2;\n}\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one statement row: {diags:?}");
@@ -233,7 +234,15 @@ fn consumed_boundary_prevents_parent_re_expect() {
     };
     let body = fh.get(ast).body.expect("body");
     let stmts = &body.get(ast).stmts;
-    assert_eq!(stmts.len(), 2, "error stmt + next let: {stmts:?}");
+    assert_eq!(stmts.len(), 2, "the kept let + next let: {stmts:?}");
+    let StmtRef::Let(h) = stmts[0] else {
+        panic!("the let keeps its node: {:?}", stmts[0]);
+    };
+    assert!(
+        matches!(h.get(ast).init, ExprRef::Error(_)),
+        "the damage is the Error init slot: {:?}",
+        h.get(ast).init
+    );
     assert!(matches!(stmts[1], StmtRef::Let(_)));
 }
 
@@ -254,7 +263,7 @@ fn recovery_frame_stays_within_the_one_depth_accounting() {
     );
 
     // `RecoverFrame` source carries no separate depth accounting field
-    let frame = parser_source("frame.rs");
+    let frame = parser_source("recover.rs");
     let start = frame.find("pub(crate) struct RecoverFrame {").unwrap();
     let end = frame[start..].find("\n}").unwrap() + start;
     let rec = &frame[start..end];

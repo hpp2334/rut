@@ -99,23 +99,10 @@ impl<T> Arena<T> {
         self.slots.push(node);
         idx
     }
-    /// take back the last-allocated slot — the parser's throwaway
-    /// module root, which never joins the live tree. Panics when `idx`
-    /// is not the last slot: the parser's allocation order is the
-    /// caller's contract.
-    pub(crate) fn take_last(&mut self, idx: u32) -> T {
-        debug_assert_eq!(
-            idx as usize + 1,
-            self.slots.len(),
-            "the throwaway root is the last-allocated slot"
-        );
-        self.slots
-            .pop()
-            .expect("the asserted slot exists in the arena")
-    }
-    /// the node at `idx`, if the index is in range
-    pub(crate) fn get(&self, idx: u32) -> Option<&T> {
-        self.slots.get(idx as usize)
+    /// the node at `idx` — every handle is minted by the tree, so the
+    /// slot exists; the index panic is the loud invariant
+    pub(crate) fn get(&self, idx: u32) -> &T {
+        &self.slots[idx as usize]
     }
 }
 
@@ -144,9 +131,8 @@ impl AnyHandle {
     pub fn is<T: NodeKind>(self) -> bool {
         self.kind == T::KIND
     }
-    /// the node's span (the store dispatches the kind) — panics on an
-    /// out-of-range address; probing callers ride `Ast`'s `span_of_any`
-    /// first
+    /// the node's span (the store dispatches the kind) — every
+    /// address is minted by the tree, so the read is total
     pub fn span(self, ast: &crate::Ast) -> Span {
         ast.span_of(self)
     }
@@ -182,17 +168,38 @@ pub trait NodeStore: HasSpan + NodeKind + Sized {
     fn arena_mut(ast: &mut crate::Ast) -> &mut Arena<Self>;
 }
 
+/// THE EDGE LAW: a node's structural children, declared once beside the
+/// node's fields. `h` is the node's own handle (expression nodes hand it
+/// to [`crate::ast::expr::expr_children`]); `visit` receives every child
+/// in source order. Sealed like the module itself: never re-exported, so
+/// the world sees the doors (`Handle::children`, `AnyHandle::children`,
+/// the slot enums' methods), not the trait.
+pub trait NodeChildren: NodeStore {
+    fn children(h: Handle<Self>, ast: &crate::Ast, visit: &mut dyn FnMut(AnyHandle));
+}
+
+impl<T: NodeChildren> Handle<T> {
+    /// the typed children door — the trait's face over the node's own
+    /// declaration
+    pub(crate) fn children(self, ast: &crate::Ast, visit: &mut dyn FnMut(AnyHandle)) {
+        T::children(self, ast, visit)
+    }
+}
+
+impl AnyHandle {
+    /// the node's structural children — every walker's one recursion
+    /// door (the kind dispatch lives in the store's inventory, so a
+    /// kind without a declaration fails to compile)
+    pub fn children(self, ast: &crate::Ast, visit: &mut dyn FnMut(AnyHandle)) {
+        crate::ast::store::children_of_any(ast, self, visit)
+    }
+}
+
 impl<T: NodeStore> Handle<T> {
     /// the typed read — the capsule law says callers hold handles
-    /// minted by the tree, so an out-of-range index panics with a named
-    /// message rather than a bare index panic
+    /// minted by the tree, so the read is total
     pub fn get(self, ctx: &crate::Ast) -> &T {
-        NodeStore::arena(ctx).get(self.idx).unwrap_or_else(|| {
-            panic!(
-                "out-of-range handle — arena slot #{} holds no node",
-                self.idx
-            )
-        })
+        NodeStore::arena(ctx).get(self.idx)
     }
     /// the node's own span (spans live IN the node — D6)
     pub fn span(self, ctx: &crate::Ast) -> Span {
@@ -270,3 +277,19 @@ macro_rules! slot_any {
     };
 }
 pub(crate) use slot_any;
+
+/// generate a slot enum's `children(ast, visit)` — one arm per variant,
+/// each the bound's own `children` declaration (a typed handle's
+/// `NodeChildren` impl; a variant that embeds another slot enum,
+/// `StmtRef::Expr(ExprRef)`, rides that enum's method).
+///
+/// Same macro laws as `slot_span` (the re-export chain stays
+/// `pub(crate)`; the generated method keeps its own marker).
+macro_rules! slot_children {
+    ($self:expr, $ast:expr, $visit:expr, $( $slot:ident :: $var:ident ),* $(,)?) => {
+        match $self {
+            $( $slot::$var(h) => h.children($ast, $visit), )*
+        }
+    };
+}
+pub(crate) use slot_children;

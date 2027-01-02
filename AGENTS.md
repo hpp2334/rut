@@ -79,7 +79,9 @@ Assertions are part of the code contract, not decoration:
   on a required read, `if let Some(...)` silently dropping a required
   owner/parent/result, `from_utf8_lossy` on data known to be UTF-8
   `&str`, `saturating_sub`/`wrapping_*` hiding an underflow/overflow
-  invariant, `unwrap_or_default`/empty collection on a broken lookup,
+  invariant (the house shape for a guarded subtraction is
+  `Parser::depth_total`: assert the bound, then plain `-`),
+  `unwrap_or_default`/empty collection on a broken lookup,
   index clamping, defaulted enum fallbacks, or a `_ =>` arm masking a
   new variant. `Option`/`Result` is for a genuine domain absence/
   failure, never to make an impossible case compile. If a value must
@@ -89,6 +91,34 @@ Assertions are part of the code contract, not decoration:
   case”; validate once at the boundary, then trust and assert the
   contract. A defensive branch that cannot be reached is noise and
   can hide the real bug when it becomes reachable.
+
+## Coding rules: read the coding-rule skill before writing or reviewing code
+
+Any source edit, new type, module cut, constructor, field, table, door, or
+review starts by reading `.opencode/skills/coding-rule/SKILL.md`. The core,
+in one breath: **construction scope** — a value built by more than one
+statement is built in the scope of its own binding (a block or a named
+function), so a body reads one step per named value; **ownership** — an
+artifact holds exactly what its construction produced (no lazy cell, no
+placeholder field) and a derived pass is stored in the consumer's record that
+asks for it (the LSP's per-file record, never a `OnceCell` inside
+`Doc`/`Ast`); **organize by owner, not by action** — a module is an owner (a
+type with its doors), never a pass or a bag of free functions
+(the shape rut-ast's retired `names.rs`/`bindings.rs` had);
+**the struct is the subject** — an owner that drives a process (the `Parser`,
+a tree walk) owns its verbs: a caller addresses the instance
+(`Parser::new(..).parse()`, `p.at_decl_head()`), never a free function that
+drives it; **single source of truth** — a fact has one home (one field, one
+function, one table) and everything else reads it, is handed it, or is a
+consumer's record rebuilt when it changes ("keep in sync" is a violation,
+never a note; the one-spelling law, no-mirrors and the one-way interner law
+below are its homes); **asserted invariants** — in the core modules (ast,
+abi, compiler, runtime, …) a relation the types cannot carry (bounds,
+ordering, ownership, loop progress) is stated where it can break as a
+`debug_assert!` whose message is the invariant in words (the lexer is the
+reference). Forbidden shapes and tells are in the skill; "Precision" above is
+the companion law on defensive code. All are review-enforced — a reviewer
+names the shape the law asks for.
 
 ## Toolchain: stable `1.100.0` + wasm targets + preflight
 
@@ -200,32 +230,38 @@ call.
 
 **Call the layer whose abstraction you consume.** Document meaning
 (classify, symbols, position math) → rut-lsp's
-`doc` module. Syntax only (reprint, transform) → the grammar's
-entry pair `rut_ast::parser::parse` / `parse_with_recover` (fmt does
-exactly this), or `Doc::parse` directly. Nobody outside `rut-ast`
-drives lex/parse by hand; the one lex entry is `Lexer::new(src).run()`
-over the raw `&str` — there is no normalize/canonical pre-pass, and
-spans index the raw source (one leading BOM skipped as trivia; `\n`,
-`\r\n`, and lone `\r` are each one logical line break). The pipeline
-lives in the `Doc`.
+`doc` module. Syntax only (reprint, transform) → the grammar's one
+entry `rut_ast::Doc::parse` (fmt does exactly this). Nobody outside
+`rut-ast` drives lex/parse by hand; the one lex entry is
+`Lexer::new(src).run(&mut budget)` over the raw `&str` — there is no
+normalize/canonical pre-pass, and spans index the raw source (one
+leading BOM skipped as trivia; `\n`, `\r\n`, and lone `\r` are each
+one logical line break). The pipeline lives in the `Doc`.
 
 - **One crate, three layers**: `rut-ast` is the lexer, the tree, AND
   its grammar — `src/lexer/` is the text/token base (source, tokens,
   spans, diagnostics), `src/ast/` is the vocabulary (the
   store, node structs, handles, the `AstPrinter`, the `Doc`),
-  `src/parser/` is the grammar (the frame machine, the window entry,
-  keyword tables). They co-change on every syntax edit, so they live
+  `src/parser/` is the grammar (the frame machine, the one entry
+  `Parser::new(..).parse()`, the keyword tables). They co-change on
+  every syntax edit, so they live
   together; the layers stay nameable so the layer law below can forbid
   reaching into the grammar from read-only lanes. The `ast` module is
   a sealed `mod` (the same privacy wall as rut-lsp's `doc`), so the
   tree vocabulary is reachable ONLY through the flat crate-root
   re-exports.
 - **The AST artifact law (v6)**: `Ast` stores PURE STRUCTURE — the
-  typed nodes, their spans/verdicts, the derived `TreeIndex`. NO src,
+  typed nodes and their spans/verdicts, and nothing derived. NO src,
   no text, no tokens, NO interner (the parse entry's table rides by
   `&mut` — the package's, at the load — the store keeps structure only;
   a tree name is `Name { ident, span }` and its text is
-  `Doc::text(name.span)`).
+  `Doc::text(name.span)`), and NO index: the tree geometry is a
+  consumer's record (`TreeIndex::build`), never a field of the store.
+  **The edge law**: a node's structural children are declared once,
+  beside the node, as its `NodeChildren` impl (expression nodes in
+  `expr_children`, home of the expression slot); every walker's
+  recursion rides the public `children` doors; `arenas!` refuses a
+  kind without one.
   The artifact is the `Doc { src, toks, ast }` — ONE file: `src` is the
   file's own single-file `Source` (the lexer knows one file; the doc is
   one file) holding the untouched raw text, every span indexes that raw
@@ -235,9 +271,14 @@ lives in the `Doc`.
   cursor `{pos, len}`, the raw line table, and the one comment table
   (`Comment { span, next_code, nl_after, attachable }`); its only motion
   verbs are `skip()` and `skip_inline(n)`. The leaf layer is derived
-  once at parse by `Lexer::new(&src).run()` in `Doc::parse` (tokens,
-  diagnostics, comments with attachment metadata, raw line starts); a
-  `Doc` is immutable after `Doc::parse` (the cold-only document law
+  once at parse by `Lexer::new(&src).run(&mut budget)` in `Doc::parse`
+  (tokens, comments with attachment metadata, raw line starts) — **the
+  one budget law**: ONE `DiagBudget` per document, threaded lex →
+  parser → `Ast::errors()`; the lex pushes its rows into it, the
+  parser takes it BY VALUE and `finish` seals the panel (at most 32
+  rows, the first `nesting too deep` row kept past the cap, one
+  summary row when anything was dropped); a `Doc` is immutable after
+  `Doc::parse` (the cold-only document law
   below). A PACKAGE is the package model's
   (`rut-driver/src/package/module.rs`): `ParsedModule { module_path,
   doc }` rows parsed once with `Doc::parse` into the package's own
@@ -270,10 +311,13 @@ lives in the `Doc`.
   `Ast`'s construction doors (`new`/`alloc`/`set_root`/`set_errors`)
   are `pub(crate)` — construction is INSIDE the crate, so the
   compiler enforces the capsule: outside crates can only read
-  (`root`/`errors`/`is_clean` and the geometry doors), even holding an
-  owned `Ast`. Handles are stable for the tree's lifetime (append-only
-  slot-map arenas; no live tree contains a hole, and a handle always
-  reads its one fixed node). Behavior
+  (`root`/`errors`/`is_clean`/`span_of`/`is_incomplete`), even
+  holding an owned `Ast` — and the store holds no derived index. The
+  arenas are APPEND-ONLY slot maps: no slot is ever removed, no live
+  tree contains a hole, and a handle always reads its one fixed node.
+  Handles are minted by the tree, and every read is total — a read
+  through a dead address is the loud index panic, never a silent
+  `None`. Behavior
   lives on nodes and handles with the store as ctx (`h.get(ast)`,
   `root().items(ast)`, `slot.span(ast)`) — no smart objects, no
   per-node back-pointers, no builder ceremony. The same law governs
@@ -285,15 +329,16 @@ lives in the `Doc`.
   records (node structs, index rows, driver/lir rows, rut-lsp's
   wire-bound `Analysis`) stay open — many construction sites, no
   invariant.
-- **One grammar engine**: the one entry is `parse_item_window`
-  (pub(crate)) — a token window in, root-level items out; a cold parse
-  is just the window that covers everything. `Doc::parse` rides it,
-  and a package's load rides it once per module file over
-  that file's own tokens — no second parser to drift. One window is one
-  file's tokens over that file's OWN line table; the entry is told
+- **One grammar engine**: the one engine entry is the constructor and
+  the verb — `Parser::new(src, toks, lines, comments, names, diags)
+  .parse()` — whole token stream in, finished `Ast` out; there is no
+  free entry function. `Doc::parse` owns the call,
+  and a package's load rides the same engine once per module file over
+  that file's own tokens — no second parser to drift. One run is one
+  file's tokens over that file's OWN line table; the engine is told
   NOTHING about files. The file is the parse unit (recovery, the BOM
   skip, and the once-per-parse nesting verdicts end at the file
-  boundary), and no window reads across a file boundary.
+  boundary), and no run reads across a file boundary.
 - **The cold-only document law**: a `Doc` is immutable after
   `Doc::parse`; there is no mutation path. Anything that changes text
   parses the new text into a fresh `Doc` — the LSP's `Document::sync`
@@ -303,9 +348,10 @@ lives in the `Doc`.
 - **Doors are questions**: no raw `src()`/`toks()`/`line_starts()`
   handouts on `Doc` — text is `text(span)`, lines are
   `line_of`/`line_span`, tokens are `tokens_in(span)`, `name_at(pos)`
-  the fence residue, `bindings()` the locals pass. The tree geometry
-  lives on `Ast` (`node_at`/`parent`/`span_of`/`ancestors`/
-  `is_incomplete` over `AnyHandle`); position questions walk the
+  the fence residue. The tree geometry lives on the consumer-built
+  `TreeIndex` (`node_at`/`parent`/`ancestors` over `AnyHandle`);
+  `Ast` itself answers only `root()`/`errors()`/`is_clean()`/
+  `span_of`/`is_incomplete`. Position questions walk the
   generic machinery (`node_at` → `ancestors` → `downcast`) — there is
   no `context_at` and no position-verdict enum: a feature is asked of
   a `(World, FileId)` pair — context, never a verdict. The editor's
@@ -314,7 +360,11 @@ lives in the `Doc`.
 - **Scoped token lane**: `name_at` is the fence residue, `tokens_in`
   the classifier's window — no other token interpretation crosses
   rut-ast. Outside the classifier (rut-lsp's `doc/tokens.rs` +
-  `legend.rs`), no lsp code matches `Tok::`.
+  `legend.rs`) and the locals pass's one brace scan (`world/locals.rs`'s
+  `open_brace_at_end` — the source-end-hole probe reading
+  `Tok::LBrace`/`Tok::RBrace` over the document's own `tokens_in`
+  window to ask whether a scope span ends unclosed), no lsp code
+  matches `Tok::`.
 - **The span law (v3.1)**: a decl's span starts at its FIRST source
   token — modifiers included — and ends at its own terminator (`}` /
   `;`); a block's and a when-arm's span end at their own last token,
@@ -322,8 +372,10 @@ lives in the `Doc`.
   brace-bodied type decls (struct/interface/enum and
   the `primitive` family) also record `body_span` (the `{..}`
   region, braces included) — the head slice's right cut.
-- **The modifier-node law**: modifiers are spanned child nodes
-  (`ModifierNode`/`ModKind`) riding the decl in source order; the old
+- **The modifier-node law**: modifiers are spanned records
+  (`ModifierNode`/`ModKind`) carried by value on the decl in source
+  order — a modifier is not an arena node, so `node_at` on one answers
+  its decl; the old
   flag fields are gone — flags are DERIVED accessors on the node
   structs (`vis()`/`is_async()`/`is_static()`/`linkage()`/`ambient()`),
   single truth in the tree. Views derive `ambient`/vis the same way —
@@ -364,37 +416,45 @@ lives in the `Doc`.
   fmt reprints literals as span×src slices too (radix / underscores /
   escapes / hash levels survive) — the fmt lane re-derives nothing
   but parens and layout.
-- **The parse entry law**: recovery is NOT a knob — the ENTRY is the
-  choice, and both take the source BY VALUE (it moves into the
-  artifact) and the parse entry's table BY `&mut` — the package's, at
-  the load (the parse interns into it; the store keeps no interner).
-  `parse(src, names) -> Result<Doc, Diag>` is fail-fast
-  (`Err` = the first diag; `Ok` implies `is_clean()`);
-  `parse_with_recover(src, names) -> Doc` is ALWAYS a tree — both are
-  thin wrappers over `Doc::parse`. There is no opts row: the lexer's
+- **The parse entry law**: there is ONE entry, `Doc::parse(src,
+  names) -> Doc` — always a tree, no mode, no recovery knob. It takes
+  the source BY VALUE (it moves into the artifact) and the name table
+  BY `&mut` — the package's, at the load (the parse interns into it;
+  the store keeps no interner). There is no opts row: the lexer's
   one `Comment` table rides every parse and parser chains consume its
   attachment metadata directly; there is no `graft_table` and the
-  grammar never consults comments. Production lanes ride the recovering entry
-  and pair it with `ast.is_clean()` / `ast.errors()`. The recovery
+  grammar never consults comments. A lane pairs the cold parse with
+  `ast.is_clean()` / `ast.errors()`. The internal engine under the
+  entry is one constructor and one verb — `Parser::new(src, toks,
+  lines, comments, names, diags).parse()` — whole token stream in,
+  finished `Ast` out; there is no free entry function. **The one head
+  law**: one item-head derivation table in the parser answers every
+  head/boundary consumer (`at_decl_head` the sync boundary,
+  `decl_head_kind` the statement-position refusal; `function (` is
+  the closure head, never an item head) — no second keyword table.
+  **The let-rung law**: a `let`/`const` whose name parsed keeps its
+  node — a real `LetStmtNode` with the damage in its `Error` slot; no
+  typed/untyped distinction. The recovery
   ladder: part damage → `Error` slots beside the survivors (every slot
   enum carries `Error(Handle<ErrorNode>)`); identity damage → fences
-  (an `ErrorNode` covering the unparseable region, in the list it
-  belongs to); lex rows → root-level pre-seeded fences (the doc's
+  (an `ErrorNode` covering the unparseable region, landed by the
+  frame that keeps it, in the list it belongs to; after the budget
+  overflows a list whose last slot is already an `Error` drops the
+  fences that follow — the fence bound); lex rows → root-level
+  pre-seeded fences (the doc's
   managed prefix, built by the cold parse). `ast.errors()`
   is the flat ordered view of every diag (the panel); the
   positional view is the `ErrorNode`s in the streams.
 - **`rut-lsp`'s `doc` module is the only grammar lane**, and its
-  parse lane is `Document::parse` (one mode, editor opts baked —
-  recovering always). The module is
+  parse lane is `Document::parse` (one mode — the one cold parse).
+  The module is
   SEALED (`mod doc;` — a private decl hides even its own `pub`
   items), so the queries spell `crate::doc::…` and no consumer
   reaches past the ABI; `rut-ast` stays as shared tree vocabulary,
   `rut-driver` is another lane and `rut-ast` also owns the name table
   (`sym`/`Interner`/`IdentId`). The grammar tests drive the
   parser via rut-ast's own test suite (the sanctioned seam, like
-  the futures LocalPool); the fail-fast `parse` door exists for "a
-  diag means stop" callers — today only rut-ast's own tests — while
-  fmt/doc/driver ride the recovering entry. The LSP side pins the
+  the futures LocalPool). The LSP side pins the
   same grammar through its public door (`tests/corpus.rs` analyzes the
   corpus fixtures envelope-style). (The wasm face
   `rut-lsp-wasm` layers one crate higher: its only language dep is
@@ -424,7 +484,7 @@ lives in the `Doc`.
 - **The one-world law**: every file in the session's world — the
   open doc, builtin's tree, the walked deps, the
   workspace pushes — is
-  one `File { doc, stamp, open, decls }` in one `World`
+  one `File { doc, stamp, open, index, decls, locals }` in one `World`
   (rut-lsp's `world/` — the store in its `mod.rs`, the per-node views
   in `views/`), keyed by origin; opening adopts the stamp its loader
   laid down, an open file's buffer is the truth for every reader, and
@@ -1183,7 +1243,7 @@ lives in the `Doc`.
   name resolves to a package when exactly one content claims it; the
   IR's owner fields stay text (the key's spelling). No lane joins,
   copies, or re-parses a file's text: `rut-compiler/src` contains no
-  `Doc::parse`/`parse_with_recover`/staging call; the gate
+  `Doc::parse` call and no staging call; the gate
   `crates/rut-compiler/tests/parse_once_gate.rs` names a drift (and
   `input_boundary_gate.rs` pins the trait/parse home), while the package
   model's source is the only driver parse home

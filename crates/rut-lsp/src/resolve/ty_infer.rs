@@ -5,9 +5,9 @@
 //! field reads, unique fn-call results, chained method calls via ret
 //! types, indexing, casts, and the literal defaults (unsuffixed ints
 //! are `int32`, unsuffixed floats take the `float32` default). Names resolve
-//! through `Doc::bindings()` (read internally — callers never run the
-//! pass); an un-annotated binding's type consults its recorded init.
-//! A miss is `None` — never wrong text.
+//! through the file's locals record (read internally — callers never
+//! run the pass); an un-annotated binding's type consults its recorded
+//! init. A miss is `None` — never wrong text.
 //!
 //! Every answer is a [`Ty`](super::ty::Ty) — the verbatim spelling
 //! beside the shape read off the tree (L4); substitution and the
@@ -27,10 +27,10 @@
 
 use crate::doc::is_cap;
 use crate::doc::IntSuffix;
+use crate::world::{BindKind, Binding};
 use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::{
-    Ast, BinOp, BindKind, Binding, BlockNode, ElseBranch, ExprRef, Handle, Lit, PathSeg, SelfNode,
-    StmtRef, TyRef,
+    Ast, BinOp, BlockNode, ElseBranch, ExprRef, Handle, Lit, PathSeg, SelfNode, StmtRef, TyRef,
 };
 
 use rut_ast::sym;
@@ -360,7 +360,9 @@ fn path_ty<'a>(
         // a RESOLVED head leads the walk — a binding head before `::`
         // is not a name-resolution shape (locals are not namespaces),
         // so this answers only when the head really binds a type text
-        let head_ty = rut_ast::resolve_binding(home.doc.bindings(), pos, head.ident)
+        let head_ty = home
+            .locals
+            .resolve(pos, head.ident)
             .and_then(|b| binding_ty_at(home, idxs, b, qual, depth + 1))
             .or_else(|| {
                 // a capitalized head is the type itself (`Color::Red`)
@@ -383,7 +385,9 @@ fn path_ty<'a>(
         }
         return None;
     }
-    let own = rut_ast::resolve_binding(home.doc.bindings(), pos, head.ident)
+    let own = home
+        .locals
+        .resolve(pos, head.ident)
         .and_then(|b| binding_ty_at(home, idxs, b, qual, depth + 1));
     own.or_else(|| {
         module_const_ty_at(idxs.iter().copied(), head.ident, depth + 1).and_then(|t| {
@@ -417,8 +421,7 @@ fn call_ty<'a>(
         let segs = &h.get(ast).segs;
         if segs.len() == 1 {
             // a local of fn type shadows the file scope (the layer law)
-            if let Some(b) = rut_ast::resolve_binding(home.doc.bindings(), pos, segs[0].name.ident)
-            {
+            if let Some(b) = home.locals.resolve(pos, segs[0].name.ident) {
                 if let Some(t) = binding_ty_at(home, idxs, b, qual, depth + 1) {
                     if let Shape::Fn { ret, .. } = t.shape {
                         return Some(*ret);

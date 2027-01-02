@@ -8,7 +8,7 @@ use super::rows::{filtered, push_item, BindRow, CompletionOut, Row};
 use super::specifier::specifier_candidates;
 use super::CompletionKind;
 use crate::resolve;
-use crate::world::{FileId, World};
+use crate::world::{Binding, FileId, World};
 
 /// The member tier — the enumeration and the gates live in the
 /// collection door (`members`, keyed on the walk's node); this
@@ -36,12 +36,12 @@ pub(super) fn member_tier_out(
 /// name is gone), and a binding whose own declaring ident holds the
 /// cursor stays off (don't offer the name mid-typing at its own
 /// declaration). Emitted ahead of the keyword table — the name being
-/// typed is most often a binding just declared. The doc's own pass is
-/// read internally (`Doc::bindings()` — lazy per version).
+/// typed is most often a binding just declared. The file's own locals
+/// record is read internally (`File::locals` — rebuilt per version).
 pub(super) fn local_completions(w: &World, file: FileId, pos: u32) -> Vec<CompletionOut> {
     let doc = w.file(file);
-    let mut best: Vec<&rut_ast::Binding> = Vec::new();
-    for b in doc.doc.bindings() {
+    let mut best: Vec<&Binding> = Vec::new();
+    for b in doc.locals.rows() {
         if b.name.span.lo > pos || !(b.scope_span.lo <= pos && pos < b.scope_span.hi) {
             continue; // declared later, or its scope ended before the cursor
         }

@@ -21,37 +21,9 @@ use rut_ast::{
     spec_kind, FieldRef, ItemRef, MemberRef, MethodRef, ParamRef, SpecKind, StmtRef, TyRef, Vis,
 };
 
-fn corpus() -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    let roots = [
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../crates/rut-driver/builtin"),
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
-    ];
-    let mut stack = roots.to_vec();
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().map(|x| x == "rut").unwrap_or(false) {
-                out.push(p);
-            }
-        }
-    }
-    out.sort();
-    out
-}
-
 #[test]
 fn corpus_parses_clean() {
-    let files = corpus();
+    let files = common::corpus_files();
     assert!(!files.is_empty(), "the corpus roots must exist");
     let mut failures = Vec::new();
     for f in &files {
@@ -315,11 +287,11 @@ fn fstring_nested_quotes_close_interpolation_then_cascade_at_parser() {
         "function f() -> nil { let n = f\"{ \"x\" }\"; }",
         "function f() -> nil { let n = f\"{r\"x\"}\"; }",
     ] {
-        let lex = rut_ast::lexer::lexer::Lexer::new(src).run();
+        let (_, budget) = common::lex(src);
         assert!(
-            lex.diags.is_empty(),
+            budget.rows().is_empty(),
             "{src}: the lexer emits no interpolation tokenization row: {:?}",
-            lex.diags
+            budget.rows()
         );
         let brace = src.find("f\"{").expect("the format opener") as u32 + 2;
         let (_, diags) = parse(src);

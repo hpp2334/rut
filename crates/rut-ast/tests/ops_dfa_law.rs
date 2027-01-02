@@ -4,8 +4,9 @@
 //! exercised through the public lexer door; the expected tables live
 //! here, not behind a test-only public ops module.
 
-use rut_ast::lexer::lexer::Lexer;
-use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Tok, Token};
+mod common;
+
+use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Tok};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Suffix {
@@ -78,11 +79,6 @@ const SUFFIXES: &[(&str, Suffix)] = &[
     ("float64", Suffix::Float(FloatSuffix::F64)),
 ];
 
-fn lex_tokens(src: &str) -> (Vec<Token>, Vec<rut_ast::lexer::diag::Diag>) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
-
 fn reference_longest<'a>(
     table: &'a [(&'static str, Tok)],
     input: &[u8],
@@ -133,7 +129,9 @@ fn for_all_strings(alphabet: &[u8], max_len: usize, f: &mut impl FnMut(&[u8])) {
 #[test]
 fn every_ops_entry_lexes_standalone() {
     for (spelling, tok) in OPS {
-        let (toks, diags) = lex_tokens(spelling);
+        let (out, budget) = common::lex(spelling);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert!(diags.is_empty(), "{spelling:?}: {diags:?}");
         assert_eq!(toks.len(), 2, "{spelling:?}: one token plus Eof: {toks:?}");
         assert_eq!(&toks[0].tok, tok, "{spelling:?}: lexed token");
@@ -170,7 +168,9 @@ fn punctuation_maximal_munch_and_boundaries() {
         ("++=", &[Tok::Plus, Tok::PlusEq]),
     ];
     for (src, want) in cases {
-        let (toks, diags) = lex_tokens(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
         let kinds: Vec<Tok> = toks.into_iter().map(|t| t.tok).collect();
         let mut expected = want.to_vec();
@@ -248,7 +248,9 @@ fn check_suffix_word(word: &str) {
         (SuffixClass::Float, "1.0", 3u32),
     ] {
         let src = format!("{prefix}{word}");
-        let (toks, diags) = lex_tokens(&src);
+        let (out, budget) = common::lex(&src);
+        let toks = out.toks;
+        let diags = budget.rows();
         let (want_toks, want_diag) = reference_suffix_case(word, class);
         assert_eq!(
             toks.iter().map(|t| t.tok.clone()).collect::<Vec<_>>(),
@@ -286,7 +288,9 @@ fn every_suffix_entry_lexes_and_boundary_is_refused() {
         match suffix {
             Suffix::Int(sfx) => {
                 let src = format!("10{spelling}");
-                let (toks, diags) = lex_tokens(&src);
+                let (out, budget) = common::lex(&src);
+                let toks = out.toks;
+                let diags = budget.rows();
                 assert!(diags.is_empty(), "{src:?}: {diags:?}");
                 assert_eq!(toks.len(), 2, "{src:?}: {toks:?}");
                 assert_eq!(toks[0].tok, Tok::Int(10, Some(*sfx)), "{src:?}");
@@ -298,7 +302,9 @@ fn every_suffix_entry_lexes_and_boundary_is_refused() {
             }
             Suffix::Float(sfx) => {
                 let src = format!("1.0{spelling}");
-                let (toks, diags) = lex_tokens(&src);
+                let (out, budget) = common::lex(&src);
+                let toks = out.toks;
+                let diags = budget.rows();
                 assert!(diags.is_empty(), "{src:?}: {diags:?}");
                 assert_eq!(toks.len(), 2, "{src:?}: {toks:?}");
                 assert_eq!(
@@ -325,14 +331,18 @@ fn every_suffix_entry_lexes_and_boundary_is_refused() {
     check_suffix_word("int32");
     check_suffix_word("float32");
     check_suffix_word("");
-    let (toks, diags) = lex_tokens("1.0float32");
+    let (out, budget) = common::lex("1.0float32");
+    let toks = out.toks;
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
     assert_eq!(
         toks[0].tok,
         Tok::Float((1.0f64).to_bits(), Some(FloatSuffix::F32))
     );
     let src = "10uint8x";
-    let (toks, diags) = lex_tokens(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(diags[0].message.contains("invalid numeric suffix"));
     assert_eq!(toks[0].tok, Tok::Int(10, None));
@@ -356,7 +366,9 @@ fn longest_match_cross_check_against_table_reference() {
     op_alphabet.dedup();
     for_all_strings(&op_alphabet, 3, &mut |bytes| {
         let src = std::str::from_utf8(bytes).expect("operator alphabet is ASCII");
-        let (toks, diags) = lex_tokens(src);
+        let (out, budget) = common::lex(src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
         let want = reference_ops_tokens(bytes);
         assert_eq!(toks.len(), want.len() + 1, "{src:?}: tokens {toks:?}");
@@ -376,7 +388,9 @@ fn longest_match_cross_check_against_table_reference() {
         let bytes = spelling.as_bytes();
         for cut in 1..=bytes.len() {
             let src = std::str::from_utf8(&bytes[..cut]).expect("ASCII");
-            let (toks, diags) = lex_tokens(src);
+            let (out, budget) = common::lex(src);
+            let toks = out.toks;
+            let diags = budget.rows();
             assert!(diags.is_empty(), "{src:?}: {diags:?}");
             let want = reference_ops_tokens(&bytes[..cut]);
             assert_eq!(

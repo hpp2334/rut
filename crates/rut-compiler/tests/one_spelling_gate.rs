@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// identifier now; these files test and document that fact.
 /// Workspace-relative, `/`-separated.
 const WORD_PINS: [&str; 4] = [
-    "crates/rut-ast/src/parser/item.rs",
+    "crates/rut-ast/src/parser/head.rs",
     "crates/rut-ast/tests/corpus.rs",
     "crates/rut-ast/tests/surface.rs",
     "docs/src/reference/lexical-structure.md",

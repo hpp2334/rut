@@ -83,9 +83,13 @@ fn impl_clause_trailing_line_comments_reparse() {
         "struct P implement X // c\n{ x: int32; }\n",
     ] {
         let out = fmt(src);
-        rut_ast::parser::parse(out.clone(), &mut Interner::new()).unwrap_or_else(|d| {
-            panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}")
-        });
+        if let Some(d) = rut_ast::Doc::parse(out.clone(), &mut Interner::new())
+            .ast()
+            .errors()
+            .first()
+        {
+            panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}");
+        }
         assert!(out.contains("// c"), "{src}: comment survives: {out:?}");
         let again = fmt(&out);
         assert_eq!(
@@ -118,9 +122,13 @@ fn impl_clause_comments_keep_their_source_position() {
         ),
     ] {
         let out = fmt(src);
-        rut_ast::parser::parse(out.clone(), &mut Interner::new()).unwrap_or_else(|d| {
-            panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}")
-        });
+        if let Some(d) = rut_ast::Doc::parse(out.clone(), &mut Interner::new())
+            .ast()
+            .errors()
+            .first()
+        {
+            panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}");
+        }
         assert!(
             out.contains(after),
             "{src}: comment stays after `{after}`: {out:?}"

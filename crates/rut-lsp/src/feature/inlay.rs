@@ -42,7 +42,7 @@ use rut_ast::lexer::MAX_DEPTH;
 use rut_ast::{ElseBranch, ExprRef, ItemRef, StmtRef};
 
 use crate::resolve::ty_infer::QualHit;
-use crate::world::{FileId, World};
+use crate::world::{BindKind, FileId, World};
 
 /// one hint before position/label conversion — byte-based so the range
 /// filter runs in the spans' currency. The PER-VERSION cached row: the
@@ -106,14 +106,14 @@ pub(crate) fn compute(w: &World, file: FileId) -> Vec<InlayRow> {
 fn type_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
     let doc = w.file(file);
     let ast = doc.doc.ast();
-    for b in doc.doc.bindings() {
+    for b in doc.locals.rows() {
         // an unannotated row IS the trigger (`ty_span` absent — a
         // normal absent slot); the label only lands when the resolver
         // derives something (a miss never guesses)
         if b.ty_span.is_some() {
             continue;
         }
-        if !matches!(b.kind, rut_ast::BindKind::Let | rut_ast::BindKind::IterVar) {
+        if !matches!(b.kind, BindKind::Let | BindKind::IterVar) {
             continue;
         }
         let Some(ty) = crate::resolve::binding_ty(w, file, b).filter(|t| !t.text.trim().is_empty())

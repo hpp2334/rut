@@ -3,19 +3,20 @@
 //! output over the doc's raw text is one deterministic call away
 //! (`Lexer::new(text).run()`) and never consults the tree.
 
-use rut_ast::lexer::lexer::Lexer;
+mod common;
+
 use rut_ast::lexer::token::{Comment, Tok};
-use rut_ast::parser::parse_with_recover;
+use rut_ast::Doc;
 use rut_ast::Interner;
 
 #[test]
 fn the_leaf_layer_is_one_call_away_and_deterministic() {
     let src = "function main() -> nil {\n    let x = 1;\n}\n";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let out_a = Lexer::new(text).run();
-    let out_b = Lexer::new(text).run();
-    assert!(out_a.diags.is_empty());
+    let (out_a, budget_a) = common::lex(text);
+    let (out_b, _) = common::lex(text);
+    assert!(budget_a.rows().is_empty());
     assert!(out_a.comments.is_empty(), "no comments in the fixture");
     assert_eq!(
         out_a.toks.iter().map(|t| t.span).collect::<Vec<_>>(),
@@ -47,10 +48,10 @@ fn comments_are_ordinary_without_a_doc_convention() {
         "/* plain block */\n",
         "function main() -> nil {\n}\n",
     );
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let out = Lexer::new(text).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(text);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     assert_eq!(out.comments.len(), 9, "{:#?}", out.comments);
     // the marker is stripped once, with no doc-marking special case and
     // no leading trim
@@ -84,13 +85,13 @@ fn comments_are_ordinary_without_a_doc_convention() {
 
 #[test]
 fn trailing_spaces_and_tabs_trim_off_line_comment_spans_only() {
-    let doc = parse_with_recover(
+    let doc = Doc::parse(
         "// trailing spaces   \n// trailing tabs\t \t\nfunction main() -> nil {\n}\n/* keep  */\n"
             .to_string(),
         &mut Interner::new(),
     );
     let text = doc.text(doc.span());
-    let out = Lexer::new(text).run();
+    let (out, _) = common::lex(text);
     assert_eq!(out.comments.len(), 3);
     assert_eq!(
         &text[out.comments[0].span.lo as usize..out.comments[0].span.hi as usize],
@@ -112,9 +113,9 @@ fn trailing_spaces_and_tabs_trim_off_line_comment_spans_only() {
 #[test]
 fn interpolation_comments_are_document_trivia() {
     let src = "function main() -> nil {\n    let s = f\"{ x /* inside */ }\";\n}\n";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let out = Lexer::new(text).run();
+    let (out, _) = common::lex(text);
     assert_eq!(out.comments.len(), 1, "{:?}", out.comments);
     assert_eq!(
         &text[out.comments[0].span.lo as usize..out.comments[0].span.hi as usize],
@@ -126,15 +127,16 @@ fn interpolation_comments_are_document_trivia() {
 #[test]
 fn an_unterminated_block_comment_is_recorded_and_diagnosed() {
     let src = "function main() -> nil {\n}\n/* never closed";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let out = Lexer::new(text).run();
+    let (out, diags) = common::lex(text);
     assert!(
-        out.diags
+        diags
+            .rows()
             .iter()
             .any(|d| d.message.contains("unterminated block comment")),
         "{:?}",
-        out.diags
+        diags.rows()
     );
     assert_eq!(out.comments.len(), 1, "{:?}", out.comments);
     assert_eq!(out.comments[0].span.hi as usize, text.len());
@@ -156,9 +158,9 @@ fn comment_text_is_a_source_view_over_every_shape() {
         "function main() -> nil {\n}\n",
         "/* never closed",
     );
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
-    let out = Lexer::new(text).run();
+    let (out, _) = common::lex(text);
     let got: Vec<&str> = out.comments.iter().map(|c| c.text(text)).collect();
     assert_eq!(
         got,

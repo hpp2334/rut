@@ -231,11 +231,13 @@ my_rust_pkg/
 ```
 repo/
 ├── crates/
-│   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens, lexer,
-│   │                     #   diagnostics, source), flat arena AST + dumper,
-│   │                     #   frame-machine parser (src/parser — one grammar),
-│   │                     #   and the name table (src/sym: sym well-known table,
-│   │                     #   Interner, IdentId)
+│   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens, the
+│   │                     #   scanner + its impl files, diagnostics,
+│   │                     #   source), flat arena AST one owner per file
+│   │                     #   (printer/ the tree renderer), frame-machine
+│   │                     #   parser (src/parser — one grammar, one file
+│   │                     #   per frame), and the name table (src/sym:
+│   │                     #   sym well-known table, Interner, IdentId)
 │   ├── rut-abi/          # the ONE wire/ABI home: Shape, packet, trap packet,
 │   │                     #   provider core ABI/signatures/result-block,
 │   │                     #   rut:provider WIT contract, capability catalog v2,

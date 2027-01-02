@@ -10,7 +10,7 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::parse_with_recover;
+use rut_ast::Doc;
 use rut_ast::Interner;
 use rut_ast::ItemRef;
 
@@ -60,7 +60,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
         // the parser's own gate first — the formatter's input law
-        let base = parse_with_recover(src.clone(), &mut Interner::new());
+        let base = Doc::parse(src.clone(), &mut Interner::new());
         if !base.ast().is_clean() {
             failures.push(format!(
                 "{}: does not parse at base ({} diags)",
@@ -80,7 +80,7 @@ fn corpus_formats_reparse_clean_and_are_idempotent() {
                 continue;
             }
         };
-        let reparsed = parse_with_recover(out.clone(), &mut Interner::new());
+        let reparsed = Doc::parse(out.clone(), &mut Interner::new());
         if !reparsed.ast().is_clean() {
             failures.push(format!(
                 "{}: FORMATTED text does not reparse: {}",
@@ -126,12 +126,12 @@ fn corpus_dump_trees_match_through_format() {
     let mut failures = Vec::new();
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
-        let p1 = parse_with_recover(src.clone(), &mut Interner::new());
+        let p1 = Doc::parse(src.clone(), &mut Interner::new());
         let want = span_free(&rut_ast::AstPrinter::text_of(&p1));
         let Ok(out) = rut_fmt::format(&src, &rut_fmt::Style::default()) else {
             continue; // covered by the other test's message
         };
-        let p2 = parse_with_recover(out.clone(), &mut Interner::new());
+        let p2 = Doc::parse(out.clone(), &mut Interner::new());
         let got = span_free(&rut_ast::AstPrinter::text_of(&p2));
         if got != want {
             // find the first differing line for a readable failure
@@ -178,7 +178,7 @@ struct Circle {
     public function area(self) -> float64 { return self.r * 3.0; }
 }
 ";
-    let p = parse_with_recover(src.to_string(), &mut Interner::new());
+    let p = Doc::parse(src.to_string(), &mut Interner::new());
     assert!(
         p.ast().is_clean(),
         "the fixture must parse clean: {:?}",
@@ -195,7 +195,7 @@ struct Circle {
         "the body method prints in the type body: {out}"
     );
     assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
-    let q = parse_with_recover(out.clone(), &mut Interner::new());
+    let q = Doc::parse(out.clone(), &mut Interner::new());
     assert!(
         q.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
@@ -289,14 +289,14 @@ fn import_edges_round_trip_and_a_bare_star_is_refused() {
         "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
     );
     let p = |src: &str| {
-        let parsed = parse_with_recover(src.to_string(), &mut Interner::new());
+        let parsed = Doc::parse(src.to_string(), &mut Interner::new());
         assert!(
             parsed.ast().is_clean(),
             "the fixture must parse clean: {:?}",
             parsed.ast().errors()
         );
         let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
-        let q = parse_with_recover(out.clone(), &mut Interner::new());
+        let q = Doc::parse(out.clone(), &mut Interner::new());
         assert!(
             q.ast().is_clean(),
             "the formatted text must reparse clean: {:?}",
@@ -316,7 +316,7 @@ fn import_edges_round_trip_and_a_bare_star_is_refused() {
     // the same leaf-less tree (the round-trip is the assertion — not
     // the spacing)
     let out = p("import { } from \"ink\";\n");
-    let q = parse_with_recover(out.clone(), &mut Interner::new());
+    let q = Doc::parse(out.clone(), &mut Interner::new());
     let ast = q.ast();
     let items = ast.root().items(ast);
     let Some(ItemRef::Import(h)) = items.iter().find(|i| matches!(i, ItemRef::Import(_))) else {
@@ -340,7 +340,7 @@ export { helper, Widget } from \"util\";
 export(pkg) { scoped } from \"util\";
 import { hidden } from \"util\";
 ";
-    let p = parse_with_recover(src.to_string(), &mut Interner::new());
+    let p = Doc::parse(src.to_string(), &mut Interner::new());
     assert!(
         p.ast().is_clean(),
         "the fixture must parse clean: {:?}",
@@ -360,7 +360,7 @@ import { hidden } from \"util\";
         .find(|l| l.starts_with("import "))
         .unwrap_or_else(|| panic!("the private import prints bare: {out}"));
     assert_eq!(bare, "import { hidden } from \"util\";", "{out}");
-    let q = parse_with_recover(out.clone(), &mut Interner::new());
+    let q = Doc::parse(out.clone(), &mut Interner::new());
     assert!(
         q.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",

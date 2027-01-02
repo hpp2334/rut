@@ -1,41 +1,46 @@
-//! The entry pair's own gate — the pinned law fixtures from the plan
+//! The one entry's own gate — the pinned law fixtures from the plan
 //! (ast-v2-typed-arenas.md, P1): the recovery ladder's three homes,
-//! the flat/positional error views, fail-fast, docs-at-allocation,
-//! and the span×src join.
+//! the flat/positional error views, the fail-fast read (`Doc::parse`
+//! answers one tree; `ast.errors().first()` is the "a diag means
+//! stop" verdict), docs-at-allocation, and the span×src join.
+//! `Doc::parse` is the only parse entry.
 
-use rut_ast::parser::{parse, parse_with_recover};
 use rut_ast::Doc;
 use rut_ast::Interner;
 use rut_ast::{ExprRef, FieldRef, ItemRef, MemberRef, ParamRef, StmtRef};
 
 #[test]
-fn fail_fast_is_err_first_diag_no_tree() {
-    // clean source: Ok, and Ok implies clean
-    let doc = parse(
+fn the_first_diag_is_the_fail_fast_read() {
+    // clean source: zero rows, and zero rows imply clean
+    let doc = Doc::parse(
         "function main() -> nil {\n}\n".to_string(),
         &mut Interner::new(),
-    )
-    .unwrap();
+    );
+    assert!(doc.ast().errors().is_empty());
     assert!(doc.ast().is_clean());
 
-    // broken source: Err IS the first diag
-    let err = match parse(
+    // broken source: the FIRST diag is the fail-fast verdict
+    let err = Doc::parse(
         "function main( -> nil {\n    let = ;\n}\n".to_string(),
         &mut Interner::new(),
-    ) {
-        Err(d) => d,
-        Ok(_) => panic!("fail-fast must stop at the first diag"),
-    };
+    )
+    .ast()
+    .errors()
+    .first()
+    .cloned()
+    .expect("fail-fast must stop at the first diag");
     assert!(!err.message.is_empty());
 
-    // an unclosed brace is a diagnostic too: fail-fast refuses the source
-    let err = match parse(
+    // an unclosed brace is a diagnostic too: the first row refuses the source
+    let err = Doc::parse(
         "offer function main() {\n    let x = 1;\n".to_string(),
         &mut Interner::new(),
-    ) {
-        Err(d) => d,
-        Ok(_) => panic!("fail-fast must refuse an unclosed block"),
-    };
+    )
+    .ast()
+    .errors()
+    .first()
+    .cloned()
+    .expect("the unclosed block carries its row");
     assert!(err.message.contains('}'), "{err:?}");
     assert!(err.message.contains("end of file"), "{err:?}");
 }
@@ -53,13 +58,13 @@ fn fenced_fixture_three_homes() {
         "    let z = 1;\n",
         "}\n",
         "\n",
-        "function ( -> int64 {\n", // E2: nameless fn — identity damage
+        "function ( -> int64 {\n", // E2: `function (` is no declaration head (the one-head law)
         "    return 0;\n",
         "}\n",
         "\n",
         "/* never closed\n", // E3: LEX — unterminated comment
     );
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
 
     assert!(!ast.is_clean());
@@ -71,8 +76,13 @@ fn fenced_fixture_three_homes() {
         "lex row present: {msgs:?}"
     );
     assert!(
-        msgs.iter().any(|m| m.contains("expected a function name")),
-        "the nameless fn's row: {msgs:?}"
+        msgs.iter()
+            .any(|m| m.contains("expected a declaration, found `function`")),
+        "the nameless fn's row — `function (` is no declaration head: {msgs:?}"
+    );
+    assert!(
+        !msgs.iter().any(|m| m.contains("expected a function name")),
+        "the retired nameless-fn identity-damage row is gone: {msgs:?}"
     );
 
     // positional view: the three homes
@@ -152,7 +162,7 @@ fn recovered_fixture_member_slots() {
         "    y: int64;\n",
         "}\n",
     );
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     assert!(!ast.is_clean());
 
@@ -196,7 +206,7 @@ fn recovered_fixture_member_slots() {
 #[test]
 fn enum_members_fence_in_the_list() {
     let src = "enum Color {\n    Red,\n    3,\n    Green,\n}\n";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Enum(eh) = items[0] else {
@@ -216,18 +226,20 @@ fn enum_members_fence_in_the_list() {
 }
 
 #[test]
-fn over_cap_source_is_fail_fast_err_and_a_shallow_fenced_tree() {
-    // over MAX_DEPTH: fail-fast refuses with the one root cause ...
+fn over_cap_source_is_one_row_and_a_shallow_fenced_tree() {
+    // over MAX_DEPTH: the FIRST diag is the one root cause ...
     let src = format!("const x = {}1{};\n", "(".repeat(100), ")".repeat(100));
-    let err = match parse(src.clone(), &mut Interner::new()) {
-        Err(d) => d,
-        Ok(_) => panic!("fail-fast must refuse over-deep source"),
-    };
+    let err = Doc::parse(src.clone(), &mut Interner::new())
+        .ast()
+        .errors()
+        .first()
+        .cloned()
+        .expect("the over-deep source carries its row");
     assert_eq!(err.message, "nesting too deep", "{err:?}");
 
     // ... while recovery still returns a shallow fenced tree, one row,
     // no ancestor `expected an expression` cascade.
-    let doc = parse_with_recover(src, &mut Interner::new());
+    let doc = Doc::parse(src, &mut Interner::new());
     let ast = doc.ast();
     assert!(!ast.is_clean());
     let diags = ast.errors();
@@ -267,7 +279,7 @@ fn over_cap_source_is_fail_fast_err_and_a_shallow_fenced_tree() {
 #[test]
 fn docs_ride_the_tree_and_views_borrow() {
     let src = "// adds one\nfunction inc(x: int64) -> int64 { x + 1 }\n";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let text = doc.text(doc.span());
     let items = ast.root().items(ast);
@@ -285,7 +297,7 @@ fn docs_ride_the_tree_and_views_borrow() {
 
     // docs are ALWAYS on (the editor law baked into the parse lane):
     // a second parse of the same source attaches the same chain
-    let doc2 = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc2 = Doc::parse(src.to_string(), &mut Interner::new());
     let ItemRef::Fn(h2) = doc2.ast().root().items(doc2.ast())[0] else {
         panic!()
     };
@@ -305,7 +317,7 @@ fn the_doc_owns_the_raw_text() {
     // raw input is preserved byte-for-byte; spans index the raw text
     // (including lone CR line breaks) and line geometry is raw-offset
     let raw = "function main() -> nil {\r}\r\n";
-    let doc = parse_with_recover(raw.to_string(), &mut Interner::new());
+    let doc = Doc::parse(raw.to_string(), &mut Interner::new());
     assert_eq!(doc.text(doc.span()), raw, "raw text preserved verbatim");
     assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
     let items = doc.ast().root().items(doc.ast());
@@ -329,7 +341,7 @@ fn the_doc_owns_the_raw_text() {
 #[test]
 fn broken_init_is_a_slot_not_a_lost_let() {
     // `let a = 2 + ;` — the LET survives; only the missing RHS is the hole
-    let doc = parse_with_recover(
+    let doc = Doc::parse(
         "function f() -> nil {\n    let a = 2 + ;\n    let b = 1;\n}\n".to_string(),
         &mut Interner::new(),
     );
@@ -385,8 +397,8 @@ fn tree_spans(doc: &Doc) -> String {
 fn the_crlf_twin_preserves_raw_text_and_spans() {
     let crlf = EQUIV_SRC.replace('\n', "\r\n");
     assert!(crlf.contains("\r\n"), "the twin is really CRLF");
-    let lf = parse_with_recover(EQUIV_SRC.to_string(), &mut Interner::new());
-    let twin = parse_with_recover(crlf.clone(), &mut Interner::new());
+    let lf = Doc::parse(EQUIV_SRC.to_string(), &mut Interner::new());
+    let twin = Doc::parse(crlf.clone(), &mut Interner::new());
     assert!(lf.ast().is_clean(), "{:?}", lf.ast().errors());
     assert!(twin.ast().is_clean(), "{:?}", twin.ast().errors());
     // raw CRLF is the artifact: the Doc text is the raw input, never the
@@ -433,7 +445,7 @@ fn a_lone_cr_is_one_raw_line_break() {
     // preserved, the parse is clean, and the raw line geometry/lines
     // match the CR breaks
     let lone = "function f() -> nil {\r    return 1;\r}\r";
-    let doc = parse_with_recover(lone.to_string(), &mut Interner::new());
+    let doc = Doc::parse(lone.to_string(), &mut Interner::new());
     assert!(doc.ast().is_clean(), "{:?}", doc.ast().errors());
     assert_eq!(doc.text(doc.span()), lone, "raw lone-CR text preserved");
     let items = doc.ast().root().items(doc.ast());
@@ -454,7 +466,7 @@ fn a_lone_cr_is_one_raw_line_break() {
     assert_eq!(doc.text(doc.line_span(2)), "}\r");
     assert_eq!(doc.line_span(3), rut_ast::lexer::span::Span::new(len, len));
     // same token spelling sequence as the LF twin (only raw offsets differ)
-    let lf = parse_with_recover(
+    let lf = Doc::parse(
         "function f() -> nil {\n    return 1;\n}\n".to_string(),
         &mut Interner::new(),
     );

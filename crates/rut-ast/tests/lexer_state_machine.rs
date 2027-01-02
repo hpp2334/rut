@@ -5,15 +5,11 @@
 //! interpolation unwinds the passive frame stack back to Root normal
 //! mode (Root always sits at the stack bottom).
 
-use rut_ast::lexer::lexer::Lexer;
+mod common;
+
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::{FPart, Tok, Token};
-
-fn lex(src: &str) -> (Vec<Token>, Vec<rut_ast::lexer::diag::Diag>) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
-use rut_ast::parser::parse_with_recover;
+use rut_ast::Doc;
 use rut_ast::Interner;
 
 fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
@@ -32,7 +28,9 @@ fn one_fstr(
     rut_ast::lexer::token::FormattedStringTok,
     Vec<rut_ast::lexer::diag::Diag>,
 ) {
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     let mut fs: Vec<rut_ast::lexer::token::FormattedStringTok> = toks
         .iter()
         .filter_map(|t| match &t.tok {
@@ -45,7 +43,7 @@ fn one_fstr(
         1,
         "{src:?}: expected one format literal: {toks:?}"
     );
-    (fs.remove(0), diags)
+    (fs.remove(0), diags.to_vec())
 }
 
 #[test]
@@ -56,7 +54,9 @@ fn deep_invalid_openers_are_bounded_on_a_small_stack() {
         // `nesting too deep` row and stays iterative over the deep opener
         // run. Under plan B each closed format token is followed by a
         // root `{`; the whole run stays linear with no lexer rows.
-        let (toks, diags) = lex(&src);
+        let (out, budget) = common::lex(&src);
+        let toks = out.toks;
+        let diags = budget.rows();
         assert!(diags.is_empty(), "exact lexer panel: {diags:?}");
         assert_eq!(toks.len(), 5001, "2500 format+brace pairs + EOF");
         assert_eq!(toks[0].span, Span::new(0, 5));
@@ -81,7 +81,7 @@ fn deep_invalid_openers_are_bounded_on_a_small_stack() {
 
         // the parser consumes the same token stream boundedly and does
         // not cascade past its per-file diagnostic budget.
-        let doc = parse_with_recover(src.clone(), &mut Interner::new());
+        let doc = Doc::parse(src.clone(), &mut Interner::new());
         let errors = doc.ast().errors();
         assert_eq!(
             errors[0].message,
@@ -136,7 +136,7 @@ fn deep_interpolation_tokens_stay_plain_on_a_small_stack() {
         // the parser refuses the second token once and keeps the rest of
         // the statement clean
         let wrapped = format!("function f() -> nil {{\n    let s = {src};\n    let after = 1;\n}}");
-        let doc = parse_with_recover(wrapped, &mut Interner::new());
+        let doc = Doc::parse(wrapped, &mut Interner::new());
         assert!(
             doc.ast().errors().len() == 1,
             "one parser row: {:?}",
@@ -158,7 +158,8 @@ fn level_transitions_loop_bounded() {
         src.push_str(&format!("    let s{i} = f#\"a {{x /* c\ni */}} b\"#;\n"));
     }
     src.push_str("}\n");
-    let (_, diags) = lex(&src);
+    let (_, budget) = common::lex(&src);
+    let diags = budget.rows();
     assert!(diags.is_empty(), "level-1 transitions clean: {diags:?}");
 
     // 1000 level-0 literals each crossing a newline inside an
@@ -168,7 +169,8 @@ fn level_transitions_loop_bounded() {
     for _ in 0..1000 {
         bad.push_str("f\"a {x\n");
     }
-    let (_, diags) = lex(&bad);
+    let (_, budget) = common::lex(&bad);
+    let diags = budget.rows();
     assert!(!diags.is_empty());
     assert!(
         diags
@@ -191,8 +193,9 @@ fn nested_frames_unwind_to_root_after_a_level0_newline() {
     // the consumed partial comment. The next line lexes in root normal
     // mode (`y` then `}`).
     let src = "f\"a {x /* c\ny}";
-    let out = Lexer::new(src).run();
-    let (toks, diags) = (out.toks, out.diags);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     assert_eq!(diags.len(), 2, "two rows: {diags:?}");
     assert_eq!(diags[0].message, "unterminated block comment");
     assert_eq!(
@@ -256,15 +259,15 @@ fn frame_units_are_state_only_without_scans() {
     let files = [
         (
             "interpolation.rs",
-            include_str!("../src/lexer/lexer/interpolation.rs"),
+            include_str!("../src/lexer/interpolation.rs"),
         ),
-        ("mod.rs", include_str!("../src/lexer/lexer/mod.rs")),
-        ("frames.rs", include_str!("../src/lexer/lexer/frames.rs")),
-        ("root.rs", include_str!("../src/lexer/lexer/root.rs")),
-        ("lexeme.rs", include_str!("../src/lexer/lexer/lexeme.rs")),
-        ("literal.rs", include_str!("../src/lexer/lexer/literal.rs")),
-        ("ops.rs", include_str!("../src/lexer/lexer/ops.rs")),
-        ("cursor.rs", include_str!("../src/lexer/lexer/cursor.rs")),
+        ("mod.rs", include_str!("../src/lexer/mod.rs")),
+        ("frames.rs", include_str!("../src/lexer/frames.rs")),
+        ("root.rs", include_str!("../src/lexer/root.rs")),
+        ("lexeme.rs", include_str!("../src/lexer/lexeme.rs")),
+        ("literal.rs", include_str!("../src/lexer/literal.rs")),
+        ("ops.rs", include_str!("../src/lexer/ops.rs")),
+        ("cursor.rs", include_str!("../src/lexer/cursor.rs")),
     ];
     for (name, src) in files {
         for needle in [
@@ -285,9 +288,9 @@ fn frame_units_are_state_only_without_scans() {
             assert!(!src.contains(needle), "{name} keeps no `{needle}` remnant");
         }
     }
-    let mod_rs = include_str!("../src/lexer/lexer/mod.rs");
-    let literal_rs = include_str!("../src/lexer/lexer/literal.rs");
-    let frames_rs = include_str!("../src/lexer/lexer/frames.rs");
+    let mod_rs = include_str!("../src/lexer/mod.rs");
+    let literal_rs = include_str!("../src/lexer/literal.rs");
+    let frames_rs = include_str!("../src/lexer/frames.rs");
     for (name, src) in files {
         for needle in [
             "emit_child",
@@ -323,7 +326,7 @@ fn frame_units_are_state_only_without_scans() {
         "delimiter checks are bounded, never an unbounded hash run scan"
     );
     assert!(
-        !include_str!("../src/lexer/lexer/interpolation.rs").contains("quote"),
+        !include_str!("../src/lexer/interpolation.rs").contains("quote"),
         "plan B: interpolation has no quote heuristic"
     );
     assert!(mod_rs.contains("vec![LexFrame::Root(RootCtx::new())]"));
@@ -389,7 +392,7 @@ fn frame_units_are_state_only_without_scans() {
     assert!(mod_rs.contains("while !self.is_eof()"));
     assert!(mod_rs.contains("fn scan_unit("));
     assert!(mod_rs.contains("fn finish_at_eof("));
-    let root_rs = include_str!("../src/lexer/lexer/root.rs");
+    let root_rs = include_str!("../src/lexer/root.rs");
     assert!(
         !root_rs.contains("push_frame"),
         "root.rs never pushes frames directly"
@@ -414,7 +417,9 @@ fn frame_units_are_state_only_without_scans() {
 #[test]
 fn root_frame_anchors_repeated_top_level_literals_and_quote_recovery() {
     let src = "f\"a {r} b\" r#\"y\"# \"z\" // c\n";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
     let kinds: Vec<_> = toks.iter().map(|t| &t.tok).collect();
     assert!(
@@ -434,7 +439,9 @@ fn root_frame_anchors_repeated_top_level_literals_and_quote_recovery() {
     // level-0 format at the same byte; the following source lexes at
     // root and the next top-level string still pushes/pops at Root.
     let src = "f\"a {\"x\ny} \"z\"";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let toks = out.toks;
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
     assert_eq!(toks[0].span, Span::new(0, 6));
     let Tok::FormattedString(f) = &toks[0].tok else {
@@ -456,10 +463,10 @@ fn root_frame_anchors_repeated_top_level_literals_and_quote_recovery() {
 fn eof_after_level0_interp_and_block_comment_unwinds_in_order() {
     // EOF immediately after an interpolation opener closes the empty
     // window for the parser and emits the owning format row.
-    let out = Lexer::new("f\"a {").run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].message, "unterminated format string");
-    assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (0, 5));
+    let (out, diags) = common::lex("f\"a {");
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    assert_eq!(diags.rows()[0].message, "unterminated format string");
+    assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (0, 5));
     let Tok::FormattedString(f) = &out.toks[0].tok else {
         panic!("expected format literal: {:?}", out.toks);
     };
@@ -474,10 +481,10 @@ fn eof_after_level0_interp_and_block_comment_unwinds_in_order() {
     // EOF after a token in the interpolation closes the window at the
     // last token's end.
     let src = "f\"a {x";
-    let out = Lexer::new(src).run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].message, "unterminated format string");
-    assert_eq!((out.diags[0].span.lo, out.diags[0].span.hi), (0, 6));
+    let (out, diags) = common::lex(src);
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    assert_eq!(diags.rows()[0].message, "unterminated format string");
+    assert_eq!((diags.rows()[0].span.lo, diags.rows()[0].span.hi), (0, 6));
     assert!(matches!(
         &out.toks[0].tok,
         Tok::FormattedString(f)
@@ -501,17 +508,17 @@ fn eof_after_level0_interp_and_block_comment_unwinds_in_order() {
         ("f\"a {x /* c", (7, 11), (4, 6)),
         ("f#\"a {x /* c", (8, 12), (5, 7)),
     ] {
-        let out = Lexer::new(src).run();
-        assert_eq!(out.diags.len(), 2, "{src:?}: {:?}", out.diags);
-        assert_eq!(out.diags[0].message, "unterminated block comment");
+        let (out, diags) = common::lex(src);
+        assert_eq!(diags.rows().len(), 2, "{src:?}: {:?}", diags.rows());
+        assert_eq!(diags.rows()[0].message, "unterminated block comment");
         assert_eq!(
-            (out.diags[0].span.lo, out.diags[0].span.hi),
+            (diags.rows()[0].span.lo, diags.rows()[0].span.hi),
             comment_span,
             "{src:?}"
         );
-        assert_eq!(out.diags[1].message, "unterminated format string");
+        assert_eq!(diags.rows()[1].message, "unterminated format string");
         assert_eq!(
-            (out.diags[1].span.lo, out.diags[1].span.hi),
+            (diags.rows()[1].span.lo, diags.rows()[1].span.hi),
             (0, src.len() as u32)
         );
         assert_eq!(out.comments.len(), 1, "{src:?}");

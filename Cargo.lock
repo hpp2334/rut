@@ -1683,7 +1683,6 @@ version = "0.2.0"
 name = "rut-ast"
 version = "0.2.0"
 dependencies = [
- "once_cell",
  "serde_json",
  "unicode-ident",
 ]

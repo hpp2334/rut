@@ -126,7 +126,7 @@ pub(crate) fn edits(
 
 /// the new-name gate — one lexer identifier, not a reserved word.
 fn validate_name(new_name: &str) -> Result<(), String> {
-    if !rut_ast::lexer::lexer::is_ident(new_name) {
+    if !rut_ast::lexer::is_ident(new_name) {
         return Err(format!("rut: '{new_name}' is not a valid identifier"));
     }
     if rut_ast::parser::is_reserved_kw(new_name) {
@@ -162,8 +162,11 @@ fn legal_target(w: &World, query: FileId, target: &Def, name: &str) -> Result<()
         Def::Node { file, node } => (*file, *node),
     };
     if node.is::<MethodDeclNode>() {
-        let ast = w.file(decl_file).doc.ast();
-        let in_type_body = ast.parent(node).is_some_and(|p| p.is::<StructNode>());
+        let in_type_body = w
+            .file(decl_file)
+            .index
+            .parent(node)
+            .is_some_and(|p| p.is::<StructNode>());
         if !in_type_body {
             return Err(format!("rut: '{name}' is an interface signature"));
         }

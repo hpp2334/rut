@@ -5,9 +5,8 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::parse_with_recover;
-use rut_ast::AstPrinter;
 use rut_ast::Interner;
+use rut_ast::{AstPrinter, Doc};
 use rut_fmt::{format, Style};
 
 fn fmt(src: &str) -> String {
@@ -790,7 +789,7 @@ fn an_async_block_keeps_its_tail_through_formatting() {
     // The formatted output's dump must hold the whole
     // `Block { stmts: [], tail: Binary }`.
     let out = fmt("function f() {\n    let x = async { 1 + 2 };\n}");
-    let p = parse_with_recover(out, &mut Interner::new());
+    let p = Doc::parse(out, &mut Interner::new());
     assert!(
         p.ast().is_clean(),
         "the formatted text must reparse clean: {:?}",
@@ -1015,8 +1014,8 @@ fn postfix_assert_reprints() {
 fn postfix_assert_reprint_preserves_the_tree() {
     let src = "function f() -> nil { let v = (a + b)!.m(1)!; }";
     let out = fmt(src);
-    let in_doc = parse_with_recover(src.to_string(), &mut Interner::new());
-    let out_doc = parse_with_recover(out.clone(), &mut Interner::new());
+    let in_doc = Doc::parse(src.to_string(), &mut Interner::new());
+    let out_doc = Doc::parse(out.clone(), &mut Interner::new());
     assert!(
         in_doc.ast().is_clean() && out_doc.ast().is_clean(),
         "both sides parse clean"

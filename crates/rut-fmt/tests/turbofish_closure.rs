@@ -7,12 +7,11 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::parse_with_recover;
 use rut_ast::{AstPrinter, Doc, Interner};
 use rut_fmt::{format, Style};
 
 fn parse_clean(src: &str) -> Doc {
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     assert!(
         doc.ast().is_clean(),
         "source must parse clean: {src:?}\n{:?}",

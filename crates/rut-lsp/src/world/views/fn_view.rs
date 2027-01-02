@@ -273,7 +273,7 @@ impl<'a> FnView<'a> {
         let doc = &self.file.doc;
         let ast = doc.ast();
         self.h.downcast::<MethodDeclNode>()?;
-        let parent = ast.parent(self.h)?;
+        let parent = self.file.index.parent(self.h)?;
         if let Some(d) = parent.downcast::<StructNode>() {
             return Some(doc.text(d.get(ast).name.span).to_string());
         }
@@ -287,7 +287,7 @@ impl<'a> FnView<'a> {
     pub(crate) fn owner_ident(&self) -> Option<rut_ast::IdentId> {
         let ast = self.ast();
         self.h.downcast::<MethodDeclNode>()?;
-        let parent = ast.parent(self.h)?;
+        let parent = self.file.index.parent(self.h)?;
         let d = parent.downcast::<StructNode>()?;
         Some(d.get(ast).name.ident)
     }

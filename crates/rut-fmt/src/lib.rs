@@ -47,7 +47,7 @@ use rut_ast::Interner;
 /// recovering parse collects every diag, not just the first). The
 /// caller renders them (`rut fmt` labels the group with the real path).
 pub fn format(src: &str, style: &Style) -> Result<String, Vec<Diag>> {
-    let doc = rut_ast::parser::parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = rut_ast::Doc::parse(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     if !ast.is_clean() {
         return Err(ast.errors().to_vec());
@@ -56,8 +56,10 @@ pub fn format(src: &str, style: &Style) -> Result<String, Vec<Diag>> {
     let text = doc.text(doc.span());
     // the leaf layer on demand: the lexer's production output over the
     // same raw text supplies tokens, comments, and the raw line table
-    // in one pass
-    let leaf = rut_ast::lexer::lexer::Lexer::new(text).run();
+    // in one pass; the leaf lex's diag rows are unread — the
+    // formatter's own report is `ast.errors()` from the doc's parse
+    let mut lex_diags = rut_ast::lexer::diag::DiagBudget::new();
+    let leaf = rut_ast::lexer::Lexer::new(text).run(&mut lex_diags);
     let runs = comments::runs_from_comments(&leaf.comments, &leaf.toks, &leaf.line_starts);
     let printer = printer::P::new(ast, text, style, runs, &doc, &leaf.toks);
     printer.print_module()

@@ -4,7 +4,8 @@
 //! trivia once, and `\n`/`\r\n`/lone `\r` are each one logical line
 //! break. Decoded string values still spell a line break as `\n`.
 
-use rut_ast::lexer::lexer::Lexer;
+mod common;
+
 use rut_ast::lexer::token::Tok;
 use rut_ast::{Doc, Interner};
 
@@ -25,8 +26,8 @@ fn raw_text_is_the_artifact_and_tokens_span_it() {
 #[test]
 fn raw_crlf_and_lone_cr_are_logical_line_breaks_with_raw_spans() {
     let src = "let a = 1;\r\nlet b = a;\rlet c = b;\r\n";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     let text = src;
     // spans slice the raw source exactly
     for t in &out.toks {
@@ -57,8 +58,8 @@ fn raw_crlf_and_lone_cr_are_logical_line_breaks_with_raw_spans() {
 #[test]
 fn crlf_and_cr_in_literals_normalize_decoded_value_but_not_span() {
     let src = "r#\"a\r\nb\"#\r\nf#\"x\ry\"#";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     let raw = match &out.toks[0].tok {
         Tok::RawStr(s) => s,
         other => panic!("expected RawStr, got {other:?}"),
@@ -86,8 +87,8 @@ fn crlf_and_cr_in_literals_normalize_decoded_value_but_not_span() {
 #[test]
 fn one_leading_bom_is_skipped_once_and_other_boms_diagnose_at_raw_spans() {
     let src = "\u{feff}let x = 1;\n";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     assert_eq!(
         out.toks[0].span.lo, 3,
         "the first token starts after raw BOM"
@@ -98,11 +99,11 @@ fn one_leading_bom_is_skipped_once_and_other_boms_diagnose_at_raw_spans() {
     );
 
     let src = "\u{feff}\u{feff}let x = 1;\n";
-    let out = Lexer::new(src).run();
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert!(out.diags[0].message.contains("unexpected character"));
+    let (out, diags) = common::lex(src);
+    assert_eq!(diags.rows().len(), 1, "{:?}", diags.rows());
+    assert!(diags.rows()[0].message.contains("unexpected character"));
     assert_eq!(
-        (out.diags[0].span.lo, out.diags[0].span.hi),
+        (diags.rows()[0].span.lo, diags.rows()[0].span.hi),
         (3, 6),
         "the second BOM diagnoses at its raw span"
     );
@@ -111,9 +112,9 @@ fn one_leading_bom_is_skipped_once_and_other_boms_diagnose_at_raw_spans() {
 
     let src = "let x = 1;\u{feff}let y = 2;\n";
     let p = "let x = 1;".len() as u32;
-    let out = Lexer::new(src).run();
-    let d = out
-        .diags
+    let (_, diags) = common::lex(src);
+    let d = diags
+        .rows()
         .iter()
         .find(|d| d.message.contains("unexpected character"))
         .expect("mid-file BOM diagnoses");
@@ -124,8 +125,8 @@ fn one_leading_bom_is_skipped_once_and_other_boms_diagnose_at_raw_spans() {
 #[test]
 fn comment_rows_measure_raw_line_breaks_and_attach_over_crlf_and_cr() {
     let src = "const a = 1;\r\n/// one\r\n/// two\rconst b = 2;\r";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "{:?}", diags.rows());
     assert_eq!(out.comments.len(), 2);
     // line comments stop before the raw line break and trim raw spaces/tabs
     assert_eq!(

@@ -25,8 +25,8 @@ use self::names::classify_ast;
 use self::recover::finalize;
 use self::tokens::classify_token;
 
+pub(crate) use self::doc::on_name;
 pub use self::doc::Document;
-pub(crate) use self::doc::{node_at_caret, on_name};
 pub(crate) use self::legend::is_cap;
 pub use self::legend::{is_keyword, is_primitive_ty, TokenType};
 pub(crate) use self::symbols::symbols;

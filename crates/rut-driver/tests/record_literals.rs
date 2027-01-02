@@ -214,8 +214,7 @@ fn covered_after_visible() {
 /// "expected `fn` after `host`" error.
 #[test]
 fn host_struct_is_not_grammar() {
-    use rut_ast::parser::parse_with_recover;
-    let doc = parse_with_recover(
+    let doc = rut_ast::Doc::parse(
         "export host struct Location {\n    file: string,\n    line: int32,\n}\n".to_string(),
         &mut rut_ast::Interner::new(),
     );

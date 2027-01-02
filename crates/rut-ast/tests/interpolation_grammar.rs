@@ -10,7 +10,6 @@ mod common;
 use common::{first_fn_body, parse};
 
 use rut_ast::lexer::token::{FPart, Tok};
-use rut_ast::parser::parse_with_recover;
 use rut_ast::{AstPrinter, Doc, ExprRef, FPartAst, Interner, InterpolationRef, StmtRef};
 
 const HOLDS_ONE: &str = "an interpolation holds one reference — write {name}";
@@ -302,7 +301,7 @@ fn level0_newline_in_interpolation_or_comment_is_lexer_rows() {
 #[test]
 fn multiline_interpolation_keeps_spans_and_tokens() {
     let src = "function f() -> nil {\n    let s = f\"{x}\";\n}\n";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     assert!(
         doc.ast().is_clean(),
         "the multiline interpolation parses clean: {:?}",

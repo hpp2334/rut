@@ -9,7 +9,7 @@ mod common;
 
 use common::{first_fn_body, parse};
 
-use rut_ast::{BlockNode, ExprRef, FnNode, ItemRef, Span};
+use rut_ast::{BlockNode, ExprRef, FnNode, ItemRef, Span, TreeIndex};
 
 #[test]
 fn block_spans_end_at_their_own_brace() {
@@ -108,7 +108,7 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     );
     // the fn's last token — the `>` at 48..49 — answers the Fn, never
     // a block
-    let at = ast
+    let at = TreeIndex::build(ast)
         .node_at(n - 1)
         .expect("a real node at the fn's last token");
     assert!(

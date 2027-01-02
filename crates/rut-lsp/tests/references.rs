@@ -636,3 +636,110 @@ both_uri_shapes! {
         assert!(hits.iter().all(|l| l["uri"] == uri || l["uri"] == sibling), "{hits:?}");
     }
 }
+
+#[test]
+fn require_bounds_are_name_positions() {
+    // the requires bound's type names are recorded name positions —
+    // the bound spelling joins the interface's reference set
+    let mut s = S::boot();
+    let src = "interface Show { }\nfunction f<T requires Show>(x: T) -> nil { nil }\n";
+    let uri = "file:///t/main.rut";
+    let hits = s.refs_in(uri, src, "Show", 2, 0, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![
+            byte_of(src, "interface Show", 1) + 10,
+            byte_of(src, "Show>(x", 1)
+        ],
+        "the bound spelling is a name position beside the decl: {hits:?}"
+    );
+}
+
+#[test]
+fn generic_type_arguments_are_name_positions() {
+    // a generic argument rides the reference set of the type it names
+    let mut s = S::boot();
+    let src = "struct T { }\nfunction f(x: Vec<T>) -> ?T { x }\n";
+    let uri = "file:///t/main.rut";
+    let hits = s.refs_in(uri, src, "Vec<T>", 1, 4, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![
+            byte_of(src, "struct T", 1) + 7,
+            byte_of(src, "Vec<T>", 1) + 4,
+            byte_of(src, "?T", 1) + 1
+        ],
+        "the annotation's argument and the ret's argument both join: {hits:?}"
+    );
+}
+
+#[test]
+fn impl_clause_names_are_name_positions() {
+    // the clause's leaf and its generic arguments are recorded name
+    // positions of the types they name
+    let mut s = S::boot();
+    let src = "struct Shape { }\nstruct Inner { }\nstruct C implement Shape<Inner> { x: int32; }\nstruct S implement Shape { y: int32; }\n";
+    let uri = "file:///t/main.rut";
+    // the generic argument inside the clause joins Inner's set
+    let hits = s.refs_in(uri, src, "Shape<Inner>", 1, 6, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![
+            byte_of(src, "struct Inner", 1) + 7,
+            byte_of(src, "Shape<Inner>", 1) + 6
+        ],
+        "the clause argument joins the argument type's set: {hits:?}"
+    );
+    // both clause leaves join Shape's set
+    let hits = s.refs_in(uri, src, "struct Shape", 1, 7, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![
+            byte_of(src, "struct Shape", 1) + 7,
+            byte_of(src, "implement Shape<Inner>", 1) + 10,
+            byte_of(src, "implement Shape {", 1) + 10
+        ],
+        "the clause leaves join the interface's set: {hits:?}"
+    );
+}
+
+#[test]
+fn record_keys_are_name_positions_once() {
+    // a data record's explicit key and its shorthand each ride the
+    // field's reference set — emitted once, never doubled; a map
+    // literal's bare key is a VALUE use (the param's set)
+    let mut s = S::boot();
+    let src = "struct P { x: int32; }\nfunction f(k: string) -> nil {\n    let a = P { x: 1 };\n    let b = map::<string, int32> { k: 1, \"s\": 2 };\n    let c = P { x };\n    nil\n}\n";
+    let uri = "file:///t/main.rut";
+    // the field x: its decl + the explicit `x: 1` key (the shorthand
+    // spells the same span once in the inventory and resolves as a
+    // plain value use — the pre-existing label shape)
+    let hits = s.refs_in(uri, src, "P { x: 1 }", 1, 4, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![
+            byte_of(src, "P { x: int32", 1) + 4,
+            byte_of(src, "P { x: 1 }", 1) + 4
+        ],
+        "the field's set: decl, explicit key — once each: {hits:?}"
+    );
+    // the map's bare key `k` is a value use of the param
+    let hits = s.refs_in(uri, src, "k: string", 1, 0, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![byte_of(src, "k: string", 1), byte_of(src, "{ k: 1", 1) + 2],
+        "the param's set: its decl and the map key: {hits:?}"
+    );
+}

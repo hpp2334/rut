@@ -3,9 +3,10 @@
 //! visibility (`import` is `Vis::Self_`, `export`/`export(pkg)` is
 //! the re-export).
 
+use super::modifier::{item_vis, ModifierNode};
+use super::{ItemRef, Vis};
 use crate::ast::doc::DocData;
-use crate::ast::item::record::{item_vis, ModifierNode};
-use crate::ast::item::{ItemRef, Vis};
+use crate::ast::handle::{AnyHandle, Handle, NodeChildren};
 use crate::lexer::span::Span;
 use crate::slot_alloc;
 use crate::Name;
@@ -75,3 +76,9 @@ impl ImportNode {
 }
 
 slot_alloc!(ImportNode, ItemRef::Import);
+
+impl NodeChildren for ImportNode {
+    /// the import edge holds no child nodes (names and the specifier
+    /// are data on the node)
+    fn children(_h: Handle<Self>, _ast: &crate::Ast, _visit: &mut dyn FnMut(AnyHandle)) {}
+}

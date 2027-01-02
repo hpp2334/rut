@@ -6,7 +6,7 @@ mod common;
 
 use common::{last_fn_body, let_init, parse};
 
-use rut_ast::{Ast, AstPrinter, Doc, ExprRef, ItemRef, StmtRef, TyRef};
+use rut_ast::{Ast, AstPrinter, Doc, ExprRef, ItemRef, StmtRef, TreeIndex, TyRef};
 
 fn init(src: &str) -> (Doc, ExprRef) {
     let (doc, diags) = parse(src);
@@ -207,19 +207,6 @@ fn plain_for_of_keeps_an_absent_pattern() {
 }
 
 #[test]
-fn binding_pass_registers_every_destructured_loop_name() {
-    let (doc, diags) = parse("function f(m: int32) { for (const (k, v) of m) { let _x = k; } }");
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let names: Vec<&str> = doc
-        .bindings()
-        .iter()
-        .filter(|b| matches!(b.kind, rut_ast::BindKind::IterVar))
-        .map(|b| doc.text(b.name.span))
-        .collect();
-    assert_eq!(names, ["k", "v"], "both destructured names are bound");
-}
-
-#[test]
 fn an_unterminated_record_literal_still_returns() {
     // the recovery loop must make progress at EOF: an interpolation
     // followed by an open record-literal token and never closed used to
@@ -245,6 +232,7 @@ function f(k: string) -> nil {
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
+    let index = TreeIndex::build(ast);
     let body = last_fn_body(ast);
     let stmts = &body.get(ast).stmts;
 
@@ -267,26 +255,26 @@ function f(k: string) -> nil {
         for fi in fields {
             if fi.key.any() == fi.value.any() {
                 assert!(!fi.colon, "only a shorthand shares the node");
-                assert_eq!(ast.parent(fi.key.any()), Some(rec));
+                assert_eq!(index.parent(fi.key.any()), Some(rec));
                 assert_eq!(
-                    ast.node_at(fi.key.span(ast).lo),
+                    index.node_at(fi.key.span(ast).lo),
                     Some(fi.key.any()),
                     "the shorthand node is indexed once"
                 );
             } else {
                 for child in [fi.key, fi.value] {
                     assert_eq!(
-                        ast.parent(child.any()),
+                        index.parent(child.any()),
                         Some(rec),
                         "record entry child has the literal as parent"
                     );
                     assert_eq!(
-                        ast.node_at(child.span(ast).lo),
+                        index.node_at(child.span(ast).lo),
                         Some(child.any()),
                         "record entry child is reachable through node_at"
                     );
                     assert!(
-                        ast.ancestors(child.any()).any(|a| a == rec),
+                        index.ancestors(child.any()).any(|a| a == rec),
                         "record entry child has the literal in its ancestor chain"
                     );
                 }

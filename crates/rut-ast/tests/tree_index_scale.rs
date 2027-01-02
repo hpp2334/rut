@@ -9,7 +9,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::parse;
-use rut_ast::{AnyHandle, Ast, ExprRef, ItemRef, Span};
+use rut_ast::{AnyHandle, Ast, ExprRef, ItemRef, Span, TreeIndex};
 
 fn const_source(items: usize) -> String {
     let mut src = String::new();
@@ -62,10 +62,10 @@ fn query_positions(len: u32, count: usize) -> Vec<u32> {
     out
 }
 
-fn time_queries(ast: &Ast, positions: &[u32]) -> Duration {
+fn time_queries(index: &rut_ast::TreeIndex, positions: &[u32]) -> Duration {
     let mut warm = 0u64;
     for &pos in positions {
-        warm = warm.wrapping_add(ast.node_at(pos).map_or(0, |h| u64::from(h.idx)));
+        warm = warm.wrapping_add(index.node_at(pos).map_or(0, |h| u64::from(h.idx)));
     }
     std::hint::black_box(warm);
     let mut best = Duration::MAX;
@@ -73,7 +73,7 @@ fn time_queries(ast: &Ast, positions: &[u32]) -> Duration {
         let start = Instant::now();
         let mut sum = 0u64;
         for &pos in positions {
-            sum = sum.wrapping_add(ast.node_at(pos).map_or(0, |h| u64::from(h.idx)));
+            sum = sum.wrapping_add(index.node_at(pos).map_or(0, |h| u64::from(h.idx)));
         }
         let elapsed = start.elapsed();
         std::hint::black_box(sum);
@@ -92,6 +92,8 @@ fn node_at_query_cost_is_sublinear_in_tree_size() {
     assert!(large_diags.is_empty(), "large tree parses clean");
     let small = small_doc.ast();
     let large = large_doc.ast();
+    let small_index = TreeIndex::build(small);
+    let large_index = TreeIndex::build(large);
 
     let small_rows = simple_rows(small);
     let large_rows = simple_rows(large);
@@ -106,7 +108,7 @@ fn node_at_query_cost_is_sublinear_in_tree_size() {
     // deterministic sample plus total-query edges of the large tree
     for pos in 0..=small_src.len() as u32 {
         assert_eq!(
-            small.node_at(pos),
+            small_index.node_at(pos),
             reference_node_at(&small_rows, pos),
             "small tree node_at({pos})"
         );
@@ -123,7 +125,7 @@ fn node_at_query_cost_is_sublinear_in_tree_size() {
     ]);
     for pos in probes {
         assert_eq!(
-            large.node_at(pos),
+            large_index.node_at(pos),
             reference_node_at(&large_rows, pos),
             "large tree node_at({pos})"
         );
@@ -134,8 +136,8 @@ fn node_at_query_cost_is_sublinear_in_tree_size() {
     let count = 50_000;
     let small_positions = query_positions(small_src.len() as u32, count);
     let large_positions = query_positions(len, count);
-    let small_time = time_queries(small, &small_positions);
-    let large_time = time_queries(large, &large_positions);
+    let small_time = time_queries(&small_index, &small_positions);
+    let large_time = time_queries(&large_index, &large_positions);
     assert!(
         small_time > Duration::ZERO,
         "small tree timing must be nonzero"

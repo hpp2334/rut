@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// Tokens that must not appear in `rut-compiler/src`: the compiler borrows
 /// parsed docs through `PackageInput`, it never parses or stages.
-const FORBIDDEN: [&str; 8] = [
+const FORBIDDEN: [&str; 7] = [
     "Doc::parse(",
-    "parse_with_recover(",
     "StagedPkg",
     "ModuleSource",
     "stage_children(",

@@ -3,26 +3,17 @@
 //! diagnostic and no cascade; balanced depth anchors stay exact; the
 //! lexer never emits `nesting too deep`.
 
+mod common;
+
 use std::sync::mpsc;
 use std::time::Duration;
 
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
-
-fn lex(
-    src: &str,
-) -> (
-    Vec<rut_ast::lexer::token::Token>,
-    Vec<rut_ast::lexer::diag::Diag>,
-) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
 
 fn parse_bounded(src: String) -> (rut_ast::Doc, Vec<rut_ast::lexer::diag::Diag>) {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let doc = rut_ast::parser::parse_with_recover(src, &mut rut_ast::Interner::new());
+        let doc = rut_ast::Doc::parse(src, &mut rut_ast::Interner::new());
         let diags = doc.ast().errors().to_vec();
         let _ = tx.send((doc, diags));
     });
@@ -171,7 +162,9 @@ fn lexer_never_emits_nesting_too_deep() {
         "f\"{".repeat(1000),
         "(".repeat(1000),
     ] {
-        let (_, diags) = lex(&src);
+        let (out, budget) = common::lex(&src);
+        let _ = out.toks;
+        let diags = budget.rows();
         assert!(
             !diags.iter().any(|d| d.message == "nesting too deep"),
             "the lexer emits no depth verdict: {diags:?}"

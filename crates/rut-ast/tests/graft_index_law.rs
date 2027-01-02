@@ -11,12 +11,12 @@ mod common;
 
 use common::parse;
 
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::token::{Comment, Tok, Token};
 use rut_ast::{CommentData, Doc, Interner, ItemRef};
 
 fn tokens_of(src: &str) -> Vec<Token> {
-    Lexer::new(src).run().toks
+    let (out, _) = common::lex(src);
+    out.toks
 }
 
 fn between<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
@@ -102,8 +102,8 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
             .unwrap_or_else(|e| panic!("{rel}: {e}"))
     };
     let mod_rs = read("src/parser/mod.rs");
-    let stmt_rs = read("src/parser/stmt.rs");
-    let lexer_lexeme_rs = read("src/lexer/lexer/lexeme.rs");
+    let stmt_rs = read("src/parser/frame/block.rs");
+    let lexer_lexeme_rs = read("src/lexer/lexeme.rs");
     let token_rs = read("src/lexer/token.rs");
 
     // The parser owns no comment scanning: no Graft/graft_table and no
@@ -111,7 +111,15 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
     assert!(!mod_rs.contains("struct Graft"));
     assert!(!mod_rs.contains("fn graft_table"));
     assert!(!token_rs.contains("struct CommentRow"));
-    assert!(mod_rs.contains("comments: Vec<Comment>"));
+    assert!(mod_rs.contains("comments: &'a [Comment]"));
+    // the entry is the constructor and the verb — no free entry
+    // function, no store swap, no throwaway root
+    for forbidden in ["parse_item_window(", "fn parse_tree(", "mem::replace(ast"] {
+        assert!(
+            !mod_rs.contains(forbidden),
+            "parser/mod.rs must not contain `{forbidden}`"
+        );
+    }
     let comment_struct = between(&token_rs, "pub struct Comment {", "\n}\n");
     for field in ["span:", "next_code:", "nl_after:", "attachable:"] {
         assert!(comment_struct.contains(field), "Comment misses `{field}`");
@@ -140,7 +148,7 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
     let doc_above = between(
         &mod_rs,
         "pub(crate) fn doc_above",
-        "\n    // ---- the driver loop",
+        "\n    // ---- the entry verb: fences, driver, root, panel ----",
     );
     assert!(
         doc_above.contains("partition_point"),
@@ -151,15 +159,12 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
         "doc_above must not scan the table: {doc_above}"
     );
 
-    // One close-ahead table per parse window, built once.
-    let window = between(
-        &mod_rs,
-        "pub(crate) fn parse_item_window(",
-        "\n/// One-pass close-ahead table",
-    );
+    // One close-ahead table per parse, built once in the one
+    // constructor.
+    let ctor = between(&mod_rs, "pub(crate) fn new(", "\n    }\n");
     assert!(
-        window.contains("close_ahead_table(toks)"),
-        "parse_item_window must build the close-ahead table once"
+        ctor.contains("close_ahead_table(toks)"),
+        "Parser::new must build the close-ahead table once"
     );
     assert!(
         mod_rs.contains("pub(crate) fn close_ahead_at"),
@@ -173,7 +178,7 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
     // The block guard reads the table — no forward brace scan remains.
     let guard = between(&stmt_rs, "fn closes_at_own_level_ahead", "\n}\n");
     assert!(
-        guard.contains("p.close_ahead_at(p.pos)"),
+        guard.contains("self.close_ahead_at(self.pos)"),
         "the guard must be a table lookup: {guard}"
     );
     assert!(
@@ -184,7 +189,7 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
         !stmt_rs.contains("for t in &p.toks")
             && !stmt_rs.contains("for t in p.remaining_tokens()")
             && !stmt_rs.contains("for t in p.toks"),
-        "stmt.rs must contain no forward brace scan"
+        "frame/block.rs must contain no forward brace scan"
     );
 }
 
@@ -193,7 +198,8 @@ fn doc_chains_match_the_reference_linear_walk() {
     // Explicit expectations for the reference itself, so a broken
     // reference cannot silently agree with a broken parser.
     let proof = "/// one\n/// two\nconst target = 1;\n";
-    let comments = Lexer::new(proof).run().comments;
+    let (out, _) = common::lex(proof);
+    let comments = out.comments;
     let target_lo = proof.find("const target").unwrap() as u32;
     assert_eq!(
         reference_doc_chain(proof, &comments, target_lo)
@@ -230,7 +236,8 @@ fn doc_chains_match_the_reference_linear_walk() {
     for prefix in prefixes {
         for suffix in suffixes {
             let src = format!("{prefix}const target = 1;\n{suffix}");
-            let comments = Lexer::new(&src).run().comments;
+            let (out, _) = common::lex(&src);
+            let comments = out.comments;
             let doc = Doc::parse(src.clone(), &mut Interner::new());
             assert!(
                 doc.ast().errors().is_empty(),

@@ -1,11 +1,24 @@
 //! Types and the type slot. `TypeKind`-era names carry the `Ty` prefix
-//! (the compiler's type-table kind owns `TyKind`).
+//! (the compiler's type-table kind owns `TyKind`). Each type kind is
+//! the file named for it beside this surface.
+
+mod array;
+mod fn_;
+mod opt;
+mod path;
+mod tuple;
+mod union;
+
+pub use array::TyArrayNode;
+pub use fn_::TyFnNode;
+pub use opt::TyOptNode;
+pub use path::{SelfTyNode, TyPathNode};
+pub use tuple::TyTupleNode;
+pub use union::TyUnionNode;
 
 use crate::ast::error::ErrorNode;
-use crate::ast::expr::PathSeg;
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::lexer::span::Span;
-use crate::slot_alloc;
 
 #[derive(Clone, Copy, Debug)]
 pub enum TyRef {
@@ -53,66 +66,21 @@ impl TyRef {
     pub fn is_self(self) -> bool {
         matches!(self, TyRef::Self_(_))
     }
+    /// the slot's structural children — each variant's node hands the
+    /// walk its own declaration
+    pub fn children(self, ast: &crate::Ast, visit: &mut dyn FnMut(AnyHandle)) {
+        crate::slot_children!(
+            self,
+            ast,
+            visit,
+            TyRef::Path,
+            TyRef::Self_,
+            TyRef::Fn,
+            TyRef::Opt,
+            TyRef::Array,
+            TyRef::Tuple,
+            TyRef::Union,
+            TyRef::Error,
+        )
+    }
 }
-
-/// path type — a trait name in type position is the object type
-#[derive(Clone, Debug)]
-pub struct TyPathNode {
-    pub span: Span,
-    pub segs: Vec<PathSeg>,
-}
-
-/// `Self` — the enclosing type's own name in type position (`-> Self`,
-/// `?Self`, `impl Self`, the `Self { .. }` literal's head). One token,
-/// no segments.
-#[derive(Clone, Debug)]
-pub struct SelfTyNode {
-    pub span: Span,
-}
-
-/// fn type: `fn(Store, P) -> R` — params are bare types; an omitted
-/// return is STRUCTURE (`ret: None` — the implicit nil is not a name;
-/// the printer and the formatter render the same `nil` bytes it always
-/// did)
-#[derive(Clone, Debug)]
-pub struct TyFnNode {
-    pub span: Span,
-    pub params: Vec<TyRef>,
-    pub ret: Option<TyRef>,
-}
-
-/// `?T` — the nullable, prefix-only
-#[derive(Clone, Debug)]
-pub struct TyOptNode {
-    pub span: Span,
-    pub inner: TyRef,
-}
-
-/// `[T]` — the growable heap array
-#[derive(Clone, Debug)]
-pub struct TyArrayNode {
-    pub span: Span,
-    pub elem: TyRef,
-}
-
-/// tuple type `(A, B, ..)`
-#[derive(Clone, Debug)]
-pub struct TyTupleNode {
-    pub span: Span,
-    pub elems: Vec<TyRef>,
-}
-
-/// `A | B` — bound-only union (requires bounds and union aliases)
-#[derive(Clone, Debug)]
-pub struct TyUnionNode {
-    pub span: Span,
-    pub elems: Vec<TyRef>,
-}
-
-slot_alloc!(TyPathNode, TyRef::Path);
-slot_alloc!(SelfTyNode, TyRef::Self_);
-slot_alloc!(TyFnNode, TyRef::Fn);
-slot_alloc!(TyOptNode, TyRef::Opt);
-slot_alloc!(TyArrayNode, TyRef::Array);
-slot_alloc!(TyTupleNode, TyRef::Tuple);
-slot_alloc!(TyUnionNode, TyRef::Union);

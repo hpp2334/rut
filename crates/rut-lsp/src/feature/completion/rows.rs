@@ -10,6 +10,7 @@ use ls_types::{
 use super::CompletionKind;
 use crate::world::ty::{Ty, TyForm};
 use crate::world::views::{ConstView, FnView, MemberView, TyView};
+use crate::world::{BindKind, Binding};
 
 /// One completion item — plain data; the server maps it to LSP types.
 #[derive(Debug, Clone)]
@@ -69,7 +70,7 @@ pub(super) trait CompletionRow {
 /// A binding row — the rows carry interner ids, the wire spells them;
 /// the detail rides the doc's own text join
 pub(super) struct BindRow<'a> {
-    pub b: &'a rut_ast::Binding,
+    pub b: &'a Binding,
     pub doc: &'a crate::world::File,
     /// the resolver's declared-or-inferred answer (the tier's one
     /// resolver read per row)
@@ -144,8 +145,8 @@ impl CompletionRow for Row<'_> {
             }
             Row::Const(_) => CompletionKind::Const,
             Row::Bind(r) => match r.b.kind {
-                rut_ast::BindKind::Param => CompletionKind::Parameter,
-                rut_ast::BindKind::Let | rut_ast::BindKind::IterVar => CompletionKind::Variable,
+                BindKind::Param => CompletionKind::Parameter,
+                BindKind::Let | BindKind::IterVar => CompletionKind::Variable,
             },
             Row::Kw(_) => CompletionKind::Keyword,
         }

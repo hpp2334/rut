@@ -1,25 +1,35 @@
 //! Items and the item slot. One struct per kind; data (span, name,
-//! doc) directly inside (D1); `ItemRef` is the small tagged-handle
-//! walk surface with its `Error` variant (D2).
+//! doc) directly inside; `ItemRef` is the small tagged-handle walk
+//! surface with its `Error` variant. Each kind is the file named for
+//! it beside this surface.
 
-mod const_decl;
-mod enum_decl;
-mod func;
+mod alias;
+mod const_;
+mod enum_;
+mod field;
+mod function;
 mod import;
-mod module_decl;
-mod record;
-mod type_alias;
+mod interface;
+mod method;
+mod modifier;
+mod module;
+mod param;
+mod primitive;
+mod struct_;
 
-pub use const_decl::ModuleConstNode;
-pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};
-pub use func::{FnNode, ParamNode, ParamRef, SelfParamNode};
+pub use alias::AliasNode;
+pub use const_::ModuleConstNode;
+pub use enum_::{EnumMemberNode, EnumNode, MemberRef};
+pub use field::{FieldDeclNode, FieldRef};
+pub use function::FnNode;
 pub use import::{ImportClause, ImportName, ImportNode, Specifier};
-pub use module_decl::ModuleNode;
-pub use record::{
-    item_is_async, item_linkage, item_vis, FieldDeclNode, FieldRef, InterfaceNode, Linkage,
-    MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode, StructNode,
-};
-pub use type_alias::AliasNode;
+pub use interface::InterfaceNode;
+pub use method::{MethodDeclNode, MethodRef};
+pub use modifier::{item_is_async, item_linkage, item_vis, Linkage, ModKind, ModifierNode, Vis};
+pub use module::ModuleNode;
+pub use param::{ParamNode, ParamRef, SelfParamNode};
+pub use primitive::PrimitiveNode;
+pub use struct_::StructNode;
 
 use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
@@ -74,19 +84,25 @@ impl ItemRef {
             ItemRef::Error,
         )
     }
-}
-
-/// module-item visibility — the three flat tiers
-/// (`export`/`public` spellings; members keep the member dial)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Vis {
-    /// `export` (an item) / `public` (a member) — crosses packages
-    Pub,
-    /// `export(pkg)` / `public(pkg)` — package-wide, no further
-    Pkg,
-    /// unannotated module items **and members** — file-private
-    /// (the default)
-    Self_,
+    /// the slot's structural children — each variant's node hands the
+    /// walk its own declaration
+    pub fn children(self, ast: &crate::Ast, visit: &mut dyn FnMut(AnyHandle)) {
+        crate::slot_children!(
+            self,
+            ast,
+            visit,
+            ItemRef::Module,
+            ItemRef::Import,
+            ItemRef::Alias,
+            ItemRef::ModuleConst,
+            ItemRef::Enum,
+            ItemRef::Struct,
+            ItemRef::Interface,
+            ItemRef::Fn,
+            ItemRef::Primitive,
+            ItemRef::Error,
+        )
+    }
 }
 
 impl Handle<ModuleNode> {

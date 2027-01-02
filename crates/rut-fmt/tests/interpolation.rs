@@ -9,12 +9,11 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::parse_with_recover;
 use rut_ast::{AstPrinter, Doc, Interner};
 use rut_fmt::{format, Style};
 
 fn parse_clean(src: &str) -> Doc {
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     assert!(
         doc.ast().is_clean(),
         "source must parse clean: {src:?}\n{:?}",
@@ -102,7 +101,7 @@ fn no_layout_newline_inserted_inside_interpolation() {
 fn invalid_interpolations_are_rejected_by_parse_and_fmt() {
     for bad in ["x + 1", "f()", "a.b", "a[0]", "1", " ", "Self"] {
         let src = format!("function f() {{\n    let t = f\"{{{bad}}}\";\n}}");
-        let doc = parse_with_recover(src.clone(), &mut Interner::new());
+        let doc = Doc::parse(src.clone(), &mut Interner::new());
         assert!(
             !doc.ast().is_clean(),
             "invalid interpolation {bad:?} must not parse"
@@ -114,7 +113,7 @@ fn invalid_interpolations_are_rejected_by_parse_and_fmt() {
     }
     // missing closer is refused too
     let src = "function f() {\n    let t = f\"{x\";\n}";
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     assert!(!doc.ast().is_clean());
     assert!(format(src, &Style::default()).is_err());
 }

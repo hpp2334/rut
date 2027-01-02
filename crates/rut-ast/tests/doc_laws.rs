@@ -7,7 +7,7 @@
 
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::Tok;
-use rut_ast::{Doc, ExprRef, Interner, ItemRef, StmtRef};
+use rut_ast::{Doc, ExprRef, Interner, ItemRef, StmtRef, TreeIndex};
 
 fn doc(src: &str) -> Doc {
     Doc::parse(src.to_string(), &mut Interner::new())
@@ -45,18 +45,34 @@ fn tokens_in_is_a_window_not_a_harvest() {
 }
 
 #[test]
-fn name_at_is_the_fence_residue() {
+fn the_fence_residue_is_the_token_under_an_error_node() {
     let d = doc("const ok = 1;\noops here\n");
     // the fence swallows `oops here` — the residue is the word under it
     let bad = Span::new(14, 23);
     assert_eq!(d.text(bad), "oops here");
-    let (span, name) = d.name_at(15).expect("the fence residue");
+    // the composition the consumer spells: the index lands on an
+    // `ErrorNode`, the token under the cursor is the residue
+    let index = TreeIndex::build(d.ast());
+    let h = index.node_at(15).expect("the fence covers the garbage");
+    assert!(
+        h.is::<rut_ast::ErrorNode>(),
+        "the fenced region is an ErrorNode, got {:?}",
+        h.kind
+    );
+    let (span, name) = d.token_at(15).expect("the fence residue");
     assert_eq!(name, "oops");
     assert_eq!(span, Span::new(14, 18));
-    // a real node at the cursor: the tree owns the answer (None here)
-    assert_eq!(d.name_at(6), None, "the `ok` ident sits in a ModuleConst");
-    // dead space (whitespace) is no fence either
-    assert_eq!(d.name_at(13), None);
+    // a real node at the cursor: the tree owns the answer (the index
+    // lands on the ModuleConst — no residue read)
+    assert!(
+        !index.node_at(6).unwrap().is::<rut_ast::ErrorNode>(),
+        "the `ok` ident sits in a ModuleConst"
+    );
+    // dead space (whitespace) is neither a fence nor a token: the
+    // index answers the root module (the tree's window), the token
+    // window answers nothing
+    assert!(!index.node_at(13).unwrap().is::<rut_ast::ErrorNode>());
+    assert_eq!(d.token_at(13), None);
 }
 
 #[test]

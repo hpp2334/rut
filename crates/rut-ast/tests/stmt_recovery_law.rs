@@ -1,4 +1,5 @@
-//! Statement recovery law: `let`/`const` one-row fencing, generic
+//! Statement recovery law: THE let rung (a `let`/`const` whose name
+//! parsed keeps a real `LetStmt` whose init is the Error slot), generic
 //! `let mut` recovery, the `for` header missing-`let` fence, nested
 //! declaration refusal in balanced bodies, the standalone-block refusal
 //! and empty `when` arms.
@@ -8,10 +9,10 @@ mod common;
 use common::{first_fn_body, parse};
 
 use rut_ast::lexer::span::Span;
-use rut_ast::{ElseBranch, ItemRef, StmtRef};
+use rut_ast::{ElseBranch, ExprRef, ItemRef, StmtRef};
 
 #[test]
-fn let_and_const_failed_initializers_fence_once_and_the_next_let_parses_clean() {
+fn let_and_const_failed_initializers_take_the_let_rung_and_the_next_let_parses_clean() {
     for (bad, msg) in [
         ("let x = ;", "expected an expression, found `;`"),
         ("let x: ;", "expected a type name, found `;`"),
@@ -28,19 +29,25 @@ fn let_and_const_failed_initializers_fence_once_and_the_next_let_parses_clean() 
         let body = first_fn_body(ast);
         let b = body.get(ast);
         assert_eq!(b.stmts.len(), 2, "{bad}: {:?}", b.stmts);
-        let StmtRef::Error(err) = b.stmts[0] else {
-            panic!(
-                "{bad}: the failed let is one ErrorStmt, got {:?}",
-                b.stmts[0]
-            );
+        // THE let rung: the statement keeps its binding — a real
+        // `LetStmt` whose init is the Error slot carrying the one
+        // fault diag
+        let StmtRef::Let(h) = b.stmts[0] else {
+            panic!("{bad}: the let keeps its node, got {:?}", b.stmts[0]);
+        };
+        let ExprRef::Error(err) = h.get(ast).init else {
+            panic!("{bad}: the init is the Error slot: {:?}", h.get(ast).init);
         };
         let head = src.find("    ").unwrap() as u32 + 4;
         let semi_hi = src.find(';').unwrap() as u32 + 1;
         assert_eq!(
             err.get(ast).span,
             Span::new(head, semi_hi),
-            "{bad}: the ErrorNode covers [region_lo, recovery_end]"
+            "{bad}: the Error slot covers [region_lo, recovery_end]"
         );
+        assert_eq!(err.get(ast).diags.len(), 1, "{bad}: the one fault diag");
+        assert_eq!(err.get(ast).diags[0].span, diags[0].span, "{bad}");
+        assert_eq!(err.get(ast).diags[0].message, msg, "{bad}");
         let StmtRef::Let(next) = b.stmts[1] else {
             panic!("{bad}: the next let must survive: {:?}", b.stmts[1]);
         };

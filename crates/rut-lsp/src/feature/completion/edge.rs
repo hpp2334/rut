@@ -44,7 +44,7 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
     ];
     let mut p0 = None;
     for back in 1..=16u32 {
-        match pos.checked_sub(back).and_then(|p| ast.node_at(p)) {
+        match pos.checked_sub(back).and_then(|p| head.index.node_at(p)) {
             Some(h) if matches!(h.kind, NodeKindId::Module | NodeKindId::Block) => continue,
             Some(h) if CONTEXT_KINDS.contains(&h.kind) => {
                 p0 = Some(h);
@@ -67,7 +67,7 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
     let c = cursor::cursor(w, file, pos);
     // the import tiers — an Import ancestor (imports are ITEMS: only a
     // probe inside the statement itself has one)
-    for a in ast.ancestors(p0) {
+    for a in head.index.ancestors(p0) {
         if a.downcast::<ImportNode>().is_some() {
             return import_edge(w, file, head, ast, a, pos, &c);
         }
@@ -160,7 +160,7 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
     // cursor rides the slot's tail segment (the partial type), or the
     // slot is ABSENT with the `:`/`->` spelled between the head and the
     // cursor
-    for a in ast.ancestors(p0) {
+    for a in head.index.ancestors(p0) {
         if a.is::<rut_ast::ModuleNode>() {
             break;
         }

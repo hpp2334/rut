@@ -122,11 +122,19 @@ fn missing_generic_close_is_one_located_row_and_the_next_let_survives() {
     let body = first_fn_body(ast);
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 2, "{:?}", b.stmts);
-    assert!(
-        matches!(b.stmts[0], StmtRef::Error(_)),
-        "the failed let is one ErrorStmt, got {:?}",
-        b.stmts[0]
-    );
+    // THE let rung: the failed init keeps the binding — a real
+    // `LetStmt` whose init is the Error slot with the one fault diag
+    let StmtRef::Let(h) = b.stmts[0] else {
+        panic!("the let keeps its node: {:?}", b.stmts[0]);
+    };
+    let ExprRef::Error(err) = h.get(ast).init else {
+        panic!("the init is the Error slot: {:?}", h.get(ast).init);
+    };
+    let head = src.find("    ").unwrap() as u32 + 4;
+    let semi_hi = src.find(';').unwrap() as u32 + 1;
+    assert_eq!(err.get(ast).span, Span::new(head, semi_hi));
+    assert_eq!(err.get(ast).diags.len(), 1);
+    assert_eq!(err.get(ast).diags[0].span, diags[0].span);
     let StmtRef::Let(next) = b.stmts[1] else {
         panic!("the next let must survive: {:?}", b.stmts[1]);
     };
@@ -134,20 +142,43 @@ fn missing_generic_close_is_one_located_row_and_the_next_let_survives() {
 }
 
 #[test]
-fn missing_generic_close_before_a_map_body_is_one_row_at_the_lt() {
+fn missing_generic_close_before_a_map_body_takes_the_typed_rungs_three_rows() {
     let src = "function f() {\n    let m = map::<string, int32 { \"a\": 1 };\n    let y = 2;\n}\n";
     let (doc, diags) = parse(src);
-    assert_eq!(diags.len(), 1, "one row for the missing `>`: {diags:?}");
-    assert_eq!(diags[0].message, "expected '>' to close type arguments");
+    // the untyped failed init takes the typed case's shape: the let
+    // keeps its binding and the kept fault token `{` is re-read at
+    // statement position — the type-args row, the standalone-block row
+    // at the record body, and the stray `;` row
+    assert_eq!(diags.len(), 3, "three rows: {diags:?}");
     let lt = src.find("::<").unwrap() as u32 + 2;
+    let lbrace = src.find("{ \"a\"").unwrap() as u32;
+    let semi = src.find(';').unwrap() as u32;
+    assert_eq!(diags[0].message, "expected '>' to close type arguments");
     assert_eq!(diags[0].span, Span::new(lt, lt + 1));
+    assert_eq!(
+        diags[1].message,
+        "a standalone block is not a statement — blocks belong to if/while/for/function/when"
+    );
+    assert_eq!(diags[1].span, Span::new(lbrace, lbrace + 1));
+    assert_eq!(diags[2].message, "expected an expression, found `;`");
+    assert_eq!(diags[2].span, Span::new(semi, semi + 1));
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);
-    assert_eq!(b.stmts.len(), 2, "{:?}", b.stmts);
-    assert!(matches!(b.stmts[0], StmtRef::Error(_)));
-    let StmtRef::Let(next) = b.stmts[1] else {
-        panic!("the next let must survive: {:?}", b.stmts[1]);
+    assert_eq!(b.stmts.len(), 4, "{:?}", b.stmts);
+    let StmtRef::Let(h) = b.stmts[0] else {
+        panic!("the let keeps its node: {:?}", b.stmts[0]);
+    };
+    let ExprRef::Error(err) = h.get(ast).init else {
+        panic!("the init is the Error slot: {:?}", h.get(ast).init);
+    };
+    assert_eq!(
+        err.get(ast).span.text(doc.text(doc.span())),
+        "let m = map::<string, int32",
+        "the Error slot covers the let head through the last consumed token"
+    );
+    let StmtRef::Let(next) = b.stmts[3] else {
+        panic!("the next let must survive: {:?}", b.stmts[3]);
     };
     assert_eq!(doc.text(next.get(ast).name.span), "y");
 }
@@ -182,7 +213,19 @@ fn failed_expression_emits_no_duplicate_row_and_preserves_the_next_statement() {
     let ast = doc.ast();
     let body = first_fn_body(ast);
     let b = body.get(ast);
-    assert!(matches!(b.stmts[0], StmtRef::Error(_)));
+    // THE let rung: the failed init keeps the binding — a real
+    // `LetStmt` whose init is the Error slot with the one fault diag
+    let StmtRef::Let(h) = b.stmts[0] else {
+        panic!("the let keeps its node: {:?}", b.stmts[0]);
+    };
+    let ExprRef::Error(err) = h.get(ast).init else {
+        panic!("the init is the Error slot: {:?}", h.get(ast).init);
+    };
+    let head = src.find("    ").unwrap() as u32 + 4;
+    let semi_hi = src.find(';').unwrap() as u32 + 1;
+    assert_eq!(err.get(ast).span, Span::new(head, semi_hi));
+    assert_eq!(err.get(ast).diags.len(), 1);
+    assert_eq!(err.get(ast).diags[0].span, diags[0].span);
     let StmtRef::Let(next) = b.stmts[1] else {
         panic!("the next let must survive: {:?}", b.stmts[1]);
     };

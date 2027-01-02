@@ -11,7 +11,6 @@ mod common;
 use common::{first_fn_body, let_init, parse};
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::token::Tok;
 use rut_ast::{Ast, AstPrinter, Doc, ExprRef, ItemRef, PatRef, PathSeg, StmtRef, TyRef};
 
@@ -77,13 +76,13 @@ fn no_generics(doc: &Doc) -> bool {
 
 #[test]
 fn fat_arrow_is_not_a_token() {
-    let out = Lexer::new("=>").run();
-    assert!(out.diags.is_empty(), "lexer diags: {:?}", out.diags);
+    let (out, diags) = common::lex("=>");
+    assert!(diags.rows().is_empty(), "lexer diags: {:?}", diags.rows());
     let kinds: Vec<&Tok> = out.toks.iter().map(|t| &t.tok).collect();
     assert_eq!(kinds, [&Tok::Eq, &Tok::Gt, &Tok::Eof]);
 
-    let out = Lexer::new("->").run();
-    assert!(out.diags.is_empty(), "lexer diags: {:?}", out.diags);
+    let (out, diags) = common::lex("->");
+    assert!(diags.rows().is_empty(), "lexer diags: {:?}", diags.rows());
     let kinds: Vec<&Tok> = out.toks.iter().map(|t| &t.tok).collect();
     assert_eq!(kinds, [&Tok::Arrow, &Tok::Eof]);
 }

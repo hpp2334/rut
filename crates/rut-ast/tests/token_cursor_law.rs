@@ -6,7 +6,6 @@ mod common;
 
 use common::{first_fn_body, let_init, parse};
 
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
 use rut_ast::lexer::token::Tok;
 use rut_ast::{Doc, ExprRef, Interner, ItemRef, TyRef};
@@ -146,8 +145,8 @@ function f() {
     let r = a::Box::<int32> { v: 1 };
 }
 ";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "lexer diags: {:?}", out.diags);
+    let (out, diags) = common::lex(src);
+    assert!(diags.rows().is_empty(), "lexer diags: {:?}", diags.rows());
     let doc = clean(src);
     assert_eq!(
         doc.tokens_in(doc.span()),
@@ -190,22 +189,38 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
     let mod_rs = source_of("parser/mod.rs");
     let doc_rs = source_of("document.rs");
 
-    // `parse_item_window` takes a borrowed slice and owns no copy
-    let start = mod_rs
-        .find("pub(crate) fn parse_item_window(")
-        .expect("parse_item_window exists");
-    let end = mod_rs[start..]
-        .find("\n/// One-pass close-ahead table")
-        .map(|i| start + i)
-        .expect("the function's closing boundary");
-    let window_fn = &mod_rs[start..end];
+    // the one engine entry is the constructor and the verb: no free
+    // entry function, no store swap, no throwaway root
+    for forbidden in ["parse_item_window(", "fn parse_tree(", "mem::replace(ast"] {
+        for (name, src) in [("parser/mod.rs", &mod_rs), ("document.rs", &doc_rs)] {
+            assert!(
+                !src.contains(forbidden),
+                "{name} must not contain `{forbidden}`"
+            );
+        }
+    }
+
+    // `Parser::new` takes a borrowed slice and owns no copy — the one
+    // constructor (law 13), its window a field
+    let ctor_start = mod_rs
+        .find("pub(crate) fn new(")
+        .expect("Parser::new exists");
+    let ctor_end = mod_rs[ctor_start..]
+        .find("\n    }\n")
+        .map(|i| ctor_start + i)
+        .expect("the constructor's closing boundary");
+    let ctor = &mod_rs[ctor_start..ctor_end];
     assert!(
-        window_fn.contains("toks: &[Token]"),
-        "parse_item_window must take `&[Token]`"
+        ctor.contains("toks: &'a [Token]"),
+        "Parser::new must take `&'a [Token]`"
     );
     assert!(
-        !window_fn.contains("&mut Vec<Token>"),
-        "parse_item_window must not take `&mut Vec<Token>`"
+        ctor.contains("comments: &'a [Comment]"),
+        "Parser::new must borrow the comment table"
+    );
+    assert!(
+        !ctor.contains("&mut Vec<Token>"),
+        "Parser::new must not take `&mut Vec<Token>`"
     );
     for forbidden in [
         ".clone()",
@@ -216,10 +231,17 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         "window.clone",
     ] {
         assert!(
-            !window_fn.contains(forbidden),
-            "parse_item_window must not contain `{forbidden}`"
+            !ctor.contains(forbidden),
+            "Parser::new must not contain `{forbidden}`"
         );
     }
+
+    // the verb — `Parser::parse(self) -> Ast` — owns the fences, the
+    // root and the panel; no second entry
+    assert!(
+        mod_rs.contains("pub(crate) fn parse(mut self) -> crate::Ast"),
+        "the one verb is `Parser::parse(self) -> Ast`"
+    );
 
     // `expect_gt` models `>>` in pending cursor state, never by rewriting
     let gt_start = mod_rs
@@ -240,14 +262,24 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
     );
 
     // no parser source mutates the token stream (assignment or insert)
-    for name in [
-        "parser/mod.rs",
-        "parser/frame.rs",
-        "parser/item.rs",
-        "parser/expr.rs",
-        "parser/stmt.rs",
-        "parser/ty.rs",
-    ] {
+    let mut names = vec!["parser/mod.rs".to_string()];
+    let parser_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/parser");
+    let mut stack = vec![parser_dir.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("walk src/parser") {
+            let path = entry.expect("parser dir entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let rel = path
+                    .strip_prefix(parser_dir.parent().expect("src dir"))
+                    .expect("under src");
+                names.push(rel.to_string_lossy().to_string());
+            }
+        }
+    }
+    names.sort();
+    for name in &names {
         let src = source_of(name);
         for forbidden in [
             ".toks.insert(",
@@ -275,9 +307,11 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         }
     }
 
-    // the caller passes a borrowed slice, never a cloned window
-    let call_at = doc_rs.find("parse_item_window(").expect("cold parse call");
-    let call_tail = &doc_rs[call_at + "parse_item_window(".len()..];
+    // the cold parse passes a borrowed slice, never a cloned window
+    let call_at = doc_rs
+        .find("let ast = Parser::new(")
+        .expect("cold parse call");
+    let call_tail = &doc_rs[call_at + "let ast = Parser::new(".len()..];
     assert!(
         call_tail.trim_start().starts_with("source.text(),"),
         "the cold parse passes the raw source slice"
@@ -286,11 +320,7 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         call_tail.contains("&toks,"),
         "the cold parse borrows `&toks`"
     );
-    for forbidden in [
-        "window.clone",
-        "parse_item_window(\n            &mut window",
-        "&mut toks,",
-    ] {
+    for forbidden in ["window.clone", "&mut toks,"] {
         assert!(
             !doc_rs.contains(forbidden),
             "document.rs must not contain `{forbidden}`"

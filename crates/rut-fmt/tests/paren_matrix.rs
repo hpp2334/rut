@@ -8,7 +8,6 @@
 mod common;
 
 use common::span_free;
-use rut_ast::parser::parse_with_recover;
 use rut_ast::{AstPrinter, Doc, ExprRef, Interner, ItemRef};
 use rut_fmt::{format, Style};
 
@@ -212,7 +211,7 @@ fn paren_minimality_statement_value() {
     ];
     let mut failures: Vec<String> = Vec::new();
     for (kind, src, want) in cells {
-        let in_doc = parse_with_recover(src.to_string(), &mut Interner::new());
+        let in_doc = Doc::parse(src.to_string(), &mut Interner::new());
         if !in_doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the INPUT does not parse clean: {}",
@@ -232,7 +231,7 @@ fn paren_minimality_statement_value() {
                 "{kind}: the statement's value kept a group: `{out}` != `{want}`"
             ));
         }
-        let out_doc = parse_with_recover(out.clone(), &mut Interner::new());
+        let out_doc = Doc::parse(out.clone(), &mut Interner::new());
         if !out_doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the OUTPUT does not parse clean (a load-bearing \
@@ -296,7 +295,7 @@ fn paren_matrix_every_kind_in_every_role() {
     // the honesty pass: each representative parses clean, to its kind
     for (kind, child) in KINDS {
         let src = format!("const r = ({child});\n");
-        let doc = parse_with_recover(src, &mut Interner::new());
+        let doc = Doc::parse(src, &mut Interner::new());
         if !doc.ast().is_clean() {
             failures.push(format!(
                 "{kind}: the representative does not parse clean: {}",
@@ -323,7 +322,7 @@ fn paren_matrix_every_kind_in_every_role() {
             cells += 1;
             let src = spell(role, child);
             let name = format!("{kind} x {}", role_name);
-            let in_doc = parse_with_recover(src.clone(), &mut Interner::new());
+            let in_doc = Doc::parse(src.clone(), &mut Interner::new());
             if !in_doc.ast().is_clean() {
                 failures.push(format!(
                     "{name}: the INPUT does not parse clean: {}",
@@ -338,7 +337,7 @@ fn paren_matrix_every_kind_in_every_role() {
                     continue;
                 }
             };
-            let out_doc = parse_with_recover(out.clone(), &mut Interner::new());
+            let out_doc = Doc::parse(out.clone(), &mut Interner::new());
             if !out_doc.ast().is_clean() {
                 failures.push(format!(
                     "{name}: the OUTPUT does not parse clean (a load-bearing \

@@ -2211,3 +2211,18 @@ fn a_qualified_namespace_tier_answers_the_dep_module_const() {
     assert!(ls.contains(&"cmk"), "the walked export function answers: {ls:?}");
 }
 }
+
+#[test]
+fn a_failed_annotation_lets_row_shows_after_its_semicolon() {
+    // `let x: = ;` — the annotation rung failed; the binding row is
+    // still there (no annotation, no inferred type) and its scope
+    // reaches past the statement's own `;`
+    let mut s = S::boot();
+    let src = "function f() -> nil { let x: = ; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "let x: = ;", 1);
+    assert!(
+        offers(&items, "x"),
+        "the failed-annotation row completes past its `;`: {:?}",
+        labels(&items)
+    );
+}

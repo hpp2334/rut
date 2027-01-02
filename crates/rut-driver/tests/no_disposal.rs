@@ -32,7 +32,7 @@ fn diags(src: &str) -> Vec<String> {
 }
 
 fn parse_errors(src: &str) -> Vec<String> {
-    let p = rut_ast::parser::parse_with_recover(src.to_string(), &mut rut_ast::Interner::new());
+    let p = rut_ast::Doc::parse(src.to_string(), &mut rut_ast::Interner::new());
     assert!(!p.ast().is_clean(), "source must be a parse error: {src}");
     let errors: Vec<String> = p.ast().errors().iter().map(|d| d.message.clone()).collect();
     assert!(

@@ -3,8 +3,9 @@
 //! summary row appended when rows are dropped — over a cold parse of a
 //! budget-fenced document.
 
+mod common;
+
 use rut_ast::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
-use rut_ast::lexer::lexer::Lexer;
 use rut_ast::lexer::span::Span;
 use rut_ast::Doc;
 use rut_ast::Interner;
@@ -181,17 +182,86 @@ fn a_parse_budget_fenced_file_keeps_one_summary() {
 
 #[test]
 fn lexer_retains_32_rows_and_sets_overflow_on_the_33rd_unique_row() {
-    let out = Lexer::new(&"@".repeat(33)).run();
-    assert_eq!(out.diags.len(), DIAG_MAX, "{:?}", out.diags.len());
+    let (_, diags) = common::lex(&"@".repeat(33));
+    assert_eq!(diags.rows().len(), DIAG_MAX, "{:?}", diags.rows().len());
     assert!(
-        out.overflow,
+        diags.overflow(),
         "the first unique row past the cap sets overflow"
     );
-    assert!(out
-        .diags
+    assert!(diags
+        .rows()
         .iter()
         .all(|d| d.message == "unexpected character `@`"));
-    let out = Lexer::new(&"@".repeat(32)).run();
-    assert_eq!(out.diags.len(), DIAG_MAX);
-    assert!(!out.overflow, "exactly 32 retained rows is not overflow");
+    let (_, diags) = common::lex(&"@".repeat(32));
+    assert_eq!(diags.rows().len(), DIAG_MAX);
+    assert!(
+        !diags.overflow(),
+        "exactly 32 retained rows is not overflow"
+    );
+}
+
+#[test]
+fn one_budget_across_producers_lex_rows_first_then_parse_rows() {
+    // 20 lex errors + 20 parse errors = 40 unique rows: exactly 32 are
+    // retained (lex rows first, the first 12 parse rows after them) and
+    // one summary closes the panel.
+    let src = format!(
+        "offer function main() -> nil {{\n{}{}\n}}\n",
+        "@\n".repeat(20),
+        "    let = ;\n".repeat(20)
+    );
+    let doc = parse(&src);
+    let errors = doc.ast().errors();
+    assert_eq!(errors.len(), DIAG_MAX + 1, "{errors:?}");
+    let real = &errors[..DIAG_MAX];
+    let lex_rows = real
+        .iter()
+        .filter(|d| d.message.starts_with("unexpected character"))
+        .count();
+    assert_eq!(lex_rows, 20, "the 20 lex rows come first: {errors:?}");
+    assert!(
+        real[20..]
+            .iter()
+            .all(|d| !d.message.starts_with("unexpected character")),
+        "parse rows follow the lex rows: {errors:?}"
+    );
+    assert!(
+        is_summary(errors.last().unwrap()),
+        "summary last: {errors:?}"
+    );
+}
+
+#[test]
+fn a_depth_row_past_the_cap_evicts_the_last_retained_row() {
+    // 33 lex errors fill the budget (the 33rd sets overflow), then a deep
+    // parse fires the one exempt `nesting too deep` row: it evicts the
+    // last retained row and stays last, ahead of the summary.
+    let mut src = "@\n".repeat(33);
+    src.push_str("const deep = 1");
+    for _ in 0..100 {
+        src.push_str(" + 1");
+    }
+    src.push_str(";\n");
+    let doc = parse(&src);
+    let errors = doc.ast().errors();
+    assert_eq!(errors.len(), DIAG_MAX + 1, "{errors:?}");
+    let real = &errors[..DIAG_MAX];
+    assert_eq!(
+        real.last().map(|d| d.message.as_str()),
+        Some("nesting too deep"),
+        "the exempt row is retained LAST (the last retained row was evicted): {errors:?}"
+    );
+    let lex_rows = real
+        .iter()
+        .filter(|d| d.message.starts_with("unexpected character"))
+        .count();
+    assert_eq!(
+        lex_rows,
+        DIAG_MAX - 1,
+        "one lex row was evicted: {errors:?}"
+    );
+    assert!(
+        is_summary(errors.last().unwrap()),
+        "summary last: {errors:?}"
+    );
 }

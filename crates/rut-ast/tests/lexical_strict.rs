@@ -1,27 +1,23 @@
 //! The strict-lexeme law: raw source spans, Unicode XID identifiers,
 //! ASCII whitespace only, and only the documented string escapes.
 
-use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::lexer::{is_ident, Lexer};
-use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Tok, Token};
-use rut_ast::parser::parse_with_recover;
+mod common;
+
+use rut_ast::lexer::is_ident;
+use rut_ast::lexer::token::{FloatSuffix, IntSuffix, Tok};
+use rut_ast::Doc;
 use rut_ast::Interner;
 
-fn lex(src: &str) -> (Vec<Token>, Vec<Diag>) {
-    let out = Lexer::new(src).run();
-    (out.toks, out.diags)
-}
-
 fn assert_parses_clean(src: &str) {
-    let doc = parse_with_recover(src.to_string(), &mut Interner::new());
+    let doc = Doc::parse(src.to_string(), &mut Interner::new());
     let errors = doc.ast().errors();
     assert!(errors.is_empty(), "{src:?}: {errors:?}");
 }
 
 fn assert_unexpected_at(src: &str, needle: &str, expected_span: (u32, u32)) {
-    let out = Lexer::new(src).run();
+    let (_, budget) = common::lex(src);
+    let diags = budget.rows();
     let text = src;
-    let diags = out.diags;
     let d = diags
         .iter()
         .find(|d| {
@@ -66,7 +62,9 @@ fn unicode_xid_identifiers_parse_clean() {
         "}\n",
     );
     assert_parses_clean(src);
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     let idents: Vec<&str> = toks
         .iter()
@@ -105,7 +103,8 @@ fn non_ident_non_ascii_symbols_are_unexpected_characters_at_their_span() {
 #[test]
 fn a_mid_file_bom_is_content_and_double_bom_leaves_the_second_unexpected() {
     // one leading BOM is skipped as trivia at scan start
-    let (_, diags) = lex("\u{feff}let x = 1;\n");
+    let (_, budget) = common::lex("\u{feff}let x = 1;\n");
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
 
     // a mid-file BOM is content, never an identifier
@@ -116,7 +115,9 @@ fn a_mid_file_bom_is_content_and_double_bom_leaves_the_second_unexpected() {
     // two leading BOMs: the first is skipped as trivia, the second is
     // content and diagnoses at its raw span
     let src = "\u{feff}\u{feff}let x = 1;\n";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(
         diags[0].message.contains("unexpected character"),
@@ -134,8 +135,9 @@ fn a_mid_file_bom_is_content_and_double_bom_leaves_the_second_unexpected() {
 #[test]
 fn leading_bom_and_raw_line_breaks_stay_in_raw_spans() {
     let src = "\u{feff}let a = 1;\r\nlet b = 2;\rlet c = 3;\r\n";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    assert!(diags.is_empty(), "{:?}", diags);
     assert_eq!(out.toks[0].span.lo, 3, "the BOM is skipped; spans are raw");
     assert_eq!(
         &src[out.toks[0].span.lo as usize..out.toks[0].span.hi as usize],
@@ -148,7 +150,8 @@ fn leading_bom_and_raw_line_breaks_stay_in_raw_spans() {
 
 #[test]
 fn raw_control_characters_in_code_are_rejected_with_escaped_messages() {
-    let (_, diags) = lex("let x = 1;\u{7}\n");
+    let (_, budget) = common::lex("let x = 1;\u{7}\n");
+    let diags = budget.rows();
     let d = diags
         .iter()
         .find(|d| d.message.contains("unexpected character"))
@@ -165,7 +168,8 @@ fn raw_control_characters_in_code_are_rejected_with_escaped_messages() {
     );
 
     // raw controls inside literals and comments are content, not lex errors
-    let (_, diags) = lex("let s = \"a\u{7}b\";\n// comment \u{7}\n");
+    let (_, budget) = common::lex("let s = \"a\u{7}b\";\n// comment \u{7}\n");
+    let diags = budget.rows();
     assert!(diags.is_empty(), "{diags:?}");
 }
 
@@ -174,7 +178,8 @@ fn only_documented_escapes_are_accepted() {
     // every escape diagnostic anchors at the backslash and spans the
     // escape itself — never the whole literal opener.
     for (literal, bad) in [("\"\\'\"", "\\'"), ("\"\\0\"", "\\0")] {
-        let (_, diags) = lex(literal);
+        let (_, budget) = common::lex(literal);
+        let diags = budget.rows();
         let d = diags
             .iter()
             .find(|d| d.message.contains("unknown escape"))
@@ -194,7 +199,9 @@ fn only_documented_escapes_are_accepted() {
     }
 
     // documented escapes are accepted
-    let (toks, diags) = lex(r#""\t\n\r\b\f\\\"\u000041""#);
+    let (out, budget) = common::lex(r#""\t\n\r\b\f\\\"\u000041""#);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     let strs: Vec<&str> = toks
         .iter()
@@ -208,10 +215,14 @@ fn only_documented_escapes_are_accepted() {
 
 #[test]
 fn unicode_escapes_require_six_hex_digits_and_a_scalar() {
-    let (toks, diags) = lex("\"\\u000041\"");
+    let (out, budget) = common::lex("\"\\u000041\"");
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(&toks[0].tok, Tok::Str(s) if s == "A"));
-    let (toks, diags) = lex("\"\\u01F600\"");
+    let (out, budget) = common::lex("\"\\u01F600\"");
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(&toks[0].tok, Tok::Str(s) if s == "😀"));
 
@@ -225,7 +236,8 @@ fn unicode_escapes_require_six_hex_digits_and_a_scalar() {
         ("\\u4 1", "expected six hex digits", "\\u4"),
     ] {
         let src = format!("\"{bad}\"");
-        let (_, diags) = lex(&src);
+        let (_, budget) = common::lex(&src);
+        let diags = budget.rows();
         let d = diags
             .iter()
             .find(|d| d.message.contains("invalid \\u escape"))
@@ -244,7 +256,8 @@ fn unicode_escapes_require_six_hex_digits_and_a_scalar() {
     }
 
     // The old brace spelling is an error; it never parses a unicode escape.
-    let (_, diags) = lex("\"\\u{41}\"");
+    let (_, budget) = common::lex("\"\\u{41}\"");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(
         diags[0].message,
@@ -255,14 +268,17 @@ fn unicode_escapes_require_six_hex_digits_and_a_scalar() {
     // unterminated row; an insufficient \u before a quote stops there
     // and the quote closes the literal.
     let src = "\"\\u41";
-    let (_, diags) = lex(src);
+    let (_, budget) = common::lex(src);
+    let diags = budget.rows();
     let d = diags
         .iter()
         .find(|d| d.message.contains("invalid \\u escape"))
         .unwrap_or_else(|| panic!("{diags:?}"));
     assert_eq!((d.span.lo, d.span.hi), (1, 5));
     let src = "\"\\u41\"";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!((diags[0].span.lo, diags[0].span.hi), (1, 5));
     assert!(matches!(&toks[0].tok, Tok::Str(s) if s.is_empty()));
@@ -274,7 +290,9 @@ fn a_level0_backslash_newline_terminates_the_literal_at_the_opener() {
     // ends with the ordinary unterminated row at its opener, and the
     // next line lexes as ordinary tokens.
     let src = "\"a\\\nlet b = 2;";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     let d = diags
         .iter()
         .find(|d| d.message.contains("unterminated string literal"))
@@ -298,7 +316,9 @@ fn a_level0_backslash_newline_terminates_the_literal_at_the_opener() {
 #[test]
 fn a_single_quote_is_a_generic_unexpected_character() {
     let src = "let c = 'x';";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert_eq!(
         diags.len(),
         2,
@@ -323,8 +343,9 @@ fn comment_next_code_and_attachability_use_ascii_layout_only() {
     // ASCII space/tab trims off the span, and the gap to the next code
     // skips only space/tab/raw line breaks while counting breaks.
     let src = "\u{feff} \t// one \t\r\n\t// two\r  // three\nconst x = 1;";
-    let out = Lexer::new(src).run();
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    assert!(diags.is_empty(), "{:?}", diags);
     assert_eq!(out.comments.len(), 3, "{:?}", out.comments);
     let one = src.find("// one").unwrap() as u32;
     let two = src.find("// two").unwrap() as u32;
@@ -354,24 +375,26 @@ fn comment_next_code_and_attachability_use_ascii_layout_only() {
     // containing one is not attachable.
     for ch in ["\u{a0}", "\u{3000}", "\u{7}"] {
         let after = format!("// a\n{ch}let x = 1;");
-        let out = Lexer::new(&after).run();
+        let (out, budget) = common::lex(&after);
+        let diags = budget.rows();
         assert_eq!(out.comments.len(), 1, "{ch:?}");
         assert_eq!(out.comments[0].text(&after), " a");
         assert_eq!(out.comments[0].next_code, 5, "{ch:?}: not skipped");
         assert_eq!(out.comments[0].nl_after, 1, "{ch:?}");
         assert!(out.comments[0].attachable);
         assert!(
-            out.diags.iter().any(|d| {
+            diags.iter().any(|d| {
                 d.message.contains("unexpected character")
                     && d.span.lo == 5
                     && d.span.hi == 5 + ch.len() as u32
             }),
             "{ch:?}: {:?}",
-            out.diags
+            diags
         );
 
         let before = format!("{ch}// a\nlet x = 1;");
-        let out = Lexer::new(&before).run();
+        let (out, budget) = common::lex(&before);
+        let diags = budget.rows();
         assert_eq!(out.comments.len(), 1, "{ch:?}");
         assert_eq!(out.comments[0].text(&before), " a");
         assert!(
@@ -384,13 +407,13 @@ fn comment_next_code_and_attachability_use_ascii_layout_only() {
             "{ch:?}"
         );
         assert!(
-            out.diags.iter().any(|d| {
+            diags.iter().any(|d| {
                 d.message.contains("unexpected character")
                     && d.span.lo == 0
                     && d.span.hi == ch.len() as u32
             }),
             "{ch:?}: {:?}",
-            out.diags
+            diags
         );
     }
 }
@@ -398,7 +421,7 @@ fn comment_next_code_and_attachability_use_ascii_layout_only() {
 #[test]
 fn comment_next_code_is_u32_max_at_eof() {
     for src in ["// eof", "  // eof  \t\n", "/* block */"] {
-        let out = Lexer::new(src).run();
+        let (out, _) = common::lex(src);
         assert_eq!(out.comments.len(), 1, "{src:?}");
         let c = &out.comments[0];
         assert_eq!(c.next_code, u32::MAX, "{src:?}");
@@ -421,7 +444,9 @@ fn invalid_radix_digits_stay_one_malformed_radix_literal() {
         ("0b102uint8", "2", 2, Some(IntSuffix::U8), 5),
         ("0o89int32", "8", 8, Some(IntSuffix::I32), 4),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let diags = budget.rows();
+        let toks = out.toks;
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(
             diags[0].message,
@@ -450,7 +475,9 @@ fn invalid_radix_digits_stay_one_malformed_radix_literal() {
     // A base prefix with no digits still goes through the same suffix
     // finish path and stays one token + one row at EOF.
     for src in ["0b", "0o", "0x", "0b_"] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let diags = budget.rows();
+        let toks = out.toks;
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, "missing digits after base prefix");
         assert_eq!((diags[0].span.lo, diags[0].span.hi), (0, src.len() as u32));
@@ -465,7 +492,9 @@ fn numeric_suffix_boundary_is_ascii_only() {
     // A non-ASCII word scalar after a valid suffix is a separate
     // identifier; the suffix stays attached.
     let src = "10uint8é";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(toks[0].tok, Tok::Int(10, Some(IntSuffix::U8))));
     assert_eq!((toks[0].span.lo, toks[0].span.hi), (0, 7));
@@ -477,7 +506,9 @@ fn numeric_suffix_boundary_is_ascii_only() {
     assert_eq!((toks[1].span.lo, toks[1].span.hi), (7, 9));
 
     let src = "1.0float32λ";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(
         toks[0].tok,
@@ -492,7 +523,9 @@ fn numeric_suffix_boundary_is_ascii_only() {
     assert_eq!((toks[1].span.lo, toks[1].span.hi), (10, 12));
 
     let src = "0xFF_uint32é";
-    let (toks, diags) = lex(src);
+    let (out, budget) = common::lex(src);
+    let diags = budget.rows();
+    let toks = out.toks;
     assert!(diags.is_empty(), "{diags:?}");
     assert!(matches!(toks[0].tok, Tok::Int(255, Some(IntSuffix::U32))));
     assert_eq!((toks[0].span.lo, toks[0].span.hi), (0, 11));
@@ -512,7 +545,9 @@ fn numeric_suffix_boundary_is_ascii_only() {
         ("10uint82", "10", "uint82"),
         ("1.0float32x", "1.0", "float32x"),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let diags = budget.rows();
+        let toks = out.toks;
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, "invalid numeric suffix", "{src:?}");
         assert_eq!(
@@ -553,7 +588,9 @@ fn numeric_describe_uses_the_source_span_spelling() {
         ("1_0.5_0", "float literal `1_0.5_0`"),
         ("2.50", "float literal `2.50`"),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let diags = budget.rows();
+        let toks = out.toks;
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
         assert_eq!(toks[0].describe(src), want, "{src:?}");
     }
@@ -573,7 +610,7 @@ fn expected_token_descriptions_need_no_source_span() {
     ] {
         assert_eq!(tok.describe_expected(), want, "{tok:?}");
     }
-    let doc = parse_with_recover(
+    let doc = Doc::parse(
         "function f() { let x = 1 }".to_string(),
         &mut Interner::new(),
     );
@@ -612,7 +649,9 @@ fn malformed_radix_literals_draw_one_primary_row() {
             10,
         ),
     ] {
-        let (toks, diags) = lex(src);
+        let (out, budget) = common::lex(src);
+        let diags = budget.rows();
+        let toks = out.toks;
         assert_eq!(diags.len(), 1, "{src:?}: {diags:?}");
         assert_eq!(diags[0].message, msg, "{src:?}");
         assert_eq!(
@@ -639,11 +678,13 @@ fn malformed_radix_literals_draw_one_primary_row() {
         assert_eq!(toks.last().map(|t| &t.tok), Some(&Tok::Eof), "{src:?}");
     }
     // A malformed radix body that also overflows still draws one row.
-    let (_, diags) = lex("0x10000000000000000g");
+    let (_, budget) = common::lex("0x10000000000000000g");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].message, "integer literal out of range");
     // A decimal overflow followed by a boundary word also draws one row.
-    let (_, diags) = lex("18446744073709551616x");
+    let (_, budget) = common::lex("18446744073709551616x");
+    let diags = budget.rows();
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].message, "integer literal out of range");
 }
