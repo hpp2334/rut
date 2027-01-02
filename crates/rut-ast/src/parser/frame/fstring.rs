@@ -51,10 +51,6 @@ impl FStrFrame {
             Depth::new(1, self.sp),
         ))
     }
-
-    pub(crate) fn absorb(&mut self, _p: &mut Parser, d: Done) -> Step {
-        unreachable!("f-string frame parses its interpolation references directly: {d:?}")
-    }
 }
 
 /// The interpolation-reference production `Reference := 'self' | Path`

@@ -80,8 +80,28 @@ fn driver_owns_frame_entries_and_the_recovery_transaction() {
     assert!(recover.contains("pub(crate) fn new(req: RecoverReq"));
     assert!(module.contains("RecoverFrame::new(req"));
     assert!(module_frame.contains("FrameEntry::capture(p)"));
-    // the one driver loop owns the stack, depth and inbox
+    // the one driver loop owns the stack and the depth account — no
+    // result rides a parser field or a driver local
     assert!(module.contains("fn drive(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode>"));
+    let drive = &module[module
+        .find("fn drive(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode>")
+        .expect("drive")..];
+    assert!(
+        drive.contains("let step = slot.frame.step(self);"),
+        "the driver steps each frame from the frame's own inbox"
+    );
+    assert!(
+        drive.contains("slot.frame.deliver(Done::Fenced(fenced));"),
+        "a depth refusal is delivered into the same frame's inbox"
+    );
+    assert!(
+        drive.contains(".deliver(d)"),
+        "a popped result is delivered into the parent frame's inbox"
+    );
+    assert!(
+        !drive.contains("let mut inbox") && !drive.contains("done.take()"),
+        "the driver carries no result across a turn"
+    );
     assert!(module.contains("Step::Recover(req)"));
     assert!(module.contains("Frame::Recover(RecoverFrame::new"));
     // the parser globals carry no per-state side-channel fields

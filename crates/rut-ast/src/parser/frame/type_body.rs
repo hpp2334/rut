@@ -5,7 +5,7 @@
 use super::expr::{ExprFrame, ExprMode};
 use super::method::MethodFrame;
 use super::type_::TypeFrame;
-use super::{Boundary, Depth, Done, FenceKind, Frame, FrameEntry, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Frame, FrameEntry, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::{with_doc, Name, Parser, UNCLOSED_BRACE_MSG};
@@ -41,6 +41,8 @@ pub(crate) struct TypeBodyFrame {
     /// the body's left boundary — the `{` (hi recorded at the pop);
     /// the frame's own boundary bookkeeping, braces byte-exact
     body_lo: u32,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 #[derive(Clone, Copy)]
@@ -72,6 +74,7 @@ impl TypeBodyFrame {
                 opener: Span::new(0, 0),
             },
             body_lo: 0,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -83,16 +86,95 @@ impl TypeBodyFrame {
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        let brace = p.expect(Tok::LBrace);
-        if brace.is_none() {
-            return Step::Pop(Done::Failed);
+        match self.inbox.take() {
+            None => {
+                let brace = p.expect(Tok::LBrace);
+                if brace.is_none() {
+                    return Step::Pop(Done::Failed);
+                }
+                // the body's left boundary — lo at the `{` (the guard above
+                // bailed when it never landed)
+                self.body_lo = brace.expect("the `{` was checked above").lo;
+                self.stage = TbStage::Members;
+                self.members_top(p)
+            }
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                match d {
+                    Done::Item(ItemRef::Error(h), _) => {
+                        // THE FENCE BOUND: the field/method list behind an Error
+                        // slot drops the fence in hand once the budget overflowed
+                        match self.stage {
+                            TbStage::FieldRecover | TbStage::FieldTail => {
+                                if matches!(self.stage, TbStage::FieldRecover) {
+                                    let last_is_error =
+                                        matches!(self.fields.last(), Some(FieldRef::Error(_)));
+                                    if !p.fence_dropped(last_is_error) {
+                                        self.fields.push(FieldRef::Error(h));
+                                    }
+                                }
+                            }
+                            TbStage::Method | TbStage::MethodRecover => {
+                                let last_is_error =
+                                    matches!(self.methods.last(), Some(MethodRef::Error(_)));
+                                if !p.fence_dropped(last_is_error) {
+                                    self.methods.push(MethodRef::Error(h));
+                                }
+                            }
+                            _ => {
+                                let last_is_error =
+                                    matches!(self.fields.last(), Some(FieldRef::Error(_)));
+                                if !p.fence_dropped(last_is_error) {
+                                    self.fields.push(FieldRef::Error(h));
+                                }
+                            }
+                        }
+                        self.stage = TbStage::Members;
+                        self.members_top(p)
+                    }
+                    Done::Method(m, _) => {
+                        self.methods.push(m);
+                        self.stage = TbStage::Members;
+                        self.members_top(p)
+                    }
+                    Done::Ty(t, _) => {
+                        debug_assert!(matches!(self.stage, TbStage::FieldTy));
+                        self.f_ty = Some(t);
+                        if p.eat_punct(Tok::Eq) {
+                            self.stage = TbStage::FieldInit;
+                            Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
+                        } else {
+                            self.field_done(p, None)
+                        }
+                    }
+                    Done::Expr(e, _) => {
+                        debug_assert!(matches!(self.stage, TbStage::FieldInit));
+                        self.field_done(p, Some(e))
+                    }
+                    Done::Failed => match self.stage {
+                        // the ladder's member tier: a failed method/field-type
+                        // fences IN its list; the body survives
+                        TbStage::Method => {
+                            self.recover(p, TbStage::MethodRecover, Boundary::BalancedBrace)
+                        }
+                        TbStage::FieldTy => self.recover(p, TbStage::FieldRecover, Boundary::Comma),
+                        // a failed field initializer bails the whole body
+                        TbStage::FieldInit => Step::Pop(Done::Failed),
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!("type body receives methods, types, or expressions"),
+                }
+            }
         }
-        // the body's left boundary — lo at the `{` (the guard above
-        // bailed when it never landed)
-        self.body_lo = brace.expect("the `{` was checked above").lo;
-        self.stage = TbStage::Members;
-        self.members_top(p)
     }
 
     fn recover(&mut self, p: &mut Parser, stage: TbStage, boundary: Boundary) -> Step {
@@ -234,74 +316,6 @@ impl TypeBodyFrame {
                 }
                 self.recover(p, TbStage::MethodRecover, Boundary::Semicolon)
             }
-        }
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        match d {
-            Done::Item(ItemRef::Error(h), _) => {
-                // THE FENCE BOUND: the field/method list behind an Error
-                // slot drops the fence in hand once the budget overflowed
-                match self.stage {
-                    TbStage::FieldRecover | TbStage::FieldTail => {
-                        if matches!(self.stage, TbStage::FieldRecover) {
-                            let last_is_error =
-                                matches!(self.fields.last(), Some(FieldRef::Error(_)));
-                            if !p.fence_dropped(last_is_error) {
-                                self.fields.push(FieldRef::Error(h));
-                            }
-                        }
-                    }
-                    TbStage::Method | TbStage::MethodRecover => {
-                        let last_is_error =
-                            matches!(self.methods.last(), Some(MethodRef::Error(_)));
-                        if !p.fence_dropped(last_is_error) {
-                            self.methods.push(MethodRef::Error(h));
-                        }
-                    }
-                    _ => {
-                        let last_is_error = matches!(self.fields.last(), Some(FieldRef::Error(_)));
-                        if !p.fence_dropped(last_is_error) {
-                            self.fields.push(FieldRef::Error(h));
-                        }
-                    }
-                }
-                self.stage = TbStage::Members;
-                self.members_top(p)
-            }
-            Done::Method(m, _) => {
-                self.methods.push(m);
-                self.stage = TbStage::Members;
-                self.members_top(p)
-            }
-            Done::Ty(t, _) => {
-                debug_assert!(matches!(self.stage, TbStage::FieldTy));
-                self.f_ty = Some(t);
-                if p.eat_punct(Tok::Eq) {
-                    self.stage = TbStage::FieldInit;
-                    Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
-                } else {
-                    self.field_done(p, None)
-                }
-            }
-            Done::Expr(e, _) => {
-                debug_assert!(matches!(self.stage, TbStage::FieldInit));
-                self.field_done(p, Some(e))
-            }
-            Done::Failed => match self.stage {
-                // the ladder's member tier: a failed method/field-type
-                // fences IN its list; the body survives
-                TbStage::Method => self.recover(p, TbStage::MethodRecover, Boundary::BalancedBrace),
-                TbStage::FieldTy => self.recover(p, TbStage::FieldRecover, Boundary::Comma),
-                // a failed field initializer bails the whole body
-                TbStage::FieldInit => Step::Pop(Done::Failed),
-                _ => unreachable!(),
-            },
-            _ => unreachable!("type body receives methods, types, or expressions"),
         }
     }
 

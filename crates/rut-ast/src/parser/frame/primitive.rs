@@ -2,7 +2,7 @@
 //! primitive: ambient by kind, method signatures only.
 
 use super::method::MethodFrame;
-use super::{Boundary, Depth, Done, FenceKind, Frame, FrameEntry, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Frame, FrameEntry, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::{with_doc, Name, Parser, UNCLOSED_BRACE_MSG};
@@ -32,6 +32,8 @@ pub(crate) struct PrimitiveFrame {
     pub(crate) entry: FrameEntry,
     /// a failed header fences as the whole primitive ITEM
     recovering_item: bool,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 impl PrimitiveFrame {
@@ -48,6 +50,7 @@ impl PrimitiveFrame {
                 opener: Span::new(0, 0),
             },
             recovering_item: false,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -61,25 +64,60 @@ impl PrimitiveFrame {
         })
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.entry = FrameEntry::capture(p);
-        p.bump(); // primitive — the lo already covers a leading `intrinsic`
-        let Some(name) = p.expect_ident("a primitive name") else {
-            return self.recover_item(p);
-        };
-        self.name = Some(name);
-        if matches!(p.tok(), Tok::Lt) {
-            let (generics, _pending) = p.generic_params(false, "primitive");
-            self.generics = generics;
-        }
-        match p.expect(Tok::LBrace) {
-            Some(s) => {
-                self.body_lo = s.lo;
-                self.braced = true;
+        match self.inbox.take() {
+            None => {
+                self.entry = FrameEntry::capture(p);
+                p.bump(); // primitive — the lo already covers a leading `intrinsic`
+                let Some(name) = p.expect_ident("a primitive name") else {
+                    return self.recover_item(p);
+                };
+                self.name = Some(name);
+                if matches!(p.tok(), Tok::Lt) {
+                    let (generics, _pending) = p.generic_params(false, "primitive");
+                    self.generics = generics;
+                }
+                match p.expect(Tok::LBrace) {
+                    Some(s) => {
+                        self.body_lo = s.lo;
+                        self.braced = true;
+                    }
+                    None => return self.recover_item(p),
+                }
+                self.members_top(p)
             }
-            None => return self.recover_item(p),
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                match d {
+                    Done::Item(ItemRef::Error(h), _) => {
+                        if self.recovering_item {
+                            return Step::Pop(Done::Item(ItemRef::Error(h), Depth::ZERO));
+                        }
+                        self.members_top(p)
+                    }
+                    Done::Method(m, _) => {
+                        self.members.push(m);
+                        self.members_top(p)
+                    }
+                    Done::Item(i, dep) => Step::Pop(Done::Item(i, dep)),
+                    Done::Failed => Step::Recover(RecoverReq {
+                        kind: FenceKind::Item,
+                        region_lo: self.entry.opener.lo,
+                        offender: p.span(),
+                        boundary: Boundary::Semicolon,
+                    }),
+                    d => unreachable!("primitive frame received the wrong child: {d:?}"),
+                }
+            }
         }
-        self.members_top(p)
     }
 
     fn members_top(&mut self, p: &mut Parser) -> Step {
@@ -124,33 +162,6 @@ impl PrimitiveFrame {
             offender: p.span(),
             boundary: Boundary::Semicolon,
         })
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        match d {
-            Done::Item(ItemRef::Error(h), _) => {
-                if self.recovering_item {
-                    return Step::Pop(Done::Item(ItemRef::Error(h), Depth::ZERO));
-                }
-                self.members_top(p)
-            }
-            Done::Method(m, _) => {
-                self.members.push(m);
-                self.members_top(p)
-            }
-            Done::Item(i, dep) => Step::Pop(Done::Item(i, dep)),
-            Done::Failed => Step::Recover(RecoverReq {
-                kind: FenceKind::Item,
-                region_lo: self.entry.opener.lo,
-                offender: p.span(),
-                boundary: Boundary::Semicolon,
-            }),
-            d => unreachable!("primitive frame received the wrong child: {d:?}"),
-        }
     }
 }
 

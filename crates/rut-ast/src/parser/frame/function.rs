@@ -5,7 +5,7 @@
 use super::block::BlockFrame;
 use super::params::ParamsFrame;
 use super::type_::TypeFrame;
-use super::{Boundary, Depth, Done, FenceKind, Frame, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Frame, Inbox, RecoverReq, Step};
 use crate::lexer::token::Tok;
 use crate::parser::head::item_lo;
 use crate::parser::{with_doc, Name, Parser};
@@ -28,6 +28,8 @@ pub(crate) struct FnFrame {
     bounds: Vec<(Name, TyRef)>,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 #[derive(Clone, Copy)]
@@ -50,26 +52,101 @@ impl FnFrame {
             bounds: Vec::new(),
             params: None,
             ret: None,
+            inbox: Inbox::EMPTY,
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = item_lo(&self.modifiers, p.span().lo);
-        p.bump(); // fn — the lo already covers a leading modifier
-        let Some(name) = p.expect_ident("a function name") else {
-            return self.recover_item(p);
-        };
-        self.name = Some(name);
-        if matches!(p.tok(), Tok::Lt) {
-            let (gens, pending) = p.generic_params(true, "function");
-            self.generics = gens;
-            if let Some(n) = pending {
-                self.pending = Some(n);
-                self.stage = FnSStage::GenBound;
-                return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+        match self.inbox.take() {
+            None => {
+                self.lo = item_lo(&self.modifiers, p.span().lo);
+                p.bump(); // fn — the lo already covers a leading modifier
+                let Some(name) = p.expect_ident("a function name") else {
+                    return self.recover_item(p);
+                };
+                self.name = Some(name);
+                if matches!(p.tok(), Tok::Lt) {
+                    let (gens, pending) = p.generic_params(true, "function");
+                    self.generics = gens;
+                    if let Some(n) = pending {
+                        self.pending = Some(n);
+                        self.stage = FnSStage::GenBound;
+                        return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                    }
+                }
+                Step::Push(Frame::Params(ParamsFrame::new()))
+            }
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                if let Done::Item(e, dep) = d {
+                    return Step::Pop(Done::Item(e, dep));
+                }
+                match (self.stage, d) {
+                    (FnSStage::GenBound, Done::Ty(t, _)) => {
+                        let g = self.pending.take().expect("bound without a parameter");
+                        self.bounds.push((g, t));
+                        let pending = p.generic_params_more(true, "function", &mut self.generics);
+                        if let Some(n) = pending {
+                            self.pending = Some(n);
+                            return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                        }
+                        self.stage = FnSStage::Params;
+                        Step::Push(Frame::Params(ParamsFrame::new()))
+                    }
+                    (FnSStage::GenBound, Done::Failed) => self.recover_item(p),
+                    (FnSStage::Params, Done::Members(ps, _)) => {
+                        self.params = Some(ps);
+                        self.after_params(p)
+                    }
+                    (FnSStage::Params, Done::Failed) => self.recover_item(p),
+                    (FnSStage::Ret, Done::Ty(t, _)) => {
+                        self.ret = Some(t);
+                        self.body(p)
+                    }
+                    // the incomplete rung: the return type is being typed —
+                    // the fn survives with the ABSENT ret (a normal absent
+                    // slot); the body stage decides the rest
+                    (FnSStage::Ret, Done::Failed) => self.body(p),
+                    (FnSStage::Body, Done::Block(body, _)) => {
+                        let closed = p.get(body).closed;
+                        let f = with_doc!(
+                            p,
+                            FnNode {
+                                span: p.span_from(self.lo),
+                                modifiers: std::mem::take(&mut self.modifiers),
+                                name: self
+                                    .name
+                                    .expect("the step read the name before the node allocates"),
+                                generics: std::mem::take(&mut self.generics),
+                                params: self.params.take().expect("function without params"),
+                                ret: self.ret.take(),
+                                bounds: std::mem::take(&mut self.bounds),
+                                body: Some(body),
+                                closed,
+                                doc: DocData::default(),
+                            }
+                        );
+                        Step::Pop(Done::Item(p.alloc(f), Depth::ZERO))
+                    }
+                    (FnSStage::Body, Done::Failed) if matches!(p.tok(), Tok::Eof) => {
+                        // the incomplete rung at EOF: the body is being typed —
+                        // the synthesized bodiless fn (the `fn f(..);`
+                        // precedent) keeps a real item at the cursor
+                        self.pop(p)
+                    }
+                    (FnSStage::Body, Done::Failed) => Step::Pop(Done::Failed),
+                    _ => unreachable!("function frame receives params, types, or a body"),
+                }
             }
         }
-        Step::Push(Frame::Params(ParamsFrame::new()))
     }
 
     fn after_params(&mut self, p: &mut Parser) -> Step {
@@ -123,71 +200,5 @@ impl FnFrame {
             offender: p.span(),
             boundary: Boundary::NextBoundary,
         })
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        if let Done::Item(e, dep) = d {
-            return Step::Pop(Done::Item(e, dep));
-        }
-        match (self.stage, d) {
-            (FnSStage::GenBound, Done::Ty(t, _)) => {
-                let g = self.pending.take().expect("bound without a parameter");
-                self.bounds.push((g, t));
-                let pending = p.generic_params_more(true, "function", &mut self.generics);
-                if let Some(n) = pending {
-                    self.pending = Some(n);
-                    return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
-                }
-                self.stage = FnSStage::Params;
-                Step::Push(Frame::Params(ParamsFrame::new()))
-            }
-            (FnSStage::GenBound, Done::Failed) => self.recover_item(p),
-            (FnSStage::Params, Done::Members(ps, _)) => {
-                self.params = Some(ps);
-                self.after_params(p)
-            }
-            (FnSStage::Params, Done::Failed) => self.recover_item(p),
-            (FnSStage::Ret, Done::Ty(t, _)) => {
-                self.ret = Some(t);
-                self.body(p)
-            }
-            // the incomplete rung: the return type is being typed —
-            // the fn survives with the ABSENT ret (a normal absent
-            // slot); the body stage decides the rest
-            (FnSStage::Ret, Done::Failed) => self.body(p),
-            (FnSStage::Body, Done::Block(body, _)) => {
-                let closed = p.get(body).closed;
-                let f = with_doc!(
-                    p,
-                    FnNode {
-                        span: p.span_from(self.lo),
-                        modifiers: std::mem::take(&mut self.modifiers),
-                        name: self
-                            .name
-                            .expect("the step read the name before the node allocates"),
-                        generics: std::mem::take(&mut self.generics),
-                        params: self.params.take().expect("function without params"),
-                        ret: self.ret.take(),
-                        bounds: std::mem::take(&mut self.bounds),
-                        body: Some(body),
-                        closed,
-                        doc: DocData::default(),
-                    }
-                );
-                Step::Pop(Done::Item(p.alloc(f), Depth::ZERO))
-            }
-            (FnSStage::Body, Done::Failed) if matches!(p.tok(), Tok::Eof) => {
-                // the incomplete rung at EOF: the body is being typed —
-                // the synthesized bodiless fn (the `fn f(..);`
-                // precedent) keeps a real item at the cursor
-                self.pop(p)
-            }
-            (FnSStage::Body, Done::Failed) => Step::Pop(Done::Failed),
-            _ => unreachable!("function frame receives params, types, or a body"),
-        }
     }
 }

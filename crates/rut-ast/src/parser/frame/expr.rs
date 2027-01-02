@@ -8,7 +8,7 @@
 use super::atom::{AtomFrame, AtomMode};
 use super::lambda::LambdaFrame;
 use super::type_::TypeFrame;
-use super::{Depth, Done, Frame, Step};
+use super::{Depth, Done, Frame, Inbox, Step};
 use crate::lexer::span::{Span, MAX_DEPTH};
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
@@ -66,6 +66,8 @@ pub(crate) struct ExprFrame {
     /// a prefix sweep already dropped excess operators: (offend span,
     /// diag mark) — the completed operand becomes one shallow fence
     prefix_fence: Option<(Span, usize)>,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,6 +108,7 @@ impl ExprFrame {
             operand_pos: p.pos(),
             operand_mark: p.mark(),
             prefix_fence: None,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -125,17 +128,75 @@ impl ExprFrame {
         self.cost
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        debug_assert!(matches!(self.stage, ExprStage::Start));
-        if self.mode == ExprMode::Full {
-            // closure: `function (params) -> T { .. }`
-            if p.at_closure_head() {
-                p.bump(); // function
-                self.stage = ExprStage::Operand;
-                return Step::Push(Frame::Lambda(LambdaFrame::new(self.lo)));
+        match self.inbox.take() {
+            None => {
+                debug_assert!(matches!(self.stage, ExprStage::Start));
+                if self.mode == ExprMode::Full {
+                    // closure: `function (params) -> T { .. }`
+                    if p.at_closure_head() {
+                        p.bump(); // function
+                        self.stage = ExprStage::Operand;
+                        return Step::Push(Frame::Lambda(LambdaFrame::new(self.lo)));
+                    }
+                }
+                self.fetch_operand(p)
             }
+            Some(d) => match d {
+                Done::Expr(e, cd) => match self.stage {
+                    ExprStage::Operand => self.operand_done(p, e, cd),
+                    ExprStage::AssignRhs => self.assign_rhs_done(p, e, cd),
+                    _ => unreachable!("expr frame received an operand at the wrong stage"),
+                },
+                Done::Ty(t, ty_depth) => {
+                    // the only type the expr frame ever asks for is the
+                    // `as` cast's right-hand side
+                    debug_assert!(matches!(self.stage, ExprStage::AsTy));
+                    self.cast_done(p, t, ty_depth)
+                }
+                Done::Fenced(f) => {
+                    let h = p.alloc(f.error);
+                    match self.stage {
+                        ExprStage::Operand => {
+                            let pd = Depth::poison(p.span());
+                            self.operand_done(p, ExprRef::Error(h), pd)
+                        }
+                        ExprStage::AssignRhs => {
+                            let pd = Depth::poison(p.span());
+                            self.assign_rhs_done(p, ExprRef::Error(h), pd)
+                        }
+                        ExprStage::AsTy => {
+                            self.cast_done(p, TyRef::Error(h), Depth::poison(p.span()))
+                        }
+                        ExprStage::Start => {
+                            unreachable!("an expr frame is never resumed from its start stage")
+                        }
+                    }
+                }
+                Done::Failed => {
+                    // a failed operand: under a PENDING operator it becomes
+                    // an Error SLOT (the binary completes with its fence);
+                    // otherwise the failure propagates to the parent's fence
+                    if self.ops.is_empty() && self.stage == ExprStage::Operand {
+                        return Step::Pop(Done::Failed);
+                    }
+                    let (pos, mark) = (self.operand_pos, self.operand_mark);
+                    let e = p.fence(pos, mark);
+                    let hole = ExprRef::Error(p.alloc(e));
+                    let zero = Depth::new(0, p.span());
+                    if self.stage == ExprStage::AssignRhs {
+                        return self.assign_rhs_done(p, hole, zero);
+                    }
+                    self.operand_done(p, hole, zero)
+                }
+                _ => unreachable!("expr frame receives expressions or types"),
+            },
         }
-        self.fetch_operand(p)
     }
 
     /// sweep prefix operators, then fetch an atom. The atom's lo is
@@ -183,54 +244,6 @@ impl ExprFrame {
             p.bump();
         }
         None
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            Done::Expr(e, cd) => match self.stage {
-                ExprStage::Operand => self.operand_done(p, e, cd),
-                ExprStage::AssignRhs => self.assign_rhs_done(p, e, cd),
-                _ => unreachable!("expr frame received an operand at the wrong stage"),
-            },
-            Done::Ty(t, ty_depth) => {
-                // the only type the expr frame ever asks for is the
-                // `as` cast's right-hand side
-                debug_assert!(matches!(self.stage, ExprStage::AsTy));
-                self.cast_done(p, t, ty_depth)
-            }
-            Done::Fenced(f) => {
-                let h = p.alloc(f.error);
-                match self.stage {
-                    ExprStage::Operand => {
-                        let pd = Depth::poison(p.span());
-                        self.operand_done(p, ExprRef::Error(h), pd)
-                    }
-                    ExprStage::AssignRhs => {
-                        let pd = Depth::poison(p.span());
-                        self.assign_rhs_done(p, ExprRef::Error(h), pd)
-                    }
-                    ExprStage::AsTy => self.cast_done(p, TyRef::Error(h), Depth::poison(p.span())),
-                    ExprStage::Start => unreachable!("expr frame absorbs after start"),
-                }
-            }
-            Done::Failed => {
-                // a failed operand: under a PENDING operator it becomes
-                // an Error SLOT (the binary completes with its fence);
-                // otherwise the failure propagates to the parent's fence
-                if self.ops.is_empty() && self.stage == ExprStage::Operand {
-                    return Step::Pop(Done::Failed);
-                }
-                let (pos, mark) = (self.operand_pos, self.operand_mark);
-                let e = p.fence(pos, mark);
-                let hole = ExprRef::Error(p.alloc(e));
-                let zero = Depth::new(0, p.span());
-                if self.stage == ExprStage::AssignRhs {
-                    return self.assign_rhs_done(p, hole, zero);
-                }
-                self.operand_done(p, hole, zero)
-            }
-            _ => unreachable!("expr frame receives expressions or types"),
-        }
     }
 
     fn operand_done(&mut self, p: &mut Parser, e: ExprRef, handoff: Depth) -> Step {

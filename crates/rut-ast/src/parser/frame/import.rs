@@ -3,7 +3,7 @@
 //! clause, the namespace clause, the specifier validated once by
 //! `spec_kind`, and the partial/incomplete rungs the editor rides.
 
-use super::{Boundary, Depth, Done, FenceKind, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::head::item_lo;
@@ -35,6 +35,8 @@ pub(crate) struct ImportFrame {
     /// a brace was opened and its `}` never landed — the edge is
     /// still open at EOF
     brace_open: bool,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 impl ImportFrame {
@@ -47,10 +49,33 @@ impl ImportFrame {
             namespace: None,
             spec: None,
             brace_open: false,
+            inbox: Inbox::EMPTY,
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self.inbox.take() {
+            None => self.enter(p),
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                match d {
+                    Done::Item(ItemRef::Error(_), _) => self.partial(p),
+                    _ => unreachable!("import frame receives its recovery result only"),
+                }
+            }
+        }
+    }
+
+    /// The edge's first entry: the clause, the `from`, the specifier.
+    fn enter(&mut self, p: &mut Parser) -> Step {
         self.lo = item_lo(&self.modifiers, p.span().lo);
         if self.kw_ahead {
             p.bump(); // import — the lo already covers a leading modifier
@@ -191,8 +216,8 @@ impl ImportFrame {
     }
 
     /// The partial rung's recovery: one driver transaction consumes
-    /// the rest of the malformed edge, then `absorb` emits the partial
-    /// edge node the tests pin (never a fence).
+    /// the rest of the malformed edge, then the frame's resumption
+    /// emits the partial edge node the tests pin (never a fence).
     fn recover_partial(&mut self, p: &mut Parser) -> Step {
         Step::Recover(RecoverReq {
             kind: FenceKind::Item,
@@ -228,16 +253,5 @@ impl ImportFrame {
             }
         );
         Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        match d {
-            Done::Item(ItemRef::Error(_), _) => self.partial(p),
-            _ => unreachable!("import frame receives its recovery result only"),
-        }
     }
 }

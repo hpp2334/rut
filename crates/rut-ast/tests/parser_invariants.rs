@@ -173,6 +173,9 @@ fn every_door_states_its_relation_in_words() {
     let refuse_depth = &mod_rs[mod_rs
         .find("fn refuse_depth(&mut self, child: &Frame)")
         .expect("refuse_depth")..];
+    let inbox_deliver = &frame[frame
+        .find("\n    fn deliver(&mut self, d: Done) {")
+        .expect("Inbox::deliver")..];
     let scope_after_head = &head[head
         .find("pub(crate) fn scope_after_head(&mut self, head: &'static str)")
         .expect("scope_after_head")..];
@@ -228,7 +231,11 @@ fn every_door_states_its_relation_in_words() {
             drive,
             "the account never exceeds the budget after a push ({})",
         ),
-        ("drive", drive, "a popped result is delivered once"),
+        (
+            "Inbox::deliver",
+            inbox_deliver,
+            "a popped result is delivered once",
+        ),
         (
             "refuse_depth",
             refuse_depth,
@@ -264,7 +271,7 @@ fn every_door_states_its_relation_in_words() {
     }
     // each mandated sentence names no door other than its own
     assert_eq!(
-        mod_rs.matches("a popped result is delivered once").count(),
+        frame.matches("a popped result is delivered once").count(),
         1,
         "the delivery-once sentence is stated once"
     );

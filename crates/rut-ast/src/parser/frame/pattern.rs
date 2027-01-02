@@ -4,7 +4,7 @@
 use super::atom::{AtomFrame, AtomMode};
 use super::expr::{ExprFrame, ExprMode};
 use super::type_::TypeFrame;
-use super::{Depth, Done, Frame, Step};
+use super::{Depth, Done, Frame, Inbox, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::{Name, Parser};
@@ -23,6 +23,8 @@ pub(crate) struct PatternFrame {
     gen_open: Span,
     /// deepest generic-argument type depth in the path pattern
     ty_depth: Depth,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 enum PatStage {
@@ -47,6 +49,7 @@ impl PatternFrame {
             genargs: Vec::new(),
             gen_open: sp,
             ty_depth: Depth::ZERO,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -54,7 +57,35 @@ impl PatternFrame {
         self.opener
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self.inbox.take() {
+            None => self.enter(p),
+            Some(d) => match d {
+                Done::Expr(e, d) => self.lit_done(p, e, d),
+                Done::Ty(t, d) => self.ty_done(p, t, d),
+                Done::Fenced(f) => {
+                    let h = p.alloc(f.error);
+                    match self.stage {
+                        PatStage::GenArgs { .. } => {
+                            self.ty_done(p, TyRef::Error(h), Depth::poison(p.span()))
+                        }
+                        _ => self.lit_done(p, ExprRef::Error(h), Depth::poison(p.span())),
+                    }
+                }
+                Done::Failed => Step::Pop(Done::Failed),
+                _ => unreachable!("pattern frame receives expressions or types"),
+            },
+        }
+    }
+
+    /// The pattern's first entry: literal, negative-literal, wildcard,
+    /// `else`, `nil`, or the path head.
+    fn enter(&mut self, p: &mut Parser) -> Step {
         if matches!(
             p.tok(),
             Tok::Int(..) | Tok::Float(..) | Tok::Bool(_) | Tok::Str(_) | Tok::RawStr(_)
@@ -208,24 +239,6 @@ impl PatternFrame {
         } else {
             p.expect_gt();
             self.genargs_done(p)
-        }
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            Done::Expr(e, d) => self.lit_done(p, e, d),
-            Done::Ty(t, d) => self.ty_done(p, t, d),
-            Done::Fenced(f) => {
-                let h = p.alloc(f.error);
-                match self.stage {
-                    PatStage::GenArgs { .. } => {
-                        self.ty_done(p, TyRef::Error(h), Depth::poison(p.span()))
-                    }
-                    _ => self.lit_done(p, ExprRef::Error(h), Depth::poison(p.span())),
-                }
-            }
-            Done::Failed => Step::Pop(Done::Failed),
-            _ => unreachable!("pattern frame receives expressions or types"),
         }
     }
 }

@@ -25,15 +25,15 @@ impl Parser<'_> {
         (out, pending)
     }
 
-    /// Continue the list at a parameter name — after `<`, a comma, or an
-    /// absorbed bound. `Some(n)` when `n requires` suspends the list.
+    /// Continue the list at a parameter name — after `<`, a comma, or a
+    /// consumed bound. `Some(n)` when `n requires` suspends the list.
     pub(super) fn generic_params_more(
         &mut self,
         allow_bounds: bool,
         owner: &str,
         out: &mut Vec<Name>,
     ) -> Option<Name> {
-        self.eat_punct(Tok::Comma); // after an absorbed bound the separator is still ahead
+        self.eat_punct(Tok::Comma); // after a consumed bound the separator is still ahead
         loop {
             if self.eat_punct(Tok::Gt) {
                 return None;

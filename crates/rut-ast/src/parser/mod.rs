@@ -6,8 +6,9 @@
 //! each frame its own file), each holding the children
 //! it has gathered and the stage it suspended at — and an embedded
 //! **Pratt engine** for expressions. A frame that needs a child pushes
-//! a frame; a frame that completes pops and hands its result (`Done`)
-//! to the parent through the inbox. Host stack usage is constant.
+//! a frame; a frame that completes pops and its result is delivered
+//! into the parent's inbox, where the parent's next step resumes from
+//! it. Host stack usage is constant.
 //! This file owns the parser's fields, the cursor doors, the
 //! diagnostics and fencing plumbing, the depth account, the one
 //! constructor and the one verb (`Parser::new(..).parse()`), the
@@ -824,11 +825,10 @@ impl<'a> Parser<'a> {
     ///
     /// Progress invariant (loud, immediate): every driver turn must
     /// advance the cursor (`pos`, or the pending `>>` virtual token) or
-    /// change the frame stack. A depth refusal is absorbed by the same
+    /// change the frame stack. A depth refusal is delivered to the same
     /// frame in the same turn; a second refusal with no cursor progress
     /// is an internal contradiction and panics at once.
     fn drive(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode> {
-        let mut inbox: Option<Done> = None;
         let mut root = None;
         self.frames = vec![FrameSlot {
             frame: Frame::Module(frame::ModuleFrame::new(pre_items)),
@@ -837,10 +837,9 @@ impl<'a> Parser<'a> {
         while let Some(mut slot) = self.frames.pop() {
             let frames_before = self.frames.len() + 1;
             let cursor_before = (self.cursor.pos, self.cursor.pending.is_some());
-            let mut done = inbox.take();
             let mut refused_at: Option<(usize, bool)> = None;
             loop {
-                let step = slot.frame.step(self, done.take());
+                let step = slot.frame.step(self);
                 match step {
                     Step::Push(child) => {
                         let cost = child.depth_cost();
@@ -854,7 +853,7 @@ impl<'a> Parser<'a> {
                                 self.frames.len() + 1
                             );
                             refused_at = Some(cursor);
-                            done = Some(Done::Fenced(fenced));
+                            slot.frame.deliver(Done::Fenced(fenced));
                             continue;
                         }
                         self.frames.push(slot);
@@ -894,10 +893,12 @@ impl<'a> Parser<'a> {
                         self.depth -= cost;
                         match d {
                             Done::Root(h) => root = Some(h),
-                            d => {
-                                debug_assert!(inbox.is_none(), "a popped result is delivered once");
-                                inbox = Some(d);
-                            }
+                            d => self
+                                .frames
+                                .last_mut()
+                                .expect("a popped frame has its parent below it")
+                                .frame
+                                .deliver(d),
                         }
                         break;
                     }
@@ -1227,8 +1228,8 @@ impl Parser<'_> {
     /// The item frames' one fence conversion — the typed shallow slot the
     /// fenced child would have filled. THE one landing for the item
     /// frames: the fence value lands here, once, and every slot it
-    /// answers carries the handle. Called by the absorbing frame on its
-    /// parser: `p.item_fenced(f)`.
+    /// answers carries the handle. Called by the resuming item frame:
+    /// `p.item_fenced(f)`.
     pub(crate) fn item_fenced(&mut self, f: Fenced) -> Done {
         let d = f.depth;
         let h = self.alloc(f.error);

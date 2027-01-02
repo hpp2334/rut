@@ -5,7 +5,7 @@
 use super::block::BlockFrame;
 use super::expr::{ExprFrame, ExprMode};
 use super::pattern::PatternFrame;
-use super::{Depth, Done, FenceKind, Frame, Step};
+use super::{Depth, Done, FenceKind, Frame, Inbox, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
@@ -29,6 +29,8 @@ pub(crate) struct WhenFrame {
     fenced: bool,
     before: usize,
     dmark: usize,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 enum WhenStage {
@@ -52,6 +54,7 @@ impl WhenFrame {
             fenced: false,
             before: 0,
             dmark: 0,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -59,112 +62,121 @@ impl WhenFrame {
         self.opener
     }
 
-    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        let _ = p.bump(); // when
-        let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
-        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)))
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
     }
 
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        if !matches!(&d, Done::Fenced(_)) && d.depth().is_poisoned() {
-            self.fenced = true;
-        }
-        let d = match d {
-            Done::Fenced(f) => {
-                match self.stage {
-                    WhenStage::Scrut => {
-                        if matches!(p.tok(), Tok::RParen) {
-                            p.bump();
-                        }
-                        // skip the dead when tail to the enclosing statement
-                        // boundary, leaving its `;` for the parent
-                        while !p.at_eof() && !matches!(p.tok(), Tok::Semi) {
-                            p.bump();
-                        }
-                        self.fenced = true;
-                    }
-                    WhenStage::Body => {
-                        self.fenced = true;
-                        let body = if f.kind == FenceKind::Block {
-                            let h = p.alloc(f.error);
-                            let (b, _) = p.shallow_block(h, f.depth);
-                            ExprRef::Block(b)
-                        } else {
-                            let h = p.alloc(f.error);
-                            ExprRef::Error(h)
-                        };
-                        return self.arm_body(p, body, Depth::poison(p.span()));
-                    }
-                    WhenStage::Pats | WhenStage::Arms => {
-                        self.fenced = true;
-                    }
-                }
-                // the refused child is terminal: pop the fence up
-                return Step::Pop(Done::Fenced(f));
+    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self.inbox.take() {
+            None => {
+                let _ = p.bump(); // when
+                let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
+                Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)))
             }
-            other => other,
-        };
-        match self.stage {
-            WhenStage::Scrut => match d {
-                Done::Expr(scrut, d) => {
-                    self.depth = self.depth.max(d);
-                    if self.fenced {
-                        if matches!(p.tok(), Tok::RParen) {
-                            p.bump();
-                        }
-                        if matches!(p.tok(), Tok::LBrace) {
-                            p.bump();
-                        }
-                    } else {
-                        p.expect(Tok::RParen);
-                        p.expect(Tok::LBrace);
-                    }
-                    self.scrut = Some(scrut);
-                    self.stage = WhenStage::Arms;
-                    self.arms_top(p)
+            Some(d) => {
+                if !matches!(&d, Done::Fenced(_)) && d.depth().is_poisoned() {
+                    self.fenced = true;
                 }
-                Done::Failed => Step::Pop(Done::Failed),
-                _ => unreachable!("when scrutinee is an expression"),
-            },
-            WhenStage::Pats => match d {
-                Done::Pat(pat, d) => {
-                    self.depth = self.depth.max(d);
-                    self.arm_pats.push(pat);
-                    if p.eat_punct(Tok::Comma) {
-                        if matches!(p.tok(), Tok::Arrow) {
+                let d = match d {
+                    Done::Fenced(f) => {
+                        match self.stage {
+                            WhenStage::Scrut => {
+                                if matches!(p.tok(), Tok::RParen) {
+                                    p.bump();
+                                }
+                                // skip the dead when tail to the enclosing statement
+                                // boundary, leaving its `;` for the parent
+                                while !p.at_eof() && !matches!(p.tok(), Tok::Semi) {
+                                    p.bump();
+                                }
+                                self.fenced = true;
+                            }
+                            WhenStage::Body => {
+                                self.fenced = true;
+                                let body = if f.kind == FenceKind::Block {
+                                    let h = p.alloc(f.error);
+                                    let (b, _) = p.shallow_block(h, f.depth);
+                                    ExprRef::Block(b)
+                                } else {
+                                    let h = p.alloc(f.error);
+                                    ExprRef::Error(h)
+                                };
+                                return self.arm_body(p, body, Depth::poison(p.span()));
+                            }
+                            WhenStage::Pats | WhenStage::Arms => {
+                                self.fenced = true;
+                            }
+                        }
+                        // the refused child is terminal: pop the fence up
+                        return Step::Pop(Done::Fenced(f));
+                    }
+                    other => other,
+                };
+                match self.stage {
+                    WhenStage::Scrut => match d {
+                        Done::Expr(scrut, d) => {
+                            self.depth = self.depth.max(d);
+                            if self.fenced {
+                                if matches!(p.tok(), Tok::RParen) {
+                                    p.bump();
+                                }
+                                if matches!(p.tok(), Tok::LBrace) {
+                                    p.bump();
+                                }
+                            } else {
+                                p.expect(Tok::RParen);
+                                p.expect(Tok::LBrace);
+                            }
+                            self.scrut = Some(scrut);
+                            self.stage = WhenStage::Arms;
+                            self.arms_top(p)
+                        }
+                        Done::Failed => Step::Pop(Done::Failed),
+                        _ => unreachable!("when scrutinee is an expression"),
+                    },
+                    WhenStage::Pats => match d {
+                        Done::Pat(pat, d) => {
+                            self.depth = self.depth.max(d);
+                            self.arm_pats.push(pat);
+                            if p.eat_punct(Tok::Comma) {
+                                if matches!(p.tok(), Tok::Arrow) {
+                                    self.step_body(p)
+                                } else {
+                                    Step::Push(Frame::Pattern(PatternFrame::new(p)))
+                                }
+                            } else {
+                                self.step_body(p)
+                            }
+                        }
+                        // a failed pattern fences its slot; the arm continues
+                        Done::Failed => {
+                            if p.at_eof() {
+                                return Step::Pop(Done::Failed);
+                            }
+                            // THE FENCE BOUND: the pattern list behind an Error
+                            // drops the fence in hand once the budget overflowed
+                            let last_is_error =
+                                matches!(self.arm_pats.last(), Some(PatRef::Error(_)));
+                            if !p.fence_dropped(last_is_error) {
+                                let (before, mark) = (self.before, self.dmark);
+                                let e = p.fence(before, mark);
+                                let h = p.alloc(e);
+                                self.arm_pats.push(PatRef::Error(h));
+                            }
                             self.step_body(p)
-                        } else {
-                            Step::Push(Frame::Pattern(PatternFrame::new(p)))
                         }
-                    } else {
-                        self.step_body(p)
-                    }
+                        _ => unreachable!("when-arm patterns are patterns"),
+                    },
+                    WhenStage::Body => match d {
+                        Done::Expr(e, dd) => self.arm_body(p, e, dd),
+                        Done::Block(b, dd) => self.arm_body(p, ExprRef::Block(b), dd),
+                        Done::Failed => Step::Pop(Done::Failed),
+                        _ => unreachable!("when arm body is an expression or block"),
+                    },
+                    WhenStage::Arms => unreachable!("when arms stage has no pending child"),
                 }
-                // a failed pattern fences its slot; the arm continues
-                Done::Failed => {
-                    if p.at_eof() {
-                        return Step::Pop(Done::Failed);
-                    }
-                    // THE FENCE BOUND: the pattern list behind an Error
-                    // drops the fence in hand once the budget overflowed
-                    let last_is_error = matches!(self.arm_pats.last(), Some(PatRef::Error(_)));
-                    if !p.fence_dropped(last_is_error) {
-                        let (before, mark) = (self.before, self.dmark);
-                        let e = p.fence(before, mark);
-                        let h = p.alloc(e);
-                        self.arm_pats.push(PatRef::Error(h));
-                    }
-                    self.step_body(p)
-                }
-                _ => unreachable!("when-arm patterns are patterns"),
-            },
-            WhenStage::Body => match d {
-                Done::Expr(e, dd) => self.arm_body(p, e, dd),
-                Done::Block(b, dd) => self.arm_body(p, ExprRef::Block(b), dd),
-                Done::Failed => Step::Pop(Done::Failed),
-                _ => unreachable!("when arm body is an expression or block"),
-            },
-            WhenStage::Arms => unreachable!("when arms stage has no pending child"),
+            }
         }
     }
 

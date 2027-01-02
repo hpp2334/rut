@@ -6,7 +6,7 @@ use super::params::ParamsFrame;
 use super::primitive::PrimitiveFrame;
 use super::type_::TypeFrame;
 use super::type_body::{BodyMode, TypeBodyFrame};
-use super::{Boundary, Depth, Done, FenceKind, Frame, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Frame, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::head::item_lo;
@@ -29,6 +29,8 @@ pub(crate) struct SurfaceFrame {
     generics: Vec<Name>,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 #[derive(Clone, Copy)]
@@ -51,34 +53,104 @@ impl SurfaceFrame {
             generics: Vec::new(),
             params: None,
             ret: None,
+            inbox: Inbox::EMPTY,
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        let sp = p.span();
-        // the linkage keyword — `host` / `intrinsic` — is the item's
-        // own leading modifier; the bare and `pub <linkage>` keywords
-        // are still ahead and land here. Diagnostics aimed at the
-        // keyword keep its own span.
-        if p.at_kw("host") {
-            self.modifiers.push(ModifierNode {
-                span: sp,
-                kind: ModKind::Host,
-            });
-            p.bump();
-        } else if p.at_kw("intrinsic") {
-            self.modifiers.push(ModifierNode {
-                span: sp,
-                kind: ModKind::Intrinsic,
-            });
-            p.bump();
-        }
-        self.lo = item_lo(&self.modifiers, sp.lo);
-        match self.linkage {
-            Linkage::Host => self.host_step(p),
-            Linkage::Intrinsic => self.intrinsic_step(p),
-            // the frame exists only for a spelled linkage
-            Linkage::Plain => unreachable!("the surface frame dispatches a spelled linkage"),
+        match self.inbox.take() {
+            None => {
+                let sp = p.span();
+                // the linkage keyword — `host` / `intrinsic` — is the item's
+                // own leading modifier; the bare and `pub <linkage>` keywords
+                // are still ahead and land here. Diagnostics aimed at the
+                // keyword keep its own span.
+                if p.at_kw("host") {
+                    self.modifiers.push(ModifierNode {
+                        span: sp,
+                        kind: ModKind::Host,
+                    });
+                    p.bump();
+                } else if p.at_kw("intrinsic") {
+                    self.modifiers.push(ModifierNode {
+                        span: sp,
+                        kind: ModKind::Intrinsic,
+                    });
+                    p.bump();
+                }
+                self.lo = item_lo(&self.modifiers, sp.lo);
+                match self.linkage {
+                    Linkage::Host => self.host_step(p),
+                    Linkage::Intrinsic => self.intrinsic_step(p),
+                    // the frame exists only for a spelled linkage
+                    Linkage::Plain => {
+                        unreachable!("the surface frame dispatches a spelled linkage")
+                    }
+                }
+            }
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                if let Done::Item(e, dep) = d {
+                    return Step::Pop(Done::Item(e, dep));
+                }
+                match (self.stage, d) {
+                    (SuStage::Params, Done::Members(ps, _)) => {
+                        self.params = Some(ps);
+                        if p.eat_punct(Tok::Arrow) {
+                            self.stage = SuStage::Ret;
+                            return Step::Push(Frame::Type(TypeFrame::new(p)));
+                        }
+                        self.finish_host_sig(p)
+                    }
+                    (SuStage::Params, Done::Failed) => self.recover(p, Boundary::BalancedBrace),
+                    (SuStage::Ret, Done::Ty(t, _)) => {
+                        self.ret = Some(t);
+                        self.finish_host_sig(p)
+                    }
+                    (SuStage::Ret, Done::Failed) => self.recover(p, Boundary::BalancedBrace),
+                    // the intrinsic struct's body arrives as (fields, methods)
+                    (SuStage::Members, Done::Body(fields, methods, body_span, closed, _)) => {
+                        // ONE NODE PER KIND: the `intrinsic struct` row is a
+                        // `StructNode` — the linkage rides the modifier chain;
+                        // it carries bodiless methods only (the body frame
+                        // refuses the fields, the fence holes ride along)
+                        let node = with_doc!(
+                            p,
+                            StructNode {
+                                span: p.span_from(self.lo),
+                                body_span,
+                                closed,
+                                modifiers: std::mem::take(&mut self.modifiers),
+                                name: self
+                                    .name
+                                    .expect("the step read the name before the node allocates"),
+                                generics: std::mem::take(&mut self.generics),
+                                requires: Vec::new(),
+                                impls: Vec::new(),
+                                fields,
+                                methods,
+                                doc: DocData::default(),
+                            }
+                        );
+                        Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
+                    }
+                    (SuStage::Members, Done::Failed) => self.recover(p, Boundary::NextBoundary),
+                    // the intrinsic primitive's body frame answers the whole
+                    // item — pass it through (the span already covers
+                    // `intrinsic`)
+                    (SuStage::Primitive, Done::Item(i, dep)) => Step::Pop(Done::Item(i, dep)),
+                    (SuStage::Primitive, Done::Failed) => self.recover(p, Boundary::NextBoundary),
+                    (_, d) => unreachable!("surface frame received the wrong child: {d:?}"),
+                }
+            }
         }
     }
 
@@ -220,65 +292,6 @@ impl SurfaceFrame {
             p.expect(Tok::Semi);
         }
         self.pop_fn(p)
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        if let Done::Item(e, dep) = d {
-            return Step::Pop(Done::Item(e, dep));
-        }
-        match (self.stage, d) {
-            (SuStage::Params, Done::Members(ps, _)) => {
-                self.params = Some(ps);
-                if p.eat_punct(Tok::Arrow) {
-                    self.stage = SuStage::Ret;
-                    return Step::Push(Frame::Type(TypeFrame::new(p)));
-                }
-                self.finish_host_sig(p)
-            }
-            (SuStage::Params, Done::Failed) => self.recover(p, Boundary::BalancedBrace),
-            (SuStage::Ret, Done::Ty(t, _)) => {
-                self.ret = Some(t);
-                self.finish_host_sig(p)
-            }
-            (SuStage::Ret, Done::Failed) => self.recover(p, Boundary::BalancedBrace),
-            // the intrinsic struct's body arrives as (fields, methods)
-            (SuStage::Members, Done::Body(fields, methods, body_span, closed, _)) => {
-                // ONE NODE PER KIND: the `intrinsic struct` row is a
-                // `StructNode` — the linkage rides the modifier chain;
-                // it carries bodiless methods only (the body frame
-                // refuses the fields, the fence holes ride along)
-                let node = with_doc!(
-                    p,
-                    StructNode {
-                        span: p.span_from(self.lo),
-                        body_span,
-                        closed,
-                        modifiers: std::mem::take(&mut self.modifiers),
-                        name: self
-                            .name
-                            .expect("the step read the name before the node allocates"),
-                        generics: std::mem::take(&mut self.generics),
-                        requires: Vec::new(),
-                        impls: Vec::new(),
-                        fields,
-                        methods,
-                        doc: DocData::default(),
-                    }
-                );
-                Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
-            }
-            (SuStage::Members, Done::Failed) => self.recover(p, Boundary::NextBoundary),
-            // the intrinsic primitive's body frame answers the whole
-            // item — pass it through (the span already covers
-            // `intrinsic`)
-            (SuStage::Primitive, Done::Item(i, dep)) => Step::Pop(Done::Item(i, dep)),
-            (SuStage::Primitive, Done::Failed) => self.recover(p, Boundary::NextBoundary),
-            (_, d) => unreachable!("surface frame received the wrong child: {d:?}"),
-        }
     }
 
     fn pop_fn(&mut self, p: &mut Parser) -> Step {

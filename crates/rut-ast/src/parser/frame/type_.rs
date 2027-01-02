@@ -2,7 +2,7 @@
 //! arrays, and union bounds. Type position takes `<...>` directly —
 //! no scan.
 
-use super::{Depth, Done, Frame, Step};
+use super::{Depth, Done, Frame, Inbox, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::{Name, Parser};
@@ -29,6 +29,8 @@ pub(crate) struct TypeFrame {
     children: Depth,
     /// the current path carried at least one `<..>` generic argument
     has_generics: bool,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 enum TyStage {
@@ -84,6 +86,7 @@ impl TypeFrame {
             stage: TyStage::Init,
             children: Depth::ZERO,
             has_generics: false,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -99,7 +102,33 @@ impl TypeFrame {
         self.opener
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self.inbox.take() {
+            None => self.enter(p),
+            Some(d) => match d {
+                Done::Ty(t, cd) => self.ty_done(p, t, cd),
+                Done::Fenced(f) => {
+                    let h = p.alloc(f.error);
+                    self.ty_done(p, TyRef::Error(h), Depth::poison(p.span()))
+                }
+                Done::Failed => match self.stage {
+                    // v1: a failed parameter type breaks to the arrow
+                    TyStage::FnParams { .. } => self.step_fn_ret(p),
+                    _ => Step::Pop(Done::Failed),
+                },
+                _ => unreachable!("type frame receives types"),
+            },
+        }
+    }
+
+    /// The type's first entry: paths, generics, tuples, fn types, the
+    /// nullable, arrays.
+    fn enter(&mut self, p: &mut Parser) -> Step {
         match self.stage {
             TyStage::Init => {
                 // `?T` — the nullable type: prefix, binds tightest
@@ -436,22 +465,6 @@ impl TypeFrame {
                 }
             }
             _ => unreachable!("type frame received a type at the wrong stage"),
-        }
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            Done::Ty(t, cd) => self.ty_done(p, t, cd),
-            Done::Fenced(f) => {
-                let h = p.alloc(f.error);
-                self.ty_done(p, TyRef::Error(h), Depth::poison(p.span()))
-            }
-            Done::Failed => match self.stage {
-                // v1: a failed parameter type breaks to the arrow
-                TyStage::FnParams { .. } => self.step_fn_ret(p),
-                _ => Step::Pop(Done::Failed),
-            },
-            _ => unreachable!("type frame receives types"),
         }
     }
 }

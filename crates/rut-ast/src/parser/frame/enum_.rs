@@ -1,7 +1,7 @@
 //! The `enum` frame — the member list is SLOTS with its own fence
 //! bound, and the body's `{..}` region is the node's `body_span`.
 
-use super::{Boundary, Depth, Done, FenceKind, FrameEntry, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, FrameEntry, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::head::item_lo;
@@ -36,6 +36,8 @@ pub(crate) struct EnumFrame {
     recover: Option<EnumRecover>,
     /// the member-tail diagnostic already reported at EOF
     suppress_eof_member: bool,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 impl EnumFrame {
@@ -54,6 +56,7 @@ impl EnumFrame {
             recovering_item: false,
             recover: None,
             suppress_eof_member: false,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -66,24 +69,65 @@ impl EnumFrame {
         })
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = item_lo(&self.modifiers, p.span().lo);
-        self.entry = FrameEntry::capture(p);
-        p.bump(); // enum
-        let Some(name) = p.expect_ident("an enum name") else {
-            self.recovering_item = true;
-            return self.recover_item(p);
-        };
-        self.name = Some(name);
-        // the body's left boundary — lo at the `{`, hi at the pop's `}`
-        match p.expect(Tok::LBrace) {
-            Some(s) => self.body_lo = s.lo,
+        match self.inbox.take() {
             None => {
-                self.recovering_item = true;
-                return self.recover_item(p);
+                self.lo = item_lo(&self.modifiers, p.span().lo);
+                self.entry = FrameEntry::capture(p);
+                p.bump(); // enum
+                let Some(name) = p.expect_ident("an enum name") else {
+                    self.recovering_item = true;
+                    return self.recover_item(p);
+                };
+                self.name = Some(name);
+                // the body's left boundary — lo at the `{`, hi at the pop's `}`
+                match p.expect(Tok::LBrace) {
+                    Some(s) => self.body_lo = s.lo,
+                    None => {
+                        self.recovering_item = true;
+                        return self.recover_item(p);
+                    }
+                }
+                self.member_loop(p)
+            }
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                let h = match d {
+                    Done::Item(ItemRef::Error(h), _) => h,
+                    Done::Failed => {
+                        self.recovering_item = true;
+                        return self.recover_item(p);
+                    }
+                    _ => unreachable!("enum frame pushes no children"),
+                };
+                if self.recovering_item {
+                    return Step::Pop(Done::Item(ItemRef::Error(h), Depth::ZERO));
+                }
+                if let Some(EnumRecover::MemberError) = self.recover.take() {
+                    // THE FENCE BOUND: the member list behind an Error drops the
+                    // fence in hand once the budget overflowed
+                    let last_is_error = matches!(self.members.last(), Some(MemberRef::Error(_)));
+                    if !p.fence_dropped(last_is_error) {
+                        self.members.push(MemberRef::Error(h));
+                    }
+                }
+                // a payload group's trailing comma is left by the group
+                // boundary; a member-error recovery consumed its own comma
+                p.eat_punct(Tok::Comma);
+                if !p.at_eof() {
+                    self.suppress_eof_member = false;
+                }
+                self.member_loop(p)
             }
         }
-        self.member_loop(p)
     }
 
     fn member_loop(&mut self, p: &mut Parser) -> Step {
@@ -193,38 +237,5 @@ impl EnumFrame {
             }
         );
         Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        let h = match d {
-            Done::Item(ItemRef::Error(h), _) => h,
-            Done::Failed => {
-                self.recovering_item = true;
-                return self.recover_item(p);
-            }
-            _ => unreachable!("enum frame pushes no children"),
-        };
-        if self.recovering_item {
-            return Step::Pop(Done::Item(ItemRef::Error(h), Depth::ZERO));
-        }
-        if let Some(EnumRecover::MemberError) = self.recover.take() {
-            // THE FENCE BOUND: the member list behind an Error drops the
-            // fence in hand once the budget overflowed
-            let last_is_error = matches!(self.members.last(), Some(MemberRef::Error(_)));
-            if !p.fence_dropped(last_is_error) {
-                self.members.push(MemberRef::Error(h));
-            }
-        }
-        // a payload group's trailing comma is left by the group
-        // boundary; a member-error recovery consumed its own comma
-        p.eat_punct(Tok::Comma);
-        if !p.at_eof() {
-            self.suppress_eof_member = false;
-        }
-        self.member_loop(p)
     }
 }

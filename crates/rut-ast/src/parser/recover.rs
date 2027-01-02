@@ -11,8 +11,8 @@ use crate::parser::Parser;
 
 /// The driver's recovery transaction. It consumes the balanced region
 /// once through the one delimiter-aware skipper and answers the typed
-/// `ErrorNode` fence; the parent `absorb`s it and never re-expects the
-/// consumed boundary.
+/// `ErrorNode` fence; the parent's next `step` reads it from its inbox
+/// and never re-expects the consumed boundary.
 pub(crate) struct RecoverFrame {
     req: RecoverReq,
     diag_mark: usize,
@@ -55,10 +55,6 @@ impl RecoverFrame {
             "a recovery fence hands off Depth::ZERO"
         );
         Step::Pop(Done::Fenced(fenced))
-    }
-
-    pub(super) fn absorb(&mut self, _p: &mut Parser, _d: Done) -> Step {
-        unreachable!("the recovery frame pushes no children")
     }
 
     pub(crate) fn opener(&self) -> Span {

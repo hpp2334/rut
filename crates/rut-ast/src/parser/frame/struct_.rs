@@ -4,7 +4,7 @@
 
 use super::type_::TypeFrame;
 use super::type_body::{BodyMode, TypeBodyFrame};
-use super::{Boundary, Depth, Done, FenceKind, Frame, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Frame, Inbox, RecoverReq, Step};
 use crate::lexer::token::Tok;
 use crate::parser::head::item_lo;
 use crate::parser::{with_doc, Name, Parser};
@@ -25,6 +25,8 @@ pub(crate) struct TyDeclFrame {
     pending: Option<Name>,
     /// the head's declared interfaces, in `implement` clause order
     impls: Vec<TyRef>,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 #[derive(Clone, Copy)]
@@ -46,26 +48,130 @@ impl TyDeclFrame {
             requires: Vec::new(),
             pending: None,
             impls: Vec::new(),
+            inbox: Inbox::EMPTY,
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = item_lo(&self.modifiers, p.span().lo);
-        p.bump(); // struct
-        let Some(name) = p.expect_ident("a struct name") else {
-            return self.recover_item(p);
-        };
-        self.name = Some(name);
-        if matches!(p.tok(), Tok::Lt) {
-            let (gens, pending) = p.generic_params(true, "struct");
-            self.generics = gens;
-            if let Some(n) = pending {
-                self.pending = Some(n);
-                self.stage = TdStage::GenBound;
-                return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+        match self.inbox.take() {
+            None => {
+                self.lo = item_lo(&self.modifiers, p.span().lo);
+                p.bump(); // struct
+                let Some(name) = p.expect_ident("a struct name") else {
+                    return self.recover_item(p);
+                };
+                self.name = Some(name);
+                if matches!(p.tok(), Tok::Lt) {
+                    let (gens, pending) = p.generic_params(true, "struct");
+                    self.generics = gens;
+                    if let Some(n) = pending {
+                        self.pending = Some(n);
+                        self.stage = TdStage::GenBound;
+                        return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                    }
+                }
+                self.after_head(p)
+            }
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => p.item_fenced(f),
+                    other => other,
+                };
+                match (self.stage, d) {
+                    (_, Done::Item(e, dep)) => Step::Pop(Done::Item(e, dep)),
+                    (TdStage::GenBound, Done::Ty(t, _)) => {
+                        let g = self.pending.take().expect("bound without a parameter");
+                        self.requires.push((g, t));
+                        let pending = p.generic_params_more(true, "struct", &mut self.generics);
+                        if let Some(n) = pending {
+                            self.pending = Some(n);
+                            return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                        }
+                        self.after_head(p)
+                    }
+                    // a broken `requires` bound: the child already diagnosed it.
+                    // Drop the rejected bound run, then keep parsing the head so
+                    // the declaration (and every following item) survives.
+                    (TdStage::GenBound, Done::Failed) => {
+                        self.pending = None;
+                        while !matches!(
+                            p.tok(),
+                            Tok::Comma
+                                | Tok::Gt
+                                | Tok::Shr
+                                | Tok::LParen
+                                | Tok::LBrace
+                                | Tok::Semi
+                                | Tok::Eof
+                        ) {
+                            p.bump();
+                        }
+                        let owner = "struct";
+                        if matches!(p.tok(), Tok::Comma | Tok::Gt | Tok::Shr) {
+                            let pending = p.generic_params_more(true, owner, &mut self.generics);
+                            if let Some(n) = pending {
+                                self.pending = Some(n);
+                                self.stage = TdStage::GenBound;
+                                return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                            }
+                        }
+                        self.after_head(p)
+                    }
+                    (TdStage::ImplTy, Done::Ty(t, _)) => {
+                        self.impls.push(t);
+                        if p.eat_punct(Tok::Comma) {
+                            return Step::Push(Frame::Type(TypeFrame::new(p)));
+                        }
+                        self.push_body()
+                    }
+                    // the target is a parse error the child already diagnosed —
+                    // drop the offending run up to the clause's terminator so the
+                    // parsed list, the body, and the following items survive
+                    (TdStage::ImplTy, Done::Failed) => {
+                        while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
+                            && !p.at_decl_head()
+                        {
+                            p.bump();
+                        }
+                        // a malformed bodiless head followed by another item: fail
+                        // THIS item and let the module frame resync at the next
+                        // declaration (D's body must not become C's body)
+                        if p.at_decl_head() {
+                            return self.recover_item(p);
+                        }
+                        self.push_body()
+                    }
+                    (TdStage::Body, Done::Body(fields, methods, body_span, closed, _)) => {
+                        let item = p.alloc(with_doc!(
+                            p,
+                            StructNode {
+                                span: p.span_from(self.lo),
+                                body_span,
+                                closed,
+                                modifiers: std::mem::take(&mut self.modifiers),
+                                name: self
+                                    .name
+                                    .expect("the step read the name before the node allocates"),
+                                generics: std::mem::take(&mut self.generics),
+                                requires: std::mem::take(&mut self.requires),
+                                impls: std::mem::take(&mut self.impls),
+                                fields,
+                                methods,
+                                doc: DocData::default(),
+                            }
+                        ));
+                        Step::Pop(Done::Item(item, Depth::ZERO))
+                    }
+                    (TdStage::Body, Done::Failed) => self.recover_item(p),
+                    _ => unreachable!("type declarations receive a body"),
+                }
             }
         }
-        self.after_head(p)
     }
 
     fn recover_item(&mut self, p: &mut Parser) -> Step {
@@ -118,100 +224,5 @@ impl TyDeclFrame {
     fn push_body(&mut self) -> Step {
         self.stage = TdStage::Body;
         Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::Struct)))
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => p.item_fenced(f),
-            other => other,
-        };
-        match (self.stage, d) {
-            (_, Done::Item(e, dep)) => Step::Pop(Done::Item(e, dep)),
-            (TdStage::GenBound, Done::Ty(t, _)) => {
-                let g = self.pending.take().expect("bound without a parameter");
-                self.requires.push((g, t));
-                let pending = p.generic_params_more(true, "struct", &mut self.generics);
-                if let Some(n) = pending {
-                    self.pending = Some(n);
-                    return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
-                }
-                self.after_head(p)
-            }
-            // a broken `requires` bound: the child already diagnosed it.
-            // Drop the rejected bound run, then keep parsing the head so
-            // the declaration (and every following item) survives.
-            (TdStage::GenBound, Done::Failed) => {
-                self.pending = None;
-                while !matches!(
-                    p.tok(),
-                    Tok::Comma
-                        | Tok::Gt
-                        | Tok::Shr
-                        | Tok::LParen
-                        | Tok::LBrace
-                        | Tok::Semi
-                        | Tok::Eof
-                ) {
-                    p.bump();
-                }
-                let owner = "struct";
-                if matches!(p.tok(), Tok::Comma | Tok::Gt | Tok::Shr) {
-                    let pending = p.generic_params_more(true, owner, &mut self.generics);
-                    if let Some(n) = pending {
-                        self.pending = Some(n);
-                        self.stage = TdStage::GenBound;
-                        return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
-                    }
-                }
-                self.after_head(p)
-            }
-            (TdStage::ImplTy, Done::Ty(t, _)) => {
-                self.impls.push(t);
-                if p.eat_punct(Tok::Comma) {
-                    return Step::Push(Frame::Type(TypeFrame::new(p)));
-                }
-                self.push_body()
-            }
-            // the target is a parse error the child already diagnosed —
-            // drop the offending run up to the clause's terminator so the
-            // parsed list, the body, and the following items survive
-            (TdStage::ImplTy, Done::Failed) => {
-                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
-                    && !p.at_decl_head()
-                {
-                    p.bump();
-                }
-                // a malformed bodiless head followed by another item: fail
-                // THIS item and let the module frame resync at the next
-                // declaration (D's body must not become C's body)
-                if p.at_decl_head() {
-                    return self.recover_item(p);
-                }
-                self.push_body()
-            }
-            (TdStage::Body, Done::Body(fields, methods, body_span, closed, _)) => {
-                let item = p.alloc(with_doc!(
-                    p,
-                    StructNode {
-                        span: p.span_from(self.lo),
-                        body_span,
-                        closed,
-                        modifiers: std::mem::take(&mut self.modifiers),
-                        name: self
-                            .name
-                            .expect("the step read the name before the node allocates"),
-                        generics: std::mem::take(&mut self.generics),
-                        requires: std::mem::take(&mut self.requires),
-                        impls: std::mem::take(&mut self.impls),
-                        fields,
-                        methods,
-                        doc: DocData::default(),
-                    }
-                ));
-                Step::Pop(Done::Item(item, Depth::ZERO))
-            }
-            (TdStage::Body, Done::Failed) => self.recover_item(p),
-            _ => unreachable!("type declarations receive a body"),
-        }
     }
 }

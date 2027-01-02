@@ -2,7 +2,7 @@
 //! optional types, and the fence bound at the param list.
 
 use super::type_::TypeFrame;
-use super::{Boundary, Depth, Done, FenceKind, Frame, FrameEntry, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Frame, FrameEntry, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::{Name, Parser};
@@ -19,6 +19,8 @@ pub(crate) struct ParamsFrame {
     p_name: Option<Name>,
     /// the current parameter's entry transaction
     pub(crate) entry: FrameEntry,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 #[derive(Clone, Copy)]
@@ -40,14 +42,78 @@ impl ParamsFrame {
                 diag_len: 0,
                 opener: Span::new(0, 0),
             },
+            inbox: Inbox::EMPTY,
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        if p.expect(Tok::LParen).is_none() {
-            return Step::Pop(Done::Failed);
+        match self.inbox.take() {
+            None => {
+                if p.expect(Tok::LParen).is_none() {
+                    return Step::Pop(Done::Failed);
+                }
+                self.list_top(p)
+            }
+            Some(d) => {
+                let d = match d {
+                    Done::Fenced(f) => {
+                        // THE FENCE BOUND: after the budget overflowed, the param
+                        // list whose last slot is already an Error drops the
+                        // fence in hand — nothing lands, the list resumes as
+                        // after a pushed fence
+                        let last_is_error = matches!(self.out.last(), Some(ParamRef::Error(_)));
+                        if p.fence_dropped(last_is_error) {
+                            self.stage = PsStage::List;
+                            return self.after_recovery(p);
+                        }
+                        p.item_fenced(f)
+                    }
+                    other => other,
+                };
+                match d {
+                    // a fenced parameter: the typed shallow slot the fenced child
+                    // would have filled, handled beside the list's other recovery
+                    // path (a self-annotation refusal appends nothing)
+                    Done::Members(ps, _) => {
+                        if matches!(self.stage, PsStage::RecoverParam) {
+                            self.out.extend(ps);
+                        }
+                        self.stage = PsStage::List;
+                        self.after_recovery(p)
+                    }
+                    Done::Ty(t, _) => {
+                        debug_assert!(matches!(self.stage, PsStage::Ty));
+                        self.stage = PsStage::List;
+                        let lo = self.p_lo;
+                        let name = self
+                            .p_name
+                            .expect("the step read the name before the node allocates");
+                        let node = p.alloc(ParamNode {
+                            span: p.span_from(lo.lo),
+                            name,
+                            ty: Some(t),
+                        });
+                        self.out.push(node);
+                        if !p.eat_punct(Tok::Comma) {
+                            p.expect(Tok::RParen);
+                            return self.finish();
+                        }
+                        self.list_top(p)
+                    }
+                    Done::Failed => {
+                        // the failed param's TYPE: fence in place through the
+                        // one recovery transaction, continue the list
+                        self.recover(p, PsStage::RecoverParam)
+                    }
+                    _ => unreachable!("params frame receives types"),
+                }
+            }
         }
-        self.list_top(p)
     }
 
     fn finish(&mut self) -> Step {
@@ -122,61 +188,6 @@ impl ParamsFrame {
                 p.expect(Tok::RParen);
                 return self.finish();
             }
-        }
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => {
-                // THE FENCE BOUND: after the budget overflowed, the param
-                // list whose last slot is already an Error drops the
-                // fence in hand — nothing lands, the list resumes as
-                // after a pushed fence
-                let last_is_error = matches!(self.out.last(), Some(ParamRef::Error(_)));
-                if p.fence_dropped(last_is_error) {
-                    self.stage = PsStage::List;
-                    return self.after_recovery(p);
-                }
-                p.item_fenced(f)
-            }
-            other => other,
-        };
-        match d {
-            // a fenced parameter: the typed shallow slot the fenced child
-            // would have filled, handled beside the list's other recovery
-            // path (a self-annotation refusal appends nothing)
-            Done::Members(ps, _) => {
-                if matches!(self.stage, PsStage::RecoverParam) {
-                    self.out.extend(ps);
-                }
-                self.stage = PsStage::List;
-                self.after_recovery(p)
-            }
-            Done::Ty(t, _) => {
-                debug_assert!(matches!(self.stage, PsStage::Ty));
-                self.stage = PsStage::List;
-                let lo = self.p_lo;
-                let name = self
-                    .p_name
-                    .expect("the step read the name before the node allocates");
-                let node = p.alloc(ParamNode {
-                    span: p.span_from(lo.lo),
-                    name,
-                    ty: Some(t),
-                });
-                self.out.push(node);
-                if !p.eat_punct(Tok::Comma) {
-                    p.expect(Tok::RParen);
-                    return self.finish();
-                }
-                self.list_top(p)
-            }
-            Done::Failed => {
-                // the failed param's TYPE: fence in place through the
-                // one recovery transaction, continue the list
-                self.recover(p, PsStage::RecoverParam)
-            }
-            _ => unreachable!("params frame receives types"),
         }
     }
 }

@@ -3,7 +3,7 @@
 
 use super::block::BlockFrame;
 use super::expr::{ExprFrame, ExprMode};
-use super::{Depth, Done, Frame, Step};
+use super::{Depth, Done, Frame, Inbox, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
@@ -20,6 +20,8 @@ pub(crate) struct IfFrame {
     then: Option<Handle<BlockNode>>,
     /// deepest child (condition / then / else) AST depth
     depth: Depth,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 enum IfStage {
@@ -38,6 +40,7 @@ impl IfFrame {
             cond: None,
             then: None,
             depth: Depth::ZERO,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -45,62 +48,72 @@ impl IfFrame {
         self.opener
     }
 
-    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        let _ = p.bump(); // if
-        self.lo = self.opener.lo;
-        let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
-        Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)))
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
     }
 
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        let d = match d {
-            Done::Fenced(f) => match self.stage {
-                IfStage::Cond => {
-                    let h = p.alloc(f.error);
-                    Done::Expr(ExprRef::Error(h), f.depth)
+    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self.inbox.take() {
+            None => {
+                // first entry: `if (`
+                let _ = p.bump(); // if
+                self.lo = self.opener.lo;
+                let lp = p.expect(Tok::LParen).unwrap_or(self.opener);
+                Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, lp)))
+            }
+            Some(d) => {
+                // resumption: by the stage that yielded
+                let d = match d {
+                    Done::Fenced(f) => match self.stage {
+                        IfStage::Cond => {
+                            let h = p.alloc(f.error);
+                            Done::Expr(ExprRef::Error(h), f.depth)
+                        }
+                        IfStage::Then | IfStage::Else => {
+                            let h = p.alloc(f.error);
+                            let (b, d) = p.shallow_block(h, f.depth);
+                            Done::Block(b, d)
+                        }
+                    },
+                    other => other,
+                };
+                match self.stage {
+                    IfStage::Cond => match d {
+                        Done::Expr(cond, d) => {
+                            self.depth = self.depth.max(d);
+                            p.expect(Tok::RParen);
+                            self.cond = Some(cond);
+                            self.stage = IfStage::Then;
+                            Step::Push(Frame::Block(BlockFrame::body(p)))
+                        }
+                        Done::Failed => Step::Pop(Done::Failed),
+                        _ => unreachable!("if condition is an expression"),
+                    },
+                    IfStage::Then => match d {
+                        Done::Block(then, d) => {
+                            self.depth = self.depth.max(d);
+                            self.then = Some(then);
+                            self.stage = IfStage::Else;
+                            self.else_branch(p)
+                        }
+                        Done::Failed => Step::Pop(Done::Failed),
+                        _ => unreachable!("if then-branch is a block"),
+                    },
+                    IfStage::Else => match d {
+                        Done::Block(els, d) => {
+                            self.depth = self.depth.max(d);
+                            self.finish(p, Some(ElseBranch::Block(els)))
+                        }
+                        Done::If(els, d) => {
+                            self.depth = self.depth.max(d);
+                            self.finish(p, Some(ElseBranch::If(els)))
+                        }
+                        Done::Failed => Step::Pop(Done::Failed),
+                        _ => unreachable!("if else-branch is a block or a nested if"),
+                    },
                 }
-                IfStage::Then | IfStage::Else => {
-                    let h = p.alloc(f.error);
-                    let (b, d) = p.shallow_block(h, f.depth);
-                    Done::Block(b, d)
-                }
-            },
-            other => other,
-        };
-        match self.stage {
-            IfStage::Cond => match d {
-                Done::Expr(cond, d) => {
-                    self.depth = self.depth.max(d);
-                    p.expect(Tok::RParen);
-                    self.cond = Some(cond);
-                    self.stage = IfStage::Then;
-                    Step::Push(Frame::Block(BlockFrame::body(p)))
-                }
-                Done::Failed => Step::Pop(Done::Failed),
-                _ => unreachable!("if condition is an expression"),
-            },
-            IfStage::Then => match d {
-                Done::Block(then, d) => {
-                    self.depth = self.depth.max(d);
-                    self.then = Some(then);
-                    self.stage = IfStage::Else;
-                    self.else_branch(p)
-                }
-                Done::Failed => Step::Pop(Done::Failed),
-                _ => unreachable!("if then-branch is a block"),
-            },
-            IfStage::Else => match d {
-                Done::Block(els, d) => {
-                    self.depth = self.depth.max(d);
-                    self.finish(p, Some(ElseBranch::Block(els)))
-                }
-                Done::If(els, d) => {
-                    self.depth = self.depth.max(d);
-                    self.finish(p, Some(ElseBranch::If(els)))
-                }
-                Done::Failed => Step::Pop(Done::Failed),
-                _ => unreachable!("if else-branch is a block or a nested if"),
-            },
+            }
         }
     }
 

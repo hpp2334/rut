@@ -1,11 +1,26 @@
-//! The frame stack: `Done` (a completed child's result,
-//! handed to the parent through the parser's inbox), `Step` (a frame's
-//! next action — push a child, pop with a result, or request the one
-//! recovery transaction), and `Frame` (one kind per grammar rule; each
-//! holds the children collected so far and the stage it suspended at).
+//! The frame stack: `Done` (a completed child's result), `Step` (a
+//! frame's next action — push a child, pop with a result, or request
+//! the one recovery transaction), `Frame` (one kind per grammar rule;
+//! each holds the children collected so far and the stage it suspended
+//! at), and `Inbox` — the resume slot the resume-slot law gives every
+//! yielding frame.
+//!
+//! A frame is a suspended grammar rule, and its whole suspension state
+//! is its own: the stage it yielded at, the children it has collected,
+//! and its inbox. A frame has ONE verb, `step`, which begins at the
+//! inbox: `None` is the frame's first entry (the body runs from its
+//! head); a delivered `Done` is its resumption (the body continues
+//! where it yielded, by its stage). The driver never carries a result
+//! across a turn and no frame verb takes one as a parameter: a popped
+//! child's result — or a depth refusal's fence — is delivered into the
+//! frame's inbox (`Frame::deliver` → `Inbox::deliver`) and read exactly
+//! once by its next `step`. A frame never feeds itself a `Done` either:
+//! a result it synthesizes for one of its own stages goes to that
+//! stage's helper as the unwrapped payload.
+//!
 //! Each frame struct is the file named for it beside this surface —
-//! its stage enum, its constructor, `step`, `absorb` and the helpers
-//! only it uses; the recovery transaction is `parser::recover`'s.
+//! its stage enum, its constructor, `step`, its `deliver` door and the
+//! helpers only it uses; the recovery transaction is `parser::recover`'s.
 //!
 //! v2: children travel as SLOTS (`ItemRef`, `StmtRef`, …); a failed
 //! child FENCES — the recovery transaction allocates an `ErrorNode`
@@ -133,7 +148,8 @@ impl Depth {
     }
 }
 
-/// A popped frame's result. `Failed` means the child bailed after its
+/// A popped frame's result, delivered into the parent frame's inbox.
+/// `Failed` means the child bailed after its
 /// own diagnostic — the parent fences the region. Every completed
 /// child carries its structural `Depth` whole — the typed slot and the
 /// hand-off record travel together, no parser field between them.
@@ -174,7 +190,7 @@ pub(crate) enum Done {
     /// result — the ErrorNode VALUE (unallocated: the frame that keeps
     /// it lands it, in the list it belongs to), the slot it would have
     /// filled, and the hand-off `Depth` (`Depth::ZERO` for a grammar
-    /// fence, `Depth::poison(at)` for a refusal). Each absorbing frame
+    /// fence, `Depth::poison(at)` for a refusal). Each resuming frame
     /// converts it itself; the item frames through
     /// [`Parser::item_fenced`](crate::parser::Parser::item_fenced).
     Fenced(Fenced),
@@ -195,7 +211,7 @@ pub(crate) struct Fenced {
 
 impl Done {
     /// The hand-off `Depth` of a completed child — the field of the
-    /// `Done` an absorbing frame reads (`Depth::ZERO` for the shells
+    /// `Done` a resuming frame reads (`Depth::ZERO` for the shells
     /// that carry no child depth).
     pub(crate) fn depth(&self) -> Depth {
         match self {
@@ -223,9 +239,35 @@ pub(crate) struct FrameSlot {
     pub(crate) entry: FrameEntry,
 }
 
+/// The resume slot — the resume-slot law's one field: the result a frame's
+/// child returned (or a depth refusal's fence), delivered into the frame
+/// before its next `step`. A frame's suspension state is its own: the stage
+/// it yielded at, the children it has collected, and this slot. The driver
+/// carries no result across a turn; no frame verb takes one as a parameter.
+pub(crate) struct Inbox(Option<Done>);
+
+impl Inbox {
+    /// a fresh frame's slot — every yielding constructor spells
+    /// `Inbox::EMPTY`; empty until its first child returns
+    pub(crate) const EMPTY: Inbox = Inbox(None);
+
+    /// The frame's one read, the first line of its `step`: `None` is the
+    /// frame's first entry, a result is its resumption.
+    pub(crate) fn take(&mut self) -> Option<Done> {
+        self.0.take()
+    }
+
+    /// The one write behind every frame's `deliver` door: a popped child's
+    /// result lands here and is read once, by the frame's next `step`.
+    fn deliver(&mut self, d: Done) {
+        debug_assert!(self.0.is_none(), "a popped result is delivered once");
+        self.0 = Some(d);
+    }
+}
+
 /// What result the fenced child would have produced, so an item frame
-/// (whose absorbs live in `item.rs`) receives the typed shallow child
-/// instead of the raw `Fenced` marker.
+/// (which convert it through `Parser::item_fenced`) receives the typed
+/// shallow child instead of the raw `Fenced` marker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FenceKind {
     Item,
@@ -317,62 +359,70 @@ pub(crate) enum Frame {
 }
 
 impl Frame {
-    pub(crate) fn step(&mut self, p: &mut Parser, done: Option<Done>) -> Step {
-        match done {
-            None => match self {
-                Frame::Module(f) => f.step(p),
-                Frame::Export(f) => f.step(p),
-                Frame::Import(f) => f.step(p),
-                Frame::Alias(f) => f.step(p),
-                Frame::ModuleConst(f) => f.step(p),
-                Frame::Enum(f) => f.step(p),
-                Frame::Struct(f) => f.step(p),
-                Frame::Interface(f) => f.step(p),
-                Frame::Fn(f) => f.step(p),
-                Frame::Method(f) => f.step(p),
-                Frame::Surface(f) => f.step(p),
-                Frame::Primitive(f) => f.step(p),
-                Frame::TypeBody(f) => f.step(p),
-                Frame::Params(f) => f.step(p),
-                Frame::Block(f) => f.step(p),
-                Frame::Stmt(f) => f.step(p),
-                Frame::If(f) => f.step(p),
-                Frame::When(f) => f.step(p),
-                Frame::Pattern(f) => f.step(p),
-                Frame::Type(f) => f.step(p),
-                Frame::Expr(f) => f.step(p),
-                Frame::Atom(f) => f.step(p),
-                Frame::Lambda(f) => f.step(p),
-                Frame::FStr(f) => f.step(p),
-                Frame::Recover(f) => f.step(p),
-            },
-            Some(d) => match self {
-                Frame::Module(f) => f.absorb(p, d),
-                Frame::Export(f) => f.absorb(p, d),
-                Frame::Import(f) => f.absorb(p, d),
-                Frame::Alias(f) => f.absorb(p, d),
-                Frame::ModuleConst(f) => f.absorb(p, d),
-                Frame::Enum(f) => f.absorb(p, d),
-                Frame::Struct(f) => f.absorb(p, d),
-                Frame::Interface(f) => f.absorb(p, d),
-                Frame::Fn(f) => f.absorb(p, d),
-                Frame::Method(f) => f.absorb(p, d),
-                Frame::Surface(f) => f.absorb(p, d),
-                Frame::Primitive(f) => f.absorb(p, d),
-                Frame::TypeBody(f) => f.absorb(p, d),
-                Frame::Params(f) => f.absorb(p, d),
-                Frame::Block(f) => f.absorb(p, d),
-                Frame::Stmt(f) => f.absorb(p, d),
-                Frame::If(f) => f.absorb(p, d),
-                Frame::When(f) => f.absorb(p, d),
-                Frame::Pattern(f) => f.absorb(p, d),
-                Frame::Type(f) => f.absorb(p, d),
-                Frame::Expr(f) => f.absorb(p, d),
-                Frame::Atom(f) => f.absorb(p, d),
-                Frame::Lambda(f) => f.absorb(p, d),
-                Frame::FStr(f) => f.absorb(p, d),
-                Frame::Recover(f) => f.absorb(p, d),
-            },
+    /// THE ONE VERB: resume the frame from its inbox — `None` is its
+    /// first entry (the body runs from its head), a delivered result is
+    /// its resumption (the body continues where it yielded).
+    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self {
+            Frame::Module(f) => f.step(p),
+            Frame::Export(f) => f.step(p),
+            Frame::Import(f) => f.step(p),
+            Frame::Alias(f) => f.step(p),
+            Frame::ModuleConst(f) => f.step(p),
+            Frame::Enum(f) => f.step(p),
+            Frame::Struct(f) => f.step(p),
+            Frame::Interface(f) => f.step(p),
+            Frame::Fn(f) => f.step(p),
+            Frame::Method(f) => f.step(p),
+            Frame::Surface(f) => f.step(p),
+            Frame::Primitive(f) => f.step(p),
+            Frame::TypeBody(f) => f.step(p),
+            Frame::Params(f) => f.step(p),
+            Frame::Block(f) => f.step(p),
+            Frame::Stmt(f) => f.step(p),
+            Frame::If(f) => f.step(p),
+            Frame::When(f) => f.step(p),
+            Frame::Pattern(f) => f.step(p),
+            Frame::Type(f) => f.step(p),
+            Frame::Expr(f) => f.step(p),
+            Frame::Atom(f) => f.step(p),
+            Frame::Lambda(f) => f.step(p),
+            Frame::FStr(f) => f.step(p),
+            Frame::Recover(f) => f.step(p),
+        }
+    }
+
+    /// Deliver a popped child's result — or a depth refusal's fence — into
+    /// the frame's inbox; its next `step` reads it. Each frame owns its door.
+    pub(crate) fn deliver(&mut self, d: Done) {
+        match self {
+            Frame::Module(f) => f.deliver(d),
+            Frame::Export(f) => f.deliver(d),
+            Frame::Import(f) => f.deliver(d),
+            Frame::Alias(f) => f.deliver(d),
+            Frame::ModuleConst(f) => f.deliver(d),
+            Frame::Enum(f) => f.deliver(d),
+            Frame::Struct(f) => f.deliver(d),
+            Frame::Interface(f) => f.deliver(d),
+            Frame::Fn(f) => f.deliver(d),
+            Frame::Method(f) => f.deliver(d),
+            Frame::Surface(f) => f.deliver(d),
+            Frame::Primitive(f) => f.deliver(d),
+            Frame::TypeBody(f) => f.deliver(d),
+            Frame::Params(f) => f.deliver(d),
+            Frame::Block(f) => f.deliver(d),
+            Frame::Stmt(f) => f.deliver(d),
+            Frame::If(f) => f.deliver(d),
+            Frame::When(f) => f.deliver(d),
+            Frame::Pattern(f) => f.deliver(d),
+            Frame::Type(f) => f.deliver(d),
+            Frame::Expr(f) => f.deliver(d),
+            Frame::Atom(f) => f.deliver(d),
+            Frame::Lambda(f) => f.deliver(d),
+            // the two frames that yield no child are never delivered one
+            Frame::FStr(_) | Frame::Recover(_) => {
+                unreachable!("a frame that yields no child receives no result")
+            }
         }
     }
 

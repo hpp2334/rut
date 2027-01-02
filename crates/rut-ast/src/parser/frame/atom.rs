@@ -11,7 +11,7 @@ use super::if_::IfFrame;
 use super::stmt::STANDALONE_BLOCK_MSG;
 use super::type_::TypeFrame;
 use super::when::WhenFrame;
-use super::{Boundary, Depth, Done, FenceKind, Fenced, Frame, RecoverReq, Step};
+use super::{Boundary, Depth, Done, FenceKind, Fenced, Frame, Inbox, RecoverReq, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::{FloatSuffix, Tok};
 use crate::parser::{is_reserved_kw, Name, Parser};
@@ -77,6 +77,8 @@ pub(crate) struct AtomFrame {
     field_lo: u32,
     /// the enclosing expression frame's active cost (0 for assignment RHS)
     expr_cost: u32,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 enum AtomStage {
@@ -162,6 +164,7 @@ impl AtomFrame {
             cur_key: None,
             field_lo: 0,
             expr_cost: 1,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -174,7 +177,89 @@ impl AtomFrame {
         self.lo
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        match self.inbox.take() {
+            None => self.enter(p),
+            Some(d) => match d {
+                // the async block's body landed: the block IS the expression
+                Done::Block(b, d) => self.async_body_done(p, b, d),
+                Done::Expr(e, cd) => self.expr_done(p, e, cd),
+                Done::Ty(t, ty_depth) => self.ty_done(p, t, ty_depth),
+                Done::WhenParts { scrut, arms, depth } => {
+                    debug_assert!(matches!(self.stage, AtomStage::Primary));
+                    self.depth = depth;
+                    let node = p.alloc(WhenExprNode {
+                        span: p.span_from(self.lo.lo),
+                        scrut,
+                        arms,
+                    });
+                    self.finish(p, node)
+                }
+                Done::If(h, depth) => {
+                    debug_assert!(matches!(self.stage, AtomStage::Primary));
+                    self.depth = depth;
+                    // the if frame minted the statement node; its field set
+                    // IS the expression's — re-mint as an expression. An
+                    // `else if` chain stays `ElseBranch::If` — statement
+                    // handles all the way down.
+                    let n = p.get(h);
+                    let node = p.alloc(IfExprNode {
+                        span: n.span,
+                        cond: n.cond,
+                        then: n.then,
+                        els: n.els,
+                    });
+                    self.finish(p, node)
+                }
+                Done::Fenced(f) => self.fenced_arrived(p, f),
+                Done::Failed => match self.stage {
+                    AtomStage::Paren { first, .. } => {
+                        // v1: a failed first element re-enters the loop top;
+                        // a failed later element ends the parenthesized form
+                        if first {
+                            if let AtomStage::Paren { first, .. } = &mut self.stage {
+                                *first = false;
+                            }
+                            self.paren_top(p)
+                        } else {
+                            let e = match &mut self.stage {
+                                AtomStage::Paren { e, .. } => e.take(),
+                                _ => unreachable!(),
+                            };
+                            match e {
+                                Some(v) => self.finish(p, v),
+                                None => Step::Pop(Done::Failed),
+                            }
+                        }
+                    }
+                    // the incomplete rung: a failed operand INSIDE a call
+                    // still yields the partial call shape (the args so
+                    // far, `rparen: None`) — the tree keeps a real node at
+                    // the typing edge instead of a block-level fence
+                    AtomStage::PostCall { .. } => self.call_failed_partial(p),
+                    AtomStage::PostDotCall { .. } | AtomStage::PostDotGen { .. } => {
+                        self.dotcall_failed_partial(p)
+                    }
+                    AtomStage::Record { .. } => self.struct_failed(p),
+                    // a `__builtin_typeof` whose type operand failed
+                    // mid-parse: the child frame already diagnosed — the
+                    // failure propagates
+                    AtomStage::TypeidTy { .. } => Step::Pop(Done::Failed),
+                    _ => Step::Pop(Done::Failed),
+                },
+                _ => unreachable!("atom frame receives expressions, types, or when/if parts"),
+            },
+        }
+    }
+
+    /// The atom's first entry: the primary (the literal, path, keyword
+    /// fold, or container opener).
+    fn enter(&mut self, p: &mut Parser) -> Step {
         debug_assert!(matches!(self.stage, AtomStage::Primary));
         let sp = p.span();
         if matches!(p.tok(), Tok::Ident) {
@@ -1630,78 +1715,6 @@ impl AtomFrame {
             _ => unreachable!("atom frame received a type at the wrong stage"),
         }
         self.genarg_after_arg(p)
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            // the async block's body landed: the block IS the expression
-            Done::Block(b, d) => self.async_body_done(p, b, d),
-            Done::Expr(e, cd) => self.expr_done(p, e, cd),
-            Done::Ty(t, ty_depth) => self.ty_done(p, t, ty_depth),
-            Done::WhenParts { scrut, arms, depth } => {
-                debug_assert!(matches!(self.stage, AtomStage::Primary));
-                self.depth = depth;
-                let node = p.alloc(WhenExprNode {
-                    span: p.span_from(self.lo.lo),
-                    scrut,
-                    arms,
-                });
-                self.finish(p, node)
-            }
-            Done::If(h, depth) => {
-                debug_assert!(matches!(self.stage, AtomStage::Primary));
-                self.depth = depth;
-                // the if frame minted the statement node; its field set
-                // IS the expression's — re-mint as an expression. An
-                // `else if` chain stays `ElseBranch::If` — statement
-                // handles all the way down.
-                let n = p.get(h);
-                let node = p.alloc(IfExprNode {
-                    span: n.span,
-                    cond: n.cond,
-                    then: n.then,
-                    els: n.els,
-                });
-                self.finish(p, node)
-            }
-            Done::Fenced(f) => self.fenced_arrived(p, f),
-            Done::Failed => match self.stage {
-                AtomStage::Paren { first, .. } => {
-                    // v1: a failed first element re-enters the loop top;
-                    // a failed later element ends the parenthesized form
-                    if first {
-                        if let AtomStage::Paren { first, .. } = &mut self.stage {
-                            *first = false;
-                        }
-                        self.paren_top(p)
-                    } else {
-                        let e = match &mut self.stage {
-                            AtomStage::Paren { e, .. } => e.take(),
-                            _ => unreachable!(),
-                        };
-                        match e {
-                            Some(v) => self.finish(p, v),
-                            None => Step::Pop(Done::Failed),
-                        }
-                    }
-                }
-                // the incomplete rung: a failed operand INSIDE a call
-                // still yields the partial call shape (the args so
-                // far, `rparen: None`) — the tree keeps a real node at
-                // the typing edge instead of a block-level fence
-                AtomStage::PostCall { .. } => self.call_failed_partial(p),
-                AtomStage::PostDotCall { .. } | AtomStage::PostDotGen { .. } => {
-                    self.dotcall_failed_partial(p)
-                }
-                AtomStage::Record { .. } => self.struct_failed(p),
-                // a `__builtin_typeof` whose type operand failed
-                // mid-parse: the child frame already diagnosed — the
-                // failure propagates
-                AtomStage::TypeidTy { .. } => Step::Pop(Done::Failed),
-                _ => Step::Pop(Done::Failed),
-            },
-            _ => unreachable!("atom frame receives expressions, types, or when/if parts"),
-        }
     }
 }
 

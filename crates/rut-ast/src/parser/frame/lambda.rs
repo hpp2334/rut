@@ -6,7 +6,7 @@ use super::block::BlockFrame;
 use super::expr::{ExprFrame, ExprMode};
 use super::params::ParamsFrame;
 use super::type_::TypeFrame;
-use super::{Depth, Done, FenceKind, Frame, Step};
+use super::{Depth, Done, FenceKind, Frame, Inbox, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
@@ -85,6 +85,8 @@ pub(crate) struct LambdaFrame {
     ret: Option<crate::TyRef>,
     /// the body's completed structural Depth
     body: Depth,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 impl LambdaFrame {
@@ -95,6 +97,7 @@ impl LambdaFrame {
             params: None,
             ret: None,
             body: Depth::ZERO,
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -102,11 +105,57 @@ impl LambdaFrame {
         self.sp
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        if self.params.is_none() {
-            return Step::Push(Frame::Params(ParamsFrame::new()));
+        match self.inbox.take() {
+            None => Step::Push(Frame::Params(ParamsFrame::new())),
+            Some(d) => match d {
+                Done::Members(ps, _) => {
+                    self.params = Some(ps);
+                    self.after_params(p)
+                }
+                Done::Ty(t, _) => {
+                    self.ret = Some(t);
+                    self.body(p)
+                }
+                Done::Expr(e, d) => {
+                    self.body = d;
+                    let (e, depth) = self.mk(p, e);
+                    Step::Pop(Done::Expr(e, depth))
+                }
+                Done::Block(b, d) => {
+                    self.body = d;
+                    let (e, depth) = self.mk(p, ExprRef::Block(b));
+                    Step::Pop(Done::Expr(e, depth))
+                }
+                Done::Fenced(f) => match f.kind {
+                    FenceKind::Ty => {
+                        let h = p.alloc(f.error);
+                        self.ret = Some(TyRef::Error(h));
+                        self.body(p)
+                    }
+                    FenceKind::Block => {
+                        let h = p.alloc(f.error);
+                        let (b, d) = p.shallow_block(h, f.depth);
+                        self.body = d;
+                        let (e, depth) = self.mk(p, ExprRef::Block(b));
+                        Step::Pop(Done::Expr(e, depth))
+                    }
+                    _ => {
+                        let h = p.alloc(f.error);
+                        self.body = Depth::ZERO;
+                        let (e, depth) = self.mk(p, ExprRef::Error(h));
+                        Step::Pop(Done::Expr(e, depth))
+                    }
+                },
+                Done::Failed => Step::Pop(Done::Failed),
+                _ => unreachable!("lambda frame receives params/types/exprs"),
+            },
         }
-        self.body(p)
     }
 
     fn after_params(&mut self, p: &mut Parser) -> Step {
@@ -126,51 +175,6 @@ impl LambdaFrame {
             Step::Push(Frame::Block(BlockFrame::strict(p)))
         } else {
             Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
-        }
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            Done::Members(ps, _) => {
-                self.params = Some(ps);
-                self.after_params(p)
-            }
-            Done::Ty(t, _) => {
-                self.ret = Some(t);
-                self.body(p)
-            }
-            Done::Expr(e, d) => {
-                self.body = d;
-                let (e, depth) = self.mk(p, e);
-                Step::Pop(Done::Expr(e, depth))
-            }
-            Done::Block(b, d) => {
-                self.body = d;
-                let (e, depth) = self.mk(p, ExprRef::Block(b));
-                Step::Pop(Done::Expr(e, depth))
-            }
-            Done::Fenced(f) => match f.kind {
-                FenceKind::Ty => {
-                    let h = p.alloc(f.error);
-                    self.ret = Some(TyRef::Error(h));
-                    self.body(p)
-                }
-                FenceKind::Block => {
-                    let h = p.alloc(f.error);
-                    let (b, d) = p.shallow_block(h, f.depth);
-                    self.body = d;
-                    let (e, depth) = self.mk(p, ExprRef::Block(b));
-                    Step::Pop(Done::Expr(e, depth))
-                }
-                _ => {
-                    let h = p.alloc(f.error);
-                    self.body = Depth::ZERO;
-                    let (e, depth) = self.mk(p, ExprRef::Error(h));
-                    Step::Pop(Done::Expr(e, depth))
-                }
-            },
-            Done::Failed => Step::Pop(Done::Failed),
-            _ => unreachable!("lambda frame receives params/types/exprs"),
         }
     }
 

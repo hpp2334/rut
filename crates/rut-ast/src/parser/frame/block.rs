@@ -3,7 +3,7 @@
 //! hands an unclosed body back to the module frame.
 
 use super::stmt::StmtFrame;
-use super::{Depth, Done, Frame, Step};
+use super::{Depth, Done, Frame, Inbox, Step};
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::{Parser, UNCLOSED_BRACE_MSG};
@@ -34,6 +34,8 @@ pub(crate) struct BlockFrame {
     cost: u32,
     before: usize,
     dmark: usize,
+    /// the resume slot (the resume-slot law) — written only by `deliver`
+    inbox: Inbox,
 }
 
 impl BlockFrame {
@@ -60,6 +62,7 @@ impl BlockFrame {
             cost,
             before: p.pos(),
             dmark: p.mark(),
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -77,6 +80,7 @@ impl BlockFrame {
             cost: 1,
             before: p.pos(),
             dmark: p.mark(),
+            inbox: Inbox::EMPTY,
         }
     }
 
@@ -109,15 +113,80 @@ impl BlockFrame {
         }
     }
 
+    /// The driver's one write into this frame (`Frame::deliver`).
+    pub(super) fn deliver(&mut self, d: Done) {
+        self.inbox.deliver(d)
+    }
+
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        if self.lax {
-            if let Some(sp) = p.expect(Tok::LBrace) {
-                self.lo = sp.lo;
-                self.opener = sp;
-                self.braced = true;
+        match self.inbox.take() {
+            None => {
+                if self.lax {
+                    if let Some(sp) = p.expect(Tok::LBrace) {
+                        self.lo = sp.lo;
+                        self.opener = sp;
+                        self.braced = true;
+                    }
+                } else if p.expect(Tok::LBrace).is_none() {
+                    return Step::Pop(Done::Failed);
+                }
             }
-        } else if p.expect(Tok::LBrace).is_none() {
-            return Step::Pop(Done::Failed);
+            Some(d) => match d {
+                Done::Stmt(s, d) => {
+                    self.depth = self.depth.max(d);
+                    // a fenced statement forwarded as a typed Error slot:
+                    // THE FENCE BOUND applies at the list the same way —
+                    // real statements always push
+                    let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
+                    if !matches!(s, StmtRef::Error(_)) || !p.fence_dropped(last_is_error) {
+                        self.stmts.push(s);
+                    }
+                }
+                Done::If(h, d) => {
+                    self.depth = self.depth.max(d);
+                    self.stmts.push(StmtRef::If(h));
+                }
+                Done::TailExpr(e, d) => {
+                    self.depth = self.depth.max(d);
+                    self.tail = Some(e);
+                }
+                Done::Fenced(f) => {
+                    // THE FENCE BOUND: after the budget overflowed, the
+                    // statement list whose last slot is already an Error
+                    // keeps that one and drops the fence in hand — nothing
+                    // lands
+                    self.depth = self.depth.max(f.depth);
+                    let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
+                    if !p.fence_dropped(last_is_error) {
+                        let h = p.alloc(f.error);
+                        self.stmts.push(StmtRef::Error(h));
+                    }
+                }
+                Done::Failed => {
+                    // THE INITIALIZER LAW's frame contract: a statement frame
+                    // fails only with its region behind the cursor — its
+                    // first token is consumed, the fence covers
+                    // [before .. last consumed], and the token ahead of the
+                    // cursor belongs to the next statement.
+                    debug_assert!(
+                        p.pos() > self.before,
+                        "a failed statement leaves its first token behind the \
+                         cursor (before {}, at {})",
+                        self.before,
+                        p.pos()
+                    );
+                    // THE FENCE BOUND: the predicate before the fence — a
+                    // dropped fence lands nothing
+                    let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
+                    if !p.fence_dropped(last_is_error) {
+                        let (before, mark) = (self.before, self.dmark);
+                        let e = p.fence(before, mark);
+                        let h = p.alloc(e);
+                        self.stmts.push(StmtRef::Error(h));
+                    }
+                }
+                _ => unreachable!("block frame receives statements"),
+            },
         }
         self.next_stmt(p)
     }
@@ -151,65 +220,5 @@ impl BlockFrame {
         self.before = p.pos();
         self.dmark = p.mark();
         Step::Push(Frame::Stmt(StmtFrame::new(p)))
-    }
-
-    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
-        match d {
-            Done::Stmt(s, d) => {
-                self.depth = self.depth.max(d);
-                // a fenced statement forwarded as a typed Error slot:
-                // THE FENCE BOUND applies at the list the same way —
-                // real statements always push
-                let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
-                if !matches!(s, StmtRef::Error(_)) || !p.fence_dropped(last_is_error) {
-                    self.stmts.push(s);
-                }
-            }
-            Done::If(h, d) => {
-                self.depth = self.depth.max(d);
-                self.stmts.push(StmtRef::If(h));
-            }
-            Done::TailExpr(e, d) => {
-                self.depth = self.depth.max(d);
-                self.tail = Some(e);
-            }
-            Done::Fenced(f) => {
-                // THE FENCE BOUND: after the budget overflowed, the
-                // statement list whose last slot is already an Error
-                // keeps that one and drops the fence in hand — nothing
-                // lands
-                self.depth = self.depth.max(f.depth);
-                let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
-                if !p.fence_dropped(last_is_error) {
-                    let h = p.alloc(f.error);
-                    self.stmts.push(StmtRef::Error(h));
-                }
-            }
-            Done::Failed => {
-                // THE INITIALIZER LAW's frame contract: a statement frame
-                // fails only with its region behind the cursor — its
-                // first token is consumed, the fence covers
-                // [before .. last consumed], and the token ahead of the
-                // cursor belongs to the next statement.
-                debug_assert!(
-                    p.pos() > self.before,
-                    "a failed statement leaves its first token behind the \
-                     cursor (before {}, at {})",
-                    self.before,
-                    p.pos()
-                );
-                // THE FENCE BOUND: the predicate before the fence — a
-                // dropped fence lands nothing
-                let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
-                if !p.fence_dropped(last_is_error) {
-                    let (before, mark) = (self.before, self.dmark);
-                    let e = p.fence(before, mark);
-                    let h = p.alloc(e);
-                    self.stmts.push(StmtRef::Error(h));
-                }
-            }
-            _ => unreachable!("block frame receives statements"),
-        }
-        self.next_stmt(p)
     }
 }
