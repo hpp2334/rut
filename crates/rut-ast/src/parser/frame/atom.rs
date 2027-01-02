@@ -411,8 +411,7 @@ impl AtomFrame {
     /// the offending link/opener, consume the rest of the postfix chain
     /// balanced, and hand back a poisoned Error slot.
     fn fence_over(&mut self, p: &mut Parser, offend: Span) -> Step {
-        let mark = p.mark();
-        p.report_depth(offend);
+        let mark = p.report_depth(offend);
         p.skim_postfix_chain();
         let full = Span::new(self.lo.lo, p.prev_end.max(self.lo.lo));
         let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
@@ -814,11 +813,9 @@ impl AtomFrame {
     /// entry region once (up to the `,` / enclosing `}`), and the
     /// returned Error expression rides the entry as its hole.
     fn struct_failed(&mut self, p: &mut Parser) -> Step {
-        let region_lo = p
-            .toks
-            .get(self.field_before)
-            .map(|t| t.span.lo)
-            .unwrap_or_else(|| p.span().lo);
+        // `field_before` is a captured cursor position and the stream
+        // always ends in `Eof` — the audited index is in bounds
+        let region_lo = p.toks[self.field_before].span.lo;
         Step::Recover(RecoverReq {
             kind: FenceKind::Expr,
             region_lo,

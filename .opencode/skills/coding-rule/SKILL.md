@@ -470,20 +470,29 @@ the stream ending in `Eof` at `[len, len]`, the close-ahead table
 covering every token — with `Lexer::audit_tokens` stating the same
 stream facts at the producing boundary, and the whole-tree audit at
 the end of `Parser::parse` — every node's span ordered and inside the
-source on char boundaries, the module root covering the whole source.
-The same `grep -rc debug_assert` count now reads 51 in `parser/`, 15
-in `ast/`, and 9 in `document.rs` beside the lexer's 110 — 185 in
-all. rut-ast's remaining law-6 debt is two tree checks withheld
-because legal inputs break them today: child inside parent
-(`function f() -> () { }` leaves an unopened body block spanning
-nothing under its signature's recovered fences; `let x = 1 + ;` and
-`when (x) { -> 1 }` let a fence escape its parent) and every
-`ErrorNode` carrying a row (`const x = ` + 64 `(` + `1;` fences an
-`ErrorNode` with no rows under the once-only report) — the sites
-state the debt (`audit_tree`'s and `fence`'s doc comments) and the
-checks land with the recovery fixes. The abi/compiler/runtime debt
-awaits its own plan. Until it lands, new code in any core module
-asserts from the start.
+source on char boundaries, the module root covering the whole source,
+child inside parent, and every `ErrorNode` carrying a row while the
+panel is open — once the panel's 32-row cap has overflowed, a landed
+fence marks where rows were dropped. THE
+ENVELOPE LAW made the tree whole: a node's span is the envelope of
+its own tokens and its slots — a slot whose region the cursor never
+reached is empty and spans nothing at the cursor — so `Parser::fence`
+states its two cases (`start < pos` the consumed region, `start ==
+pos` the empty slot) and no clamp fabricates a span over the gap. THE
+FAULT-ROW LAW made every fence a row carrier — a fence carries its
+fault's row, and only an overflowed panel may refuse it:
+`Parser::report_depth` emits the depth verdict once and answers its
+panel index, and every fence of the verdict is built at that mark,
+while a recovery fence's rows begin at the earliest retained row
+inside its offender span when the panel's dedup put it before the
+mark (`Parser::rows_since_fault`) — the whole-tree audit states the
+result: every `ErrorNode` carries its row while the panel is open —
+once the panel's 32-row cap has overflowed, a landed fence marks
+where rows were dropped. The same `grep -rc debug_assert` count now
+reads 56 in `parser/`, 15 in `ast/`, and 9 in `document.rs` beside
+the lexer's 110 — 190 in all. The abi/compiler/runtime debt awaits
+its own plan.
+Until it lands, new code in any core module asserts from the start.
 
 Law 7's open ground is the `Parser` itself: seven `pub(crate)` fields
 (`toks`, `pos`, `depth`, `depth_reported`, `ast`, `comments`,

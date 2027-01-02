@@ -476,9 +476,10 @@ one logical line break). The pipeline lives in the `Doc`.
   lines, comments, names, diags).parse()` — whole token stream in,
   finished `Ast` out; there is no free entry function. `Parser::new`
   audits the token stream once and `Parser::parse` audits the whole
-  tree once (every node's span ordered and inside the source on char
-  boundaries, the module root covering the source) — law 6's two
-  whole-data audits. **The one head
+  tree once (spans ordered and inside the source, child inside
+  parent, every `ErrorNode` carrying a row — or, once the panel's
+  32-row cap has overflowed, marking where rows were dropped) — law
+  6's two whole-data audits. **The one head
   law**: one item-head derivation table in the parser answers every
   head/boundary consumer (`at_decl_head` the sync boundary,
   `decl_head_kind` the statement-position refusal; `function (` is

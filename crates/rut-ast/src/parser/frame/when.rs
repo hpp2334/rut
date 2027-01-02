@@ -226,12 +226,21 @@ impl WhenFrame {
         if !self.fenced && !self.arm_is_block && !had_comma && !matches!(p.tok(), Tok::RBrace) {
             p.err_here("expression arms must be comma-separated");
         }
+        // THE ENVELOPE LAW: the arm starts at its first slot — a
+        // pattern that failed at its head is the empty slot before
+        // the head token, so the arm's lo folds over the pattern
+        // slots and falls back to the head token captured at
+        // `arms_top`. The arm ends at its OWN last token — the comma
+        // when one is written, else the body's closer (`span_from`
+        // ends at `prev_end`); the bare current token was the NEXT
+        // arm's opener
+        let lo = self
+            .arm_pats
+            .iter()
+            .map(|pat| pat.span(&p.ast).lo)
+            .fold(self.arm_sp.lo, u32::min);
         let node = WhenArmNode {
-            // the arm ends at its OWN last token — the comma when one
-            // is written, else the body's closer (`span_from` ends at
-            // `prev_end`); the bare current token was the NEXT arm's
-            // opener
-            span: p.span_from(self.arm_sp.lo),
+            span: p.span_from(lo),
             pats: std::mem::take(&mut self.arm_pats),
             body,
         }

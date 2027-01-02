@@ -173,11 +173,10 @@ impl ExprFrame {
             let total = p.depth + pushed + 1;
             if Parser::over_depth(total) {
                 let sp = p.span();
+                let mark = p.report_depth(sp);
                 if self.prefix_fence.is_none() {
-                    let mark = p.mark();
                     self.prefix_fence = Some((sp, mark));
                 }
-                p.report_depth(sp);
                 p.bump();
                 continue;
             }
@@ -247,10 +246,10 @@ impl ExprFrame {
             self.prefixes.clear();
         } else if p.expr_depth_over_for(self.cost, d.n) {
             // the operand itself already outran the budget (a child frame
-            // fenced it): fence this occurrence too, keeping one row.
-            let mark = p.mark();
+            // fenced it): fence this occurrence too, keeping one row —
+            // built at the verdict's own mark, the fence carries it.
             let full = e.span(&p.ast);
-            p.report_depth(if d.n > 0 { d.at } else { full });
+            let mark = p.report_depth(if d.n > 0 { d.at } else { full });
             let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
             e = ExprRef::Error(h);
             d = Depth::poison(if d.n > 0 { d.at } else { full });
@@ -259,20 +258,15 @@ impl ExprFrame {
             // wrapping prefixes adds one AST parent per operator: find the
             // innermost-to-outermost prefix that crosses the budget
             // (`d.n + n` cannot overflow: this branch holds `d.n <=
-            // MAX_DEPTH`, and the room below is >= 0 by that same check)
+            // MAX_DEPTH`, and the room below is >= 0 by that same check;
+            // the branch's `n > 0` guard bounds both indexes — `allowed`
+            // stays below `n` because the branch's own comparison holds
+            // the room strictly under `n`, so `idx` is in bounds)
             let allowed = (MAX_DEPTH - p.depth_total(self.cost, d.n)).min(n);
             let idx = (n - allowed - 1) as usize;
-            let offending = self.prefixes.get(idx).map_or_else(
-                || self.prefixes.first().map(|x| x.1).unwrap_or(p.span()),
-                |x| x.1,
-            );
-            let full = self
-                .prefixes
-                .first()
-                .map(|x| x.1.to(e.span(&p.ast)))
-                .unwrap_or_else(|| e.span(&p.ast));
-            let mark = p.mark();
-            p.report_depth(offending);
+            let offending = self.prefixes[idx].1;
+            let full = self.prefixes[0].1.to(e.span(&p.ast));
+            let mark = p.report_depth(offending);
             let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
             e = ExprRef::Error(h);
             d = Depth::poison(offending);
@@ -319,8 +313,7 @@ impl ExprFrame {
         let op_span = self.pending_assign_span.take().unwrap_or(sp);
         let new_depth = Depth::wrap(target_depth.max(value_depth), op_span);
         if p.expr_depth_over_for(self.cost, new_depth.n) {
-            let mark = p.mark();
-            p.report_depth(new_depth.at);
+            let mark = p.report_depth(new_depth.at);
             let full = sp.to(value.span(&p.ast));
             let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
             self.operands.push(ExprRef::Error(h));
@@ -346,8 +339,7 @@ impl ExprFrame {
         let op_span = self.pending_cast_span.take().unwrap_or(sp);
         let new_depth = Depth::wrap(lhs_depth.max(ty_depth), op_span);
         if p.expr_depth_over_for(self.cost, new_depth.n) {
-            let mark = p.mark();
-            p.report_depth(new_depth.at);
+            let mark = p.report_depth(new_depth.at);
             let full = Span::new(sp.lo, p.prev_end.max(sp.lo));
             let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
             self.operands.push(ExprRef::Error(h));
@@ -472,8 +464,7 @@ impl ExprFrame {
         let lhs_d = self.depths.pop().unwrap_or(Depth::ZERO);
         let new_depth = Depth::wrap(lhs_d.max(rhs_d), top.span);
         if p.expr_depth_over_for(current_cost, new_depth.n) {
-            let mark = p.mark();
-            p.report_depth(new_depth.at);
+            let mark = p.report_depth(new_depth.at);
             let span = lhs.span(&p.ast).to(rhs.span(&p.ast));
             let h = p.fence_span(span, mark).alloc_plain(&mut p.ast);
             self.operands.push(ExprRef::Error(h));

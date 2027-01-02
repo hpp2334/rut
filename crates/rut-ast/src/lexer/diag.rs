@@ -99,12 +99,15 @@ impl DiagBudget {
             self.assert_bounded();
             return false;
         }
-        if self.retained(
-            diag.file.as_deref(),
-            diag.span.lo,
-            diag.span.hi,
-            &diag.message,
-        ) {
+        if self
+            .retained_at(
+                diag.file.as_deref(),
+                diag.span.lo,
+                diag.span.hi,
+                &diag.message,
+            )
+            .is_some()
+        {
             self.assert_bounded();
             return false;
         }
@@ -167,7 +170,7 @@ impl DiagBudget {
             return false;
         }
         if self.rows.len() >= DIAG_MAX {
-            if self.retained(None, span.lo, span.hi, msg) {
+            if self.retained_at(None, span.lo, span.hi, msg).is_some() {
                 self.assert_bounded();
                 return false;
             }
@@ -175,7 +178,7 @@ impl DiagBudget {
             self.assert_bounded();
             return false;
         }
-        if self.retained(None, span.lo, span.hi, msg) {
+        if self.retained_at(None, span.lo, span.hi, msg).is_some() {
             self.assert_bounded();
             return false;
         }
@@ -200,7 +203,7 @@ impl DiagBudget {
                 .any(|d| d.span.lo == span.lo && d.span.hi == span.hi);
             if same_span {
                 let message = make();
-                if self.retained(None, span.lo, span.hi, &message) {
+                if self.retained_at(None, span.lo, span.hi, &message).is_some() {
                     self.assert_bounded();
                     return false;
                 }
@@ -210,7 +213,7 @@ impl DiagBudget {
             return false;
         }
         let message = make();
-        if self.retained(None, span.lo, span.hi, &message) {
+        if self.retained_at(None, span.lo, span.hi, &message).is_some() {
             self.assert_bounded();
             return false;
         }
@@ -220,24 +223,29 @@ impl DiagBudget {
     }
 
     /// the exemption: the depth refusal is kept past the cap, evicting
-    /// the last retained row and setting overflow
-    pub(crate) fn push_exempt(&mut self, span: Span, msg: &'static str) -> bool {
-        if self.retained(None, span.lo, span.hi, msg) {
+    /// the last retained row and setting overflow. Answers the exempt
+    /// row's panel index — the retained row's when the panel already
+    /// holds it, else the pushed row's index (its slot after the push,
+    /// past an eviction).
+    pub(crate) fn push_exempt(&mut self, span: Span, msg: &'static str) -> usize {
+        if let Some(idx) = self.retained_at(None, span.lo, span.hi, msg) {
             self.assert_bounded();
-            return false;
+            return idx;
         }
         if self.rows.len() >= DIAG_MAX {
             self.rows.pop();
             self.overflow = true;
         }
         self.rows.push(Diag::new(span, msg));
+        let idx = self.rows.len() - 1;
         self.assert_bounded();
-        true
+        idx
     }
 
-    /// is an exact `(file, span, message)` row already retained?
-    fn retained(&self, file: Option<&str>, lo: u32, hi: u32, message: &str) -> bool {
-        self.rows.iter().any(|d| {
+    /// the panel index of an exact `(file, span, message)` row already
+    /// retained, if any
+    fn retained_at(&self, file: Option<&str>, lo: u32, hi: u32, message: &str) -> Option<usize> {
+        self.rows.iter().position(|d| {
             d.file.as_deref() == file && d.span.lo == lo && d.span.hi == hi && d.message == message
         })
     }

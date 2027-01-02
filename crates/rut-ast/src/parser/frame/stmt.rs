@@ -375,8 +375,7 @@ impl StmtFrame {
         let total = p.depth_total(self.cost, depth.n);
         if Parser::over_depth(total) {
             let at = if depth.n > 0 { depth.at } else { self.opener };
-            let mark = p.mark();
-            p.report_depth(at);
+            let mark = p.report_depth(at);
             let full = Span::new(self.opener.lo, p.prev_end.max(self.opener.lo));
             let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
             Some(Step::Pop(Done::Stmt(StmtRef::Error(h), Depth::poison(at))))

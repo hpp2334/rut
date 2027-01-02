@@ -148,22 +148,19 @@ fn audit_tokens(src: &str, toks: &[Token]) {
 }
 
 /// The whole-tree audit — the parse's own closing statement of the
-/// facts every read of the tree relies on (the stream's audit is
-/// [`Parser::new`]'s): every reachable node's span sits inside the
-/// source on char boundaries, and the module root covers the whole
-/// source. The walk is an explicit worklist over the public `children`
-/// doors — no host recursion (the `TreeIndex::build` contract). A
-/// firing assert is a found bug: report it with its input.
-///
-/// Two checks the tree law also asks for are withheld because legal
-/// inputs break them today: child inside parent (`function f() -> ()
-/// { }` — the body block never received its `{` and spans nothing
-/// while the signature's recovered fences are its children) and every
-/// `ErrorNode` carrying a row (`const x = ` + 64 `(` + `1;` — the
-/// paren frames' over-depth escalation fences a slice with no rows
-/// under
-/// the once-only report). They land with the recovery fixes.
-fn audit_tree(ast: &crate::Ast, root: Handle<ModuleNode>, src: &str) {
+/// five facts every read of the tree relies on (the stream's audit is
+/// [`Parser::new`]'s): the module root covers the whole source; every
+/// reachable node's span sits inside the source; it sits on char
+/// boundaries; every child sits inside its parent (THE ENVELOPE LAW —
+/// a node's span is the envelope of its own tokens and its slots, so
+/// a child never escapes it); and every `ErrorNode` carries at least
+/// one diagnostic row (THE FAULT-ROW LAW — a fence is a row carrier;
+/// only an overflowed panel may land one without, the budget having
+/// refused its fault's row). The walk is an explicit worklist over the
+/// public `children` doors — no host recursion (the
+/// `TreeIndex::build` contract). A firing assert is a found bug:
+/// report it with its input.
+fn audit_tree(ast: &crate::Ast, root: Handle<ModuleNode>, src: &str, overflowed: bool) {
     let len = src.len();
     debug_assert_eq!(
         root.get(ast).span,
@@ -184,7 +181,26 @@ fn audit_tree(ast: &crate::Ast, root: Handle<ModuleNode>, src: &str) {
             "node {kind:?} span {lo}..{hi} is not on char boundaries",
             kind = h.kind
         );
-        h.children(ast, &mut |c| stack.push(c));
+        if let Some(e) = h.downcast::<ErrorNode>() {
+            debug_assert!(
+                !e.get(ast).diags.is_empty() || overflowed,
+                "an Error node carries at least one diagnostic row — only an overflowed panel may land one without ({lo}..{hi})"
+            );
+        }
+        h.children(ast, &mut |c| {
+            let cs = ast.span_of(c);
+            debug_assert!(
+                span.lo <= cs.lo && cs.hi <= span.hi,
+                "child {:?} {}..{} escapes its parent {:?} {}..{}",
+                c.kind,
+                cs.lo,
+                cs.hi,
+                h.kind,
+                span.lo,
+                span.hi
+            );
+            stack.push(c);
+        });
     }
 }
 
@@ -222,9 +238,11 @@ pub(crate) struct Parser<'a> {
     frames: Vec<FrameSlot>,
     /// THE one depth budget counter: active structural AST parents.
     pub(crate) depth: u32,
-    /// the once-only `nesting too deep` verdict (per file; the parser is
-    /// its sole source, so it starts false).
-    pub(crate) depth_reported: bool,
+    /// THE ONE-VERDICT RULE: the `nesting too deep` verdict's mark —
+    /// the exempt row's panel index, `None` until the first crossing
+    /// (the parser is its sole source). Every fence of the verdict is
+    /// built at this mark, so each surviving fence carries the row.
+    depth_verdict: Option<usize>,
     // the capsule store — nodes land here, complete, once
     pub(crate) ast: crate::Ast,
     /// the session's name table — the parse interns into it by `&mut`
@@ -275,7 +293,7 @@ impl<'a> Parser<'a> {
             diags,
             frames: Vec::new(),
             depth: 0,
-            depth_reported: false,
+            depth_verdict: None,
             ast: crate::Ast::new(),
             names,
             comments,
@@ -557,32 +575,63 @@ impl<'a> Parser<'a> {
         );
         rows[mark..].to_vec()
     }
-    /// FENCE: build the ErrorNode VALUE covering [tok[start] .. last
-    /// consumed], carrying the region's diags. The frame that keeps it
-    /// lands it (`alloc_plain`). Call AFTER resyncing.
-    ///
-    /// The `lo <= prev_end` relation is not asserted because callers
-    /// fence regions the cursor never reached — `ExprFrame::absorb`'s
-    /// `Done::Failed` arm under a pending operator (`let x = 1 + ;`),
-    /// the pattern-arm fence in `parser/frame/when.rs`
-    /// (`when (x) { -> 1 }`), and `Parser::refuse_depth`'s post-skim
-    /// fence — so the two clamps stay as the unstated second case; the
-    /// gap span they produce escapes its parent (a found bug).
+    /// THE ONE FENCE BUILD DOOR — every `ErrorNode` value is built here
+    /// (`fence`, `fence_span`, `lex_fences`; the recovery transaction).
+    /// It reads the parser's own budget (the row case is the budget's
+    /// overflow state). THE ENVELOPE LAW, stated where it can break: a
+    /// fence's span is ordered — it is the envelope of the region's own
+    /// tokens, so it never runs backwards. THE FAULT-ROW LAW, both
+    /// cases: while the panel is open a fence is a row carrier — it
+    /// always carries its fault's row(s); once the panel has overflowed
+    /// the budget refuses rows, a fence may carry none, and the fence
+    /// bound decides whether it lands.
+    pub(crate) fn fence_value(&self, span: Span, rows: Vec<Diag>) -> ErrorNode {
+        debug_assert!(
+            span.lo <= span.hi,
+            "a fence span is ordered ({lo}..{hi})",
+            lo = span.lo,
+            hi = span.hi
+        );
+        debug_assert!(
+            !rows.is_empty() || self.diags.overflow(),
+            "a fence carries its fault's row — only an overflowed panel may refuse it ({lo}..{hi})",
+            lo = span.lo,
+            hi = span.hi
+        );
+        ErrorNode { span, diags: rows }
+    }
+    /// FENCE: the ErrorNode VALUE for a failed region, both envelope
+    /// cases stated (THE ENVELOPE LAW: a node's span is the envelope
+    /// of its own tokens and its slots). `start < self.pos` — the
+    /// region was consumed: the fence covers
+    /// `[tok[start].lo .. prev_end]`. `start == pos` — the frame's
+    /// child never began: see the empty case below. The frame that
+    /// keeps it lands it (`alloc_plain`). Call AFTER resyncing.
     pub(crate) fn fence(&mut self, start: usize, mark: usize) -> ErrorNode {
         debug_assert!(start <= self.pos, "a fence starts at or behind the cursor");
-        let lo = self.toks[start].span.lo;
-        let span = Span::new(lo.min(self.prev_end), self.prev_end.max(lo));
         let diags = self.diags_since(mark);
-        ErrorNode { span, diags }
+        if start < self.pos {
+            let lo = self.toks[start].span.lo;
+            debug_assert!(
+                lo <= self.prev_end,
+                "a consumed region's first token starts at or before the cursor's \
+                 last consumed end (lo {lo}, prev_end {prev_end})",
+                prev_end = self.prev_end
+            );
+            self.fence_value(Span::new(lo, self.prev_end), diags)
+        } else {
+            // the region was never reached: the slot is empty —
+            // zero-width at the cursor
+            self.fence_value(Span::new(self.prev_end, self.prev_end), diags)
+        }
     }
 
     /// A fence VALUE from an explicit span + diag watermark (the Pratt /
     /// postfix budget refusals, whose region is already parsed). The
     /// frame that keeps it lands it (`alloc_plain`).
     pub(crate) fn fence_span(&mut self, span: Span, mark: usize) -> ErrorNode {
-        debug_assert!(span.lo <= span.hi, "a fence span is ordered");
         let diags = self.diags_since(mark);
-        ErrorNode { span, diags }
+        self.fence_value(span, diags)
     }
 
     /// THE FENCE BOUND: after the budget overflowed, a list whose last
@@ -643,13 +692,25 @@ impl<'a> Parser<'a> {
         Self::over_depth(self.depth_total(cost, local))
     }
 
-    /// Emit the once-only depth verdict at `span` — the exempt row:
-    /// kept past the cap, evicting the last retained row.
-    pub(crate) fn report_depth(&mut self, span: Span) {
-        if !self.depth_reported {
-            self.depth_reported = true;
-            self.diags.push_exempt(span, DEEP_MSG);
-        }
+    /// THE ONE-VERDICT DOOR: the depth verdict is one row at one mark —
+    /// emitted once per parse (the exempt row) and answered by its panel
+    /// index; every fence of the verdict is built at that mark, so the
+    /// surviving ErrorNode carries the row.
+    pub(crate) fn report_depth(&mut self, span: Span) -> usize {
+        let mark = match self.depth_verdict {
+            Some(mark) => mark,
+            None => {
+                let mark = self.diags.push_exempt(span, DEEP_MSG);
+                self.depth_verdict = Some(mark);
+                mark
+            }
+        };
+        debug_assert_eq!(
+            self.diags.rows()[mark].message,
+            DEEP_MSG,
+            "the depth verdict's mark names its row"
+        );
+        mark
     }
 
     // ---- docs at allocation (D7) ----
@@ -707,10 +768,11 @@ impl<'a> Parser<'a> {
         );
         debug_assert!(self.frames.is_empty(), "the module frame is the last pop");
         let src = self.src;
+        let overflowed = self.diags.overflow();
         let mut ast = self.ast;
         ast.set_root(root);
         ast.set_errors(self.diags.finish());
-        audit_tree(&ast, root, src);
+        audit_tree(&ast, root, src, overflowed);
         ast
     }
 
@@ -720,11 +782,9 @@ impl<'a> Parser<'a> {
     fn lex_fences(&mut self) -> Vec<ItemRef> {
         let mut pre_items = Vec::new();
         for d in self.diags.rows() {
-            let h = ErrorNode {
-                span: d.span,
-                diags: vec![d.clone()],
-            }
-            .alloc_plain(&mut self.ast);
+            let h = self
+                .fence_value(d.span, vec![d.clone()])
+                .alloc_plain(&mut self.ast);
             pre_items.push(ItemRef::Error(h));
         }
         pre_items
@@ -840,8 +900,7 @@ impl<'a> Parser<'a> {
             .toks
             .partition_point(|t| t.span.lo < span.lo)
             .min(self.pos);
-        let mark = self.mark();
-        self.report_depth(span);
+        let mark = self.report_depth(span);
         if child.is_loop_frame() {
             self.skim_loop_construct();
         } else {

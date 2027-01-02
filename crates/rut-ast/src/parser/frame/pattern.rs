@@ -150,12 +150,14 @@ impl PatternFrame {
         } else {
             Depth::ZERO
         };
+        // THE ENVELOPE LAW: the node's span is the envelope of its own
+        // tokens and its slots — the head segment through every
+        // segment's generic arguments, never just the head token
+        let span = segs.iter().fold(self.sp, |acc, seg| {
+            seg.generics.iter().fold(acc, |a, g| a.to(g.span(&p.ast)))
+        });
         Step::Pop(Done::Pat(
-            PatPathNode {
-                span: self.sp,
-                segs,
-            }
-            .allocate(&mut p.ast),
+            PatPathNode { span, segs }.allocate(&mut p.ast),
             depth,
         ))
     }
@@ -185,8 +187,12 @@ impl PatternFrame {
         match d {
             Done::Expr(e, d) => match self.stage {
                 PatStage::Lit | PatStage::NegLit => Step::Pop(Done::Pat(
+                    // THE ENVELOPE LAW: the literal pattern spans its
+                    // own tokens and its `expr` slot — the negation
+                    // operator and the literal it negates (one
+                    // envelope for both stages)
                     PatLitNode {
-                        span: self.sp,
+                        span: self.sp.to(e.span(&p.ast)),
                         expr: e,
                     }
                     .allocate(&mut p.ast),

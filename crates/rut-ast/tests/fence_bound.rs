@@ -11,9 +11,25 @@ mod common;
 
 use common::{count_allocs, first_fn_body};
 use rut_ast::lexer::diag::{DIAG_MAX, DIAG_SUMMARY};
-use rut_ast::{Doc, ExprRef, Interner, ItemRef, StmtRef};
+use rut_ast::{AnyHandle, Ast, Doc, ErrorNode, ExprRef, Interner, ItemRef, Span, StmtRef};
 fn parse(src: String) -> Doc {
     Doc::parse(src, &mut Interner::new())
+}
+
+/// every `ErrorNode` in the tree — `(span, row count)` in walk order
+/// (the oracle for the fault-row law's overflow case)
+fn error_nodes(ast: &Ast, h: AnyHandle, out: &mut Vec<(Span, usize)>) {
+    if let Some(e) = h.downcast::<ErrorNode>() {
+        let node = e.get(ast);
+        out.push((node.span, node.diags.len()));
+    }
+    h.children(ast, &mut |c| error_nodes(ast, c, out));
+}
+
+fn error_nodes_of(doc: &Doc) -> Vec<(Span, usize)> {
+    let mut out = Vec::new();
+    error_nodes(doc.ast(), doc.ast().root().any(), &mut out);
+    out
 }
 
 /// the flood's tree shape: at most the retained panel of Error fences,
@@ -114,4 +130,97 @@ fn below_the_cap_every_broken_region_keeps_its_one_fence() {
         h.get(ast).init
     );
     assert!(matches!(stmts[1], StmtRef::Let(_)));
+}
+
+/// THE FAULT-ROW LAW's overflow case (A12): while the panel is open a
+/// fence always carries its fault's row(s); once the budget has
+/// overflowed it refuses rows, a fence may land row-less, and the
+/// fence bound decides. Both probes parse through the one public door:
+/// the panel ends in the summary row (overflowed) and the tree holds
+/// row-less `ErrorNode`s only then; the pre-overflow control holds
+/// none.
+#[test]
+fn row_less_fences_land_only_after_the_panel_overflows() {
+    // Probe 1 (the review's evidence): 40 stray `;` overflow the panel,
+    // the real `let y` lands, and the failing `let x = ;` keeps its
+    // node with the refused row's hole in its init slot.
+    let src = {
+        let mut s = String::from("function f() -> nil {\n");
+        s.push_str(&";".repeat(40));
+        s.push_str("\n    let y = 1;\n    let x = ;\n}\n");
+        s
+    };
+    let doc = parse(src);
+    let errors = doc.ast().errors();
+    assert_eq!(
+        errors.len(),
+        DIAG_MAX + 1,
+        "the flood overflows the panel: {errors:?}"
+    );
+    assert_eq!(
+        errors.last().expect("rows").message,
+        DIAG_SUMMARY,
+        "the summary row closes the overflowed panel"
+    );
+    let nodes = error_nodes_of(&doc);
+    assert_eq!(nodes.len(), 33, "the flood's tree: {nodes:?}");
+    assert_eq!(
+        nodes.iter().filter(|(_, n)| *n == 0).count(),
+        1,
+        "exactly one row-less fence: {nodes:?}"
+    );
+
+    // Probe 2: 33 bad lets overflow the panel, the real `let y` lands,
+    // and the failing statement keeps its node carrying two refused
+    // holes — its init slot and the array's element hole.
+    let src = {
+        let mut s = String::from("offer function main() -> nil {\n");
+        for _ in 0..33 {
+            s.push_str("    let = ;\n");
+        }
+        s.push_str("    let y = 1;\n    let x = [1, , 2];\n}\n");
+        s
+    };
+    let doc = parse(src);
+    let errors = doc.ast().errors();
+    assert_eq!(
+        errors.len(),
+        DIAG_MAX + 1,
+        "the bad-let flood overflows the panel: {errors:?}"
+    );
+    assert_eq!(
+        errors.last().expect("rows").message,
+        DIAG_SUMMARY,
+        "the summary row closes the overflowed panel"
+    );
+    let nodes = error_nodes_of(&doc);
+    assert_eq!(nodes.len(), 34, "the flood's tree: {nodes:?}");
+    assert_eq!(
+        nodes.iter().filter(|(_, n)| *n == 0).count(),
+        2,
+        "exactly two row-less fences: {nodes:?}"
+    );
+
+    // The control: below the cap the panel is open — every fence
+    // carries its fault's row and no summary row closes the panel.
+    let src = {
+        let mut s = String::from("offer function main() -> nil {\n");
+        for _ in 0..10 {
+            s.push_str("    let = ;\n");
+        }
+        s.push_str("}\n");
+        s
+    };
+    let doc = parse(src);
+    let errors = doc.ast().errors();
+    assert!(
+        !errors.iter().any(|d| d.message == DIAG_SUMMARY),
+        "the pre-overflow panel holds no summary row: {errors:?}"
+    );
+    let nodes = error_nodes_of(&doc);
+    assert_eq!(nodes.len(), 10, "one fence per bad let: {nodes:?}");
+    assert!(
+        nodes.iter().all(|(_, n)| *n > 0),
+        "an open panel lands no row-less fence: {nodes:?}"
+    );
 }

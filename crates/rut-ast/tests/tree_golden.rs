@@ -5,11 +5,16 @@
 //! reads byte-identical and a behavior task names the rows its law
 //! changed.
 //!
-//! Inputs: every corpus file (keyed by its repo-relative path) plus a
+//! Inputs: every corpus file (keyed by its repo-relative path), a
 //! deterministic fuzz set of 2,000 strings (`fuzz/0000`…`fuzz/1999`)
 //! built by the shared generator (`common::fuzz_inputs` — one
 //! xorshift64 stream seeded `0x5eed_5eed_5eed_5eed`, 0..=120 fragment
-//! picks per string, index = `next() % table.len()`). The hashes are
+//! picks per string, index = `next() % table.len()`), and the shared
+//! hand-written recovery-shape table (`shape/000`…`shape/111`,
+//! `common::recovery_shapes` — the key is the index into that
+//! function, so the table's order is the contract; task 1A appended
+//! the recovery plan's 24 class A–C shapes as `shape/088`…`shape/111`
+//! once the envelope law made their trees ride). The hashes are
 //! FNV-1a 64, implemented here (`std`'s `DefaultHasher` is not stable
 //! across toolchains).
 //!
@@ -81,10 +86,12 @@ fn every_read_matches_the_committed_baseline() {
     }
 }
 
-/// every golden input — the corpus then the fuzz set, sorted by key.
+/// every golden input — the corpus, then the fuzz set, then the
+/// recovery shapes, sorted by key.
 fn collect_inputs() -> Vec<Input> {
     let mut inputs = corpus_inputs();
     inputs.extend(fuzz_inputs());
+    inputs.extend(recovery_shape_inputs());
     inputs.sort_by(|a, b| a.key.cmp(&b.key));
     inputs
 }
@@ -120,6 +127,20 @@ fn fuzz_inputs() -> Vec<Input> {
     common::fuzz_inputs(2_000)
         .into_iter()
         .map(|(key, src)| Input { key, src })
+        .collect()
+}
+
+/// the hand-written recovery shapes — the shared table's rows keyed
+/// `shape/NNN` by their index into `common::recovery_shapes` (the
+/// table's order is the contract; task 1A appends).
+fn recovery_shape_inputs() -> Vec<Input> {
+    common::recovery_shapes()
+        .into_iter()
+        .enumerate()
+        .map(|(i, src)| Input {
+            key: format!("shape/{i:03}"),
+            src,
+        })
         .collect()
 }
 

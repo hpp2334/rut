@@ -4,10 +4,10 @@
 //! skims live with the driver; this file owns the grammar fence.
 
 use super::frame::{Boundary, Depth, Done, Fenced, RecoverReq, Step};
+use crate::lexer::diag::Diag;
 use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
-use crate::ErrorNode;
 
 /// The driver's recovery transaction. It consumes the balanced region
 /// once through the one delimiter-aware skipper and answers the typed
@@ -41,10 +41,9 @@ impl RecoverFrame {
         );
         let hi = p.prev_end.max(self.req.region_lo);
         let span = Span::new(self.req.region_lo, hi);
-        let diags = p.diags_since(self.diag_mark);
         // the recovery transaction allocates nothing: the fence rides
         // its `Done` as a VALUE and the keeping frame lands it
-        let error = ErrorNode { span, diags };
+        let error = p.fence_value(span, p.rows_since_fault(self.diag_mark, self.req.offender));
         // a grammar fence: the recovery transaction carries no depth of
         // its own — the hand-off Depth is ZERO
         let fenced = Fenced {
@@ -69,6 +68,21 @@ impl RecoverFrame {
 }
 
 impl Parser<'_> {
+    /// The rows a recovery fence carries: since its mark — and, when a
+    /// fault at the offender was already reported (the panel dedups by
+    /// `(file, span, message)`), since that earliest row when it precedes
+    /// the mark.
+    fn rows_since_fault(&self, mark: usize, offender: Span) -> Vec<Diag> {
+        let rows = self.diags.rows();
+        let since = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| offender.lo <= d.span.lo && d.span.hi <= offender.hi)
+            .map(|(i, _)| i)
+            .fold(mark, usize::min);
+        self.diags_since(since)
+    }
+
     /// The one skipper dispatch: consume up to the requested boundary.
     fn skip_boundary(&mut self, boundary: Boundary) {
         match boundary {

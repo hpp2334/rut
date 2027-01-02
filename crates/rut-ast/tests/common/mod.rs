@@ -316,3 +316,201 @@ pub fn fuzz_inputs(count: usize) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+// ---- the recovery shapes (the tree-golden's third input set) ----
+
+/// The hand-written recovery shapes, keyed `shape/NNN` BY INDEX into
+/// `recovery_shapes` — the order below is the contract, and tasks
+/// APPEND: a landed key's index never moves. The table covers the
+/// recovery plan's five fault classes:
+///
+/// - class A — a binary's right operand fails at its first token
+///   (`let x = 1 + ;`): the fence clamps over the whitespace gap;
+/// - class B — a when-arm's pattern fails at its first token
+///   (`when (x) { -> 1 }`): the arm starts at the `->`;
+/// - class C — an unbraced block that holds statements
+///   (`function f() -> () { let a = 1; }`): the block spans nothing;
+/// - class D — the over-depth escalation (the 64-deep openers and
+///   unary chains): the depth verdict's fence carries the verdict row;
+/// - class E — a statement at a token that cannot start one, after a
+///   neighbour already reported that token (`let x = f(,);`): the
+///   recovery fence carries the rows at its offender;
+/// - class F — a pattern node whose span stopped at its head (the
+///   negated literal `-1 -> ..`, the generic path pattern
+///   `Box<T> -> ..`): the span now envelopes the node's own tokens
+///   and slots (found by task 1A's whole-tree audit, fixed by it).
+///
+/// Task 0A landed the 88 shapes whose trees held then: every literal
+/// not marked `·` in the plan's list, all generated depth shapes, and
+/// the truncations base 1 drops 4..=6 and base 3 drops 5..=6. Task 1A
+/// APPENDED the 24 class A–C shapes — the 11 `·`-marked literals of
+/// the plan's list, truncation base 1 drops 1..=3, base 2 drops
+/// 1..=6 and base 3 drops 1..=4 — once their trees rode the envelope
+/// law (they violated child-inside-parent and panicked
+/// `TreeIndex::build` before it). 88 + 24 = 112, ridden as
+/// `shape/000`…`shape/111`; task 1A also appended the two class F
+/// shapes, keys `shape/112`…`shape/113` — 114 keys in all.
+#[allow(dead_code)]
+pub fn recovery_shapes() -> Vec<String> {
+    let mut shapes: Vec<String> = SHAPE_LITERALS.iter().map(|&s| s.to_string()).collect();
+    // class D — the over-depth escalation: each opener family at the
+    // depth cap, in the plan's order.
+    for open in ["(", "["].map(|o| o.repeat(64)) {
+        shapes.push(format!("const x = {open}1;"));
+        shapes.push(format!("function f() {{ let x = {open}1; }}"));
+        shapes.push(format!("function f() {{ return {open}1; }}"));
+        shapes.push(format!("function f() {{ g({open}1); }}"));
+        shapes.push(format!("function f() {{ when ({open}1) {{ -> 2 }} }}"));
+        shapes.push(format!("function f() {{ let x = {open}a b; }}"));
+        shapes.push(format!("let x = {open}"));
+        shapes.push(format!("const x = {open}"));
+    }
+    for op in ["-", "!"].map(|o| o.repeat(64)) {
+        shapes.push(format!("function f() {{ let x = {op}1; }}"));
+        shapes.push(format!("function f() {{ let x = {op}; }}"));
+        shapes.push(format!("function f() {{ let x = {op}a b; }}"));
+    }
+    shapes.push(format!("function f() {{ let x = -({}1; }}", "(".repeat(60)));
+    shapes.push(format!("function f() {{ let x = {}a; }}", "f(".repeat(40)));
+    shapes.push(format!("function f() {{ {} }}", "{ let a = 1; ".repeat(40)));
+    shapes.push(format!("function f() {{ {} }}", "if x { ".repeat(40)));
+    shapes.push(format!(
+        "function f() {{ let v: {}int32> = 1; }}",
+        "Vec<".repeat(40)
+    ));
+    shapes.push(format!("function f({}a: int32) {{ }}", "(".repeat(10)));
+    // The first truncation band, in the plan's order — base 1 drops
+    // 4..=6 and base 3 drops 5..=6 (the drops whose trees held before
+    // the envelope law). The smaller drops ride appended below.
+    for drops in 4..=6 {
+        shapes.push(shape_truncated(SHAPE_TRUNC_BASE_1, drops));
+    }
+    for drops in 5..=6 {
+        shapes.push(shape_truncated(SHAPE_TRUNC_BASE_3, drops));
+    }
+    // Task 1A's band, appended in the plan's fixed order: the 11
+    // class A–C literals (`·`-marked in the plan's list), then base 1
+    // drops 1..=3 (class A EOF rungs), base 2 drops 1..=6 (class C)
+    // and base 3 drops 1..=4 (class B EOF rungs) — keys
+    // shape/088..shape/111.
+    shapes.extend(SHAPE_LITERALS_CLASS_AC.iter().map(|&s| s.to_string()));
+    for drops in 1..=3 {
+        shapes.push(shape_truncated(SHAPE_TRUNC_BASE_1, drops));
+    }
+    for drops in 1..=6 {
+        shapes.push(shape_truncated(SHAPE_TRUNC_BASE_2, drops));
+    }
+    for drops in 1..=4 {
+        shapes.push(shape_truncated(SHAPE_TRUNC_BASE_3, drops));
+    }
+    // Class F's two minimal shapes, appended (keys shape/112..113):
+    // each builds the pattern node whose span stopped at the head
+    // before the fix.
+    shapes.push(
+        "function f(n: int32) -> string { when (n) { -1 -> \"n\", else -> \"p\" } }".to_string(),
+    );
+    shapes.push(
+        "function f<T>(x: Box<T>) -> int32 { when (x) { Box<T> -> 1, else -> 0 } }".to_string(),
+    );
+    shapes
+}
+
+/// The literal shapes, in the plan's fixed order — the 11 class A–C
+/// literals of that list landed appended in task 1A (they held
+/// `SHAPE_LITERALS`' plan positions out of the net until the envelope
+/// law made their trees ride).
+#[allow(dead_code)]
+const SHAPE_LITERALS_CLASS_AC: &[&str] = &[
+    "function f() { let x = 1 + ; }",
+    "function f() { let x = (1 + ); }",
+    "function f() { let x = a * ; }",
+    "function f() { let x = a == ; }",
+    "function f() { when (x) { -> 1 } }",
+    "function f() { when (x) { 1 -> 2 -> 3 } }",
+    "function f() -> () { }",
+    "function f() -> () { let a = 1; }",
+    "function f() -> ()",
+    "function f() -> int32 return 1; }",
+    "function f() return 1; }",
+];
+
+/// The literal shapes, in the plan's fixed order — the 11 class A–C
+/// literals of that list ride appended from `SHAPE_LITERALS_CLASS_AC`
+/// (task 1A).
+#[allow(dead_code)]
+const SHAPE_LITERALS: &[&str] = &[
+    "function f() { let x = a + + b; }",
+    "function f() { let y = -; }",
+    "function f() { let y = !; }",
+    "function f() { let y = await; }",
+    "function f() { let x = a.; }",
+    "function f() { let x = a..b; }",
+    "function f() { let x = a[; }",
+    "function f() { let x = f(,); }",
+    "function f() { let x = f(,,); }",
+    "function f() { let x = f(a,,b); }",
+    "function f() { let x = f(a,); }",
+    "function f() { when (x) { 1 -> } }",
+    "function f() { when (x) { , } }",
+    "function f() { when (x) { } }",
+    "function f() { when (x) { 1 -> , 2 -> 3 } }",
+    "function f() { when (x) { 1, -> 2 } }",
+    "function f() { g(,); }",
+    "function f() { g(a,,); }",
+    "function f() { return 1; ",
+    "function f() -> int32 { return 1; ",
+    "function f() { if x return 1; }",
+    "function f() { if x { } else return 2; }",
+    "function f() { if x { } else if y { } else z }",
+    "function f() { while x y; }",
+    "function f() { for (let i = 0; i < 3; i = i + 1) return; }",
+    "function f() { } }",
+    "function f() { ) }",
+    ")",
+    "}",
+    "let p = Point { x: , y: 1 };",
+    "let p = Point { };",
+    "function f(a:, b) { }",
+    "function f( { }",
+    "function f(a: ) { }",
+    "function f() -> { }",
+    "let x: = 1;",
+    "let x: () = nil;",
+    "let g = function (a,) { };",
+    "let g = function -> { };",
+    "let s = f\"{;",
+    "let (a, ) = x;",
+    "let [a, ] = x;",
+    "let x = Self.foo;",
+    "function f() {\n    let m = map::<string, int32 { \"a\": 1 };\n    let y = 2;\n}\n",
+    "function f() -> nil { let x = ",
+    "function f() { let x = ; }",
+    "function f() { let x: = ; }",
+    "function f() { let x = a as ; }",
+    "function f() { let x = a = ; }",
+    "function f() { x = ; }",
+    "function f() { let x = { ; }",
+    "function f() { let x = if y { } ",
+    "function f() { return ; }",
+    "function f() { throw ; }",
+    "function f() { let x = a ? ; }",
+];
+
+/// The truncation bases — base 1 is also the first class A literal of
+/// the plan's list (its literal rides appended); base 2's six drops
+/// are all class C (task 1A); base 3's smaller drops are class B
+/// (task 1A).
+#[allow(dead_code)]
+const SHAPE_TRUNC_BASE_1: &str = "function f() { let x = 1 + ; }";
+#[allow(dead_code)]
+const SHAPE_TRUNC_BASE_2: &str = "function f() -> () { let a = 1; }";
+#[allow(dead_code)]
+const SHAPE_TRUNC_BASE_3: &str = "function f() { when (x) { 1 -> 2, -> 3 } }";
+
+/// one truncation shape — `base` with its last `drops` trailing
+/// characters dropped (the bases are ASCII, so a byte cut is a
+/// character cut).
+#[allow(dead_code)]
+fn shape_truncated(base: &str, drops: usize) -> String {
+    base[..base.len() - drops].to_string()
+}

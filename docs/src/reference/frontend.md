@@ -327,6 +327,17 @@ closure expression, never a module-item head (the one head table
 answers `ItemHead::None`), so an anonymous closure parses clean inside
 a body.
 
+The **envelope law** says what a recovered node spans: a node's span
+is the envelope of its own tokens and its slots. A missing operand is
+an empty slot — `let x = 1 + ;` gives the hole a zero-width span at
+the cursor, never the whitespace gap ahead of it. A body that lost its
+`{` still spans what it holds — `function f() -> () { }` keeps the
+recovered statements inside a block that covers them, and a body that
+holds nothing spans nothing. Every error node carries its row while
+the panel is open — the fence that marks the damage carries the
+diagnostic that caused it; once the panel's 32-row cap has
+overflowed, a landed fence marks where rows were dropped.
+
 ## One grammar
 
 There is one parse mode — every file parses the same grammar, and the
@@ -534,12 +545,14 @@ The corpus is the conformance suite: every `.rut` file under
 `examples/`, `pkgs/`, `crates/rut-driver/builtin/`, `benches/workloads`,
 `demo/src/examples`, and the playground classic must parse with zero
 diagnostics. The regression net is the **tree golden**
-(`tests/tree_golden.rs`): every corpus file plus a deterministic fuzz
-set is hashed over the whole observable read — the printer's frozen
-JSON, the diag panel, and the tree index's whole geometry answer —
-against a committed fixture, so a restructuring change proves its reads
-byte-identical (`RUT_AST_TREE_GOLDEN=write` rewrites the fixture after
-a deliberate behavior change). The **JSON oracle**
+(`tests/tree_golden.rs`): every corpus file, a deterministic fuzz
+set, and the hand-written recovery shapes (keys `shape/000` through
+`shape/113`, one per shape) are hashed over the whole observable read
+— the printer's frozen JSON, the diag panel, and the tree index's
+whole geometry answer — against a committed fixture, so a
+restructuring change proves its reads byte-identical
+(`RUT_AST_TREE_GOLDEN=write` rewrites the fixture after a deliberate
+behavior change). The **JSON oracle**
 (`tests/tree_oracle.rs`) cross-checks the one edge declaration: the
 printer's frozen bytes are the independent derivation of the tree, and
 the public `children` doors must reach exactly the printed nodes — per
@@ -552,8 +565,7 @@ parser also audits itself at its two boundaries in debug builds:
 `Parser::new` audits the whole token stream once (never empty; every
 span inside the source on char boundaries; ordered and
 non-overlapping; `Eof` at `[len, len]`) and `Parser::parse` ends with
-one whole-tree audit (every node's span ordered and inside the source
-on char boundaries, the module root covering the whole source) — the
-tree audit's containment and every-`ErrorNode`-carries-a-row checks
-wait on known recovery bugs. Formatter tests pin the round-trip and
-idempotence laws above.
+one whole-tree audit (spans ordered and inside the source, child
+inside parent, every `ErrorNode` carrying a row — or, once the
+panel's 32-row cap has overflowed, marking where rows were dropped).
+Formatter tests pin the round-trip and idempotence laws above.

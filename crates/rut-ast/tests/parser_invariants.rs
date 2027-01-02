@@ -104,7 +104,7 @@ fn the_verb_audits_the_tree_at_its_end() {
         .find("ast.set_errors(self.diags.finish())")
         .expect("the verb seals the panel");
     let audit_at = verb
-        .find("audit_tree(&ast, root, src)")
+        .find("audit_tree(&ast, root, src, overflowed)")
         .expect("the verb audits the finished tree");
     assert!(
         root_at < errors_at && errors_at < audit_at,
@@ -129,12 +129,16 @@ fn the_verb_audits_the_tree_at_its_end() {
         "the parse tail carries no lossy cast: {verb}"
     );
     let audit = &mod_rs[mod_rs
-        .find("fn audit_tree(ast: &crate::Ast, root: Handle<ModuleNode>, src: &str)")
+        .find("fn audit_tree(ast: &crate::Ast, root: Handle<ModuleNode>, src: &str, overflowed: bool)")
         .expect("the whole-tree audit is the verb's private fn")..];
     for sentence in [
         "the module root covers the whole source",
         "escapes source of {len} bytes",
         "is not on char boundaries",
+        // THE ENVELOPE LAW's edge (task 1A) and THE FAULT-ROW LAW's row
+        // carrier with its overflow case (tasks 3A and A12)
+        "escapes its parent",
+        "an Error node carries at least one diagnostic row — only an overflowed panel may land one without ({lo}..{hi})",
     ] {
         assert!(
             audit.contains(sentence),
@@ -166,9 +170,9 @@ fn every_door_states_its_relation_in_words() {
     let fence = &mod_rs[mod_rs
         .find("pub(crate) fn fence(&mut self, start: usize, mark: usize)")
         .expect("fence")..];
-    let fence_span = &mod_rs[mod_rs
-        .find("pub(crate) fn fence_span(&mut self, span: Span, mark: usize)")
-        .expect("fence_span")..];
+    let fence_value = &mod_rs[mod_rs
+        .find("pub(crate) fn fence_value(&self, span: Span, rows: Vec<Diag>)")
+        .expect("fence_value")..];
     let drive = &mod_rs[mod_rs
         .find("fn drive(&mut self, pre_items: Vec<ItemRef>) -> Handle<ModuleNode>")
         .expect("drive")..];
@@ -186,7 +190,7 @@ fn every_door_states_its_relation_in_words() {
         .expect("RecoverFrame::step")..];
 
     // (door file, door slice, the sentence the brief gives it)
-    let pins: [(&str, &str, &str); 16] = [
+    let pins: [(&str, &str, &str); 17] = [
         (
             "peek",
             peek,
@@ -214,7 +218,12 @@ fn every_door_states_its_relation_in_words() {
             "a mark is an index into the panel in progress (mark {mark}, rows {})",
         ),
         ("fence", fence, "a fence starts at or behind the cursor"),
-        ("fence_span", fence_span, "a fence span is ordered"),
+        ("fence_value", fence_value, "a fence span is ordered"),
+        (
+            "fence_value",
+            fence_value,
+            "a fence carries its fault's row — only an overflowed panel may refuse it ({lo}..{hi})",
+        ),
         (
             "drive",
             drive,

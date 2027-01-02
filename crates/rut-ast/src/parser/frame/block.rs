@@ -30,9 +30,9 @@ pub(crate) struct BlockFrame {
     /// and continues (v1's fn/method bodies had already expected the
     /// brace themselves)
     lax: bool,
-    /// the frame has eaten its own `{` — a block that closes without
-    /// one owns no token and spans nothing (the span law: a node with
-    /// no token of its own is zero-width where the brace was expected)
+    /// the frame has eaten its own `{`. THE ENVELOPE LAW: an unbraced
+    /// block owns no `{` — it spans its statements when it holds any,
+    /// nothing when it holds none
     braced: bool,
     stmts: Vec<StmtRef>,
     /// the tail expression: the last statement closed by the block's
@@ -98,13 +98,25 @@ impl BlockFrame {
     pub(crate) fn depth_cost(&self) -> u32 {
         self.cost
     }
-    /// the span of a CLOSING block: ends at its own last token — the
-    /// `}` when the frame ate one, nothing when it never did
-    fn closed_span(&self, p: &Parser) -> Span {
+    /// the span of a CLOSING block. THE ENVELOPE LAW: a braced block
+    /// spans from its `{` through its own last token (`span_from`); an
+    /// unbraced block owns no `{` — it spans its statements when it
+    /// holds any, nothing when it holds none (the empty slot at the
+    /// cursor)
+    fn closed_span(&self, p: &Parser, ast: &crate::Ast) -> Span {
         if self.braced {
             p.span_from(self.lo)
         } else {
-            Span::new(p.prev_end, p.prev_end)
+            let first = self
+                .stmts
+                .iter()
+                .map(|s| s.span(ast).lo)
+                .chain(self.tail.map(|t| t.span(ast).lo))
+                .min();
+            match first {
+                Some(lo) => p.span_from(lo),
+                None => Span::new(p.prev_end, p.prev_end),
+            }
         }
     }
 
@@ -139,7 +151,7 @@ impl BlockFrame {
                 p.err(Span::new(self.lo, self.lo + 1), UNCLOSED_BRACE_MSG);
             }
             let node = BlockNode {
-                span: self.closed_span(p),
+                span: self.closed_span(p, &p.ast),
                 // the `}` closed the block; EOF did not
                 closed,
                 stmts: std::mem::take(&mut self.stmts),
