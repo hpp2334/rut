@@ -254,6 +254,22 @@ No session implements a plan by editing this checkout. A session that
 finds itself doing so has broken this law: stop, leave the tree for
 review, and hand the work to a plan.
 
+## Scratch: where temporary experiments live
+
+A session's notes — run logs, payload files, probe output — are small
+and ephemeral: they live under `/tmp/opencode/<name>` (tmpfs: RAM-backed,
+gone on reboot). A throwaway experiment that COMPILES is large and must
+outlast a reboot's worth of work: it lives on disk under
+`~/Documents/project/.exp/<purpose>/` (a sibling of the repo, outside
+every git repository) — the experiment's worktree and its
+`CARGO_TARGET_DIR` both inside that one directory, created when the
+experiment starts and removed when it ends. Never a target dir under
+`/tmp`, `/dev/shm` or `/run`: gigabytes of RAM, swapped away and lost on
+reboot. These are three distinct homes: a test's scratch is
+`rut_testkit::Scratch` (it dies with the test); a batch slot's `target/`
+under `.worktrees/` is kept on purpose; a session's experiment lives
+here.
+
 ## Frontend layering: one parse entry, lsp-wasm talks only to rut-lsp
 
 **Call the layer whose abstraction you consume.** Document meaning
