@@ -4,6 +4,9 @@ use super::*;
 use crate::pkg::state::TypeComposing;
 use std::collections::HashMap;
 
+/// The one wording for an explicit type-argument suffix on a non-function value path.
+pub(super) const INVALID_VALUE_TYPE_ARGS: &str = "type arguments are not valid in a value path";
+
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Explicit type arguments at a function-value site: the unspelled
     /// generic gets the spelling hint, a wrong count (including a suffix
@@ -61,9 +64,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return self.compile_dep_mod_value(segs, sp);
         };
         if !segs[0].generics.is_empty() {
-            self.compile
-                .build
-                .err(sp, "type arguments are not valid in a value path");
+            self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
             return Some(Err(()));
         }
         for (i, seg) in segs.iter().enumerate().skip(1) {
@@ -76,9 +77,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .namespace_child(m, self.spelling(seg.name))
             {
                 if !seg.generics.is_empty() {
-                    self.compile
-                        .build
-                        .err(sp, "type arguments are not valid in a value path");
+                    self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                     return Some(Err(()));
                 }
                 if !self.compile.scope.vis_crosses(from, m, vis) {
@@ -129,9 +128,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Some(Err(()));
                         }
                         if !seg.generics.is_empty() || !segs[segs.len() - 1].generics.is_empty() {
-                            self.compile
-                                .build
-                                .err(sp, "type arguments are not valid in a value path");
+                            self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                             return Some(Err(()));
                         }
                         let ety = self.compile.types.decl_ty(e);
@@ -226,9 +223,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Some(self.fn_value_of_node(name, fnode, &seg.generics, sp));
             }
             if !seg.generics.is_empty() {
-                self.compile
-                    .build
-                    .err(sp, "type arguments are not valid in a value path");
+                self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                 return Some(Err(()));
             }
             if let Some(key) = self
@@ -337,9 +332,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .scope
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
         if !segs[0].generics.is_empty() {
-            self.compile
-                .build
-                .err(sp, "type arguments are not valid in a value path");
+            self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
             return Some(Err(()));
         }
         // the gated tombstone on the head surface itself
@@ -370,9 +363,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match m.children.get(&seg.name.ident).cloned() {
                 Some(child) => {
                     if !seg.generics.is_empty() {
-                        self.compile
-                            .build
-                            .err(sp, "type arguments are not valid in a value path");
+                        self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                         return Some(Err(()));
                     }
                     // the gated tombstone (the call lane's twin): the
@@ -409,9 +400,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Some(self.foreign_fn_value(&ef, &leaf.generics, sp));
         }
         if !leaf.generics.is_empty() {
-            self.compile
-                .build
-                .err(sp, "type arguments are not valid in a value path");
+            self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
             return Some(Err(()));
         }
         // an enum member path (`reflect::Kind::Array`): the enum sits
@@ -421,9 +410,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let member = leaf.name.ident;
             if let Some(&t) = m.types.get(&en.name.ident) {
                 if !en.generics.is_empty() {
-                    self.compile
-                        .build
-                        .err(sp, "type arguments are not valid in a value path");
+                    self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                     return Some(Err(()));
                 }
                 if let TyKind::Enum { members } = self.compile.types.table().kind(t).clone() {
@@ -538,6 +525,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 )
             })
             .collect();
+        debug_assert_eq!(
+            decl_generics.len(),
+            resolved.len(),
+            "every declared type parameter receives one resolved type argument"
+        );
         let subst: Vec<(crate::vocab::Name, TypeId)> =
             decl_generics.into_iter().zip(resolved).collect();
         // the fn's own signature under the completed substitution, in the

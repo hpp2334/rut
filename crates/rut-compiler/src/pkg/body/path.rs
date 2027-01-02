@@ -1,5 +1,6 @@
 //! A path read as a value: the bare name, the field chain, the enum member, and the member-value lane — plus module-const loads.
 
+use super::fn_value::INVALID_VALUE_TYPE_ARGS;
 use super::*;
 use crate::pkg::body::call::ResolvedHead;
 use crate::pkg::scope::{Binding, OwnBinding};
@@ -112,9 +113,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let generics = &segs[0].generics;
             if let Some((lr, l)) = self.fn_scope.lookup(name) {
                 if !generics.is_empty() {
-                    self.compile
-                        .build
-                        .err(sp, "type arguments are not valid in a value path");
+                    self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                     return Err(());
                 }
                 let ty = l.ty();
@@ -132,9 +131,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // own scope)
                 Some(Binding::Const(home, key)) => {
                     if !generics.is_empty() {
-                        self.compile
-                            .build
-                            .err(sp, "type arguments are not valid in a value path");
+                        self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                         return Err(());
                     }
                     let Some(entry) = self.compile.build.decl(&key).cloned() else {
@@ -170,9 +167,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `DeclSpec::Const` row from the declaring package
                 Some(Binding::ForeignConst(key)) => {
                     if !generics.is_empty() {
-                        self.compile
-                            .build
-                            .err(sp, "type arguments are not valid in a value path");
+                        self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                         return Err(());
                     }
                     let entry = if key.pkg == *self.compile.scope.own_spec() {
@@ -239,9 +234,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(Some(self.foreign_generic_fn_value(&gf, generics, sp)?));
             }
             if !generics.is_empty() && self.name_resolves_non_function(name) {
-                self.compile
-                    .build
-                    .err(sp, "type arguments are not valid in a value path");
+                self.compile.build.err(sp, INVALID_VALUE_TYPE_ARGS);
                 return Err(());
             }
             // the terminal miss carries the binding hints, spelled once

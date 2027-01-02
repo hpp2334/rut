@@ -432,8 +432,8 @@ offer function main() {
 }
 
 /// Law 4 — the head is available exactly where the call lane's is: a
-/// type of another module names its qualified spelling (the call lane's
-/// bind-it diagnostic), never a value minted through the bare name.
+/// type of another module names its module and the visibility fix that
+/// would let it cross, never a value minted through the bare name.
 #[test]
 fn a_cross_module_head_names_its_module() {
     let root_src = r#"
@@ -451,9 +451,8 @@ struct C { n: int32;
 "#;
     let ds = diags_with(root_src, &[("a", child)]);
     assert!(
-        ds.iter()
-            .any(|d| d.contains("`C` is declared in `a/index.rut`")
-                && d.contains("import it: `import { C } from \"@/a\"")),
+        ds.iter().any(|d| d
+            == "`C` is declared in `a/index.rut` — `C` is private to `a/index.rut` — mark it `export`/`export(pkg)` there"),
         "{ds:?}"
     );
 }
