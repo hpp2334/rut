@@ -1,16 +1,14 @@
-# benches — rut vs QuickJS vs V8
+# benches — rut vs V8 (Node.js)
 
 Cross-runtime benchmarks for **speed** and **memory**: the rut engine
-(this repo) against [QuickJS-ng](https://github.com/quickjs-ng/quickjs)
-(vendored) and V8 (the system `node`).
+(this repo) against V8 (the system `node`).
 
 The point is not to win. rut compiles a program to one structured core
 wasm module plus the shared `rut-runtime` module and executes it on the
 native **wasmtime** engine (Cranelift JIT by default) with a
 self-managed reference-counted heap inside the guest's linear memory.
-QuickJS is an optimizing JavaScript interpreter and V8 runs its own
-JIT; the suite measures where rut stands today and gives every future
-optimisation a before/after number.
+V8 runs its own JIT; the suite measures where rut stands today and gives
+every future optimisation a before/after number.
 
 ## Layout
 
@@ -18,15 +16,12 @@ optimisation a before/after number.
 benches/
 ├── run.mjs                 # the runner: node benches/run.mjs
 ├── README.md               # this file
-├── tools/
-│   ├── quickjs-ng/         # vendored engine (git submodule, pinned)
-│   └── build-quickjs.sh    # gcc build → benches/.tools/qjs
 ├── probe/                  # rut-bench-probe: in-process compile/run probe
 ├── workloads/
 │   ├── NAME/               # the rut program: a module dir (`rut.jsonc` +
 │   │                       # `src/index.rut`; mounts its own deps when it
 │   │                       # has any), runs like `rut run <dir>`
-│   ├── NAME.js             # the identical program for node + qjs
+│   ├── NAME.js             # the identical program for node
 │   └── expected.json       # canonical reference checksums (verified)
 └── results/                # generated reports (gitignored)
 ```
@@ -53,32 +48,20 @@ The probe embeds the provider-bearing `ink` package and the pure-rut
 `json` package through the ONE packer's build door (`embed_zip` in
 `probe/build.rs`), and runs under the default `ProviderPolicy` (the ink
 package's wasi component carries its host rows). The runner executes the
-rut workload through the probe binary; the JS twins run under `node` and
-the vendored `qjs`.
+rut workload through the probe binary; the JS twins run under `node` only.
 
 ## Prerequisites
 
 - **stable Rust `1.100.0`** (the repo's `rust-toolchain.toml` pin;
   `scripts/preflight-toolchains.sh` verifies tools/targets),
 - `node` (V8 — any recent version),
-- a C compiler (`gcc`) to build the vendored QuickJS,
 - GNU `/usr/bin/time` for peak-RSS measurement (optional; timing still works).
-
-QuickJS is **not** taken from the system. It is vendored as a submodule
-pinned to **quickjs-ng v0.16.2** and built locally on first run:
-
-```sh
-git submodule update --init benches/tools/quickjs-ng   # if cloning fresh
-bash benches/tools/build-quickjs.sh                    # → benches/.tools/qjs
-```
-
-The runner does both automatically.
 
 ## Running
 
 ```sh
 node benches/run.mjs                    # everything, 3 reps + 1 warmup
-node benches/run.mjs --runtime rut,qjs  # subset
+node benches/run.mjs --runtime rut,node # subset
 node benches/run.mjs --workload nbody   # one workload
 node benches/run.mjs --quick            # fewer reps
 node benches/run.mjs --json benches/results/run.json \
@@ -135,8 +118,8 @@ benchmarks-game definitions); `binary-trees` and `fasta` are adaptations.
 The map workload rows stress the ambient primitive `map<K, V>` (a set is
 `map<K, nil>`); the rut sides ship as module dirs and mount only the
 logger package `ink` when they log. V8's `Map`/`Set` are
-inline-cache-optimized and QuickJS has its own fast paths — these rows
-are not expected to be a win; they measure rut's own table.
+inline-cache-optimized — these rows are not expected to be a win; they
+measure rut's own table.
 
 ## Results and honest reporting
 

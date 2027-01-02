@@ -1,6 +1,6 @@
 // json-decode.js — the JS twin of json-decode/src/index.rut: the identical
 // generated document, decoded by the engine's own `JSON.parse` (this
-// workload's JS-side is native-JSON-shaped, the way a qjs/node program
+// workload's JS-side is native-JSON-shaped, the way a node program
 // does actual JSON work — the rut side chews the same text through the
 // digest decoder), then the same downcast fold over the parsed value.
 //

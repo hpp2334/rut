@@ -10,7 +10,7 @@ import { Logger } from "ink";
 // minted outside the slice (the twin built `f"k{i}"` on every op). The
 // nmapset pkg's range lanes retired with the consumer phase; the map's
 // content-equal key law answers the same bits. New checksum pin: the
-// value is computed here first and cross-verified on rut/qjs/node
+// value is computed here first and cross-verified on rut/node
 // (strview.js — the same materialized computation over `substring`),
 // then ADDED to expected.json as ONE disclosed line.
 // Scale: n = 50000 entries, parent = 600000 chars.

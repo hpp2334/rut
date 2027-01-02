@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // benches/run.mjs — cross-runtime benchmark runner.
 //
-// Compares rut against QuickJS (benches/.tools/qjs, vendored quickjs-ng)
-// and V8 (the current Node.js binary) on the workloads in benches/workloads.
+// Compares rut (compiled core wasm on wasmtime) against V8 (the current
+// Node.js binary) on the workloads in benches/workloads.
 //
 // For every runtime it measures end-to-end process wall time and peak RSS
 // (via GNU /usr/bin/time, when available). For rut it additionally runs
@@ -13,7 +13,7 @@
 //   node benches/run.mjs [options]
 //
 // Options:
-//   --runtime rut,node,qjs   runtimes to include (default: all available)
+//   --runtime rut,node      runtimes to include (default: all available)
 //   --workload sieve,nbody   workloads to include (default: all)
 //   --repeats N              timed repetitions per runtime (default 3)
 //   --warmup N               untimed warmups per runtime (default 1)
@@ -50,10 +50,7 @@ const EXPECTED_FILE = join(WORKLOADS_DIR, "expected.json");
 const RESULTS_DIR = join(HERE, "results");
 const RUT = join(ROOT, "target", "release", "rut");
 const PROBE = join(ROOT, "target", "release", "rut-bench-probe");
-const QJS = join(HERE, ".tools", "qjs");
-const BUILD_QJS = join(HERE, "tools", "build-quickjs.sh");
-
-const ALL_RUNTIMES = ["rut", "node", "qjs"];
+const ALL_RUNTIMES = ["rut", "node"];
 
 // ---------------------------------------------------------------- options
 
@@ -259,14 +256,6 @@ function ensureBuilt(opt) {
   }
 }
 
-function ensureQjs(opt) {
-  if (existsSync(QJS)) return true;
-  if (!opt.build) return false;
-  console.error("building vendored quickjs-ng (benches/tools/build-quickjs.sh) …");
-  const r = spawnSync("bash", [BUILD_QJS], { stdio: "inherit" });
-  return r.status === 0 && existsSync(QJS);
-}
-
 function runtimeSpec(name, opt) {
   switch (name) {
     case "rut":
@@ -282,13 +271,6 @@ function runtimeSpec(name, opt) {
         ext: ".js",
         available: true,
         argv: (file) => [process.execPath, file],
-      };
-    case "qjs":
-      return {
-        name,
-        ext: ".js",
-        available: ensureQjs(opt),
-        argv: (file) => [QJS, file],
       };
     default:
       fail(`unknown runtime: ${name}`);
@@ -580,7 +562,7 @@ if (rutRows.length) {
 
 console.log("\n=== notes ===");
 console.log(
-  `* rut is a research bytecode interpreter; V8 (node ${process.version}) JITs and QuickJS is an optimizing interpreter.`,
+  `* rut compiles to structured core wasm and executes on wasmtime (Cranelift JIT); V8 (node ${process.version}) JITs its own bytecode.`,
 );
 console.log(
   "* wall time includes parse/compile, verifier, and execution for every runtime, exactly as each is normally invoked.",
@@ -621,7 +603,7 @@ if (opt.json) {
 }
 if (opt.md) {
   const md = [
-    `# rut vs QuickJS vs V8 — benchmark report`,
+    `# rut vs V8 — benchmark report`,
     ``,
     `- Date: ${meta.date}`,
     `- Host: ${meta.platform}, ${meta.cpu} x${meta.cpuCount}, ${(meta.totalMemBytes / 1073741824).toFixed(1)} GiB`,

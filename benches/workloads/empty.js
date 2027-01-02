@@ -1,1 +1,1 @@
-// empty — startup baseline for node/qjs: measures the runtime floor.
+// empty — startup baseline for node: measures the runtime floor.

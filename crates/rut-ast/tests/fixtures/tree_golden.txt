@@ -23,7 +23,7 @@ benches/workloads/quicksort/src/index.rut	5a25ab17c4c638fe	cbf29ce484222325	e79b
 benches/workloads/refvals/src/index.rut	f87b7c1217802534	cbf29ce484222325	2638094f60263f51	0
 benches/workloads/sieve/src/index.rut	e69097be52954856	cbf29ce484222325	2f547ffe85a841c9	0
 benches/workloads/spectral-norm/src/index.rut	03c887ee6128f34b	cbf29ce484222325	6a234ec13c130522	0
-benches/workloads/strview/src/index.rut	b82aeed3ef228f4f	cbf29ce484222325	9397d4edb59cc6c8	0
+benches/workloads/strview/src/index.rut	931b551cfad465ed	cbf29ce484222325	814bdc1b90d1ae66	0
 benches/workloads/u64loop/src/index.rut	35c4133f7deae3d5	cbf29ce484222325	fddc60da2fc7e0be	0
 crates/rut-driver/builtin/src/async.rut	f4bef803555e7b91	cbf29ce484222325	3309811c7ee54694	0
 crates/rut-driver/builtin/src/codec.rut	918ae728e77bd0c1	cbf29ce484222325	b968339e23b07734	0
