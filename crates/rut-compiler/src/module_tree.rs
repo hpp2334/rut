@@ -89,14 +89,19 @@ pub struct ModuleTree {
 /// Where a re-export walk landed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReexportEdge {
-    /// the name is a declaration of this module — no further edge
-    Declaring(ModuleId),
+    /// the name is a declaration of this module — no further edge;
+    /// `name` is the leaf name the walk ended on (an own chain's last
+    /// hop rebinds it)
+    Declaring { module: ModuleId, name: String },
     /// the path leaves the package at this head (a dependency's name):
     /// nothing follows a path across a package boundary
     Foreign(String),
     /// the walk revisited a `(module, name)` — the module chain it
     /// walked, start through the revisited module
     Cycle(Vec<ModuleId>),
+    /// a namespace row's target: the namespace's module (its surface
+    /// owns the name — the leaf inside is `namespace_child`'s question)
+    Namespace(ModuleId),
 }
 
 /// The ONLY constructor of [`ModuleTree`]: assembly, first-wins rows,
@@ -259,14 +264,20 @@ impl ModuleTree {
             }
             seen.push((cur, name.to_string()));
             let Some((_, target)) = self.node(cur).reexports.get(name) else {
-                return ReexportEdge::Declaring(cur);
+                return ReexportEdge::Declaring {
+                    module: cur,
+                    name: name.to_string(),
+                };
             };
             match target {
                 ReexportTarget::Own(path, leaf) => {
                     let stem = path.join("/");
                     let Some(at) = self.row_of_stem(&stem) else {
                         // a name that names no row: the declaring row stands
-                        return ReexportEdge::Declaring(cur);
+                        return ReexportEdge::Declaring {
+                            module: cur,
+                            name: name.to_string(),
+                        };
                     };
                     chain.push(cur);
                     cur = at;
@@ -279,10 +290,13 @@ impl ModuleTree {
                 ReexportTarget::Namespace(path) => {
                     let stem = path.join("/");
                     let Some(at) = self.row_of_stem(&stem) else {
-                        return ReexportEdge::Declaring(cur);
+                        return ReexportEdge::Declaring {
+                            module: cur,
+                            name: name.to_string(),
+                        };
                     };
                     chain.push(cur);
-                    return ReexportEdge::Declaring(at);
+                    return ReexportEdge::Namespace(at);
                 }
             }
         }

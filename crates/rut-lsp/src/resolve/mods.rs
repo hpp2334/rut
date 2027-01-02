@@ -200,11 +200,13 @@ impl<'w> PkgTree<'w> {
 
     /// the row `name`'s re-export edge lands on — `None` when the name
     /// is a declaration of `module` itself (no edge), a dependency
-    /// (`Foreign`), or a cycle. The chain inside the tree collapses a
+    /// (`Foreign`), or a cycle. A namespace row lands on the
+    /// namespace's module. The chain inside the tree collapses a
     /// chain of re-exports to its declaring row.
     pub(crate) fn reexport_declaring(&self, module: ModuleId, seed: &str) -> Option<ModuleId> {
         match self.tree.reexport_edge(module, seed) {
-            ReexportEdge::Declaring(d) if d != module => Some(d),
+            ReexportEdge::Declaring { module: d, .. } if d != module => Some(d),
+            ReexportEdge::Namespace(d) => Some(d),
             _ => None,
         }
     }

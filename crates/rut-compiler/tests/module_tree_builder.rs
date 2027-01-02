@@ -139,12 +139,18 @@ fn reexport_rows_are_the_tree_s_own() {
     // two hops: root → imp → grid, where `span` is declared
     assert_eq!(
         tree.reexport_edge(root, "span"),
-        ReexportEdge::Declaring(grid)
+        ReexportEdge::Declaring {
+            module: grid,
+            name: "span".into()
+        }
     );
     // no row: a plain declaration of the asking module
     assert_eq!(
         tree.reexport_edge(root, "top"),
-        ReexportEdge::Declaring(root)
+        ReexportEdge::Declaring {
+            module: root,
+            name: "top".into()
+        }
     );
     // the row's head names another package
     assert_eq!(
@@ -163,6 +169,12 @@ fn reexport_rows_are_the_tree_s_own() {
     assert_eq!(vis, Vis::Pub);
     assert_eq!(ns, net, "the namespace row lands on its module");
     assert_eq!(tree.name(ns), "net");
+    // the namespace row answers the Namespace edge — the enum its doc
+    // already describes
+    assert_eq!(
+        tree.reexport_edge(root, "net"),
+        ReexportEdge::Namespace(net)
+    );
     // and an unknown name is no namespace
     assert!(tree.namespace_child(root, "nope").is_none());
 }

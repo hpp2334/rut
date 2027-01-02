@@ -164,16 +164,18 @@ impl<'a> PkgScope<'a> {
     }
 
     /// The DECLARING module when `m` re-exports `name` — law 5's one
-    /// walk, the rows are the tree's own. `None` = `m` has no row for
-    /// the name (it is the module's own business) or the edge cycles /
-    /// leaves the package.
+    /// walk, the rows are the tree's own. A namespace row answers the
+    /// namespace's module. `None` = `m` has no row for the name (it is
+    /// the module's own business) or the edge cycles / leaves the
+    /// package.
     pub(crate) fn reexport_declaring(&self, m: ModuleId, name: IdentId) -> Option<ModuleId> {
         let name_text = self
             .declared_label(name)
             .map(|n| n.text.to_string())
             .unwrap_or_default();
         match self.modules().reexport_edge(m, &name_text) {
-            ReexportEdge::Declaring(d) if d != m => Some(d),
+            ReexportEdge::Declaring { module: d, .. } if d != m => Some(d),
+            ReexportEdge::Namespace(d) => Some(d),
             _ => None,
         }
     }

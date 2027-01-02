@@ -172,26 +172,20 @@ impl<'a> PkgScope<'a> {
     /// its resolved declaration target (`import { X as Y } from "./imp"`).
     /// `None` = the name is not own-bound there (the dep lanes carry on).
     pub(crate) fn own_binding(&self, in_: ModuleId, local: IdentId) -> Option<OwnBinding> {
-        self.imported.source_leaves().find_map(|b| {
-            if b.file != in_ || b.name(self.files()).ident != local {
-                return None;
-            }
-            match &b.target {
+        self.imported
+            .leaf_in(self.files(), in_, local)
+            .and_then(|b| match &b.target {
                 crate::pkg::ImportTarget::Own {
-                    target,
-                    decl: Some(node),
-                    ..
+                    target, decl: node, ..
                 } => Some(OwnBinding::Decl {
                     module: *target,
                     node: *node,
                 }),
-                crate::pkg::ImportTarget::Own { target, .. }
-                | crate::pkg::ImportTarget::OwnNamespace { target, .. } => {
+                crate::pkg::ImportTarget::OwnNamespace { target, .. } => {
                     Some(OwnBinding::Module(*target))
                 }
                 crate::pkg::ImportTarget::Dep { .. } => None,
-            }
-        })
+            })
     }
 
     /// Bind an imported function before body compilation. `site` is

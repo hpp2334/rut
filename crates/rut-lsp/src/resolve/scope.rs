@@ -888,7 +888,14 @@ pub(crate) fn reexport_target_files(
             continue;
         };
         match tree.tree().reexport_edge(m, &seed) {
-            ReexportEdge::Declaring(d) if d != m => {
+            ReexportEdge::Declaring { module: d, .. } if d != m => {
+                if let Some(t) = tree.file_of(d) {
+                    if !out.contains(&t) {
+                        out.push(t);
+                    }
+                }
+            }
+            ReexportEdge::Namespace(d) => {
                 if let Some(t) = tree.file_of(d) {
                     if !out.contains(&t) {
                         out.push(t);

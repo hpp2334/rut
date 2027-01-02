@@ -1046,3 +1046,49 @@ offer function main() -> int64 {
         "the true miss keeps the import hint: {ms:?}"
     );
 }
+
+#[test]
+fn an_aliased_reexport_chain_binds_the_declaration() {
+    // `export { helper as x } from "./a"` — the edge carries the name
+    // it walked to; the leaf binds a's `helper` under the local `x`
+    let mut app = source_pkg(
+        "app",
+        r#"import { x } from "@/lib";
+
+offer function main() -> int64 { return x(); }
+"#,
+    );
+    app.mods.insert(
+        "lib".to_string(),
+        mod_source("lib.rut", "export { helper as x } from \"./a\";\n"),
+    );
+    app.mods.insert(
+        "a".to_string(),
+        mod_source("a.rut", "export function helper() -> int64 { return 6; }\n"),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    run_main(g, 6);
+}
+
+#[test]
+fn a_consumer_alias_on_a_reexported_name_binds() {
+    // the consumer's alias rides the leaf; the walk reads the EXPORTED
+    // name (`helper`), the binding spells the local one (`z`)
+    let mut app = source_pkg(
+        "app",
+        r#"import { helper as z } from "@/lib";
+
+offer function main() -> int64 { return z(); }
+"#,
+    );
+    app.mods.insert(
+        "lib".to_string(),
+        mod_source("lib.rut", "export { helper } from \"./a\";\n"),
+    );
+    app.mods.insert(
+        "a".to_string(),
+        mod_source("a.rut", "export function helper() -> int64 { return 6; }\n"),
+    );
+    let g = graph_of(vec![app.freeze()], "app");
+    run_main(g, 6);
+}

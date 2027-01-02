@@ -367,3 +367,55 @@ fn builtin_reflect_is_reached_through_its_namespace_row_only() {
         msgs(&g)
     );
 }
+
+#[test]
+fn an_own_namespace_row_binds_by_name() {
+    // `export * as inner from "./inner"` in a child, imported BY NAME:
+    // the leaf names exactly one thing — the namespace's module
+    let g = compile_app(
+        "import { inner } from \"@/lib\";\noffer function main() -> int32 { return inner::value(); }\n",
+        &[
+            ("lib.rut", "export * as inner from \"./inner\";\n"),
+            (
+                "inner.rut",
+                "export function value() -> int32 { return 4; }\n",
+            ),
+        ],
+        &[],
+    );
+    assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
+    assert_eq!(run_offer::<i32>(g.program.expect("linked"), "main"), 4);
+}
+
+#[test]
+fn an_own_namespace_row_reexports_by_name() {
+    // the by-name row re-exported through a middle file: the root's
+    // import walks the chain and lands on the namespace's module
+    let g = compile_app(
+        "import { inner } from \"@/api\";\noffer function main() -> int32 { return inner::value(); }\n",
+        &[
+            ("api.rut", "export { inner } from \"@/lib\";\n"),
+            ("lib.rut", "export * as inner from \"./inner\";\n"),
+            (
+                "inner.rut",
+                "export function value() -> int32 { return 4; }\n",
+            ),
+        ],
+        &[],
+    );
+    assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
+    assert_eq!(run_offer::<i32>(g.program.expect("linked"), "main"), 4);
+}
+
+#[test]
+fn a_dep_namespace_const_is_a_value() {
+    // the reported defect's compiler-level pin: a dep namespace's const
+    // leaf is an ordinary value through the qualified-value lane
+    let g = compile_app(
+        "import { math } from \"builtin\";\noffer function main() -> int32 {\n    let x: float64 = math::PI;\n    return 0;\n}\n",
+        &[],
+        &[],
+    );
+    assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
+    assert_eq!(run_offer::<i32>(g.program.expect("linked"), "main"), 0);
+}

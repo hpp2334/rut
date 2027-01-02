@@ -407,34 +407,24 @@ impl<'a> PkgScope<'a> {
                 return Some(Binding::Const(module, key));
             }
         }
-        if let Some(leaf) = self.imported.source_leaves().find(|b| {
-            b.file == in_
-                && b.kind == crate::pkg::LeafKind::Const
-                && matches!(
-                    &b.target,
-                    crate::pkg::ImportTarget::Dep {
-                        namespace: false,
-                        alias,
-                        ..
-                    } if *alias == id
-                )
-        }) {
+        if let Some(leaf) = self
+            .imported
+            .leaf_in(self.files(), in_, id)
+            .filter(|b| b.kind == crate::pkg::LeafKind::Const)
+        {
             if let crate::pkg::ImportTarget::Dep {
                 pkg,
                 module,
                 decl: Some(node),
                 namespace: false,
-                alias,
                 ..
             } = &leaf.target
             {
-                if *alias == id {
-                    return Some(Binding::ForeignConst(crate::keyed::NodeKey {
-                        pkg: pkg.clone(),
-                        module: *module,
-                        node: *node,
-                    }));
-                }
+                return Some(Binding::ForeignConst(crate::keyed::NodeKey {
+                    pkg: pkg.clone(),
+                    module: *module,
+                    node: *node,
+                }));
             }
         }
         if let Some(f) = self.foreign_fns.get(&(Site::Module(in_), id)) {

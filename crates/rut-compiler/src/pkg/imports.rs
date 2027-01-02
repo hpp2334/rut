@@ -37,7 +37,6 @@ pub(crate) struct ImportLeaf {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LeafKind {
     Decl,
-    Namespace,
     Const,
 }
 
@@ -45,7 +44,7 @@ pub(crate) enum LeafKind {
 pub(crate) enum ImportTarget {
     Own {
         target: ModuleId,
-        decl: Option<NodeId>,
+        decl: NodeId,
         alias: IdentId,
     },
     OwnNamespace {
@@ -76,6 +75,20 @@ impl ImportLeaf {
     pub(crate) fn is_reexport(&self, files: &PkgFiles<'_>) -> bool {
         self.node.get(files).vis() != rut_ast::Vis::Self_
     }
+
+    /// A namespace leaf binds a module's export surface — an own
+    /// namespace row (star clause or by name) or a dep row through its
+    /// barrel. The target alone says it: one fact, one home.
+    pub(crate) fn is_namespace(&self) -> bool {
+        matches!(
+            &self.target,
+            ImportTarget::OwnNamespace { .. }
+                | ImportTarget::Dep {
+                    namespace: true,
+                    ..
+                }
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -92,6 +105,20 @@ impl ImportIndex {
         self.rows.iter()
     }
 
+    /// THE per-file binding door: what this file's `import` bound under
+    /// `name`. Every per-file import question reads it — no lane scans
+    /// `source_leaves()` for a leaf by file and name again.
+    pub(crate) fn leaf_in(
+        &self,
+        files: &PkgFiles<'_>,
+        file: ModuleId,
+        name: IdentId,
+    ) -> Option<&ImportLeaf> {
+        self.rows
+            .iter()
+            .find(|b| b.file == file && b.name(files).ident == name)
+    }
+
     pub(crate) fn bindings(&self) -> impl Iterator<Item = &ImportLeaf> {
         self.rows
             .iter()
@@ -104,17 +131,12 @@ impl ImportIndex {
         file: ModuleId,
         name: IdentId,
     ) -> Option<ModuleId> {
-        self.rows.iter().find_map(|b| {
-            if b.file != file || b.kind != LeafKind::Namespace || b.name(files).ident != name {
-                return None;
-            }
-            match &b.target {
-                ImportTarget::OwnNamespace { target, .. } | ImportTarget::Own { target, .. } => {
-                    Some(*target)
-                }
-                ImportTarget::Dep { .. } => None,
-            }
-        })
+        self.leaf_in(files, file, name)
+            .filter(|b| b.is_namespace())
+            .and_then(|b| match &b.target {
+                ImportTarget::OwnNamespace { target, .. } => Some(*target),
+                _ => None,
+            })
     }
 }
 
@@ -322,6 +344,22 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
         let modules = &pkg.modules;
         let target_file = modules.module_path(target).to_string();
         let text_of = |n: Name| -> String { files.text(InFile::new(m, n.span)).to_string() };
+        // the one unknown-import refusal, spelled once: the None arm and
+        // a broken re-export chain's miss share it
+        let unknown_import = |span: ModuleFileSpan, id: IdentId, text: &str| -> Diag {
+            let home = pkg
+                .modules_declaring(id)
+                .find(|&declared| declared != target)
+                .map(|declared| modules.module_path(declared).to_string());
+            let hint = match home {
+                Some(h) => format!(" (declared in `{h}`)"),
+                None => String::new(),
+            };
+            files.diag(
+                span,
+                format!("`{target_file}` has no `{text}` — unknown import{hint}"),
+            )
+        };
         let mut bad: Vec<Diag> = Vec::new();
         match &d.clause {
             ImportClause::Namespace(n) => {
@@ -330,7 +368,7 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                     index: 0,
                     file: m,
                     span,
-                    kind: LeafKind::Namespace,
+                    kind: LeafKind::Decl,
                     target: ImportTarget::OwnNamespace {
                         target,
                         alias: n.ident,
@@ -343,33 +381,9 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                     let local = n.alias.unwrap_or(n.name);
                     let text = text_of(local);
                     let leaf_text = text_of(n.name);
-                    let mut leaf = ImportLeaf {
-                        node: InFile::new(m, ih),
-                        index: i as u32,
-                        file: m,
-                        span,
-                        kind: LeafKind::Decl,
-                        target: ImportTarget::Own {
-                            target,
-                            decl: None,
-                            alias: local.ident,
-                        },
-                        gated: None,
-                    };
                     match pkg.decl_named(target, n.name.ident) {
                         None => {
-                            let home = pkg
-                                .modules_declaring(n.name.ident)
-                                .find(|&declared| declared != target)
-                                .map(|declared| modules.module_path(declared).to_string());
-                            let hint = match home {
-                                Some(h) => format!(" (declared in `{h}`)"),
-                                None => String::new(),
-                            };
-                            bad.push(files.diag(
-                                span,
-                                format!("`{target_file}` has no `{text}` — unknown import{hint}"),
-                            ));
+                            bad.push(unknown_import(span, n.name.ident, &text));
                         }
                         Some(decl)
                             if !modules.vis_crosses(
@@ -386,26 +400,67 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                             ));
                         }
                         Some(decl) if matches!(decl.value, ItemRef::Import(_)) => {
-                            match modules.reexport_edge(target, &text) {
-                                ReexportEdge::Declaring(target2) => {
-                                    let node_id =
-                                        pkg.decl_named(target2, n.name.ident).map(|dd| NodeId {
-                                            kind: dd.value.any().kind,
-                                            idx: dd.value.any().idx,
-                                        });
-                                    leaf.target = ImportTarget::Own {
-                                        target: target2,
-                                        decl: node_id,
-                                        alias: local.ident,
-                                    };
-                                    self.rows.push(leaf);
+                            // the walk reads the imported name; the binding
+                            // spells the local one
+                            match modules.reexport_edge(target, &leaf_text) {
+                                ReexportEdge::Namespace(at) => {
+                                    self.rows.push(ImportLeaf {
+                                        node: InFile::new(m, ih),
+                                        index: i as u32,
+                                        file: m,
+                                        span,
+                                        kind: LeafKind::Decl,
+                                        target: ImportTarget::OwnNamespace {
+                                            target: at,
+                                            alias: local.ident,
+                                        },
+                                        gated: None,
+                                    });
+                                }
+                                ReexportEdge::Declaring { module, name } => {
+                                    let walked = pkg.names.lookup(&name).expect(
+                                        "a re-export row's leaf name is interned in the package table",
+                                    );
+                                    match pkg.decl_named(module, walked) {
+                                        Some(dd) => {
+                                            self.rows.push(ImportLeaf {
+                                                node: InFile::new(m, ih),
+                                                index: i as u32,
+                                                file: m,
+                                                span,
+                                                kind: LeafKind::Decl,
+                                                target: ImportTarget::Own {
+                                                    target: module,
+                                                    decl: NodeId {
+                                                        kind: dd.value.any().kind,
+                                                        idx: dd.value.any().idx,
+                                                    },
+                                                    alias: local.ident,
+                                                },
+                                                gated: None,
+                                            });
+                                        }
+                                        None => {
+                                            // a broken chain is diagnosed at
+                                            // the hop that broke it and at the
+                                            // import that reached for it —
+                                            // never a leaf that binds nothing
+                                            bad.push(unknown_import(span, n.name.ident, &text));
+                                        }
+                                    }
                                 }
                                 ReexportEdge::Foreign(dep_name) => {
                                     match self.foreign_target(&dep_name, &leaf_text, local.ident) {
-                                        Ok((target, kind)) => {
-                                            leaf.target = target;
-                                            leaf.kind = kind;
-                                            self.rows.push(leaf);
+                                        Ok((dep_target, kind)) => {
+                                            self.rows.push(ImportLeaf {
+                                                node: InFile::new(m, ih),
+                                                index: i as u32,
+                                                file: m,
+                                                span,
+                                                kind,
+                                                target: dep_target,
+                                                gated: None,
+                                            });
                                         }
                                         Err(ForeignTargetErr::Missing) => {
                                             bad.push(files.diag(
@@ -451,15 +506,22 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                             }
                         }
                         Some(decl) => {
-                            leaf.target = ImportTarget::Own {
-                                target,
-                                decl: Some(NodeId {
-                                    kind: decl.value.any().kind,
-                                    idx: decl.value.any().idx,
-                                }),
-                                alias: local.ident,
-                            };
-                            self.rows.push(leaf);
+                            self.rows.push(ImportLeaf {
+                                node: InFile::new(m, ih),
+                                index: i as u32,
+                                file: m,
+                                span,
+                                kind: LeafKind::Decl,
+                                target: ImportTarget::Own {
+                                    target,
+                                    decl: NodeId {
+                                        kind: decl.value.any().kind,
+                                        idx: decl.value.any().idx,
+                                    },
+                                    alias: local.ident,
+                                },
+                                gated: None,
+                            });
                         }
                     }
                 }
@@ -503,7 +565,7 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                     index: 0,
                     file: m,
                     span,
-                    kind: LeafKind::Namespace,
+                    kind: LeafKind::Decl,
                     target: ImportTarget::Dep {
                         pkg: dep_spec.clone(),
                         module: ModuleId(0),
@@ -580,7 +642,6 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                         }
                         Some(row) => match &row.target {
                             crate::keyed::ExportTarget::Namespace(mref) => {
-                                leaf.kind = LeafKind::Namespace;
                                 leaf.target = ImportTarget::Dep {
                                     pkg: mref.pkg.clone(),
                                     module: mref.module,
@@ -661,7 +722,7 @@ impl<'a, 'g> ImportResolver<'a, 'g> {
                     namespace: true,
                     alias,
                 },
-                LeafKind::Namespace,
+                LeafKind::Decl,
             )),
             crate::keyed::ExportTarget::Decl(key) => {
                 let target_data = compiled

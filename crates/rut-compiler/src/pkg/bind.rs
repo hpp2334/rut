@@ -209,34 +209,32 @@ impl Compile<'_> {
                     match &leaf.target {
                         ImportTarget::Own {
                             target,
-                            decl: d,
+                            decl: node_id,
                             alias,
                         } => {
                             let name = leaf.name(self.scope.files());
                             let vis = leaf.node.get(self.scope.files()).vis();
-                            if let Some(node_id) = d {
-                                let key = NodeKey {
-                                    pkg: self.scope.own_spec().clone(),
-                                    module: *target,
-                                    node: *node_id,
-                                };
-                                self.bound.exports.push(BoundExport {
-                                    module: leaf.file,
-                                    name: Name::new(
-                                        *alias,
-                                        self.scope
-                                            .files()
-                                            .text(InFile::new(leaf.file, name.span))
-                                            .to_string(),
-                                    ),
-                                    vis,
-                                    target: ExportTarget::Decl(key),
-                                    gated: self
-                                        .scope
-                                        .capability(*target)
-                                        .map(|k| crate::keyed::CapabilityKey(k.into())),
-                                });
-                            }
+                            let key = NodeKey {
+                                pkg: self.scope.own_spec().clone(),
+                                module: *target,
+                                node: *node_id,
+                            };
+                            self.bound.exports.push(BoundExport {
+                                module: leaf.file,
+                                name: Name::new(
+                                    *alias,
+                                    self.scope
+                                        .files()
+                                        .text(InFile::new(leaf.file, name.span))
+                                        .to_string(),
+                                ),
+                                vis,
+                                target: ExportTarget::Decl(key),
+                                gated: self
+                                    .scope
+                                    .capability(*target)
+                                    .map(|k| crate::keyed::CapabilityKey(k.into())),
+                            });
                         }
                         ImportTarget::OwnNamespace { target, alias } => {
                             let name = leaf.name(self.scope.files());
