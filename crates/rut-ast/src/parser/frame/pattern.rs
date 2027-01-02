@@ -179,40 +179,49 @@ impl PatternFrame {
         self.path_resume(p)
     }
 
+    fn lit_done(&mut self, p: &mut Parser, e: ExprRef, d: Depth) -> Step {
+        match self.stage {
+            PatStage::Lit | PatStage::NegLit => Step::Pop(Done::Pat(
+                // THE ENVELOPE LAW: the literal pattern spans its
+                // own tokens and its `expr` slot — the negation
+                // operator and the literal it negates (one
+                // envelope for both stages)
+                p.alloc(PatLitNode {
+                    span: self.sp.to(p.expr_span(e)),
+                    expr: e,
+                }),
+                Depth::wrap(d, self.opener),
+            )),
+            _ => unreachable!("pattern frame received a stray expression"),
+        }
+    }
+
+    fn ty_done(&mut self, p: &mut Parser, t: TyRef, d: Depth) -> Step {
+        debug_assert!(
+            matches!(self.stage, PatStage::GenArgs { .. }),
+            "pattern frame received a type outside generic arguments"
+        );
+        self.ty_depth = self.ty_depth.max(d);
+        self.genargs.push(t);
+        if p.eat_punct(Tok::Comma) {
+            self.genargs_top(p)
+        } else {
+            p.expect_gt();
+            self.genargs_done(p)
+        }
+    }
+
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
-            Done::Expr(e, d) => match self.stage {
-                PatStage::Lit | PatStage::NegLit => Step::Pop(Done::Pat(
-                    // THE ENVELOPE LAW: the literal pattern spans its
-                    // own tokens and its `expr` slot — the negation
-                    // operator and the literal it negates (one
-                    // envelope for both stages)
-                    p.alloc(PatLitNode {
-                        span: self.sp.to(p.expr_span(e)),
-                        expr: e,
-                    }),
-                    Depth::wrap(d, self.opener),
-                )),
-                _ => unreachable!("pattern frame received a stray expression"),
-            },
-            Done::Ty(t, d) => {
-                debug_assert!(matches!(self.stage, PatStage::GenArgs { .. }));
-                self.ty_depth = self.ty_depth.max(d);
-                self.genargs.push(t);
-                if p.eat_punct(Tok::Comma) {
-                    self.genargs_top(p)
-                } else {
-                    p.expect_gt();
-                    self.genargs_done(p)
-                }
-            }
+            Done::Expr(e, d) => self.lit_done(p, e, d),
+            Done::Ty(t, d) => self.ty_done(p, t, d),
             Done::Fenced(f) => {
                 let h = p.alloc(f.error);
                 match self.stage {
                     PatStage::GenArgs { .. } => {
-                        self.absorb(p, Done::Ty(TyRef::Error(h), Depth::poison(p.span())))
+                        self.ty_done(p, TyRef::Error(h), Depth::poison(p.span()))
                     }
-                    _ => self.absorb(p, Done::Expr(ExprRef::Error(h), Depth::poison(p.span()))),
+                    _ => self.lit_done(p, ExprRef::Error(h), Depth::poison(p.span())),
                 }
             }
             Done::Failed => Step::Pop(Done::Failed),
