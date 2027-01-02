@@ -497,6 +497,15 @@ one logical line break). The pipeline lives in the `Doc`.
   managed prefix, built by the cold parse). `ast.errors()`
   is the flat ordered view of every diag (the panel); the
   positional view is the `ErrorNode`s in the streams.
+- **The resume-slot law**: a frame is a suspended rule whose whole
+  suspension state is its own — the stage it yielded at, the children
+  collected, and its inbox (`Inbox`, the child result delivered before its
+  next step). One verb, `step`, begins at the inbox (`None` = first entry,
+  a result = resumption); the driver delivers (`Frame::deliver`) and never
+  carries a result across a turn; no frame verb takes a `Done` as a
+  parameter, and a frame never feeds itself one — a synthesized slot goes
+  to its stage helper as the unwrapped payload. The gate is
+  `crates/rut-ast/tests/parser_resume_slot.rs`.
 - **`rut-lsp`'s `doc` module is the only grammar lane**, and its
   parse lane is `Document::parse` (one mode — the one cold parse).
   The module is

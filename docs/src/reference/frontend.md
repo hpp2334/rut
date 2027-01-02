@@ -194,7 +194,7 @@ and emit no depth verdict — depth is the parser's one authority.
 
 A depth hit emits exactly one `nesting too deep` diagnostic per file at the
 offending opener/operator/link, returns a shallow fenced node
-(`Done::Fenced`), and every enclosing frame absorbs it as a completed
+(`Done::Fenced`), and every enclosing frame takes it in as a completed
 shallow child — no `expected an expression` cascade. The frame machine and
 operator engine themselves use constant host stack.
 
@@ -216,8 +216,10 @@ One loop over the token slice drives two mechanisms:
 
 - A **frame stack** handles structure — one frame kind per grammar rule
   (`Module`, `Block`, `Pattern`, `When`, `Lambda`, …).
-  A rule that needs a child pushes a frame; a completed frame pops and hands
-  its handle to the parent.
+  A rule that needs a child pushes a frame; a completed frame pops and its
+  result is delivered into the parent's inbox — the parent's next `step`
+  resumes from it (a frame has one verb, `step`: `None` in the inbox is its
+  first entry, a result is where it yielded).
 - An embedded **Pratt engine** handles expressions — an operator stack plus
   an operand stack of handles. Binary and assignment steps push an
   operator; reductions pop operands and push one node, bottom-up.
