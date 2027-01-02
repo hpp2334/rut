@@ -143,7 +143,10 @@ batch branch and release the slots (4h).
   files or scope.
 - **Share the machine**: the wave's sessions build concurrently. Compute
   the wave's build budget (4a) and put it in every dispatched prompt —
-  each cargo command runs with `CARGO_BUILD_JOBS=<jobs>`.
+  each cargo command runs with `CARGO_BUILD_JOBS=<jobs>`. That env var is
+  the session's share and it overrides the workspace's plain-build cap
+  (`.cargo/config.toml` `[build] jobs`) — the cap is never edited to
+  raise a session; the budget rides the prompt.
 - The watch subagent prompt stays SMALL: session ids + slot paths + a
   few context values. The long task text goes only into the dispatched
   session prompts, never into the watch subagent.
@@ -507,6 +510,10 @@ AVAIL_GB=$(awk '/^MemAvailable:/{print int($2/1048576)}' /proc/meminfo 2>/dev/nu
 CAP=$(( AVAIL_GB / 2 )); [ "$CAP" -gt "$NPROC" ] && CAP=$NPROC; [ "$CAP" -lt 1 ] && CAP=1
 JOBS=$(( CAP / W ));    [ "$JOBS" -lt 2 ] && JOBS=2        # e.g. 32 threads, 128 GB, 4 tasks → 8
 ```
+
+The env var overrides the workspace's plain-build cap (`.cargo/config.toml`
+`[build] jobs`), so a one-task wave's session and the landing build with
+the whole budget as before.
 
 Claim a free slot (step 3's claim block) — the session is created inside
 that block, with `location.directory` set to the slot's absolute path

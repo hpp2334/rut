@@ -21,6 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The workspace caps a plain build for a 32 GB machine
+      # (.cargo/config.toml `[build] jobs`); this runner is smaller, so
+      # every cargo invocation below gets cargo's own default back —
+      # one job per logical CPU.
+      - name: Name the runner's build budget
+        shell: bash
+        run: echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.100.0

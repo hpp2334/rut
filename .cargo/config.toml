@@ -19,3 +19,11 @@ linker = "scripts/codesign-cc.sh"
 # nothing is assumed from a machine's ~/.cargo/config.toml.
 [build]
 rustc-wrapper = "sccache"
+# A plain build takes at most half the dev box's 32 threads — 16 jobs at
+# ~2 GB each — so two checkouts (a batch wave's slots, a session beside
+# an editor) build side by side without starving each other. An explicit
+# budget always wins: `--jobs` on the command line, or `CARGO_BUILD_JOBS`
+# in the environment — how batch-plan-impl hands each session its
+# per-wave share, and how CI names its smaller runner's. A machine with
+# less than 32 GB sets its budget the same way.
+jobs = 16

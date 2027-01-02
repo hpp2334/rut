@@ -135,7 +135,12 @@ artifacts). `scripts/preflight-toolchains.sh` verifies/installs the pinned
 stable toolchain, both targets, the exact locked helper crates the
 runtime/provider lane uses (`wat = "=1.240.0"`, `wasmparser =
 "=0.240.0"`, `wasm-encoder = "=0.240.0"` in `Cargo.lock`), and sccache,
-the workspace's `rustc-wrapper` (`.cargo/config.toml` names it); there
+the workspace's `rustc-wrapper`
+(`.cargo/config.toml` names it, and caps a plain build at half the
+dev box's threads through `[build] jobs` — an explicit `--jobs` or
+`CARGO_BUILD_JOBS` always overrides the cap, which is how
+`batch-plan-impl` hands a session its per-wave share and how CI names
+its runner's budget); there
 is **no `wasm-tools` CLI** dependency. Preview1 is not a target of the workspace.
 Exact build flags live in `scripts/wasm-flags.env`:
 RUNTIME flags (import-memory/no-entry, stack-first, guard transform),
