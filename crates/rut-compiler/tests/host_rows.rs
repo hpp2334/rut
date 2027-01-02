@@ -357,34 +357,68 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
     );
 }
 
-/// A GENERIC host row used as a VALUE refuses at the value's own span.
+/// Host rows have no first-class function value: every value spelling
+/// (bare or turbofish, generic or not, local or imported) refuses at
+/// compile with the call-only message, never reaching emit.
 #[test]
-fn a_generic_host_row_used_as_a_value_refuses() {
-    let p = staged("p", "export host function c<T>(x: int64) -> int64;\n");
-    let mut app = staged(
-        "app",
-        "import { c } from \"p\";\n\nexport function g() -> int64 {\n    let f = c;\n    return f(1);\n}\n",
-    );
-    app = app.with_deps(&["p"]);
-    let pkgs = vec![p, app];
-    let compiled = common::compile(&pkgs, &key("app"));
-    let diag = compiled
-        .diags()
-        .iter()
-        .find(|d| d.message.contains("is generic"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the generic refusal fires at the value: {:?}",
-                compiled
-                    .diags()
-                    .iter()
-                    .map(|d| d.message.clone())
-                    .collect::<Vec<_>>()
-            )
-        });
-    assert!(diag.end > diag.start, "source-located: {diag:?}");
-    assert!(!diag.file.is_empty(), "file-labelled: {diag:?}");
-    assert_no_internal_l1(&compiled);
+fn host_rows_have_no_function_value() {
+    let expected = "`c` is a host function row — call it; it has no function value";
+    let generic = staged("p", "export host function c<T>(x: int64) -> int64;\n");
+    let plain = staged("p", "export host function c(x: int64) -> int64;\n");
+    let app_named = |spelling: &str| {
+        staged(
+            "app",
+            &format!(
+                "import {{ c }} from \"p\";\n\nexport function g() -> int64 {{\n    let f = {spelling};\n    let _ = f;\n    return 0;\n}}\n"
+            ),
+        )
+        .with_deps(&["p"])
+    };
+    let cases = vec![
+        vec![generic.clone(), app_named("c")],
+        vec![generic, app_named("c::<int64>")],
+        vec![staged(
+            "app",
+            "host function c(x: int64) -> int64;\n\nexport function g() -> int64 {\n    let f = c;\n    let _ = f;\n    return 0;\n}\n",
+        )],
+        vec![plain, app_named("c")],
+    ];
+    for pkgs in cases {
+        let compiled = compile_all(pkgs, "app");
+        let diag = compiled
+            .diags()
+            .iter()
+            .find(|d| d.message == expected)
+            .unwrap_or_else(|| {
+                panic!(
+                    "the host call-only refusal fires at the value: {:?}",
+                    compiled
+                        .diags()
+                        .iter()
+                        .map(|d| d.message.clone())
+                        .collect::<Vec<_>>()
+                )
+            });
+        assert!(diag.end > diag.start, "source-located: {diag:?}");
+        assert!(!diag.file.is_empty(), "file-labelled: {diag:?}");
+        assert!(
+            compiled
+                .diags()
+                .iter()
+                .all(|d| !d.message.contains("fn-value target has no direct body")),
+            "refused at compile, never at emit: {:?}",
+            compiled
+                .diags()
+                .iter()
+                .map(|d| d.message.clone())
+                .collect::<Vec<_>>()
+        );
+        assert_no_internal_l1(&compiled);
+        assert!(
+            compiled.emit_wasm().is_err(),
+            "a host row with no function value never emits"
+        );
+    }
 }
 
 /// A cross-package generic sync host row binds into the host lane: one

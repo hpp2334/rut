@@ -2,8 +2,40 @@
 
 use super::*;
 use crate::pkg::state::TypeComposing;
+use std::collections::HashMap;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// Explicit type arguments at a function-value site: the unspelled
+    /// generic gets the spelling hint, a wrong count (including a suffix
+    /// on a non-generic function) gets the count, and a full list resolves
+    /// in the caller's scope.
+    fn fn_value_type_args(
+        &mut self,
+        label: &str,
+        declared: usize,
+        generics: &[TyRef],
+        sp: ModuleFileSpan,
+    ) -> TcResult<Vec<TypeId>> {
+        if generics.is_empty() && declared > 0 {
+            self.compile.build.err(
+                sp,
+                format!("`{label}` is generic — spell the type arguments (`{label}::<..>`)"),
+            );
+            return Err(());
+        }
+        if generics.len() != declared {
+            self.compile.build.err(
+                sp,
+                format!(
+                    "`{label}` takes {declared} type argument(s), {} given",
+                    generics.len()
+                ),
+            );
+            return Err(());
+        }
+        Ok(generics.iter().map(|g| self.resolve_type_now(*g)).collect())
+    }
+
     /// The qualified VALUE path (`layout::LIMIT`, `ns::Color::Red`):
     /// the head names a namespace this file imported; further segments
     /// walk namespace re-export children until one names an ENUM of the
@@ -19,7 +51,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
-        if segs.len() < 2 || !segs[0].generics.is_empty() {
+        if segs.len() < 2 {
             return None;
         }
         let from = self.module();
@@ -28,6 +60,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // `import * as math from "calc"`)
             return self.compile_dep_mod_value(segs, sp);
         };
+        if !segs[0].generics.is_empty() {
+            self.compile
+                .build
+                .err(sp, "type arguments are not valid in a value path");
+            return Some(Err(()));
+        }
         for (i, seg) in segs.iter().enumerate().skip(1) {
             // a namespace child extends the walk — the crossing
             // predicate gates each step
@@ -37,6 +75,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .modules()
                 .namespace_child(m, self.spelling(seg.name))
             {
+                if !seg.generics.is_empty() {
+                    self.compile
+                        .build
+                        .err(sp, "type arguments are not valid in a value path");
+                    return Some(Err(()));
+                }
                 if !self.compile.scope.vis_crosses(from, m, vis) {
                     self.compile.build.err(
                         sp,
@@ -84,6 +128,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             );
                             return Some(Err(()));
                         }
+                        if !seg.generics.is_empty() || !segs[segs.len() - 1].generics.is_empty() {
+                            self.compile
+                                .build
+                                .err(sp, "type arguments are not valid in a value path");
+                            return Some(Err(()));
+                        }
                         let ety = self.compile.types.decl_ty(e);
                         let members: Vec<IdentId> = match &e.kind {
                             crate::keyed::DeclSpec::Enum { members, .. } => {
@@ -125,17 +175,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Some(Err(()));
                         }
                     }
-                    if seg.generics.is_empty()
-                        && (self
+                    if self
+                        .compile
+                        .build
+                        .data_in(&self.compile.scope, m, seg.name.ident)
+                        .is_some()
+                        || self
                             .compile
                             .build
-                            .data_in(&self.compile.scope, m, seg.name.ident)
+                            .enum_in(&self.compile.scope, m, seg.name.ident)
                             .is_some()
-                            || self
-                                .compile
-                                .build
-                                .enum_in(&self.compile.scope, m, seg.name.ident)
-                                .is_some())
                     {
                         let proj =
                             match self.project_path(seg, &segs[segs.len() - 1], m, expected, sp) {
@@ -158,12 +207,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             // the leaf: a function value, a module const, or a type (not a value)
             let name = seg.name.ident;
-            if !seg.generics.is_empty() {
-                self.compile
-                    .build
-                    .err(sp, "type arguments are not valid in a value path");
-                return Some(Err(()));
-            }
             if let Some(fnode) = self.compile.build.fn_in(&self.compile.scope, m, name) {
                 let vis = fnode.get(self.compile.scope.files()).vis();
                 if !self.compile.scope.vis_crosses(from, m, vis) {
@@ -180,7 +223,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Some(Err(()));
                 }
-                return Some(self.fn_value_of_node(name, fnode, sp));
+                return Some(self.fn_value_of_node(name, fnode, &seg.generics, sp));
+            }
+            if !seg.generics.is_empty() {
+                self.compile
+                    .build
+                    .err(sp, "type arguments are not valid in a value path");
+                return Some(Err(()));
             }
             if let Some(key) = self
                 .compile
@@ -287,6 +336,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .compile
             .scope
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
+        if !segs[0].generics.is_empty() {
+            self.compile
+                .build
+                .err(sp, "type arguments are not valid in a value path");
+            return Some(Err(()));
+        }
         // the gated tombstone on the head surface itself
         if let Some(key) = &m.gated {
             self.compile
@@ -314,6 +369,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             match m.children.get(&seg.name.ident).cloned() {
                 Some(child) => {
+                    if !seg.generics.is_empty() {
+                        self.compile
+                            .build
+                            .err(sp, "type arguments are not valid in a value path");
+                        return Some(Err(()));
+                    }
                     // the gated tombstone (the call lane's twin): the
                     // row names its capability, the gate message
                     // renders from the key
@@ -339,12 +400,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
+        let leaf = &segs[segs.len() - 1];
+        let name = leaf.name.ident;
+        if let Some(gf) = m.generic_fns.get(&name).cloned() {
+            return Some(self.foreign_generic_fn_value(&gf, &leaf.generics, sp));
+        }
+        if let Some(ef) = m.fns.get(&name).cloned() {
+            return Some(self.foreign_fn_value(&ef, &leaf.generics, sp));
+        }
+        if !leaf.generics.is_empty() {
+            self.compile
+                .build
+                .err(sp, "type arguments are not valid in a value path");
+            return Some(Err(()));
+        }
         // an enum member path (`reflect::Kind::Array`): the enum sits
         // at the penultimate segment, the member is the leaf
         if segs.len() >= 2 {
             let en = &segs[segs.len() - 2];
-            let member = segs[segs.len() - 1].name.ident;
+            let member = leaf.name.ident;
             if let Some(&t) = m.types.get(&en.name.ident) {
+                if !en.generics.is_empty() {
+                    self.compile
+                        .build
+                        .err(sp, "type arguments are not valid in a value path");
+                    return Some(Err(()));
+                }
                 if let TyKind::Enum { members } = self.compile.types.table().kind(t).clone() {
                     if let Some((mi, _)) = members
                         .iter()
@@ -361,7 +442,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let path = walked(segs.len() - 1);
-        let name = segs[segs.len() - 1].name.ident;
         if let Some(key) = m.decls.get(&name).cloned() {
             let entry = if key.pkg == *self.compile.scope.own_spec() {
                 self.compile.build.decl(&key).cloned()
@@ -392,20 +472,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
-        if m.fns.contains_key(&name) || m.generic_fns.contains_key(&name) {
-            self.compile.build.err(
-                sp,
-                format!(
-                    "`{path}::{}` is a function — call it (`{path}::{}(..)`), never name it bare",
-                    self.spelling(segs[segs.len() - 1].name),
-                    self.spelling(segs[segs.len() - 1].name)
-                ),
-            );
-            return Some(Err(()));
-        }
         // S9: the leaf is not exported by the walked namespace's file
         let ns = path.replace("::", ".");
-        let leaf = self.spelling(segs[segs.len() - 1].name);
+        let leaf_text = self.spelling(segs[segs.len() - 1].name);
         let file = m
             .module_path
             .clone()
@@ -413,71 +482,91 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .unwrap_or_else(|| ns.clone());
         self.compile.build.err(
             sp,
-            format!("`{ns}.{leaf}` — `{leaf}` is not exported by `{file}`"),
+            format!("`{ns}.{leaf_text}` — `{leaf_text}` is not exported by `{file}`"),
         );
         Some(Err(()))
     }
 
     /// The function value of a resolved free-function node (the local lane's body,
-    /// shared with the own-package import lane): the async/generic
-    /// refusals, the function's own signature, the SAME instantiation key the
-    /// direct-call lane mints — the value and every direct call share
+    /// shared with the own-package import lane): the call-only refusal,
+    /// the function's own substituted signature, the SAME instantiation key
+    /// the direct-call lane mints — the value and every direct call share
     /// one compiled body.
     pub(crate) fn fn_value_of_node(
         &mut self,
         name: IdentId,
         fnode: InFile<Handle<FnNode>>,
+        generics: &[TyRef],
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let fd = fnode.get(self.compile.scope.files()).clone();
-        // the compile law: a host row used as a value mints the SAME
-        // thunk the call lane aims at — the bodyless `FuncCode`'s fid
-        // over the row's value signature (the same lowering
-        // `local_host_as_foreign` spells for the call lane)
-        if fd.linkage() == rut_ast::Linkage::Host {
-            // a generic row's wire leads with one linked type id per
-            // declared type parameter — a VALUE cannot supply those
-            // (a call through a value prepends nothing), so the
-            // generic refusal answers exactly like the plain lane's
-            if !fd.generics.is_empty() {
-                self.compile.build.err(sp, format!(
-                    "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
-                    self.compile.scope.fn_text(&self.compile.build, name)
-                ));
+        let fn_text = self.compile.scope.fn_text(&self.compile.build, name);
+        match fd.linkage() {
+            rut_ast::Linkage::Host => {
+                self.compile.build.err(
+                    sp,
+                    format!(
+                        "`{fn_text}` is a host function row — call it; it has no function value"
+                    ),
+                );
                 return Err(());
             }
-            let ef = self.local_host_as_foreign(name, fnode, sp)?;
-            let key = crate::keyed::BodyKey::Node {
-                node: self.compile.scope.node_key(fnode.file, fnode.value.any()),
-                type_args: Vec::new(),
-            };
-            return self.make_fn_value(key, ef.params, ef.ret, sp);
+            rut_ast::Linkage::Intrinsic => {
+                self.compile.build.err(
+                    sp,
+                    format!(
+                        "`{fn_text}` is an intrinsic function row — call it; it has no function value"
+                    ),
+                );
+                return Err(());
+            }
+            rut_ast::Linkage::Plain => {}
         }
-        if !fd.generics.is_empty() {
-            self.compile.build.err(sp, format!(
-                "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
-                self.compile.scope.fn_text(&self.compile.build, name)
-            ));
-            return Err(());
-        }
-        // the fn's own signature — a non-generic function spells no free
-        // generics, so this env resolves it exactly — under the FN's own
-        // file (the declaration's scope; the qualified path may reach a
-        // fn of another module)
+        let resolved = self.fn_value_type_args(&fn_text, fd.generics.len(), generics, sp)?;
+        let decl_generics: Vec<crate::vocab::Name> = fd
+            .generics
+            .iter()
+            .map(|g| self.compile.scope.ir_name(fnode.file, *g))
+            .collect();
+        let bounds: Vec<(crate::vocab::Name, InFile<TyRef>)> = fd
+            .bounds
+            .iter()
+            .map(|(g, t)| {
+                (
+                    self.compile.scope.ir_name(fnode.file, *g),
+                    InFile::new(fnode.file, *t),
+                )
+            })
+            .collect();
+        let subst: Vec<(crate::vocab::Name, TypeId)> =
+            decl_generics.into_iter().zip(resolved).collect();
+        // the fn's own signature under the completed substitution, in the
+        // FN's own file (the declaration's scope; the qualified path may
+        // reach a fn of another module)
         let (ptys, ret_ty) = self.in_module(fnode.file, |this| {
-            let param_tys: Vec<TyRef> =
-                fd.params.iter().filter_map(|p| this.param_ty(*p)).collect();
+            this.compile.admit_bounds(&bounds, &subst, sp);
+            let param_tys: Vec<TyRef> = fd
+                .params
+                .iter()
+                .filter_map(|p| this.compile.scope.param_ty(fnode.file, *p))
+                .collect();
             let ptys: Vec<TypeId> = param_tys
                 .iter()
-                .map(|&t| this.resolve_type_now(t))
+                .map(|&t| this.compile.resolve_type(fnode.file, t, &subst, None))
                 .collect();
-            let ret_ty = fd.ret.map(|r| this.resolve_type_now(r)).unwrap_or(TY_NIL);
+            let ret_ty = fd
+                .ret
+                .map(|r| this.compile.resolve_type(fnode.file, r, &subst, None))
+                .unwrap_or(TY_NIL);
             let ret_ty = this.future_ret(fd.is_async(), ret_ty);
             (ptys, ret_ty)
         });
         let key = crate::keyed::BodyKey::Node {
             node: self.compile.scope.node_key(fnode.file, fnode.value.any()),
-            type_args: Vec::new(),
+            type_args: subst
+                .iter()
+                .map(|(_, t)| self.compile.types.key_of(*t))
+                .collect(),
         };
         self.make_fn_value(key, ptys, ret_ty, sp)
     }
@@ -499,27 +588,95 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(fty)
     }
 
+    /// An imported generic function's VALUE: explicit type arguments in
+    /// `params` order, the substituted signature over the row's carried
+    /// placeholder rows, and the same instantiation key the call lane mints.
+    pub(crate) fn foreign_generic_fn_value(
+        &mut self,
+        gf: &crate::pkg::scope::ForeignGenericFn,
+        generics: &[TyRef],
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        if gf.is_intrinsic {
+            self.compile.build.err(
+                sp,
+                format!(
+                    "`{}` is an intrinsic function row — call it; it has no function value",
+                    gf.name.text
+                ),
+            );
+            return Err(());
+        }
+        let resolved = self.fn_value_type_args(&gf.name.text, gf.params.len(), generics, sp)?;
+        let rows = self.compile.types.carried_param_rows_named(
+            &gf.args
+                .iter()
+                .copied()
+                .chain(Some(gf.ret))
+                .collect::<Vec<_>>(),
+            &gf.params,
+        );
+        let env = {
+            let mut env: HashMap<TypeId, TypeId> = HashMap::new();
+            for (p, t) in gf.params.iter().zip(resolved.iter()) {
+                if let Some((_, row)) = rows.iter().find(|(n, _)| *n == p.id) {
+                    env.insert(*row, *t);
+                }
+            }
+            env
+        };
+        let ptys: Vec<TypeId> = gf
+            .args
+            .iter()
+            .map(|&a| self.compile.subst_template_ty(a, &env))
+            .collect();
+        let ret = self.compile.subst_template_ty(gf.ret, &env);
+        let decl = self.foreign_decl(gf.decl.clone(), &gf.name.text, sp)?;
+        let key = crate::keyed::BodyKey::Node {
+            node: decl,
+            type_args: resolved
+                .iter()
+                .map(|t| self.compile.types.key_of(*t))
+                .collect(),
+        };
+        self.make_fn_value(key, ptys, ret, sp)
+    }
+
     /// An imported function's VALUE (the row rides in — the chain's answer,
     /// not a re-ask): the plain row binds the exporter's scope-qualified
-    /// fn, its ret already the composed signature.
+    /// fn, its ret already the composed signature. Host and intrinsic rows
+    /// are call-only.
     pub(crate) fn foreign_fn_value(
         &mut self,
         ef: &crate::pkg::scope::ForeignFn,
+        generics: &[TyRef],
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        // a generic row's wire leads with one linked type id per
-        // declared type parameter — a VALUE cannot supply those
-        // (a call through a value prepends nothing; the thunk's
-        // argv would swallow the first argument into the type-id
-        // slot), so the generic refusal answers exactly like the
-        // local lane's (`fn_value_of_node`'s host arm)
-        if ef.type_params != 0 {
-            self.compile.build.err(sp, format!(
-                "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
-                self.compile.scope.fn_text(&self.compile.build, ef.name.id)
-            ));
+        if ef.host_key.is_some() {
+            self.compile.build.err(
+                sp,
+                format!(
+                    "`{}` is a host function row — call it; it has no function value",
+                    ef.name.text
+                ),
+            );
             return Err(());
         }
+        if ef.is_intrinsic {
+            self.compile.build.err(
+                sp,
+                format!(
+                    "`{}` is an intrinsic function row — call it; it has no function value",
+                    ef.name.text
+                ),
+            );
+            return Err(());
+        }
+        debug_assert_eq!(
+            ef.type_params, 0,
+            "a non-host, non-intrinsic foreign function declares no value type parameters"
+        );
+        self.fn_value_type_args(&ef.name.text, 0, generics, sp)?;
         let decl = ef.decl.clone().ok_or(())?;
         let key = crate::keyed::BodyKey::Node {
             node: decl,

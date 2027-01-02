@@ -59,7 +59,9 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
              export struct Holder<T> { v: T;\n\
              \x20   public function of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   public function show(self, s: Shape) -> int32 { return s.area(); }\n\
-             }\n",
+             }\n\
+             export function id<T>(x: T) -> T { return x; }\n\
+             export function add1(x: int32) -> int32 { return x + 1; }\n",
         )
         .manifest(rut_driver::Manifest::lib("libx", &[]))
         .build(),
@@ -293,9 +295,7 @@ offer function main() {
 }
 
 #[test]
-fn a_generic_member_value_names_the_call_form() {
-    // the value grammar cannot spell `Bar::put::<i32>`, so the fix is the
-    // call spelling — the one that parses
+fn a_generic_member_value_needs_the_turbofish() {
     let ds = diags(
         r#"
 struct Bar { n: int32;
@@ -310,10 +310,87 @@ offer function main() {
 "#,
     );
     assert!(
-        ds.iter().any(|d| d
-            == "`Bar::put` is generic — a generic member has no value; call it with its type arguments (`Bar::put::<T>(..)`)"),
+        ds.iter()
+            .any(|d| d == "`Bar::put` is generic — spell the type arguments (`Bar::put::<..>`)"),
         "{ds:?}"
     );
+
+    let lines = run(r#"
+import { Logger } from "ink";
+
+struct Bar { n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> int32 { self.n = self.n + 1; return self.n; }
+}
+
+offer function main() {
+    let log = Logger::new("t");
+    let b = Bar::of(0);
+    let f = Bar::put::<int32>;
+    let x = f(b, 7);
+    log.info(f"{x}");
+}
+"#);
+    assert_eq!(lines, vec!["1"], "{lines:?}");
+}
+
+#[test]
+fn generic_function_values_work_across_import_spellings() {
+    let root = r#"
+import { Logger } from "ink";
+import { id } from "@/m";
+import * as m from "@/m";
+
+offer function main() {
+    let log = Logger::new("t");
+    let f = id::<int32>;
+    let g = m::id::<int32>;
+    let same = f == g;
+    let a = f(4);
+    let b = g(5);
+    let bx = m::Box::<int32>::of(9);
+    let getv = m::Box::<int32>::get;
+    let v = getv(bx);
+    let putf = m::Box::<int32>::put::<string>;
+    let w = putf(bx, "hi");
+    log.info(f"{a} {b} {v} {w} {same}");
+}
+"#;
+    let child = r#"
+export function id<T>(x: T) -> T { return x; }
+
+export struct Box<T> { v: T;
+    public function of(v: T) -> Self { return Self { v: v }; }
+    public function get(self) -> T { return self.v; }
+    public function put<U>(self, x: U) -> T { let _ = x; return self.v; }
+}
+"#;
+    let out = run_with(root, &[("m", child)]);
+    assert_eq!(out, vec!["4 5 9 9 true"], "{out:?}");
+}
+
+#[test]
+fn generic_function_values_work_through_dependency_imports_and_namespace() {
+    let lines = run_dep(
+        r#"
+import { Logger } from "ink";
+import { id } from "libx";
+import * as lx from "libx";
+
+offer function main() {
+    let log = Logger::new("t");
+    let named = id::<int32>;
+    let ns = lx::id::<int32>;
+    let a = named(4);
+    let b = ns(5);
+    let add1 = lx::add1;
+    let c = add1(6);
+    let same = named == lx::id::<int32>;
+    log.info(f"{a} {b} {c} {same}");
+}
+"#,
+    );
+    assert_eq!(lines, vec!["4 5 7 true"], "{lines:?}");
 }
 
 #[test]

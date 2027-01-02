@@ -359,7 +359,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self_ty.unwrap_or(TY_NIL),
             member_generics,
             sp,
-            false,
         )?;
         if args.len() != proj.ptys.len() {
             self.compile.build.err(
@@ -420,7 +419,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self_ty.unwrap_or(TY_NIL),
             member_generics,
             sp,
-            false,
         )?;
         if arg_tys.len() != proj.ptys.len() {
             self.compile.build.err(

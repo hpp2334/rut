@@ -36,7 +36,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         method_generics: &[TyRef],
         sp: ModuleFileSpan,
         member_span: ModuleFileSpan,
-        as_value: bool,
     ) -> TcResult<MemberProj> {
         let md = mnode.get(self.compile.scope.files()).clone();
         let mname = md.name.ident;
@@ -63,21 +62,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the member's own binders are spelled at the site
         let site_args = self.check_method_generics(&mtext, md.generics.len(), method_generics)?;
         if site_args.len() != md.generics.len() {
-            let msg = if as_value {
-                // the value grammar cannot spell member generics, so the
-                // fix is the CALL form — the one spelling that parses.
-                let binders = md
-                    .generics
-                    .iter()
-                    .map(|g| self.compile.scope.spelling(mnode.file, *g).to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
+            let msg = if method_generics.is_empty() {
                 format!(
-                    "`{dtext}::{mtext}` is generic — a generic member has no value; call it with its type arguments (`{dtext}::{mtext}::<{binders}>(..)`)",
+                    "`{dtext}::{mtext}` is generic — spell the type arguments (`{dtext}::{mtext}::<..>`)"
                 )
             } else {
                 format!(
-                    "`{dtext}::{mtext}` is generic — spell the type arguments (`{dtext}::{mtext}::<..>`)"
+                    "`{dtext}::{mtext}` takes {} type argument(s), {} given",
+                    md.generics.len(),
+                    method_generics.len()
                 )
             };
             self.compile.build.err(member_span, msg);
@@ -203,7 +196,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &member.generics,
                     sp,
                     self.name_at(member.name),
-                    true,
                 )
             }
             ResolvedHead::Enum(_) => {
@@ -277,7 +269,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     t,
                     &member.generics,
                     self.name_at(member.name),
-                    true,
                 )
             }
             ResolvedHead::ForeignGeneric(g) => {
@@ -322,7 +313,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self_ty,
                     &member.generics,
                     self.name_at(member.name),
-                    true,
                 )
             }
             ResolvedHead::Native => {

@@ -101,6 +101,55 @@ offer function main() -> int32 {
 }
 
 #[test]
+fn generic_function_identity_is_canonical_per_instantiation() {
+    let src = "\
+function tag<T>() -> int32 { return 0; }
+function id<T>(x: T) -> T { return x; }
+function apply<U>(x: U) -> U {
+    let f = id::<U>;
+    return f(x);
+}
+
+offer function main() -> int32 {
+    let r: int32 = 0;
+    if (tag::<int32> == tag::<int32>) { r += 1; }
+    if (tag::<int32> != tag::<string>) { r += 2; }
+    let a = id::<int32>;
+    let b = id::<int32>;
+    if (a == b) { r += 4; }
+    if (a(5) == 5) { r += 8; }
+    if (apply::<int32>(6) == 6) { r += 16; }
+    return r;
+}
+";
+    assert_eq!(run_main(src), 31);
+}
+
+#[test]
+fn generic_member_value_identity_is_per_instantiation() {
+    let src = "\
+struct Tally {
+    n: int32;
+    public function of(n: int32) -> Self { return Self { n: n }; }
+    public function tag<T>() -> int32 { return 1; }
+    public function put<T>(self, v: T) -> int32 { self.n = self.n + 1; return self.n; }
+}
+
+offer function main() -> int32 {
+    let r: int32 = 0;
+    if (Tally::tag::<int32> == Tally::tag::<int32>) { r += 1; }
+    if (Tally::tag::<int32> != Tally::tag::<string>) { r += 2; }
+    let t = Tally::of(0);
+    let f = Tally::put::<int32>;
+    if (f(t, 7) == 1) { r += 4; }
+    if (t.n == 1) { r += 8; }
+    return r;
+}
+";
+    assert_eq!(run_main(src), 15);
+}
+
+#[test]
 fn optional_function_follows_optional_equality() {
     let src = "\
 function add(x: int32) -> int32 { return x + 1; }

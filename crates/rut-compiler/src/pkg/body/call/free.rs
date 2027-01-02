@@ -314,7 +314,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             member_generics,
             sp,
             mnode.span(self.compile.scope.files()),
-            false,
         )?;
         if args.len() != proj.ptys.len() {
             self.compile.build.err(

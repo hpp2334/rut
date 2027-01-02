@@ -267,6 +267,252 @@ fn named_function_value_is_one_canonical_global() {
     );
 }
 
+fn diag_messages(src: &str) -> Vec<String> {
+    let compiled = compile(src);
+    compiled.diags().iter().map(|d| d.message.clone()).collect()
+}
+
+#[test]
+fn generic_function_instantiations_share_one_global_per_key() {
+    let emitted = emit_ok(&compile(
+        "function tag<T>() -> int32 { return 0; }\n\
+         function id<T>(x: T) -> T { return x; }\n\
+         offer function main() -> int32 {\n\
+             let a = tag::<int32>;\n\
+             let b = tag::<int32>;\n\
+             let c = tag::<string>;\n\
+             let d = id::<int32>;\n\
+             let e = id::<int32>;\n\
+             let g = id::<int64>;\n\
+             let gv = g(3) as int32;\n\
+             return a() + b() + c() + d(1) + e(2) + gv;\n\
+         }\n",
+    ));
+    validate(&emitted);
+    let shape = module_shape(&emitted.module);
+    assert_eq!(
+        shape.globals.len(),
+        4,
+        "one canonical global each for tag::<int32>, tag::<string>, id::<int32>, id::<int64>"
+    );
+    assert!(
+        shape.globals.iter().all(|g| *g == (true, true, true)),
+        "every closure global is a mutable i32 zero-initialized cell"
+    );
+    let guards: Vec<u32> = shape
+        .bodies
+        .iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .windows(3)
+        .filter_map(|w| match w {
+            [SeenOp::GlobalGet(g), SeenOp::I32Eqz, SeenOp::If] => Some(*g),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        guards.len(),
+        6,
+        "each of the six uses guards its canonical global"
+    );
+    let mut counts: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+    for g in &guards {
+        *counts.entry(*g).or_default() += 1;
+    }
+    assert_eq!(
+        counts.len(),
+        4,
+        "four distinct keys own four distinct globals: {counts:?}"
+    );
+    let mut count_values: Vec<usize> = counts.values().copied().collect();
+    count_values.sort_unstable();
+    assert_eq!(
+        count_values,
+        vec![1, 1, 2, 2],
+        "the duplicated spellings share one global each: {counts:?}"
+    );
+}
+
+#[test]
+fn generic_function_value_in_generic_body_substitutes() {
+    let emitted = emit_ok(&compile(
+        "function id<T>(x: T) -> T { return x; }\n\
+         function apply<U>(x: U) -> U {\n\
+             let f = id::<U>;\n\
+             return f(x);\n\
+         }\n\
+         function get<U>() -> function(U) -> U { return id::<U>; }\n\
+         offer function main() -> int32 {\n\
+             let a = apply::<int32>(5);\n\
+             let b = apply::<string>(\"hi\");\n\
+             let gi = get::<int32>();\n\
+             let x = gi(7);\n\
+             let gs = get::<string>();\n\
+             let s = gs(\"yo\");\n\
+             return a + x + s.length() + b.length();\n\
+         }\n",
+    ));
+    validate(&emitted);
+    let shape = module_shape(&emitted.module);
+    assert_eq!(
+        shape.globals.len(),
+        2,
+        "exactly one canonical global each for id::<int32> and id::<string>"
+    );
+    let descs = static_descs(&emitted);
+    assert_eq!(
+        closure_descs(&descs).len(),
+        2,
+        "the wrapper specializations share the two canonical closures"
+    );
+}
+
+#[test]
+fn imported_generic_function_value_emits() {
+    let dep = TestPkg::new("p", 0, "export function id<T>(x: T) -> T { return x; }\n");
+    let app = TestPkg::new(
+        "app",
+        0,
+        "import { id } from \"p\";\n\
+         offer function main() -> int32 {\n\
+             let f = id::<int32>;\n\
+             return f(7);\n\
+         }\n",
+    )
+    .with_deps(&["p"]);
+    let compiled = common::compile(&[dep, app], &key("app"));
+    let emitted = emit_ok(&compiled);
+    validate(&emitted);
+}
+
+#[test]
+fn own_namespace_generic_function_value_emits() {
+    let app = TestPkg::new(
+        "app",
+        0,
+        "import * as lib from \"@/lib\";\n\
+         offer function main() -> int32 {\n\
+             let f = lib::id::<int32>;\n\
+             return f(4);\n\
+         }\n",
+    )
+    .with_file(
+        "lib/index.rut",
+        "export function id<T>(x: T) -> T { return x; }\n",
+    );
+    let compiled = common::compile(&[app], &key("app"));
+    let emitted = emit_ok(&compiled);
+    validate(&emitted);
+}
+
+#[test]
+fn generic_function_value_diagnoses_unspelled_arity_and_non_function() {
+    let cases = [
+        (
+            "function id<T>(x: T) -> T { return x; }\n\
+             offer function main() -> int32 {\n\
+                 let f = id;\n\
+                 let _ = f;\n\
+                 return 0;\n\
+             }\n"
+            .to_string(),
+            "`id` is generic — spell the type arguments (`id::<..>`)",
+        ),
+        (
+            "function id<T>(x: T) -> T { return x; }\n\
+             offer function main() -> int32 {\n\
+                 let f = id::<int32, string>;\n\
+                 let _ = f;\n\
+                 return 0;\n\
+             }\n"
+            .to_string(),
+            "`id` takes 1 type argument(s), 2 given",
+        ),
+        (
+            "function plain(x: int32) -> int32 { return x; }\n\
+             offer function main() -> int32 {\n\
+                 let f = plain::<int32>;\n\
+                 let _ = f;\n\
+                 return 0;\n\
+             }\n"
+            .to_string(),
+            "`plain` takes 0 type argument(s), 1 given",
+        ),
+        (
+            "offer function main() -> int32 {\n\
+                 let x = 1;\n\
+                 let f = x::<int32>;\n\
+                 let _ = f;\n\
+                 return 0;\n\
+             }\n"
+            .to_string(),
+            "type arguments are not valid in a value path",
+        ),
+    ];
+    for (src, expected) in cases {
+        let messages = diag_messages(&src);
+        assert!(
+            messages.iter().any(|m| m == expected),
+            "{expected:?} in {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn generic_function_value_admits_requires_bounds() {
+    let messages = diag_messages(
+        "interface Labeled { function label(self) -> string; }\n\
+         function show<T requires Labeled>(x: T) -> int32 { return 0; }\n\
+         offer function main() -> int32 {\n\
+             let f = show::<int32>;\n\
+             let _ = f;\n\
+             return 0;\n\
+         }\n",
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m == "`int32` does not implement `Labeled`"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn intrinsic_rows_have_no_function_value() {
+    for body in [
+        "export intrinsic function probe<T>() -> int32;\n\
+         export function use_it() -> int32 {\n\
+             let f = probe;\n\
+             let _ = f;\n\
+             return 0;\n\
+         }\n",
+        "export intrinsic function probe<T>() -> int32;\n\
+         export function use_it() -> int32 {\n\
+             let f = probe::<int32>;\n\
+             let _ = f;\n\
+             return 0;\n\
+         }\n",
+    ] {
+        let pkg = TestPkg::new("builtin", 0, body).with_engine(true);
+        let compiled = common::compile(&[pkg], &key("builtin"));
+        let messages: Vec<String> = compiled.diags().iter().map(|d| d.message.clone()).collect();
+        assert!(
+            messages
+                .iter()
+                .any(|m| m
+                    == "`probe` is an intrinsic function row — call it; it has no function value"),
+            "{messages:?}"
+        );
+        assert!(
+            compiled
+                .diags()
+                .iter()
+                .all(|d| !d.message.contains("fn-value target has no direct body")),
+            "{messages:?}"
+        );
+    }
+}
+
 #[test]
 fn closure_literals_and_direct_calls_emit_no_fnvalue_globals() {
     let emitted = emit_ok(&compile(

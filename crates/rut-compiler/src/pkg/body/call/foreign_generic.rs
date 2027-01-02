@@ -294,7 +294,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self_ty: TypeId,
         member_generics: &[TyRef],
         member_span: ModuleFileSpan,
-        as_value: bool,
     ) -> TcResult<MemberProj> {
         let owner = dname
             .map(|d| self.type_label_text(d))
@@ -312,26 +311,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let owner = dname
                 .map(|d| self.type_label_text(d))
                 .unwrap_or_else(|| name.text.to_string());
-            let msg = if as_value {
-                // the value grammar cannot spell member generics, so the
-                // fix is the CALL form — the one spelling that parses.
-                let binders = mgen
-                    .iter()
-                    .map(|g| g.text.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!(
-                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}::<{}>(..)`)",
-                    owner,
-                    name.text,
-                    owner,
-                    name.text,
-                    binders
-                )
-            } else {
+            let msg = if member_generics.is_empty() {
                 format!(
                     "`{}::{}` is generic — spell the type arguments (`{}::{}::<..>`)",
                     owner, name.text, owner, name.text
+                )
+            } else {
+                format!(
+                    "`{}::{}` takes {} type argument(s), {} given",
+                    owner,
+                    name.text,
+                    mgen.len(),
+                    member_generics.len()
                 )
             };
             self.compile.build.err(member_span, msg);

@@ -106,32 +106,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
-        if segs.len() == 1 && segs[0].generics.is_empty() {
+        if segs.len() == 1 {
             let src_name = segs[0].name;
             let name = src_name.ident;
+            let generics = &segs[0].generics;
             if let Some((lr, l)) = self.fn_scope.lookup(name) {
+                if !generics.is_empty() {
+                    self.compile
+                        .build
+                        .err(sp, "type arguments are not valid in a value path");
+                    return Err(());
+                }
                 let ty = l.ty();
                 self.recorder.note_path(crate::typed::PathPlan::Local(lr));
                 return Ok(Some(ty));
-            }
-            // a bound intrinsic fn in value position — point at the call
-            // form
-            if name == sym::PANIC
-                && self
-                    .compile
-                    .scope
-                    .find_foreign_fn(self.module(), name)
-                    .is_some_and(|ef| ef.is_intrinsic)
-            {
-                self.compile.build.err(
-                    sp,
-                    format!(
-                        "`{}` is a function — call it: `{}(..)`",
-                        self.spelling(src_name),
-                        self.spelling(src_name)
-                    ),
-                );
-                return Err(());
             }
             // levels 1–4 — one question, the precedence in the levels
             let binding = self.compile.scope.lookup(self.module(), name);
@@ -143,6 +131,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // and load under that file's scope (the declaration's
                 // own scope)
                 Some(Binding::Const(home, key)) => {
+                    if !generics.is_empty() {
+                        self.compile
+                            .build
+                            .err(sp, "type arguments are not valid in a value path");
+                        return Err(());
+                    }
                     let Some(entry) = self.compile.build.decl(&key).cloned() else {
                         return Err(());
                     };
@@ -175,6 +169,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // an imported crossable constant: read its one
                 // `DeclSpec::Const` row from the declaring package
                 Some(Binding::ForeignConst(key)) => {
+                    if !generics.is_empty() {
+                        self.compile
+                            .build
+                            .err(sp, "type arguments are not valid in a value path");
+                        return Err(());
+                    }
                     let entry = if key.pkg == *self.compile.scope.own_spec() {
                         self.compile.build.decl(&key).cloned()
                     } else {
@@ -215,33 +215,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Err(());
                     }
                     let decl_nid = node.get(self.compile.scope.files()).name.ident;
-                    return Ok(Some(self.fn_value_of_node(decl_nid, node, sp)?));
+                    return Ok(Some(self.fn_value_of_node(decl_nid, node, generics, sp)?));
                 }
                 Some(Binding::ForeignFn(ef)) => {
-                    return Ok(Some(self.foreign_fn_value(&ef, sp)?));
+                    return Ok(Some(self.foreign_fn_value(&ef, generics, sp)?));
                 }
-                // a type, a module, an interface — no value; the miss
-                // ladder names the fix
-                _ => {}
+                // no binding answered — the foreign-generic and miss
+                // ladders below name the fix
+                None => {}
             }
             if self.fn_scope.is_poisoned(name) {
                 return Err(()); // the failed `let` is already diagnosed
             }
-            // an imported GENERIC function has no monomorphic value — diagnose at
-            // the import site instead of the fallthrough's unknown-name
-            if self
+            // an imported GENERIC function mints its explicit instantiation
+            // (or answers the spelling hint) — diagnose at the use site
+            // instead of the fallthrough's unknown-name
+            if let Some(gf) = self
                 .compile
                 .scope
                 .find_foreign_generic_fn(self.module(), name)
-                .is_some()
+                .cloned()
             {
-                self.compile.build.err(
-                    sp,
-                    format!(
-                        "`{}` is generic — call it; generic functions have no value without type arguments",
-                        self.compile.scope.fn_text(&self.compile.build, name)
-                    ),
-                );
+                return Ok(Some(self.foreign_generic_fn_value(&gf, generics, sp)?));
+            }
+            if !generics.is_empty() && self.name_resolves_non_function(name) {
+                self.compile
+                    .build
+                    .err(sp, "type arguments are not valid in a value path");
                 return Err(());
             }
             // the terminal miss carries the binding hints, spelled once
@@ -254,6 +254,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         Ok(None)
+    }
+
+    /// Whether a bare value-path name resolves to a non-function in this
+    /// file's scope (a type, interface, enum, module or namespace) — the
+    /// suffix-on-a-non-function diagnostic, distinct from an unresolved
+    /// name's unknown-name terminal.
+    fn name_resolves_non_function(&self, name: IdentId) -> bool {
+        let m = self.module();
+        let scope = &self.compile.scope;
+        !matches!(self.resolve_static_head(name), ResolvedHead::Nothing)
+            || scope.own_binding(m, name).is_some()
+            || self.compile.build.iface_in(scope, m, name).is_some()
+            || (scope.find_foreign_trait(name).is_some() && scope.import_bound_in_file(m, name))
+            || scope.find_foreign_mod(m, name).is_some()
     }
 
     /// The field-chain rung: `p.x`, `req.value.reply` off a LOCAL chain
