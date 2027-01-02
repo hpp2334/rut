@@ -39,8 +39,8 @@ let panel = {                                    // … or a block
 ```
 
 - A block when the construction has no name beyond its binding; a
-  function when it has one (`TreeIndex::build`, `AstPrinter::tree`, the
-  pure `close_ahead_table`), carries a doc comment, or is asked for twice
+  function when it has one (`TreeIndex::build`, `AstPrinter::tree`),
+  carries a doc comment, or is asked for twice
   — and under law 5 a door is written on the type that owes it.
 - **Not a violation:** a function whose single return value is built by
   its own algorithm (the function body IS the scope); loop-carried state
@@ -342,9 +342,8 @@ Software engineering calls the opposite cohesion and convergence: the
 state and the rules over it change together, in one place; a reader
 asks, it never computes over the owner's fields.
 
-The `Parser` is the worked example — seven of its fifteen fields are
-`pub(crate)` (`crates/rut-ast/src/parser/mod.rs`), and the reads
-outside its file price each one:
+The `Parser` was law 7's open ground — seven of its fifteen fields were
+`pub(crate)`, and the reads outside its file priced each one:
 
 ```rust
 pub(crate) prev_end: u32,      // 61 reads in 11 frame files; 60 of the 61 re-spell a clamp
@@ -358,11 +357,15 @@ let total = p.depth + pushed + 1;                     // the prefix sweep in fra
 pub(crate) toks / comments / depth_reported,          // zero reads outside the file — exposed for nobody
 ```
 
-Sixty call sites spell what `p.span_from(lo)` says once; the store is
-handed around like a bag; three fields are open with no reader.
+Landed: every field private, every read a door — `p.alloc(node)` for
+159 reaches of the store, `p.span_from(lo)` for 60 re-spelled clamps,
+`p.pos()` for 15 hand reads, `expr_depth_over_for` for the one account
+sum; three fields with no reader went private outright
+(`crates/rut-ast/src/parser/mod.rs`, pinned by
+`crates/rut-ast/tests/parser_private_state.rs`).
 
 - **The rule:** a field is private; a reader asks a door that carries
-  the relation — `p.span_from(lo)`, `p.alloc(node)`, `p.cursor()` —
+  the relation — `p.span_from(lo)`, `p.alloc(node)`, `p.pos()` —
   never takes the field to compute it. A door can always exist on the
   owner (law 3), so "the frames need it" is never a reason for an open
   field: it is a missing door.
@@ -466,14 +469,13 @@ assertions — is the bar for all four. The frontend now closes its
 passes with the law's whole-data audits: the stream audit at
 `Parser::new` — the stream is never empty, every token's span inside
 the source on char boundaries, the tokens ordered and non-overlapping,
-the stream ending in `Eof` at `[len, len]`, the close-ahead table
-covering every token — with `Lexer::audit_tokens` stating the same
-stream facts at the producing boundary, and the whole-tree audit at
-the end of `Parser::parse` — every node's span ordered and inside the
-source on char boundaries, the module root covering the whole source,
-child inside parent, and every `ErrorNode` carrying a row while the
-panel is open — once the panel's 32-row cap has overflowed, a landed
-fence marks where rows were dropped. THE
+the stream ending in `Eof` at `[len, len]` — with `Lexer::audit_tokens`
+stating the same stream facts at the producing boundary, and the
+whole-tree audit at the end of `Parser::parse` — every node's span
+ordered and inside the source on char boundaries, the module root
+covering the whole source, child inside parent, and every `ErrorNode`
+carrying a row while the panel is open — once the panel's 32-row cap
+has overflowed, a landed fence marks where rows were dropped. THE
 ENVELOPE LAW made the tree whole: a node's span is the envelope of
 its own tokens and its slots — a slot whose region the cursor never
 reached is empty and spans nothing at the cursor — so `Parser::fence`
@@ -489,13 +491,12 @@ mark (`Parser::rows_since_fault`) — the whole-tree audit states the
 result: every `ErrorNode` carries its row while the panel is open —
 once the panel's 32-row cap has overflowed, a landed fence marks
 where rows were dropped. The same `grep -rc debug_assert` count now
-reads 56 in `parser/`, 15 in `ast/`, and 9 in `document.rs` beside
-the lexer's 110 — 190 in all. The abi/compiler/runtime debt awaits
+reads 57 in `parser/`, 15 in `ast/`, and 9 in `document.rs` beside
+the lexer's 110 — 191 in all. The abi/compiler/runtime debt awaits
 its own plan.
 Until it lands, new code in any core module asserts from the start.
 
-Law 7's open ground is the `Parser` itself: seven `pub(crate)` fields
-(`toks`, `pos`, `depth`, `depth_reported`, `ast`, `comments`,
-`prev_end`) — three with no outside reader, `prev_end` re-clamped at
-sixty sites, the store reached 159 times. Cutting them to doors is its
-own plan; until it lands, new code adds no reader of those fields.
+Law 7's first ground, the `Parser`, is landed — every field private,
+every read a door (`tests/parser_private_state.rs`). Until another
+owner is surveyed under its own plan, new code adds no `pub(crate)`
+field to any owner.

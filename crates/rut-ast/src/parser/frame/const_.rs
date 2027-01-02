@@ -93,7 +93,7 @@ impl ModuleConstFrame {
                         doc: DocData::default(),
                     }
                 );
-                Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+                Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
             }
             (_, Done::Failed) => self.recover(p),
             _ => unreachable!("module const receives a type or an initializer"),

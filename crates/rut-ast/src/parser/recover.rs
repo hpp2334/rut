@@ -32,15 +32,14 @@ impl RecoverFrame {
         p.skip_boundary(self.req.boundary);
         // progress guarantee: a boundary sitting on the offending token
         // itself (a stray `}` at module scope) consumes that one token
-        if p.pos == self.start_pos && !p.at_eof() && p.span().lo == self.req.region_lo {
+        if p.pos() == self.start_pos && !p.at_eof() && p.span().lo == self.req.region_lo {
             p.bump();
         }
         debug_assert!(
-            p.pos >= self.start_pos,
+            p.pos() >= self.start_pos,
             "a skim never moves the cursor backwards"
         );
-        let hi = p.prev_end.max(self.req.region_lo);
-        let span = Span::new(self.req.region_lo, hi);
+        let span = p.span_from(self.req.region_lo);
         // the recovery transaction allocates nothing: the fence rides
         // its `Done` as a VALUE and the keeping frame lands it
         let error = p.fence_value(span, p.rows_since_fault(self.diag_mark, self.req.offender));

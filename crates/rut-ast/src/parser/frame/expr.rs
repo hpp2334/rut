@@ -103,7 +103,7 @@ impl ExprFrame {
             pending_assign: None,
             pending_assign_span: None,
             pending_cast_span: None,
-            operand_pos: p.pos,
+            operand_pos: p.pos(),
             operand_mark: p.mark(),
             prefix_fence: None,
         }
@@ -144,7 +144,7 @@ impl ExprFrame {
     /// they sit in.
     fn fetch_operand(&mut self, p: &mut Parser) -> Step {
         self.stage = ExprStage::Operand;
-        self.operand_pos = p.pos;
+        self.operand_pos = p.pos();
         self.operand_mark = p.mark();
         self.prefix_fence = None;
         if let Some(f) = self.sweep(p) {
@@ -170,8 +170,7 @@ impl ExprFrame {
             // are consumed iteratively (no recursive descent, no cascade)
             let pushed = u32::try_from(self.prefixes.len())
                 .expect("a prefix sweep holds at most MAX_DEPTH operators");
-            let total = p.depth + pushed + 1;
-            if Parser::over_depth(total) {
+            if p.expr_depth_over_for(1, pushed + 2) {
                 let sp = p.span();
                 let mark = p.report_depth(sp);
                 if self.prefix_fence.is_none() {
@@ -200,7 +199,7 @@ impl ExprFrame {
                 self.cast_done(p, t, ty_depth)
             }
             Done::Fenced(f) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 match self.stage {
                     ExprStage::Operand => {
                         let pd = Depth::poison(p.span());
@@ -222,7 +221,8 @@ impl ExprFrame {
                     return Step::Pop(Done::Failed);
                 }
                 let (pos, mark) = (self.operand_pos, self.operand_mark);
-                let hole = ExprRef::Error(p.fence(pos, mark).alloc_plain(&mut p.ast));
+                let e = p.fence(pos, mark);
+                let hole = ExprRef::Error(p.alloc(e));
                 let zero = Depth::new(0, p.span());
                 if self.stage == ExprStage::AssignRhs {
                     return self.assign_rhs_done(p, hole, zero);
@@ -239,8 +239,9 @@ impl ExprFrame {
         let n = u32::try_from(self.prefixes.len())
             .expect("a prefix sweep holds at most MAX_DEPTH operators");
         if let Some((off, mark)) = self.prefix_fence.take() {
-            let full = Span::new(self.lo.lo, e.span(&p.ast).hi.max(self.lo.lo));
-            let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
+            let full = Span::new(self.lo.lo, p.expr_span(e).hi.max(self.lo.lo));
+            let fence = p.fence_span(full, mark);
+            let h = p.alloc(fence);
             e = ExprRef::Error(h);
             d = Depth::poison(off);
             self.prefixes.clear();
@@ -248,9 +249,10 @@ impl ExprFrame {
             // the operand itself already outran the budget (a child frame
             // fenced it): fence this occurrence too, keeping one row —
             // built at the verdict's own mark, the fence carries it.
-            let full = e.span(&p.ast);
+            let full = p.expr_span(e);
             let mark = p.report_depth(if d.n > 0 { d.at } else { full });
-            let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
+            let fence = p.fence_span(full, mark);
+            let h = p.alloc(fence);
             e = ExprRef::Error(h);
             d = Depth::poison(if d.n > 0 { d.at } else { full });
             self.prefixes.clear();
@@ -265,26 +267,25 @@ impl ExprFrame {
             let allowed = (MAX_DEPTH - p.depth_total(self.cost, d.n)).min(n);
             let idx = (n - allowed - 1) as usize;
             let offending = self.prefixes[idx].1;
-            let full = self.prefixes[0].1.to(e.span(&p.ast));
+            let full = self.prefixes[0].1.to(p.expr_span(e));
             let mark = p.report_depth(offending);
-            let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
+            let fence = p.fence_span(full, mark);
+            let h = p.alloc(fence);
             e = ExprRef::Error(h);
             d = Depth::poison(offending);
             self.prefixes.clear();
         } else {
             while let Some((pfx, sp)) = self.prefixes.pop() {
                 e = match pfx {
-                    Pfx::Un(op) => UnaryNode {
-                        span: Span::new(sp.lo, e.span(&p.ast).hi.max(sp.lo)),
+                    Pfx::Un(op) => p.alloc(UnaryNode {
+                        span: Span::new(sp.lo, p.expr_span(e).hi.max(sp.lo)),
                         op,
                         expr: e,
-                    }
-                    .allocate(&mut p.ast),
-                    Pfx::Await => AwaitNode {
-                        span: Span::new(sp.lo, e.span(&p.ast).hi.max(sp.lo)),
+                    }),
+                    Pfx::Await => p.alloc(AwaitNode {
+                        span: Span::new(sp.lo, p.expr_span(e).hi.max(sp.lo)),
                         expr: e,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                 };
                 d = Depth::wrap(d, sp);
             }
@@ -300,7 +301,7 @@ impl ExprFrame {
     fn assign_rhs_done(&mut self, p: &mut Parser, value: ExprRef, value_depth: Depth) -> Step {
         let target = self.operands.pop().expect("assignment without a target");
         let target_depth = self.depths.pop().unwrap_or(Depth::ZERO);
-        let sp = target.span(&p.ast);
+        let sp = p.expr_span(target);
         match target {
             ExprRef::Path(_) | ExprRef::Field(_) | ExprRef::Index(_) => {}
             _ => {
@@ -314,19 +315,19 @@ impl ExprFrame {
         let new_depth = Depth::wrap(target_depth.max(value_depth), op_span);
         if p.expr_depth_over_for(self.cost, new_depth.n) {
             let mark = p.report_depth(new_depth.at);
-            let full = sp.to(value.span(&p.ast));
-            let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
+            let full = sp.to(p.expr_span(value));
+            let e = p.fence_span(full, mark);
+            let h = p.alloc(e);
             self.operands.push(ExprRef::Error(h));
             self.depths.push(Depth::poison(new_depth.at));
             return self.oploop(p);
         }
-        let node = AssignNode {
-            span: Span::new(sp.lo, p.prev_end.max(sp.lo)),
+        let node = p.alloc(AssignNode {
+            span: p.span_from(sp.lo),
             op: self.pending_assign,
             target,
             value,
-        }
-        .allocate(&mut p.ast);
+        });
         self.operands.push(node);
         self.depths.push(new_depth);
         self.oploop(p)
@@ -335,23 +336,23 @@ impl ExprFrame {
     fn cast_done(&mut self, p: &mut Parser, ty: TyRef, ty_depth: Depth) -> Step {
         let lhs = self.operands.pop().expect("`as` without a left-hand side");
         let lhs_depth = self.depths.pop().unwrap_or(Depth::ZERO);
-        let sp = lhs.span(&p.ast);
+        let sp = p.expr_span(lhs);
         let op_span = self.pending_cast_span.take().unwrap_or(sp);
         let new_depth = Depth::wrap(lhs_depth.max(ty_depth), op_span);
         if p.expr_depth_over_for(self.cost, new_depth.n) {
             let mark = p.report_depth(new_depth.at);
-            let full = Span::new(sp.lo, p.prev_end.max(sp.lo));
-            let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
+            let full = p.span_from(sp.lo);
+            let e = p.fence_span(full, mark);
+            let h = p.alloc(e);
             self.operands.push(ExprRef::Error(h));
             self.depths.push(Depth::poison(new_depth.at));
             return self.oploop(p);
         }
-        let node = CastNode {
-            span: Span::new(sp.lo, p.prev_end.max(sp.lo)),
+        let node = p.alloc(CastNode {
+            span: p.span_from(sp.lo),
             expr: lhs,
             ty,
-        }
-        .allocate(&mut p.ast);
+        });
         self.operands.push(node);
         self.depths.push(new_depth);
         self.oploop(p)
@@ -465,20 +466,20 @@ impl ExprFrame {
         let new_depth = Depth::wrap(lhs_d.max(rhs_d), top.span);
         if p.expr_depth_over_for(current_cost, new_depth.n) {
             let mark = p.report_depth(new_depth.at);
-            let span = lhs.span(&p.ast).to(rhs.span(&p.ast));
-            let h = p.fence_span(span, mark).alloc_plain(&mut p.ast);
+            let span = p.expr_span(lhs).to(p.expr_span(rhs));
+            let e = p.fence_span(span, mark);
+            let h = p.alloc(e);
             self.operands.push(ExprRef::Error(h));
             self.depths.push(Depth::poison(new_depth.at));
             return;
         }
-        let lo = lhs.span(&p.ast).lo;
-        let node = BinaryNode {
-            span: Span::new(lo, p.prev_end.max(lo)),
+        let lo = p.expr_span(lhs).lo;
+        let node = p.alloc(BinaryNode {
+            span: p.span_from(lo),
             op: top.op,
             lhs,
             rhs,
-        }
-        .allocate(&mut p.ast);
+        });
         self.operands.push(node);
         self.depths.push(new_depth);
     }

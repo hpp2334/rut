@@ -182,8 +182,8 @@ pub(crate) enum Done {
 }
 
 /// THE fence: the recovery transaction's or the depth refusal's result —
-/// the ErrorNode VALUE (the frame that keeps it lands it with
-/// `alloc_plain`; the item frames land once through `item_fenced`), the
+/// the ErrorNode VALUE (the frame that keeps it lands it through
+/// `p.alloc`; the item frames land once through `item_fenced`), the
 /// slot it would have filled, and the hand-off Depth (`Depth::ZERO` for
 /// a grammar fence, `Depth::poison(at)` for a refusal).
 #[derive(Debug)]

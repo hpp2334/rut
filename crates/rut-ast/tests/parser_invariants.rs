@@ -46,7 +46,7 @@ fn parse_body(mod_rs: &str) -> &str {
 }
 
 #[test]
-fn the_constructor_audits_the_stream_before_its_tables() {
+fn the_constructor_audits_the_stream_it_receives() {
     // WHY NO NEGATIVE PIN: a bad stream cannot be built through a
     // public door. The parse-entry law gives the parser exactly one
     // caller (`Doc::parse`) and the stream exactly one producer (the
@@ -58,23 +58,13 @@ fn the_constructor_audits_the_stream_before_its_tables() {
     // build it runs on every input).
     let mod_rs = parser_source("mod.rs");
     let ctor = constructor_body(&mod_rs);
-    let audit_at = ctor
-        .find("audit_tokens(src, toks)")
-        .expect("the constructor audits the stream it receives");
-    let table_at = ctor
-        .find("close_ahead_table(toks)")
-        .expect("the constructor builds the close-ahead table");
     assert!(
-        audit_at < table_at,
-        "the stream audit runs before the close-ahead table"
+        ctor.contains("audit_tokens(src, toks)"),
+        "the constructor audits the stream it receives"
     );
     assert!(
-        ctor.contains("close_ahead.len()") && ctor.contains("toks.len()"),
-        "the table's coverage is stated beside its construction: {ctor}"
-    );
-    assert!(
-        ctor.contains("\"the close-ahead table covers every token\""),
-        "the coverage assert carries the brief's sentence"
+        ctor.contains("cursor: Cursor::new(toks.len())"),
+        "the constructor builds the one position owner and nothing else"
     );
     let audit = &mod_rs[mod_rs
         .find("fn audit_tokens(src: &str, toks: &[Token])")
@@ -154,12 +144,16 @@ fn the_verb_audits_the_tree_at_its_end() {
 #[test]
 fn every_door_states_its_relation_in_words() {
     let mod_rs = parser_source("mod.rs");
+    let cursor_rs = parser_source("cursor.rs");
     let frame = parser_source("frame/mod.rs");
     let recover = parser_source("recover.rs");
     let head = parser_source("head.rs");
-    let peek = &mod_rs[mod_rs
-        .find("pub(crate) fn peek(&self, n: usize)")
-        .expect("peek")..];
+    let cursor_pos = &cursor_rs[cursor_rs
+        .find("pub(super) fn pos(&self) -> usize")
+        .expect("Cursor::pos")..];
+    let closes_at_own_level_ahead = &mod_rs[mod_rs
+        .find("pub(crate) fn closes_at_own_level_ahead(&self) -> bool")
+        .expect("closes_at_own_level_ahead")..];
     let bump = &mod_rs[mod_rs.find("pub(crate) fn bump(&mut self)").expect("bump")..];
     let span_from = &mod_rs[mod_rs
         .find("pub(crate) fn span_from(&self, lo: u32)")
@@ -190,11 +184,16 @@ fn every_door_states_its_relation_in_words() {
         .expect("RecoverFrame::step")..];
 
     // (door file, door slice, the sentence the brief gives it)
-    let pins: [(&str, &str, &str); 17] = [
+    let pins: [(&str, &str, &str); 18] = [
         (
-            "peek",
-            peek,
+            "Cursor::pos",
+            cursor_pos,
             "the cursor never passes the Eof (pos {}, the stream holds {} tokens)",
+        ),
+        (
+            "closes_at_own_level_ahead",
+            closes_at_own_level_ahead,
+            "the scan starts at the cursor: no virtual token stands ahead of the slice",
         ),
         ("bump", bump, "the stream ends in Eof — it is never empty"),
         (
@@ -304,6 +303,14 @@ fn the_retired_fallbacks_are_gone() {
     assert!(
         !frame.contains("pos: p.pos"),
         "FrameEntry::capture writes no cursor copy"
+    );
+    assert!(
+        !mod_rs.contains("pending: Option<Token>"),
+        "the position fields live in the cursor"
+    );
+    assert!(
+        !mod_rs.contains("close_ahead"),
+        "the recovery table is gone"
     );
 }
 

@@ -3,7 +3,7 @@
 //! produce one driver turn per token, but once the budget overflows the
 //! lazy `push_with` never builds a message — the whole parse allocates
 //! a bounded handful of times (the token/comment vectors, the
-//! close-ahead table, the append-only arenas' amortized growth), and
+//! append-only arenas' amortized growth), and
 //! the panel is exactly the cap plus one summary row. One million `(`
 //! tokens are consumed by ONE balanced-run recovery (no frames, no
 //! cascade): the panel is the single located refusal.

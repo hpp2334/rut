@@ -113,7 +113,7 @@ impl FnFrame {
                 doc: DocData::default(),
             }
         );
-        Step::Pop(Done::Item(f.allocate(&mut p.ast), Depth::ZERO))
+        Step::Pop(Done::Item(p.alloc(f), Depth::ZERO))
     }
 
     fn recover_item(&mut self, p: &mut Parser) -> Step {
@@ -160,7 +160,7 @@ impl FnFrame {
             // slot); the body stage decides the rest
             (FnSStage::Ret, Done::Failed) => self.body(p),
             (FnSStage::Body, Done::Block(body, _)) => {
-                let closed = body.get(&p.ast).closed;
+                let closed = p.get(body).closed;
                 let f = with_doc!(
                     p,
                     FnNode {
@@ -178,7 +178,7 @@ impl FnFrame {
                         doc: DocData::default(),
                     }
                 );
-                Step::Pop(Done::Item(f.allocate(&mut p.ast), Depth::ZERO))
+                Step::Pop(Done::Item(p.alloc(f), Depth::ZERO))
             }
             (FnSStage::Body, Done::Failed) if matches!(p.tok(), Tok::Eof) => {
                 // the incomplete rung at EOF: the body is being typed —

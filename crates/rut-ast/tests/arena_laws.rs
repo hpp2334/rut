@@ -92,8 +92,8 @@ fn collect_spans(ast: &Ast, h: AnyHandle, spans: &mut Vec<(u32, u32)>) {
 }
 
 /// THE ALLOCATION LAW's reachable pin: every node enters its arena
-/// through `Ast::alloc` — the one allocation door that `allocate` and
-/// `alloc_plain` both ride — whose assert states the span is ordered.
+/// through `Ast::alloc` — the one allocation door that
+/// `Allocate::allocate_into` rides — whose assert states the span is ordered.
 /// So the finished tree states it whole: every span on every address
 /// reads lo <= hi.
 #[test]

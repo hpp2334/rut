@@ -105,7 +105,7 @@ impl PrimitiveFrame {
                     doc: DocData::default(),
                 }
             );
-            return Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO));
+            return Step::Pop(Done::Item(p.alloc(node), Depth::ZERO));
         }
         self.entry = FrameEntry::capture(p);
         let member_lo = p.span().lo;

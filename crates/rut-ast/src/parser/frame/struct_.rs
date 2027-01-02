@@ -190,7 +190,7 @@ impl TyDeclFrame {
                 self.push_body()
             }
             (TdStage::Body, Done::Body(fields, methods, body_span, closed, _)) => {
-                let item = with_doc!(
+                let item = p.alloc(with_doc!(
                     p,
                     StructNode {
                         span: p.span_from(self.lo),
@@ -207,8 +207,7 @@ impl TyDeclFrame {
                         methods,
                         doc: DocData::default(),
                     }
-                )
-                .allocate(&mut p.ast);
+                ));
                 Step::Pop(Done::Item(item, Depth::ZERO))
             }
             (TdStage::Body, Done::Failed) => self.recover_item(p),

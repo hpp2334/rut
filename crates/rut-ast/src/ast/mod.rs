@@ -45,6 +45,10 @@ mod ty;
 pub use doc::{CommentData, DocData};
 pub use error::ErrorNode;
 pub use handle::{AnyHandle, Arena, Handle, NodeKind, NodeStore};
+// the allocation trait behind the parse lane's ONE door (`p.alloc(node)`,
+// the Parser's) — crate-reachable so the parser door and the node
+// files' macro-stamped impls resolve it
+pub(crate) use handle::Allocate;
 pub use index::TreeIndex;
 pub use name::Name;
 pub use store::{Ast, NodeKindId};

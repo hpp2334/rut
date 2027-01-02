@@ -28,7 +28,7 @@ use crate::ast::handle::{AnyHandle, Arena, Handle, HasSpan, NodeKind, NodeStore}
 //
 // Every node kind in the tree, exactly once, as `field: Ty => Variant,
 // "Wire"`. The macro wires the fields, the NodeStore impls (typed
-// `allocate`/`get`), the `NodeKindId` enum (one variant per row — a
+// `Allocate`/`get`), the `NodeKindId` enum (one variant per row — a
 // kind CANNOT lack one: the arity forces it), and the NodeKind stamps
 // — `KIND` is the row's own variant and `NAME` the single
 // printable-name table (a kind CANNOT lack a name either; variant and
@@ -97,8 +97,8 @@ macro_rules! arenas_munch {
             }
             /// construction (parse lane): land a complete node in its
             /// arena — the ONE allocation door behind every
-            /// `XNode { .. }.allocate(ctx)` AND every `alloc_plain`
-            /// (that door delegates here), so the allocation law's one
+            /// `Allocate::allocate_into` (the `p.alloc(node)` door),
+            /// so the allocation law's one
             /// sentence — the span is ordered — is stated here and
             /// nowhere else
             pub(crate) fn alloc<T: NodeStore>(&mut self, node: T) -> Handle<T> {

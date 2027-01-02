@@ -3,7 +3,6 @@
 //! marks, or to the re-export edge.
 
 use super::{Boundary, Done, FenceKind, RecoverReq, Step};
-use crate::lexer::span::Span;
 use crate::parser::Parser;
 use crate::{ModKind, ModifierNode};
 
@@ -29,7 +28,7 @@ impl ExportFrame {
         // scope included) — recorded here and handed to the item frame
         // (the item nodes store their modifiers; no flag fields)
         let mods = vec![ModifierNode {
-            span: Span::new(lo, p.prev_end.max(lo)),
+            span: p.span_from(lo),
             kind: ModKind::Export(vis),
         }];
         match p.classify_export(mods) {

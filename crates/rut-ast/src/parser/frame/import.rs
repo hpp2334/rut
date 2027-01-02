@@ -187,7 +187,7 @@ impl ImportFrame {
                 doc: DocData::default(),
             }
         );
-        Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+        Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
     }
 
     /// The partial rung's recovery: one driver transaction consumes
@@ -227,7 +227,7 @@ impl ImportFrame {
                 doc: DocData::default(),
             }
         );
-        Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+        Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {

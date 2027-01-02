@@ -309,7 +309,7 @@ impl TypeBodyFrame {
         let node = with_doc!(
             p,
             FieldDeclNode {
-                span: Span::new(self.f_lo.lo, p.prev_end.max(self.f_lo.lo)),
+                span: p.span_from(self.f_lo.lo),
                 modifiers: std::mem::take(&mut self.f_mods),
                 name: self
                     .f_name
@@ -319,7 +319,7 @@ impl TypeBodyFrame {
                 doc: DocData::default(),
             }
         );
-        self.fields.push(node.allocate(&mut p.ast));
+        self.fields.push(p.alloc(node));
         if !(p.eat_punct(Tok::Semi) || p.eat_punct(Tok::Comma)) {
             // last field before `}` — allowed; otherwise complain
             if !matches!(p.tok(), Tok::RBrace) {
@@ -345,7 +345,7 @@ impl Parser<'_> {
                 self.bump();
                 let v = self.scope_after_head("public");
                 mods.push(ModifierNode {
-                    span: Span::new(m_lo, self.prev_end.max(m_lo)),
+                    span: self.span_from(m_lo),
                     kind: ModKind::Public(v),
                 });
             } else if self.at_kw("static") {

@@ -26,11 +26,10 @@ impl ModuleFrame {
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         if p.at_eof() {
-            let m = crate::ModuleNode {
+            let m = p.alloc(crate::ModuleNode {
                 span: Span::new(0, p.span().hi),
                 items: std::mem::take(&mut self.items),
-            }
-            .alloc_plain(&mut p.ast);
+            });
             return Step::Pop(Done::Root(m));
         }
         self.entry = FrameEntry::capture(p);
@@ -57,7 +56,7 @@ impl ModuleFrame {
                 // and drops the fence in hand — nothing lands
                 let last_is_error = matches!(self.items.last(), Some(ItemRef::Error(_)));
                 if !p.fence_dropped(last_is_error) {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     self.items.push(ItemRef::Error(h));
                 }
             }

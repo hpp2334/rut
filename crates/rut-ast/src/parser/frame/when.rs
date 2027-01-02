@@ -86,11 +86,11 @@ impl WhenFrame {
                     WhenStage::Body => {
                         self.fenced = true;
                         let body = if f.kind == FenceKind::Block {
-                            let h = f.error.alloc_plain(&mut p.ast);
+                            let h = p.alloc(f.error);
                             let (b, _) = p.shallow_block(h, f.depth);
                             ExprRef::Block(b)
                         } else {
-                            let h = f.error.alloc_plain(&mut p.ast);
+                            let h = p.alloc(f.error);
                             ExprRef::Error(h)
                         };
                         return self.arm_body(p, Done::Expr(body, Depth::poison(p.span())));
@@ -150,7 +150,8 @@ impl WhenFrame {
                     let last_is_error = matches!(self.arm_pats.last(), Some(PatRef::Error(_)));
                     if !p.fence_dropped(last_is_error) {
                         let (before, mark) = (self.before, self.dmark);
-                        let h = p.fence(before, mark).alloc_plain(&mut p.ast);
+                        let e = p.fence(before, mark);
+                        let h = p.alloc(e);
                         self.arm_pats.push(PatRef::Error(h));
                     }
                     self.step_body(p)
@@ -192,7 +193,7 @@ impl WhenFrame {
             p.expect(Tok::RBrace);
             return self.finish_when(p, false);
         }
-        self.before = p.pos;
+        self.before = p.pos();
         self.dmark = p.mark();
         self.arm_sp = p.span();
         self.arm_pats = Vec::new();
@@ -237,16 +238,15 @@ impl WhenFrame {
         let lo = self
             .arm_pats
             .iter()
-            .map(|pat| pat.span(&p.ast).lo)
+            .map(|pat| p.pat_span(*pat).lo)
             .fold(self.arm_sp.lo, u32::min);
-        let node = WhenArmNode {
+        let node = p.alloc(WhenArmNode {
             span: p.span_from(lo),
             pats: std::mem::take(&mut self.arm_pats),
             body,
-        }
-        .alloc_plain(&mut p.ast);
+        });
         self.arms.push(node);
-        if p.pos == self.before && !p.at_eof() && !self.fenced {
+        if p.pos() == self.before && !p.at_eof() && !self.fenced {
             p.bump(); // guarantee progress (a token exists)
         }
         self.stage = WhenStage::Arms;

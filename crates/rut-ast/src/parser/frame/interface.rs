@@ -75,7 +75,7 @@ impl InterfaceFrame {
                         doc: DocData::default(),
                     }
                 );
-                Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+                Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
             }
             Done::Failed => self.recover_item(p),
             _ => unreachable!("interface frame receives a body"),

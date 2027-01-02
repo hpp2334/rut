@@ -70,14 +70,14 @@ impl PatternFrame {
         if p.at_kw("else") {
             p.bump();
             return Step::Pop(Done::Pat(
-                PatElseNode { span: self.sp }.allocate(&mut p.ast),
+                p.alloc(PatElseNode { span: self.sp }),
                 Depth::ZERO,
             ));
         }
         if p.at_kw("_") {
             p.bump();
             return Step::Pop(Done::Pat(
-                PatWildNode { span: self.sp }.allocate(&mut p.ast),
+                p.alloc(PatWildNode { span: self.sp }),
                 Depth::ZERO,
             ));
         }
@@ -88,14 +88,13 @@ impl PatternFrame {
             let sp = p.bump();
             let ident = p.names.intern("nil");
             return Step::Pop(Done::Pat(
-                PatPathNode {
+                p.alloc(PatPathNode {
                     span: self.sp,
                     segs: vec![PathSeg {
                         name: Name { ident, span: sp },
                         generics: Vec::new(),
                     }],
-                }
-                .allocate(&mut p.ast),
+                }),
                 Depth::ZERO,
             ));
         }
@@ -154,12 +153,9 @@ impl PatternFrame {
         // tokens and its slots — the head segment through every
         // segment's generic arguments, never just the head token
         let span = segs.iter().fold(self.sp, |acc, seg| {
-            seg.generics.iter().fold(acc, |a, g| a.to(g.span(&p.ast)))
+            seg.generics.iter().fold(acc, |a, g| a.to(p.ty_span(*g)))
         });
-        Step::Pop(Done::Pat(
-            PatPathNode { span, segs }.allocate(&mut p.ast),
-            depth,
-        ))
+        Step::Pop(Done::Pat(p.alloc(PatPathNode { span, segs }), depth))
     }
 
     fn genargs_top(&mut self, p: &mut Parser) -> Step {
@@ -191,11 +187,10 @@ impl PatternFrame {
                     // own tokens and its `expr` slot — the negation
                     // operator and the literal it negates (one
                     // envelope for both stages)
-                    PatLitNode {
-                        span: self.sp.to(e.span(&p.ast)),
+                    p.alloc(PatLitNode {
+                        span: self.sp.to(p.expr_span(e)),
                         expr: e,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     Depth::wrap(d, self.opener),
                 )),
                 _ => unreachable!("pattern frame received a stray expression"),
@@ -212,7 +207,7 @@ impl PatternFrame {
                 }
             }
             Done::Fenced(f) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 match self.stage {
                     PatStage::GenArgs { .. } => {
                         self.absorb(p, Done::Ty(TyRef::Error(h), Depth::poison(p.span())))

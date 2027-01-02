@@ -85,10 +85,9 @@ impl ParamsFrame {
             let lo = p.span();
             if p.at_kw("self") {
                 let sp = p.bump();
-                let node = SelfParamNode {
+                let node = p.alloc(SelfParamNode {
                     span: Span::new(lo.lo, sp.hi.max(lo.lo)),
-                }
-                .allocate(&mut p.ast);
+                });
                 self.out.push(node);
                 if p.eat_punct(Tok::Comma) {
                     continue;
@@ -113,12 +112,11 @@ impl ParamsFrame {
                 self.stage = PsStage::Ty;
                 return Step::Push(Frame::Type(TypeFrame::new(p)));
             }
-            let node = ParamNode {
-                span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
+            let node = p.alloc(ParamNode {
+                span: p.span_from(lo.lo),
                 name,
                 ty: None,
-            }
-            .allocate(&mut p.ast);
+            });
             self.out.push(node);
             if !p.eat_punct(Tok::Comma) {
                 p.expect(Tok::RParen);
@@ -161,12 +159,11 @@ impl ParamsFrame {
                 let name = self
                     .p_name
                     .expect("the step read the name before the node allocates");
-                let node = ParamNode {
-                    span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
+                let node = p.alloc(ParamNode {
+                    span: p.span_from(lo.lo),
                     name,
                     ty: Some(t),
-                }
-                .allocate(&mut p.ast);
+                });
                 self.out.push(node);
                 if !p.eat_punct(Tok::Comma) {
                     p.expect(Tok::RParen);

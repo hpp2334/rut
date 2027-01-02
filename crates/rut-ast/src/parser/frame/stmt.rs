@@ -100,7 +100,7 @@ pub(crate) struct StmtFrame {
     /// incomplete `let`'s Error slot rides the rows emitted since here)
     diag_mark: usize,
     /// the token index the initializer's expression frame was pushed at —
-    /// THE INITIALIZER LAW's "consumed" read in `preserve_let` (`p.pos`
+    /// THE INITIALIZER LAW's "consumed" read in `preserve_let` (`p.pos()`
     /// past it means the initializer consumed a token). Written at the
     /// push; 0 until then, and `pos > 0` holds for every statement that
     /// reached a binding, so a statement whose initializer frame never
@@ -270,11 +270,10 @@ impl StmtFrame {
                     return step;
                 }
                 return Step::Pop(Done::Stmt(
-                    ReturnNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ReturnNode {
+                        span: p.span_from(self.opener.lo),
                         value: None,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ));
             }
@@ -293,10 +292,9 @@ impl StmtFrame {
                 return step;
             }
             return Step::Pop(Done::Stmt(
-                BreakNode {
-                    span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
-                }
-                .allocate(&mut p.ast),
+                p.alloc(BreakNode {
+                    span: p.span_from(self.opener.lo),
+                }),
                 depth,
             ));
         }
@@ -308,10 +306,9 @@ impl StmtFrame {
                 return step;
             }
             return Step::Pop(Done::Stmt(
-                ContinueNode {
-                    span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
-                }
-                .allocate(&mut p.ast),
+                p.alloc(ContinueNode {
+                    span: p.span_from(self.opener.lo),
+                }),
                 depth,
             ));
         }
@@ -376,8 +373,9 @@ impl StmtFrame {
         if Parser::over_depth(total) {
             let at = if depth.n > 0 { depth.at } else { self.opener };
             let mark = p.report_depth(at);
-            let full = Span::new(self.opener.lo, p.prev_end.max(self.opener.lo));
-            let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);
+            let full = p.span_from(self.opener.lo);
+            let e = p.fence_span(full, mark);
+            let h = p.alloc(e);
             Some(Step::Pop(Done::Stmt(StmtRef::Error(h), Depth::poison(at))))
         } else {
             None
@@ -405,7 +403,7 @@ impl StmtFrame {
                 destructure,
                 ty,
             };
-            self.init_pos = p.pos;
+            self.init_pos = p.pos();
             return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, eq)));
         }
         // missing `=`: one located row; THE let rung — the statement
@@ -421,7 +419,7 @@ impl StmtFrame {
             destructure,
             ty,
         };
-        self.init_pos = p.pos;
+        self.init_pos = p.pos();
         Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, self.opener)))
     }
 
@@ -447,7 +445,7 @@ impl StmtFrame {
         // initializer that consumed a token can leave its fault token to
         // the next statement; a closer or `Eof` keeps the cursor whatever
         // the initializer consumed.
-        let consumed = p.pos > self.init_pos;
+        let consumed = p.pos() > self.init_pos;
         let keeps = let_fault_closes(p.tok()) || (consumed && let_fault_keeps_cursor(p.tok()));
         if keeps {
             self.finish_let_fenced(p, is_const, name, destructure, ty)
@@ -475,9 +473,10 @@ impl StmtFrame {
         destructure: Option<Vec<crate::Name>>,
         ty: Option<TyRef>,
     ) -> Step {
-        let span = Span::new(self.opener.lo, p.prev_end.max(self.opener.lo));
+        let span = p.span_from(self.opener.lo);
         let mark = self.diag_mark;
-        let h = p.fence_span(span, mark).alloc_plain(&mut p.ast);
+        let e = p.fence_span(span, mark);
+        let h = p.alloc(e);
         self.finish_let(p, is_const, name, destructure, ty, ExprRef::Error(h))
     }
 
@@ -513,15 +512,14 @@ impl StmtFrame {
         if let Some(step) = self.over_stmt_depth(p, depth) {
             return step;
         }
-        let node = crate::LetStmtNode {
-            span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+        let node = p.alloc(crate::LetStmtNode {
+            span: p.span_from(self.opener.lo),
             is_const,
             name,
             destructure,
             ty,
             init,
-        }
-        .allocate(&mut p.ast);
+        });
         Step::Pop(Done::Stmt(node, depth))
     }
 
@@ -666,7 +664,7 @@ impl StmtFrame {
                 },
                 Done::Fenced(Fenced { error, .. }),
             ) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_init = Depth::ZERO;
                 self.finish_let(p, is_const, name, destructure, ty, ExprRef::Error(h))
             }
@@ -685,12 +683,11 @@ impl StmtFrame {
                 }
                 let cond = self.while_cond.take().expect("while without a condition");
                 Step::Pop(Done::Stmt(
-                    WhileNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(WhileNode {
+                        span: p.span_from(self.opener.lo),
                         cond,
                         body,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -750,15 +747,14 @@ impl StmtFrame {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
-                    ForOfNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ForOfNode {
+                        span: p.span_from(self.opener.lo),
                         var,
                         destructure,
                         is_const,
                         iter,
                         body,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -781,15 +777,14 @@ impl StmtFrame {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
-                    ForCNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ForCNode {
+                        span: p.span_from(self.opener.lo),
                         var,
                         init,
                         cond,
                         update,
                         body,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -800,11 +795,10 @@ impl StmtFrame {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
-                    ReturnNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ReturnNode {
+                        span: p.span_from(self.opener.lo),
                         value: Some(v),
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -824,22 +818,20 @@ impl StmtFrame {
                 // block's `}` is its tail expression (no `;`); anything
                 // else stays the statement form
                 if matches!(p.tok(), Tok::RBrace) {
-                    let node = WhenExprNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    let node = p.alloc(WhenExprNode {
+                        span: p.span_from(self.opener.lo),
                         scrut,
                         arms,
-                    }
-                    .allocate(&mut p.ast);
+                    });
                     return Step::Pop(Done::TailExpr(node, depth));
                 }
                 p.eat_punct(Tok::Semi);
                 Step::Pop(Done::Stmt(
-                    WhenStmtNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(WhenStmtNode {
+                        span: p.span_from(self.opener.lo),
                         scrut,
                         arms,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -858,7 +850,7 @@ impl StmtFrame {
                 },
                 Done::Fenced(Fenced { error, depth, .. }),
             ) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_ty = depth;
                 self.let_eq(p, is_const, name, destructure, Some(TyRef::Error(h)))
             }
@@ -871,12 +863,12 @@ impl StmtFrame {
                 },
                 Done::Fenced(Fenced { error, depth, .. }),
             ) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_init = depth;
                 self.let_done(p, is_const, name, destructure, ty, ExprRef::Error(h))
             }
             (StmtStage::WhileCond, Done::Fenced(Fenced { error, depth, .. })) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_cond = depth;
                 p.expect(Tok::RParen);
                 self.while_cond = Some(ExprRef::Error(h));
@@ -884,7 +876,7 @@ impl StmtFrame {
                 Step::Push(Frame::Block(BlockFrame::body(p)))
             }
             (StmtStage::WhileBody, Done::Fenced(f)) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 let (body, d) = p.shallow_block(h, f.depth);
                 let child = self.depth_cond.max(d);
                 let depth = Depth::wrap(child, self.opener);
@@ -893,12 +885,11 @@ impl StmtFrame {
                 }
                 let cond = self.while_cond.take().expect("while without a condition");
                 Step::Pop(Done::Stmt(
-                    WhileNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(WhileNode {
+                        span: p.span_from(self.opener.lo),
                         cond,
                         body,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -910,7 +901,7 @@ impl StmtFrame {
                 },
                 Done::Fenced(Fenced { error, depth, .. }),
             ) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_iter = depth;
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyOf {
@@ -922,7 +913,7 @@ impl StmtFrame {
                 Step::Push(Frame::Block(BlockFrame::body(p)))
             }
             (StmtStage::ForInit { var }, Done::Fenced(Fenced { error, depth, .. })) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_init = depth;
                 let semi = p.expect(Tok::Semi).unwrap_or(self.opener);
                 self.stage = StmtStage::ForCond {
@@ -932,7 +923,7 @@ impl StmtFrame {
                 Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, semi)))
             }
             (StmtStage::ForCond { var, init }, Done::Fenced(Fenced { error, depth, .. })) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_cond = depth;
                 let semi = p.expect(Tok::Semi).unwrap_or(self.opener);
                 self.stage = StmtStage::ForUpdate {
@@ -946,7 +937,7 @@ impl StmtFrame {
                 StmtStage::ForUpdate { var, init, cond },
                 Done::Fenced(Fenced { error, depth, .. }),
             ) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 self.depth_update = depth;
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyC {
@@ -966,7 +957,7 @@ impl StmtFrame {
                 },
                 Done::Fenced(f),
             ) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 let (body, d) = p.shallow_block(h, f.depth);
                 let child = self.depth_iter.max(d);
                 let depth = Depth::wrap(child, self.opener);
@@ -974,15 +965,14 @@ impl StmtFrame {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
-                    ForOfNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ForOfNode {
+                        span: p.span_from(self.opener.lo),
                         var,
                         destructure,
                         is_const,
                         iter,
                         body,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
@@ -995,7 +985,7 @@ impl StmtFrame {
                 },
                 Done::Fenced(f),
             ) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 let (body, d) = p.shallow_block(h, f.depth);
                 let child = self
                     .depth_init
@@ -1007,36 +997,34 @@ impl StmtFrame {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
-                    ForCNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ForCNode {
+                        span: p.span_from(self.opener.lo),
                         var,
                         init,
                         cond,
                         update,
                         body,
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
             (StmtStage::RetVal, Done::Fenced(Fenced { error, depth, .. })) => {
-                let h = error.alloc_plain(&mut p.ast);
+                let h = p.alloc(error);
                 let depth = Depth::wrap(depth, self.opener);
                 p.expect(Tok::Semi);
                 if let Some(step) = self.over_stmt_depth(p, depth) {
                     return step;
                 }
                 Step::Pop(Done::Stmt(
-                    ReturnNode {
-                        span: Span::new(self.opener.lo, p.prev_end.max(self.opener.lo)),
+                    p.alloc(ReturnNode {
+                        span: p.span_from(self.opener.lo),
                         value: Some(ExprRef::Error(h)),
-                    }
-                    .allocate(&mut p.ast),
+                    }),
                     depth,
                 ))
             }
             (StmtStage::Expr, Done::Fenced(f)) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 let e = ExprRef::Error(h);
                 if matches!(p.tok(), Tok::RBrace) {
                     return Step::Pop(Done::TailExpr(e, f.depth));
@@ -1045,12 +1033,12 @@ impl StmtFrame {
                 Step::Pop(Done::Stmt(StmtRef::Expr(e), f.depth))
             }
             (StmtStage::When, Done::Fenced(f)) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 p.eat_punct(Tok::Semi);
                 Step::Pop(Done::Stmt(StmtRef::Error(h), f.depth))
             }
             (StmtStage::Dispatch, Done::Fenced(f)) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 p.eat_punct(Tok::Semi);
                 Step::Pop(Done::Stmt(StmtRef::Error(h), f.depth))
             }

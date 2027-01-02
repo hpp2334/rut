@@ -243,7 +243,25 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         "the one verb is `Parser::parse(self) -> Ast`"
     );
 
-    // `expect_gt` models `>>` in pending cursor state, never by rewriting
+    // `split_shr` models `>>` in pending cursor state, never by rewriting;
+    // `expect_gt` delegates to it and never touches `self.cursor.`
+    let shr_start = mod_rs
+        .find("pub(crate) fn split_shr(&mut self) -> Span")
+        .expect("split_shr exists");
+    let shr_end = mod_rs[shr_start..]
+        .find("\n    }\n")
+        .map(|i| shr_start + i)
+        .expect("split_shr's closing boundary");
+    let split_shr = &mod_rs[shr_start..shr_end];
+    assert!(
+        split_shr.contains("pending"),
+        "split_shr holds a pending Gt"
+    );
+    assert!(
+        !split_shr.contains(".toks["),
+        "split_shr must never mutate the token slice"
+    );
+
     let gt_start = mod_rs
         .find("pub(crate) fn expect_gt(&mut self)")
         .expect("expect_gt exists");
@@ -253,12 +271,12 @@ fn parser_source_never_mutates_or_copies_the_token_window() {
         .expect("expect_gt's closing boundary");
     let expect_gt = &mod_rs[gt_start..gt_end];
     assert!(
-        expect_gt.contains("pending"),
-        "expect_gt holds a pending Gt"
+        expect_gt.contains("self.split_shr()"),
+        "expect_gt delegates `>>` to split_shr"
     );
     assert!(
-        !expect_gt.contains(".toks[") && !expect_gt.contains(".insert("),
-        "expect_gt must never mutate the token slice"
+        !expect_gt.contains("self.cursor."),
+        "expect_gt must not touch the cursor directly"
     );
 
     // no parser source mutates the token stream (assignment or insert)

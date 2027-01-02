@@ -170,7 +170,7 @@ pub trait HasSpan {
 }
 
 /// Maps a node kind to its arena on the store — the one trait every
-/// node implements, wiring `allocate`/`get`.
+/// node implements, wiring `Allocate`/`get`.
 pub trait NodeStore: HasSpan + NodeKind + Sized {
     fn arena(ast: &crate::Ast) -> &Arena<Self>;
     fn arena_mut(ast: &mut crate::Ast) -> &mut Arena<Self>;
@@ -215,17 +215,26 @@ impl<T: NodeStore> Handle<T> {
     }
 }
 
-/// slot-returning construction: `XNode { .. }.allocate(&mut ast)`
-/// lands the node in its arena and hands back its slot. Every node
-/// knows its own slot — one call, slot out.
-///
-/// The generated method stays `pub(crate)` on purpose: it rides a
-/// publicly re-exported type, so visibility is the method's own
-/// marker, not the (sealed) module's.
+/// construction behind ONE door: `p.alloc(node)` (the Parser's only
+/// allocation door). Every node type implements it through the two
+/// macros below — slot-returning (`XNode { .. }` → `ExprRef::X`) and
+/// handle-returning (closed positions) — so a frame never holds the
+/// store. The span-is-ordered sentence lives in `Ast::alloc`.
+pub(crate) trait Allocate {
+    type Out;
+    fn allocate_into(self, ctx: &mut crate::Ast) -> Self::Out;
+}
+
+/// slot-returning `Allocate` impl: the trait impl is born HERE, at the
+/// node type's one invocation — landing the node in its arena hands
+/// back its slot (`ExprRef::X`), every node knowing its own slot. A
+/// frame never calls this: construction goes through the ONE door,
+/// `p.alloc(node)` (the Parser's `Allocate` door).
 macro_rules! slot_alloc {
     ($ty:ty, $slot:ident :: $var:ident) => {
-        impl $ty {
-            pub(crate) fn allocate(self, ctx: &mut $crate::Ast) -> $slot {
+        impl crate::ast::handle::Allocate for $ty {
+            type Out = $slot;
+            fn allocate_into(self, ctx: &mut $crate::Ast) -> $slot {
                 $slot::$var($crate::Ast::alloc(ctx, self))
             }
         }
@@ -233,22 +242,16 @@ macro_rules! slot_alloc {
 }
 pub(crate) use slot_alloc;
 
-/// handle-returning construction for closed slots (BlockNode bodies,
-/// WhenArmNode arms — positions that hold exactly one kind and never
-/// an Error).
-///
-/// Same laws as `slot_alloc`: the macro's own re-export chain keeps
-/// `pub(crate)` (a macro_rules definition is module-private, so `pub`
-/// is not a legal spelling), and the generated method keeps its own
-/// `pub(crate)` — visibility rides the re-exported type, not the
-/// sealed module.
+/// handle-returning `Allocate` impl for closed slots (BlockNode
+/// bodies, WhenArmNode arms — positions that hold exactly one kind and
+/// never an Error): the trait impl is born HERE, at the node type's
+/// one invocation, handing back the node's own `Handle`. A frame never
+/// calls this: construction goes through the ONE door, `p.alloc(node)`.
 macro_rules! plain_alloc {
     ($ty:ty) => {
-        impl $ty {
-            pub(crate) fn alloc_plain(
-                self,
-                ctx: &mut $crate::Ast,
-            ) -> $crate::ast::handle::Handle<$ty> {
+        impl crate::ast::handle::Allocate for $ty {
+            type Out = $crate::ast::handle::Handle<$ty>;
+            fn allocate_into(self, ctx: &mut $crate::Ast) -> Self::Out {
                 ctx.alloc(self)
             }
         }

@@ -149,7 +149,7 @@ impl MethodFrame {
                 doc: DocData::default(),
             }
         );
-        Step::Pop(Done::Method(d.allocate(&mut p.ast), Depth::ZERO))
+        Step::Pop(Done::Method(p.alloc(d), Depth::ZERO))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {

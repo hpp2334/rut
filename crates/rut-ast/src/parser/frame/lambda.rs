@@ -16,59 +16,65 @@ use crate::{ExprRef, LambdaNode, ParamRef, TyRef};
 /// `[T]`, tuple, fn, union, or generic-argument wrapper +1), with the
 /// crossing opener/operator of the deepest node. Used by lambda frames
 /// that consume a type child after the TypeFrame popped.
-pub(crate) fn ty_ref_depth(ast: &crate::Ast, ty: TyRef) -> Depth {
-    match ty {
-        TyRef::Self_(_) | TyRef::Error(_) => Depth::ZERO,
-        TyRef::Path(h) => {
-            let n = h.get(ast);
-            let mut max = Depth::ZERO;
-            let mut any = false;
-            for seg in &n.segs {
-                for g in &seg.generics {
-                    any = true;
-                    max = max.max(ty_ref_depth(ast, *g));
+impl Parser<'_> {
+    /// The AST depth of a concrete type node (leaf paths 0, every `?`,
+    /// `[T]`, tuple, fn, union, or generic-argument wrapper +1), with the
+    /// crossing opener/operator of the deepest node. Used by lambda frames
+    /// that consume a type child after the TypeFrame popped.
+    pub(crate) fn ty_ref_depth(&self, ty: TyRef) -> Depth {
+        match ty {
+            TyRef::Self_(_) | TyRef::Error(_) => Depth::ZERO,
+            TyRef::Path(h) => {
+                let n = self.get(h);
+                let mut max = Depth::ZERO;
+                let mut any = false;
+                for seg in &n.segs {
+                    for g in &seg.generics {
+                        any = true;
+                        max = max.max(self.ty_ref_depth(*g));
+                    }
+                }
+                if any {
+                    Depth::wrap(max, n.span)
+                } else {
+                    Depth::ZERO
                 }
             }
-            if any {
+            TyRef::Opt(h) => {
+                let n = self.get(h);
+                Depth::wrap(self.ty_ref_depth(n.inner), n.span)
+            }
+            TyRef::Array(h) => {
+                let n = self.get(h);
+                Depth::wrap(self.ty_ref_depth(n.elem), n.span)
+            }
+            TyRef::Tuple(h) => {
+                let n = self.get(h);
+                let max = n
+                    .elems
+                    .iter()
+                    .fold(Depth::ZERO, |m, t| m.max(self.ty_ref_depth(*t)));
                 Depth::wrap(max, n.span)
-            } else {
-                Depth::ZERO
             }
-        }
-        TyRef::Opt(h) => {
-            let n = h.get(ast);
-            Depth::wrap(ty_ref_depth(ast, n.inner), n.span)
-        }
-        TyRef::Array(h) => {
-            let n = h.get(ast);
-            Depth::wrap(ty_ref_depth(ast, n.elem), n.span)
-        }
-        TyRef::Tuple(h) => {
-            let n = h.get(ast);
-            let max = n
-                .elems
-                .iter()
-                .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(ast, *t)));
-            Depth::wrap(max, n.span)
-        }
-        TyRef::Union(h) => {
-            let n = h.get(ast);
-            let max = n
-                .elems
-                .iter()
-                .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(ast, *t)));
-            Depth::wrap(max, n.span)
-        }
-        TyRef::Fn(h) => {
-            let n = h.get(ast);
-            let mut max = n
-                .params
-                .iter()
-                .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(ast, *t)));
-            if let Some(r) = n.ret {
-                max = max.max(ty_ref_depth(ast, r));
+            TyRef::Union(h) => {
+                let n = self.get(h);
+                let max = n
+                    .elems
+                    .iter()
+                    .fold(Depth::ZERO, |m, t| m.max(self.ty_ref_depth(*t)));
+                Depth::wrap(max, n.span)
             }
-            Depth::wrap(max, n.span)
+            TyRef::Fn(h) => {
+                let n = self.get(h);
+                let mut max = n
+                    .params
+                    .iter()
+                    .fold(Depth::ZERO, |m, t| m.max(self.ty_ref_depth(*t)));
+                if let Some(r) = n.ret {
+                    max = max.max(self.ty_ref_depth(r));
+                }
+                Depth::wrap(max, n.span)
+            }
         }
     }
 }
@@ -145,19 +151,19 @@ impl LambdaFrame {
             }
             Done::Fenced(f) => match f.kind {
                 FenceKind::Ty => {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     self.ret = Some(TyRef::Error(h));
                     self.body(p)
                 }
                 FenceKind::Block => {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     let (b, d) = p.shallow_block(h, f.depth);
                     self.body = d;
                     let (e, depth) = self.mk(p, ExprRef::Block(b));
                     Step::Pop(Done::Expr(e, depth))
                 }
                 _ => {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     self.body = Depth::ZERO;
                     let (e, depth) = self.mk(p, ExprRef::Error(h));
                     Step::Pop(Done::Expr(e, depth))
@@ -173,21 +179,20 @@ impl LambdaFrame {
         let params_depth = params
             .iter()
             .filter_map(|pr| match pr {
-                crate::ParamRef::Param(h) => h.get(&p.ast).ty,
+                crate::ParamRef::Param(h) => p.get(*h).ty,
                 _ => None,
             })
-            .fold(Depth::ZERO, |m, t| m.max(ty_ref_depth(&p.ast, t)));
+            .fold(Depth::ZERO, |m, t| m.max(p.ty_ref_depth(t)));
         let ret = self.ret.take();
-        let ret_depth = ret.map(|t| ty_ref_depth(&p.ast, t)).unwrap_or(Depth::ZERO);
+        let ret_depth = ret.map(|t| p.ty_ref_depth(t)).unwrap_or(Depth::ZERO);
         let child = self.body.max(params_depth).max(ret_depth);
         let depth = Depth::wrap(child, self.sp);
-        let node = LambdaNode {
-            span: Span::new(self.sp.lo, p.prev_end.max(self.sp.lo)),
+        let node = p.alloc(LambdaNode {
+            span: p.span_from(self.sp.lo),
             params,
             ret,
             body,
-        }
-        .allocate(&mut p.ast);
+        });
         (node, depth)
     }
 }

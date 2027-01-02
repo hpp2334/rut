@@ -3,9 +3,10 @@
 //! The lexer's comment table holds every comment row with attachment
 //! metadata; `doc_above` binary searches the attachable `//` rows and
 //! walks only the attached chain (≡ the linear reference walk), and
-//! `closes_at_own_level_ahead` reads a window-wide one-pass close-ahead
-//! table (≡ the reference forward scan on balanced, unbalanced, nested
-//! and EOF inputs).
+//! `closes_at_own_level_ahead` is the parser's one on-demand forward brace
+//! scan from the cursor (≡ the reference forward scan on balanced,
+//! unbalanced, nested and EOF inputs), spent only when a declaration head
+//! appears inside a body — no precomputed recovery table.
 
 mod common;
 
@@ -96,7 +97,7 @@ fn reference_doc_chain(src: &str, comments: &[Comment], lo: u32) -> Vec<CommentD
 }
 
 #[test]
-fn graft_index_law_is_the_table_lookup_mechanism() {
+fn graft_index_law_is_the_table_lookup_and_the_lookahead_is_on_demand() {
     let read = |rel: &str| {
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
             .unwrap_or_else(|e| panic!("{rel}: {e}"))
@@ -159,31 +160,53 @@ fn graft_index_law_is_the_table_lookup_mechanism() {
         "doc_above must not scan the table: {doc_above}"
     );
 
-    // One close-ahead table per parse, built once in the one
-    // constructor.
+    // Best-effort recovery pays its own way: no precomputed close-ahead
+    // table in the constructor or the parser; one on-demand forward scan
+    // gate on `Parser`, asked by the block guard.
     let ctor = between(&mod_rs, "pub(crate) fn new(", "\n    }\n");
     assert!(
-        ctor.contains("close_ahead_table(toks)"),
-        "Parser::new must build the close-ahead table once"
+        !ctor.contains("close_ahead"),
+        "Parser::new must not build a close-ahead table: {ctor}"
     );
-    assert!(
-        mod_rs.contains("pub(crate) fn close_ahead_at"),
-        "Parser must expose the O(1) close-ahead lookup"
+    for gone in ["close_ahead_table", "close_ahead_at", "close_ahead:"] {
+        assert!(
+            !mod_rs.contains(gone),
+            "parser/mod.rs must not contain `{gone}`"
+        );
+    }
+    let scan = between(
+        &mod_rs,
+        "pub(crate) fn closes_at_own_level_ahead(&self) -> bool",
+        "\n    }\n",
     );
+    for expected in [
+        "Tok::LBrace",
+        "Tok::RBrace",
+        "Tok::Eof",
+        "self.cursor.pos()",
+    ] {
+        assert!(
+            scan.contains(expected),
+            "closes_at_own_level_ahead must contain `{expected}`: {scan}"
+        );
+    }
     assert!(
-        mod_rs.contains("fn close_ahead_table("),
-        "the one-pass close-ahead builder exists"
+        !scan.contains(".rev()"),
+        "closes_at_own_level_ahead must be a forward scan: {scan}"
     );
 
-    // The block guard reads the table — no forward brace scan remains.
-    let guard = between(&stmt_rs, "fn closes_at_own_level_ahead", "\n}\n");
+    // The block guard asks the Parser gate directly — no forwarder and no
+    // raw window scan in frame/block.rs.
+    let guard = between(&stmt_rs, "let decl_head = ", ";\n");
     assert!(
-        guard.contains("self.close_ahead_at(self.pos)"),
-        "the guard must be a table lookup: {guard}"
+        guard.contains("p.closes_at_own_level_ahead()"),
+        "the guard must ask the Parser gate: {guard}"
     );
     assert!(
-        !guard.contains("for ") && !guard.contains("Tok::LBrace") && !guard.contains("Tok::RBrace"),
-        "the guard must not scan tokens: {guard}"
+        !stmt_rs.contains("fn closes_at_own_level_ahead")
+            && !stmt_rs.contains("for t in")
+            && !stmt_rs.contains("p.toks"),
+        "frame/block.rs must not carry a forwarder or scan tokens"
     );
     assert!(
         !stmt_rs.contains("for t in &p.toks")

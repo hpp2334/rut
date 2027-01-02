@@ -156,8 +156,8 @@ impl TypeFrame {
                             },
                             generics: Vec::new(),
                         }],
-                    }
-                    .allocate(&mut p.ast);
+                    };
+                    let t = p.alloc(t);
                     return self.pop_or_union(p, t, Depth::ZERO);
                 }
                 // a trait name in type position is the object type
@@ -179,10 +179,9 @@ impl TypeFrame {
                 let single = matches!(&self.stage, TyStage::Path { segs } if segs.is_empty());
                 p.bump();
                 if single && !matches!(p.tok(), Tok::Colon2 | Tok::Lt) {
-                    let t = crate::SelfTyNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                    }
-                    .allocate(&mut p.ast);
+                    let t = p.alloc(crate::SelfTyNode {
+                        span: p.span_from(self.lo.lo),
+                    });
                     return self.pop_or_union(p, t, Depth::ZERO);
                 }
                 Name {
@@ -202,11 +201,10 @@ impl TypeFrame {
                     if segs.is_empty() {
                         return Step::Pop(Done::Failed);
                     }
-                    let t = TyPathNode {
-                        span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                    let t = p.alloc(TyPathNode {
+                        span: p.span_from(self.lo.lo),
                         segs,
-                    }
-                    .allocate(&mut p.ast);
+                    });
                     let depth = if self.has_generics {
                         Depth::wrap(self.children, self.generic_open)
                     } else {
@@ -256,11 +254,10 @@ impl TypeFrame {
             TyStage::Path { segs } => std::mem::take(segs),
             _ => unreachable!(),
         };
-        let t = TyPathNode {
-            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+        let t = p.alloc(TyPathNode {
+            span: p.span_from(self.lo.lo),
             segs,
-        }
-        .allocate(&mut p.ast);
+        });
         let depth = if self.has_generics {
             Depth::wrap(self.children, self.generic_open)
         } else {
@@ -294,11 +291,10 @@ impl TypeFrame {
             return Step::Push(Frame::Type(TypeFrame::at(p, op)));
         }
         let elems = std::mem::take(elems);
-        let node = TyUnionNode {
-            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+        let node = p.alloc(TyUnionNode {
+            span: p.span_from(self.lo.lo),
             elems,
-        }
-        .allocate(&mut p.ast);
+        });
         let depth = Depth::wrap(self.children, self.lo);
         self.pop_or_union(p, node, depth)
     }
@@ -353,12 +349,11 @@ impl TypeFrame {
         };
         if !matches!(p.tok(), Tok::Arrow) {
             self.stage = TyStage::Init;
-            let t = TyFnNode {
-                span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+            let t = p.alloc(TyFnNode {
+                span: p.span_from(self.lo.lo),
                 params,
                 ret: None,
-            }
-            .allocate(&mut p.ast);
+            });
             let depth = Depth::wrap(self.children, self.lo);
             return self.pop_or_union(p, t, depth);
         }
@@ -373,21 +368,19 @@ impl TypeFrame {
                 match &mut self.stage {
                     TyStage::Union { .. } => self.union_absorb(p, t, cd),
                     TyStage::Opt => {
-                        let node = TyOptNode {
-                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        let node = p.alloc(TyOptNode {
+                            span: p.span_from(self.lo.lo),
                             inner: t,
-                        }
-                        .allocate(&mut p.ast);
+                        });
                         let depth = Depth::wrap(cd, self.lo);
                         self.pop_or_union(p, node, depth)
                     }
                     TyStage::Bracket => {
                         p.expect(Tok::RBracket);
-                        let node = TyArrayNode {
-                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        let node = p.alloc(TyArrayNode {
+                            span: p.span_from(self.lo.lo),
                             elem: t,
-                        }
-                        .allocate(&mut p.ast);
+                        });
                         let depth = Depth::wrap(cd, self.lo);
                         self.pop_or_union(p, node, depth)
                     }
@@ -405,11 +398,10 @@ impl TypeFrame {
                             let t = elems.into_iter().next().unwrap();
                             return self.pop_or_union(p, t, self.children);
                         }
-                        let node = TyTupleNode {
-                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        let node = p.alloc(TyTupleNode {
+                            span: p.span_from(self.lo.lo),
                             elems,
-                        }
-                        .allocate(&mut p.ast);
+                        });
                         let depth = Depth::wrap(self.children, self.lo);
                         self.pop_or_union(p, node, depth)
                     }
@@ -426,12 +418,11 @@ impl TypeFrame {
                     }
                     TyStage::FnRet { params } => {
                         let params = std::mem::take(params);
-                        let node = TyFnNode {
-                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                        let node = p.alloc(TyFnNode {
+                            span: p.span_from(self.lo.lo),
                             params,
                             ret: Some(t),
-                        }
-                        .allocate(&mut p.ast);
+                        });
                         let depth = Depth::wrap(self.children.max(cd), self.lo);
                         self.pop_or_union(p, node, depth)
                     }
@@ -450,7 +441,7 @@ impl TypeFrame {
                 }
             }
             Done::Fenced(f) => {
-                let h = f.error.alloc_plain(&mut p.ast);
+                let h = p.alloc(f.error);
                 self.absorb(p, Done::Ty(TyRef::Error(h), Depth::poison(p.span())))
             }
             Done::Failed => match self.stage {

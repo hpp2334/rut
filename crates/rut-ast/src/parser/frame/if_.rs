@@ -56,11 +56,11 @@ impl IfFrame {
         let d = match d {
             Done::Fenced(f) => match self.stage {
                 IfStage::Cond => {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     Done::Expr(ExprRef::Error(h), f.depth)
                 }
                 IfStage::Then | IfStage::Else => {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     let (b, d) = p.shallow_block(h, f.depth);
                     Done::Block(b, d)
                 }
@@ -120,13 +120,12 @@ impl IfFrame {
     fn finish(&mut self, p: &mut Parser, els: Option<ElseBranch>) -> Step {
         let cond = self.cond.take().expect("if without a condition");
         let then = self.then.take().expect("if without a then-block");
-        let node = IfNode {
-            span: Span::new(self.lo, p.prev_end.max(self.lo)),
+        let node = p.alloc(IfNode {
+            span: p.span_from(self.lo),
             cond,
             then,
             els,
-        }
-        .alloc_plain(&mut p.ast);
+        });
         Step::Pop(Done::If(node, Depth::wrap(self.depth, self.opener)))
     }
 }

@@ -127,7 +127,7 @@ impl EnumFrame {
                     doc: DocData::default(),
                 }
             );
-            self.members.push(node.allocate(&mut p.ast));
+            self.members.push(p.alloc(node));
             match p.tok() {
                 Tok::Comma => {
                     p.bump();
@@ -192,7 +192,7 @@ impl EnumFrame {
                 doc: DocData::default(),
             }
         );
-        Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+        Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {

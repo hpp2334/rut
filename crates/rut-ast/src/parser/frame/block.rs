@@ -9,17 +9,6 @@ use crate::lexer::token::Tok;
 use crate::parser::{Parser, UNCLOSED_BRACE_MSG};
 use crate::{BlockNode, ExprRef, StmtRef};
 
-impl Parser<'_> {
-    /// Does a `}` at the current block's own nesting level still lie ahead?
-    /// Used by the module-item recovery guard: a balanced body keeps its
-    /// in-block recovery, an actually unclosed body hands the next item back
-    /// to the module frame. O(1): reads the one-pass close-ahead table
-    /// built once in [`crate::parser::Parser::new`].
-    fn closes_at_own_level_ahead(&self) -> bool {
-        self.close_ahead_at(self.pos)
-    }
-}
-
 // ---- blocks ----
 
 pub(crate) struct BlockFrame {
@@ -69,7 +58,7 @@ impl BlockFrame {
             tail: None,
             depth: Depth::ZERO,
             cost,
-            before: p.pos,
+            before: p.pos(),
             dmark: p.mark(),
         }
     }
@@ -86,7 +75,7 @@ impl BlockFrame {
             tail: None,
             depth: Depth::ZERO,
             cost: 1,
-            before: p.pos,
+            before: p.pos(),
             dmark: p.mark(),
         }
     }
@@ -103,19 +92,19 @@ impl BlockFrame {
     /// unbraced block owns no `{` — it spans its statements when it
     /// holds any, nothing when it holds none (the empty slot at the
     /// cursor)
-    fn closed_span(&self, p: &Parser, ast: &crate::Ast) -> Span {
+    fn closed_span(&self, p: &Parser) -> Span {
         if self.braced {
             p.span_from(self.lo)
         } else {
             let first = self
                 .stmts
                 .iter()
-                .map(|s| s.span(ast).lo)
-                .chain(self.tail.map(|t| t.span(ast).lo))
+                .map(|s| p.stmt_span(*s).lo)
+                .chain(self.tail.map(|t| p.expr_span(t).lo))
                 .min();
             match first {
                 Some(lo) => p.span_from(lo),
-                None => Span::new(p.prev_end, p.prev_end),
+                None => p.empty_span(),
             }
         }
     }
@@ -150,17 +139,16 @@ impl BlockFrame {
             if !closed && self.braced {
                 p.err(Span::new(self.lo, self.lo + 1), UNCLOSED_BRACE_MSG);
             }
-            let node = BlockNode {
-                span: self.closed_span(p, &p.ast),
+            let node = p.alloc(BlockNode {
+                span: self.closed_span(p),
                 // the `}` closed the block; EOF did not
                 closed,
                 stmts: std::mem::take(&mut self.stmts),
                 tail: self.tail.take(),
-            }
-            .alloc_plain(&mut p.ast);
+            });
             return Step::Pop(Done::Block(node, Depth::wrap(self.depth, self.opener)));
         }
-        self.before = p.pos;
+        self.before = p.pos();
         self.dmark = p.mark();
         Step::Push(Frame::Stmt(StmtFrame::new(p)))
     }
@@ -193,7 +181,7 @@ impl BlockFrame {
                 self.depth = self.depth.max(f.depth);
                 let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
                 if !p.fence_dropped(last_is_error) {
-                    let h = f.error.alloc_plain(&mut p.ast);
+                    let h = p.alloc(f.error);
                     self.stmts.push(StmtRef::Error(h));
                 }
             }
@@ -204,18 +192,19 @@ impl BlockFrame {
                 // [before .. last consumed], and the token ahead of the
                 // cursor belongs to the next statement.
                 debug_assert!(
-                    p.pos > self.before,
+                    p.pos() > self.before,
                     "a failed statement leaves its first token behind the \
                      cursor (before {}, at {})",
                     self.before,
-                    p.pos
+                    p.pos()
                 );
                 // THE FENCE BOUND: the predicate before the fence — a
                 // dropped fence lands nothing
                 let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));
                 if !p.fence_dropped(last_is_error) {
                     let (before, mark) = (self.before, self.dmark);
-                    let h = p.fence(before, mark).alloc_plain(&mut p.ast);
+                    let e = p.fence(before, mark);
+                    let h = p.alloc(e);
                     self.stmts.push(StmtRef::Error(h));
                 }
             }

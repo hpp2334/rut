@@ -269,7 +269,7 @@ impl SurfaceFrame {
                         doc: DocData::default(),
                     }
                 );
-                Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+                Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
             }
             (SuStage::Members, Done::Failed) => self.recover(p, Boundary::NextBoundary),
             // the intrinsic primitive's body frame answers the whole
@@ -302,6 +302,6 @@ impl SurfaceFrame {
                 doc: DocData::default(),
             }
         );
-        Step::Pop(Done::Item(node.allocate(&mut p.ast), Depth::ZERO))
+        Step::Pop(Done::Item(p.alloc(node), Depth::ZERO))
     }
 }

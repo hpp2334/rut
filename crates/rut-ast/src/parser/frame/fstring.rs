@@ -44,11 +44,10 @@ impl FStrFrame {
         // references are its Path/Self leaf children (no expression
         // frame is pushed for them).
         Step::Pop(Done::Expr(
-            FStrNode {
+            p.alloc(FStrNode {
                 span: self.sp,
                 parts,
-            }
-            .allocate(&mut p.ast),
+            }),
             Depth::new(1, self.sp),
         ))
     }
@@ -156,11 +155,12 @@ impl Parser<'_> {
         let target = if let Some((err_span, msg)) = fail {
             let mark = self.mark();
             self.err(err_span, msg);
-            let h = self.fence_span(span, mark).alloc_plain(&mut self.ast);
+            let e = self.fence_span(span, mark);
+            let h = self.alloc(e);
             InterpolationRef::Error(h)
         } else {
             target.expect("a valid interpolation has a reference target")
         };
-        InterpolationExpr { span, target }.alloc_plain(&mut self.ast)
+        self.alloc(InterpolationExpr { span, target })
     }
 }

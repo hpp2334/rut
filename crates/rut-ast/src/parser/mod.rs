@@ -12,7 +12,8 @@
 //! diagnostics and fencing plumbing, the depth account, the one
 //! constructor and the one verb (`Parser::new(..).parse()`), the
 //! driver loop, the depth refusal and the skim_* skimmers; the
-//! production-side doors live beside them (`head.rs` the item-head
+//! production-side doors live beside them (`cursor.rs` the position
+//! owner, `head.rs` the item-head
 //! table, `generics.rs` the generic list, `recover.rs` the recovery
 //! transaction and its skippers, `tables.rs`/`specifier.rs` the
 //! grammar's public tables).
@@ -30,16 +31,18 @@
 //! a cold parse is the window covering the whole file; the one PUBLIC
 //! entry is `Doc::parse` (there is no free entry function beside it).
 
+use crate::ast::Allocate;
 use crate::lexer::diag::{Diag, DiagBudget, DEEP_MSG};
 use crate::lexer::source::offset_u32;
 use crate::lexer::span::{Span, MAX_DEPTH};
 use crate::lexer::token::{Comment, Tok, Token};
 use crate::Interner;
 use crate::{
-    BlockNode, CommentData, DocData, ErrorNode, ExprRef, Handle, ItemRef, ModuleNode, ParamRef,
-    PatRef, StmtRef, TyRef,
+    BlockNode, CommentData, DocData, ErrorNode, ExprRef, Handle, ItemRef, ModuleNode, NodeStore,
+    ParamRef, PatRef, StmtRef, TyRef,
 };
 
+mod cursor;
 mod frame;
 mod generics;
 mod head;
@@ -50,6 +53,7 @@ mod tables;
 pub use specifier::{spec_kind, SpecKind};
 pub use tables::{is_primitive_ty, is_reserved_kw, PRIMITIVE_TYS, RESERVED_KW};
 
+use cursor::Cursor;
 use frame::{Depth, Done, FenceKind, Fenced, Frame, FrameEntry, FrameSlot, Step};
 use recover::RecoverFrame;
 use tables::is_name_reserved;
@@ -57,45 +61,6 @@ use tables::is_name_reserved;
 /// The opener-owns-closer law's row: a consumed `{` whose body hit EOF or
 /// a module-item head before its own `}`.
 pub(crate) const UNCLOSED_BRACE_MSG: &str = "unclosed `{` — expected `}` before end of file";
-
-/// One-pass close-ahead table over a window's token indices: for each
-/// index, the nearest `RBrace` at or after it whose prefix brace balance
-/// equals the balance before that index (`usize::MAX` when none lies
-/// before the first `Eof`). A forward pass records the prefix balance,
-/// a backward pass keeps the nearest `RBrace` per balance — O(n) once
-/// per parse window, so [`Parser::close_ahead_at`] is O(1).
-fn close_ahead_table(toks: &[Token]) -> Vec<usize> {
-    let end = toks
-        .iter()
-        .position(|t| matches!(t.tok, Tok::Eof))
-        .unwrap_or(toks.len());
-    let mut table = vec![usize::MAX; toks.len()];
-    if end == 0 {
-        return table;
-    }
-    let mut prefix = Vec::with_capacity(end + 1);
-    let mut balance = 0i32;
-    prefix.push(balance);
-    for t in &toks[..end] {
-        match t.tok {
-            Tok::LBrace => balance += 1,
-            Tok::RBrace => balance -= 1,
-            _ => {}
-        }
-        prefix.push(balance);
-    }
-    let min = prefix.iter().copied().min().unwrap_or(0);
-    let max = prefix.iter().copied().max().unwrap_or(0);
-    let mut nearest = vec![usize::MAX; (max - min + 1) as usize];
-    for pos in (0..end).rev() {
-        let slot = (prefix[pos] - min) as usize;
-        if matches!(toks[pos].tok, Tok::RBrace) {
-            nearest[slot] = pos;
-        }
-        table[pos] = nearest[slot];
-    }
-    table
-}
 
 /// a name capture — the tree's own [`Name`](crate::Name): the ident's
 /// interning id AND its span (the parse verdict hover used to recover
@@ -208,17 +173,13 @@ pub(crate) struct Parser<'a> {
     /// the raw document text every token span indexes — identifier
     /// words and diagnostic `found` text are read from here
     src: &'a str,
-    /// the lexer's immutable token window — read through the cursor,
-    /// never cloned, rewritten, or inserted into
-    pub(crate) toks: &'a [Token],
-    /// the window's one-pass close-ahead table (`usize::MAX` = no
-    /// same-level `RBrace` ahead), indexed by token slice position
-    close_ahead: Vec<usize>,
-    /// the virtual-token cursor state: the second `Gt` of a split
-    /// `Tok::Shr` consumed by [`Parser::expect_gt`]. `peek(0)`/`tok()`/
-    /// `span()`/`bump()` consult this before the slice offset; one
-    /// `bump` consumes it and the cursor resumes in the slice
-    pending: Option<Token>,
+    /// the lexer's immutable token window — read only by this file's
+    /// gates behind an asserted position read, never cloned, rewritten,
+    /// or inserted into
+    toks: &'a [Token],
+    /// THE position — the one owner (`cursor.rs`); written only by
+    /// `bump` and `split_shr`
+    cursor: Cursor,
     /// the lexer's line-starts table over the same text `toks`
     /// indexes (absolute offsets — the file's own table); the
     /// member door's line predicate reads it. Non-empty:
@@ -226,9 +187,6 @@ pub(crate) struct Parser<'a> {
     /// references ride their own scoped token cursor and tokens are
     /// doc-absolute too
     lines: &'a [u32],
-    pub(crate) pos: usize,
-    /// debug monotone-cursor witness (C4)
-    max_pos: usize,
     /// THE ONE BUDGET — the document's panel in progress, held BY
     /// VALUE: the lex rows already ride it (the lex tier fenced them at
     /// [`Parser::parse`]'s start), the parse rows join them, and
@@ -237,33 +195,33 @@ pub(crate) struct Parser<'a> {
     diags: DiagBudget,
     frames: Vec<FrameSlot>,
     /// THE one depth budget counter: active structural AST parents.
-    pub(crate) depth: u32,
+    depth: u32,
     /// THE ONE-VERDICT RULE: the `nesting too deep` verdict's mark —
     /// the exempt row's panel index, `None` until the first crossing
     /// (the parser is its sole source). Every fence of the verdict is
     /// built at this mark, so each surviving fence carries the row.
     depth_verdict: Option<usize>,
-    // the capsule store — nodes land here, complete, once
-    pub(crate) ast: crate::Ast,
+    // the capsule store — reached ONLY through `alloc`/`get`/`expr_span`
+    // below; nodes land here, complete, once
+    ast: crate::Ast,
     /// the session's name table — the parse interns into it by `&mut`
     /// (the one-way interner law: the store keeps structure only)
     names: &'a mut Interner,
     /// the lexer's comment table — chains read attachment metadata here
     /// at allocation; the grammar itself never consults comments
-    pub(crate) comments: &'a [Comment],
+    comments: &'a [Comment],
     /// hi of the last consumed token — exact item spans end here
-    pub(crate) prev_end: u32,
+    prev_end: u32,
 }
 
 impl<'a> Parser<'a> {
     /// THE ONE CONSTRUCTOR — the entry and the verb are `new` and
     /// [`Parser::parse`] (law 13): several inputs are a struct's fields,
-    /// never an entry function's positional list, and the 17-field
-    /// literal lives here and nowhere else. The one-pass close-ahead
-    /// table is built here over the window's token indices; the parser
-    /// reads the window through `&[Token]` — the stream is the COLD LEX
-    /// and stays untouched (a split `>>` lives only in `pending` cursor
-    /// state). `lines` is the line-starts table in the coordinates `toks`
+    /// never an entry function's positional list, and the 12-field
+    /// literal lives here and nowhere else. The parser reads the window
+    /// through `&[Token]` — the stream is the COLD LEX and stays
+    /// untouched (a split `>>` lives only in `pending` cursor state).
+    /// `lines` is the line-starts table in the coordinates `toks`
     /// index; `comments` is the lexer's comment table the chains read
     /// attachment metadata from; `diags` is the document's budget BY
     /// VALUE — its rows are the lex tier's at this moment.
@@ -276,20 +234,11 @@ impl<'a> Parser<'a> {
         diags: DiagBudget,
     ) -> Parser<'a> {
         audit_tokens(src, toks);
-        let close_ahead = close_ahead_table(toks);
-        debug_assert_eq!(
-            close_ahead.len(),
-            toks.len(),
-            "the close-ahead table covers every token"
-        );
         Parser {
             src,
             toks,
-            close_ahead,
-            pending: None,
+            cursor: Cursor::new(toks.len()),
             lines,
-            pos: 0,
-            max_pos: 0,
             diags,
             frames: Vec::new(),
             depth: 0,
@@ -307,17 +256,12 @@ impl<'a> Parser<'a> {
 impl<'a> Parser<'a> {
     pub(crate) fn peek(&self, n: usize) -> &Token {
         if n == 0 {
-            if let Some(t) = &self.pending {
+            if let Some(t) = &self.cursor.pending {
                 return t;
             }
         }
-        let idx = self.pos + n - usize::from(self.pending.is_some());
-        debug_assert!(
-            self.pos < self.toks.len(),
-            "the cursor never passes the Eof (pos {}, the stream holds {} tokens)",
-            self.pos,
-            self.toks.len()
-        );
+        let pos = self.cursor.pos();
+        let idx = pos + n - usize::from(self.cursor.pending.is_some());
         self.toks
             .get(idx)
             .unwrap_or_else(|| self.toks.last().expect("the stream ends in Eof"))
@@ -337,18 +281,18 @@ impl<'a> Parser<'a> {
             "the stream ends in Eof — it is never empty"
         );
         debug_assert!(
-            self.pos >= self.max_pos,
+            self.cursor.pos >= self.cursor.max_pos,
             "the cursor only moves forward: pos {} is never below max_pos {}",
-            self.pos,
-            self.max_pos
+            self.cursor.pos,
+            self.cursor.max_pos
         );
-        self.max_pos = self.pos;
-        let sp = if let Some(t) = self.pending.take() {
+        self.cursor.max_pos = self.cursor.pos;
+        let sp = if let Some(t) = self.cursor.pending.take() {
             t.span
         } else {
             let sp = self.peek(0).span;
-            if self.pos < self.toks.len() - 1 {
-                self.pos += 1;
+            if self.cursor.pos < self.cursor.len() - 1 {
+                self.cursor.pos += 1;
             }
             sp
         };
@@ -361,13 +305,106 @@ impl<'a> Parser<'a> {
         self.prev_end = sp.hi;
         sp
     }
-    /// Does an `RBrace` close at this cursor's own relative brace level
-    /// at or ahead of `pos`? O(1) lookup into the one-pass window table.
-    pub(crate) fn close_ahead_at(&self, pos: usize) -> bool {
-        self.close_ahead
-            .get(pos)
-            .is_some_and(|&at| at != usize::MAX)
+
+    /// THE second motion verb: split a `>>` in CURSOR state only — consume
+    /// its first `>` (span `lo..lo+1`) and hold the second `Gt`
+    /// (`lo+1..hi`) as the pending virtual token until the next `bump`
+    /// consumes it; the stream is never rewritten. The forward-only witness
+    /// is `bump`'s: the next `bump` sees the advanced `pos`.
+    pub(crate) fn split_shr(&mut self) -> Span {
+        let sp = self.span();
+        debug_assert!(
+            matches!(self.tok(), Tok::Shr) && sp.hi == sp.lo + 2,
+            "a split takes the two-byte `>>` (got {:?} over {}..{})",
+            self.tok(),
+            sp.lo,
+            sp.hi
+        );
+        self.cursor.pos += 1; // a `Shr` is never the Eof: the slice resumes behind it
+        self.prev_end = sp.lo + 1;
+        self.cursor.pending = Some(Token {
+            tok: Tok::Gt,
+            span: Span::new(sp.lo + 1, sp.hi),
+        });
+        Span::new(sp.lo, sp.lo + 1)
     }
+
+    /// The cursor's slice index — a bookmark a frame compares or hands back
+    /// to `fence`. A position is the cursor's answered door, never a field.
+    pub(crate) fn pos(&self) -> usize {
+        self.cursor.pos()
+    }
+
+    /// a node with no token of its own spans nothing: the zero-width span at
+    /// the consumed end
+    pub(crate) fn empty_span(&self) -> Span {
+        Span::new(self.prev_end, self.prev_end)
+    }
+
+    /// Does a `}` at the cursor's own brace level still lie ahead — the
+    /// module-item recovery guard's question (`BlockFrame::next_stmt`: a
+    /// balanced body keeps an illegal declaration in the statement frame's
+    /// refusal lane, an unclosed one hands it back to the module frame).
+    /// Best-effort recovery pays its own way: ONE forward scan from the
+    /// cursor over the window, stopping at the first same-level `}` or the
+    /// `Eof` — O(distance), spent only when a declaration head stands
+    /// inside a body, never on a well-formed parse.
+    pub(crate) fn closes_at_own_level_ahead(&self) -> bool {
+        let pos = self.cursor.pos();
+        debug_assert!(
+            self.cursor.pending.is_none(),
+            "the scan starts at the cursor: no virtual token stands ahead of the slice (pos {pos})"
+        );
+        let mut depth = 0i32;
+        for t in &self.toks[pos..] {
+            match t.tok {
+                Tok::LBrace => depth += 1,
+                Tok::RBrace => {
+                    if depth == 0 {
+                        return true;
+                    }
+                    depth -= 1;
+                }
+                Tok::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// land a complete node in the store — THE allocation door every
+    /// frame asks (`p.alloc(node)`); the span-is-ordered sentence lives
+    /// in `Ast::alloc`, nowhere else
+    pub(crate) fn alloc<N: Allocate>(&mut self, node: N) -> N::Out {
+        node.allocate_into(&mut self.ast)
+    }
+
+    /// the typed read of a handle in the store — total (handles are
+    /// minted by the tree)
+    pub(crate) fn get<T: NodeStore>(&self, h: Handle<T>) -> &T {
+        h.get(&self.ast)
+    }
+
+    /// the span of an expression slot a child frame handed back
+    pub(crate) fn expr_span(&self, e: ExprRef) -> Span {
+        e.span(&self.ast)
+    }
+
+    /// the span of a statement slot a child frame handed back
+    pub(crate) fn stmt_span(&self, s: StmtRef) -> Span {
+        s.span(&self.ast)
+    }
+
+    /// the span of a pattern slot a child frame handed back
+    pub(crate) fn pat_span(&self, pat: PatRef) -> Span {
+        pat.span(&self.ast)
+    }
+
+    /// the span of a type slot a child frame handed back
+    pub(crate) fn ty_span(&self, ty: TyRef) -> Span {
+        ty.span(&self.ast)
+    }
+
     /// exact span helper: [lo .. last consumed] (the item-span law,
     /// D6: a node's span ends at its OWN last consumed token)
     pub(crate) fn span_from(&self, lo: u32) -> Span {
@@ -539,18 +576,9 @@ impl<'a> Parser<'a> {
             return true;
         }
         if matches!(self.tok(), Tok::Shr) {
-            // split `>>` in CURSOR state only: consume the first `>` (its
-            // span is `lo..lo+1`) and hold the second `Gt` (`lo+1..hi`)
-            // as the pending virtual token until the next bump consumes it
-            let sp = self.span();
-            if self.pos < self.toks.len() - 1 {
-                self.pos += 1;
-            }
-            self.prev_end = sp.lo + 1;
-            self.pending = Some(Token {
-                tok: Tok::Gt,
-                span: Span::new(sp.lo + 1, sp.hi),
-            });
+            // split `>>` in CURSOR state only — the pending virtual `Gt`
+            // rides `split_shr`
+            self.split_shr();
             return true;
         }
         let s = self.span();
@@ -606,11 +634,12 @@ impl<'a> Parser<'a> {
     /// region was consumed: the fence covers
     /// `[tok[start].lo .. prev_end]`. `start == pos` — the frame's
     /// child never began: see the empty case below. The frame that
-    /// keeps it lands it (`alloc_plain`). Call AFTER resyncing.
+    /// keeps it lands it through `p.alloc`. Call AFTER resyncing.
     pub(crate) fn fence(&mut self, start: usize, mark: usize) -> ErrorNode {
-        debug_assert!(start <= self.pos, "a fence starts at or behind the cursor");
+        let pos = self.cursor.pos();
+        debug_assert!(start <= pos, "a fence starts at or behind the cursor");
         let diags = self.diags_since(mark);
-        if start < self.pos {
+        if start < pos {
             let lo = self.toks[start].span.lo;
             debug_assert!(
                 lo <= self.prev_end,
@@ -628,7 +657,7 @@ impl<'a> Parser<'a> {
 
     /// A fence VALUE from an explicit span + diag watermark (the Pratt /
     /// postfix budget refusals, whose region is already parsed). The
-    /// frame that keeps it lands it (`alloc_plain`).
+    /// frame that keeps it lands it through `p.alloc`.
     pub(crate) fn fence_span(&mut self, span: Span, mark: usize) -> ErrorNode {
         let diags = self.diags_since(mark);
         self.fence_value(span, diags)
@@ -658,13 +687,12 @@ impl<'a> Parser<'a> {
         } else {
             Depth::new(1, span)
         };
-        let b = BlockNode {
+        let b = self.alloc(BlockNode {
             span,
             closed: false,
             stmts: vec![crate::StmtRef::Error(h)],
             tail: None,
-        }
-        .alloc_plain(&mut self.ast);
+        });
         (b, depth)
     }
 
@@ -780,11 +808,10 @@ impl<'a> Parser<'a> {
     /// a LEX row at this moment — one root-level `ErrorNode` per row,
     /// seeded ahead of the window (the pass that lived in `Doc::parse`).
     fn lex_fences(&mut self) -> Vec<ItemRef> {
+        let rows = self.diags.rows().to_vec();
         let mut pre_items = Vec::new();
-        for d in self.diags.rows() {
-            let h = self
-                .fence_value(d.span, vec![d.clone()])
-                .alloc_plain(&mut self.ast);
+        for d in rows {
+            let h = self.alloc(self.fence_value(d.span, vec![d]));
             pre_items.push(ItemRef::Error(h));
         }
         pre_items
@@ -809,7 +836,7 @@ impl<'a> Parser<'a> {
         }];
         while let Some(mut slot) = self.frames.pop() {
             let frames_before = self.frames.len() + 1;
-            let cursor_before = (self.pos, self.pending.is_some());
+            let cursor_before = (self.cursor.pos, self.cursor.pending.is_some());
             let mut done = inbox.take();
             let mut refused_at: Option<(usize, bool)> = None;
             loop {
@@ -823,7 +850,7 @@ impl<'a> Parser<'a> {
                                 refused_at != Some(cursor),
                                 "parser driver re-refused a depth fence without \
                                  progress at byte {} (frames {})",
-                                self.pos,
+                                self.cursor.pos,
                                 self.frames.len() + 1
                             );
                             refused_at = Some(cursor);
@@ -846,7 +873,7 @@ impl<'a> Parser<'a> {
                     }
                     Step::Recover(req) => {
                         let mark = slot.frame.recovery_mark(&slot.entry);
-                        let start_pos = self.pos;
+                        let start_pos = self.cursor.pos;
                         let entry = FrameEntry {
                             diag_len: self.diags.rows().len(),
                             opener: req.offender,
@@ -876,11 +903,11 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            let cursor_after = (self.pos, self.pending.is_some());
+            let cursor_after = (self.cursor.pos, self.cursor.pending.is_some());
             debug_assert!(
                 cursor_after != cursor_before || self.frames.len() != frames_before,
                 "parser driver made no progress at byte {} (frames {} -> {})",
-                self.pos,
+                self.cursor.pos,
                 frames_before,
                 self.frames.len()
             );
@@ -899,7 +926,7 @@ impl<'a> Parser<'a> {
         let before = self
             .toks
             .partition_point(|t| t.span.lo < span.lo)
-            .min(self.pos);
+            .min(self.cursor.pos);
         let mark = self.report_depth(span);
         if child.is_loop_frame() {
             self.skim_loop_construct();
@@ -908,7 +935,7 @@ impl<'a> Parser<'a> {
         }
         let error = self.fence(before, mark);
         let depth = Depth::poison(span);
-        let cursor = (self.pos, self.pending.is_some());
+        let cursor = (self.cursor.pos, self.cursor.pending.is_some());
         let fenced = Fenced { error, kind, depth };
         debug_assert!(
             fenced.depth.is_poisoned(),
@@ -1204,7 +1231,7 @@ impl Parser<'_> {
     /// parser: `p.item_fenced(f)`.
     pub(crate) fn item_fenced(&mut self, f: Fenced) -> Done {
         let d = f.depth;
-        let h = f.error.alloc_plain(&mut self.ast);
+        let h = self.alloc(f.error);
         match f.kind {
             FenceKind::Ty => Done::Ty(TyRef::Error(h), d),
             FenceKind::Pat => Done::Pat(PatRef::Error(h), d),
