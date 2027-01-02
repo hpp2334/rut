@@ -1,6 +1,6 @@
 ---
 name: Coding Rule
-description: The coding laws of this repo — read before writing, editing, or reviewing any source file, cutting a module or a type, writing a constructor, adding a field, a table or a door, or refactoring. Seven laws judge every shape. Construction scope — a value that takes more than one statement to build is built inside the scope of its own binding (a block expression or a named function), so a function body reads one step per named value and a construction's scratch never enters the caller's frame. Ownership — an artifact holds exactly what its construction produced: no lazy cell or placeholder field the constructor leaves empty; a derived pass belongs to the consumer that asks and is stored in that consumer's record, never inside the artifact. Organize by owner, not by action — a module is an owner (a type with its doors), never a pass, a verb, or a bag of free functions; a door moves to the owner its first parameter names unless that owner does not owe the answer. Single source of truth — a fact has one home (one field, one function, one table); everything else reads it, is handed it, or is a consumer's record built from it and rebuilt when it changes; "keep in sync" is a violation, never a maintenance note. The struct is the subject — an owner that drives a process (the `Parser`, a tree walk) owns its verbs: a caller addresses the instance (`Parser::new(..).parse()`, `p.at_decl_head()`), never a free function that drives the owner, and the owner's inputs are its constructor's parameters; a function over a value (a record, an enum, a row list) is not a subject and stays free. Asserted invariants — in the core modules (ast, abi, compiler, runtime and their kind) a relation the types cannot carry (cursor bounds, char boundaries, ordering, ownership, arithmetic bounds, loop progress) is stated where it can break as a `debug_assert!` whose message is the invariant in words; the lexer is the reference. An owner's state is private — a field of an owner (the `Parser`, an actor, a capsule) is private and its readers ask a door that carries the relation; a `pub(crate)` field is dispersion — every reader re-derives the relation and the invariant loses its home (cohesion and convergence). Each law names its forbidden shapes and its tell; AGENTS.md's "Precision" section is the companion law on invariants and defensive code.
+description: The coding laws of this repo — read before writing, editing, or reviewing any source file, cutting a module or a type, writing a constructor, adding a field, a table or a door, or refactoring. Seven laws judge every shape. Construction scope — a value that takes more than one statement to build is built inside the scope of its own binding (a block expression or a named function), so a function body reads one step per named value and a construction's scratch never enters the caller's frame. Ownership — an artifact holds exactly what its construction produced: no lazy cell or placeholder field the constructor leaves empty; a derived pass belongs to the consumer that asks and is stored in that consumer's record, never inside the artifact. Organize by owner, not by action — a module is an owner (a type with its doors), never a pass, a verb, or a bag of free functions; a door moves to the owner its first parameter names unless that owner does not owe the answer. Single source of truth — a fact has one home (one field, one function, one table); everything else reads it, is handed it, or is a consumer's record built from it and rebuilt when it changes; "keep in sync" is a violation, never a maintenance note. The struct is the subject — an owner that drives a process (the `Parser`, a tree walk) owns its verbs: a caller addresses the instance (`Parser::new(..).parse()`, `p.item_head()`), never a free function that drives the owner, and the owner's inputs are its constructor's parameters; a function over a value (a record, an enum, a row list) is not a subject and stays free. Asserted invariants — in the core modules (ast, abi, compiler, runtime and their kind) a relation the types cannot carry (cursor bounds, char boundaries, ordering, ownership, arithmetic bounds, loop progress) is stated where it can break as a `debug_assert!` whose message is the invariant in words; the lexer is the reference. An owner's state is private — a field of an owner (the `Parser`, an actor, a capsule) is private and its readers ask a door that carries the relation; a `pub(crate)` field is dispersion — every reader re-derives the relation and the invariant loses its home (cohesion and convergence). Each law names its forbidden shapes and its tell; AGENTS.md's "Precision" section is the companion law on invariants and defensive code.
 ---
 
 # Coding Rule
@@ -140,8 +140,8 @@ maintenance instruction.
 // one storage: the visibility is a read of the modifier chain, never a field
 pub fn vis(&self) -> Vis { item_vis(&self.modifiers) }     // no `vis: Vis` to go stale
 
-// one spelling of a rule: callers ask the table's one reader
-if p.at_decl_head() { .. }       // never a second `matches!(p.item_head(), ..)`
+// one spelling of a rule: callers ask the table's own door on its answer
+if p.item_head().is_decl_head() { .. }   // never a second `matches!(p.item_head(), ..)` in a frame
 
 // a derived record names its source and dies with its version
 let index = TreeIndex::build(doc.ast());   // rebuilt when the file's doc is
@@ -204,7 +204,7 @@ list of rows, text or numbers. Not every struct is a subject.
 ```rust
 // an actor's door is addressed to the actor
 let ast = Parser::new(src, toks, lines, comments, names, diags).parse();  // the verb on its owner, not a free entry over its inputs
-if p.at_decl_head() { .. }                                                    // not at_decl_head(p)
+if p.item_head().is_decl_head() { .. }                                      // not is_decl_head(p)
 let tree = AstPrinter::tree(&doc);                                            // the walk's counter is the printer's field
 
 // functions over values stay free
@@ -222,6 +222,17 @@ fn push_part(state: &mut LiteralState, part: FPart) { .. }   // a state record t
   `Frame::step(&mut self, p: &mut Parser)` drives the frame's own stage
   and `Handle::get(self, ast)` reads through the store (AGENTS.md:
   behavior lives on nodes and handles with the store as ctx).
+- **A capsule inside an actor owns its entry and its policy.** The
+  parser's frames are the `Parser`'s state (its frame stack), and each is a
+  small owner: a frame's constructor spells how it is entered
+  (`FnFrame::entered_on` consumes the `async` word and records it — through
+  `p.bump()`), a list frame spells the heads it accepts and its own
+  refusals (`ModuleFrame::refuse_head`, `ExportFrame::step`), and the one
+  kind → frame table is the frames' own (`Frame::entered`). The actor owes
+  the facts — the one table `Parser::item_head` and the doors on its answer
+  (`ItemHead::is_decl_head`) — never a method per frame
+  (`Parser::classify_item` is retired). A reading several frames share is a
+  door on the answer type, never re-spelled in a frame.
 - **Not a violation:** a function of values (above); an associated
   function addressed to the type it answers for (`Doc::parse(src,
   names)`, `TreeIndex::build(&ast)`, `Locals::over(doc)`).
@@ -232,7 +243,7 @@ fn push_part(state: &mut LiteralState, part: FPart) { .. }   // a state record t
   first parameter is the real subject (`Types::place(ctx, ..)` is
   gone — `self` is the subject).
 - **The tell:** a call whose first argument is the same actor on every
-  line of a file (`item_head(p)`, `classify_item(p)`, `sync_item(p)`);
+  line of a file (`item_head(p)`, `is_decl_head(p)`, `sync_item(p)`);
   an actor's state threaded through every function of a file (`next:
   &mut u32`); an actor's inputs as the parameter list of a free
   function.
