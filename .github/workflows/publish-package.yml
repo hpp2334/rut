@@ -26,6 +26,10 @@ jobs:
           toolchain: 1.100.0
           targets: wasm32-unknown-unknown, wasm32-wasip3
 
+      - name: Install sccache
+        # .cargo/config.toml names sccache as the workspace's rustc-wrapper
+        run: sudo apt-get install -y sccache
+
       - name: Resolve package directory
         id: package
         shell: bash

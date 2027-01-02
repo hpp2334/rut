@@ -1,8 +1,8 @@
 /target
 
-# linked git worktrees — the `batch-plan-impl` worker slots
-# (`.worktrees/<slug>/w<k>`, each with its own tree, index and
-# `target/`); never part of the tree
+# linked git worktrees — the `batch-plan-impl` slot pool
+# (`.worktrees/w<k>`, each with its own tree, index and warm `target/`;
+# claimed and released, never removed); never part of the tree
 /.worktrees/
 /.wrangler/
 demo/node_modules

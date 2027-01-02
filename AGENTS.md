@@ -131,10 +131,11 @@ The workspace toolchain is **stable `1.100.0`** (`rust-toolchain.toml`,
 wasm targets are `wasm32-unknown-unknown` (guest/engine/compiler wasm
 builds and wasm32 clippy) and `wasm32-wasip3` (WASI 0.3 component provider
 artifacts). `scripts/preflight-toolchains.sh` verifies/installs the pinned
-stable toolchain, both targets, and the exact locked helper crates the
+stable toolchain, both targets, the exact locked helper crates the
 runtime/provider lane uses (`wat = "=1.240.0"`, `wasmparser =
-"=0.240.0"`, `wasm-encoder = "=0.240.0"` in `Cargo.lock`); there is **no
-`wasm-tools` CLI** dependency. Preview1 is not a target of the workspace.
+"=0.240.0"`, `wasm-encoder = "=0.240.0"` in `Cargo.lock`), and sccache,
+the workspace's `rustc-wrapper` (`.cargo/config.toml` names it); there
+is **no `wasm-tools` CLI** dependency. Preview1 is not a target of the workspace.
 Exact build flags live in `scripts/wasm-flags.env`:
 RUNTIME flags (import-memory/no-entry, stack-first, guard transform),
 GUEST flags (import-memory/no-entry, may only re-export imported memory),
@@ -240,15 +241,17 @@ does in it. Every change lands one way, whatever its size:
 2. **Land.** On that ask, `batch-plan-impl` runs the plan unattended
    (`.opencode/skills/batch-plan-impl/SKILL.md`): the orchestrating
    session stays here on `main` and touches nothing — it pushes one
-   batch branch, and every worker session does its task in its own
-   linked `git worktree` under `.worktrees/<slug>/w<k>` (gitignored;
-   its own tree, index and `target/`; locked while a session owns it —
-   `git worktree list` names the owner), landing on the shared branch by
+   batch branch, and every worker session does its task in one of the
+   pooled `git worktrees` under `.worktrees/w<k>` (a persistent pool,
+   gitignored: each keeps its warm `target/` across batches; locked
+   while a session owns it — `git worktree list` names the owner),
+   landing on the shared branch by
    replay + fast-forward push (`wt-sync push`) — never a hand-typed
    push, never a force. When the last wave's review closes, one landing
    session squash-merges the branch into `main` as a single commit and
    pushes it; the orchestrator fast-forwards this checkout (`ff main`)
-   and deletes the batch branch and the slots.
+   and deletes the batch branch; the slots are released (unlocked),
+   never removed.
 
 No session implements a plan by editing this checkout. A session that
 finds itself doing so has broken this law: stop, leave the tree for

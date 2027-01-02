@@ -4,6 +4,8 @@
 #   - active stable 1.100.0
 #   - wasm32-unknown-unknown + wasm32-wasip3
 #   - exact locked wat=1.240.0, wasmparser=0.240.0, wasm-encoder=0.240.0
+#   - sccache (the workspace rustc-wrapper — verified only, never installed;
+#     a missing binary is a loud failure with the install line)
 # No wasm-tools CLI is required or used.
 set -euo pipefail
 
@@ -30,10 +32,19 @@ ensure_target() {
     fi
 }
 
+ensure_sccache() {
+    if ! command -v sccache >/dev/null 2>&1; then
+        echo "preflight: sccache is not on PATH — .cargo/config.toml names it as the rustc-wrapper; install it: sudo apt-get install sccache (Debian/Ubuntu), brew install sccache (macOS), or cargo install sccache --locked" >&2
+        exit 1
+    fi
+    log "sccache: $(sccache --version)"
+}
+
 ensure_toolchain "$RUT_STABLE_TOOLCHAIN"
 ensure_target "$RUT_STABLE_TOOLCHAIN" "$RUT_WASM_TARGET_UNKNOWN"
 wasi_target="${RUT_WASM_TARGET_WASIP3:-wasm32-wasip3}"
 ensure_target "$RUT_STABLE_TOOLCHAIN" "$wasi_target"
+ensure_sccache
 
 stable_ver="$(rustc "+${RUT_STABLE_TOOLCHAIN}" --version)"
 if [[ "$stable_ver" != rustc\ 1.100.0\ \(* ]]; then

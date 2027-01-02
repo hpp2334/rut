@@ -11,3 +11,11 @@
 # Scoped to this target only — other targets are unaffected.
 [target.x86_64-apple-darwin]
 linker = "scripts/codesign-cc.sh"
+
+# Every rustc invocation in this workspace goes through sccache: the
+# main checkout, every pooled slot of batch-plan-impl (a stable path,
+# where the cache answers in full after any invalidation), wasm-pack
+# and CI. The binary is verified by scripts/preflight-toolchains.sh;
+# nothing is assumed from a machine's ~/.cargo/config.toml.
+[build]
+rustc-wrapper = "sccache"

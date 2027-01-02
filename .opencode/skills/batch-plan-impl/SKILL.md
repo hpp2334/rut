@@ -1,6 +1,6 @@
 ---
 name: Batch Plan Implementation
-description: Land an approved plan — the repo's ONE way to implement anything (AGENTS.md's landing law keeps the main checkout read-only). Run it whenever the user asks to execute, land, ship or run a plan, in any wording ("go", "execute the plan", "land it", "use batch-plan-impl"); a plan that was merely written or saved never runs by itself, and there is no "implement directly" fallback. Once asked: execute the plan unattended — the orchestrator stays on `main` in the main checkout and touches nothing there; it pushes one batch branch to the remote (never checked out anywhere) and runs every worker in its own linked git worktree under `.worktrees/<slug>/w<k>` (gitignored; its own tree, index and `target/`; slots are reused across waves so builds stay warm). The orchestrator reads the plan's swarm execution graph (task IDs, declared file scopes, dependencies, relay facts, waves) and VALIDATES/AMENDS it into its own schedule (step 1s): it inspects the repo when the plan's scope is stale, splits or merges tasks along disjoint file boundaries, builds the dependency order, and packs independent tasks into parallel waves (the wave, not a plan milestone, is the dispatch unit), serializing only true dependencies. It determines the model group from models.jsonc (user-named, else inferred from the current orchestrator model: main.main → main, oc.main → oc, fallback main), switches its own session's model (keeping build mode) to that group's orchestrator ref, creates one headless OpenCode session per task of the current wave in its slot, each pinned to that group's balance ref, and dispatches their prompts in parallel; each worker lands on the shared branch only through the landing script `wt-sync push` (replay its commits onto the branch tip, fast-forward push — never a force; a conflict is the worker's to resolve and the same command continues), while a small watch-only subagent on the balance ref polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies commits + landed state through `wt-sync status`, and reports; after each wave a plan-alignment review subagent — pinned to the balance ref, like every dispatched session — reviews the landed diff against the plan and against the repo's coding laws (`.opencode/skills/coding-rule/SKILL.md`, which the reviewer reads itself — never pasted into its prompt) in the tip slot's worktree, and any misalignment, coding-law violation or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; the branch is append-only (never rebased or force-pushed mid-batch); when the last wave's review closes, one landing session squash-merges the branch into `main` as a single commit (conflicts resolved there, the plan's gates re-run, `wt-sync land` / `rebase-main` / `push-main`), and the orchestrator verifies, pushes nothing itself, fast-forwards the main checkout (`ff main`), and removes the slots and the remote batch branch. No user interaction once asked: decide autonomously, retry once, never delete sessions.
+description: Land an approved plan — the repo's ONE way to implement anything (AGENTS.md's landing law keeps the main checkout read-only). Run it whenever the user asks to execute, land, ship or run a plan, in any wording ("go", "execute the plan", "land it", "use batch-plan-impl"); a plan that was merely written or saved never runs by itself, and there is no "implement directly" fallback. Once asked: execute the plan unattended — the orchestrator stays on `main` in the main checkout and touches nothing there; it pushes one batch branch to the remote (never checked out anywhere) and runs every worker in one of the persistent pooled git worktrees `.worktrees/w<k>` (gitignored; its own tree, index and `target/`; claimed and released — never created per slug, never removed — so builds stay warm across batches). The orchestrator reads the plan's swarm execution graph (task IDs, declared file scopes, dependencies, relay facts, waves) and VALIDATES/AMENDS it into its own schedule (step 1s): it inspects the repo when the plan's scope is stale, splits or merges tasks along disjoint file boundaries, builds the dependency order, and packs independent tasks into parallel waves (the wave, not a plan milestone, is the dispatch unit), serializing only true dependencies. It determines the model group from models.jsonc (user-named, else inferred from the current orchestrator model: main.main → main, oc.main → oc, fallback main), switches its own session's model (keeping build mode) to that group's orchestrator ref, creates one headless OpenCode session per task of the current wave in its slot, each pinned to that group's balance ref, and dispatches their prompts in parallel; each worker lands on the shared branch only through the landing script `wt-sync push` (replay its commits onto the branch tip, fast-forward push — never a force; a conflict is the worker's to resolve and the same command continues), while a small watch-only subagent on the balance ref polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies commits + landed state through `wt-sync status`, and reports; after each wave a plan-alignment review subagent — pinned to the balance ref, like every dispatched session — reviews the landed diff against the plan and against the repo's coding laws (`.opencode/skills/coding-rule/SKILL.md`, which the reviewer reads itself — never pasted into its prompt) in the tip slot's worktree, and any misalignment, coding-law violation or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; the branch is append-only (never rebased or force-pushed mid-batch); when the last wave's review closes, one landing session squash-merges the branch into `main` as a single commit (conflicts resolved there, the plan's gates re-run, `wt-sync land` / `rebase-main` / `push-main`), and the orchestrator verifies, pushes nothing itself, fast-forwards the main checkout (`ff main`), and releases the slots (unlock only — the pool persists) and deletes the remote batch branch. No user interaction once asked: decide autonomously, retry once, never delete sessions.
 ---
 
 # Batch Plan Implementation
@@ -40,11 +40,11 @@ The batch owns exactly two things:
   the only spelling of it anyone uses, and the branch is **append-only**
   (fast-forward pushes only, never rebased or force-pushed mid-batch —
   a rewrite would invalidate every live slot);
-- the **slots** — linked git worktrees under `.worktrees/<slug>/w<k>`
-  (gitignored), each with its own working tree, its own index and its
-  own `target/`. A worker session's whole world is its slot; the shared
-  branch is where a wave integrates; the slot at the branch tip is what
-  a review reads.
+- the **slots** — persistent pooled worktrees under `.worktrees/w<k>`
+  (gitignored; claimed and released, never created per batch or removed),
+  each with its own working tree, its own index and its own `target/`.
+  A worker session's whole world is its slot; the shared branch is where
+  a wave integrates; the slot at the branch tip is what a review reads.
 
 A worker lands through the one landing script, `wt-sync push`: replay
 its commits onto the branch tip and fast-forward push. A conflict with
@@ -87,13 +87,13 @@ strictly sequentially — parallelism lives INSIDE a wave, never across
 waves (a wave is the unit that lands and is reviewed as one). After the
 last wave, a **landing session** squash-merges the branch into `main`
 as one commit; you fast-forward the main checkout, then delete the
-batch branch and the slots (4h).
+batch branch and release the slots (4h).
 
 ## Division of labor
 
 | Actor | Does | Never does |
 | --- | --- | --- |
-| You (orchestrator) | plan/execution-graph parsing, swarm-readiness check, push the empty batch branch, prepare slots (`git worktree add` / reset, `wt-sync init`, `wt-sync owner`), session create, prompt dispatch (wave/task + fix-round + landing round), subagent spawn, batch control, the landing's mechanical verification + `ff main` + branch and slot removal, authoring relay notes (4p) | implement a task itself, edit a file anywhere, resolve a conflict, land or rewrite a commit, build or test, write in the main checkout (beyond `ff main`), delete a session |
+| You (orchestrator) | plan/execution-graph parsing, swarm-readiness check, push the empty batch branch, claim free slots (lock, `wt-sync init`), create the session, name the owner (`wt-sync owner`), dispatch (wave/task + fix-round + landing round), subagent spawn, batch control, the landing's mechanical verification + `ff main` + branch removal and slot release, authoring relay notes (4p) | implement a task itself, edit a file anywhere, resolve a conflict, land or rewrite a commit, build or test, write in the main checkout (beyond `ff main`), delete a session, run git inside a claimed slot |
 | Watch subagent (one per wave, small prompt) | poll 60s across ALL the wave's task sessions, detect stall/timeout, relay orchestrator-authored context notes between task sessions when their trigger fires, verify commits + landed state (`wt-sync status` in each slot), extract summaries, report | create sessions, author task instructions or relay notes, edit files, commit, push, delete sessions |
 | Review subagent (one per review round, `general` agent) | read-only plan-alignment review (4d) inside the tip slot: diff vs the wave's plan text/task scopes and vs the repo's coding laws, which it reads itself (the coding-rule skill), verdict + prioritized issue list; may read files and run only related builds/tests there when needed | edit files, commit, push, land, touch the main checkout or any other slot, create sessions, message task sessions |
 | Landing session (one headless worker session) | squash-merge the branch into one commit over `origin/main`, resolve the merge's conflicts, run the plan's gates, author the squash message, push `main` through `wt-sync` | new features or refactors, force-push, touch the main checkout or any other slot |
@@ -204,9 +204,11 @@ batch branch and the slots (4h).
 | The main checkout is dirty | Irrelevant to the batch: it is never touched and never stashed. Record it in the run log — the user's own uncommitted work stays exactly where it is. |
 | No `origin`, or its fetch fails at the precondition | Stop and report: the batch branch lives on the remote. |
 | The remote already has `batch-plan-impl/<slug>` | STOP before any session exists and report: that is a batch still running in another session, or a stopped one left for review — its branch and slots are the recovery point, not a name to suffix. The user deletes it to start over, or inspects it. |
-| `.worktrees/<slug>` exists locally while the remote has no `batch-plan-impl/<slug>` | STOP before anything is pushed or created and report: stale slots of a batch that ended elsewhere or whose branch was deleted by hand — `git worktree list --porcelain` names each slot's last owner in its `locked` line; the user removes them (`git worktree unlock` + `git worktree remove`). |
+| No free slot (every `w*` in `.worktrees/` is locked) | Add `w<k+1>` at `origin/main` (`git -C "$ROOT" worktree add --detach "$ROOT/.worktrees/w<k+1>" origin/main` — cold by design) and record it in the run log. |
+| A dirty unlocked slot | Skip it and report it in the run log — never reset it (a batch that died before releasing left it); if it must go, the user clears it. |
+| A `.worktrees/<other>/` directory (a per-slug slot of a batch started under the previous skill) | Not pool property; leave it — its batch finishes under the text it started with. If the user wants one gone, the user removes them (`git worktree unlock` + `git worktree remove`); the pool never touches another batch's directory. |
 | `wt-sync.mjs` is missing from `origin/main` (the slots carry what the branch was cut from), or `node` is not on `PATH` | Stop and report — commit the skill's script to `main` first / install Node; never improvise pushes by hand. |
-| Wave/task FAILED (no commit / not landed / dirty slot / outcome != succeeded) | Retry the failed task ONCE with a fresh session in the SAME slot, re-prepared with step 3's RETRY block (a stopped replay is aborted, which returns the slot to the worker's own unpushed commits; uncommitted edits are dropped). The retry prompt adds the landed-state note: "this slot holds the previous attempt's unpushed commits (`git log origin/<branch>..HEAD`): continue from them". |
+| Wave/task FAILED (no commit / not landed / dirty slot / outcome != succeeded) | Retry the failed task ONCE with a fresh session in the SAME slot — the retry prompt's step 1 is `git reset -q --hard HEAD && git clean -fdq`: it keeps the attempt's unpushed commits and drops its uncommitted edits. The retry prompt adds the landed-state note: "this slot holds the previous attempt's unpushed commits (`git log origin/<branch>..HEAD`): continue from them". |
 | PARALLEL: one task failed, siblings fine | Retry ONLY the failed task once (fresh session, same slot, same prompt + updated landed-state); siblings proceed untouched. |
 | PARALLEL: a task's push conflicts with a sibling's landed commit | The designed path: `wt-sync push` exits 3 and lists the paths; the worker resolves both intents and re-runs. A worker that reports it cannot resolve is FAILED → the one retry. |
 | PARALLEL: a task needs a sibling's landed facts mid-flight | The watcher fires the pre-arranged relay (4p); if none was arranged, the watcher reports and the orchestrator authors one. |
@@ -216,7 +218,7 @@ batch branch and the slots (4h).
 | Review subagent itself fails (no verdict / crashes / times out) | Retry the review ONCE with a fresh subagent; if it still fails, record the skipped gate and continue to the next wave, flagging the wave in the final report. |
 | Wave fails after retry | **Stop the batch** — later waves likely depend on it. Leave the branch and every slot for review: nothing is landed, nothing is removed. |
 | A wave ends, green or not | Fetch and record main drift (`git -C "$ROOT" rev-list --count "$BASE..origin/main"`) in the run log — informational. The branch is never rebased mid-batch; drift is resolved once, at the landing (4h). |
-| The landing session FAILS: gates red for a reason outside the merge, a gate without its evidence log (or one not ending `exit=0`), conflicts it cannot resolve, or it stops with nothing pushed | Retry the landing ONCE with a fresh session in the same slot, re-pointed at main first: `git -C "$LAND" reset -q --hard; git -C "$LAND" clean -fdq; git -C "$LAND" fetch -q origin main; git -C "$LAND" checkout -q --detach origin/main`. Still failing → stop: the branch and the landing slot stay exactly as they are, the report names both, and the hand landing is the user's (`use git-end` from a worktree holding the branch, or a manual squash-merge). |
+| The landing session FAILS: gates red for a reason outside the merge, a gate without its evidence log (or one not ending `exit=0`), conflicts it cannot resolve, or it stops with nothing pushed | Retry the landing ONCE with a fresh session in the same slot; its prompt's step 1 puts the slot at latest main (`git fetch -q origin && git reset -q --hard origin/main && git clean -fdq`). Still failing → stop: the branch and the landing slot stay exactly as they are (the slot stays locked), the report names both, and the hand landing is the user's (`use git-end` from a worktree holding the branch, or a manual squash-merge). |
 | `origin/main` moves during the landing | The script's designed path: `wt-sync push-main` exits 5 → `wt-sync rebase-main` → gates again → `wt-sync push-main` (the landing prompt spells it). |
 | The final fast-forward of the main checkout is refused (the user's files in the way, or another branch is checked out there) | Record "ff main pending" with the exact git output; never stash, reset, or switch anything there. The landing itself is complete on `origin/main`. |
 | A wave surfaces a defect OUTSIDE every plan's scope | Record it as a finding at the wave's end (4f), with its evidence. Never fix it inside the batch; name its candidate home; continue. |
@@ -397,7 +399,7 @@ SLUG=<the plan's semantic slug>                         # the plan file's basena
                                                         # a plan that lives only in the conversation: its title/law,
                                                         # lowercase alphanumerics and '-'
 BRANCH=batch-plan-impl/$SLUG                            # already on the remote → policy table (a running or stopped batch owns it)
-test ! -e "$ROOT/.worktrees/$SLUG"                      # stale slots of an ended batch → policy table
+ls -d "$ROOT"/.worktrees/w* 2>/dev/null                 # the pool as it stands — record it in the run log
 git -C "$ROOT" push origin "$BASE:refs/heads/$BRANCH"   # the branch now exists remotely, at main's tip
 git -C "$ROOT" fetch -q origin "$BRANCH"
 git -C "$ROOT" status --porcelain                       # the user's own state — recorded, never touched
@@ -407,52 +409,64 @@ mkdir -p "$SCRATCH"
 ```
 
 No local branch is created and nothing is checked out: `origin/$BRANCH`
-is the only spelling of the batch branch anyone uses. Record `$ROOT`,
-`$BASE`, `$BRANCH`, the main checkout's status, disk and the machine
-budget in the run log.
+is the only spelling of the batch branch anyone uses. A new machine has
+no pool yet — the listing prints nothing, and the first claim adds
+`w1` (cold by design). Record `$ROOT`, `$BASE`, `$BRANCH`, the pool
+listing, the main checkout's status, disk and the machine budget in the
+run log.
 
-**Slots.** A slot is one linked worktree, `.worktrees/<slug>/w<k>`
-(`w1`, `w2`, …), prepared by the orchestrator right before the session
-that uses it exists. Slots are REUSED from wave to wave (the next wave's
-task takes a slot whose previous wave closed green), so each slot pays
-one cold build per batch and builds incrementally afterwards — sccache
-shares dependency compiles across worktrees only partially (its key
-carries the `--extern` path strings), so slot reuse, not the cache, is
-what keeps later waves warm.
+**Slots.** A slot is one of the persistent pooled worktrees
+`.worktrees/w1`, `w2`, … — named for the pool, never created per slug —
+each keeping its own `target/` for as long as it exists. A batch claims
+free slots and releases them; it never creates a slot and never removes
+one. The first batch on a machine pays a cold build; every later one
+starts warm.
+
+**The claim (you).** A slot is FREE iff it is unlocked and clean. Claim
+in this order — the claim precedes the session: lock naming the task,
+`wt-sync init` (the batch branch, re-recorded at every claim), create
+the session in the slot, re-lock naming the session, dispatch. A locked
+slot is never claimed; a dirty unlocked slot is skipped and reported,
+never reset; no free slot → add `w<k+1>` at `origin/main` (policy
+table).
 
 ```sh
-WT=$ROOT/.worktrees/$SLUG/w1
 WT_SYNC=$ROOT/.opencode/skills/batch-plan-impl/scripts/wt-sync.mjs
 
-# a NEW slot — at the branch tip, detached (the parent directories are created):
-git -C "$ROOT" worktree add --detach "$WT" "origin/$BRANCH"
-
-# a REUSED slot (its last task's wave closed green) — back to the tip, clean:
-git -C "$WT" rebase --abort 2>/dev/null || git -C "$WT" merge --abort 2>/dev/null || true
-git -C "$WT" reset -q --hard
-git -C "$WT" clean -fdq                     # untracked scratch goes; the ignored target/ stays
-git -C "$WT" fetch -q origin "$BRANCH"
-git -C "$WT" checkout -q --detach "origin/$BRANCH"
-
-# a RETRY of a failed task in its own slot — KEEP its commits, drop its uncommitted
-# edits. Never the reuse block here: that would move the slot back to the tip and
-# orphan the attempt's commits.
-git -C "$WT" rebase --abort 2>/dev/null || git -C "$WT" merge --abort 2>/dev/null || true
-git -C "$WT" reset -q --hard
-git -C "$WT" clean -fdq
-
-# all three: record the batch branch in the slot's own git dir (once per slot)
-node "$WT_SYNC" init "$WT" "$BRANCH"
-SLOT_BASE=$(git -C "$WT" rev-parse HEAD)    # record: the slot's start for this task
+# CLAIM a free slot: unlocked and clean (locked slots are never claimed)
+for wt in "$ROOT"/.worktrees/w*; do
+  locked=$(git -C "$ROOT" worktree list --porcelain | awk -v w="$wt" '$1=="worktree"{f=($2==w)} f && /^locked/{print "yes"}')
+  [ "$locked" = yes ] && continue
+  [ -n "$(git -C "$wt" status --porcelain)" ] && { echo "dirty unlocked slot: $wt — skipped, reported"; continue; }
+  WT="$wt"; break
+done                                                        # none free → policy table: add w<k+1> at origin/main
+node "$WT_SYNC" init "$WT" "$BRANCH"                              # the batch branch, recorded in the slot
+node "$WT_SYNC" owner "$WT" "$BRANCH - Wave <n>: Task <id>"       # the claim (locked before any session exists)
+SID=$(opencode api post /api/session --data "$(jq -n --arg t "Wave <n>: Task <id> — <title>" --arg d "$WT" --arg m "$MODEL_JSON" '{title:$t,location:{directory:$d},model:($m|fromjson)}')" | jq -r '.data.id')
+node "$WT_SYNC" owner "$WT" "$BRANCH - Wave <n>: Task <id> - session $SID"   # the owner, named
 ```
 
-Then, once the session exists, `wt-sync owner` locks the slot and names
-it (4a); a reused slot's new owner replaces the previous one.
+**The worker prepares its slot.** The first step of every task prompt is
+the worker's own — spelled once here, carried verbatim by every
+dispatched prompt (the landing round runs the same onto `origin/main`):
 
-Never create a worktree inside another worktree, never check out
-`$BRANCH` anywhere, and never remove a slot before the batch ends (the
-success path removes them all in 4h). Record the wave's
-`task → slot → session` map in the run log.
+```sh
+git fetch -q origin && git reset -q --hard origin/<BRANCH> && git clean -fdq
+test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<BRANCH>)"
+```
+
+run with the shell inside the slot: it puts the slot at the tip of the
+batch branch — main when the batch begins, the branch tip (carrying
+siblings' landed commits) later. `git clean -fdq` removes untracked
+files and keeps ignored ones, so the slot's warm `target/` survives. A
+retry keeps the attempt's unpushed commits instead: its prompt's step 1
+is `git reset -q --hard HEAD && git clean -fdq`. The orchestrator runs
+no git inside a claimed slot.
+
+Never create a worktree inside another worktree and never check out
+`$BRANCH` anywhere. A slot is claimed and released, never removed — the
+pool outlives every batch (4h releases; nothing prunes). Record the
+wave's `task → slot → session` map in the run log.
 
 Resolve the model refs from `models.jsonc` (`$ROOT/models.jsonc`) —
 re-run the resolution from step 0 (`models.jsonc` can change mid-batch).
@@ -470,7 +484,7 @@ watchers — pins `$BALANCE_REF`; only this orchestrator session runs
 ### 4. Per wave (loop n = 1..N over the run-log wave schedule)
 
 A wave with one task uses this single-session flow directly; a wave with
-several tasks fans out per 4p — prepare one slot per task, then dispatch
+several tasks fans out per 4p — claim one slot per task, then dispatch
 ALL task sessions of the wave in parallel, never one after another. Use
 the plan task's stable `<task id>` in titles/prompts; keep the `<n>` wave
 number in the commit prefix. Before dispatching, record the wave's base:
@@ -480,7 +494,7 @@ git -C "$ROOT" fetch -q origin "$BRANCH"
 WAVE_BASE=$(git -C "$ROOT" rev-parse "origin/$BRANCH")   # the wave's diff is $WAVE_BASE..<tip>
 ```
 
-#### a. Compute the build budget, prepare the slot, create the session (you)
+#### a. Compute the build budget, claim a free slot, create the session (you)
 
 The wave's sessions build concurrently on one machine; each cargo
 command in a dispatched prompt carries its share (~2 GB per rustc job,
@@ -494,20 +508,16 @@ CAP=$(( AVAIL_GB / 2 )); [ "$CAP" -gt "$NPROC" ] && CAP=$NPROC; [ "$CAP" -lt 1 ]
 JOBS=$(( CAP / W ));    [ "$JOBS" -lt 2 ] && JOBS=2        # e.g. 32 threads, 128 GB, 4 tasks → 8
 ```
 
-Prepare the task's slot (step 3), then create the session IN it —
-`location.directory` is the slot's absolute path and is REQUIRED:
+Claim a free slot (step 3's claim block) — the session is created inside
+that block, with `location.directory` set to the slot's absolute path
+(REQUIRED) and the balance ref re-resolved right before it; the block
+answers `$SID`.
 
-```sh
-opencode api post /api/session \
-  --data "$(jq -n --arg t "Wave <n>: Task <task id> — <title>" --arg d "$WT" \
-            --arg m "$MODEL_JSON" \
-            '{title:$t, location:{directory:$d}, model:($m|fromjson)}')"
-```
-
-Extract `$SID` via `jq '.data.id'`, then `wt-sync owner` names the
-slot's owner — the slot is locked from here until the batch's cleanup;
-`git worktree remove`/`prune` refuse it, and that refusal is how anyone
-learns it is in use:
+Extract `$SID` via `jq '.data.id'`, then `wt-sync owner` re-locks the
+slot naming the session — the slot has been locked since the claim
+(step 3's claim block) and stays locked until the batch's cleanup
+releases it; a locked slot refuses removal and pruning, and that refusal
+is how anyone learns it is in use:
 
 ```sh
 node "$WT_SYNC" owner "$WT" "Wave <n>: Task <task id> - session $SID"   # the slot's lock names its owner (ASCII)
@@ -537,8 +547,8 @@ admission timestamp:
 #   tasks of this wave, each in its OWN worktree — you never see their files.
 #
 #   Your worktree: <abs slot path>
-#   (a linked git worktree, detached HEAD at the batch branch's tip; your
-#   shell opens here and every path below is relative to it)
+#   (a pooled git worktree, CLAIMED for you — locked, yours; your shell
+#   opens here and every path below is relative to it)
 #   The main checkout (<abs main checkout path>) and every other
 #   `.worktrees/*` directory are NOT yours: never cd into them, never read
 #   or write them, never run git there.
@@ -552,14 +562,22 @@ admission timestamp:
 #   Relay facts available from siblings (if any):
 #     <facts, or "none">
 #
+#   Steps:
+#   1. Your worktree is a pooled slot another task used before you — its
+#      `target/` is warm; put it at the branch tip yourself:
+#         git fetch -q origin && git reset -q --hard origin/<BRANCH> && git clean -fdq
+#         test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<BRANCH>)"
+#      If that verification fails, STOP and report.
+#
 #   Rules:
 #   - Implement ONLY this task. Do not start or anticipate other waves.
 #   - Stay inside your worktree and within the declared file scope. If the
 #     task cannot be done within it, stop and report WHY in your final
 #     summary instead of editing outside the scope.
-#   - Your worktree is prepared for you. If it is missing, broken, or not
-#     where this prompt says, STOP and report — never create, move, reset
-#     or re-register a worktree yourself.
+#   - Your worktree is CLAIMED for you (locked, yours); if it is missing
+#     or not where this prompt says, STOP — never create, move or
+#     re-register a worktree yourself. Resetting it, as step 1 says, is
+#     yours to do.
 #   - Work within this repo. Keep changes minimal and consistent with
 #     existing code.
 #   - Build budget — this wave shares the machine: prefix EVERY cargo
@@ -661,7 +679,7 @@ it holds the whole wave's diff):
 ```sh
 git -C "$ROOT" fetch -q origin "$BRANCH"
 TIP=$(git -C "$ROOT" rev-parse "origin/$BRANCH")
-for wt in "$ROOT"/.worktrees/"$SLUG"/*; do
+for wt in "$ROOT"/.worktrees/w*; do
   [ "$(git -C "$wt" rev-parse HEAD)" = "$TIP" ] && REVIEW_WT=$wt
 done
 ```
@@ -765,12 +783,14 @@ Wave succeeded only when ALL hold: every task `STATUS: DONE`, `OUTCOME:
 succeeded`, at least one own commit, `LANDED: yes`, `DIRTY: no`, **and
 the review loop of 4d has closed** (`VERDICT: ALIGNED`, `HIGH: none`).
 Then leave the sessions as-is, record the wave's findings (4f), record
-main drift (4g), and start the next wave (back to 4a — reusing this
-wave's slots).
+main drift (4g), and start the next wave (back to 4a — the same slots
+are claimed again).
 
 Otherwise (FAILED / STALLED / TIMEOUT): retry ONCE per policy (fresh
-session, same slot re-prepared with step 3's RETRY block, same prompt;
-interrupt first if stalled). Retry succeeds → continue. Retry fails too →
+session, same slot — the retry prompt's step 1 is
+`git reset -q --hard HEAD && git clean -fdq`, which keeps the attempt's
+unpushed commits; same prompt; interrupt first if stalled). Retry
+succeeds → continue. Retry fails too →
 **stop the batch** and go to the final report. In a parallel wave, retry
 only the failed TASK; the wave completes when ALL tasks are DONE +
 succeeded + landed + clean. However a wave ends — landed, stopped,
@@ -829,17 +849,17 @@ slot, then three mechanical acts by the orchestrator: verify,
 fast-forward, clean up.
 
 **Prepare.** Pick the tip slot (HEAD == `origin/$BRANCH`, clean — the
-slot the last review read) and re-point it at main; it keeps its warm
-`target/`:
+slot the last review read); the orchestrator only records — the landing
+session puts the slot at latest main itself (its prompt's first step),
+and the slot keeps its warm `target/`:
 
 ```sh
 LAND=$REVIEW_WT
-git -C "$LAND" fetch -q origin main "$BRANCH"
-git -C "$LAND" checkout -q --detach origin/main
-test -z "$(git -C "$LAND" status --porcelain)"          # must be clean
-PRE_MAIN=$(git -C "$LAND" rev-parse origin/main)        # record
-TIP=$(git -C "$LAND" rev-parse "origin/$BRANCH")        # the batch's last reviewed state
-DRIFT=$(git -C "$LAND" rev-list --count "$BASE..$PRE_MAIN")   # what main gained meanwhile
+test -z "$(git -C "$LAND" status --porcelain)"          # the tip slot is clean — picked, never prepared
+git -C "$ROOT" fetch -q origin main "$BRANCH"
+PRE_MAIN=$(git -C "$ROOT" rev-parse origin/main)        # record
+TIP=$(git -C "$ROOT" rev-parse "origin/$BRANCH")        # the batch's last reviewed state
+DRIFT=$(git -C "$ROOT" rev-list --count "$BASE..$PRE_MAIN")   # what main gained meanwhile
 # the landing builds alone: the whole build budget (4a's formula with one task)
 NPROC=$(nproc)
 AVAIL_GB=$(awk '/^MemAvailable:/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 16)
@@ -870,9 +890,15 @@ one landing commit.
 Wave <N> landed and passed review — you land the batch on main. This is a
 landing round: no new features, no refactors.
 
-Your worktree: <abs LAND path> — clean, detached at origin/main (<PRE_MAIN>).
-If it is not exactly there and clean, STOP and report — never create, move
-or reset a worktree yourself.
+Your worktree: <abs LAND path> — a pooled slot (locked, yours); it sits
+at the batch tip where its last review left it, and its `target/` is warm.
+FIRST STEP — reset hard to latest main yourself (the orchestrator left it
+where the review read it):
+  git fetch -q origin && git reset -q --hard origin/main && git clean -fdq
+  test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+(<PRE_MAIN> is that sha.) If the slot is missing or that verification
+fails, STOP and report — never create, move or re-register a worktree
+yourself.
 The batch branch: origin/<BRANCH> (tip <TIP>).
 The plan it lands: <title> — <plan path>.
 The main checkout (<abs main checkout path>) and every other `.worktrees/*`
@@ -904,9 +930,13 @@ no per-commit bullets, no 'then/finally' prose — the squash REPLACES
 that history.">
 
 Steps:
-1. (Message, when it is yours to write.)
-2. `wt-sync land <scratch>/squash-msg.txt` — exit 3 → resolve → run it again.
-3. Gates: run exactly the plan's `## Gates` commands over the merged tree,
+1. Reset hard to latest main (your slot arrives at the batch tip; the
+   warm `target/` survives the clean):
+      git fetch -q origin && git reset -q --hard origin/main && git clean -fdq
+      test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+2. (Message, when it is yours to write.)
+3. `wt-sync land <scratch>/squash-msg.txt` — exit 3 → resolve → run it again.
+4. Gates: run exactly the plan's `## Gates` commands over the merged tree,
    each with `CARGO_BUILD_JOBS=<jobs>` — NEVER the full test suite — and keep
    the EVIDENCE of each run (a gate without its log did not happen):
        set -o pipefail; <command> 2>&1 | tee <scratch>/gate-<k>.log; echo "exit=$?" | tee -a <scratch>/gate-<k>.log
@@ -916,9 +946,9 @@ Steps:
    (the landing stays ONE commit), re-run. A red gate that predates the merge
    or lies outside the batch's change is NOT yours: stop and report it —
    leave the worktree as it is; nothing is pushed.
-4. `wt-sync push-main` — exit 5 → `wt-sync rebase-main` → the gates again →
+5. `wt-sync push-main` — exit 5 → `wt-sync rebase-main` → the gates again →
    `wt-sync push-main`.
-5. Summary: the landing sha; what main brought in (<DRIFT> commits, one line
+6. Summary: the landing sha; what main brought in (<DRIFT> commits, one line
    each subject); conflicts resolved (one line each on how both intents
    survived); each gate command and its result; then a block
    `SQUASH MESSAGE:` followed by the final commit message verbatim; and NEW
@@ -956,29 +986,29 @@ git -C "$ROOT" merge --ff-only origin/main      # "ff main"
 Refused (policy table): record "ff main pending" with the output; never
 stash, reset, or switch anything there.
 
-**Clean up (success path only).** The batch's tree lives on `main`; its
-slots are caches and its branch has served its purpose (git-end's law for
-an ended branch):
+**Clean up (success path only).** The batch's tree lives on `main` and
+its branch has served its purpose (git-end's law for an ended branch).
+Its slots are RELEASED — unlock only, no removal: the warm `target/`
+each slot keeps is the point, the pool outlives the batch and the next
+one on this machine starts warm:
 
 ```sh
 git -C "$ROOT" push origin --delete "$BRANCH"    # the batch branch dies; its last tip ($TIP) is in the report
-# a locked slot refuses removal — that refusal is the signal; the batch's own cleanup unlocks first
-for wt in "$ROOT"/.worktrees/"$SLUG"/*; do git -C "$ROOT" worktree unlock "$wt" && git -C "$ROOT" worktree remove --force "$wt"; done
-git -C "$ROOT" worktree prune
-rmdir "$ROOT/.worktrees/$SLUG" "$ROOT/.worktrees" 2>/dev/null || true
+for wt in <the batch's slots>; do git -C "$ROOT" worktree unlock "$wt"; done   # from the run log's task → slot → session map
 ```
 
-A refused deletion (a protected ref, a network fault) is recorded with
-its first line and the tip `$TIP` — the user removes it by hand; the
-rest of the cleanup proceeds. An unlock that fails (`not locked`) is
-recorded verbatim, the same way. Then the final report.
+A refused branch deletion (a protected ref, a network fault) is recorded
+with its first line and the tip `$TIP` — the user removes it by hand.
+An unlock that fails (`not locked`) is recorded verbatim, the same way.
+A stopped batch releases nothing: its slots stay locked, each naming its
+last owner — the recovery point. Then the final report.
 
 ### 4p. Parallel waves (a wave with several tasks)
 
 Whenever the schedule (step 1s) packs several tasks into one wave —
 whether the plan split them or the orchestrator derived the split:
 
-1. **Fan out**: one slot per task (4a, same pinning), each prompt
+1. **Fan out**: one claimed slot per task (4a, same pinning), each prompt
    carrying: the task's full text, its DECLARED FILE SCOPE, the list of
    sibling scopes (so a task recognizes expected foreign commits), and
    the wave's build budget (related tests only — never the full suite).
@@ -1053,13 +1083,13 @@ Batch plan complete: <k>/<N> waves done; landed on main
 Landing:  <LAND_SHA> "<subject>" — gates: <each command, green>; conflicts: <none | files, one line each>;
           main drift absorbed: <n> commits
 ff main:  done (<old main> -> <LAND_SHA>)   |   PENDING — <the git output>
-Slots:    all removed   |   KEPT (batch stopped): .worktrees/<slug>/w<k>, ...
+Slots:    released (unlocked): w1, w2 …   |   KEPT LOCKED (batch stopped): w1 …
 Branch:   origin/<BRANCH> deleted (last tip <TIP>)   |   deletion refused: <first line>   |   KEPT (batch stopped)
 New findings recorded (run log $SCRATCH/run.md, NEW FINDINGS): <F1 … — one line each, or "none">
 Overall:  git diff --stat <BASE>..<LAND_SHA>
 Autonomous decisions: <schedule amendments, retries, review-round counts, skipped gates, assumptions made>
 All sessions were kept (never deleted) — each task above names its session as an inline code span (the client renders it as a clickable chip); resume any of them from its chip or the session list
-(a resumed worker needs its slot again: git worktree add --detach .worktrees/<slug>/w<k> <sha>).
+(a resumed worker re-locks its own slot — it still exists).
 ```
 
 A stopped batch reports instead where it stopped, what is on
@@ -1074,7 +1104,7 @@ that nothing was landed on `main`.
 | Resolve model refs (step 0/3) | you | `sed 's://.*$::' $ROOT/models.jsonc \| jq -r --arg g "$GROUP" 'if $g=="oc" then .oc.main else .main.complex end, .[$g].balance'` |
 | Per-run scratch dir (step 2) | you | `SCRATCH=/tmp/opencode/rut-${OPENCODE_SESSION_ID:-batch-$(date +%Y%m%d-%H%M%S)-$$}; mkdir -p "$SCRATCH"` — run log + payloads, never a shared fixed path |
 | Cut the batch branch (step 3) | you | `git -C "$ROOT" push origin "$BASE:refs/heads/$BRANCH"` (nothing checked out) |
-| New slot / reuse a slot (step 3) | you | `git -C "$ROOT" worktree add --detach "$WT" "origin/$BRANCH"` / reset + `checkout --detach origin/$BRANCH`, then `wt-sync init "$WT" "$BRANCH"` |
+| Claim a free slot (step 3) | you | the free-slot loop over `.worktrees/w*` (unlocked and clean — locked never claimed, dirty skipped) → `wt-sync init "$WT" "$BRANCH"` → `wt-sync owner "$WT" "$BRANCH - Wave <n>: Task <id>"` (the claim precedes the session); no free slot → `git -C "$ROOT" worktree add --detach "$ROOT/.worktrees/w<k+1>" origin/main` |
 | Build budget (4a) | you | `JOBS=$(( CAP / W ))` from `nproc` and `MemAvailable` — every dispatched cargo command carries `CARGO_BUILD_JOBS=$JOBS` |
 | Create session (pinned model, in its slot) | you | `opencode api post /api/session --data "$(jq -n --arg t "..." --arg d "$WT" --arg m "$MODEL_JSON" '{title:$t,location:{directory:$d},model:($m\|fromjson)}')"` |
 | Name a slot's owner (4a) | you | `node "$WT_SYNC" owner "$WT" "Wave <n>: Task <id> - session $SID"` |
@@ -1113,20 +1143,23 @@ that nothing was landed on `main`.
   to `git status`, `rg` and the gates in the main checkout, and each slot
   carries the repo's own `.gitignore`, so its `target/` is ignored there
   too.
-- **Build warmth**: a slot's `target/` is its own. The first wave pays a
-  cold build in every slot (in parallel, under the budget); every later
-  wave reuses a warm slot and builds incrementally. sccache (the
-  `rustc-wrapper` in `~/.cargo/config.toml`) is inherited by every slot
-  but shares dependency compiles across worktrees only partially — its
-  key carries the `--extern` path strings, so only leaf crates hit across
-  different `target/` dirs. Never share one `CARGO_TARGET_DIR` between
-  slots: cargo locks it for the whole build and the slots would thrash
-  each other's fingerprints.
-- A slot is locked from the moment its session exists until the batch's
-  cleanup; `git worktree list --porcelain` shows `locked` with the owning
-  session — `git worktree remove` and `prune` refuse a locked slot, and
-  that refusal is the signal. A stopped batch's slots stay locked, each
-  naming its last owner.
+- **Build warmth**: a pooled slot is warm from its second batch on —
+  the first batch on a machine pays the cold build in every slot it
+  claims (in parallel, under the budget); every later batch starts warm
+  and builds incrementally. sccache is the WORKSPACE's rustc-wrapper
+  (`.cargo/config.toml` names it; the preflight verifies the binary): a
+  pooled slot is a stable path, where the cache answers in full after
+  any invalidation — measured 15 s against 36 s after a wipe; in a
+  fresh directory it cannot help (a crate with a build script carries
+  its `OUT_DIR` in the key), and a cold cache costs a third more once.
+  Never share one `CARGO_TARGET_DIR` between slots: cargo locks it for
+  the whole build and the slots would thrash each other's fingerprints.
+- A slot is locked from its claim (naming the task), re-locked naming
+  its session, until the batch's cleanup releases it; `git worktree
+  list --porcelain` shows `locked` with the owner — a locked slot
+  refuses removal and survives pruning, and that refusal is the signal.
+  A stopped batch's slots stay locked, each naming its last owner — the
+  recovery point.
 - **The script is the only push**: `wt-sync.mjs` (Node, no dependencies —
   `node` on `PATH` is its one requirement) lives in the skill directory
   and rides the batch branch (the slots are cut from `origin/main`). It
