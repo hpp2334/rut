@@ -9,7 +9,7 @@ use super::atom::{AtomFrame, AtomMode};
 use super::lambda::LambdaFrame;
 use super::type_::TypeFrame;
 use super::{Depth, Done, Frame, Step};
-use crate::lexer::span::{Span, MAX_DEPTH};
+use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::parser::Parser;
 use crate::{AssignNode, AwaitNode, BinOp, BinaryNode, CastNode, ExprRef, TyRef, UnOp, UnaryNode};
@@ -165,12 +165,14 @@ impl ExprFrame {
                 _ => None,
             };
             let Some(pfx) = pfx else { break };
-            // the unary chain's operators are AST parents too: past
-            // MAX_DEPTH the once-only verdict fires and the excess ops
-            // are consumed iteratively (no recursive descent, no cascade)
+            // the unary chain's operators are AST parents too — one more
+            // over the operand, asked of the one depth door like every
+            // other link (the postfix mirror is `AtomFrame::over_link`):
+            // past the budget the once-only verdict fires and the excess
+            // ops are consumed iteratively (no recursive descent, no cascade)
             let pushed = u32::try_from(self.prefixes.len())
                 .expect("a prefix sweep holds at most MAX_DEPTH operators");
-            if p.expr_depth_over_for(1, pushed + 2) {
+            if p.over_depth_for(self.cost, pushed + 1) {
                 let sp = p.span();
                 let mark = p.report_depth(sp);
                 if self.prefix_fence.is_none() {
@@ -245,7 +247,7 @@ impl ExprFrame {
             e = ExprRef::Error(h);
             d = Depth::poison(off);
             self.prefixes.clear();
-        } else if p.expr_depth_over_for(self.cost, d.n) {
+        } else if p.over_depth_for(self.cost, d.n) {
             // the operand itself already outran the budget (a child frame
             // fenced it): fence this occurrence too, keeping one row —
             // built at the verdict's own mark, the fence carries it.
@@ -256,15 +258,14 @@ impl ExprFrame {
             e = ExprRef::Error(h);
             d = Depth::poison(if d.n > 0 { d.at } else { full });
             self.prefixes.clear();
-        } else if n > 0 && p.expr_depth_over_for(self.cost, d.n + n) {
+        } else if n > 0 && p.over_depth_for(self.cost, d.n + n) {
             // wrapping prefixes adds one AST parent per operator: find the
-            // innermost-to-outermost prefix that crosses the budget
-            // (`d.n + n` cannot overflow: this branch holds `d.n <=
-            // MAX_DEPTH`, and the room below is >= 0 by that same check;
-            // the branch's `n > 0` guard bounds both indexes — `allowed`
-            // stays below `n` because the branch's own comparison holds
-            // the room strictly under `n`, so `idx` is in bounds)
-            let allowed = (MAX_DEPTH - p.depth_total(self.cost, d.n)).min(n);
+            // innermost-to-outermost prefix that crosses the budget. The
+            // room is asked of the operand's own height, which the branch
+            // above just proved the budget holds; the branch's own
+            // comparison holds the room strictly under `n`, so `idx` names
+            // a swept operator
+            let allowed = p.depth_room_for(self.cost, d.n).min(n);
             let idx = (n - allowed - 1) as usize;
             let offending = self.prefixes[idx].1;
             let full = self.prefixes[0].1.to(p.expr_span(e));
@@ -313,7 +314,7 @@ impl ExprFrame {
         }
         let op_span = self.pending_assign_span.take().unwrap_or(sp);
         let new_depth = Depth::wrap(target_depth.max(value_depth), op_span);
-        if p.expr_depth_over_for(self.cost, new_depth.n) {
+        if p.over_depth_for(self.cost, new_depth.n) {
             let mark = p.report_depth(new_depth.at);
             let full = sp.to(p.expr_span(value));
             let e = p.fence_span(full, mark);
@@ -339,7 +340,7 @@ impl ExprFrame {
         let sp = p.expr_span(lhs);
         let op_span = self.pending_cast_span.take().unwrap_or(sp);
         let new_depth = Depth::wrap(lhs_depth.max(ty_depth), op_span);
-        if p.expr_depth_over_for(self.cost, new_depth.n) {
+        if p.over_depth_for(self.cost, new_depth.n) {
             let mark = p.report_depth(new_depth.at);
             let full = p.span_from(sp.lo);
             let e = p.fence_span(full, mark);
@@ -464,7 +465,7 @@ impl ExprFrame {
         let lhs = self.operands.pop().unwrap();
         let lhs_d = self.depths.pop().unwrap_or(Depth::ZERO);
         let new_depth = Depth::wrap(lhs_d.max(rhs_d), top.span);
-        if p.expr_depth_over_for(current_cost, new_depth.n) {
+        if p.over_depth_for(current_cost, new_depth.n) {
             let mark = p.report_depth(new_depth.at);
             let span = p.expr_span(lhs).to(p.expr_span(rhs));
             let e = p.fence_span(span, mark);

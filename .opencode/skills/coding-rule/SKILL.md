@@ -359,10 +359,17 @@ pub(crate) toks / comments / depth_reported,          // zero reads outside the 
 
 Landed: every field private, every read a door — `p.alloc(node)` for
 159 reaches of the store, `p.span_from(lo)` for 60 re-spelled clamps,
-`p.pos()` for 15 hand reads, `expr_depth_over_for` for the one account
-sum; three fields with no reader went private outright
+`p.pos()` for 15 hand reads, `over_depth_for` for the budget questions;
+three fields with no reader went private outright
 (`crates/rut-ast/src/parser/mod.rs`, pinned by
-`crates/rut-ast/tests/parser_private_state.rs`).
+`crates/rut-ast/tests/parser_private_state.rs`). The depth budget is
+the stricter shape: a capsule in its own leaf file
+(`crates/rut-ast/src/parser/depth_budget.rs`, `DepthBudget`) whose
+account even the Parser's file cannot read — a private field of a
+parent module is still readable by its descendants
+(`parser::frame::*` reads the private `p.names`), a leaf module's
+private field is not; the budget moves only through `admit` and
+`release`, and no arithmetic over it exists elsewhere.
 
 - **The rule:** a field is private; a reader asks a door that carries
   the relation — `p.span_from(lo)`, `p.alloc(node)`, `p.pos()` —

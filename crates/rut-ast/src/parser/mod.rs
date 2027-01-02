@@ -9,11 +9,11 @@
 //! a frame; a frame that completes pops and hands its result (`Done`)
 //! to the parent through the inbox. Host stack usage is constant.
 //! This file owns the parser's fields, the cursor doors, the
-//! diagnostics and fencing plumbing, the depth account, the one
-//! constructor and the one verb (`Parser::new(..).parse()`), the
+//! diagnostics and fencing plumbing, the depth budget's frame doors,
+//! the one constructor and the one verb (`Parser::new(..).parse()`), the
 //! driver loop, the depth refusal and the skim_* skimmers; the
 //! production-side doors live beside them (`cursor.rs` the position
-//! owner, `head.rs` the item-head
+//! owner, `depth_budget.rs` the depth budget, `head.rs` the item-head
 //! table, `generics.rs` the generic list, `recover.rs` the recovery
 //! transaction and its skippers, `tables.rs`/`specifier.rs` the
 //! grammar's public tables).
@@ -34,7 +34,7 @@
 use crate::ast::Allocate;
 use crate::lexer::diag::{Diag, DiagBudget, DEEP_MSG};
 use crate::lexer::source::offset_u32;
-use crate::lexer::span::{Span, MAX_DEPTH};
+use crate::lexer::span::Span;
 use crate::lexer::token::{Comment, Tok, Token};
 use crate::Interner;
 use crate::{
@@ -43,6 +43,7 @@ use crate::{
 };
 
 mod cursor;
+mod depth_budget;
 mod frame;
 mod generics;
 mod head;
@@ -54,6 +55,7 @@ pub use specifier::{spec_kind, SpecKind};
 pub use tables::{is_primitive_ty, is_reserved_kw, PRIMITIVE_TYS, RESERVED_KW};
 
 use cursor::Cursor;
+use depth_budget::DepthBudget;
 use frame::{Depth, Done, FenceKind, Fenced, Frame, FrameEntry, FrameSlot, Step};
 use recover::RecoverFrame;
 use tables::is_name_reserved;
@@ -194,8 +196,10 @@ pub(crate) struct Parser<'a> {
     /// allocates nothing (`err_with`'s `make` never runs past the cap).
     diags: DiagBudget,
     frames: Vec<FrameSlot>,
-    /// THE one depth budget counter: active structural AST parents.
-    depth: u32,
+    /// THE depth budget: the cap over structural AST parents beside the
+    /// account of those active — charged, released and asked only through
+    /// `DepthBudget`'s doors (`depth_budget.rs`).
+    depth: DepthBudget,
     /// THE ONE-VERDICT RULE: the `nesting too deep` verdict's mark —
     /// the exempt row's panel index, `None` until the first crossing
     /// (the parser is its sole source). Every fence of the verdict is
@@ -241,7 +245,7 @@ impl<'a> Parser<'a> {
             lines,
             diags,
             frames: Vec::new(),
-            depth: 0,
+            depth: DepthBudget::new(),
             depth_verdict: None,
             ast: crate::Ast::new(),
             names,
@@ -696,28 +700,20 @@ impl<'a> Parser<'a> {
         (b, depth)
     }
 
-    /// THE one depth comparison: the active structural parents, minus this
-    /// frame's own charge (it is on the stack), plus the local height.
-    pub(crate) fn depth_total(&self, cost: u32, local: u32) -> u32 {
-        debug_assert!(
-            self.depth >= cost,
-            "the asking frame's charge is on the account"
-        );
-        self.depth - cost + local
+    /// Is a frame on the stack past the one shared depth budget with the
+    /// local AST-parent height `local` — completed, or prospective (one
+    /// more prefix or postfix link)? `charge` is the asking frame's own
+    /// active charge (1, or 0 for an assignment RHS whose parent
+    /// expression frame already counts the assignment node): the frame's
+    /// real parents replace it. Every parser depth gate asks this.
+    pub(crate) fn over_depth_for(&self, charge: u32, local: u32) -> bool {
+        self.depth.over_for(charge, local)
     }
 
-    /// THE one `>` budget comparison: every parser depth gate asks this.
-    pub(crate) fn over_depth(total: u32) -> bool {
-        total > MAX_DEPTH
-    }
-
-    /// Is a completed expression of local AST depth `local` past the one
-    /// shared budget given the structural parents already active? `cost`
-    /// is the current expression frame's own active charge (1, or 0 for
-    /// an assignment RHS whose parent expression frame already counts the
-    /// assignment node).
-    pub(crate) fn expr_depth_over_for(&self, cost: u32, local: u32) -> bool {
-        Self::over_depth(self.depth_total(cost, local))
+    /// How many more AST parents fit under the budget for a frame whose
+    /// local height `local` the budget holds.
+    pub(crate) fn depth_room_for(&self, charge: u32, local: u32) -> u32 {
+        self.depth.room(charge, local)
     }
 
     /// THE ONE-VERDICT DOOR: the depth verdict is one row at one mark —
@@ -790,8 +786,8 @@ impl<'a> Parser<'a> {
     pub(crate) fn parse(mut self) -> crate::Ast {
         let pre_items = self.lex_fences();
         let root = self.drive(pre_items);
-        debug_assert_eq!(
-            self.depth, 0,
+        debug_assert!(
+            self.depth.is_settled(),
             "the depth account closes with the module frame"
         );
         debug_assert!(self.frames.is_empty(), "the module frame is the last pop");
@@ -843,8 +839,7 @@ impl<'a> Parser<'a> {
                 let step = slot.frame.step(self, done.take());
                 match step {
                     Step::Push(child) => {
-                        let cost = child.depth_cost();
-                        if cost > 0 && Self::over_depth(self.depth + cost) {
+                        if !self.depth.admit(child.depth_cost()) {
                             let (fenced, cursor) = self.refuse_depth(&child);
                             debug_assert!(
                                 refused_at != Some(cursor),
@@ -858,12 +853,6 @@ impl<'a> Parser<'a> {
                             continue;
                         }
                         self.frames.push(slot);
-                        self.depth += cost;
-                        debug_assert!(
-                            self.depth <= MAX_DEPTH,
-                            "the account never exceeds the budget after a push ({})",
-                            self.depth
-                        );
                         let entry = FrameEntry::capture(self);
                         self.frames.push(FrameSlot {
                             frame: child,
@@ -886,12 +875,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                     Step::Pop(d) => {
-                        let cost = slot.frame.depth_cost();
-                        debug_assert!(
-                            self.depth >= cost,
-                            "a popped frame's charge is on the account"
-                        );
-                        self.depth -= cost;
+                        self.depth.release(slot.frame.depth_cost());
                         match d {
                             Done::Root(h) => root = Some(h),
                             d => {

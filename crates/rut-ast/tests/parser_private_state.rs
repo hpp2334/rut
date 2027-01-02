@@ -265,6 +265,86 @@ fn the_position_is_one_owner_with_two_motion_verbs() {
 }
 
 #[test]
+fn the_depth_budget_is_one_owner_behind_its_doors() {
+    let budget_rs = crate_source("parser/depth_budget.rs");
+    assert!(
+        budget_rs.contains("pub(super) struct DepthBudget {"),
+        "depth_budget.rs owns the DepthBudget struct"
+    );
+    // the one field is private: not even the Parser's file reads it
+    let after_head = budget_rs
+        .find("pub(super) struct DepthBudget {")
+        .expect("DepthBudget struct declaration")
+        + "pub(super) struct DepthBudget {".len();
+    let struct_body = &budget_rs[after_head..];
+    let struct_body = &struct_body[..struct_body.find("\n}").expect("struct closing")];
+    assert!(
+        struct_body.contains("\n    active: u32,"),
+        "the budget's one field is private:\n{struct_body}"
+    );
+    assert!(
+        !struct_body.contains("pub("),
+        "no budget field is open:\n{struct_body}"
+    );
+    // the budget's account grows in exactly one place, behind `admit`'s own comparison
+    assert_eq!(
+        budget_rs.matches("self.active +=").count(),
+        1,
+        "the account is charged in one statement"
+    );
+    assert_eq!(
+        budget_rs.matches("self.active -=").count(),
+        1,
+        "the account is released in one statement"
+    );
+    assert_eq!(
+        budget_rs.matches("> MAX_DEPTH").count(),
+        1,
+        "the one `>` budget comparison"
+    );
+    let admit_start = budget_rs
+        .find("pub(super) fn admit(&mut self, charge: u32) -> bool")
+        .expect("DepthBudget::admit");
+    let admit = &budget_rs[admit_start..];
+    let admit = &admit[..admit.find("\n    }\n").expect("admit's closing brace")];
+    assert!(
+        admit
+            .find("if self.over_for(0, charge)")
+            .expect("admit compares")
+            < admit.find("self.active += charge").expect("admit charges"),
+        "a charge is taken only after the comparison admits it:\n{admit}"
+    );
+    for door in [
+        "pub(super) fn release(&mut self, charge: u32)",
+        "pub(super) fn over_for(&self, charge: u32, local: u32) -> bool",
+        "pub(super) fn room(&self, charge: u32, local: u32) -> u32",
+        "pub(super) fn is_settled(&self) -> bool",
+    ] {
+        assert!(
+            budget_rs.contains(door),
+            "the budget door is missing: {door}"
+        );
+    }
+    // the frames ask the Parser, never the capsule
+    let mod_rs = crate_source("parser/mod.rs");
+    for door in [
+        "pub(crate) fn over_depth_for(&self, charge: u32, local: u32) -> bool",
+        "pub(crate) fn depth_room_for(&self, charge: u32, local: u32) -> u32",
+    ] {
+        assert!(mod_rs.contains(door), "the Parser door is missing: {door}");
+    }
+    for (path, text) in walk_rs("parser") {
+        if path.ends_with("parser/depth_budget.rs") || path.ends_with("parser/mod.rs") {
+            continue;
+        }
+        assert!(
+            !text.contains("over_for(") && !text.contains(".room("),
+            "a frame reaches past the Parser's depth doors in {path}"
+        );
+    }
+}
+
+#[test]
 fn recovery_lookahead_is_a_gate_not_a_table() {
     let mod_rs = crate_source("parser/mod.rs");
     for gone in ["close_ahead_table", "close_ahead_at", "close_ahead:"] {

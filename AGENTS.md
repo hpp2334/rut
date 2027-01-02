@@ -80,7 +80,8 @@ Assertions are part of the code contract, not decoration:
   owner/parent/result, `from_utf8_lossy` on data known to be UTF-8
   `&str`, `saturating_sub`/`wrapping_*` hiding an underflow/overflow
   invariant (the house shape for a guarded subtraction is
-  `Parser::depth_total`: assert the bound, then plain `-`),
+  `DepthBudget::total` (`parser/depth_budget.rs`): assert the bound,
+  then plain `-`),
   `unwrap_or_default`/empty collection on a broken lookup,
   index clamping, defaulted enum fallbacks, or a `_ =>` arm masking a
   new variant. `Option`/`Result` is for a genuine domain absence/

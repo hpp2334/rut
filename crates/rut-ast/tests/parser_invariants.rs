@@ -182,9 +182,20 @@ fn every_door_states_its_relation_in_words() {
     let recover_step = &recover[recover
         .find("pub(super) fn step(&mut self, p: &mut Parser)")
         .expect("RecoverFrame::step")..];
+    let budget = parser_source("depth_budget.rs");
+    let release = &budget[budget
+        .find("pub(super) fn release(&mut self, charge: u32)")
+        .expect("DepthBudget::release")..];
+    let budget_total = &budget[budget
+        .find("fn total(&self, charge: u32, local: u32) -> u32")
+        .expect("DepthBudget::total")..];
+    let room = &budget[budget
+        .find("pub(super) fn room(&self, charge: u32, local: u32) -> u32")
+        .expect("DepthBudget::room")..];
+    let parse = parse_body(&mod_rs);
 
     // (door file, door slice, the sentence the brief gives it)
-    let pins: [(&str, &str, &str); 18] = [
+    let pins: [(&str, &str, &str); 21] = [
         (
             "Cursor::pos",
             cursor_pos,
@@ -224,9 +235,24 @@ fn every_door_states_its_relation_in_words() {
             "a fence carries its fault's row — only an overflowed panel may refuse it ({lo}..{hi})",
         ),
         (
-            "drive",
-            drive,
-            "the account never exceeds the budget after a push ({})",
+            "parse",
+            parse,
+            "the depth account closes with the module frame",
+        ),
+        (
+            "DepthBudget::release",
+            release,
+            "a popped frame's charge is on the account ({} < {charge})",
+        ),
+        (
+            "DepthBudget::total",
+            budget_total,
+            "the asking frame's charge is on the account ({} < {charge})",
+        ),
+        (
+            "DepthBudget::room",
+            room,
+            "room is asked of a height the budget holds ({total})",
         ),
         ("drive", drive, "a popped result is delivered once"),
         (

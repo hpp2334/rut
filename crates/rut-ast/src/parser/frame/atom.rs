@@ -389,7 +389,7 @@ impl AtomFrame {
     /// a completed atom: check its depth, then into the postfix loop or
     /// straight out (Bare)
     fn finish(&mut self, p: &mut Parser, e: ExprRef) -> Step {
-        if p.expr_depth_over_for(self.expr_cost, self.depth.n) {
+        if p.over_depth_for(self.expr_cost, self.depth.n) {
             return self.fence_over(p, self.wrap_span);
         }
         if self.mode == AtomMode::Bare {
@@ -416,7 +416,7 @@ impl AtomFrame {
     fn over_link(&mut self, p: &mut Parser, span: Span) -> Option<Step> {
         self.wrap_span = span;
         let new_depth = Depth::wrap(self.depth, span);
-        if p.expr_depth_over_for(self.expr_cost, new_depth.n) {
+        if p.over_depth_for(self.expr_cost, new_depth.n) {
             return Some(self.fence_over(p, span));
         }
         None
@@ -426,7 +426,7 @@ impl AtomFrame {
     /// (call args, index expression, container elements): refuse/fence
     /// if the wrapped node exceeds the budget.
     fn check_node(&mut self, p: &mut Parser, new_depth: Depth) -> Option<Step> {
-        if p.expr_depth_over_for(self.expr_cost, new_depth.n) {
+        if p.over_depth_for(self.expr_cost, new_depth.n) {
             let offend = self.wrap_span;
             return Some(self.fence_over(p, offend));
         }

@@ -356,7 +356,19 @@ fn parser_keeps_one_depth_record_and_no_side_channels() {
     assert!(frame.contains("pub(crate) struct Depth {"));
     assert!(frame.contains("pub(crate) n: u32"));
     assert!(frame.contains("pub(crate) at: Span"));
-    assert!(module.contains("pub(crate) fn over_depth(total: u32) -> bool"));
+    // the one `>` budget comparison lives in the sealed depth budget:
+    // `drive` admits and releases charges there and no frame file
+    // spells the cap or the account's arithmetic
+    let budget = parser_source("depth_budget.rs");
+    assert!(budget.contains("fn over(total: u32) -> bool"));
+    assert!(budget.contains("pub(super) struct DepthBudget {"));
+    for src in [&module, &stmt, &expr, &ty] {
+        assert!(
+            !src.contains("MAX_DEPTH - ") && !src.contains("depth_total"),
+            "no hand arithmetic over the budget: {src:?}"
+        );
+    }
+    assert!(!expr.contains("lexer::span::{Span, MAX_DEPTH}"));
     // one Depth hand-off record per completed child: the `Done` carries
     // it whole (no parser field between producer and reader)
     let start = frame.find("pub(crate) enum Done {").unwrap();
@@ -371,4 +383,100 @@ fn parser_keeps_one_depth_record_and_no_side_channels() {
         depth_slots, 12,
         "one Depth hand-off record per completed child"
     );
+}
+
+/// one lane a chain sits in: its name, the wrapper that places a chain
+/// in it, and the structural AST parents the lane adds around the chain
+type Lane = (&'static str, fn(&str) -> String, usize);
+
+/// The six lanes a prefix or postfix chain sits in, each with the
+/// structural AST parents the lane adds around it: the function body
+/// `Block`, plus the statement node for `let` / assignment / `return`.
+/// A top-level `const` adds none — its expression frame's own charge is
+/// the chain's whole surrounding.
+fn chain_lanes() -> [Lane; 6] {
+    [
+        (
+            "bare statement",
+            |e| format!("function f() -> nil {{ {e}; }}\n"),
+            1,
+        ),
+        (
+            "tail expression",
+            |e| format!("function f() -> nil {{ {e} }}\n"),
+            1,
+        ),
+        ("top-level const", |e| format!("const x = {e};\n"), 0),
+        (
+            "let initializer",
+            |e| format!("function f() -> nil {{ let x = {e}; }}\n"),
+            2,
+        ),
+        (
+            "assignment rhs",
+            |e| format!("function f() -> nil {{ x = {e}; }}\n"),
+            2,
+        ),
+        (
+            "return value",
+            |e| format!("function f() -> nil {{ return {e}; }}\n"),
+            2,
+        ),
+    ]
+}
+
+fn unary_chain(n: usize) -> String {
+    format!("{}1", "!".repeat(n))
+}
+
+fn field_chain(n: usize) -> String {
+    format!("a{}", ".b".repeat(n))
+}
+
+/// The prefix sweep asks the one depth door with its frame's own charge
+/// — the mirror of the postfix link check (`AtomFrame::over_link`): in
+/// every lane a unary chain and a field chain of the same length share
+/// one boundary, and the crossing is one row with no cascade.
+#[test]
+fn prefix_and_postfix_chains_share_the_boundary() {
+    let cap = rut_ast::lexer::MAX_DEPTH as usize;
+    for (lane, wrap, around) in chain_lanes() {
+        let fits = cap - around;
+        for (name, chain) in [
+            ("unary", unary_chain as fn(usize) -> String),
+            ("field", field_chain as fn(usize) -> String),
+        ] {
+            let (_, diags) = parse(&wrap(&chain(fits)));
+            assert!(
+                diags.is_empty(),
+                "{lane}: {fits} {name} links parse clean: {diags:?}"
+            );
+            let (_, diags) = parse(&wrap(&chain(fits + 1)));
+            assert_eq!(
+                diags.len(),
+                1,
+                "{lane}: {} {name} links are one row and no cascade: {diags:?}",
+                fits + 1
+            );
+            assert_eq!(
+                diags[0].message, "nesting too deep",
+                "{lane}: the one row is the depth verdict: {diags:?}"
+            );
+        }
+    }
+    // The three lanes that add no node around the expression: the row
+    // anchors at the first operator the expression itself cannot hold —
+    // the 64th `!` inside a function body (the body Block is one parent),
+    // the 65th at the top level.
+    let cap32 = rut_ast::lexer::MAX_DEPTH;
+    for src in [
+        format!("function f() -> nil {{ {}1; }}\n", "!".repeat(cap)),
+        format!("function f() -> nil {{ {}1 }}\n", "!".repeat(cap)),
+    ] {
+        let lo = src.find('!').unwrap() as u32 + cap32 - 1;
+        assert_one_depth_at(&src, lo, "!");
+    }
+    let src = format!("const x = {}1;\n", "!".repeat(cap + 1));
+    let lo = src.find('!').unwrap() as u32 + cap32;
+    assert_one_depth_at(&src, lo, "!");
 }

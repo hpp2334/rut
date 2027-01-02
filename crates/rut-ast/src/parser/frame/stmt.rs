@@ -369,8 +369,7 @@ impl StmtFrame {
     /// child's opener/operator (`depth.at`) and return a shallow Error
     /// statement fence.
     fn over_stmt_depth(&mut self, p: &mut Parser, depth: Depth) -> Option<Step> {
-        let total = p.depth_total(self.cost, depth.n);
-        if Parser::over_depth(total) {
+        if p.over_depth_for(self.cost, depth.n) {
             let at = if depth.n > 0 { depth.at } else { self.opener };
             let mark = p.report_depth(at);
             let full = p.span_from(self.opener.lo);
