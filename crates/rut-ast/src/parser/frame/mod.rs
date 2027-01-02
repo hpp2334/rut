@@ -88,6 +88,7 @@ impl Depth {
     };
 
     pub(crate) fn new(n: u32, at: Span) -> Self {
+        debug_assert!(at.lo <= at.hi, "a depth anchor is an ordered span");
         Depth { n, at }
     }
 
@@ -251,13 +252,12 @@ pub(crate) enum Boundary {
 }
 
 /// One frame-entry transaction record, captured by the driver when a
-/// frame is pushed: where the cursor/diagnostic watermark stood and the
+/// frame is pushed: where the diagnostic watermark stood and the
 /// opener the frame was entered on. A specific diagnostic (diag_len
 /// increased) suppresses the generic row; only a silent failure gets
 /// the generic `expected ...` row.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameEntry {
-    pub(crate) pos: usize,
     pub(crate) diag_len: usize,
     pub(crate) opener: Span,
 }
@@ -265,7 +265,6 @@ pub(crate) struct FrameEntry {
 impl FrameEntry {
     pub(crate) fn capture(p: &Parser) -> Self {
         FrameEntry {
-            pos: p.pos,
             diag_len: p.diags.rows().len(),
             opener: p.span(),
         }

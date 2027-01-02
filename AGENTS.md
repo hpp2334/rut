@@ -427,7 +427,11 @@ one logical line break). The pipeline lives in the `Doc`.
   `ast.is_clean()` / `ast.errors()`. The internal engine under the
   entry is one constructor and one verb — `Parser::new(src, toks,
   lines, comments, names, diags).parse()` — whole token stream in,
-  finished `Ast` out; there is no free entry function. **The one head
+  finished `Ast` out; there is no free entry function. `Parser::new`
+  audits the token stream once and `Parser::parse` audits the whole
+  tree once (every node's span ordered and inside the source on char
+  boundaries, the module root covering the source) — law 6's two
+  whole-data audits. **The one head
   law**: one item-head derivation table in the parser answers every
   head/boundary consumer (`at_decl_head` the sync boundary,
   `decl_head_kind` the statement-position refusal; `function (` is

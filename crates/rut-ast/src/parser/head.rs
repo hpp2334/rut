@@ -430,6 +430,10 @@ impl Parser<'_> {
     /// (`export`/`public`); the head is the caller's spelling, the
     /// verdict is one.
     pub(crate) fn scope_after_head(&mut self, head: &'static str) -> Vis {
+        debug_assert!(
+            head == "export" || head == "public",
+            "a visibility head is `export` or `public` (got {head})"
+        );
         if self.eat_punct(Tok::LParen) {
             if !self.at_kw("pkg") {
                 let msg = if head == "export" {

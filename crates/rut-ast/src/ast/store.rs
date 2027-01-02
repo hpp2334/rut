@@ -19,7 +19,7 @@
 //! visibility gates the CALL — drop the marker and the door is
 //! method-private, unreachable even in-crate.
 
-use crate::lexer::diag::Diag;
+use crate::lexer::diag::{Diag, DIAG_MAX};
 use crate::lexer::span::Span;
 
 use crate::ast::handle::{AnyHandle, Arena, Handle, HasSpan, NodeKind, NodeStore};
@@ -96,17 +96,28 @@ macro_rules! arenas_munch {
                 }
             }
             /// construction (parse lane): land a complete node in its
-            /// arena — the one allocation door behind every
-            /// `XNode { .. }.allocate(ctx)`
+            /// arena — the ONE allocation door behind every
+            /// `XNode { .. }.allocate(ctx)` AND every `alloc_plain`
+            /// (that door delegates here), so the allocation law's one
+            /// sentence — the span is ordered — is stated here and
+            /// nowhere else
             pub(crate) fn alloc<T: NodeStore>(&mut self, node: T) -> Handle<T> {
+                let Span { lo, hi } = node.span();
+                debug_assert!(lo <= hi, "{} span {lo}..{hi} inverts", T::NAME);
                 Handle::new(T::arena_mut(self).insert(node))
             }
-            /// construction (parse lane): seal the root
+            /// construction (parse lane): seal the root — exactly once
             pub(crate) fn set_root(&mut self, root: Handle<crate::ast::item::ModuleNode>) {
+                debug_assert!(self.root.is_none(), "the root is sealed once");
                 self.root = Some(root);
             }
             /// construction (parse lane): the ordered diag rows
             pub(crate) fn set_errors(&mut self, diags: Vec<Diag>) {
+                debug_assert!(
+                    diags.len() <= DIAG_MAX + 1,
+                    "a finished panel holds DIAG_MAX rows plus at most the one summary row ({})",
+                    diags.len()
+                );
                 self.errors = diags;
             }
 

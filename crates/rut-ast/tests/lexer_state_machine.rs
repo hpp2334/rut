@@ -392,6 +392,23 @@ fn frame_units_are_state_only_without_scans() {
     assert!(mod_rs.contains("while !self.is_eof()"));
     assert!(mod_rs.contains("fn scan_unit("));
     assert!(mod_rs.contains("fn finish_at_eof("));
+    assert!(mod_rs.contains("fn audit_tokens(&self)"));
+    // the audit rides `run`: after the `Eof` push, before the
+    // destructuring return — every lex in this suite runs it in debug.
+    let run_body = &mod_rs[mod_rs.find("pub fn run(").expect("run is the one cold lex")..];
+    let eof_push = run_body
+        .find("tok: Tok::Eof,")
+        .expect("run pushes the [len, len] Eof");
+    let audit = run_body
+        .find("self.audit_tokens()")
+        .expect("run audits the token stream it produced");
+    let destructure = run_body
+        .find("let Lexer {")
+        .expect("run destructures to answer its list");
+    assert!(
+        eof_push < audit && audit < destructure,
+        "run audits its list after the Eof push and before the destructuring return"
+    );
     let root_rs = include_str!("../src/lexer/root.rs");
     assert!(
         !root_rs.contains("push_frame"),

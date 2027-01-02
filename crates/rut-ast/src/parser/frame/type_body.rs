@@ -68,7 +68,6 @@ impl TypeBodyFrame {
             f_name: None,
             f_ty: None,
             entry: FrameEntry {
-                pos: 0,
                 diag_len: 0,
                 opener: Span::new(0, 0),
             },

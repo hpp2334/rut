@@ -44,7 +44,6 @@ impl PrimitiveFrame {
             body_lo: 0,
             braced: false,
             entry: FrameEntry {
-                pos: 0,
                 diag_len: 0,
                 opener: Span::new(0, 0),
             },

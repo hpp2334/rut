@@ -186,11 +186,18 @@ impl BlockFrame {
                 }
             }
             Done::Failed => {
-                // the child's failure is already at the next boundary;
-                // fence its region as one ErrorNode IN the block
-                if p.pos == self.before {
-                    p.bump();
-                }
+                // THE INITIALIZER LAW's frame contract: a statement frame
+                // fails only with its region behind the cursor — its
+                // first token is consumed, the fence covers
+                // [before .. last consumed], and the token ahead of the
+                // cursor belongs to the next statement.
+                debug_assert!(
+                    p.pos > self.before,
+                    "a failed statement leaves its first token behind the \
+                     cursor (before {}, at {})",
+                    self.before,
+                    p.pos
+                );
                 // THE FENCE BOUND: the predicate before the fence — a
                 // dropped fence lands nothing
                 let last_is_error = matches!(self.stmts.last(), Some(StmtRef::Error(_)));

@@ -34,12 +34,20 @@ fn driver_owns_frame_entries_and_the_recovery_transaction() {
         .join("\n");
 
     assert!(frame.contains("pub(crate) struct FrameEntry {"));
-    for field in [
-        "pub(crate) pos: usize",
-        "pub(crate) diag_len: usize",
-        "pub(crate) opener: Span",
-    ] {
+    for field in ["pub(crate) diag_len: usize", "pub(crate) opener: Span"] {
         assert!(frame.contains(field), "FrameEntry missing `{field}`");
+    }
+    {
+        // the driver dropped the write-only cursor read (`let _
+        // = slot.entry.pos`): the entry carries no `pos` field —
+        // the cursor is the parser's own, never a slot's copy
+        let entry_start = frame.find("pub(crate) struct FrameEntry {").unwrap();
+        let entry_end = frame[entry_start..].find("\n}").unwrap() + entry_start;
+        let entry = &frame[entry_start..entry_end];
+        assert!(
+            !entry.contains("pos:"),
+            "FrameEntry keeps no cursor field: {entry}"
+        );
     }
     assert!(frame.contains("pub(crate) struct RecoverReq {"));
     for field in [

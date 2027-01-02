@@ -70,6 +70,16 @@ pub struct DiagBudget {
 }
 
 impl DiagBudget {
+    /// the bound every producer door keeps — stated at each door's
+    /// exit: the retained rows never pass [`DIAG_MAX`]
+    fn assert_bounded(&self) {
+        debug_assert!(
+            self.rows.len() <= DIAG_MAX,
+            "the budget never retains more than DIAG_MAX rows ({})",
+            self.rows.len()
+        );
+    }
+
     /// the empty budget
     pub fn new() -> Self {
         DiagBudget {
@@ -86,6 +96,7 @@ impl DiagBudget {
     pub fn push(&mut self, diag: Diag) -> bool {
         if diag.message == DIAG_SUMMARY {
             self.overflow = true;
+            self.assert_bounded();
             return false;
         }
         if self.retained(
@@ -94,6 +105,7 @@ impl DiagBudget {
             diag.span.hi,
             &diag.message,
         ) {
+            self.assert_bounded();
             return false;
         }
         if self.rows.len() >= DIAG_MAX {
@@ -101,12 +113,15 @@ impl DiagBudget {
                 self.rows.pop();
                 self.overflow = true;
                 self.rows.push(diag);
+                self.assert_bounded();
                 return true;
             }
             self.overflow = true;
+            self.assert_bounded();
             return false;
         }
         self.rows.push(diag);
+        self.assert_bounded();
         true
     }
 
@@ -125,6 +140,14 @@ impl DiagBudget {
         if self.overflow {
             self.rows.push(Diag::new(Span::new(0, 0), DIAG_SUMMARY));
         }
+        debug_assert!(
+            !self.overflow
+                || (self.rows.last().is_some_and(|d| d.message == DIAG_SUMMARY)
+                    && self.rows[..self.rows.len() - 1]
+                        .iter()
+                        .all(|d| d.message != DIAG_SUMMARY)),
+            "a dropped row leaves exactly one summary row at the panel's end"
+        );
         self.rows
     }
 
@@ -140,19 +163,24 @@ impl DiagBudget {
     /// duplicate of a retained row never does)
     pub(crate) fn push_static(&mut self, span: Span, msg: &'static str) -> bool {
         if self.overflow {
+            self.assert_bounded();
             return false;
         }
         if self.rows.len() >= DIAG_MAX {
             if self.retained(None, span.lo, span.hi, msg) {
+                self.assert_bounded();
                 return false;
             }
             self.overflow = true;
+            self.assert_bounded();
             return false;
         }
         if self.retained(None, span.lo, span.hi, msg) {
+            self.assert_bounded();
             return false;
         }
         self.rows.push(Diag::new(span, msg));
+        self.assert_bounded();
         true
     }
 
@@ -162,6 +190,7 @@ impl DiagBudget {
     /// suppressed row)
     pub(crate) fn push_with(&mut self, span: Span, make: impl FnOnce() -> String) -> bool {
         if self.overflow {
+            self.assert_bounded();
             return false;
         }
         if self.rows.len() >= DIAG_MAX {
@@ -172,17 +201,21 @@ impl DiagBudget {
             if same_span {
                 let message = make();
                 if self.retained(None, span.lo, span.hi, &message) {
+                    self.assert_bounded();
                     return false;
                 }
             }
             self.overflow = true;
+            self.assert_bounded();
             return false;
         }
         let message = make();
         if self.retained(None, span.lo, span.hi, &message) {
+            self.assert_bounded();
             return false;
         }
         self.rows.push(Diag::new(span, message));
+        self.assert_bounded();
         true
     }
 
@@ -190,6 +223,7 @@ impl DiagBudget {
     /// the last retained row and setting overflow
     pub(crate) fn push_exempt(&mut self, span: Span, msg: &'static str) -> bool {
         if self.retained(None, span.lo, span.hi, msg) {
+            self.assert_bounded();
             return false;
         }
         if self.rows.len() >= DIAG_MAX {
@@ -197,6 +231,7 @@ impl DiagBudget {
             self.overflow = true;
         }
         self.rows.push(Diag::new(span, msg));
+        self.assert_bounded();
         true
     }
 

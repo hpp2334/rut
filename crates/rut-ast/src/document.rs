@@ -25,7 +25,7 @@
 //! `Source` directly, nothing above this crate touches the storage.
 
 use crate::lexer::diag::{Diag, DiagBudget};
-use crate::lexer::source::Source;
+use crate::lexer::source::{offset_u32, Source};
 use crate::lexer::span::Span;
 use crate::lexer::token::{Tok, Token};
 use crate::lexer::{LexOutput, Lexer};
@@ -127,7 +127,7 @@ impl Doc {
 
     /// the text's byte length
     pub fn len(&self) -> u32 {
-        self.src.text().len() as u32
+        offset_u32(self.src.text().len())
     }
 
     /// an empty document?
@@ -139,7 +139,16 @@ impl Doc {
     /// counts as its own end (the `Source` table's convention)
     pub fn line_of(&self, byte: u32) -> u32 {
         let starts = self.src.line_starts();
-        (starts.partition_point(|&p| p <= byte) - 1) as u32
+        debug_assert!(
+            byte <= self.len(),
+            "a position never passes the text's end ({byte}, {} bytes)",
+            self.len()
+        );
+        debug_assert!(
+            !starts.is_empty() && starts[0] == 0,
+            "the line table anchors at 0 so every byte has a line"
+        );
+        offset_u32(starts.partition_point(|&p| p <= byte) - 1)
     }
 
     /// the span of line `line` — from its first byte to the next
@@ -147,6 +156,11 @@ impl Doc {
     /// line ends at the text's length
     pub fn line_span(&self, line: u32) -> Span {
         let starts = self.src.line_starts();
+        debug_assert!(
+            (line as usize) < starts.len(),
+            "line {line} is one of the table's {} lines",
+            starts.len()
+        );
         let lo = starts[line as usize];
         let hi = starts.get(line as usize + 1).copied().unwrap_or(self.len());
         Span::new(lo, hi)

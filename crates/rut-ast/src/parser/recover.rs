@@ -35,6 +35,10 @@ impl RecoverFrame {
         if p.pos == self.start_pos && !p.at_eof() && p.span().lo == self.req.region_lo {
             p.bump();
         }
+        debug_assert!(
+            p.pos >= self.start_pos,
+            "a skim never moves the cursor backwards"
+        );
         let hi = p.prev_end.max(self.req.region_lo);
         let span = Span::new(self.req.region_lo, hi);
         let diags = p.diags_since(self.diag_mark);
@@ -43,11 +47,16 @@ impl RecoverFrame {
         let error = ErrorNode { span, diags };
         // a grammar fence: the recovery transaction carries no depth of
         // its own — the hand-off Depth is ZERO
-        Step::Pop(Done::Fenced(Fenced {
+        let fenced = Fenced {
             error,
             kind: self.req.kind,
             depth: Depth::ZERO,
-        }))
+        };
+        debug_assert!(
+            !fenced.depth.is_poisoned(),
+            "a recovery fence hands off Depth::ZERO"
+        );
+        Step::Pop(Done::Fenced(fenced))
     }
 
     pub(super) fn absorb(&mut self, _p: &mut Parser, _d: Done) -> Step {

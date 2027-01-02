@@ -21,29 +21,37 @@ use crate::{
 pub(crate) const STANDALONE_BLOCK_MSG: &str =
     "a standalone block is not a statement — blocks belong to if/while/for/function/when";
 
+/// Is the fault token a group closer or `Eof`? THE INITIALIZER LAW's
+/// unconditional arms: such a token keeps the cursor whatever the
+/// initializer consumed — recovery around it would change a shape the
+/// enclosing frame owns.
+fn let_fault_closes(t: &Tok) -> bool {
+    matches!(t, Tok::RBrace | Tok::RParen | Tok::RBracket | Tok::Eof)
+}
+
 /// Does a malformed `let`'s fault token begin the next statement /
 /// expression (or close the enclosing construct / EOF)? Such a token
-/// stays for the parent; a tail token is consumed by recovery.
+/// stays for the parent; a tail token is consumed by recovery. THE
+/// INITIALIZER LAW consults the closer/`Eof` arms unconditionally
+/// ([`let_fault_closes`]) and the rest only for an initializer that
+/// consumed at least one token (`preserve_let` gates the read).
 fn let_fault_keeps_cursor(t: &Tok) -> bool {
-    matches!(
-        t,
-        Tok::RBrace
-            | Tok::RParen
-            | Tok::RBracket
-            | Tok::Eof
-            | Tok::Ident
-            | Tok::Int(..)
-            | Tok::Float(..)
-            | Tok::Str(_)
-            | Tok::RawStr(_)
-            | Tok::FormattedString(_)
-            | Tok::Bool(_)
-            | Tok::LParen
-            | Tok::LBracket
-            | Tok::LBrace
-            | Tok::Bang
-            | Tok::Minus
-    )
+    let_fault_closes(t)
+        || matches!(
+            t,
+            Tok::Ident
+                | Tok::Int(..)
+                | Tok::Float(..)
+                | Tok::Str(_)
+                | Tok::RawStr(_)
+                | Tok::FormattedString(_)
+                | Tok::Bool(_)
+                | Tok::LParen
+                | Tok::LBracket
+                | Tok::LBrace
+                | Tok::Bang
+                | Tok::Minus
+        )
 }
 
 impl Parser<'_> {
@@ -91,6 +99,13 @@ pub(crate) struct StmtFrame {
     /// the diagnostic watermark when the statement began (the preserved
     /// incomplete `let`'s Error slot rides the rows emitted since here)
     diag_mark: usize,
+    /// the token index the initializer's expression frame was pushed at —
+    /// THE INITIALIZER LAW's "consumed" read in `preserve_let` (`p.pos`
+    /// past it means the initializer consumed a token). Written at the
+    /// push; 0 until then, and `pos > 0` holds for every statement that
+    /// reached a binding, so a statement whose initializer frame never
+    /// ran reads as consumed and the fault table answers as before.
+    init_pos: usize,
 }
 
 enum StmtStage {
@@ -171,6 +186,7 @@ impl StmtFrame {
             depth_update: Depth::ZERO,
             depth_ty: Depth::ZERO,
             diag_mark: 0,
+            init_pos: 0,
         }
     }
 
@@ -390,6 +406,7 @@ impl StmtFrame {
                 destructure,
                 ty,
             };
+            self.init_pos = p.pos;
             return Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, eq)));
         }
         // missing `=`: one located row; THE let rung — the statement
@@ -405,6 +422,7 @@ impl StmtFrame {
             destructure,
             ty,
         };
+        self.init_pos = p.pos;
         Step::Push(Frame::Expr(ExprFrame::at(p, ExprMode::Full, self.opener)))
     }
 
@@ -424,7 +442,15 @@ impl StmtFrame {
         ty: Option<TyRef>,
     ) -> Step {
         self.depth_init = Depth::ZERO;
-        if let_fault_keeps_cursor(p.tok()) {
+        // THE INITIALIZER LAW: an initializer that consumed nothing owns
+        // its fault token — the token is the initializer's first, never a
+        // statement head — and the statement recovers to its `;`. Only an
+        // initializer that consumed a token can leave its fault token to
+        // the next statement; a closer or `Eof` keeps the cursor whatever
+        // the initializer consumed.
+        let consumed = p.pos > self.init_pos;
+        let keeps = let_fault_closes(p.tok()) || (consumed && let_fault_keeps_cursor(p.tok()));
+        if keeps {
             self.finish_let_fenced(p, is_const, name, destructure, ty)
         } else {
             self.stage = StmtStage::LetRecover {

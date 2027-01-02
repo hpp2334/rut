@@ -9,7 +9,7 @@ use crate::ItemRef;
 
 pub(crate) struct ModuleFrame {
     items: Vec<ItemRef>,
-    /// the current item's entry transaction (pos/diag watermark/opener)
+    /// the current item's entry transaction (diag watermark/opener)
     pub(crate) entry: FrameEntry,
 }
 
@@ -18,7 +18,6 @@ impl ModuleFrame {
         ModuleFrame {
             items: pre_items,
             entry: FrameEntry {
-                pos: 0,
                 diag_len: 0,
                 opener: Span::new(0, 0),
             },

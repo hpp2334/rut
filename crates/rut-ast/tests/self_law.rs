@@ -10,7 +10,7 @@ mod common;
 
 use common::{first_fn_body, parse};
 
-use rut_ast::{ExprRef, ItemRef, ParamRef, StmtRef, TyRef};
+use rut_ast::{ExprRef, ItemRef, ParamRef, Span, StmtRef, TyRef};
 
 fn assert_following_let(doc: &rut_ast::Doc) {
     let ast = doc.ast();
@@ -42,19 +42,29 @@ fn value_position_self_is_a_generic_path_refusal() {
             "{expr}: anchored at the `Self` token"
         );
         assert_following_let(&doc);
-        // THE let rung: the failed statement keeps its binding — a real
-        // `LetStmt` whose init is the Error slot carrying the refusal
+        // THE let rung + THE INITIALIZER LAW: the failed statement keeps
+        // its binding — a real `LetStmt` whose init is the Error slot
+        // covering the whole statement through its `;` and carrying the
+        // refusal — and NOTHING follows it but the next let (the fault
+        // token belonged to the initializer, so there is no re-read
+        // statement, no row-less tail)
         let ast = doc.ast();
         let body = first_fn_body(ast);
-        let StmtRef::Let(h) = body.get(ast).stmts[0] else {
-            panic!(
-                "{expr}: the let keeps its node: {:?}",
-                body.get(ast).stmts[0]
-            );
+        let stmts = &body.get(ast).stmts;
+        assert_eq!(stmts.len(), 2, "{expr}: one fault, one hole: {stmts:?}");
+        let StmtRef::Let(h) = stmts[0] else {
+            panic!("{expr}: the let keeps its node: {:?}", stmts[0]);
         };
         let ExprRef::Error(err) = h.get(ast).init else {
             panic!("{expr}: the init is the Error slot: {:?}", h.get(ast).init);
         };
+        let let_at = src.find("let x").unwrap() as u32;
+        let semi_hi = src.find(';').unwrap() as u32 + 1;
+        assert_eq!(
+            err.get(ast).span,
+            Span::new(let_at, semi_hi),
+            "{expr}: the slot covers the statement through its `;`"
+        );
         assert_eq!(err.get(ast).diags.len(), 1, "{expr}: the one fault diag");
         assert_eq!(
             err.get(ast).diags[0].message,

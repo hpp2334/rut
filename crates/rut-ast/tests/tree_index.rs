@@ -372,6 +372,24 @@ fn the_root_alone_has_no_parent() {
     assert!(checked > 0, "the tree has rows");
 }
 
+/// The parent row is a fact of every address the tree minted, stated
+/// where it can break: a forged address (a plain record — its fields
+/// are `pub`) into `TreeIndex::parent` names its missing row in debug,
+/// before the release index read. The kind is one this tree laid a row
+/// table for (`let` statements are children of blocks); `#9999` is
+/// past every row the tree minted.
+#[test]
+#[should_panic(expected = "every non-root address has its parent row (LetStmt #9999)")]
+fn a_forged_address_names_its_missing_parent_row() {
+    let (doc, _) = parse(SRC);
+    let index = TreeIndex::build(doc.ast());
+    let forged = AnyHandle {
+        kind: NodeKindId::LetStmt,
+        idx: 9999,
+    };
+    let _ = index.parent(forged);
+}
+
 #[test]
 fn same_tree_same_bytes() {
     // the canonical-comparable obligation: two cold parses of the

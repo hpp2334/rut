@@ -540,3 +540,87 @@ fn a_missing_semicolon_item_is_diagnosed_until_closed() {
         );
     }
 }
+
+#[test]
+fn line_of_answers_every_byte_of_crlf_and_lone_cr_documents() {
+    // CRLF: the CR and the LF that close a line both stay on the line
+    // they close, and the line starts after the LF
+    let d = doc("let a = 1;\r\nlet b = 22;\r\n");
+    assert_eq!(d.len(), 25);
+    assert_eq!(d.line_span(0), Span::new(0, 12));
+    assert_eq!(d.line_span(1), Span::new(12, 25));
+    assert_eq!(d.line_of(9), 0);
+    assert_eq!(
+        d.line_of(10),
+        0,
+        "the CR closing a line counts as its own end"
+    );
+    assert_eq!(
+        d.line_of(11),
+        0,
+        "the LF completing the CRLF stays on the line it closes"
+    );
+    assert_eq!(d.line_of(12), 1);
+    assert_eq!(d.line_of(22), 1);
+    assert_eq!(d.line_of(23), 1, "the CRLF closing line 1 stays on line 1");
+    assert_eq!(d.line_of(24), 1);
+    assert_eq!(d.line_of(25), 2, "the empty last line");
+    for byte in 0..=d.len() {
+        let span = d.line_span(d.line_of(byte));
+        assert!(
+            span.lo <= byte && byte <= span.hi,
+            "byte {byte} sits on the line spanning {span:?}"
+        );
+    }
+
+    // lone CR: the same convention over the other line break
+    let d = doc("let a = 1;\rlet b = 22;\r");
+    assert_eq!(d.len(), 23);
+    assert_eq!(d.line_span(0), Span::new(0, 11));
+    assert_eq!(d.line_span(1), Span::new(11, 23));
+    assert_eq!(d.line_of(9), 0);
+    assert_eq!(
+        d.line_of(10),
+        0,
+        "the lone CR closing a line counts as its own end"
+    );
+    assert_eq!(d.line_of(11), 1);
+    assert_eq!(d.line_of(22), 1);
+    assert_eq!(d.line_of(23), 2, "the empty last line");
+    for byte in 0..=d.len() {
+        let span = d.line_span(d.line_of(byte));
+        assert!(
+            span.lo <= byte && byte <= span.hi,
+            "byte {byte} sits on the line spanning {span:?}"
+        );
+    }
+}
+
+#[test]
+fn line_spans_tile_the_document_line_by_line() {
+    // every line's span starts where the previous one ended, keeps its
+    // own line break, and the last line ends at the text's length —
+    // the lines tile the whole document exactly
+    for src in [
+        "let a = 1;\r\nlet b = 22;\r\n",
+        "let a = 1;\rlet b = 22;\r",
+        "const a = 1;\n\nconst b = 2;\n",
+    ] {
+        let d = doc(src);
+        let last = d.line_of(d.len());
+        let mut next_lo = 0;
+        for line in 0..=last {
+            let span = d.line_span(line);
+            assert_eq!(
+                span.lo, next_lo,
+                "line {line} starts where the previous line ended"
+            );
+            assert!(
+                span.lo < span.hi || line == last,
+                "line {line} keeps its own line break: {span:?}"
+            );
+            next_lo = span.hi;
+        }
+        assert_eq!(next_lo, d.len(), "the lines tile the document exactly");
+    }
+}

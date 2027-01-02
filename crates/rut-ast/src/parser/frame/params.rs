@@ -37,7 +37,6 @@ impl ParamsFrame {
             p_lo: Span::new(0, 0),
             p_name: None,
             entry: FrameEntry {
-                pos: 0,
                 diag_len: 0,
                 opener: Span::new(0, 0),
             },

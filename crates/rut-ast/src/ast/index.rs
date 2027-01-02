@@ -130,10 +130,13 @@ impl TreeIndex {
         if h == self.root {
             return None;
         }
-        Some(
-            self.parents[h.kind as usize][h.idx as usize]
-                .expect("every non-root node has its parent row"),
-        )
+        let AnyHandle { kind, idx } = h;
+        let rows = &self.parents[kind as usize];
+        debug_assert!(
+            (idx as usize) < rows.len(),
+            "every non-root address has its parent row ({kind:?} #{idx})"
+        );
+        Some(rows[idx as usize].expect("every non-root node has its parent row"))
     }
 
     /// the ancestor chain, the node itself first — the generic walk's

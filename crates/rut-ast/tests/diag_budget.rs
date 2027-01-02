@@ -5,7 +5,7 @@
 
 mod common;
 
-use rut_ast::lexer::diag::{Diag, DIAG_MAX, DIAG_SUMMARY};
+use rut_ast::lexer::diag::{Diag, DiagBudget, DIAG_MAX, DIAG_SUMMARY};
 use rut_ast::lexer::span::Span;
 use rut_ast::Doc;
 use rut_ast::Interner;
@@ -263,5 +263,122 @@ fn a_depth_row_past_the_cap_evicts_the_last_retained_row() {
     assert!(
         is_summary(errors.last().unwrap()),
         "summary last: {errors:?}"
+    );
+}
+
+// ---- the budget's own doors: the three facts ----
+
+#[test]
+fn the_budget_never_retains_more_than_diag_max_rows() {
+    // past the cap: every unique row beyond DIAG_MAX is dropped
+    let mut budget = DiagBudget::new();
+    for i in 0..(DIAG_MAX + 10) as u32 {
+        budget.push(Diag::new(Span::new(i, i + 1), format!("err {i}")));
+    }
+    assert_eq!(
+        budget.rows().len(),
+        DIAG_MAX,
+        "the cap holds: {:?}",
+        budget.rows()
+    );
+    assert!(budget.overflow(), "a dropped row sets overflow");
+    // exactly at the cap: every row retained, nothing dropped
+    let mut budget = DiagBudget::new();
+    for i in 0..DIAG_MAX as u32 {
+        budget.push(Diag::new(Span::new(i, i + 1), format!("err {i}")));
+    }
+    assert_eq!(budget.rows().len(), DIAG_MAX);
+    assert!(
+        !budget.overflow(),
+        "exactly DIAG_MAX retained rows is not overflow"
+    );
+}
+
+#[test]
+fn budget_rows_are_distinct_by_file_span_message() {
+    let mut budget = DiagBudget::new();
+    let dup = || Diag::new(Span::new(4, 5), "expected `)`");
+    assert!(budget.push(dup()), "the first row is retained");
+    for _ in 0..3 {
+        assert!(
+            !budget.push(dup()),
+            "an exact duplicate is never retained twice"
+        );
+    }
+    // the same span and message under another file is a distinct row,
+    // and so is another span under the same message
+    assert!(budget.push(dup().in_file("pkg/other")));
+    assert!(budget.push(Diag::new(Span::new(6, 7), "expected `)`")));
+    let rows = budget.rows();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    for (i, a) in rows.iter().enumerate() {
+        for b in &rows[i + 1..] {
+            assert!(
+                a.file != b.file || a.span != b.span || a.message != b.message,
+                "duplicate budget rows: {a:?} == {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_dropped_row_leaves_exactly_one_summary_row_at_the_panels_end() {
+    // past the cap: the finished panel is DIAG_MAX real rows plus one
+    // summary row, last
+    let mut budget = DiagBudget::new();
+    for i in 0..(DIAG_MAX + 1) as u32 {
+        budget.push(Diag::new(Span::new(i, i + 1), format!("err {i}")));
+    }
+    assert!(budget.overflow());
+    let out = budget.finish();
+    assert_eq!(out.len(), DIAG_MAX + 1, "{out:?}");
+    assert!(
+        out.last().is_some_and(|d| d.message == DIAG_SUMMARY),
+        "the summary is last: {out:?}"
+    );
+    assert!(
+        out[..out.len() - 1]
+            .iter()
+            .all(|d| d.message != DIAG_SUMMARY),
+        "exactly one summary row: {out:?}"
+    );
+}
+
+#[test]
+fn nothing_dropped_finishes_with_no_summary_row() {
+    let mut budget = DiagBudget::new();
+    for i in 0..DIAG_MAX as u32 {
+        budget.push(Diag::new(Span::new(i, i + 1), format!("err {i}")));
+    }
+    assert!(!budget.overflow());
+    let out = budget.finish();
+    assert_eq!(out.len(), DIAG_MAX);
+    assert!(
+        out.iter().all(|d| d.message != DIAG_SUMMARY),
+        "no dropped rows, no summary: {out:?}"
+    );
+}
+
+#[test]
+fn a_summary_row_in_the_input_sets_overflow_and_is_never_retained() {
+    // the fold's contract (a canonical panel re-folded, as the
+    // compiler's walk does): the input's summary row sets overflow,
+    // rides past the retained rows, and `finish` answers exactly one
+    // summary row at the end — however short the panel is
+    let mut budget = DiagBudget::new();
+    let real = Diag::new(Span::new(1, 2), "err");
+    assert!(budget.push(real.clone()));
+    assert!(!budget.push(Diag::new(Span::new(0, 0), DIAG_SUMMARY)));
+    assert!(budget.overflow(), "the input's summary row sets overflow");
+    assert!(
+        budget.rows().iter().all(|d| d.message != DIAG_SUMMARY),
+        "the summary row is not retained: {:?}",
+        budget.rows()
+    );
+    let out = budget.finish();
+    assert_eq!(
+        out,
+        vec![real, Diag::new(Span::new(0, 0), DIAG_SUMMARY)],
+        "one summary row, last: {out:?}"
     );
 }

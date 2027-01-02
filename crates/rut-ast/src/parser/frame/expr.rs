@@ -168,7 +168,9 @@ impl ExprFrame {
             // the unary chain's operators are AST parents too: past
             // MAX_DEPTH the once-only verdict fires and the excess ops
             // are consumed iteratively (no recursive descent, no cascade)
-            let total = p.depth + self.prefixes.len() as u32 + 1;
+            let pushed = u32::try_from(self.prefixes.len())
+                .expect("a prefix sweep holds at most MAX_DEPTH operators");
+            let total = p.depth + pushed + 1;
             if Parser::over_depth(total) {
                 let sp = p.span();
                 if self.prefix_fence.is_none() {
@@ -235,7 +237,8 @@ impl ExprFrame {
     fn operand_done(&mut self, p: &mut Parser, e: ExprRef, handoff: Depth) -> Step {
         let mut e = e;
         let mut d = handoff;
-        let n = self.prefixes.len() as u32;
+        let n = u32::try_from(self.prefixes.len())
+            .expect("a prefix sweep holds at most MAX_DEPTH operators");
         if let Some((off, mark)) = self.prefix_fence.take() {
             let full = Span::new(self.lo.lo, e.span(&p.ast).hi.max(self.lo.lo));
             let h = p.fence_span(full, mark).alloc_plain(&mut p.ast);

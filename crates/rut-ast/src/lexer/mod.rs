@@ -293,11 +293,21 @@ impl<'a> Lexer<'a> {
 
     fn push_token(&mut self, token: Token) {
         match self.frames.last_mut() {
-            Some(LexFrame::Root(_)) => self.toks.push(token),
+            Some(LexFrame::Root(_)) => {
+                debug_assert!(
+                    self.toks.last().is_none_or(|t| t.span.hi <= token.span.lo),
+                    "tokens are ordered and non-overlapping"
+                );
+                self.toks.push(token);
+            }
             Some(LexFrame::Interpolation(ctx)) => {
                 if ctx.tokens.is_empty() {
                     ctx.tokens.reserve_exact(1);
                 }
+                debug_assert!(
+                    ctx.tokens.last().is_none_or(|t| t.span.hi <= token.span.lo),
+                    "tokens are ordered and non-overlapping"
+                );
                 ctx.tokens.push(token);
             }
             Some(LexFrame::Literal(_)) | None => {
@@ -720,6 +730,7 @@ impl<'a> Lexer<'a> {
             tok: Tok::Eof,
             span: eof_span,
         });
+        self.audit_tokens();
         let Lexer {
             src: _,
             cursor,
@@ -736,5 +747,42 @@ impl<'a> Lexer<'a> {
             comments,
             line_starts,
         }
+    }
+
+    /// The one whole-stream audit: before `run` answers its list it
+    /// states what every read of the stream relies on — each token's
+    /// span inside the source on char boundaries, the tokens ordered
+    /// and non-overlapping, the stream ending in `Eof` at `[len, len]`.
+    /// The parser's audit of a received stream is the same wording at
+    /// the other boundary.
+    fn audit_tokens(&self) {
+        let len = self.len();
+        for t in &self.toks {
+            let (lo, hi) = (t.span.lo as usize, t.span.hi as usize);
+            debug_assert!(
+                lo <= hi && hi <= len,
+                "token span {lo}..{hi} escapes source of {len} bytes"
+            );
+            debug_assert!(
+                self.src.is_char_boundary(lo) && self.src.is_char_boundary(hi),
+                "token span {lo}..{hi} is not on char boundaries"
+            );
+        }
+        for pair in self.toks.windows(2) {
+            debug_assert!(
+                pair[0].span.hi <= pair[1].span.lo,
+                "tokens are ordered and non-overlapping: {}..{}",
+                pair[0].span.hi,
+                pair[1].span.lo
+            );
+        }
+        debug_assert!(
+            matches!(
+                self.toks.last(),
+                Some(Token { tok: Tok::Eof, span })
+                    if (span.lo as usize, span.hi as usize) == (len, len)
+            ),
+            "the stream ends in Eof at [{len}, {len}]"
+        );
     }
 }

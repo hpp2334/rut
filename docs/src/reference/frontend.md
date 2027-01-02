@@ -317,6 +317,11 @@ Two rungs are laws. The **let rung**: a `let`/`const` whose name parsed
 keeps its node — a real `LetStmtNode` with the damage in its `Error`
 slot (the init, or the missing `=`); the statement keeps its binding
 and the next statement parses clean, with no typed/untyped distinction.
+Within the let rung, the **initializer law**: a fault at the
+initializer's first token is one error (`let x = Self.foo;`) — the
+statement owns that token, the hole carries the row, and the binding
+survives; only an initializer that consumed a token may leave its
+fault token to begin the next statement.
 The **closure statement**: `function (` in statement position is the
 closure expression, never a module-item head (the one head table
 answers `ItemHead::None`), so an anonymous closure parses clean inside
@@ -542,5 +547,13 @@ position (`node_at`'s minimal-width winners), per ancestor chain, per
 node count, and per subtree. Parser invariant tests include 100k-deep
 `((((`, `[[[[`, `{{{{`, unary chains, and nested generic arguments —
 each yields exactly one *nesting too deep* diagnostic — and fuzz
-targets assert no host stack overflow and no cursor rollback. Formatter
-tests pin the round-trip and idempotence laws above.
+targets assert no host stack overflow and no cursor rollback. The
+parser also audits itself at its two boundaries in debug builds:
+`Parser::new` audits the whole token stream once (never empty; every
+span inside the source on char boundaries; ordered and
+non-overlapping; `Eof` at `[len, len]`) and `Parser::parse` ends with
+one whole-tree audit (every node's span ordered and inside the source
+on char boundaries, the module root covering the whole source) — the
+tree audit's containment and every-`ErrorNode`-carries-a-row checks
+wait on known recovery bugs. Formatter tests pin the round-trip and
+idempotence laws above.

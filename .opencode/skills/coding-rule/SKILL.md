@@ -251,7 +251,7 @@ repeats, every turn of a loop makes progress, a key is placed once. State
 each one where it can break, as a `debug_assert!`/`debug_assert_eq!`/
 `debug_assert_ne!` whose message is the invariant in words: it panics in
 debug and test with the values that broke it, and costs nothing in
-release. The lexer is the reference — 102 assertions over nine files,
+release. The lexer is the reference — 110 assertions over nine files,
 each a sentence a reader can check against the code:
 
 ```rust
@@ -398,12 +398,26 @@ do not add a third, and convert the pair if that file is edited again.
 The core modules are uneven under law 6. `rut-abi`'s internal shape
 limits are release `panic!`s (`crates/rut-abi/src/wire/shape.rs:362-489`)
 and `rut-runtime` has a message-less `unreachable!()`
-(`crates/rut-runtime/src/rt/cells.rs:897`); the lexer's density — 102
-assertions — is the bar for all four. The parser now carries its first
-structural asserts, landed by the frontend plan's tasks 1B and 3A: a
-child span inside its parent (`TreeIndex::build`'s walk), the depth
-account's bound beside its subtraction (`Parser::depth_total`), and
-the account's close with the module frame audited at the parse's end.
-The abi/compiler/runtime follow-up is owned by the queued plan
-`~/.opencode/plan/ast-invariants-are-asserted.md`. Until it lands, new
-code in any core module asserts from the start.
+(`crates/rut-runtime/src/rt/cells.rs:897`); the lexer's density — 110
+assertions — is the bar for all four. The frontend now closes its
+passes with the law's whole-data audits: the stream audit at
+`Parser::new` — the stream is never empty, every token's span inside
+the source on char boundaries, the tokens ordered and non-overlapping,
+the stream ending in `Eof` at `[len, len]`, the close-ahead table
+covering every token — with `Lexer::audit_tokens` stating the same
+stream facts at the producing boundary, and the whole-tree audit at
+the end of `Parser::parse` — every node's span ordered and inside the
+source on char boundaries, the module root covering the whole source.
+The same `grep -rc debug_assert` count now reads 51 in `parser/`, 15
+in `ast/`, and 9 in `document.rs` beside the lexer's 110 — 185 in
+all. rut-ast's remaining law-6 debt is two tree checks withheld
+because legal inputs break them today: child inside parent
+(`function f() -> () { }` leaves an unopened body block spanning
+nothing under its signature's recovered fences; `let x = 1 + ;` and
+`when (x) { -> 1 }` let a fence escape its parent) and every
+`ErrorNode` carrying a row (`const x = ` + 64 `(` + `1;` fences an
+`ErrorNode` with no rows under the once-only report) — the sites
+state the debt (`audit_tree`'s and `fence`'s doc comments) and the
+checks land with the recovery fixes. The abi/compiler/runtime debt
+awaits its own plan. Until it lands, new code in any core module
+asserts from the start.

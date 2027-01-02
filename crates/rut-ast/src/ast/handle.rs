@@ -88,20 +88,28 @@ pub struct Arena<T> {
     slots: Vec<T>,
 }
 
-impl<T> Arena<T> {
+impl<T: NodeKind> Arena<T> {
     pub(crate) fn empty() -> Self {
         Arena { slots: Vec::new() }
     }
     /// land a node at the next fresh slot (the index IS the handle:
-    /// stable for the tree's lifetime)
+    /// stable for the tree's lifetime). A tree past `u32::MAX` slots is
+    /// the one boundary the types cannot exclude: release panics too
+    /// (the lexer's `offset_u32` form).
     pub(crate) fn insert(&mut self, node: T) -> u32 {
-        let idx = self.slots.len() as u32;
+        let idx = u32::try_from(self.slots.len()).expect("an arena holds at most u32::MAX nodes");
         self.slots.push(node);
         idx
     }
     /// the node at `idx` — every handle is minted by the tree, so the
-    /// slot exists; the index panic is the loud invariant
+    /// slot exists; debug names the dead address (kind included) and
+    /// the index panic stays for release
     pub(crate) fn get(&self, idx: u32) -> &T {
+        debug_assert!(
+            (idx as usize) < self.slots.len(),
+            "arena slot #{idx} holds a {} node — every handle is minted by the tree",
+            T::NAME
+        );
         &self.slots[idx as usize]
     }
 }
