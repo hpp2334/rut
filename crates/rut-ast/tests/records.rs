@@ -30,16 +30,14 @@ fn class_is_an_ordinary_identifier() {
     let (_, diags) = parse("function class() -> nil { let class = 1; let x = class; }");
     assert!(diags.is_empty(), "`class` names a fn/binding: {diags:?}");
 
-    // at module scope one tailored row names `struct`; the balanced body
+    // at module scope `class` is an ordinary identifier at a declaration
+    // head: the ordinary refusal row, no tailored hint; the balanced body
     // is consumed and the following item parses clean
     let (doc, diags) = parse("class Foo { x: int32 }\nfunction after() -> int32 { return 1; }\n");
     assert_eq!(diags.len(), 1, "one class row: {diags:?}");
-    assert!(
-        diags[0]
-            .message
-            .contains("expected a declaration, found `class`")
-            && diags[0].message.contains("struct"),
-        "module-scope `class` names the record spelling: {diags:?}"
+    assert_eq!(
+        diags[0].message, "expected a declaration, found `class`",
+        "module-scope `class` gets the ordinary refusal, with no tailored hint: {diags:?}"
     );
     let ast = doc.ast();
     let items = ast.root().items(ast);
